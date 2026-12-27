@@ -71,6 +71,8 @@ export function sent_upload_size(piece: SentUploadPiece): MediaSize | null {
 export interface OwnerSendBody {
   conversation_id: string | null;
   owner_read_through_sequence: number | null;
+  /** The messages that this reply answers, also when an older one still waits. */
+  owner_finished_sequences?: number[];
   backend_key: string | null;
   /** Absent, not null, when the client named none: a repeated send compares this record. */
   account_id?: string | null;
@@ -226,6 +228,20 @@ export function parse_owner_send_body(
   };
   const conversation_id = text(raw, 'conversation_id', [], true);
   const owner_read_through_sequence = integer('owner_read_through_sequence', 0);
+  const owner_finished_sequences = raw.owner_finished_sequences as number[] | undefined;
+  if (
+    owner_finished_sequences !== undefined &&
+    !(
+      Array.isArray(owner_finished_sequences) &&
+      owner_finished_sequences.every((sequence) => Number.isSafeInteger(sequence))
+    )
+  )
+    add(
+      'list_type',
+      ['owner_finished_sequences'],
+      'Input should be a list of integers',
+      owner_finished_sequences,
+    );
   const backend_key = text(raw, 'backend_key', [], true);
   const account_id = text(raw, 'account_id', [], true);
   const model = text(raw, 'model', [], true);
@@ -312,6 +328,7 @@ export function parse_owner_send_body(
   return {
     conversation_id,
     owner_read_through_sequence,
+    ...(owner_finished_sequences && { owner_finished_sequences }),
     backend_key,
     ...('account_id' in raw && { account_id }),
     model,

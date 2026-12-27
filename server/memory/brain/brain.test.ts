@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 import {
   existsSync,
   mkdirSync,
@@ -21,7 +23,13 @@ import { Brain } from './brain.ts';
 import { renew_copy } from './copy.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { FIRST_START_BYTES, LATER_START_BYTES } from './configuration.ts';
-import { DiskIsFull, PACKED_PROGRAMS, shipped_programs } from './programs.ts';
+import {
+  DiskIsFull,
+  ProgramsAreDamaged,
+  ProgramsDidNotCome,
+  get_programs_of_update,
+  shipped_programs,
+} from './programs.ts';
 import { POSTGRES_PROGRAMS, pack_programs } from '../release_programs.ts';
 
 /** Stands in for GBrain and for each program of Postgres. It writes down each call. */
@@ -81,12 +89,25 @@ const SETTINGS = {
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
+  vi.unstubAllGlobals();
 });
 function home() {
   const root = mkdtempSync(join(tmpdir(), 'memory-brain-'));
   const programs = join(root, 'marks');
   mkdirSync(programs);
-  /** The release of this version, with its programs packed as in a real one. */
+  /** The files on GitHub, by version. */
+  const public_files: Record<string, Buffer> = {};
+  const answer = vi.fn(async (version: string, _headers: Headers): Promise<Response> => {
+    return new Response(new Uint8Array(public_files[version]!));
+  });
+  const real_fetch = globalThis.fetch;
+  vi.stubGlobal('fetch', (address: string | URL, init?: RequestInit) => {
+    const { hostname, pathname } = new URL(address);
+    return hostname === 'files.test'
+      ? answer(pathname.slice(1), new Headers(init?.headers))
+      : real_fetch(address, init);
+  });
+  /** The release of this version. It names its programs, which are packed as the real ones. */
   const app = async (version: string) => {
     const app = join(root, 'apps', version);
     if (existsSync(app)) return app;
@@ -99,8 +120,19 @@ function home() {
       const text = PROGRAM.replace('\n', `\nMARKS=${programs}\n# ${version}\n`);
       writeFileSync(join(unpacked, name), text, { mode: 0o700 });
     }
-    mkdirSync(app, { recursive: true });
-    await pack_programs(unpacked, app);
+    mkdirSync(join(app, 'server/memory'), { recursive: true });
+    const packed = join(unpacked, '../packed');
+    const file = { name: version, ...(await pack_programs(unpacked, packed)) };
+    public_files[version] = readFileSync(packed);
+    const named = {
+      address: 'https://files.test',
+      files: { [`${process.platform}-${process.arch}`]: file },
+    };
+    writeFileSync(
+      join(app, 'server/memory/release.json'),
+      JSON.stringify({ programs: named, gbrain: { version } }),
+    );
+    writeFileSync(join(app, 'manifest.json'), '{}');
     return app;
   };
   const folder = new MemoryFolder(join(root, 'planner.db'));
@@ -117,11 +149,15 @@ function home() {
     reads_for_hours: join(programs, 'reads-for-hours'),
     calls: () => readFileSync(join(programs, 'calls'), 'utf8').split('\n'),
     app,
+    public_files,
+    answer,
     async brain(gbrain_version: string) {
       const brain = new Brain({
         folder,
         gbrain_version,
-        programs: shipped_programs(folder, { PLAN_APP_ROOT: await app(gbrain_version) }),
+        programs: shipped_programs(folder, undefined, {
+          PLAN_APP_ROOT: await app(gbrain_version),
+        }),
         children: new ChildProcesses(),
         home_environment: { PATH: process.env.PATH },
         free_ram,
@@ -294,8 +330,11 @@ test('a reading adds its source once, and a stop ends it', async () => {
 
 // Risk: a new GBrain changes the only database, so the older Panels cannot open it any more.
 // Risk: the notes from after the update are gone on the way back.
+// Risk: a file that differs from the checksum of the release is unpacked, or stays and counts later.
+// Risk: a lost line starts the download from the beginning, or puts its parts together wrongly.
+// Risk: a way back needs the internet, or a prepared update loses its file to another one.
 test('a new version copies the database first, and the older version gets that copy back', async () => {
-  const { app, brain: make, folder, calls, cut_off_mark, free_ram } = home();
+  const { app, brain: make, folder, calls, cut_off_mark, free_ram, public_files, answer } = home();
   const note = join(folder.pages, 'note.md');
   const mark_of_owner = join(folder.pages, '.gbrain-owner.json');
   const run = async (version: string) => {
@@ -325,15 +364,32 @@ test('a new version copies the database first, and the older version gets that c
   await refused('2', FIRST_START_BYTES);
   expect(unpacked()).toEqual([first]);
   // A broken file or a full disk leaves only the old programs, and nothing of a sudden stop stays.
-  const packed = join(await app('2'), PACKED_PROGRAMS);
-  const whole = readFileSync(packed);
+  await app('2');
+  const packed = () => readdirSync(folder.packed_programs);
+  const [first_packed] = packed();
+  const whole = public_files['2']!;
+  const one_byte_changed = Buffer.from(whole);
+  one_byte_changed[one_byte_changed.length >> 1]! ^= 1;
+  const calls_before = calls();
   mkdirSync(join(folder.programs, '.unfinished/gbrain'), { recursive: true });
-  for (const broken of [whole.subarray(0, -9), Buffer.concat([whole, whole])]) {
-    writeFileSync(packed, broken);
-    await expect(run('2')).rejects.toThrow();
+  const refuses = async (reason: new () => Error, requests: number) => {
+    answer.mockClear();
+    await expect(run('2')).rejects.toThrow(reason);
+    expect(answer).toHaveBeenCalledTimes(requests);
     expect(unpacked()).toEqual([first]);
+    expect(packed()).toEqual([first_packed]);
+    expect(calls()).toEqual(calls_before);
+  };
+  for (const broken of [one_byte_changed, whole.subarray(0, -9), Buffer.concat([whole, whole])]) {
+    public_files['2'] = broken;
+    await refuses(ProgramsAreDamaged, 1);
   }
-  writeFileSync(packed, whole);
+  public_files['2'] = whole;
+  const sha256 = createHash('sha256').update(whole).digest('hex');
+  writeFileSync(join(folder.packed_programs, `${sha256}.tar.zst`), one_byte_changed);
+  await refuses(ProgramsAreDamaged, 0);
+  answer.mockRejectedValueOnce(new TypeError('fetch failed'));
+  await refuses(ProgramsDidNotCome, 1);
   const disk = vi.spyOn(files, 'statfs').mockResolvedValue({ bavail: 1, bsize: 1 } as never);
   syncBuiltinESMExports();
   await expect(run('2')).rejects.toThrow(DiskIsFull);
@@ -348,7 +404,31 @@ test('a new version copies the database first, and the older version gets that c
   expect(calls().join()).not.toContain('apply-migrations');
   renameSync(`${folder.choices_file}.away`, folder.choices_file);
   const updated_at = Math.floor(Date.now() / 1000);
+  // Two updates are prepared, and the person presses the older one.
+  answer.mockClear();
+  const app_3 = await app('3');
+  const file_3 = public_files['3']!;
+  const half = file_3.length >> 1;
+  const lost_line = async function* () {
+    yield new Uint8Array(file_3.subarray(0, half));
+    // An error throws away what nobody has read yet.
+    await new Promise((read) => setTimeout(read, 100));
+    throw new TypeError('terminated');
+  };
+  answer.mockResolvedValueOnce(new Response(Readable.toWeb(Readable.from(lost_line())) as never));
+  answer.mockResolvedValueOnce(
+    new Response(new Uint8Array(file_3.subarray(half)), {
+      status: 206,
+      headers: { 'content-range': `bytes ${half}-${file_3.length - 1}/${file_3.length}` },
+    }),
+  );
+  await get_programs_of_update(folder, app_3, new AbortController().signal);
+  expect(answer.mock.calls.map(([, headers]) => headers.get('range'))).toEqual([
+    null,
+    `bytes=${half}-`,
+  ]);
   await run('2');
+  expect(packed()).toHaveLength(3);
   expect(unpacked()).toEqual([expect.not.stringContaining(first!)]);
   const steps = calls().filter((call) => /copy-before-update|apply-migrations/.test(call));
   expect(steps).toEqual([
@@ -359,7 +439,10 @@ test('a new version copies the database first, and the older version gets that c
   writeFileSync(note, 'changed by the new version');
   writeFileSync(mail, 'read by the new version');
   expect(folder.read_state()?.went_back_to).toBeUndefined();
+  rmSync(join(await app('3'), '../3'), { recursive: true });
   await run('1');
+  expect(answer).toHaveBeenCalledTimes(2);
+  expect(packed()).toHaveLength(2);
   expect(unpacked()).toEqual([first]);
   expect(folder.read_state()?.went_back_to).toBeGreaterThanOrEqual(updated_at);
   expect(readFileSync(note, 'utf8')).toBe('old');

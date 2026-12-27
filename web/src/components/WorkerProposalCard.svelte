@@ -22,7 +22,7 @@
 <script lang="ts">
   import { is_brief_field } from "../../../server/shared/workflow";
   import { ownAgentValue, reviewerLabel } from "../lib/ceilingHolder";
-  import AnswersText from "./AnswersText.svelte";
+  import AnswersTile from "./AnswersTile.svelte";
   import Button from "./Button.svelte";
   import type { EndedPart } from "../lib/review/endedPart";
   import BriefConfiguration from "./BriefConfiguration.svelte";
@@ -63,7 +63,7 @@
     onReturn: (waits: boolean) => Promise<unknown>;
     canReturn?: boolean;
     disabled?: boolean;
-    revisionEditor?: Snippet<[() => void, boolean, ReturnType<typeof proposalNote>]>;
+    revisionEditor?: Snippet<[() => void, boolean, ReturnType<typeof proposalNote>, Snippet | undefined]>;
     attachmentReadBusy?: boolean;
     holdDecisions?: boolean;
     returnUnavailableReason?: string;
@@ -131,6 +131,7 @@
   const returnedDecision = $derived(cameBack && notesBack.includes(cameBack) ? cameBack : undefined);
   // Review moves on to its next card. The Ticket page stays, and says what waits.
   const made = $derived(revisionEditor ? undefined : waitingDecision);
+  const tile = $derived(answers.count && !waitingDecision ? answersTile : undefined);
   const offline = $derived($connectionStatus === "unreachable" || $connectionStatus === "offline");
   const canUndo = $derived(offline && made?.lastTryAt === null);
   $effect(() => {
@@ -198,7 +199,7 @@
     }), message, onReturn);
   }
   // An empty box keeps its height, so the text above it does not move. One with words stays to be read.
-  const noteStays = $derived(ended ? untrack(() => Boolean(note.text.trim() || hasAttachments)) : true);
+  const noteStays = $derived(ended ? untrack(() => Boolean(note.text.trim() || hasAttachments || answers.count)) : true);
   let revisionSlot = $state<HTMLElement | null>(null);
   let askingForNote = $state(false);
   $effect(() => { if (note.text.trim() || hasAttachments || answers.changed) askingForNote = false; });
@@ -242,6 +243,8 @@
   {#if decision === "approve"}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg>{:else}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 9.5 2.5 6 6 2.5" /><path d="M2.5 6h7a3.5 3.5 0 0 1 0 7H8" /></svg>{/if}
 {/snippet}
 
+{#snippet answersTile()}<AnswersTile going={answers.going} />{/snippet}
+
 {#snippet notices()}
   {#if ended}{:else if !is_brief_field(proposal.field) && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
   {#if visibleError && !ended}<ErrorLine error={visibleError} />{/if}
@@ -260,11 +263,11 @@
   {/if}
   {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context" inert={!!ended}><BriefConfiguration detail={briefDetail} /></div>{/if}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
-  {#if answers.count && !made}<div class="answers-go" data-answers-go><p role="status">Goes with your decision</p><AnswersText going={answers.going} /></div>{/if}
+  <p class="answers-spoken" role="status">{#if answers.count && !made}{answers.count === 1 ? "1 answer goes" : `${answers.count} answers go`} with your decision{/if}</p>
   <div class="revision" hidden={!!made} style:visibility={noteStays ? undefined : "hidden"} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
-    {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
+    {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note, tile)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:intakeBusy={attachmentReadBusy}
-        attachmentsHidden={commandStage}
+        attachmentsHidden={commandStage} beforeAttachments={tile}
         placeholder={askingForNote ? "Add a note to send back" : "Add a note…"}
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}
@@ -333,10 +336,7 @@
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   .return-unavailable { color:var(--tone-tertiary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
   .revision { margin-top:var(--space-5); min-width:0; }
-  .answers-go { margin:var(--space-5) 0 0; font-size:var(--type-small); line-height:18px; color:var(--tone-tertiary); }
-  .answers-go > p { margin:0; }
-  .answers-go + .revision { margin-top:var(--space-2); }
-  .composer-only > .answers-go { margin-top:0; }
+  .answers-spoken { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); }
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
   .decision :global(.button:is([data-accept], [data-send-back]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }

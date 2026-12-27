@@ -6,6 +6,7 @@ import { WAIT_MS, api, expect, test } from './support/fixtures.ts';
 const backend_key = parse_backend_instance_id('claude');
 const EMPTY: MemoryView = {
   available: true, choices: null, search_service: null, search_key_refused: false, activity: 'off',
+  programs_download: { total_bytes: 115_973_652, downloaded_bytes: null },
   night_runs: false, next_night: null, last_night: null, problem: null, macs: [], mac_sources: null,
   agents: [{
     backend_key, label: 'Claude', signed_out: false, newest_small_model: 'small', newest_middle_model: 'middle',
@@ -69,10 +70,14 @@ test('the setup goes on after a refused key, a reload and a failed start, up to 
   await press('Continue');
   await step('on');
   await expect(page.getByText('By meaning, with OpenAI')).toBeVisible();
+  await expect(page.getByText('This downloads 116 MB.')).toBeVisible();
   expect(turned_on).not.toContain(true);
 
   await press('Turn on');
   await expect(page.getByRole('button', { name: 'Turning on' })).toBeDisabled();
+  await server_changes({ programs_download: { total_bytes: 115_973_652, downloaded_bytes: 46_400_000 } });
+  await expect(page.getByRole('button', { name: 'Downloading, 40%' })).toBeDisabled();
+  await server_changes({ programs_download: null });
   // An older page must not bring its other choices back.
   expect(sent).toEqual(['enabled', 'setup_step', 'time_zone']);
   const problem = { kind: 'did_not_answer', agent_label: 'Claude' } as const;

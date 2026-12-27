@@ -5,6 +5,7 @@ import { with_publication_entry } from './publication_entry.ts';
 import { publication_json_file, publication_text, source_run } from './publication_identity.ts';
 import { validate_app_sha } from './logic/manifest.ts';
 import { is_object } from '../updates/codec.ts';
+import { require_public_programs } from '../../memory/release_files.ts';
 import type { LinuxPublicationOptions } from './publication_contracts.ts';
 
 try {
@@ -32,6 +33,7 @@ try {
     };
     const provenance = await source_run(options.requested_sha, options.source_root, execution);
     execution.signal.throwIfAborted();
+    await require_public_programs(execution.signal);
     const result = await build_linux_publication(options, dependencies, provenance, execution);
     if (result === undefined) throw new Error('Publication build produced no result');
     register_output(options.output_directory);

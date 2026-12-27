@@ -299,7 +299,7 @@
         {/if}
       </div>
 
-      {#snippet revisionEditor(flashDecisions: () => void, askingForNote: boolean, note: ReturnType<typeof proposalNote>)}
+      {#snippet revisionEditor(flashDecisions: () => void, askingForNote: boolean, note: ReturnType<typeof proposalNote>, answersTile: Snippet | undefined)}
         <!-- The note goes with the explicit decision. Enter flashes the decision buttons and
              Shift+Enter adds a line; the field never chooses Send back or Approve. Spoken words append to the note. -->
         <div class="review-revise" data-review-revision>
@@ -310,6 +310,7 @@
             bind:value={note.text}
             bind:intakeBusy={attachmentReadBusy}
             attachmentsHidden={isCommandStage(cardDetail)}
+            beforeAttachments={answersTile}
             placeholder={askingForNote ? "Add a note to send back" : "Add a note…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}

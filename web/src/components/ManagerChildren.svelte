@@ -5,7 +5,8 @@
   import PageIcon from "./pageKit/PageIcon.svelte";
   import { fold } from "../lib/motion/fold";
   import TicketMark from "./TicketMark.svelte";
-  import PairedIcon from "./PairedIcon.svelte";
+  import RailMark from "./RailMark.svelte";
+  import { groupMark } from "../lib/railMark";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
@@ -102,15 +103,6 @@
     ? { kind: "ticket", id: ticket.id, openedFromManagerId: principal.id } : { kind: "ticket", id: ticket.id });
   const groupLoading = (group: Group, open: boolean) => open && !answered(group.window);
   const SKELETON_WIDTHS = ["58%", "44%", "66%", "51%"];
-  const icon = (key: string) => {
-    switch (key) {
-      case "agent": return "agent";
-      case "backlog": return "box";
-      case "done": return "check";
-      case "awaiting_approval": case "awaiting_answer": return "inbox";
-      default: return "clock";
-    }
-  };
 
   function ask(group: Group, start: number): void {
     starts[group.key] = start;
@@ -141,7 +133,7 @@
         {@const open = isOpen(group.key)}
         <div class="list-card" class:open data-workspace-group={group.key}>
           <button type="button" class="page-line page-heading group-head disclosure-row" aria-expanded={open} aria-controls={`tickets-${scope}-${group.key}`} onclick={() => toggle(group.key, open)}>
-            <span class="page-slot">{#if group.key === "assigned"}<PairedIcon />{:else}<PageIcon name={icon(group.key)} />{/if}</span>
+            <span class="page-slot">{#if group.key === "backlog"}<PageIcon name="box" />{:else if group.key === "done"}<PageIcon name="check" />{:else}<RailMark kind={groupMark(group.key)} />{/if}</span>
             <span class="page-name">{group.label}</span>
             <span class="page-meta" data-group-count>{group.total}</span>
           </button>
