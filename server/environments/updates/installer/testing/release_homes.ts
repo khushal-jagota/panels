@@ -12,8 +12,8 @@ import { SCHEMA_STEPS } from '../../../../core/database/schema_steps/contracts.t
 import { seed_home_machine_row } from '../../../bootstrap.ts';
 import { export_goal_files, remove_goal_files } from '../../retired_goal_files.ts';
 import { old_saved_keys, prepare_assertions } from './upgrade_assertions.ts';
-import { SavedKeys, secret_values } from '../../../../connections/keys/index.ts';
-import { CONNECTIONS_KEY_FILE, new_key, seal_with } from '../../../../connections/vault.ts';
+import { SavedKeys } from '../../../../connections/keys/index.ts';
+import { saved_keys_at } from '../../../../testing/saved_keys.ts';
 import { SEED_PATH } from '../../../release/migrations.ts';
 
 export function release_seeds(): ApplicationSchemaSeed[] {
@@ -75,6 +75,14 @@ export function populate_home(path: string, revision: string, with_folders: bool
   };
   const db = createDatabase(path);
   try {
+    // A release after the move to Connections holds its keys sealed. An older one gets its old key
+    // from the assertion of that step.
+    const [saved] = old_saved_keys.credentials;
+    const key_revision = db.read((sql) =>
+      sql.get("SELECT 1 FROM sqlite_schema WHERE name='connection_keys'"),
+    )
+      ? saved_keys_at(db, path).save({ ...saved!.metadata, secret: saved!.secret }).revision
+      : 4;
     const check = db.write((tx) => {
       seed_home_machine_row(tx);
       tx.run("INSERT INTO projects(id,name,created_at,updated_at) VALUES('p','Garden',1,1)");
@@ -107,24 +115,6 @@ export function populate_home(path: string, revision: string, with_folders: bool
         received_bytes,state,expires_at,stored_file_id) VALUES
         ('expired','{}','old.txt',3,3,'ready',10,'f_old'),
         ('current','{}','new.txt',3,3,'ready',30,'f_new')`);
-      // A release after the move to Connections holds its keys sealed. An older one gets its old key
-      // from the assertion of that step.
-      if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='connection_keys'")) {
-        const { metadata, secret } = old_saved_keys.credentials[0]!;
-        const key = new_key();
-        put(CONNECTIONS_KEY_FILE, key);
-        tx.run(
-          `INSERT INTO connection_keys(key_id,name,auth_kind,revision,created_at,updated_at)
-          VALUES(?,?,?,4,5,6)`,
-          [metadata.id, metadata.reference.name, metadata.auth_kind],
-        );
-        for (const [name, value] of Object.entries(secret_values(secret)))
-          tx.run('INSERT INTO connection_key_values(key_id,name,sealed) VALUES(?,?,?)', [
-            metadata.id,
-            name,
-            seal_with(key, value),
-          ]);
-      }
       return prepare_assertions(tx, revision);
     });
     put(OLD_KEY_FILE, Buffer.from(old_saved_keys.key_hex, 'hex'));
@@ -135,6 +125,7 @@ export function populate_home(path: string, revision: string, with_folders: bool
     return {
       goals: existsSync(join(data, 'files/goals')),
       manager: with_folders,
+      key_revision,
       check,
     };
   } finally {
@@ -195,7 +186,7 @@ export async function check_upgraded_home(path: string, before: ReturnType<typeo
     const [saved] = old_saved_keys.credentials;
     const moved = saved_keys.resolve(saved!.metadata.reference);
     assert.deepEqual(moved.secret, saved!.secret);
-    assert.equal(moved.metadata.revision, 4);
+    assert.equal(moved.metadata.revision, before.key_revision);
   } finally {
     db.close();
   }
