@@ -118,7 +118,7 @@ recessed composer).
    selected or current state with a left-edge line: selection is a fill. Every page has one
    line above its title (where it lives, then its own facts) and only its recap below; the
    rail keeps one left edge, with the Manager's name, not an indent, carrying its structure.
-   There is one button (`Button.svelte`, `.button`): 28px tall, radius 8, padding 0 12,
+   There is one button (`Button.svelte`, `.button`, and a plain `button` in the HTML of an agent): 30px tall, radius 8, padding 0 12,
    label 13.5/450; primary is inverse, secondary a 13% fill, ghost no fill; a hover adds
    one 6% step. There is one segmented control (`SegmentedControl.svelte`, `.segmented`)
    with a 12% selected segment, and one focus ring: 1.5px accent, 2px off the control.

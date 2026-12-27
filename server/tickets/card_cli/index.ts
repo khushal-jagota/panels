@@ -12,6 +12,7 @@ import { design_address } from '../logic/proposal_parts/addresses.ts';
 import { shown_kind } from '../logic/proposal_parts/content.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import {
+  ANYTHING,
   card_of_text,
   is_one_text,
   shape_of,
@@ -44,17 +45,21 @@ const screens = (count: number) =>
   `The card takes ${count} phone screen${count === 1 ? '' : 's'}. Open the images and look at them.`;
 
 type Shape = StageSettings & { structure: ProposalStructure };
+/** The parts that the current Stage of the calling Worker has. */
+async function own_parts(inv: Invocation): Promise<ProposalStructure | undefined> {
+  const own_ticket = inv.environment.PLAN_TICKET_ID;
+  if (!own_ticket) return undefined;
+  const ticket = await send(inv, 'GET', `/api/tickets/${own_ticket}/worker-self`);
+  const stage = ticket.workflow.stages.find((one: { id: string }) => one.id === ticket.stage);
+  return stage?.structure ? plain(stage.structure) : undefined;
+}
 /** The two keys of a stage. One refusal names every mistake. `structure show` adds a version. */
 async function read_shape(inv: Invocation): Promise<Shape & { version?: unknown }> {
   const { version, ...shape } = plain(await read_json_input(inv, SHAPE));
+  await read_design_files(inv, [shape], inv.environment.PLAN_TICKET_ID);
   // A Worker that designs one proposal of a Stage with parts sends only a design.
-  const own_ticket = inv.environment.PLAN_TICKET_ID;
-  await read_design_files(inv, [shape], own_ticket);
-  if (inv.command.path[1] === 'preview' && shape.structure === undefined && own_ticket) {
-    const ticket = await send(inv, 'GET', `/api/tickets/${own_ticket}/worker-self`);
-    const stage = ticket.workflow.stages.find((one: { id: string }) => one.id === ticket.stage);
-    shape.structure = plain(stage?.structure);
-  }
+  if (inv.command.path[1] === 'preview' && shape.structure === undefined)
+    shape.structure = await own_parts(inv);
   const extra = Object.keys(shape).filter((key) => !['structure', 'design'].includes(key));
   const { settings, problems } = read_stage_settings({
     structure: shape.structure ?? null,
@@ -103,8 +108,18 @@ async function read_content(inv: Invocation, structure: ProposalStructure) {
   };
 }
 
+/** An agent has an open stdin that never ends, so a preview reads it only on request. */
+async function read_preview_shape(inv: Invocation): Promise<Shape> {
+  if (inv.values.input_json != null) return read_shape(inv);
+  if (inv.values.content == null)
+    fail_validation(
+      inv,
+      `name the ${SHAPE} with --input-json FILE, the text with --content FILE, or both`,
+    );
+  return { structure: (await own_parts(inv)) ?? ANYTHING };
+}
 async function preview_structure(inv: Invocation): Promise<CommandResult> {
-  const { structure, design = null } = await read_shape(inv);
+  const { structure, design = null } = await read_preview_shape(inv);
   if (design && 'html' in design && names_saved_design(design.html))
     fail_validation(
       inv,

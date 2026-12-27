@@ -9,7 +9,8 @@
   import ToolRunSummary from '../ToolRunSummary.svelte';
   import { setContext, tick, untrack } from 'svelte';
   import { messageArrival, type MessageArrival } from '../../../lib/conversation/messageArrival';
-  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { SvelteMap } from 'svelte/reactivity';
+  import { openedRowsOf } from '../../../lib/conversation/openedRows';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import { compareItems } from '../../../lib/conversation/view/reader.svelte';
   import type { ConversationViewItem, ConversationViewRow, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
@@ -45,7 +46,7 @@
   // Only a deferred ending needs a body read to discover that it has no visual
   // output. Keep the disposition, not the body, and bind it to that exact version.
   let emptyEndings = new SvelteMap<string, string>();
-  let openRuns = new SvelteSet<string>();
+  const openRuns = $derived(openedRowsOf(reader.id).runs);
   const frame = $derived(controller.project(reader, outgoingMessages, withdrawnDisplayIds));
   const everyItem = $derived(frame.everyItem);
   const items = $derived(frame.items);
@@ -276,8 +277,9 @@
       if (item.kind !== 'turn' && item.kind !== 'work_group') return { destroy: () => { } };
       const scope: ViewHistoryScope = { kind: item.kind === 'turn' ? 'turn' : 'work_group', key: item.key };
       const ask = (): void => {
-          if (reader.lens === 'full' || ['loading','placing','error'].includes(reader.entryPhase)) return;
-          const opened = reader.isExpanded(scope) || (item.kind === 'work_group' && item.turn_key !== null && reader.isExpanded({ kind: 'turn', key: item.turn_key }));
+          const openRun = item.kind === 'work_group' && openRuns.has(item.key);
+          if (reader.lens === 'full' && !openRun || ['loading','placing','error'].includes(reader.entryPhase)) return;
+          const opened = openRun || reader.isExpanded(scope) || (item.kind === 'work_group' && item.turn_key !== null && reader.isExpanded({ kind: 'turn', key: item.turn_key }));
           if (!opened) return;
           if (reader.pages.some(page => page.scope.kind === scope.kind && page.scope.key === scope.key)) return;
           void reader.expand(scope, true);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   // Usage, a Settings section: recorded tokens and cost on every machine, and each account's
   // limits. Svelte/query translation of T3 mobile UsageRouteScreen and runtime/state/usage.
   import { onMount, tick, untrack } from "svelte";
@@ -21,13 +22,15 @@
   // Usage names, colours and stacking come from the driver list, so the usage body waits
   // for it. A failed list falls back to each key's own name and the neutral colour.
   const drivers = $derived(driversQuery.data?.drivers ?? (driversQuery.isError ? [] : undefined));
-  let days = $state<UsageDays>(1);
+  const period = kept<UsageDays>("days", 1);
+  const days = $derived(period.value);
   const newWindow = () => makeWindow(days, new Date(), days === 1 ? "hour" : "day");
   let windowSelection = $state.raw(untrack(newWindow));
   /** The server holds the totals of a window this long. An older window gives old totals. */
   const WINDOW_LASTS_MS = 5 * 60_000;
   let windowMadeAt = Date.now();
-  let providerSelection = $state<string[] | null>(null);
+  const providerChoice = kept<string[] | null>("providers", null);
+  const providerSelection = $derived(providerChoice.value);
   // Tokens and Cost show every machine's recorded usage, which the server merges. The page asks
   // for a window, and then follows it as each machine answers. `shown` alone holds the totals on
   // screen: they stay until an answer replaces them, or the person chooses another period.
@@ -45,13 +48,13 @@
   const machines = $derived(recorded.data?.machines ?? []);
   const home = $derived(machines.find(machine => machine.is_home));
   /** The totals on screen are from before the newest answer. */
-  const kept = $derived(shown !== null && shown !== recorded.data);
-  const homeFailure = $derived(kept ? home?.reason ?? null : null);
+  const holdsOld = $derived(shown !== null && shown !== recorded.data);
+  const homeFailure = $derived(holdsOld ? home?.reason ?? null : null);
   // Beside totals, the notices tell what those totals hold. With no totals yet, only the machines
   // that failed are named.
   const machineNotices = $derived((shown?.machines ?? machines).flatMap(machine =>
     machine.notice === null || (shown === null && machine.state === "reading") ? []
-      : [{ ...machine, notice: kept && machine.state === "reading" ? `${machine.name} is not in these totals.` : machine.notice }]));
+      : [{ ...machine, notice: holdsOld && machine.state === "reading" ? `${machine.name} is not in these totals.` : machine.notice }]));
   let asking = $state(false);
   let openProblem = $state.raw<unknown>(null);
   let asks = 0;
@@ -92,7 +95,7 @@
   let refreshError = $state<string | null>(null);
   let now = $state(Date.now());
   function selectWindow(value: UsageDays) {
-    days = value;
+    period.value = value;
     shown = null;
     refreshError = null;
     setWindow();
@@ -123,7 +126,7 @@
 <SettingsPage title="Usage">
   {#snippet actions()}
     <UsageActions {tab} {providerKeys} {selectedProviders} busy={tab === "limits" ? refreshing || limits.data?.refresh.running === true : asking || home?.checking === true} {drivers}
-      onProviders={value => providerSelection = value} onRefresh={() => void refresh()} />
+      onProviders={value => providerChoice.value = value} onRefresh={() => void refresh()} />
   {/snippet}
   {#snippet sub()}<UsageHeader {tab} {days} onDays={selectWindow} />{/snippet}
 <section class="usage-settings" data-screen="usage">

@@ -11,6 +11,7 @@ import type { Acted, Caller, ProgramAction, ProgramAnswer } from '../connections
 import type { UpdateProjectBody } from '../projects/contracts.ts';
 import { updateProject } from '../projects/data/index.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { delete_account } from '../connections/accounts/data.ts';
 import { HomeGitHubAccess } from './access.ts';
 import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
 import { branch_heads } from './branches.ts';
@@ -280,7 +281,7 @@ test('the permission module gets the action, and its answer reaches the program'
 });
 
 test('a Ticket waits for the GitHub sign-in or a machine update, and goes on after it', async () => {
-  const { db, decide, sign_ins, login } = start();
+  const { db, decide, sign_ins, login, opens } = start();
   const ticket = create_ticket(db);
   db.write((tx) => tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [ticket.id]));
   const blocker = () => db.read((sql) => data.github_blocker(sql, ticket.id, HOME_MACHINE_ID));
@@ -318,6 +319,13 @@ test('a Ticket waits for the GitHub sign-in or a machine update, and goes on aft
   const ended = await decide(itself, clone('acorn-books/shop'), 401);
   expect(ended.refusal?.message).toContain('GitHub is not connected.');
   expect(blocker()).toContain('Waiting for a sign-in to GitHub');
+  // After a disconnect, the next sign-in is a new account, and the same work goes on with it.
+  db.write((tx) => delete_account(tx, 'one'));
+  account(db, 'next', 'mira');
+  opens.set('next acorn-books/shop', { push: true });
+  expect(await login(agent, clone('acorn-books/shop'))).toBe(
+    Buffer.from('x-access-token:next').toString('base64'),
+  );
 
   await two_accounts_in_one_ticket();
 });

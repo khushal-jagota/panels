@@ -110,4 +110,5 @@
   .own { display:block; }
   .own[inert] { opacity:.5; }
   .own :global(.sp-html[data-part]) { max-width:none; }
+  @media (pointer:coarse) { .row :global(.action-button) { height:var(--button-main-height); padding-inline:16px; } }
 </style>
