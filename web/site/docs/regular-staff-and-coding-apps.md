@@ -1,7 +1,7 @@
 ---
 description: Get a staff that builds your app with you. It finds the work, does it and checks it, in one calm app on your Mac and in the cloud.
 ---
-With Regular Staff, you get a staff that builds your app with you. Agents such as Claude Code and Codex find the work, do it and check each other. You say what you want, and go into the detail where you want to.
+With Regular Staff, you run more coding agents and watch less. Agents such as Claude Code and Codex find the work, do it and check each other, like a staff that builds your app with you. You say what you want, and go into the detail where you want to.
 
 One agent in a chat is easy. With ten, you go from chat to chat: read this one, answer that one, tell the third what comes next. The agents are fast, and you have become the slow part. A [[Managers|Manager]] takes that over.
 

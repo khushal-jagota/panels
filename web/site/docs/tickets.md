@@ -1,7 +1,7 @@
 ---
 description: One job, written down, with what you asked and what was decided.
 ---
-A Ticket is one job, written down, with one [[Workers|Worker]] to do it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a Worker. Open a Worker, and you see its Ticket and your chat with the agent.
+A Ticket holds one job, so that you do not have to hold it in your head: what you asked for, what was made and what was decided. One [[Workers|Worker]] does it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a Worker. Open a Worker, and you see its Ticket and your chat with the agent.
 
 ## Why a chat is not enough
 

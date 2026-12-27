@@ -1,11 +1,11 @@
 ---
-description: Your first Manager and your main one, the Manager of the Managers.
+description: One place to say what you want, however many agents work for you.
 ---
-The Boss is your first Manager and your main one, the Manager of the Managers. It is your default: say what you want, and it answers, or it finds the right place for the work.
+The Boss is the one place where you say what you want, however many agents work for you. It answers, or it finds the right place for the work. It is your first Manager and your main one, the Manager of the Managers.
 
 ## Why it exists
 
-Each new piece of work first raises a question: which agent gets it? With many agents, that sorting becomes your job. The Boss does it for you.
+Each new piece of work first raises a question: which agent gets it? With many agents, that sorting becomes your job, and it grows with each agent that you add. The Boss does it for you, and you speak to one place, with two agents or with twenty.
 
 ## Tell it in your own words
 

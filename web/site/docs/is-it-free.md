@@ -7,7 +7,7 @@ Yes, Regular Staff is free. Your agents use the AI plan that you already have.
 
 Regular Staff works with the AI that you already pay for. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
 
-A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. [[Costs and limits]] says more. If you sign in with an API key, you pay for each use instead of a plan.
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. A Manager does not do the work a second time: it reads short results, and the Worker does the long part. [[Costs and limits]] says more. If you sign in with an API key, you pay for each use instead of a plan.
 
 ## What to do
 

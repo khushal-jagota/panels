@@ -1,7 +1,7 @@
 ---
 description: The steps of a piece of work. The ones that matter to you come to you, and the rest go on.
 ---
-A [[Workers|Worker]] does its job in stages, and each stage ends with a result that you can judge. One example is "What Changes". Its result is a plan: what the Worker wants to change, before it changes it.
+Stages let an agent work for a long time without you, and still come back with what you meant. A [[Workers|Worker]] does its job step by step, and each step ends with a result that can be checked. One example is "What Changes". Its result is a plan: what the Worker wants to change, before it changes it.
 
 You choose which of these results come to you. They arrive in [[Review]] when it is your turn, and all the other stages go on without you.
 

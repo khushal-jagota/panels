@@ -1,7 +1,7 @@
 ---
-description: An agent that looks after one line of work, so that you can work at a higher level.
+description: Hand over a whole line of work. A Manager keeps the agents going and checks what they make, so that you do not have to.
 ---
-A Manager looks after one line of work for you, such as your app, your mail or a product launch. It finds the work, hands it out, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
+A Manager is how you run many agents without following them. It looks after one line of work for you, such as your app, your mail or a product launch: it finds the work, hands it out, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
 
 ## It learns how you like things
 
@@ -27,7 +27,7 @@ Say you tell the Manager of your app: "Sharing a page is too hard. Fix it. Show 
 4. That Worker hands in a plan. The Manager reads it, finds that it forgot the short link, and sends it back.
 5. You see the finished change.
 
-You wrote what you wanted and you judged what you care about. The rest went between the Manager and its Workers.
+Two agents worked, and one mistake was found and repaired before you saw anything. You wrote what you wanted and you judged what you care about. The rest went on without you.
 
 ## Who checks the work
 
@@ -36,6 +36,10 @@ Work moves in [[Stages|stages]], and each stage ends with a result. When a Manag
 The ones that matter to you come to you. Say which ones, as in "Show me the design before anyone builds it." The Manager can also bring you a result because it needs your decision. You can set the [[Reviewers]] of a piece of work yourself.
 
 You can also let a Manager start the work and finish it without you. [[How Regular Staff becomes more autonomous without you losing control]] shows how.
+
+## It does not do the work twice
+
+A Manager does not need to write code or read all of it. It reads what a Worker hands in, which is short, and decides. The long part happens one time, in the Worker. So its part is the smaller one, and it can save the larger one: a wrong plan that it sends back is never built. [[Costs and limits]] says more.
 
 ## You can always look
 

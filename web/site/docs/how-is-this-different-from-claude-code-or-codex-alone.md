@@ -1,7 +1,7 @@
 ---
-description: Claude Code and Codex are agents. Regular Staff makes them work for you like staff.
+description: Run many more Claude Code and Codex agents, get reliable work back, and spend less of your attention on them.
 ---
-Claude Code and Codex are agents. Regular Staff is the app that runs them, on your Mac or in the cloud, and makes them work for you like staff: other agents find the work, hand it out, check it, and learn how you like it. So you work at a higher level, and go into the detail where you want to.
+With Regular Staff, you run many more Claude Code and Codex agents, and each one needs less from you. They work for you like staff, on your Mac or in the cloud: other agents find the work, hand it out, check it, and learn how you like it. So you work at a higher level, and go into the detail where you want to.
 
 ## Why
 

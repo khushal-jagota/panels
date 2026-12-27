@@ -1,11 +1,11 @@
 ---
 description: One agent with one job. It takes the job to the end, and brings you what needs you.
 ---
-A Worker has one job and takes it to the end. What needs you comes to you on the way, and the rest goes on without you.
+A Worker is an agent with one job, and it takes that job to the end. What needs you comes to you on the way, and the rest goes on without you. So you can have as many at work as you have jobs.
 
-A Worker is an agent that [[The Boss]] or a [[Managers|Manager]] starts to do one piece of work. You set up nothing. You see it in the sidebar, under the one that started it.
+One job for each agent also makes the work better. The Worker has nothing else on its mind, and you can judge its result on its own.
 
-It has only that job, so you can judge its result on its own.
+You set up nothing. [[The Boss]] or a [[Managers|Manager]] starts the Worker, and you see it in the sidebar.
 
 ## How it works
 

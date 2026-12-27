@@ -1,7 +1,7 @@
 ---
 description: A Manager that runs your agents, in the cloud and on your Mac, with steps that you can approve from the first job.
 ---
-Regular Staff gives you a Manager that hands out the work, checks it and brings you what needs you. Capy has an agent like this too, called a Captain. In Regular Staff, each job also has set steps from its start, and you choose who approves each one: you, the Manager, another agent or nobody.
+With Regular Staff, you run many agents at once and see only what needs you. A Manager hands out the work, checks it and brings you the few things that are yours to decide. Capy has an agent like this too, called a Captain. In Regular Staff, each job also has set steps from its start, and you choose who approves each one: you, the Manager, another agent or nobody.
 
 ## What Capy is known for, your staff does too
 

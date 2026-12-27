@@ -2,9 +2,10 @@
 
 This text holds every page of the docs of Regular Staff. First comes a list of the pages. If you cannot read this whole text, open the address of the page that you need. Each page starts with its name and its address. When you answer from a page, give its address.
 
-- Start here (https://regularstaff.com/docs/): A Mac app where AI agents work for you like staff, on your computers and in the cloud.
-- What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): A Mac app where AI agents work for you like staff, so that you work at a higher level.
+- Start here (https://regularstaff.com/docs/): A Mac app where AI agents work for you like staff. Run more of them, get reliable work back, and do less yourself.
+- What Regular Staff is (https://regularstaff.com/docs/what-regular-staff-is): A Mac app where AI agents work for you like staff, so that you run more of them and do less yourself.
 - What your staff can do (https://regularstaff.com/docs/what-your-staff-can-do): Almost anything, almost anywhere. What you expect from a person who works for you.
+- Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. A Manager runs them, and only what needs you comes to you.
 - Connections (https://regularstaff.com/docs/connections): One place for all your accounts. Connect each one once, choose how it is used, and every agent has it.
 - What you can connect (https://regularstaff.com/docs/what-you-can-connect): More than 1,700 services that your staff can use, from Gmail and WhatsApp to Shopify, and what you need to connect each one.
 - You set it up by talking (https://regularstaff.com/docs/you-set-it-up-by-talking): As simple as talking to a person in your team. They work it out and ask when only you know, or you tell them exactly how.
@@ -15,12 +16,6 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Example workflows (https://regularstaff.com/docs/example-workflows): Email, marketing, and the problems of your users. What you say, what your staff does, and what comes to you.
 - Install it (https://regularstaff.com/docs/install-it): Download the app, press Set up, and say what you want done. It takes about a minute.
 - Your first piece of work (https://regularstaff.com/docs/your-first-piece-of-work): Say what you want done, and answer what comes back.
-- Who does what (https://regularstaff.com/docs/who-does-what): You, The Boss, Managers and Workers, and who does which part.
-- The Boss (https://regularstaff.com/docs/the-boss): Your first Manager and your main one, the Manager of the Managers.
-- Managers (https://regularstaff.com/docs/managers): An agent that looks after one line of work, so that you can work at a higher level.
-- The page of a Manager (https://regularstaff.com/docs/the-page-of-a-manager): See how the work stands, and start what you often need with one press. You shape the page by asking.
-- Workers (https://regularstaff.com/docs/workers): One agent with one job. It takes the job to the end, and brings you what needs you.
-- The look of your staff (https://regularstaff.com/docs/the-look-of-your-staff): Give each of your staff a look that you know at once, and find the right one without reading a name.
 - How work moves (https://regularstaff.com/docs/how-work-moves): The path of one job, from your message to Done, and the moments when it comes to you.
 - Tickets (https://regularstaff.com/docs/tickets): One job, written down, with what you asked and what was decided.
 - Stages (https://regularstaff.com/docs/stages): The steps of a piece of work. The ones that matter to you come to you, and the rest go on.
@@ -34,13 +29,18 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Answer with a press (https://regularstaff.com/docs/answer-with-a-press): You see the choices and press the one you want, and the agent goes on with it.
 - Projects and code (https://regularstaff.com/docs/projects-and-code): Each Worker changes its own copy of your code from GitHub. Push what it must see, and pull what it made.
 - One job across several repositories (https://regularstaff.com/docs/one-job-across-several-repositories): Ask once, and one Worker makes the whole change, in your app and in its server.
+- Who does what (https://regularstaff.com/docs/who-does-what): What The Boss, the Managers and the Workers each take off you, so that you can run more agents.
+- The Boss (https://regularstaff.com/docs/the-boss): One place to say what you want, however many agents work for you.
+- Managers (https://regularstaff.com/docs/managers): Hand over a whole line of work. A Manager keeps the agents going and checks what they make, so that you do not have to.
+- The page of a Manager (https://regularstaff.com/docs/the-page-of-a-manager): See how the work stands, and start what you often need with one press. You shape the page by asking.
+- Workers (https://regularstaff.com/docs/workers): One agent with one job. It takes the job to the end, and brings you what needs you.
+- The look of your staff (https://regularstaff.com/docs/the-look-of-your-staff): Give each of your staff a look that you know at once, and find the right one without reading a name.
 - Ship a change to your code (https://regularstaff.com/docs/ship-a-change-to-your-code): Take one change from a sentence to merged code, with two decisions from you.
 - Find and fix a bug (https://regularstaff.com/docs/find-and-fix-a-bug): Your staff finds the bugs, puts the worst first and repairs them.
 - Test your iPhone or Android app (https://regularstaff.com/docs/test-your-iphone-or-android-app): An agent tries your app on a simulated phone and repairs what it finds.
 - Start a large piece of work (https://regularstaff.com/docs/start-a-large-piece-of-work): Turn one big idea into finished parts, without splitting it yourself.
 - Write a good Brief (https://regularstaff.com/docs/write-a-good-brief): Say what you want and why, in your own words. Your staff writes the rest.
 - Choose what to review (https://regularstaff.com/docs/choose-what-to-review): Put your attention where it counts, and let the rest go on without you.
-- Run many Workers at once (https://regularstaff.com/docs/run-many-workers-at-once): Give out ten jobs as easily as one. A Manager runs them, and only what needs you comes to you.
 - Packages (https://regularstaff.com/docs/packages): A way of work that is ready from the start. Coding is the first one.
 - iPhone (https://regularstaff.com/docs/iphone): Answer what waits for you and give new work, away from your desk.
 - Android phone (https://regularstaff.com/docs/android-phone): Your phone tells you when your staff need you, and you answer from there.
@@ -59,7 +59,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Backups (https://regularstaff.com/docs/backups): Regular Staff saves your record each night. One folder in your usual backup brings back the rest.
 - Costs and limits (https://regularstaff.com/docs/costs-and-limits): Regular Staff is free. You pay your AI company, and you can see and control how much you use.
 - Does my computer have to stay on? (https://regularstaff.com/docs/does-my-computer-have-to-stay-on): Run your agents in the cloud, and they work day and night with your laptop closed. On your Mac, they work while it is awake.
-- How is this different from Claude Code or Codex alone? (https://regularstaff.com/docs/how-is-this-different-from-claude-code-or-codex-alone): Claude Code and Codex are agents. Regular Staff makes them work for you like staff.
+- How is this different from Claude Code or Codex alone? (https://regularstaff.com/docs/how-is-this-different-from-claude-code-or-codex-alone): Run many more Claude Code and Codex agents, get reliable work back, and spend less of your attention on them.
 - Can I use my Claude or ChatGPT plan? (https://regularstaff.com/docs/can-i-use-my-claude-or-chatgpt-plan): Yes. Your agents run on the plan that you already have.
 - Can I use it on Windows? (https://regularstaff.com/docs/can-i-use-it-on-windows): Yes, in your browser. Your agents work in the cloud or on a Mac.
 - Can two Workers break each other's work? (https://regularstaff.com/docs/can-two-workers-break-each-others-work): No. Each Worker has its own copy of your code, so ten can work at the same time.
@@ -96,22 +96,21 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 
 Address: https://regularstaff.com/docs/
 
-Regular Staff is a Mac app where AI agents work for you like staff. Run them on your Mac, on your other computers and in the cloud, all from the same app. They get work done day and night, and you step in where you want to.
+Regular Staff is a Mac app where AI agents work for you like staff. Run them on your Mac, on your other computers and in the cloud, all from the same app. The whole point is this: **you run many more agents, the work that comes back is reliable, and less of it needs you.**
 
-So you work at a higher level, and go into the detail only where you are needed or want to be. More gets done, and you have to do less.
-
-You say what you want and why, for your code, your mail, your research or a trip. Your staff finds the work, does it and checks it. When a design or a decision needs you, you are right there with it. Then you let go again. We believe that you can run about five times as many agents this way, and read less.
+With most tools, each new agent is one more chat to follow, so after a few of them you are the limit. Here you say what you want and why, for your code, your mail, your research or a trip. Agents find the work, do it and check it. When a design or a decision needs you, you are right there with it. Then you let go again. We believe that you can run about five times as many agents this way, and read less.
 
 ## Why it works
 
-- **You work at a higher level.** You decide what matters and what good looks like. You go as deep as you like into one thing, and come back up. What Regular Staff is has the whole idea on one page.
+- **Ten agents are as easy as one.** Most of the work goes on without you, so one more agent is not one more thing to follow. Run many Workers at once
+- **The work is reliable before you see it.** An agent that did not do the work checks it, your tests can run by themselves, and it goes back until it is right. How the work gets good
+- **You hold less in your head.** What needs you comes one thing at a time, with the point first, and the app is quiet when nothing does. How Regular Staff reduces cognitive load
+- **They need you less over time.** First you approve each answer to a customer. Later they can answer at night without you, and you look at a few if you want to. How Regular Staff becomes more autonomous without you losing control
+- **You go as deep as you like.** You decide what matters and what good looks like, step into the one thing that you care about, and come back up. What Regular Staff is has the whole idea on one page.
 - **Your staff can do almost anything.** They also find what there is to do, such as the bugs that your users write about. What your staff can do
 - **One place for your accounts.** Connect an account once and choose how it is used. Every agent has it, with the same permissions, on every computer. There are more than 1,700 services. Connections
 - **They work where you like.** Link your computers together, run everything in the cloud, or give one task a cloud computer of its own. More machines, Cloud computers
 - **You set it up by talking.** Tell them exactly how, or let them work it out. They ask when something is new, and remember the answer. You set it up by talking
-- **It is calm, by design.** Your attention goes to the right place. The whole app is designed so that you hold less in your head: one thing at a time, the point first, and quiet when nothing needs you. How Regular Staff reduces cognitive load
-- **The work gets good before you see it.** Somebody who did not do the work checks it, and it goes back until it is right. How the work gets good
-- **They need you less over time.** First you approve each answer to a customer. Later they can answer at night without you, and you look at a few if you want to. How Regular Staff becomes more autonomous without you losing control
 
 ## Begin
 
@@ -119,7 +118,7 @@ Download the app, press **Set up**, and say what you want done. That takes about
 
 If you want an idea for the first job, see Your first piece of work.
 
-To see how the app is arranged, read Who does what and How work moves.
+To see how so much can go on without you, read How work moves and Who does what.
 
 ## If you came with a question
 
@@ -138,11 +137,11 @@ To see how the app is arranged, read Who does what and How work moves.
 
 Address: https://regularstaff.com/docs/what-regular-staff-is
 
-Regular Staff is a Mac app where AI agents work for you like staff. Run them on your Mac, on your other computers and in the cloud, all from the same app. They get work done day and night, and you step in where you want to.
+Regular Staff is a Mac app where AI agents work for you like staff. Run them on your Mac, on your other computers and in the cloud, all from the same app. The whole point is this: **you run many more agents, the work that comes back is reliable, and less of it needs you.**
 
 So you work at a higher level, and go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
-An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. Good staff is different. They know what you want, see what has to be done, check each other's work, and come to you with the few things that only you can decide.
+An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. You have become the limit. In Regular Staff, the agents know what you want, see what has to be done, check each other's work, and come to you with the few things that only you can decide. So it is worth it to add the tenth agent, and the twentieth.
 
 ## You work at a higher level
 
@@ -164,7 +163,7 @@ You connect an account once, such as your mail, your calendar or your code, and 
 
 It is as simple as talking to a person in your team. Say what you want, and they work out the rest: from what is there already, such as your earlier mail, and from a question when only you know the answer. Or tell them exactly how you want it done. You do not need a package. See You set it up by talking.
 
-You begin with The Boss. It is your first Manager and your main one, the Manager of the Managers. Each Manager looks after one line of work, and a Worker does one piece of it.
+You begin with The Boss, and you can say everything there. Behind it, Managers keep the work going and check it, and Workers do it, so that you do not have to steer each agent. Who does what shows what each one takes off you.
 
 ## The app is designed for a clear head
 
@@ -267,6 +266,46 @@ How far they can go is your choice. Connections opens the door to your accounts,
 ## They get better at it for you
 
 What one person calls a good answer, another calls too long. Tell a Manager one time, and it writes that down and works that way from then on. How Regular Staff becomes more autonomous without you losing control shows how.
+
+---
+
+# Run many Workers at once
+
+Address: https://regularstaff.com/docs/run-many-workers-at-once
+
+Give out as many jobs as you have. Regular Staff sets no limit on how many Workers run at once, and you do not have to follow each one: a Manager runs them, and only what needs you comes to you.
+
+With ten chats, you are the one who keeps ten jobs moving. Here that is the job of a Manager.
+
+## Give them all to a Manager
+
+Say you work on an app, and you have ten things for it. Write them down as they come to mind, in one message:
+
+> Here are ten things for the app. Start all that can run now. Show me each change that people will see, and check the rest yourself.
+
+The Manager starts a Worker for each job, tells it what you want, and checks what comes back. If something is not right, it sends it back, and you never see the first try. You see the changes that you asked to see.
+
+## They do not get in each other's way
+
+Each Worker has its own copy of your code, so ten can work on the same app at the same time.
+
+Sometimes one job builds on another. "Sign in with Google" needs the signup screen that another Worker is repairing. Then the Manager lets the one wait for the other, and the rest go on. You can also say it yourself: "Start the Google sign-in after the signup button is done." Can two Workers break each other's work? says more.
+
+## You answer in one place
+
+You do not open ten chats. What needs you is in Review, one card after the other. Each card opens the work itself, with the agent that did it. You answer, and that Worker goes on. The others did not stop for it.
+
+So ten Workers can cost you a few answers, and not ten conversations.
+
+## Then add more
+
+Each of these makes room for the next ten:
+
+- **Let the Manager check more.** When you say yes to the same kind of thing again and again, hand it over: "Check these yourself from now on." Choose what to review helps you to pick.
+- **Say what must be true at the end, and why.** "Let people reset their password from the app. Today they write to us, and they wait a day." The Worker then finds the way without a question. Write a good Brief has more.
+- **Let the work start by itself.** A bug report or a new mail can start a Worker while you do something else. See Schedules.
+- **Add another line of work.** Your mail or your marketing can have its own Manager, beside the one for your app.
+- **Add a computer or another AI account.** More machines and AI accounts show how.
 
 ---
 
@@ -942,307 +981,11 @@ Open the page of The Boss. If your task waits, it says why: an agent is not read
 
 ---
 
-# Who does what
-
-Address: https://regularstaff.com/docs/who-does-what
-
-You do not have to run each agent yourself, because they are arranged like staff. You say what you want. One agent finds the right place for it, one looks after it, and one does it.
-
-## The three kinds of agent
-
-| Agent | Its part | You meet it when |
-| --- | --- | --- |
-| **The Boss** | Your first Manager and your main one, the Manager of the Managers. It takes any request and finds the right place for it. | You want something. It is your default. |
-| **Manager** | Looks after one line of work, such as your app. It starts Workers and checks what they make. | You talk about that line of work, or it needs a decision from you. |
-| **Worker** | Does one piece of work, then it is done. | Its result needs you, such as a design. |
-
-## Your part
-
-You say what you want, and you decide what you want to decide. A Manager can check the rest.
-
-You do not have to learn whom to ask. You begin with The Boss, and when something needs you, Review opens it with the agent that works on it.
-
-You do not need all three to begin. For one task, The Boss can start a Worker itself, without a Manager.
-
-## Where to go next
-
-- To see where you begin, read The Boss.
-- If you have several tasks with one aim, read Managers.
-- To know what an agent does while you are away, read Workers.
-- To see the path of one job, read How work moves.
-
----
-
-# The Boss
-
-Address: https://regularstaff.com/docs/the-boss
-
-The Boss is your first Manager and your main one, the Manager of the Managers. It is your default: say what you want, and it answers, or it finds the right place for the work.
-
-## Why it exists
-
-Each new piece of work first raises a question: which agent gets it? With many agents, that sorting becomes your job. The Boss does it for you.
-
-## Tell it in your own words
-
-The Boss is always first in the sidebar. Open it and say what you want, as it comes to mind. You do not have to set anything up first.
-
-## What it does with what you say
-
-| You say | The Boss |
-| --- | --- |
-| "What is waiting for me today?" | Looks, and answers. |
-| "The signup button does nothing on my phone." | Gives it to the Manager of your app, or starts a Worker itself. |
-| "From now on I want a newsletter every month." | Can make a new Manager for this line of work. |
-| "Keep this idea for later." | Writes it down as an idea. Nobody starts on it. |
-
-It sees all your Managers and Workers, so you can also ask it how things stand. And it can schedule work for later.
-
-## It keeps your words
-
-When a choice is yours, The Boss asks you. When it passes on what you want, it stays close to how you said it. You can read what it passed on: in the Brief of a Worker, or in the chat of a Manager.
-
-## You are not always with The Boss
-
-The Boss is where you begin, and not a gate that everything passes. Your attention goes to where the important work is. If a design needs you, Review opens the design, and your answer goes to the agent that made it. If you are on the page of the Manager of your app, you talk to that Manager.
-
-The Boss can also put a card first in Review, if it matters more than the others.
-
-## Details
-
-You can choose the model and the look of The Boss. You cannot delete it or archive it.
-
----
-
-# Managers
-
-Address: https://regularstaff.com/docs/managers
-
-A Manager looks after one line of work for you, such as your app, your mail or a product launch. It finds the work, hands it out, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
-
-## It learns how you like things
-
-You talk to a Manager in its own chat. Tell it what the work is for and what matters. It can look at what you did before, and it asks you when it needs something that only you know: "Do we give a discount to schools?"
-
-You say it one time. The Manager writes it down, reads it again each time it starts, and checks the next work against it. A note that you write on a result counts too: if it says how you like things in general, the Manager learns it. It uses your answer in cases that are close to it, and asks again when something is really new. You can also tell it more at any time, in your own words: "Say the price first." How Regular Staff becomes more autonomous without you losing control says more.
-
-A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a connected account, and then it updates by itself once a day.
-
-The page can have buttons too, for what you ask again and again. The page of a Manager shows how you shape it.
-
-## It also finds the work
-
-A Manager does not have to wait for your next idea. Ask the Manager of your app to read the mail from your users and the error reports, and it can find the bugs, put the worst first and start a Worker on each. What your staff can do shows how.
-
-## From a wish to finished work
-
-Say you tell the Manager of your app: "Sharing a page is too hard. Fix it. Show me the design before anyone builds it."
-
-1. The Manager starts a Worker to design a simpler way to share, and tells it what you want and why.
-2. You see the design. You say: "Good, but keep the link short."
-3. The Manager starts a second Worker to build it.
-4. That Worker hands in a plan. The Manager reads it, finds that it forgot the short link, and sends it back.
-5. You see the finished change.
-
-You wrote what you wanted and you judged what you care about. The rest went between the Manager and its Workers.
-
-## Who checks the work
-
-Work moves in stages, and each stage ends with a result. When a Manager starts a Worker, those results go to the Manager. It accepts them or sends them back.
-
-The ones that matter to you come to you. Say which ones, as in "Show me the design before anyone builds it." The Manager can also bring you a result because it needs your decision. You can set the Reviewers of a piece of work yourself.
-
-You can also let a Manager start the work and finish it without you. How Regular Staff becomes more autonomous without you losing control shows how.
-
-## You can always look
-
-What you must decide comes to Review. For the rest, open the Manager. Its page shows where the work stands. In the sidebar, its Workers are under it, and you can open any of them and step in.
-
-## When to make one
-
-Make one for each part of your work that goes on: your app, your mail, the launch in May. Each one learns its own work, and they run side by side.
-
-Ask The Boss: "Make a Manager for the launch in May." It asks you one to three easy questions, and begins. A single task can go to The Boss itself. For code, there is a package with the steps ready from the start.
-
-## When the work ends
-
-Archive the Manager. It stops, and moves from the sidebar to Archived, in Settings.
-
-- Its chat, its page, its files and its finished work stay readable.
-- Work that is not finished, also work in the backlog, moves to The Boss or to another Manager that you choose. It goes on there.
-
-You can restore the Manager later, with the same chat. The work that moved stays where it went.
-
----
-
-# The page of a Manager
-
-Address: https://regularstaff.com/docs/the-page-of-a-manager
-
-Each Manager keeps a page for you. You open it and see how the work stands, and you start what you often need with one press. What is on the page is up to you: say what you want to see, and the Manager puts it there.
-
-## See how the work stands
-
-Say you have a Manager for your shop. Click it in the sidebar. Its page shows what it works on now, with its Workers, and below that what matters for the shop: the orders, what is late, what comes next.
-
-The Manager keeps this up to date as part of its work. The chat is next to it if you want to know more.
-
-## Say what you want to see
-
-Tell the Manager in its chat, in your own words:
-
-> Show the orders by week on your page. Under that, list the suppliers that are late, the latest first.
-
-The Manager changes the page. If it is not what you meant, say so: "Put the late suppliers at the top."
-
-## Charts that stay up to date
-
-Connect your shop, and the chart takes the orders from there. It gets new numbers by itself. Connections says how that works.
-
-## A plan or a picture that works on the page
-
-Some things are easier to see in a form of their own. Describe it:
-
-> Make a plan of the spring sale. Show each week, and what must be ready. When I click a week, show me the details.
-
-The Manager makes it, and it stands on the page. You click a week right there, or open the plan on the full screen.
-
-## Start work with one press
-
-You see on the page that two suppliers are late. You want to write to them, and you will want that again next month. So ask for a button:
-
-> Give me a button "Write to the late suppliers". It starts a Worker that writes to each one and asks for a new date. Show me the mails before they go out.
-
-From now on, you press the button and a Worker starts. The mails come to you in Review, as you asked.
-
-You say what a button does:
-
-- **Start a Worker,** now or at the next time that you name, such as 9 in the morning.
-- **Send the Manager a message,** such as "Compare this week with last week." The answer comes in the chat.
-- **Ask you something first,** such as which supplier you mean.
-
-A button is for work that you start yourself. For work that starts on its own, such as every Monday, use Schedules.
-
-## The Boss has a page too
-
-The Boss keeps a page in the same way. It is a good place for what goes across all your Managers, such as the orders of the shop next to the launch in May.
-
-The Boss can also make the last page of Review, the one that you see when no card is open. Tell it:
-
-> When I am done with Review, show me the orders by week, how many cards each Manager has for me, and the button for the late suppliers.
-
-**Review new** and **Review skipped** stay on that page, and **Standard page** brings back the usual one at any time.
-
-Buttons and your own last page of Review work on your computer. You can read the page of a Manager on your iPhone too.
-
----
-
-# Workers
-
-Address: https://regularstaff.com/docs/workers
-
-A Worker has one job and takes it to the end. What needs you comes to you on the way, and the rest goes on without you.
-
-A Worker is an agent that The Boss or a Manager starts to do one piece of work. You set up nothing. You see it in the sidebar, under the one that started it.
-
-It has only that job, so you can judge its result on its own.
-
-## How it works
-
-Say you ask for this: "Let people reset their password from the app." A Manager starts a Worker for it.
-
-The job is written down as a Ticket, and it is cut into stages. A stage ends with something that you can judge. The type of the Worker sets the stages. A Coder, for example, says what it will change before it writes code.
-
-Each stage can have a Reviewer: you, The Boss or the Manager. You choose the stages that come to you, and a Manager takes the others. So your time goes to the moments where your word counts.
-
-In this example, you are the Reviewer of the plan and of the finished change. You read the plan and say yes. The Worker builds the change, checks it and shows you the result.
-
-The Worker works in its own folder. For code, it works on its own copy of your project, so you and other Workers can go on with your own work. Projects and code says how a change gets back.
-
-## What reaches you
-
-What needs your answer comes to Review:
-
-- a result at one of your stages
-- a question
-- a request for permission to do something
-
-## When you do look
-
-Two things do not come to Review. The sidebar marks both.
-
-The first is a **Paired** stage, which you and the Worker go through together. Open the Worker and answer in its chat.
-
-The second is a Worker that fails. It shows **Errored**. Open it and read what went wrong. If it names something that you can fix, fix that first. Then press **Restart and retry**. The Worker starts again on the same job.
-
-You can also look at any time, just because you want to. Open the Worker to read its results and its conversation. You can write to it while it works. Talk to an agent says how.
-
----
-
-# The look of your staff
-
-Address: https://regularstaff.com/docs/the-look-of-your-staff
-
-Each Manager has its own character and color, and so does The Boss. Give each one a look that you know at once, and you find the right one without reading a name.
-
-## Everyone starts with a look
-
-A new Manager comes with a character, eyes and a color. Regular Staff picks the ones that your staff uses least, so you can tell your Managers apart from the first day. A Manager from a package brings a look of its own.
-
-The look is there so that you have less to read and remember. How Regular Staff reduces cognitive load says more.
-
-## Change a look
-
-Say you have a Manager for your mail. It came as a kettle, but a ghost in blue says "mail" to you.
-
-1. Open the Manager and press the character next to its name.
-2. Pick a **Colour**, a **Character** and **Eyes**. You see each choice at once.
-3. Press **Done**.
-
-No idea yet? Press the shuffle button until you like what you see. The reset button brings back the first look.
-
-You can do this on your computer and in the iPhone app. On your computer, a Manager can also be **Black and white**. Then only the character loses its color. The page of the Manager keeps it.
-
-## You see it everywhere
-
-From now on, the blue ghost is your mail. It stands on the Manager's card in the sidebar and on its page. When work from your mail comes to Review, it comes in blue too. The new look is on all your devices.
-
-## The Boss has a look too
-
-You choose the look of The Boss when you set up Regular Staff. To change it later, open The Boss and press its character, in the same way.
-
-## Choose how much color you see
-
-On your computer, open Settings, Appearance. **Colour** has three choices:
-
-| Choice | What you see |
-| --- | --- |
-| **Full** | The strongest colors. |
-| **Calm** | Softer colors around the page, on the cards and on the characters. The app starts with this one. |
-| **Still** | As soft as Calm, and the frame around the page has no color. |
-
-The marks for what needs you keep their full color in all three. So even on a quiet screen, you see at once that your mail needs you. Each device keeps its own choice.
-
-## Put your staff on your laptop
-
-You can have your staff as real stickers. The app makes the pictures, and a print shop in the UK prints them. One order is ten stickers, with up to five different characters.
-
-1. On your computer, open Settings, **Order stickers**. The Boss and your first Managers are already there.
-2. Press a sticker to change it. You can take the look of anyone on your staff, or make a new one. Your Managers keep their own look.
-3. Press **Save the five pictures**. They go to your Downloads.
-4. Press **Open the shop**. The size and the number are already chosen. Matte stickers stay on for good, so choose gloss if you want to peel them off later.
-5. Add the pictures, and pay in the shop.
-6. The shop sends you a preview by email. Approve it, and your stickers are printed.
-
-Now the blue ghost is on your laptop too.
-
----
-
 # How work moves
 
 Address: https://regularstaff.com/docs/how-work-moves
 
-Each job moves in steps, and comes to you at the ones that matter to you. The rest goes on without you, so your attention goes where you are needed.
+Each job moves in steps, and comes to you at the ones that matter to you. The rest goes on without you, checked by another agent if you like. That is why many jobs can move at the same time, and you still have a clear head.
 
 ## The path of a job
 
@@ -1270,7 +1013,7 @@ You can also step in yourself. Talk to an agent says how to write to a Worker wh
 
 Address: https://regularstaff.com/docs/tickets
 
-A Ticket is one job, written down, with one Worker to do it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a Worker. Open a Worker, and you see its Ticket and your chat with the agent.
+A Ticket holds one job, so that you do not have to hold it in your head: what you asked for, what was made and what was decided. One Worker does it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a Worker. Open a Worker, and you see its Ticket and your chat with the agent.
 
 ## Why a chat is not enough
 
@@ -1316,7 +1059,7 @@ Your own jobs can have other stages, and you choose who decides each one. Review
 
 Address: https://regularstaff.com/docs/stages
 
-A Worker does its job in stages, and each stage ends with a result that you can judge. One example is "What Changes". Its result is a plan: what the Worker wants to change, before it changes it.
+Stages let an agent work for a long time without you, and still come back with what you meant. A Worker does its job step by step, and each step ends with a result that can be checked. One example is "What Changes". Its result is a plan: what the Worker wants to change, before it changes it.
 
 You choose which of these results come to you. They arrive in Review when it is your turn, and all the other stages go on without you.
 
@@ -1492,7 +1235,7 @@ For the checks on GitHub, connect your account in Connections. Ship a change to 
 
 Address: https://regularstaff.com/docs/reviewers
 
-Reviewers decide what reaches you. The results that matter to you come to you, and somebody else takes care of the rest.
+With Reviewers, the work is checked and you do not have to be the one who checks it. The results that matter to you come to you, and somebody else takes care of the rest.
 
 At the end of each stage, a Worker hands in a result. The Reviewer of that stage says yes to it, or sends it back. The Reviewer is you, the Manager of the Worker, another agent, or nobody, which the app calls **No review**. For a Worker without a Manager, The Boss takes that place. You can change the Reviewer of each stage that is not finished.
 
@@ -1902,6 +1645,311 @@ Here the server goes first, so that it can save a note before the app sends one.
 
 ---
 
+# Who does what
+
+Address: https://regularstaff.com/docs/who-does-what
+
+You can run many agents, because you do not have to run each one. Every agent needs somebody who gives it work, keeps it going and checks what it makes. In a chat, that is you. Here, other agents do it, and you keep the part that you care about.
+
+## What each one takes off you
+
+| Agent | What you do not have to do | You meet it when |
+| --- | --- | --- |
+| **The Boss** | Sort the work. Say anything to it, and it finds the right place for it. | You want something. It is your default. |
+| **Manager** | Follow ten agents. It hands out the work for one thing, such as your app, checks what comes back and remembers how you like it. | You talk about that line of work, or it needs a decision from you. |
+| **Worker** | The work itself. It takes one job to the end, then it is done. | Its result needs you, such as a design. |
+
+## Each one does something else
+
+More agents do not do the same work twice. A Manager does not need to write code: it reads a short plan or result, and decides. The Worker does the long part, one time, and knows only its own job. You can also give each of them a model that fits. So the same work uses about as much of your plan as in any other app.
+
+## Your part
+
+You say what you want, and you decide what you want to decide. A Manager can check the rest.
+
+There are no ranks to go through. You begin with The Boss, and when something needs you, Review opens it with the agent that works on it. You can write to any agent yourself.
+
+You do not need all three to begin. For one task, The Boss can start a Worker itself, without a Manager.
+
+## Where to go next
+
+- To give out many jobs at the same time, read Run many Workers at once.
+- To see where you begin, read The Boss.
+- To let go of a whole line of work, read Managers.
+- To know what an agent does while you are away, read Workers.
+- To see the path of one job, read How work moves.
+
+---
+
+# The Boss
+
+Address: https://regularstaff.com/docs/the-boss
+
+The Boss is the one place where you say what you want, however many agents work for you. It answers, or it finds the right place for the work. It is your first Manager and your main one, the Manager of the Managers.
+
+## Why it exists
+
+Each new piece of work first raises a question: which agent gets it? With many agents, that sorting becomes your job, and it grows with each agent that you add. The Boss does it for you, and you speak to one place, with two agents or with twenty.
+
+## Tell it in your own words
+
+The Boss is always first in the sidebar. Open it and say what you want, as it comes to mind. You do not have to set anything up first.
+
+## What it does with what you say
+
+| You say | The Boss |
+| --- | --- |
+| "What is waiting for me today?" | Looks, and answers. |
+| "The signup button does nothing on my phone." | Gives it to the Manager of your app, or starts a Worker itself. |
+| "From now on I want a newsletter every month." | Can make a new Manager for this line of work. |
+| "Keep this idea for later." | Writes it down as an idea. Nobody starts on it. |
+
+It sees all your Managers and Workers, so you can also ask it how things stand. And it can schedule work for later.
+
+## It keeps your words
+
+When a choice is yours, The Boss asks you. When it passes on what you want, it stays close to how you said it. You can read what it passed on: in the Brief of a Worker, or in the chat of a Manager.
+
+## You are not always with The Boss
+
+The Boss is where you begin, and not a gate that everything passes. Your attention goes to where the important work is. If a design needs you, Review opens the design, and your answer goes to the agent that made it. If you are on the page of the Manager of your app, you talk to that Manager.
+
+The Boss can also put a card first in Review, if it matters more than the others.
+
+## Details
+
+You can choose the model and the look of The Boss. You cannot delete it or archive it.
+
+---
+
+# Managers
+
+Address: https://regularstaff.com/docs/managers
+
+A Manager is how you run many agents without following them. It looks after one line of work for you, such as your app, your mail or a product launch: it finds the work, hands it out, checks it, and learns how you like things. You talk about what you want, and go into the detail only where you want to.
+
+## It learns how you like things
+
+You talk to a Manager in its own chat. Tell it what the work is for and what matters. It can look at what you did before, and it asks you when it needs something that only you know: "Do we give a discount to schools?"
+
+You say it one time. The Manager writes it down, reads it again each time it starts, and checks the next work against it. A note that you write on a result counts too: if it says how you like things in general, the Manager learns it. It uses your answer in cases that are close to it, and asks again when something is really new. You can also tell it more at any time, in your own words: "Say the price first." How Regular Staff becomes more autonomous without you losing control says more.
+
+A Manager has a page of its own, which shows where the work stands. The page can also show charts, such as the orders of your shop by week. A chart can read a connected account, and then it updates by itself once a day.
+
+The page can have buttons too, for what you ask again and again. The page of a Manager shows how you shape it.
+
+## It also finds the work
+
+A Manager does not have to wait for your next idea. Ask the Manager of your app to read the mail from your users and the error reports, and it can find the bugs, put the worst first and start a Worker on each. What your staff can do shows how.
+
+## From a wish to finished work
+
+Say you tell the Manager of your app: "Sharing a page is too hard. Fix it. Show me the design before anyone builds it."
+
+1. The Manager starts a Worker to design a simpler way to share, and tells it what you want and why.
+2. You see the design. You say: "Good, but keep the link short."
+3. The Manager starts a second Worker to build it.
+4. That Worker hands in a plan. The Manager reads it, finds that it forgot the short link, and sends it back.
+5. You see the finished change.
+
+Two agents worked, and one mistake was found and repaired before you saw anything. You wrote what you wanted and you judged what you care about. The rest went on without you.
+
+## Who checks the work
+
+Work moves in stages, and each stage ends with a result. When a Manager starts a Worker, those results go to the Manager. It accepts them or sends them back.
+
+The ones that matter to you come to you. Say which ones, as in "Show me the design before anyone builds it." The Manager can also bring you a result because it needs your decision. You can set the Reviewers of a piece of work yourself.
+
+You can also let a Manager start the work and finish it without you. How Regular Staff becomes more autonomous without you losing control shows how.
+
+## It does not do the work twice
+
+A Manager does not need to write code or read all of it. It reads what a Worker hands in, which is short, and decides. The long part happens one time, in the Worker. So its part is the smaller one, and it can save the larger one: a wrong plan that it sends back is never built. Costs and limits says more.
+
+## You can always look
+
+What you must decide comes to Review. For the rest, open the Manager. Its page shows where the work stands. In the sidebar, its Workers are under it, and you can open any of them and step in.
+
+## When to make one
+
+Make one for each part of your work that goes on: your app, your mail, the launch in May. Each one learns its own work, and they run side by side.
+
+Ask The Boss: "Make a Manager for the launch in May." It asks you one to three easy questions, and begins. A single task can go to The Boss itself. For code, there is a package with the steps ready from the start.
+
+## When the work ends
+
+Archive the Manager. It stops, and moves from the sidebar to Archived, in Settings.
+
+- Its chat, its page, its files and its finished work stay readable.
+- Work that is not finished, also work in the backlog, moves to The Boss or to another Manager that you choose. It goes on there.
+
+You can restore the Manager later, with the same chat. The work that moved stays where it went.
+
+---
+
+# The page of a Manager
+
+Address: https://regularstaff.com/docs/the-page-of-a-manager
+
+Each Manager keeps a page for you. You open it and see how the work stands, and you start what you often need with one press. What is on the page is up to you: say what you want to see, and the Manager puts it there.
+
+## See how the work stands
+
+Say you have a Manager for your shop. Click it in the sidebar. Its page shows what it works on now, with its Workers, and below that what matters for the shop: the orders, what is late, what comes next.
+
+The Manager keeps this up to date as part of its work. The chat is next to it if you want to know more.
+
+## Say what you want to see
+
+Tell the Manager in its chat, in your own words:
+
+> Show the orders by week on your page. Under that, list the suppliers that are late, the latest first.
+
+The Manager changes the page. If it is not what you meant, say so: "Put the late suppliers at the top."
+
+## Charts that stay up to date
+
+Connect your shop, and the chart takes the orders from there. It gets new numbers by itself. Connections says how that works.
+
+## A plan or a picture that works on the page
+
+Some things are easier to see in a form of their own. Describe it:
+
+> Make a plan of the spring sale. Show each week, and what must be ready. When I click a week, show me the details.
+
+The Manager makes it, and it stands on the page. You click a week right there, or open the plan on the full screen.
+
+## Start work with one press
+
+You see on the page that two suppliers are late. You want to write to them, and you will want that again next month. So ask for a button:
+
+> Give me a button "Write to the late suppliers". It starts a Worker that writes to each one and asks for a new date. Show me the mails before they go out.
+
+From now on, you press the button and a Worker starts. The mails come to you in Review, as you asked.
+
+You say what a button does:
+
+- **Start a Worker,** now or at the next time that you name, such as 9 in the morning.
+- **Send the Manager a message,** such as "Compare this week with last week." The answer comes in the chat.
+- **Ask you something first,** such as which supplier you mean.
+
+A button is for work that you start yourself. For work that starts on its own, such as every Monday, use Schedules.
+
+## The Boss has a page too
+
+The Boss keeps a page in the same way. It is a good place for what goes across all your Managers, such as the orders of the shop next to the launch in May.
+
+The Boss can also make the last page of Review, the one that you see when no card is open. Tell it:
+
+> When I am done with Review, show me the orders by week, how many cards each Manager has for me, and the button for the late suppliers.
+
+**Review new** and **Review skipped** stay on that page, and **Standard page** brings back the usual one at any time.
+
+Buttons and your own last page of Review work on your computer. You can read the page of a Manager on your iPhone too.
+
+---
+
+# Workers
+
+Address: https://regularstaff.com/docs/workers
+
+A Worker is an agent with one job, and it takes that job to the end. What needs you comes to you on the way, and the rest goes on without you. So you can have as many at work as you have jobs.
+
+One job for each agent also makes the work better. The Worker has nothing else on its mind, and you can judge its result on its own.
+
+You set up nothing. The Boss or a Manager starts the Worker, and you see it in the sidebar.
+
+## How it works
+
+Say you ask for this: "Let people reset their password from the app." A Manager starts a Worker for it.
+
+The job is written down as a Ticket, and it is cut into stages. A stage ends with something that you can judge. The type of the Worker sets the stages. A Coder, for example, says what it will change before it writes code.
+
+Each stage can have a Reviewer: you, The Boss or the Manager. You choose the stages that come to you, and a Manager takes the others. So your time goes to the moments where your word counts.
+
+In this example, you are the Reviewer of the plan and of the finished change. You read the plan and say yes. The Worker builds the change, checks it and shows you the result.
+
+The Worker works in its own folder. For code, it works on its own copy of your project, so you and other Workers can go on with your own work. Projects and code says how a change gets back.
+
+## What reaches you
+
+What needs your answer comes to Review:
+
+- a result at one of your stages
+- a question
+- a request for permission to do something
+
+## When you do look
+
+Two things do not come to Review. The sidebar marks both.
+
+The first is a **Paired** stage, which you and the Worker go through together. Open the Worker and answer in its chat.
+
+The second is a Worker that fails. It shows **Errored**. Open it and read what went wrong. If it names something that you can fix, fix that first. Then press **Restart and retry**. The Worker starts again on the same job.
+
+You can also look at any time, just because you want to. Open the Worker to read its results and its conversation. You can write to it while it works. Talk to an agent says how.
+
+---
+
+# The look of your staff
+
+Address: https://regularstaff.com/docs/the-look-of-your-staff
+
+Each Manager has its own character and color, and so does The Boss. Give each one a look that you know at once, and you find the right one without reading a name.
+
+## Everyone starts with a look
+
+A new Manager comes with a character, eyes and a color. Regular Staff picks the ones that your staff uses least, so you can tell your Managers apart from the first day. A Manager from a package brings a look of its own.
+
+The look is there so that you have less to read and remember. How Regular Staff reduces cognitive load says more.
+
+## Change a look
+
+Say you have a Manager for your mail. It came as a kettle, but a ghost in blue says "mail" to you.
+
+1. Open the Manager and press the character next to its name.
+2. Pick a **Colour**, a **Character** and **Eyes**. You see each choice at once.
+3. Press **Done**.
+
+No idea yet? Press the shuffle button until you like what you see. The reset button brings back the first look.
+
+You can do this on your computer and in the iPhone app. On your computer, a Manager can also be **Black and white**. Then only the character loses its color. The page of the Manager keeps it.
+
+## You see it everywhere
+
+From now on, the blue ghost is your mail. It stands on the Manager's card in the sidebar and on its page. When work from your mail comes to Review, it comes in blue too. The new look is on all your devices.
+
+## The Boss has a look too
+
+You choose the look of The Boss when you set up Regular Staff. To change it later, open The Boss and press its character, in the same way.
+
+## Choose how much color you see
+
+On your computer, open Settings, Appearance. **Colour** has three choices:
+
+| Choice | What you see |
+| --- | --- |
+| **Full** | The strongest colors. |
+| **Calm** | Softer colors around the page, on the cards and on the characters. The app starts with this one. |
+| **Still** | As soft as Calm, and the frame around the page has no color. |
+
+The marks for what needs you keep their full color in all three. So even on a quiet screen, you see at once that your mail needs you. Each device keeps its own choice.
+
+## Put your staff on your laptop
+
+You can have your staff as real stickers. The app makes the pictures, and a print shop in the UK prints them. One order is ten stickers, with up to five different characters.
+
+1. On your computer, open Settings, **Order stickers**. The Boss and your first Managers are already there.
+2. Press a sticker to change it. You can take the look of anyone on your staff, or make a new one. Your Managers keep their own look.
+3. Press **Save the five pictures**. They go to your Downloads.
+4. Press **Open the shop**. The size and the number are already chosen. Matte stickers stay on for good, so choose gloss if you want to peel them off later.
+5. Add the pictures, and pay in the shop.
+6. The shop sends you a preview by email. Approve it, and your stickers are printed.
+
+Now the blue ghost is on your laptop too.
+
+---
+
 # Ship a change to your code
 
 Address: https://regularstaff.com/docs/ship-a-change-to-your-code
@@ -2259,46 +2307,6 @@ The easy way is to tell the Manager, in your own words:
 You can also change one piece of work yourself. Open its Worker and choose the **Reviewer** next to a stage that is not finished. **You** is you, and with **No review** the work goes on by itself.
 
 With fewer cards to read, you have room for more work. Run many Workers at once shows how to use it.
-
----
-
-# Run many Workers at once
-
-Address: https://regularstaff.com/docs/run-many-workers-at-once
-
-Give out as many jobs as you have. Regular Staff sets no limit on how many Workers run at once, and you do not have to follow each one: a Manager runs them, and only what needs you comes to you.
-
-With ten chats, you are the one who keeps ten jobs moving. Here that is the job of a Manager.
-
-## Give them all to a Manager
-
-Say you work on an app, and you have ten things for it. Write them down as they come to mind, in one message:
-
-> Here are ten things for the app. Start all that can run now. Show me each change that people will see, and check the rest yourself.
-
-The Manager starts a Worker for each job, tells it what you want, and checks what comes back. If something is not right, it sends it back, and you never see the first try. You see the changes that you asked to see.
-
-## They do not get in each other's way
-
-Each Worker has its own copy of your code, so ten can work on the same app at the same time.
-
-Sometimes one job builds on another. "Sign in with Google" needs the signup screen that another Worker is repairing. Then the Manager lets the one wait for the other, and the rest go on. You can also say it yourself: "Start the Google sign-in after the signup button is done." Can two Workers break each other's work? says more.
-
-## You answer in one place
-
-You do not open ten chats. What needs you is in Review, one card after the other. Each card opens the work itself, with the agent that did it. You answer, and that Worker goes on. The others did not stop for it.
-
-So ten Workers can cost you a few answers, and not ten conversations.
-
-## Then add more
-
-Each of these makes room for the next ten:
-
-- **Let the Manager check more.** When you say yes to the same kind of thing again and again, hand it over: "Check these yourself from now on." Choose what to review helps you to pick.
-- **Say what must be true at the end, and why.** "Let people reset their password from the app. Today they write to us, and they wait a day." The Worker then finds the way without a question. Write a good Brief has more.
-- **Let the work start by itself.** A bug report or a new mail can start a Worker while you do something else. See Schedules.
-- **Add another line of work.** Your mail or your marketing can have its own Manager, beside the one for your app.
-- **Add a computer or another AI account.** More machines and AI accounts show how.
 
 ---
 
@@ -3282,7 +3290,14 @@ You can also run your agents in the cloud. You then pay for the server, at the c
 
 ## The same work uses about as much as in any other app
 
-A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. The Boss and your Managers use a part of it too, for the planning and the checks that you would otherwise do yourself.
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice.
+
+More agents do not mean that the same work is done more than once. Different agents are for different things:
+
+- **A Manager does not write the code.** It reads a plan or a result, which is short, and says yes or sends it back. The long work, such as reading and changing your code, happens one time, in the Worker.
+- **A Worker has only its own job.** Its chat stays about that one thing. In one long chat for everything, the agent takes all the earlier work along with each new step.
+- **Each one can have the model that fits.** Give the strong model to the hard work, and a smaller one to the rest.
+- **A mistake is found early.** To correct a plan takes a few lines. To build the wrong thing and build it again takes much more.
 
 ## How you pay your AI company
 
@@ -3364,7 +3379,7 @@ Choose **This Mac** to try it today. Choose **My server + this Mac** for work at
 
 Address: https://regularstaff.com/docs/how-is-this-different-from-claude-code-or-codex-alone
 
-Claude Code and Codex are agents. Regular Staff is the app that runs them, on your Mac or in the cloud, and makes them work for you like staff: other agents find the work, hand it out, check it, and learn how you like it. So you work at a higher level, and go into the detail where you want to.
+With Regular Staff, you run many more Claude Code and Codex agents, and each one needs less from you. They work for you like staff, on your Mac or in the cloud: other agents find the work, hand it out, check it, and learn how you like it. So you work at a higher level, and go into the detail where you want to.
 
 ## Why
 
@@ -3541,7 +3556,7 @@ Yes, Regular Staff is free. Your agents use the AI plan that you already have.
 
 Regular Staff works with the AI that you already pay for. It runs agents such as Claude Code and Codex with your own sign-in, so their work counts against your plan, as it does when you use them yourself.
 
-A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. Costs and limits says more. If you sign in with an API key, you pay for each use instead of a plan.
+A piece of work uses about as much as it does in any other app that runs the same agent. You use more of your plan when you get more done, and how much you give out is your choice. A Manager does not do the work a second time: it reads short results, and the Worker does the long part. Costs and limits says more. If you sign in with an API key, you pay for each use instead of a plan.
 
 ## What to do
 
@@ -3555,7 +3570,7 @@ To sign in, read Can I use my Claude or ChatGPT plan?.
 
 Address: https://regularstaff.com/docs/regular-staff-and-ai-bots
 
-With Regular Staff, you get a whole staff in one app. AI agents find the work, do it, check each other and learn how you like it. You say what matters, and come in where your taste or your decision counts.
+With Regular Staff, you get more done by more agents, and you do less yourself. It is a whole staff in one app: AI agents find the work, do it, check each other and learn how you like it. You say what matters, and come in where your taste or your decision counts.
 
 An assistant helps you with your list. But you still write the list, look at each result and start the next thing. That is the part that a staff takes off you.
 
@@ -3617,7 +3632,7 @@ _Checked on 25 December 2026. The links go to each maker's own pages._
 
 Address: https://regularstaff.com/docs/regular-staff-and-coding-apps
 
-With Regular Staff, you get a staff that builds your app with you. Agents such as Claude Code and Codex find the work, do it and check each other. You say what you want, and go into the detail where you want to.
+With Regular Staff, you run more coding agents and watch less. Agents such as Claude Code and Codex find the work, do it and check each other, like a staff that builds your app with you. You say what you want, and go into the detail where you want to.
 
 One agent in a chat is easy. With ten, you go from chat to chat: read this one, answer that one, tell the third what comes next. The agents are fast, and you have become the slow part. A Manager takes that over.
 
@@ -4191,7 +4206,7 @@ _Checked on 25 December 2026. What we say about Conductor comes from its [websit
 
 Address: https://regularstaff.com/docs/regular-staff-and-capy
 
-Regular Staff gives you a Manager that hands out the work, checks it and brings you what needs you. Capy has an agent like this too, called a Captain. In Regular Staff, each job also has set steps from its start, and you choose who approves each one: you, the Manager, another agent or nobody.
+With Regular Staff, you run many agents at once and see only what needs you. A Manager hands out the work, checks it and brings you the few things that are yours to decide. Capy has an agent like this too, called a Captain. In Regular Staff, each job also has set steps from its start, and you choose who approves each one: you, the Manager, another agent or nobody.
 
 ## What Capy is known for, your staff does too
 

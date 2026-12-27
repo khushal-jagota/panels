@@ -1,7 +1,7 @@
 ---
 description: Choose which results come to you, and who takes care of the rest.
 ---
-Reviewers decide what reaches you. The results that matter to you come to you, and somebody else takes care of the rest.
+With Reviewers, the work is checked and you do not have to be the one who checks it. The results that matter to you come to you, and somebody else takes care of the rest.
 
 At the end of each [[Stages|stage]], a [[Workers|Worker]] hands in a result. The Reviewer of that stage says yes to it, or sends it back. The Reviewer is you, the [[Managers|Manager]] of the Worker, another agent, or nobody, which the app calls **No review**. For a Worker without a Manager, [[The Boss]] takes that place. You can change the Reviewer of each stage that is not finished.
 

@@ -1,11 +1,11 @@
 ---
-description: A Mac app where AI agents work for you like staff, so that you work at a higher level.
+description: A Mac app where AI agents work for you like staff, so that you run more of them and do less yourself.
 ---
-Regular Staff is a Mac app where AI agents work for you like staff. Run them on your Mac, on your other computers and in the cloud, all from the same app. They get work done day and night, and you step in where you want to.
+Regular Staff is a Mac app where AI agents work for you like staff. Run them on your Mac, on your other computers and in the cloud, all from the same app. The whole point is this: **you run many more agents, the work that comes back is reliable, and less of it needs you.**
 
 So you work at a higher level, and go into the detail only where you are needed or want to be. More gets done, and you have to do less.
 
-An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. Good staff is different. They know what you want, see what has to be done, check each other's work, and come to you with the few things that only you can decide.
+An agent in a chat waits for you. You ask, you check what it made, and tomorrow you ask again. With ten agents, you spend your day in ten chats, and each new agent can give you less than the one before. You have become the limit. In Regular Staff, the agents know what you want, see what has to be done, check each other's work, and come to you with the few things that only you can decide. So it is worth it to add the tenth agent, and the twentieth.
 
 ## You work at a higher level
 
@@ -27,7 +27,7 @@ You connect an account once, such as your mail, your calendar or your code, and 
 
 It is as simple as talking to a person in your team. Say what you want, and they work out the rest: from what is there already, such as your earlier mail, and from a question when only you know the answer. Or tell them exactly how you want it done. You do not need a package. See [[You set it up by talking]].
 
-You begin with [[The Boss]]. It is your first Manager and your main one, the Manager of the Managers. Each [[Managers|Manager]] looks after one line of work, and a [[Workers|Worker]] does one piece of it.
+You begin with [[The Boss]], and you can say everything there. Behind it, [[Managers]] keep the work going and check it, and [[Workers]] do it, so that you do not have to steer each agent. [[Who does what]] shows what each one takes off you.
 
 ## The app is designed for a clear head
 
