@@ -889,37 +889,38 @@ test('each text stays in its own part of a note', async () => {
   expect(await file()).toEqual({ state: 'done', attempts: 0 });
 });
 
-// Risk: after a restore, the notes of the last days never come again, or a note comes twice.
-test('work from after the copy is done again, once', async () => {
-  const { database, pages, work_after, go_back_to, state, options } = learning_with(({ size }) =>
-    size === 'small' ? READING : 'DONE',
-  );
-  const talk = [{ by: 'user', text: 'Say what to do.' }] as const;
-  add_invented_ticket(database, ticket({ talk }));
-  await work_after();
-  const old = new Map(pages);
-  await work_after(600);
-  const copied_at = options().now;
-  const present = add_invented_ticket(database, ticket({ talk, done_at: START + 60 }));
-  const gone = add_invented_ticket(database, ticket({ talk, done_at: START + 90 }));
-  await work_after(600);
-  const all = new Map(pages);
-  expect(all.size).toBe(3);
-
-  // The note of one of them was saved before the copy, and its work ended after it.
-  for (const slug of [...pages.keys()])
-    if (!old.has(slug) && !slug.endsWith(present.replace('_', '-'))) pages.delete(slug);
-  pages.set([...old.keys()][0]!, 'not read again');
-  go_back_to(copied_at);
-  await work_after(60);
-  expect(new Set(pages.keys())).toEqual(new Set(all.keys()));
-  expect(pages.get([...old.keys()][0]!)).toBe('not read again');
-  expect(state(gone)).toEqual({ state: 'done', attempts: 0 });
-});
-
 // Risk: what the User says after the end of a Ticket, or to a Manager that is settled on the same day, is
-// lost. Or one Ticket gets two notes, so one remark counts twice.
-test('words after the end of the work are read once, in the one note of the work', async () => {
+// lost. Or one Ticket gets two notes, so one remark counts twice. Or after a restore, the notes of the last
+// days never come again, or a note comes twice.
+test('later words, and work from after a restored copy, are read once, in one note', async () => {
+  {
+    const { database, pages, work_after, go_back_to, state, options } = learning_with(({ size }) =>
+      size === 'small' ? READING : 'DONE',
+    );
+    const talk = [{ by: 'user', text: 'Say what to do.' }] as const;
+    add_invented_ticket(database, ticket({ talk }));
+    await work_after();
+    const old = new Map(pages);
+    await work_after(600);
+    const copied_at = options().now;
+    const present = add_invented_ticket(database, ticket({ talk, done_at: START + 60 }));
+    const gone = add_invented_ticket(database, ticket({ talk, done_at: START + 90 }));
+    await work_after(600);
+    const all = new Map(pages);
+    expect(all.size).toBe(3);
+
+    // The note of one of them was saved before the copy, and its work ended after it.
+    for (const slug of [...pages.keys()])
+      if (!old.has(slug) && !slug.endsWith(present.replace('_', '-'))) pages.delete(slug);
+    pages.set([...old.keys()][0]!, 'not read again');
+    go_back_to(copied_at);
+    await work_after(60);
+    expect(new Set(pages.keys())).toEqual(new Set(all.keys()));
+    expect(pages.get([...old.keys()][0]!)).toBe('not read again');
+    expect(state(gone)).toEqual({ state: 'done', attempts: 0 });
+  }
+  await close();
+
   let files = false;
   const { database, pages, asked, work_after, state } = learning_with(({ size, text }) => {
     if (size === 'small') return READING;
