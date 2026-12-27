@@ -87,6 +87,10 @@ final class ConnectionsTests: XCTestCase {
         for (service, authType) in [("github", "api_key"), ("gmail", "oauth2")] {
             XCTAssertEqual(question(service, authType), "Disconnect for every agent?")
         }
+        // An older home sends no note. A newer one says who can still use a disconnected key.
+        var away = Self.account("a", "sam@example.com")
+        away.disconnectNote = "Mac 1 is away."
+        XCTAssertEqual(away.disconnectQuestion, "Disconnect for every agent? Mac 1 is away.")
     }
 
     private static func account(_ id: String, _ name: String, authType: String = "oauth2") -> ConnectionAccount {

@@ -39,7 +39,7 @@ A background pass later turns edges into deliveries, so several commits stay dis
 
 At startup, each conversation publishes its status first, and the flags then follow it. Neither step reads the full history. A flag that rises at startup takes the time of the newest event, so an old failure sends no late alert.
 
-The flags are separate because the events are separate. Held as one flag, a message and an ask that arrived second would raise no edge and reach nobody. Questions and permission requests expire with their turn. A pending key request still needs an answer after the turn ends. A missing sign-in alerts for the one chat that has its row in Review, also when that is a Manager. It also alerts if a question or another sign-in of that chat already waits. Its move to another chat makes no alert. A question that comes after it makes an alert of its own.
+The flags are separate because the events are separate. Held as one flag, a message and an ask that arrived second would raise no edge and reach nobody. Questions and permission requests expire with their turn. A pending key request still needs an answer after the turn ends. It alerts one time for a Ticket, a Manager and the Chief, and makes no second alert while another question of that chat waits. A missing sign-in alerts for the one chat that has its row in Review, also when that is a Manager. It also alerts if a question or another sign-in of that chat already waits. Its move to another chat makes no alert. A question that comes after it makes an alert of its own.
 
 [Review](review.md) and “Needs an answer” both check the Chief’s current conversation for pending [key requests](connections.md#saved-keys). The switch controls only the alert, which contains no request details.
 

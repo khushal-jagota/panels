@@ -154,6 +154,16 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
       waiting.map(({ card_id }) => this.correct(card_id, () => ({ state: 'canceled' }))),
     );
   }
+  /** The cards of sub-agents show what became of their messages in the chats of the sub-agents. */
+  async settle_deliveries_of_subagents(): Promise<void> {
+    const { database, now } = this.runtime;
+    const all = database.read((sql) => connection_cards.settled_at_subagents(sql));
+    for (const { conversation_id, attempt_id, settled } of all)
+      await this.record(conversation_id, (tx) => {
+        const event = connection_cards.settle_attempt(tx, attempt_id, ...settled, now());
+        return { value: null, payloads: event === null ? [] : [event] };
+      });
+  }
   tell_agent(tx: TransactionSql, body: ConnectionCardRowBody, message: string): CardMutation {
     return this.send(tx, body, `${card_title(body.card)} (card ${body.card_id}). ${message}`);
   }

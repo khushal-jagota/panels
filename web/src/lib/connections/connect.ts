@@ -54,10 +54,12 @@ export const connectWithKey = (body: ConnectTarget & { account_id?: string; auth
 export const disconnect = (accountId: string): Promise<{ ended: boolean | null }> =>
   mutateJson(`${ROOT}/accounts/${accountId}`, { method: "DELETE", limitMs: CONNECT_LIMIT_MS });
 /** The login of a GitHub code counts on every machine, and its end can reach the other logins of the person. */
-export const disconnectQuestion = ({ service, auth_type }: Pick<ConnectionAccount, "service" | "auth_type">): string =>
-  service === "github" && auth_type === "short_code"
+export const disconnectQuestion = ({ service, auth_type, disconnect_note }: Pick<ConnectionAccount, "service" | "auth_type" | "disconnect_note">): string => {
+  const question = service === "github" && auth_type === "short_code"
     ? "Disconnect GitHub on every machine? This can also sign out gh in your own terminals."
     : "Disconnect for every agent?";
+  return disconnect_note ? `${question} ${disconnect_note}` : question;
+};
 export const changePermissions = (accountId: string, body: { permission?: ConnectionPermission; choices?: Record<string, ToolChoice> }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/accounts/${accountId}/permissions`, { method: "PATCH", body });
 /** The script asks again. A built-in script is off until a person approves it again. */

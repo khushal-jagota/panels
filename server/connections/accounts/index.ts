@@ -14,6 +14,7 @@ import type {
   ConnectStarted,
 } from '../../shared/connections.ts';
 import type { ConnectionCard } from '../../shared/conversationView.ts';
+import type { PendingSignIn } from '../cards/data.ts';
 import type { ConnectionCards } from '../cards/index.ts';
 import { CHECK_INTERVAL_SECONDS, CONNECT_ATTEMPT_SECONDS } from '../configuration.ts';
 import type { ConnectorAuth, ConnectorClient, ConnectorLogin } from '../connector/client.ts';
@@ -471,17 +472,32 @@ export class Accounts {
       if (this.runtime.logins.own_login(replaced) !== own_login)
         await this.runtime.ways(service).end_replaced(replaced);
     }
-    await cards.end_sign_ins(
+    await this.end_sign_ins(row, () => true);
+    return this.show(row.account_id);
+  }
+  private async end_sign_ins(
+    { account_id, service, service_name }: AccountRow,
+    is_for_new_account: (card: PendingSignIn) => boolean,
+  ): Promise<void> {
+    await this.runtime.cards.end_sign_ins(
       (card) =>
         card.service === service &&
-        (card.known_account_id === null || card.known_account_id === row.account_id),
-      `${row.service_name} is connected. Continue the work.`,
+        (card.known_account_id === null
+          ? is_for_new_account(card)
+          : card.known_account_id === account_id),
+      `${service_name} is connected. Continue the work.`,
       (body) => {
         body.state = 'connected';
-        if (body.card.type === 'sign_in') body.card.account_id = row.account_id;
+        if (body.card.type === 'sign_in') body.card.account_id = account_id;
       },
     );
-    return this.show(row.account_id);
+  }
+  /** The server can stop after a sign-in and before it ended the card of each chat. */
+  async end_finished_sign_ins(): Promise<void> {
+    for (const row of this.runtime.database.read(data.list_accounts))
+      if (row.state === 'active')
+        // An older account did not answer a card for an account that is gone.
+        await this.end_sign_ins(row, (card) => card.created_at <= row.created_at);
   }
   /** The account no longer uses this login, so a failure here changes nothing for the person. */
   private async forget_login(connector_id: string): Promise<void> {
@@ -524,6 +540,22 @@ export class Accounts {
       );
       return { ended: await this.runtime.ways(row.service).end(row) };
     });
+  }
+
+  /** The accounts whose login goes on at the service after `disconnect`. */
+  that_disconnect_cannot_end(): ReadonlySet<string> {
+    const rows = this.runtime.database.read(data.list_accounts);
+    return new Set(
+      rows
+        .filter(
+          (row) =>
+            !this.runtime.ways(row.service).can_end(
+              row,
+              rows.filter((other) => other !== row),
+            ),
+        )
+        .map(({ account_id }) => account_id),
+    );
   }
 
   // Checks
