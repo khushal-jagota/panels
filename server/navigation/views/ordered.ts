@@ -13,11 +13,16 @@ function tuple(row: Membership): Position {
 /** The members of one group that this commit changed. A new row is null for a member that left. */
 export type GroupChanges = Map<string, { kind: string; id: string; row: Membership | null }>;
 const MOST_SINGLE_MOVES = 16;
+const FAR = 2 ** 40;
 /** The saved order is the full sort of the old members. It must become the full sort of the new ones. */
 export function reorderGroup(tx: TransactionSql, group: OrderedGroup, changes: GroupChanges): void {
   if (changes.size > MOST_SINGLE_MOVES) return rewriteGroup(tx, group);
   for (const { kind, id, row } of changes.values()) moveMember(tx, group, kind, id, row);
 }
+/**
+ * Positions have no gaps, but the first one can be any number. So a member that joins or leaves
+ * near one end moves only the rows on that side, and a newly done Ticket goes first at no cost.
+ */
 function moveMember(
   tx: TransactionSql,
   group: OrderedGroup,
@@ -26,51 +31,67 @@ function moveMember(
   row: Membership | null,
 ): void {
   const where = 'section_key=? AND profile=? AND locale=?';
-  const total =
-    (tx.get<{ last: number | null }>(
-      `SELECT MAX(position) AS last FROM navigation_view_ordered WHERE ${where}`,
-      [...group],
-    )?.last ?? -1) + 1;
+  const { first, last } = positionRange(tx, group);
   const old = tx.get<{ position: number }>(
-    `DELETE FROM navigation_view_ordered WHERE ${where} AND kind=? AND id=? RETURNING position`,
+    `SELECT position FROM navigation_view_ordered WHERE ${where} AND kind=? AND id=?`,
     [...group, kind, id],
   )?.position;
-  const from = old ?? total;
+  if (old === undefined && !row) return;
+  const total = last - first + 1;
   const kept = old === undefined ? total : total - 1;
-  let to = kept;
+  // The place that gets free, and the place that must be free after the rows between moved by one.
+  let free = old ?? first - 1;
+  let hole = last;
   if (row) {
     const { row: at } = orderedRows(tx, group, total);
     let low = 0;
-    while (low < to) {
-      const middle = Math.floor((low + to) / 2);
-      // The removed row left a gap at `from`, which the search steps over.
-      const position = at(middle < from ? middle : middle + 1);
+    let high = kept;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      // The search steps over the old place of this member.
+      const position = at(old === undefined || first + middle < old ? middle : middle + 1);
       if (comparePositions(group[2], position, tuple(row)) < 0) low = middle + 1;
-      else to = middle;
+      else high = middle;
     }
-  }
-  if (from !== to) {
-    const step = from < to ? -1 : 1;
-    // Positions are unique, so the rows between pass through negative numbers.
+    hole = first + low;
+    if (old === undefined) {
+      if (low * 2 < kept) hole -= 1;
+      else free = last + 1;
+    }
+  } else if (free - first < last - free) hole = first;
+  if (old !== undefined)
+    tx.run(`DELETE FROM navigation_view_ordered WHERE ${where} AND position=?`, [...group, old]);
+  if (free !== hole) {
+    const step = free < hole ? -1 : 1;
+    // Positions are unique, so the rows between pass through numbers that no list reaches.
     tx.run(
-      `UPDATE navigation_view_ordered SET position=-1-(position+?) WHERE ${where} AND position BETWEEN ? AND ?`,
-      [step, ...group, Math.min(from + 1, to), Math.max(from - 1, to)],
+      `UPDATE navigation_view_ordered SET position=position+? WHERE ${where} AND position BETWEEN ? AND ?`,
+      [FAR + step, ...group, Math.min(free + 1, hole), Math.max(free - 1, hole)],
     );
-    tx.run(
-      `UPDATE navigation_view_ordered SET position=-1-position WHERE ${where} AND position<0`,
-      [...group],
-    );
+    tx.run(`UPDATE navigation_view_ordered SET position=position-? WHERE ${where} AND position>?`, [
+      FAR,
+      ...group,
+      FAR / 2,
+    ]);
   }
   if (row)
     tx.run('INSERT INTO navigation_view_ordered VALUES(?,?,?,?,?,?,?,?,?)', [
       ...group,
-      to,
+      hole,
       row.kind,
       row.id,
       row.rank,
       row.title_key,
       row.id_key,
     ]);
+}
+function positionRange(sql: ReadSql, group: OrderedGroup): { first: number; last: number } {
+  const end = (direction: 'ASC' | 'DESC') =>
+    sql.get<{ position: number }>(
+      `SELECT position FROM navigation_view_ordered WHERE section_key=? AND profile=? AND locale=? ORDER BY position ${direction} LIMIT 1`,
+      [...group],
+    )?.position;
+  return { first: end('ASC') ?? 0, last: end('DESC') ?? -1 };
 }
 function rewriteGroup(tx: TransactionSql, group: OrderedGroup): void {
   const rows = tx.all<Membership>(
@@ -102,6 +123,7 @@ export interface OrderedRows {
   index(row: WindowPosition): number;
 }
 export function orderedRows(sql: ReadSql, group: OrderedGroup, total: number): OrderedRows {
+  const { first } = positionRange(sql, group);
   const cache = new Map<number, WindowPosition>();
   const indexes = new Map<string, number>();
   function row(index: number): WindowPosition {
@@ -109,7 +131,7 @@ export function orderedRows(sql: ReadSql, group: OrderedGroup, total: number): O
     if (old) return old;
     const member = sql.get<OrderedMember>(
       'SELECT kind,id,rank,title_key,id_key FROM navigation_view_ordered WHERE section_key=? AND profile=? AND locale=? AND position=?',
-      [...group, index],
+      [...group, first + index],
     );
     if (!member) throw new NavigationUnavailable('navigation ordered projection is incomplete');
     const position: WindowPosition = tuple(member);

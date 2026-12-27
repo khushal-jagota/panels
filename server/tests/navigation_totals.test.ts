@@ -6,6 +6,7 @@ import { update_manager } from '../managers/data.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import type { Membership, WindowPosition } from '../navigation/views/contracts.ts';
+import { orderedRows, type OrderedGroup } from '../navigation/views/ordered.ts';
 import { comparePositions } from '../navigation/views/ordering.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 
@@ -175,15 +176,22 @@ test('an event leaves the totals alone and an association change still recounts 
       const group = (row: Membership) => [row.section_key, row.locale].join('|');
       for (const row of read('navigation_view_memberships', 'section_key,locale,kind,id'))
         groups.set(group(row), [...(groups.get(group(row)) ?? []), position(row)]);
-      const saved = new Map<string, WindowPosition[]>();
+      const saved = new Map<string, { group: OrderedGroup; total: number }>();
       for (const row of read('navigation_view_ordered', 'section_key,locale,position'))
-        saved.set(group(row), [...(saved.get(group(row)) ?? []), position(row)]);
+        saved.set(group(row), {
+          group: [row.section_key, row.profile, row.locale],
+          total: (saved.get(group(row))?.total ?? 0) + 1,
+        });
       return {
         sorted: [...groups].map(([key, rows]) => [
           key,
           text(rows.sort((a, b) => comparePositions(key.split('|').at(-1)!, a, b))),
         ]),
-        saved: [...saved].map(([key, rows]) => [key, text(rows)]),
+        // Read as the lists read it, one place at a time.
+        saved: [...saved].map(([key, { group, total }]) => {
+          const { row } = orderedRows(sql, group, total);
+          return [key, text(Array.from({ length: total }, (_, index) => row(index)))];
+        }),
       };
     });
   let state = 7;
