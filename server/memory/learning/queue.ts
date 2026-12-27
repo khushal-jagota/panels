@@ -48,7 +48,10 @@ export class LearningQueue {
   next(now: number): QueuedWork[] {
     const rows = this.#database.read((sql) =>
       sql.all<QueuedWork>(
-        `SELECT * FROM learning_work WHERE state IN ('read','file') AND next_try_at<=?
+        `SELECT * FROM learning_work AS w WHERE state IN ('read','file') AND next_try_at<=?
+           AND (kind<>'ticket' OR NOT EXISTS (
+             SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
+             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid))
          ORDER BY created_at,rowid LIMIT 4`,
         [now],
       ),
@@ -71,15 +74,15 @@ export class LearningQueue {
     );
     return row?.moment ?? null;
   }
-  /** What was read of a Ticket before: up to when, and its one note, also when nobody filed it yet. */
+  /** The last completed reading of this Ticket. */
   ticket_before(work: WorkName): {
     readonly read_until: number | null;
     readonly note: string | null;
   } {
     return this.#read((sql) =>
       sql.get<{ read_until: number | null; note: string | null }>(
-        `SELECT max(CASE WHEN state='done' THEN CAST(moment AS INTEGER) END) AS read_until, max(note) AS note
-         FROM learning_work WHERE kind='ticket' AND subject_id=? AND moment<>?`,
+        `SELECT max(CAST(moment AS INTEGER)) AS read_until, max(note) AS note
+         FROM learning_work WHERE kind='ticket' AND subject_id=? AND state='done' AND moment<>?`,
         [work.subject_id, work.moment],
       ),
     )!;
@@ -89,6 +92,9 @@ export class LearningQueue {
       note ?? null,
       now,
     ]);
+  }
+  reread(work: QueuedWork): void {
+    this.#change(work, "state='read', attempts=0,next_try_at=0", []);
   }
   /** The note is in the memory. The User's words of it are kept here, where no agent can write. */
   file(
@@ -143,10 +149,15 @@ export class LearningQueue {
       tx.run('UPDATE learning_notes SET not_used=? WHERE note=?', [JSON.stringify(lessons), note]),
     );
   }
-  has_not_used(note: string) {
-    return !!this.#read((sql) =>
-      sql.get("SELECT 1 FROM learning_notes WHERE note=? AND not_used<>'[]'", [note]),
+  add_not_used(note: string, missing: LessonNotUsed) {
+    const row = this.#read((sql) =>
+      sql.get<{ not_used: string }>('SELECT not_used FROM learning_notes WHERE note=?', [note]),
     );
+    const before: LessonNotUsed[] = JSON.parse(row?.not_used ?? '[]');
+    const said = missing.said.filter(
+      (one) => !before.some((item) => item.said.some((existing) => one.words === existing.words)),
+    );
+    if (said.length) this.keep_not_used(note, [...before, { ...missing, said }]);
   }
   /** The newest first. */
   not_used(): LessonNotUsed[] {

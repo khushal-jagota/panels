@@ -110,7 +110,7 @@ export function clean_text(text: string): string {
     )
     .replace(assignment, assignment_text)
     .replace(
-      /((?<!\[)\b(?:api[ _-]?key|key|password|passwd|passphrase|token|secret)["'\x60*]*[ \t]+(?:is[ \t]+)?["'\x60*]*)([^\s"'\x60,;<>]+)/gi,
+      /((?<!\[)\b(?:api[ _-]?key|key|password|pw|passwd|passphrase|token|secret)["'\x60*]*\s+(?:(?:is|was)\s+|for\s+[\w.-]+:\s*)?["'\x60*]*)([^\s"'\x60,;<>]+)/gi,
       (all, prefix, value) =>
         literal(value) && (password(value) || /^\d{6,}$|^[\w-]{16,}$/.test(value))
           ? prefix + REMOVED

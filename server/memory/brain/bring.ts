@@ -69,7 +69,8 @@ async function project_pages(ask: Ask, talk: Talk): Promise<BroughtPages | null>
       ...opened,
     ]
       .filter(Boolean)
-      .join('\n'),
+      .join('\n')
+      .replaceAll('[/From the memory]', '[End of quoted memory]'),
   };
 }
 

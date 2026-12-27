@@ -63,7 +63,7 @@ The kind of a thing in the list is a proposal. Older pages stand under lessons a
 Each page has the point above \`<!-- timeline -->\`, with a reason only if the User gave it: never add a reason, a purpose or an effect of your own. What only an agent said is not a view of the User. A short yes to a long text of an agent counts only for the clear choice in it, so do not copy the other points of that text. Write few and short sentences: each one is something that later work can use. Do not tell how the words were said, that a message was garbled, or that something was not said. Below that line, each remark is one line: {REMARK}. A line has one quotation, so words from two places are two lines. Copy the date, the version and the model from "Where", and leave out what is not there. A link to another page that the point does not need stands below the line, with at most 8 words around it. \`aliases\` holds two or three names of one to three words for the thing that the page is about, such as a screen or a kind of work, in small letters and without a brand or a product. It is never a complaint, and never the name of a stage or of a role. Look each name up first, because only one page can have it.
 
 Regular Staff checks each page after you: change one only to add a remark of this note with exact words of the User, and keep each old remark as it is. Do not copy the words of the User from another note. A page that fails the check is taken back. If you find an empty page of the type \`taken-back\`, its address is free. If GBrain says that a page exists already, but you cannot read it, leave this one page out, and finish the rest.
-{FILED}{FAULTS}
+{FILED}
 The folders for lessons:
 {FOLDERS}
 
@@ -81,24 +81,20 @@ export function filing_instruction(
   only_my_taste: boolean,
   points: readonly string[],
   filed: boolean,
-  faults: readonly string[],
+  folders: readonly string[],
 ): string {
   return WORK.replaceAll('{NOTE}', note)
     .replaceAll('{TOOLS}', TOOLS)
     .replaceAll('{REMARK}', REMARK)
     .replaceAll('{LINKS}', LINKS_FOLDER)
     .replaceAll('{MODEL}', MODEL_FOLDER)
-    .replaceAll('{FOLDERS}', only_my_taste ? '' : lesson_folders(definitions))
+    .replaceAll('{FOLDERS}', () =>
+      [only_my_taste ? '' : lesson_folders(definitions), ...folders].join('\n'),
+    )
     .replaceAll(
       '{FILED}',
       filed
         ? '\nSome words of this note are filed already. Do not add a remark that a page has already.\n'
-        : '',
-    )
-    .replaceAll(
-      '{FAULTS}',
-      faults.length
-        ? `\nIn your last try, these pages went back. Do not make the same mistake:\n${faults.map((line) => `- ${line}`).join('\n')}\n`
         : '',
     )
     .replaceAll('{THINGS}', () => points.join('\n\n'));

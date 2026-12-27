@@ -61,6 +61,26 @@ export class LearnedPages {
     };
     return { ...page, content: page.content.replace(FENCE, '$2') };
   }
+  async filed_before(note: string): Promise<boolean> {
+    let cursor: string | undefined;
+    do {
+      const rows = await this.#ask('get_backlinks', {
+        slug: note,
+        source_id: SOURCE,
+        ...(cursor ? { cursor } : {}),
+      });
+      if (!Array.isArray(rows)) throw new Error('Missing links to the note');
+      for (const row of rows) {
+        const slug = is_record(row) ? row.from_slug : null;
+        if (typeof slug === 'string' && GUIDING_FOLDERS.some((prefix) => slug.startsWith(prefix)))
+          return true;
+      }
+      const last = rows.at(-1);
+      cursor =
+        is_record(last) && typeof last.next_cursor === 'string' ? last.next_cursor : undefined;
+    } while (cursor);
+    return false;
+  }
   /** The newest first, without the copies that the weekly join keeps. */
   async list(type: PageType, folder: string, changed_after?: number): Promise<string[]> {
     const slugs = await this.#slugs({

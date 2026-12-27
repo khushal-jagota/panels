@@ -1,6 +1,7 @@
 import { is_record } from '../../core/records.ts';
+import { one_line } from './page_parts.ts';
 import { local_time } from '../night.ts';
-import { cut, framed_question, json_answer } from './json_question.ts';
+import { cut, framed_question, json_answer, text_of } from './json_question.ts';
 import { reading_questions, own_words_of, stage_name } from './note.ts';
 import { exact_words } from './exact_words.ts';
 import type { Piece, Work } from './contracts.ts';
@@ -39,7 +40,6 @@ Decide it from "Their words" alone. "What the User wants" and "Context" come fro
 - One general wish is one entry. If more than one thing says it, only the first has it, and the others have null.`;
 const DECIDED_AT_ONCE = 10;
 const TRIES = 3;
-const text_of = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 interface Evidence {
   readonly words: string;
   /** The place of the message in the work. */
@@ -65,6 +65,7 @@ export async function extract(
   reconsidered = new Set<string>(),
 ) {
   const own = pieces.map(own_words_of);
+  const next_message = new Map<string, number>();
   const first: Omit<Thing, 'n'>[] = [];
 
   const read = await Promise.all(
@@ -83,10 +84,14 @@ export async function extract(
       for (const words of given) {
         let at = -1;
         let exact: string | null = null;
-        for (const [index, text] of own.entries()) {
+        const start = next_message.get(words) ?? 0;
+        for (let step = 0; step < own.length; step++) {
+          const index = (start + step) % own.length;
+          const text = own[index]!;
           exact = exact_words([text], words);
           if (exact !== null) {
             at = index;
+            next_message.set(words, index + 1);
             break;
           }
         }
@@ -248,10 +253,12 @@ function shown(thing: Thing, found: Work, pieces: Pieces, time_zone: string, res
   });
   return [
     `### Thing ${thing.n}`,
-    `Kind: ${thing.kind}${thing.project ? `, project ${thing.project}` : ''}`,
-    thing.wants && `What the User wants: ${thing.wants}`,
-    ...(thing.case ? [`Width: general. The case in which the User said it: ${thing.case}`] : []),
-    thing.context && `Context: ${thing.context}`,
+    `Kind: ${one_line(thing.kind)}${thing.project ? `, project ${one_line(thing.project)}` : ''}`,
+    thing.wants && `What the User wants: ${one_line(thing.wants)}`,
+    ...(thing.case
+      ? [`Width: general. The case in which the User said it: ${one_line(thing.case)}`]
+      : []),
+    thing.context && `Context: ${one_line(thing.context)}`,
     ...evidence,
   ]
     .filter(Boolean)

@@ -1,3 +1,4 @@
+import { cleaned, type Ask } from './private.ts';
 /** The agent that rewrites the guidance of one stage, and the advice on the model. It uses no tool. */
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { SavedStageVersion, StageGuidanceText } from '../../shared/workflow.ts';
@@ -266,7 +267,7 @@ Answer with JSON only: {"advice":"..."}`,
   }
 
   /** The page of a stage, with what each version changed. Panels owns the text, and GBrain finds it. */
-  async write_stage_page(worker_type: string, stage_id: string): Promise<void> {
+  async write_stage_page(worker_type: string, stage_id: string, ask: Ask): Promise<void> {
     const { database, pages } = this.#context;
     const found = this.#find(worker_type, stage_id);
     if (found === null) return;
@@ -276,29 +277,33 @@ Answer with JSON only: {"advice":"..."}`,
     const date = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
     await pages.write(
       `guidance/${type_folder(worker_type)}/${stage_folder(stage_id)}`,
-      render_page(
-        {
-          type: 'stage',
-          title: `Guidance of ${stage.label} for ${definition.label}`,
-          worker_type,
-          stage: stage_id,
-          version: stage.version ?? 1,
-          date: versions[0] ? date(versions[0].saved_at) : null,
-          locked: [...(guidance_locked ? ['the paragraph'] : []), ...locked_questions],
-        },
-        [
-          markdown(stage.learned ?? ''),
-          markdown(stage.instructions),
-          list(stage.review_questions ?? []),
-        ],
-        [
-          list(
-            versions.map(
-              (one) =>
-                `**${date(one.saved_at)}** | Version ${one.version} — ${one.reason ?? (one.saved_by === 'owner' ? 'The User changed it. Reason unknown.' : 'Reason unknown.')}${one.problem ? ` It must fix: ${one.problem}` : ''}`,
+      await cleaned(
+        render_page(
+          {
+            type: 'stage',
+            title: `Guidance of ${stage.label} for ${definition.label}`,
+            worker_type,
+            stage: stage_id,
+            version: stage.version ?? 1,
+            date: versions[0] ? date(versions[0].saved_at) : null,
+            locked: [...(guidance_locked ? ['the paragraph'] : []), ...locked_questions],
+          },
+          [
+            markdown(stage.learned ?? ''),
+            markdown(stage.instructions),
+            list(stage.review_questions ?? []),
+          ],
+          [
+            list(
+              versions.map(
+                (one) =>
+                  `**${date(one.saved_at)}** | Version ${one.version} — ${one.reason ?? (one.saved_by === 'owner' ? 'The User changed it. Reason unknown.' : 'Reason unknown.')}${one.problem ? ` It must fix: ${one.problem}` : ''}`,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
+        '',
+        ask,
       ),
     );
     await this.write_type_page(worker_type);
