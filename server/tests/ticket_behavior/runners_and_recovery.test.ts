@@ -41,46 +41,10 @@ async function check_limit_is_named(world: World): Promise<void> {
   ).toBe('Codex is at its usage limit for this model.');
 }
 
-test('a step goes on when its tool drops the model, and a turn that fails for good errors it', async () => {
-  const world = await open_world();
-  const { manager, ticket } = await working_ticket(world, 'south-2-3');
-  const working = { ticket_status: 'agent_owned', needs: 'working', agent_state: 'working' };
-  await world.refuse_model(ticket, ['south-2-3', 'south-2-9']);
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject(working);
-  // Only the Worker hears of it. Nothing told its Manager or the owner's devices of an error.
-  expect(world.take()).toMatchObject([
-    { to: `ticket:${ticket}`, text: expect.stringContaining('You now run on') },
-  ]);
-  expect(world.attention(ticket)).toEqual({ on: [], raised: {} });
-  // Without a sign-in of the home, the step waits for the turn that comes after a new one.
-  await world.miss_sign_in(ticket);
-  await world.settle();
-  // A person sees that it stopped. Its Manager cannot help, so nothing tells the Manager.
-  expect(await world.ticket(ticket)).toMatchObject({
-    ticket_status: 'agent_owned',
-    needs: 'errored',
-  });
-  expect(world.take()).toEqual([]);
-  await world.owner.message({ ticket }, 'go on');
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject(working);
-  world.take();
-  // The step follows the new turn, so the same answer without a newer model ends it.
-  await world.refuse_model(ticket, ['south-2-3', 'south-2-9']);
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({ needs: 'errored', agent_state: 'errored' });
-  const [notice, ...rest] = world.take();
-  expect(rest).toEqual([]);
-  expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
-  expect(notice!.text).toContain('failed');
-  await check_limit_is_named(world);
-});
-
 // Risk: a Worker that works again after a failed turn still shows the old error, and its next
 // failure is silent. A change here can also lose a decision's note or wake a supervisor twice.
-test('an error ends when the Worker takes another turn, and a new failure is a new error', async () => {
-  const world = await open_world();
+/** An error ends when the Worker takes another turn, and a new failure is a new error. */
+async function check_error_ends_with_the_next_turn(world: World): Promise<void> {
   const { manager, ticket } = await working_ticket(world);
   const working = { ticket_status: 'agent_owned', needs: 'working' };
   const reach_limit = async (this_model_only: boolean) => {
@@ -134,6 +98,42 @@ test('an error ends when the Worker takes another turn, and a new failure is a n
   expect(alerts).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket }]);
   expect(alerts[0]!.text.match(/worker-error/g)).toHaveLength(1);
   expect(alerts[0]!.text).toContain('for this model');
+}
+
+test('a step goes on when its tool drops the model, and a turn that fails for good errors it', async () => {
+  const world = await open_world();
+  const { manager, ticket } = await working_ticket(world, 'south-2-3');
+  const working = { ticket_status: 'agent_owned', needs: 'working', agent_state: 'working' };
+  await world.refuse_model(ticket, ['south-2-3', 'south-2-9']);
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject(working);
+  // Only the Worker hears of it. Nothing told its Manager or the owner's devices of an error.
+  expect(world.take()).toMatchObject([
+    { to: `ticket:${ticket}`, text: expect.stringContaining('You now run on') },
+  ]);
+  expect(world.attention(ticket)).toEqual({ on: [], raised: {} });
+  // Without a sign-in of the home, the step waits for the turn that comes after a new one.
+  await world.miss_sign_in(ticket);
+  await world.settle();
+  // A person sees that it stopped. Its Manager cannot help, so nothing tells the Manager.
+  expect(await world.ticket(ticket)).toMatchObject({
+    ticket_status: 'agent_owned',
+    needs: 'errored',
+  });
+  expect(world.take()).toEqual([]);
+  await world.owner.message({ ticket }, 'go on');
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject(working);
+  world.take();
+  // The step follows the new turn, so the same answer without a newer model ends it.
+  await world.refuse_model(ticket, ['south-2-3', 'south-2-9']);
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({ needs: 'errored', agent_state: 'errored' });
+  const [notice, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
+  expect(notice!.text).toContain('failed');
+  await check_limit_is_named(world);
 });
 
 test('restart Worker after a send back starts one fresh step (incident #26)', async () => {
@@ -195,6 +195,8 @@ test('a turn that ends without a proposal waits silently until a message (#29, #
   expect(world.take()).toMatchObject([
     { to: `ticket:${ticket}`, how: 'turn', kind: 'message', text: 'Go.' },
   ]);
+  world.take();
+  await check_error_ends_with_the_next_turn(world);
 });
 
 test('a deploy during a step sends the Worker one resume step opener (incident #8)', async () => {
