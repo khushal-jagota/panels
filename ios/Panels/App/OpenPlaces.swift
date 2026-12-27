@@ -17,6 +17,8 @@ struct OpenPlacesView<Inputs: Equatable, Stack: View>: UIViewControllerRepresent
     /// What the shell gives a stack. A stack follows its own path, so a push does not wait for the
     /// shell: one that did would close the keyboard as a chat opens.
     let inputs: Inputs
+    /// A sheet of the shell is open. It belongs to no place, so it stays at a switch.
+    let shellSheet: Bool
     @ViewBuilder let stack: () -> Stack
 
     private final class Host: UIHostingController<Stack> {
@@ -38,7 +40,7 @@ struct OpenPlacesView<Inputs: Equatable, Stack: View>: UIViewControllerRepresent
         // Review starts on its summary at each visit, so it does not stay.
         if shown != .review { places.close(.review) }
         // UIKit puts a sheet over the whole window, so it stays there when its page leaves.
-        if !container.children.isEmpty, let sheet = container.presentedViewController, !sheet.isBeingDismissed {
+        if !shellSheet, !container.children.isEmpty, let sheet = container.presentedViewController, !sheet.isBeingDismissed {
             sheet.presentingViewController?.dismiss(animated: true)
         }
         UIView.performWithoutAnimation {

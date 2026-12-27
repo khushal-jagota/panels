@@ -283,7 +283,8 @@ struct AppShell: View {
         let shown = destination
         let inputs = StackInputs(store: ObjectIdentifier(store), review: ObjectIdentifier(reviewSession), beside: beside,
                                  arriving: arrivals > 0, homeBarInset: homeBarInset, scenePhase: scenePhase)
-        return OpenPlacesView(places: places, shown: shown, inputs: inputs) { stack(of: shown) }.ignoresSafeArea()
+        return OpenPlacesView(places: places, shown: shown, inputs: inputs,
+                              shellSheet: connecting != nil || store.memory.setupIsOpen || notifications.routingError != nil) { stack(of: shown) }.ignoresSafeArea()
     }
 
     private struct StackInputs: Equatable {
