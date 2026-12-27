@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   import { onMount, type Snippet } from 'svelte';
   import type { InstrumentId, MetricsController, VpsMetricsState, WindowId, WorkloadRow } from '../../lib/vpsMetrics/contracts';
   import { createMetricsController } from '../../lib/vpsMetrics/controller';
@@ -31,8 +32,8 @@
     { id: 'io', title: 'Disk I/O' }, { id: 'network', title: 'Network' }, { id: 'disk', title: 'Disk' }
   ];
   const windows = Object.entries(metricsConfig.windows).map(([value, window]) => ({ value, label: window.label }));
-  let selectedWindow = $state<string | null>('5m');
-  $effect(() => { if (controller && selectedWindow && selectedWindow !== metricsState?.window) controller.setWindow(selectedWindow as WindowId); });
+  const selectedWindow = kept<string | null>('window', '5m');
+  $effect(() => { if (controller && selectedWindow.value && selectedWindow.value !== metricsState?.window) controller.setWindow(selectedWindow.value as WindowId); });
   $effect(() => { controller?.setVisible(visible && browserVisible); });
   onMount(() => {
     const runtime = createMetricsController();
@@ -54,7 +55,7 @@
     <p class="asof" data-current={loading ? undefined : !current.stale} role="status" aria-live="polite">
       {#if loading}<VpsSkeleton />{:else}<span class="asof-mark" aria-hidden="true"></span><span>{current.label}</span>{/if}
     </p>
-    <SegmentedControl name="vps-window" label="Window" options={windows} bind:value={selectedWindow} optionAttributes={option => ({ 'data-vps-window': option.value ?? undefined })} />
+    <SegmentedControl name="vps-window" label="Window" options={windows} bind:value={selectedWindow.value} optionAttributes={option => ({ 'data-vps-window': option.value ?? undefined })} />
   </div>
 {/snippet}
 

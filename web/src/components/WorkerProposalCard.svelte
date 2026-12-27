@@ -260,7 +260,7 @@
   {/if}
   {#if !composerOnly && is_brief_field(proposal.field) && briefDetail?.employee_configuration_editable}<div class="context" inert={!!ended}><BriefConfiguration detail={briefDetail} /></div>{/if}
   {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
-  {#if answers.count && !made}<div class="answers-go" data-answers-go><p role="status">{answers.count === 1 ? "This answer goes" : `These ${answers.count} answers go`} with your decision:</p><AnswersText text={answers.text} /></div>{/if}
+  {#if answers.count && !made}<div class="answers-go" data-answers-go><p role="status">Goes with your decision</p><AnswersText going={answers.going} /></div>{/if}
   <div class="revision" hidden={!!made} style:visibility={noteStays ? undefined : "hidden"} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:intakeBusy={attachmentReadBusy}

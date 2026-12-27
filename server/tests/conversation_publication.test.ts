@@ -145,6 +145,8 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     awaiting_answer: true,
     open_questions: [{ kind: 'permission', request_id: 'ask', sequence: 1, asked_at: 5 }],
     last_turn_failed: false,
+    review_ask: { kind: 'question' },
+    waiting_sign_ins: [],
     unread_urgent_message: null,
   });
   const question = {
@@ -181,6 +183,8 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     awaiting_answer: false,
     open_questions: [],
     last_turn_failed: true,
+    review_ask: null,
+    waiting_sign_ins: [],
     unread_urgent_message: null,
   });
   f.saved((tx) => {
@@ -194,6 +198,8 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     awaiting_answer: false,
     open_questions: [],
     last_turn_failed: false,
+    review_ask: null,
+    waiting_sign_ins: [],
     unread_urgent_message: null,
   });
   const accepted = f.database.read((sql) =>
@@ -225,6 +231,8 @@ test('a Chief key request keeps attention and one alert active until it is settl
     awaiting_answer: true,
     open_questions: [],
     last_turn_failed: false,
+    review_ask: { kind: 'question' },
+    waiting_sign_ins: [],
     unread_urgent_message: null,
   });
   const turn = {

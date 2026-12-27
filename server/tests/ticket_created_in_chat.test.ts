@@ -291,10 +291,21 @@ test('an agent creation records the real Ticket in the chat that asked, and only
       tx.run(
         `INSERT INTO connection_cards SELECT 'later',conversation_id,requester_kind,requester_id,account_id,
           json_set(body,'$.card_id','later','$.card',json(?)),result,created_at+1,updated_at FROM connection_cards`,
-        [JSON.stringify({ type: 'sign_in', service: 's', service_name: 'S', reason: 'r' })],
+        [
+          JSON.stringify({
+            type: 'script',
+            service: 's',
+            service_name: 'S',
+            account_id: 'a',
+            account_name: null,
+            script_id: 'i',
+            script_name: 'n',
+            script_sha256: 'h',
+          }),
+        ],
       ),
     );
-    expect(shown()).toBe('sign_in');
+    expect(shown()).toBe('script');
     database.write((tx) => tx.run("DELETE FROM connection_cards WHERE card_id='later'"));
     // The card asks for both Tickets, so it goes to the other one when its own leaves the cloud.
     database.write((tx) =>

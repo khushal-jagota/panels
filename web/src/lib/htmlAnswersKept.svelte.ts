@@ -3,7 +3,7 @@ import script from "../../../assets/htmlAnswers.js?raw";
 import type { PendingTicketProposal } from "./types";
 import { READ_MS } from "./seenAnswers";
 import { watchFrameDocuments } from "./framePage";
-import { answerLines, answersChanged, answersText, readAnswersMessage, type AnswerFields, type PageAnswers } from "./htmlAnswers";
+import { answersChanged, answersText, goingAnswers, readAnswersMessage, type AnswerFields, type GoingAnswers, type PageAnswers } from "./htmlAnswers";
 
 type Pages = Record<string, PageAnswers>;
 const PREFIX = "panels:html-answers:";
@@ -47,10 +47,11 @@ export function moveAnswers(from: string, to: string, page: string): void {
 }
 
 /** What goes to the agent from one proposal, or from one page of it. */
-export function answersIn(scope: string, page?: string): { text: string; count: number; changed: boolean; waits: boolean; sent?: string } {
+export function answersIn(scope: string, page?: string): { text: string; going: GoingAnswers[]; count: number; changed: boolean; waits: boolean; sent?: string } {
   const all = pagesOf(scope);
   const pages = page === undefined ? Object.values(all) : all[page] ? [all[page]] : [];
-  return { text: answersText(pages), count: pages.reduce((sum, one) => sum + answerLines(one).length, 0), changed: pages.some(answersChanged), waits: waiting.has(scope), sent: pages[0]?.sent };
+  const going = pages.map(goingAnswers).filter(({ answers }) => answers.length);
+  return { text: answersText(pages), going, count: going.reduce((sum, { answers }) => sum + answers.length, 0), changed: pages.some(answersChanged), waits: waiting.has(scope), sent: pages[0]?.sent };
 }
 export function answersSent(scope: string, page: string, sent: string): void {
   const pages = pagesOf(scope);
