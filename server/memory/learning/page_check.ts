@@ -197,13 +197,10 @@ async function read_for_filing(
     const answer = await use(name, { slug, source_id: 'default', include_content: true });
     if (answer.is_error) return fail('page_not_found');
     const page = JSON.parse(answer.text);
-    if (
-      page.slug !== slug ||
-      page.source_id !== 'default' ||
-      page.from_outside ||
-      page.trust_tier === 'external_untrusted'
-    )
+    if (page.slug !== slug || page.source_id !== 'default')
       return fail('This page is not available.');
+    if (page.from_outside || page.trust_tier === 'external_untrusted')
+      return reply({ slug, revision: page.revision });
     return reply({ slug, title: page.title, revision: page.revision, content: page.content });
   }
   if (!['list_pages', 'search', 'search_exact', 'find_pages'].includes(name))
@@ -257,21 +254,23 @@ export function filing_tools(
       return fail(
         'revision_conflict: read get_page with include_content and use its revision as expected_revision.',
       );
-    if (
-      !links(slug) &&
-      (old?.from_outside ||
-        old?.trust_tier === 'external_untrusted' ||
-        /^trust_tier:\s*['"]?external_untrusted/m.test(content))
-    )
+    const outside =
+      old && !links(slug) && (old.from_outside || old.trust_tier === 'external_untrusted');
+    if (!links(slug) && /^trust_tier:\s*['"]?external_untrusted/m.test(content))
       return fail('This page contains material from outside.');
+    const lines = remarks_of(content);
+    const existing = remarks_of(old?.content);
+    // A revision alone gives the filer no text. It can replace a summary only when
+    // it independently supplies every previous remark and proves them all below.
+    const append_only =
+      outside && (!existing.length || existing.some((line) => !lines.includes(line)));
     const problems = wrong_changes(
-      new Map(old ? [[slug, old.content]] : []),
+      new Map(old && !append_only ? [[slug, old.content]] : []),
       new Map([[slug, content]]),
       { kind: 'filing', note },
       own_words(note).map((one) => one.text),
     );
     if (problems.length) return fail(problems.map((one) => one.what).join('\n'));
-    const lines = remarks_of(content);
     if (
       !lines.length ||
       !lines.every((line) => {
@@ -286,18 +285,19 @@ export function filing_tools(
       })
     )
       return fail('Each remark must quote the User in its own note.');
-    const result = await save(name, {
-      slug,
-      content,
-      source_id: 'default',
-      request_id: input.request_id ?? randomUUID(),
-      ...(old ? { expected_revision: old.revision } : {}),
-      content_origin: links(slug) ? 'tool_output' : 'inferred',
-      refuse_lowering: true,
-    });
-    if (result.is_error) {
-      if (old && !links(slug) && result.text.includes('trust_lowering_refused')) {
-        const existing = remarks_of(old.content);
+    const result = append_only
+      ? null
+      : await save(name, {
+          slug,
+          content,
+          source_id: 'default',
+          request_id: input.request_id ?? randomUUID(),
+          ...(old ? { expected_revision: old.revision } : {}),
+          content_origin: links(slug) ? 'tool_output' : 'inferred',
+          refuse_lowering: true,
+        });
+    if (!result || result.is_error) {
+      if (old && !links(slug) && (!result || result.text.includes('trust_lowering_refused'))) {
         const additions = lines.filter((line) => !existing.includes(line));
         const status = {
           words: lines.flatMap((line) => {
@@ -325,7 +325,7 @@ export function filing_tools(
         return fail('The remarks are saved. The summary still needs an update.');
       }
       return fail(
-        result.text.includes('revision_conflict')
+        result?.text.includes('revision_conflict')
           ? 'revision_conflict: read the page again.'
           : 'The page was not saved.',
       );
