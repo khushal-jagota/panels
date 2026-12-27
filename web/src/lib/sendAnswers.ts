@@ -20,8 +20,19 @@ export async function conversationOf({ kind, id }: SendOwner): Promise<string | 
   return (await fetchJson<Pick<ManagerWorkspace, "manager">>(`/api/managers/${encodeURIComponent(id)}/workspace`)).manager.conversation_id;
 }
 
+/** The read mark of a send that ends only this message, or none. Without a mark, home ends every message of the conversation. */
+export const endsOnly = (sequence?: number): Pick<OwnerSendBody, "owner_read_through_sequence" | "owner_finished_sequences"> =>
+  ({ owner_read_through_sequence: 0, ...(sequence !== undefined && { owner_finished_sequences: [sequence] }) });
+
+/** The message that answers belong to. */
+export type AnsweredMessage = { conversationId: string; sequence: number };
+/** Whether this browser sent answers that end the message. */
+export const answeredFromHere = (owner: SendOwner, { conversationId, sequence }: AnsweredMessage): boolean =>
+  sentMessageLedgerFor(owner).messages.some(({ request, fate }) =>
+    request?.conversation_id === conversationId && request.owner_finished_sequences?.includes(sequence) && fate.kind !== "refused");
+
 /** Send the answers of a page as a message of the User. Hands back why they could not go, or null. */
-export async function sendAnswers(owner: SendOwner, text: string, from?: { conversationId: string; page: OwnerSendBody["answers_page"] }): Promise<string | null> {
+export async function sendAnswers(owner: SendOwner, text: string, from?: AnsweredMessage & { page?: OwnerSendBody["answers_page"] }): Promise<string | null> {
   let conversationId: string | null;
   try { conversationId = from?.conversationId ?? await conversationOf(owner); } catch { return "Regular Staff can’t be reached. Your answers are still here."; }
   const sentAt = Date.now();
@@ -29,7 +40,7 @@ export async function sendAnswers(owner: SendOwner, text: string, from?: { conve
   return sentMessageLedgerFor(owner).add({
     messageId, restored: false, conversationId, content: [{ piece: "text", text }], senderLabel: "owner", mode: "steer",
     sentAtUnixMilliseconds: sentAt, queueWhilePending: false,
-    request: { conversation_id: conversationId, sender_label: "owner", mode: "steer", sender_message_id: messageId, sent_at_unix_milliseconds: sentAt, ...(from && { answers_page: from.page }) },
+    request: { conversation_id: conversationId, sender_label: "owner", mode: "steer", sender_message_id: messageId, sent_at_unix_milliseconds: sentAt, ...endsOnly(from?.sequence), ...(from?.page && { answers_page: from.page }) },
     fate: { kind: "waiting" },
   });
 }

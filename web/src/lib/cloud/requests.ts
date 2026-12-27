@@ -2,6 +2,7 @@ import type { KeptCloudWork } from "../../../../server/shared/cloud";
 import { fetchJson, PlannerFetchError } from "../api";
 import { ownerSendPath, postOwnerSend } from "../conversation/ownerSend";
 import { mutateJson } from "../mutate";
+import { endsOnly } from "../sendAnswers";
 import type { CloudOwnerKind } from "./words";
 
 const act = (machineId: string, action: string, body?: KeptCloudWork) =>
@@ -18,7 +19,7 @@ export const changedWork = (error: unknown): KeptCloudWork | null =>
 /** An ordinary message of the person, so it also wakes the computer. */
 export const askToPush = (owner: { kind: CloudOwnerKind; id: string }, conversationId: string | null) =>
   postOwnerSend(ownerSendPath(owner), {
-    conversation_id: conversationId, sender_label: "owner", mode: "queue",
+    conversation_id: conversationId, sender_label: "owner", mode: "queue", ...endsOnly(),
     content: [{ piece: "text", text: "Push the work that is not pushed." }],
   });
 

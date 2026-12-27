@@ -918,6 +918,7 @@
       in:deckLayerIn|global={{ deck }} out:deckLayerOut={{ deck }} onclick={artifact.claimPress}>
       <ArtifactPreview target={artifact.shown} reloadSignal={artifact.reloadSignal} bind:element={artifact.element}
         history={artifact.history} onRefresh={artifact.refresh} onClose={() => void artifact.close()} bar={reviewBar} {answersTo}
+        answersMessage={barPart?.message && { conversationId: barPart.message.conversation_id, sequence: barPart.message.sequence }}
         revealed={artifact.revealed} onReveal={artifact.reveal} />
     </div>
   {/if}

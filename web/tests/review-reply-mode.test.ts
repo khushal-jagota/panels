@@ -8,6 +8,7 @@ vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
 }));
 
 import { ReviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
+import { sendAnswers } from '../src/lib/sendAnswers';
 import { watchQueue } from '../src/lib/review/queueWatch';
 import { sentMessageLedgerFor } from '../src/lib/conversation/sentMessages/ledger.svelte';
 
@@ -23,6 +24,12 @@ it('posts a review reply as a steer that never waits on the running turn', async
   await vi.waitFor(() => expect(posted).toHaveLength(1));
   expect(posted[0]).toMatchObject({ mode: 'steer', owner_read_through_sequence: 3, owner_finished_sequences: [3] });
   expect(composer.replies[0]?.queueWhilePending).toBe(false);
+
+  // Risk: the answers of one message end every message of the agent.
+  const owner = { kind: 'manager', id: 'answers' } as const;
+  void sendAnswers(owner, 'Size: Small', { conversationId: 'conversation-1', sequence: 5, page: { sequence: 5, place: 0, fields: [['Size', ['Small']]] } });
+  await vi.waitFor(() => expect(posted).toHaveLength(2));
+  expect(posted[1]).toMatchObject({ owner_read_through_sequence: 0, owner_finished_sequences: [5] });
 
   // Risk: each of 30 unread messages opens a live feed of the same conversation.
   vi.stubGlobal('fetch', () => new Promise(() => undefined));

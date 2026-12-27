@@ -290,6 +290,26 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await page.locator('[data-page-action="mark-all-read"]').click();
   await expect(final).toHaveText('All clear. Nothing to review.');
 
+  // Risk: the answers of one message end the other one too, or its card says that another device ended it.
+  const form = (name: string) => `${name}?\n\n<div><form data-answers><label><input type="checkbox" name="${name}" value="Yes">Yes</label><label><input type="checkbox" name="${name} later" value="Yes">Later</label></form></div>`;
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Ferns'));
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Mosses'));
+  await startReviewNew(page);
+  await expect(cards).toHaveCount(2);
+  const mosses = cards.filter({ hasText: 'Mosses?' }), ferns = cards.filter({ hasText: 'Ferns?' });
+  await mosses.frameLocator('iframe').getByLabel('Yes').check();
+  await mosses.getByRole('button', { name: 'Send answers' }).click();
+  await expect(mosses.locator('[data-review-ended]')).toContainText('You answered this.');
+  await captureSuccess(page, 'review-answered-message.png');
+  await expect(ferns.locator('[data-review-ended]')).toHaveCount(0);
+  await expect(ferns.locator('[data-review-reply]')).toBeVisible();
+  await page.reload();
+  await startReviewNew(page);
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Ferns?');
+  await cards.locator('[data-review-mark-read]').click();
+  await expect(final).toHaveText('All clear. Nothing to review.');
+
   // Finished elsewhere, the card does not come back: by a reply from another device that still waits
   // for the busy Worker, and by the backlog.
   const reply = { content: [{ piece: 'text', text: 'From the phone.' }], sender_label: 'User', mode: 'queue', sender_message_id: 'phone-reply' };
