@@ -47,6 +47,8 @@ export const hidden = [
   'password for the garden shop: River92gate',
   'Use Bluejay342Feather as the password.',
   'Use "River92gate" as the password.',
+  'The password for the spare tablet is Meadow89',
+  'The pw for this is River92gate',
 ];
 export const visible = [
   'Key takeaway: never publish without a review.',
@@ -55,6 +57,11 @@ export const visible = [
   'A key difference: keep the original title.',
   'Use the arrow key to move.',
   'The key for this table is the date.',
+  'Use product_id as the key.',
+  'Use customer2025 as the key.',
+  'The password for the tablet is required.',
+  'The pw for this is optional.',
+  'The password for the second account is unchanged.',
   'A password manager stores entries.',
   'The password field is empty.',
   'Show the password hint.',
