@@ -95,41 +95,51 @@ test('cleanup skips logs-only folders and rereads states once a minute or when t
     vi.advanceTimersByTime(59_000);
     await pass();
     expect(asked).toHaveLength(1);
-    await writeFile(join(root, 't_aaaaaaaa/notes.md'), 'new');
+    // A new folder is listed at once. A first file beside logs is listed within a minute.
+    await mkdir(join(root, 't_eeeeeeee'));
     await pass();
-    expect(asked.at(-1)).toEqual(['t_aaaaaaaa', 't_bbbbbbbb', 't_cccccccc', 't_dddddddd']);
+    const listed = ['t_bbbbbbbb', 't_cccccccc', 't_dddddddd', 't_eeeeeeee'];
+    expect(asked.at(-1)).toEqual(listed);
     expect(cleaned).toHaveLength(2);
+    await writeFile(join(root, 't_aaaaaaaa/notes.md'), 'new');
+    vi.advanceTimersByTime(59_000);
+    await pass();
+    expect(asked).toHaveLength(2);
+    vi.advanceTimersByTime(1_000);
+    await pass();
+    expect(asked.at(-1)).toEqual(['t_aaaaaaaa', ...listed]);
+    expect(cleaned).toHaveLength(3);
     vi.advanceTimersByTime(60_000);
     await pass();
-    expect(asked).toHaveLength(3);
-    expect(cleaned).toHaveLength(2);
-    vi.advanceTimersByTime(530_000);
-    await pass();
     expect(asked).toHaveLength(4);
-    expect(cleaned).toHaveLength(2);
-    vi.advanceTimersByTime(20_000);
+    expect(cleaned).toHaveLength(3);
+    vi.advanceTimersByTime(530_000);
     await pass();
     expect(asked).toHaveLength(5);
     expect(cleaned).toHaveLength(3);
-    for (const name of ['t_bbbbbbbb', 't_cccccccc', 't_dddddddd'])
+    vi.advanceTimersByTime(20_000);
+    await pass();
+    expect(asked).toHaveLength(6);
+    expect(cleaned).toHaveLength(4);
+    for (const name of listed)
       await chmod(join(root, name), 0o700).then(() =>
         rm(join(root, name), { recursive: true, force: true }),
       );
     await rm(join(root, 't_aaaaaaaa/notes.md'));
     const before_empty = Math.floor(Date.now() / 1000);
     await pass();
-    expect(asked).toHaveLength(5);
-    expect(cleaned).toHaveLength(4);
+    expect(asked).toHaveLength(6);
+    expect(cleaned).toHaveLength(5);
     expect(cleaned.at(-1)).toBeGreaterThanOrEqual(before_empty);
 
     clone_owners.push('t_aaaaaaaa', 't_bbbbbbbb');
     offline = true;
     await pass();
-    expect(cleaned).toHaveLength(4);
+    expect(cleaned).toHaveLength(5);
     offline = false;
     await pass();
     expect(asked.at(-1)).toEqual(clone_owners);
-    expect(cleaned).toHaveLength(5);
+    expect(cleaned).toHaveLength(6);
   } finally {
     await chmod(join(root, 't_dddddddd'), 0o700).catch(() => {});
     await rm(root, { recursive: true, force: true });
