@@ -9,7 +9,15 @@ import { MIRROR_RETENTION_SECONDS } from '../contracts.ts';
 import type { WorkspaceOptions } from '../contracts.ts';
 import { entry_stat, git, token } from './shared.ts';
 
-const REFSPEC = ['+refs/heads/*:refs/heads/*', '--prune'];
+// Without --keep, Git unpacks small updates and we have to repack them to link them.
+const FETCH_HEADS = [
+  'fetch',
+  '--keep',
+  '--no-tags',
+  'origin',
+  '+refs/heads/*:refs/heads/*',
+  '--prune',
+];
 
 /** No agent works in a mirror. */
 const git_in_mirror = (path: string, args: readonly string[], options: WorkspaceOptions) =>
@@ -41,11 +49,7 @@ export async function warm_mirror(url: string, options: WorkspaceOptions): Promi
 }
 async function refresh(mirror: string, repository_url: string, options: WorkspaceOptions) {
   if (await entry_stat(mirror)) {
-    const fetched = await git_in_mirror(
-      mirror,
-      ['fetch', '--no-tags', 'origin', ...REFSPEC],
-      options,
-    );
+    const fetched = await git_in_mirror(mirror, FETCH_HEADS, options);
     if (!fetched.returncode) return true;
     await rm(mirror, { recursive: true, force: true });
   }
@@ -65,15 +69,7 @@ async function fill(
     ]) {
       if ((await git_in_mirror(dirname(mirror), args, options)).returncode) return false;
     }
-    if (
-      (
-        await git_in_mirror(
-          partial,
-          [...flags, 'fetch', '--no-tags', 'origin', ...REFSPEC],
-          options,
-        )
-      ).returncode
-    )
+    if ((await git_in_mirror(partial, [...flags, ...FETCH_HEADS], options)).returncode)
       return false;
     await rename(partial, mirror);
     return true;
@@ -139,7 +135,7 @@ export async function link_mirror_packs(
   const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(version.stdout) ?? []).slice(1).map(Number);
   if (version.returncode || major === 0) throw new Error('Cannot read the Git version');
   const marks = major > 2 || minor >= 48 ? ['.promisor', '.keep'] : ['.keep'];
-  // A large fetch already leaves packs. Only loose objects need a repack before we detach.
+  // An older mirror can still have loose objects.
   const objects = join(mirror, 'objects');
   if ((await readdir(objects)).some((name) => /^[0-9a-f]{2}$/.test(name))) {
     if ((await git_in_mirror(mirror, ['repack', '-d', '-q'], options)).returncode)

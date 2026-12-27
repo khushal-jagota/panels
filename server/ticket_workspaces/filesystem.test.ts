@@ -921,7 +921,6 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       if (args[1].includes('fetch') && args[0].startsWith(mirror_root)) {
         expect(timeout.mock.calls.at(-1)?.[0]).toBe(30 * 60 * 1000);
         cold_fetches++;
-        return original_git(args[0], ['-c', 'fetch.unpackLimit=1', ...args[1]], args[2], args[3]);
       }
       return original_git(...args);
     });
@@ -973,6 +972,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       const clone = reused.mock.calls.find((call) => call[1].includes('clone'));
       expect(clone?.[1]).toEqual(expect.arrayContaining(['--reference', retained_mirror]));
       expect(clone?.[1]).not.toContain('--dissociate');
+      expect(reused.mock.calls.some((call) => call[1].includes('repack'))).toBe(false);
       expect(
         reused.mock.calls.some((call) => call[0] === retained_mirror && call[1].includes('fetch')),
       ).toBe(true);
@@ -985,12 +985,14 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     const mirror_packs = join(retained_mirror, 'objects', 'pack'),
       copy_packs = join(two, '.git', 'objects', 'pack');
     const shared = readdirSync(mirror_packs).filter((name) => name.endsWith('.pack'));
+    expect(readdirSync(mirror_packs).some((name) => name.endsWith('.keep'))).toBe(false);
     expect(shared.length).toBeGreaterThan(0);
     for (const name of shared) {
       expect(lstatSync(join(copy_packs, name)).ino).toBe(lstatSync(join(mirror_packs, name)).ino);
       expect(existsSync(join(copy_packs, `${name.slice(0, -'.pack'.length)}.keep`))).toBe(true);
     }
     expect(await command(two, ['remote', 'get-url', 'origin'])).toBe(remote);
+    await command(one, ['gc', '--quiet']);
     await command(two, ['fsck', '--no-dangling']);
     let failed_fetches = 0;
     const failed = vi.spyOn(child_git, 'git').mockImplementation(async (...args) => {
