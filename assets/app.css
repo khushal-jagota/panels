@@ -1103,6 +1103,8 @@ select {
 .board-workspace-shell {
   display: grid;
   grid-template-columns: clamp(23rem, 38vw, 32rem) minmax(0, 1fr);
+  /* An auto row makes layout size the sidebar containers again when only the page changed. */
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   min-height: 0;
 }
@@ -3048,6 +3050,16 @@ details:not([open]) > summary > .manager-workspace-chevron {
 :is(.manager-page, .ticket-page):not([data-conversation-dock-state="opened"]) :is(.manager-doc, .ticket-doc) {
   scroll-padding-bottom: calc(var(--conversation-layer-height, var(--composer-clear)) + var(--page-end-clear));
 }
+/* The dock measurements stop here so each resize skips the Markdown subtree. */
+.ticket-reading .markdown {
+  --conversation-visible-top: initial;
+  --conversation-visible-bottom: initial;
+  --conversation-visible-left: initial;
+  --conversation-visible-right: initial;
+  --conversation-visible-height: initial;
+  --conversation-layer-height: initial;
+  --conversation-popup-height: initial;
+}
 /* An open artifact is a frame with its own scroll, so no room under it can bring its end clear
  * of the zone: it ends where the zone begins and has no fade over its last lines. The height is the resting zone's, so opening the conversation
  * over it leaves the frame as it is. */
@@ -4243,6 +4255,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   /* Everything that can move: not disabled, not selected, and with no menu open. A thing that a
      press selects stays a key until it comes up (lib/keyPress.ts, which has the same list). */
   :where([data-key="down"], :not(:disabled, [aria-disabled="true"], .locked, .dim, .is-selected, [aria-current], :has(> [aria-current]), [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]:not(.command-row), [aria-haspopup][aria-expanded="true"], .is-open, .stage-place[aria-expanded="true"])) {
+    /* Test the pointer state before & so idle elements can skip the long key lists. */
     /* The gray keys. */
     :is(#key,
       /* proposal card */
@@ -4264,23 +4277,23 @@ details:not([open]) > summary > .manager-workspace-chevron {
       .popover-panel :is([role^="menuitem"]:not(input, .chat-menu-item), [role="option"], .picker-rail-row, label:has(> [type="checkbox"])), .provider-filter-key, .chat-overflow-item, .command-row.current
     )& {
       transition:var(--key-motion);
-      &:hover { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow), inset 0 0 0 99px transparent; translate:0 var(--key-lift); }
+      :hover& { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow), inset 0 0 0 99px transparent; translate:0 var(--key-lift); }
       /* A key that rises leaves the pointer at its lower edge, and one that sinks leaves it at its upper
          edge. The reach of the key covers both, so the hover is steady and a slow press still clicks. */
-      &:hover::after { content:""; position:absolute; inset:-1px 0 -3px; z-index:-1; border-radius:inherit; background:none; }
-      &:is(:active, [data-key]):hover::after { top:var(--key-press-reach); border-radius:0; }
+      :hover&::after { content:""; position:absolute; inset:-1px 0 -3px; z-index:-1; border-radius:inherit; background:none; }
+      :is(:active, [data-key])&:hover::after { top:var(--key-press-reach); border-radius:0; }
       /* Words that carry a meaning, or that stand on a picture, keep their color. */
-      &:hover:not(.c2-failed-line, .file-wait-again, .is-danger, .chat-overflow-item--confirm, .chat-att-x, .media-viewer-button) { color:var(--tone-strong); }
-      &:is(:active, [data-key="down"]) { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow), inset 0 0 0 99px var(--key-press-fill); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
+      :hover&:not(.c2-failed-line, .file-wait-again, .is-danger, .chat-overflow-item--confirm, .chat-att-x, .media-viewer-button) { color:var(--tone-strong); }
+      :is(:active, [data-key="down"])& { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow), inset 0 0 0 99px var(--key-press-fill); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
     }
     /* These have a bright color of their own under the pointer. They keep it. */
     :is(#key, .stage-place, .stage-sidebar-button, .stage-reviewer :is(.listbox-picker-trigger, .reviewer-key), .c2-rest-control, .chat-send:is(.on, .stop):not(.chat-ask-send),
       .button:is(.button--primary, [data-accept], [data-send-back], [data-review-move-save]), .cv-button--primary, .cv-btn--primary)& {
       transition:var(--key-motion);
-      &:hover { box-shadow:var(--key-bright-shadow); translate:0 var(--key-lift); }
-      &:hover::after { content:""; position:absolute; inset:-1px 0 -3px; z-index:-1; border-radius:inherit; background:none; }
-      &:is(:active, [data-key]):hover::after { top:var(--key-press-reach); border-radius:0; }
-      &:is(:active, [data-key="down"]) { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
+      :hover& { box-shadow:var(--key-bright-shadow); translate:0 var(--key-lift); }
+      :hover&::after { content:""; position:absolute; inset:-1px 0 -3px; z-index:-1; border-radius:inherit; background:none; }
+      :is(:active, [data-key])&:hover::after { top:var(--key-press-reach); border-radius:0; }
+      :is(:active, [data-key="down"])& { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
     }
   }
 
