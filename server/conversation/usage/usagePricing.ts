@@ -1,41 +1,42 @@
 /** Adapted from T3 Code 75e4ceb96489a2fe92c710c79dbea59778cccfd1.
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: ./T3-LICENSE.
  */
+import { isDeepStrictEqual } from 'node:util';
 import type { UsageCostSource, UsageModelPriceOverride, UsageTokenTotals } from './contracts.ts';
 import { is_record } from '../../core/records.ts';
+
+interface TokenPrices {
+  readonly inputCostPerToken: number;
+  readonly outputCostPerToken: number;
+  readonly cacheReadCostPerToken: number;
+  readonly cacheCreationCostPerToken: number;
+  readonly cacheCreation1hCostPerToken?: number;
+}
 
 /**
  * Long-context rates apply per request, using its complete prompt token count; other service
  * tiers keep the base rate.
  */
-export interface ModelRate {
-  readonly inputCostPerToken: number;
-  readonly outputCostPerToken: number;
-  readonly cacheReadCostPerToken: number;
-  readonly cacheCreationCostPerToken: number;
-  readonly inputCostPerTokenAbove272k?: number;
-  readonly outputCostPerTokenAbove272k?: number;
-  readonly cacheReadCostPerTokenAbove272k?: number;
-  readonly cacheCreationCostPerTokenAbove272k?: number;
-  readonly cacheCreation1hCostPerToken?: number;
+interface LongContextStep {
+  readonly aboveTokens: number;
+  readonly prices: Partial<TokenPrices>;
+}
+
+export interface ModelRate extends TokenPrices {
+  /** Lowest step first. */
+  readonly longContextSteps: readonly LongContextStep[];
 }
 
 export type RateTable = ReadonlyMap<string, ModelRate>;
 
-const LONG_CONTEXT_THRESHOLD = 272_000;
-const LONG_CONTEXT_RATE_KEYS = {
-  inputCostPerToken: 'input_cost_per_token_above_272k_tokens',
-  outputCostPerToken: 'output_cost_per_token_above_272k_tokens',
-  cacheReadCostPerToken: 'cache_read_input_token_cost_above_272k_tokens',
-  cacheCreationCostPerToken: 'cache_creation_input_token_cost_above_272k_tokens',
-} as const;
-type BaseRateKey = keyof typeof LONG_CONTEXT_RATE_KEYS;
-type ExtendedRateKey = `${BaseRateKey}Above272k` | 'cacheCreation1hCostPerToken';
-const BASE_RATE_KEYS = Object.keys(LONG_CONTEXT_RATE_KEYS) as BaseRateKey[];
-const EXTENDED_RATE_KEYS: readonly ExtendedRateKey[] = [
-  ...BASE_RATE_KEYS.map((key): ExtendedRateKey => `${key}Above272k`),
-  'cacheCreation1hCostPerToken',
-];
+const PRICE_FIELDS: Readonly<Record<string, keyof TokenPrices>> = {
+  input_cost_per_token: 'inputCostPerToken',
+  output_cost_per_token: 'outputCostPerToken',
+  cache_read_input_token_cost: 'cacheReadCostPerToken',
+  cache_creation_input_token_cost: 'cacheCreationCostPerToken',
+  cache_creation_input_token_cost_above_1hr: 'cacheCreation1hCostPerToken',
+};
+const LONG_CONTEXT_FIELD = /^(.+)_above_(\d+)k_tokens$/;
 
 export function createOverrideRateTable(
   overrides: Readonly<Record<string, UsageModelPriceOverride>>,
@@ -50,6 +51,7 @@ export function createOverrideRateTable(
           (prices.cacheReadCostPerMillionTokens ?? prices.inputCostPerMillionTokens) / 1_000_000,
         cacheCreationCostPerToken:
           (prices.cacheWriteCostPerMillionTokens ?? prices.inputCostPerMillionTokens) / 1_000_000,
+        longContextSteps: [],
       },
     ]),
   );
@@ -64,6 +66,21 @@ interface LiteLlmEntry {
 
 function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function parseLongContextSteps(entry: Record<string, unknown>): LongContextStep[] {
+  const steps = new Map<number, Partial<Record<keyof TokenPrices, number>>>();
+  for (const [field, raw] of Object.entries(entry)) {
+    const [, priceField = '', thousands] = LONG_CONTEXT_FIELD.exec(field) ?? [];
+    const priceKey = PRICE_FIELDS[priceField];
+    const price = finiteNumber(raw);
+    if (priceKey === undefined || price === null) continue;
+    const aboveTokens = Number(thousands) * 1_000;
+    steps.set(aboveTokens, { ...steps.get(aboveTokens), [priceKey]: price });
+  }
+  return [...steps]
+    .map(([aboveTokens, prices]) => ({ aboveTokens, prices }))
+    .sort((a, b) => a.aboveTokens - b.aboveTokens);
 }
 
 /**
@@ -83,19 +100,14 @@ export function parseRateTable(document: unknown): RateTable {
 
     const key = normalizeRateKey(name);
     if (key.length === 0) continue;
-    const extended: Partial<Record<ExtendedRateKey, number>> = {};
-    for (const rateKey of BASE_RATE_KEYS) {
-      const value = finiteNumber(raw[LONG_CONTEXT_RATE_KEYS[rateKey]]);
-      if (value !== null) extended[`${rateKey}Above272k`] = value;
-    }
     const oneHourRate = finiteNumber(raw.cache_creation_input_token_cost_above_1hr);
-    if (oneHourRate !== null) extended.cacheCreation1hCostPerToken = oneHourRate;
     table.set(key, {
-      ...extended,
       inputCostPerToken: input,
       outputCostPerToken: output,
       cacheReadCostPerToken: finiteNumber(entry.cache_read_input_token_cost) ?? input,
       cacheCreationCostPerToken: finiteNumber(entry.cache_creation_input_token_cost) ?? input,
+      ...(oneHourRate === null ? {} : { cacheCreation1hCostPerToken: oneHourRate }),
+      longContextSteps: parseLongContextSteps(raw),
     });
   }
 
@@ -106,7 +118,7 @@ export function parseRateTable(document: unknown): RateTable {
     const held = aliasCandidates.get(alias);
     if (held === undefined) {
       aliasCandidates.set(alias, rate);
-    } else if (held !== null && !sameRate(held, rate)) {
+    } else if (held !== null && !isDeepStrictEqual(held, rate)) {
       aliasCandidates.set(alias, null);
     }
   }
@@ -115,10 +127,6 @@ export function parseRateTable(document: unknown): RateTable {
   }
 
   return table;
-}
-
-function sameRate(a: ModelRate, b: ModelRate): boolean {
-  return [...BASE_RATE_KEYS, ...EXTENDED_RATE_KEYS].every((key) => a[key] === b[key]);
 }
 
 function normalizeRateKey(model: string): string {
@@ -153,20 +161,17 @@ function selectRecordRate(
   model: string,
   totals: UsageTokenTotals,
   overrides?: RateTable,
-): ModelRate | null {
+): TokenPrices | null {
   const override = overrides?.get(model.trim());
   if (override !== undefined) return override;
   const rate = lookupRate(table, model);
   if (rate === null) return null;
   const promptTokens =
     totals.uncachedInputTokens + totals.cachedInputTokens + totals.cacheCreationTokens;
-  if (promptTokens <= LONG_CONTEXT_THRESHOLD) return rate;
-  const selected = { ...rate };
-  for (const key of BASE_RATE_KEYS) {
-    const value = rate[`${key}Above272k`];
-    if (value !== undefined) selected[key] = value;
-  }
-  return selected;
+  return rate.longContextSteps.reduce<TokenPrices>(
+    (prices, step) => (promptTokens > step.aboveTokens ? { ...prices, ...step.prices } : prices),
+    rate,
+  );
 }
 
 export interface PricedUsage {
