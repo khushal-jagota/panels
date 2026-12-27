@@ -118,20 +118,18 @@ export class MachineDoor {
           // A change can have happened, and nothing does it a second time.
           const read = await copy.run(request, true).catch(() => null);
           if (read === null) throw error;
-          return await this.tell(agent, request, read);
+          return await this.tell(agent, request.tool, read);
         }
       }
     }
-    return await this.tell(agent, request, (await copy.run(request))!);
+    return await this.tell(agent, request.tool, (await copy.run(request))!);
   }
   /** What the agent gets from the copy, and what the home hears of it later. */
   private async tell(
     agent: WaitingAgent | null,
-    request: ActionRequest,
-    answer: ActionResult,
+    tool: string | null,
+    { account_id, answer }: { account_id: string; answer: ActionResult },
   ): Promise<ActionResult> {
-    const { copy } = this;
-    const account_id = copy.account_id(request.account);
     if (answer.state === 'failed' && answer.code === WAITS_FOR_HOME)
       return { ...answer, message: `${answer.message} ${await this.wait(agent, account_id)}` };
     if (answer.state === 'done' || answer.code === NO_ANSWER)
@@ -139,7 +137,7 @@ export class MachineDoor {
         at: this.now(),
         conversation_id: agent?.conversation_id ?? null,
         account_id,
-        tool: request.tool,
+        tool,
       });
     return answer;
   }

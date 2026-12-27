@@ -8,7 +8,7 @@ import { read_ticket } from '../data/index.ts';
 import type { CardValues } from '../logic/proposal_parts/contracts.ts';
 import { drop_links, linked_files, move_links } from '../logic/proposal_parts/linked_files.ts';
 import { is_ended_round } from '../logic/rules/rounds.ts';
-import { drawn_draft, read_card } from './views.ts';
+import { read_card } from './views.ts';
 
 export function filed_proposal(
   sql: ReadSql,
@@ -67,6 +67,5 @@ export function filed_proposal(
       },
     }),
     ...(pages.length && { pages }),
-    ...drawn_draft(sql, ticket, field),
   };
 }
