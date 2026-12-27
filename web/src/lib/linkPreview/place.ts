@@ -1,4 +1,4 @@
-import { GAP, MARGIN, OUTDENT, PICTURE_FRAME, WIDEST_FILLED } from "./config";
+import { CURSOR_GAP, EDGE, GAP, MARGIN, OUTDENT, PICTURE_FRAME, WIDEST_FILLED } from "./config";
 
 export type Box = { left: number; top: number; right: number; bottom: number };
 type Size = { width: number; height: number };
@@ -17,6 +17,20 @@ export function placeAtLine(line: Box, preview: Size, screen: Size): { left: num
     top: Math.round(within(below ? line.bottom + GAP : above, preview.height, screen.height)),
     side: below ? "bottom" : "top"
   };
+}
+
+/** ``words`` is true when the card stands after the title, for the keyboard, and must not cover it. */
+export type CardAnchor = { x: number; words: boolean };
+
+/** Clear of the column under the cursor, so that the rows above and below stay in reach. */
+export function placeBesideCursor({ x, words }: CardAnchor, row: Pick<Box, "top" | "bottom">, card: Size, area: { width: number; floor: number }): { left: number; top: number } {
+  const right = x + CURSOR_GAP;
+  const left = x - CURSOR_GAP - card.width;
+  const lastLeft = area.width - card.width - EDGE;
+  if (right <= lastLeft || (!words && left >= EDGE))
+    return { left: right <= lastLeft ? right : left, top: Math.max(EDGE, Math.min(row.top, area.floor - card.height)) };
+  const below = row.bottom + GAP + card.height <= area.floor;
+  return { left: Math.max(EDGE, Math.min(right, lastLeft)), top: below ? row.bottom + GAP : Math.max(EDGE, row.top - GAP - card.height) };
 }
 
 export function roomAtLine(line: Box, screen: Size): number {
