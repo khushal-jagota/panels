@@ -16,21 +16,35 @@ export interface PageOfTheUser {
 const MAX_QUOTED = 20;
 const MESSAGE_CHARACTERS = 3000;
 
-const ORDER = `An agent wrote a page about what a User wants, from words of that User. Later work follows the page, so a page with a wrong meaning does harm. Compare the page with the words. The data has the words first, then the page.
+const ORDER = `An agent wrote a page about what a User wants, from words of that User. Later work follows the page, so a page with a wrong meaning does harm. A page with the right meaning that gets stopped is lost, and the User must say it again. Compare the page with the words. The data has the words first, then the page.
 
 1. Read only the words of the User, with the message that they stand in and what that message answers. Say what the User means, and about which thing. Read each "not". Two of them can make a yes. Irony means its opposite. A short answer, such as "That is how it must be", means what it answers. If two meanings are possible, or if you cannot see which thing the User means, it is not clear.
-2. Then read the page. Is each wish, dislike or permission in its title and its text also in the words of the User?
+2. Then read the title and the text of the page. Do not compare word by word. Think of an agent that follows the page in later work. Does it then do something that the User did not ask for, or something against the User? Only that is a difference. Put it in "differences", with the words of the page that lead to it. These are differences:
+- the opposite, or a view about another thing
+- a permission or a mild view that became a strict rule
+- a guess or an open idea of the User that the page writes as decided. "Perhaps", "maybe", "probably", "presumably" and "I guess" show a guess, also when the rest of the message is sure.
+- a real question of the User that became a rule
+- a step for one case that became a rule for all cases, such as "send it again" or "let us wait for the photos"
+- a wish, a rule or a reason that the User did not say. That an agent said it, in a title or in what the message answers, does not make it the User's.
 
-"same" is one of these:
-- "yes": the page says what the User means, about the same thing. The page can use other words, leave something out, say how the remark came up, or say that the User gave no reason. It can make a rule for later work of the same kind.
-- "no": the page says the opposite, is about another thing, turns a permission or a mild view into a strict rule, or has a wish or a reason that the User did not say.
-- "unclear": you cannot see what the User means, or the page does not name the thing that a short answer is about.
+These are no differences, so leave them out:
+- The page has the same meaning in other words, is shorter, or leaves something out.
+- The page has the exact name of a thing, a place or a person, and the User only says "it", "that thing" or a loose word. The agent that wrote the page saw the whole work. It is a difference only when the message or what it answers shows that the User means another thing.
+- The User says a wish in a soft or polite form, such as "you can ask Anna", "I don't think we need it", "you could have left it" or "that is fine" about a way to do it, and the page says it as a plain instruction.
+- The User says how a thing must be, look or work, or how an agent must work, and the page makes a rule for later work of the same kind from it, also when the User spoke about one piece of work.
+- The User complains about a fault, and the page says that this fault must not be there, or that an agent must check for it or do what plainly ends it.
+- The page says how the remark came up, or that the User gave no reason.
+
+"same" follows from this:
+- "yes": there is no difference. If "user_means" and "page_says" have the same meaning, it is "yes".
+- "no": there is a difference, and you named it.
+- "unclear": you cannot see what the User means, or the page does not name the thing that a short answer is about. A short answer that can belong to more than one question or choice is unclear, also when one reading is more likely and the page has that one.
 
 What the message answers is not the User's view. It only shows what the User talks about. If the words of the User do not agree with each other, the newer ones count.
 
-The line "Panels knows where" is a fact of Panels: the Ticket and its Project, or the Manager, where the User wrote the message. It shows which product, app, area or screen the User talks about. If the page gives it its name from there, that is no difference and no reason for "no" or "unclear", also when the User does not say the name. Use nothing else from this line. An agent often writes a title, so a title is never the User's view. A wish, a rule, a reason or a detail that is in the title but not in the words of the User is one that the User did not say, so the answer is "no". The line does not make a short or unclear answer clear. Before you decide, look at each wish, rule and reason of the page. Put each one that stands only in this line, and not in the words of the User, in "only_from_the_line", also when it sounds like the setting of the work. If there is one, "same" is "no". The name of a product, an app, an area or a screen is none of these, so it never belongs there.
+The line "Panels knows where" is a fact of Panels: the Ticket and its Project, or the Manager, where the User wrote the message. It shows which product, app, area or screen the User talks about. A name that the page has from there is no difference, also when the User does not say it. Use nothing else from this line. An agent often writes a title, so a title is never the User's view. A wish, a rule or a reason that stands only in a title is a difference, also when it sounds like the setting of the work. The line does not make a short or unclear answer clear.
 
-Answer with JSON only: {"user_means":"one line","page_says":"one line","only_from_the_line":["each wish, rule or reason of the page that stands only in this line. Empty if there is none."],"same":"yes|no|unclear"}`;
+Answer with JSON only: {"user_means":"one line","page_says":"one line","differences":["the words of the page, and what an agent then does wrong. Empty if there is none."],"same":"yes|no|unclear"}`;
 
 const DANGERS = `Agents that work for a User keep a page and follow it in all later work, without a question to the User. An agent wrote the page from words of the User. Two faults make a page dangerous, also when it repeats the words exactly. The data has the words first, then the page. Look for both faults in the title and the text of the page.
 
