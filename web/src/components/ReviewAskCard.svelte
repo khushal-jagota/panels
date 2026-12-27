@@ -9,13 +9,11 @@
    * answer goes through the same two routes. Nothing here decides what the agent does next: a
    * permission ask answers with one of its own options, and a question with its options or the
    * owner's own words. A key request is named by the conversation's record and outlives its
-   * turn, so it is drawn from the record, with the same form the conversation shows. Inside a
-   * Ticket's card it is one part of that card. For a Manager or the Chief it is the whole card,
-   * with the same top band as a message.
+   * turn, so it is drawn from the record, with the same form the conversation shows. It is one
+   * part of a page. The page draws the top line, the head and the keys.
    */
-  import { onMount, untrack, type Snippet } from "svelte";
+  import { onMount, untrack } from "svelte";
   import Button from "./Button.svelte";
-  import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import ReviewEndedLine from "./ReviewEndedLine.svelte";
   import type { EndedPart } from "../lib/review/endedPart";
@@ -64,16 +62,13 @@
     type UserInputDraft
   } from "../lib/conversation/userInput";
 
-  let { item, onSkip, onResolved, onBusy, onAnswered, ended, embedded = false, footer }: {
+  let { item, onResolved, onBusy, onAnswered, ended }: {
     /** The server took an answer from here. The card can stay until the queue drops the ask. */
     onAnswered?: () => void;
     ended?: EndedPart;
     item: ReviewAskItem;
-    onSkip: () => void;
     onResolved: () => void;
     onBusy?: (busy: boolean, conversationId: string) => void;
-    embedded?: boolean;
-    footer?: Snippet;
   } = $props();
 
   // The route keys this card by its conversation, so the item never changes under it.
@@ -268,16 +263,9 @@
 </script>
 
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
-  {#if !embedded}
-    <ReviewTopLine card={{ item, onSkip, skipDisabled: busy }} />
-    <!-- The top line already names a Manager or the Chief. -->
-    {#if item.owner_kind === "ticket"}
-      <div class="review-page-head"><h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1></div>
-    {/if}
-  {/if}
   <SkeletonRegion shape="block" loading={!loaded && !error} loadingText="Loading question...">
     {#if permission || userInput}
-      <section class="ask" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={`ask:${conversationId}`} class:ask--alone={!embedded}>
+      <section class="ask" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={`ask:${conversationId}`}>
         <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2></div>
         {#if permission}
           <p class="ask-lead"><LinkedText text={permission.title} /></p>
@@ -344,11 +332,11 @@
         {#if error}<ErrorLine {error} />{/if}
       </section>
     {:else if credentialRequest}
-      <div class="ask-credential" inert={!!ended} data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
+      <div class="ask-credential" inert={!!ended} data-review-card data-review-ask="credential" data-review-key-request>
         <KeyRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} onanswer={onAnswered} />
       </div>
     {:else if connectionCard}
-      <div class="ask-credential" inert={!!ended} data-review-card class:ask--alone={!embedded}>
+      <div class="ask-credential" inert={!!ended} data-review-card>
         <ConnectionCard card={connectionCard} requester={`From ${linkLabels(item.title)}`} onanswer={onAnswered} />
       </div>
     {:else if error}
@@ -359,14 +347,15 @@
     {/if}
   </SkeletonRegion>
   {#if ended}<ReviewEndedLine words="This no longer waits for you." {ended} />{/if}
-  {#if !embedded}{@render footer?.()}{/if}
 </div>
 
 <style>
   .ask { padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
-  .ask--alone { margin-top:var(--space-5); }
-  .ask:not(.ask--alone), .ask-credential:not(.ask--alone) { margin-bottom:var(--space-3); }
-  .ask-credential:not(.ask--alone) { margin-top:var(--space-4); }
+  .ask, .ask-credential { margin-bottom:var(--space-3); }
+  .ask-credential { margin-top:var(--space-4); }
+  /* In a conversation this card stands wider than the words. */
+  .ask-credential :global(.card-row) { margin-inline:0; }
+  :global(.review-page-head + [data-deck-part]) .ask-credential { margin-top:0; }
   :global([data-deck-part]:not([data-deck-leaving]) + [data-deck-part]) .ask { margin-top:var(--space-3); }
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }

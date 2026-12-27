@@ -468,6 +468,7 @@ describe('projectWebReviewQueue', () => {
           kind: 'ticket',
           id: 't1',
           title: 'Ticket 1',
+          recap: '',
           stage: 'needs_brief',
           project_id: 'project_a',
           manager_id: null,

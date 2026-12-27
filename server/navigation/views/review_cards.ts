@@ -10,6 +10,7 @@ import { self_improving_staff_is_shown } from '../../memory/shown.ts';
 import { read_claims_card } from '../../review_skips/claims.ts';
 import { read_review_places, read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
+import { read_supervisor } from '../../managers/data.ts';
 import { orderedReviewCards } from '../logic/review_cards.ts';
 import { NavigationUnavailable } from '../logic/errors.ts';
 import { VIEW_CONFIG } from './configuration.ts';
@@ -215,6 +216,7 @@ function buildEntry(
       kind: 'ticket',
       id,
       title,
+      recap,
       stage: String(value.stage ?? ''),
       manager_id: value.manager_kind === 'chief' ? null : value.manager_id,
       project_id: typeof value.project_id === 'string' ? value.project_id : null,
@@ -236,7 +238,7 @@ function buildEntry(
   if (owner === null || conversation === null)
     throw new NavigationUnavailable('review member owner is absent');
   const title = String(owner.title ?? owner.label ?? '');
-  const recap = ownerKind === 'chief' ? '' : projectRecap(owner);
+  const recap = ownerKind === 'chief' ? read_supervisor(sql, ownerId).recap : projectRecap(owner);
   const skip = skips.get(`conversation:${conversationId}`);
 
   let message: ReviewQueueMessage | null = null;

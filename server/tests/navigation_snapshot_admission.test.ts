@@ -19,7 +19,7 @@ import {
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { ticket_state } from '../tickets/workspace/state.ts';
-import { set_manager_settled } from '../managers/data.ts';
+import { set_manager_settled, update_supervisor } from '../managers/data.ts';
 import { OWNER } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
@@ -431,11 +431,17 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       new_cards: 1,
       skipped_cards: 0,
     });
+    answerable.database.write((tx) =>
+      update_supervisor(tx, 'chief', { edits: { recap: 'One picture is missing.' }, now: 30 }),
+    );
     // Risk: A Review card's read bound is the newest owner message, not the newest event, and its
     // ask shows only while waiting and within the cap.
     expect(chiefEntry(answerable)).toMatchObject({
-      message: { latest_sequence: 1 },
-      ask: { pending_ask: { kind: 'permission', ...permission('ls') } },
+      message: { latest_sequence: 1, recap: 'One picture is missing.' },
+      ask: {
+        recap: 'One picture is missing.',
+        pending_ask: { kind: 'permission', ...permission('ls') },
+      },
     });
     expect(chiefEntry(answered)).toMatchObject({
       message: { latest_sequence: 1 },
