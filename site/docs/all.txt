@@ -3166,7 +3166,7 @@ The modes have the names that the program itself gives them. Each one says in a 
 | **Claude Code** | **Manual**, or **Accept edits**, which changes files by itself | **Auto** | **Bypass permissions** |
 | **Codex** | **Ask for approval** | **Approve for me** | **Full access** |
 
-Claude Code and Codex start in the last column, so you are asked about a plan, a design or a result, and not about each command. In another mode, the question waits for you in Review, and the work goes on after your answer.
+Claude Code and Codex start in the mode that goes ahead, so you are asked about a plan, a design or a result, and not about each command. In another mode, the question waits for you in Review, and the work goes on after your answer.
 
 When a program asks you first, this goes with it:
 
