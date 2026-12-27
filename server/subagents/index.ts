@@ -79,7 +79,7 @@ export interface SubagentsRuntime {
   readonly core: SqliteProcessConversationSystem;
   readonly cards: Pick<
     ConnectionOperations['cards'],
-    'record' | 'create' | 'correct' | 'subagent_asks'
+    'record' | 'create' | 'correct' | 'cancel_those_of' | 'subagent_asks'
   >;
 }
 interface Asker {
@@ -94,6 +94,8 @@ export class Subagents {
   private readonly sending = new Map<string, number>();
   /** How often each agent was stopped, so a start that ran beside the stop ends too. */
   private readonly stops = new Map<string, number>();
+  /** Their row ends before their program does. */
+  private readonly ending = new Set<string>();
   private readonly tasks = new Set<Promise<unknown>>();
   private next_look: NodeJS.Timeout | null = null;
   private stop_looking: (() => void) | undefined;
@@ -364,14 +366,29 @@ export class Subagents {
 
   private async end(subagent: Subagent, how: 'kill' | 'leave' = 'kill'): Promise<boolean> {
     const { core } = this.runtime;
-    const { conversation_id } = subagent;
-    const [ended] = await Promise.all([
-      this.finish(subagent, 'stopped'),
-      how === 'kill'
-        ? core.kill(conversation_id, { reason: 'explicit_kill' })
-        : core.leave_removed_machine(conversation_id, { for_good: true }),
-    ]);
-    return ended;
+    const { conversation_id, subagent_id } = subagent;
+    this.ending.add(subagent_id);
+    try {
+      const [ended] = await Promise.all([
+        this.finish(subagent, 'stopped'),
+        this.cancel_its_cards(subagent),
+        how === 'kill'
+          ? core.kill(conversation_id, { reason: 'explicit_kill' })
+          : core.leave_removed_machine(conversation_id, { for_good: true }),
+      ]);
+      return ended;
+    } finally {
+      this.ending.delete(subagent_id);
+    }
+  }
+  /** A late answer would start it again. */
+  private async cancel_its_cards({
+    conversation_id,
+    asking_conversation_id,
+  }: Subagent): Promise<void> {
+    const { database, cards } = this.runtime;
+    const principal = database.read((sql) => canonical_principal(sql, conversation_id));
+    if (principal) await cards.cancel_those_of(principal, asking_conversation_id);
   }
   private async end_all(conversation_id: string, how: 'kill' | 'leave'): Promise<void> {
     const working = this.runtime.database.read((sql) => subagents(sql, conversation_id));
@@ -446,16 +463,24 @@ export class Subagents {
   private async settle_one(subagent: Subagent): Promise<void> {
     const { core, database } = this.runtime;
     const { asking_conversation_id, conversation_id } = subagent;
-    const { asker, works } = database.read((sql) => ({
+    const { asker, ...now } = database.read((sql) => ({
       asker: data.state_of_asker(sql, canonical_principal(sql, asking_conversation_id)),
       works: data.works(sql, subagent),
+      name: subagent_name(sql, subagent),
     }));
+    let { works } = now;
+    const is_ending = this.ending.has(subagent.subagent_id);
     if (asker === 'gone' || (asker === 'rests' && works)) {
       await this.end(subagent);
       if (asker === 'gone') database.write((tx) => data.forget(tx, conversation_id));
       return;
     }
     const is_running = await core.is_running(conversation_id);
+    // The answer to a card can come after the report, and then it works again.
+    if (is_running && !works && !is_ending) {
+      await this.begin(subagent, now.name);
+      works = true;
+    }
     if (is_running && !(await this.keeps_to_the_limits(subagent))) {
       if (await this.end(subagent))
         await this.tell(

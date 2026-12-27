@@ -5,6 +5,7 @@ import {
   BackendPermissionAsk,
   PermissionAskRaised,
 } from '../../conversation/backends/contracts.ts';
+import { PromptDeliveryMode } from '../../conversation/contracts.ts';
 import { text_message_content } from '../../conversation/message_content.ts';
 import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
 import { type Actor, type World } from './driver.ts';
@@ -14,18 +15,13 @@ const ok = async (answer: ReturnType<Actor['request']>, status = 200) => {
   expect(response.status, JSON.stringify(response.body)).toBe(status);
   return response.body;
 };
-const cards = (world: World): ConnectionCardRowBody[] =>
-  world
-    .services()
-    .database.read((sql) =>
-      sql
-        .all<{ body: string }>('SELECT body FROM connection_cards ORDER BY created_at,rowid')
-        .map(({ body }) => JSON.parse(body) as ConnectionCardRowBody),
-    );
 const soon = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 8_000 });
 
 /** Runs inside a case of `stage_flow.test.ts`. */
-export async function check_subagents(world: World): Promise<void> {
+export async function check_subagents(
+  world: World,
+  cards: (world: World) => ConnectionCardRowBody[],
+): Promise<void> {
   const ticket = await world.create({ ceiling: 'needs_implementation' });
   await world.settle();
   const worker = world.worker(ticket);
@@ -80,6 +76,16 @@ export async function check_subagents(world: World): Promise<void> {
   await report(one.conversation_id, 'Still well.');
   await heard('Still well.');
 
+  // Risk: the answer to a card wakes it after its report, and nobody sees it or hears of its work.
+  await soon(async () => expect(await works()).toEqual([two.subagent_id]));
+  await core().send(one.conversation_id, text_message_content('The User allowed it.'), {
+    sender_label: 'Connections',
+    mode: PromptDeliveryMode.steer,
+  });
+  await soon(async () => expect(await works()).toHaveLength(2));
+  await report(one.conversation_id, 'Done after the answer.');
+  await heard('Done after the answer.');
+
   // A question names the sub-agent in the chat of the agent that asked.
   const child = world.child(two.conversation_id);
   await child.emit(
@@ -123,12 +129,22 @@ export async function check_subagents(world: World): Promise<void> {
   ).toBe(400);
 
   // A stop of the agent that asked ends them all, and so does the end of its Ticket.
+  // Their open cards end too, because a late answer would start them again.
+  const sign_in = await ok(
+    two.agent.request('POST', '/connections/sign-in-requests', {
+      service: 'github',
+      reason: 'To read an issue.',
+    }),
+  );
   const running = async () =>
     (await Promise.all(all().map((s) => core().is_running(s.conversation_id)))).filter(Boolean);
   const asker = all()[0]!.asking_conversation_id;
   await core().interrupt(asker);
   await soon(async () => expect(await running()).toEqual([]));
   expect(await works()).toEqual([]);
+  await soon(() =>
+    expect(cards(world).find(({ card_id }) => card_id === sign_in.card_id)?.state).toBe('canceled'),
+  );
 
   // The access of agents changes during the work. This program takes a change only at its start, so
   // the sub-agent stops, and its agent can let it go on under the new access.

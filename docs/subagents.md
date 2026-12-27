@@ -29,7 +29,9 @@ A question of its program becomes a card in the chat of the agent that asked. Th
 
 It ends its work with a report. A failure or a loss in a restart also reaches the agent that asked. The report holds the tokens that the program counted, if it counts them.
 
-`panels subagent stop` ends one. A stop, a reset or a restart of the agent that asked ends all of them, and so does backlog. When the Ticket is done or deleted, or the Manager is deleted, they also lose their identity. Their conversations stay as a record.
+The answer to a card can come after the report. Then the sub-agent works again, its row comes back, and it reports again.
+
+`panels subagent stop` ends one, and its open cards end with it. A stop, a reset or a restart of the agent that asked ends all of them, and so does backlog. When the Ticket is done or deleted, or the Manager is deleted, they also lose their identity. Their conversations stay as a record.
 
 ## Code
 

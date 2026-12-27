@@ -8,6 +8,9 @@
   const navigation = provideNavigationApplication();
   setPageWorkerPreview(() => {});
   export const owner = () => navigation.owner;
+  let onPage = $state(true);
+  /** The person leaves the page, or comes back to it. */
+  export const show = (on: boolean) => { onPage = on; };
 </script>
 
-<QueryClientProvider {client}><ManagerChildren principal={{ kind: "manager", id: "m" }} /></QueryClientProvider>
+<QueryClientProvider {client}>{#if onPage}<ManagerChildren principal={{ kind: "manager", id: "m" }} />{/if}</QueryClientProvider>

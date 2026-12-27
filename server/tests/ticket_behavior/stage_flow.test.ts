@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { readable_decision } from '../../ios_compatibility/agent_reviewers.ts';
+import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
 import { check_subagents } from './subagents.ts';
 import { open_world, type World } from './driver.ts';
 
@@ -14,6 +15,15 @@ vi.mock('node:fs/promises', async (original) => {
       disk.full ? { bavail: 0, bsize: 4096 } : await files.statfs(path),
   };
 });
+
+const connection_cards = (world: World): ConnectionCardRowBody[] =>
+  world
+    .services()
+    .database.read((sql) =>
+      sql
+        .all<{ body: string }>('SELECT body FROM connection_cards ORDER BY created_at,rowid')
+        .map(({ body }) => JSON.parse(body) as ConnectionCardRowBody),
+    );
 
 test('the Chief hears an early review move before the current stage auto-approves', async () => {
   const world = await open_world();
@@ -403,7 +413,7 @@ test(
     await a_review_that_an_agent_cannot_finish(world, manager);
     await two_decisions_and_a_backlog(world);
 
-    await check_subagents(world);
+    await check_subagents(world, connection_cards);
   },
 );
 

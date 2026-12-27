@@ -55,7 +55,7 @@ export function pending_cards(
   return sql.all<ConnectionCardRow>(
     `SELECT * FROM connection_cards WHERE json_extract(body,'$.state')='pending'
       AND conversation_id=coalesce(?,conversation_id)
-      ORDER BY created_at,card_id`,
+      ORDER BY created_at,rowid`,
     [conversation_id],
   );
 }
@@ -74,7 +74,7 @@ export function pending_sign_ins(sql: ReadSql): PendingSignIn[] {
           WHERE a.account_id=json_extract(w.body,'$.card.account_id')) known_account_id,
         ${review_takes_questions_of('w.conversation_id')} is_live
       FROM connection_cards w WHERE json_extract(w.body,'$.state')='pending'
-        AND json_extract(w.body,'$.card.type')='sign_in' ORDER BY w.created_at,w.card_id`,
+        AND json_extract(w.body,'$.card.type')='sign_in' ORDER BY w.created_at,w.rowid`,
   );
 }
 /** Cards that wait, or whose agent can still use its "Allow once". */
@@ -83,7 +83,7 @@ export function open_cards(sql: ReadSql): ConnectionCardRow[] {
     `SELECT * FROM connection_cards WHERE json_extract(body,'$.state')='pending'
       OR (json_extract(body,'$.state')='allowed_once'
         AND json_extract(body,'$.card.done_by')='agent' AND json_extract(body,'$.card.used')=0)
-      ORDER BY created_at,card_id`,
+      ORDER BY created_at,rowid`,
   );
 }
 export function cards_in_state(
@@ -93,7 +93,7 @@ export function cards_in_state(
 ): ConnectionCardRowBody[] {
   return sql
     .all<ConnectionCardRow>(
-      "SELECT * FROM connection_cards WHERE conversation_id=? AND json_extract(body,'$.state')=? ORDER BY created_at",
+      "SELECT * FROM connection_cards WHERE conversation_id=? AND json_extract(body,'$.state')=? ORDER BY created_at,rowid",
       [conversation_id, state],
     )
     .map((row) => connection_cards.tables.decode(JSON.parse(row.body)));

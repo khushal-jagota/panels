@@ -4246,7 +4246,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
     /* The gray keys. */
     :is(#key,
       /* proposal card */
-      .sp-full, .sp-close,
+      .sp-full, .sp-close, .sp-fold > summary,
       /* setup */
       button.join, button.home,
       /* sidebar */
