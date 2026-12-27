@@ -1,4 +1,6 @@
+import { getPriority, setPriority } from 'node:os';
 import { parentPort, workerData } from 'node:worker_threads';
+import { USAGE_SCAN_NICE } from './configuration.ts';
 import { UsageEngine } from './UsageEngine.ts';
 import type {
   UsageWorkerData,
@@ -7,6 +9,8 @@ import type {
   UsageWorkerResponse,
 } from './workerProtocol.ts';
 
+// On Linux this lowers only this thread. On macOS it would lower the whole process.
+if (process.platform === 'linux') setPriority(0, Math.max(USAGE_SCAN_NICE, getPriority(0)));
 const port = parentPort!;
 const data = workerData as UsageWorkerData;
 let sequence = 0;
