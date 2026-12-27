@@ -629,8 +629,9 @@ async function sign_in_needs_the_real_models() {
   home.plan({ models, status: 'unknown' });
   await home.control('sign_out');
   expect((await check(true)).selectable).toBe(false);
-  expect(await sign_in({ models })).toBe('unconfirmed');
-  expect(await check()).toMatchObject({ selectable: true, login: { state: 'unknown' } });
+  expect(await sign_in({ models: ['free/one'] })).toBe('unconfirmed');
+  expect(await sign_in({ models })).toBe('confirmed');
+  expect(await check()).toMatchObject({ selectable: true, login: { state: 'signed_in' } });
   expect(await sign_in({ models, status: 'authenticated' })).toBe('confirmed');
   for (const code of [-32000, -32602, -32603])
     expect(await sign_in({ models, refused: { 'openai/a': code, 'openai/b': code } })).toBe(

@@ -1,5 +1,6 @@
 /** A machine or its Git shows these sentences, and the home reads the cause back from the failure text. */
 export type StartFailureCause =
+  | 'model_required'
   | 'git_missing'
   | 'github_not_connected'
   | 'github_no_access'
@@ -30,6 +31,7 @@ export function account_removed(name: string): string {
 
 const REPOSITORY = '[\\w.-]+/[\\w.-]+';
 const SENTENCES: readonly (readonly [StartFailureCause, RegExp])[] = [
+  ['model_required', /Choose a model first/],
   ['git_missing', /Git is missing on this machine\./],
   [
     'github_not_connected',
