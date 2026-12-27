@@ -123,7 +123,7 @@ export function createManagedMarkdownSurface(
   const mode = options.mode;
   const previews = new Map<HTMLElement, MountedPreview>();
   const imageObservers = new Map<HTMLImageElement, () => void>();
-  const codeBlocks = new Map<HTMLElement, () => void>();
+  const codeBlocks = new Map<HTMLElement, ReturnType<typeof presentCodeBlock>>();
   let destroyed = false;
   let observer: MutationObserver | null = null;
   let observerConnected = false;
@@ -215,8 +215,10 @@ export function createManagedMarkdownSurface(
         unmountPreviewsIn(root.lastChild!);
         root.lastChild!.remove();
       }
+      const keptBlocks = new Set(codeBlocks.keys());
       mountRenderedPreviews(rendered, input.depth, input.visited, input.baseHref);
       root.append(...rendered.childNodes);
+      for (const [frame, block] of codeBlocks) if (!keptBlocks.has(frame)) block.placeColours();
     } else {
       if (kept) return false;
       cancelReadOnlyWork();
@@ -345,7 +347,7 @@ export function createManagedMarkdownSurface(
     for (const preview of [...previews.values()]) unmountPreview(preview);
     for (const stop of imageObservers.values()) stop();
     imageObservers.clear();
-    for (const stop of codeBlocks.values()) stop();
+    for (const block of codeBlocks.values()) block.stop();
     codeBlocks.clear();
   }
 
@@ -356,8 +358,8 @@ export function createManagedMarkdownSurface(
     for (const [image, stop] of imageObservers) {
       if (element.contains(image)) { stop(); imageObservers.delete(image); }
     }
-    for (const [frame, stop] of codeBlocks) {
-      if (element.contains(frame)) { stop(); codeBlocks.delete(frame); }
+    for (const [frame, block] of codeBlocks) {
+      if (element.contains(frame)) { block.stop(); codeBlocks.delete(frame); }
     }
   }
 
@@ -408,8 +410,8 @@ export function createManagedMarkdownSurface(
         });
       }
       if (presentsCodeBlocks(host)) for (const pre of Array.from(root.querySelectorAll<HTMLElement>("pre"))) {
-        const { frame, stop } = presentCodeBlock(pre);
-        codeBlocks.set(frame, stop);
+        const block = presentCodeBlock(pre);
+        codeBlocks.set(block.frame, block);
       }
     }
     const chatMedia = mode === "read-only" && presentsCodeBlocks(host);
