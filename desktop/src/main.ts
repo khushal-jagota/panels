@@ -349,6 +349,11 @@ async function reopenWindow(screen: () => string, reconnect: boolean): Promise<B
     if (page === null || !earlyWindow.waiting() || modal || changingServer()) return null;
     opened = true;
     return openWindow(page);
+  } catch (error) {
+    if (!earlyWindow.waiting()) throw error;
+    opened = true;
+    await sayStartFailed(error);
+    return null;
   } finally {
     // An empty hidden window would keep the Dock from opening one and hold back a background update.
     if (!opened && !window.isDestroyed() && window.webContents.getURL() === '') window.destroy();
@@ -1053,7 +1058,7 @@ const earlyWindow: EarlyWindow = {
 /** Lets the Dock and a second start open a closed window. Set until that starts. */
 let followActivation: (() => void) | null = null;
 
-/** A start that stops on Linux has no other sign. The person tries again or quits. */
+/** A start that stops has no other sign, and the opening page can be open. The person tries again or quits. */
 async function sayStartFailed(error: unknown): Promise<void> {
   console.error('Desktop start:', error);
   if (mainWindow) openWindow(`${OPENING_URL}?stopped`);
@@ -1155,7 +1160,7 @@ const started = app.whenReady().then(async () => {
   holdNotificationStream(openRoute);
   followActivation?.();
 });
-if (linux) started.catch(sayStartFailed);
+started.catch(sayStartFailed);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

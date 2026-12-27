@@ -724,6 +724,7 @@ function firstLaunch(t, record) {
   return Object.assign(page, {
     events, window, run, ready: () => ready(),
     connected: () => { workspace.resolve('panels://app/'); return launch; },
+    fails: () => { workspace.reject(new Error('disk full')); return launch; },
   });
 }
 
@@ -767,6 +768,11 @@ test('a slow home gets the opening page after one second, and a closed or replac
     await page.connected();
     t.mock.timers.runAll();
     assert.deepEqual(page.events, ['connect', 'opening', ...(stays ? ['panels://app/'] : [])]);
+  });
+  await t.test('a start that fails behind the page is reported', async t => {
+    const page = firstLaunch(t, null);
+    t.mock.timers.tick(1_000);
+    await assert.rejects(page.fails(), /disk full/);
   });
 });
 
