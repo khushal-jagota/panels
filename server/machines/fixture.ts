@@ -30,6 +30,7 @@ export function machine_lease_request(): WireValue<'LeaseRequest'> {
     brings_ticket_files: true,
     brings_homes: true,
     starts_reviewers: true,
+    starts_subagents: true,
   };
 }
 

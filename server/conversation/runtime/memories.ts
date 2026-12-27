@@ -34,7 +34,10 @@ export async function bring_memories(
         : {
             ...talk,
             turns,
-            asks_first: !host.options.acts_without_a_yes?.(state.record.backend_key),
+            asks_first: !host.options.acts_without_a_yes?.(
+              state.record.backend_key,
+              state.record.conversation_id,
+            ),
           };
     });
     return (
