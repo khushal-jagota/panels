@@ -124,6 +124,7 @@
   {label}
   {preview}
   {ended}
+  failed={failure !== null}
   {details}
   copyText={command !== null ? () => command : undefined}
   data-conversation-row={row.kind}

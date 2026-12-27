@@ -86,7 +86,7 @@
       {@const subagent = item.row.kind === "background_task_started" && item.row.launchesSubagent}
       {@const taskStatus = item.row.taskStatus}
       <ConversationItem icon={subagent ? "agent" : "background"} status={taskStatus === null && !taskGone ? "running" : "done"} turning={!activityUncertain}
-        label={subagent ? SUBAGENT_LABEL : "Background task"} preview={item.row.taskDescription} ended={taskEnding(taskStatus)}
+        label={subagent ? SUBAGENT_LABEL : "Background task"} preview={item.row.taskDescription} ended={taskEnding(taskStatus)} failed={taskStatus === "failed" || taskStatus === "timed_out"}
         {nested} details={taskDetails}
         data-conversation-row={item.row.kind} data-conversation-task-status={taskStatus ?? (taskGone ? "gone" : "running")}/>
     {:else if item.row.kind === "message_to_agent"}

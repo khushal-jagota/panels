@@ -118,7 +118,7 @@
   <ConversationTranscript {activityUncertain} {destinationName} lens={reader.lens} conversationId={reader.id} {models} {ownSenderLabel} {workingNote} {commandName} {taskGone} {taskDetails} {nested} projectedItems={[{kind:'row',key:item.key,row,behindTheFoldOf:null}]}/>
   {/key}
 {:else}
-  {#if error}<ConversationItem icon="info" label={error}/>{:else}<div aria-busy="true" role="status"></div>{/if}
+  {#if error}<ConversationItem icon="info" failed label={error}/>{:else}<div aria-busy="true" role="status"></div>{/if}
 {/if}
 
 </SkeletonRegion>
