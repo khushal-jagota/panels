@@ -71,7 +71,8 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
     );
     if (agent?.conversation_id) add('conversation', agent.conversation_id);
   } else if (table === 'projects') add('project', id);
-  else if (table === 'worker_types')
+  else if (table === 'worker_types' && !hasColumn(sql, 'tickets', 'workflow_json'))
+    // A Ticket with its own workflow copy shows nothing of this row.
     for (const ticket of sql.all<{ id: string }>(
       'SELECT id FROM tickets WHERE worker_type=? ORDER BY id',
       [id],
