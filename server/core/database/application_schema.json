@@ -244,7 +244,7 @@
     "CREATE INDEX idx_tickets_list ON tickets (manager_id,done_at,stage,is_backlogged,created_at,id,integrity_error_reason)",
     "CREATE INDEX idx_tickets_machine_id ON tickets (machine_id)",
     "CREATE INDEX idx_tickets_project_id ON tickets (project_id)",
-    "CREATE INDEX idx_tickets_reviewers ON tickets (manager_id,stage_reviewers,ceiling_holder,id)",
+    "CREATE INDEX idx_tickets_reviewers ON tickets (stage_reviewers,ceiling_holder,manager_id,id)",
     "CREATE INDEX idx_tickets_stage ON tickets (stage)",
     "CREATE INDEX idx_tickets_worker_type_stage ON tickets (worker_type, stage)",
     "CREATE INDEX learning_tokens_time ON learning_tokens(used_at)",
