@@ -12,9 +12,12 @@ import {
   insert_card,
   open_cards,
   pending_cards,
+  pending_sign_ins,
   untold_unknown_cards,
 } from './data.ts';
+import type { PendingSignIn } from './data.ts';
 import { card_words } from './logic/card_words.ts';
+import { published_attention } from '../../conversation/publication/persistence.ts';
 
 /** The value is the prompt to send, or null if the agent hears nothing. */
 export type CardMutation = EventMutation<string | null>;
@@ -169,6 +172,51 @@ export class ConnectionCards extends RequestCardOperations<ConnectionCardRowBody
         return this.tell_agent(tx, body, message);
       });
     }
+  }
+  /**
+   * One answer ends the sign-in for every chat that waits for it. The chat with the row in Review
+   * ends last, so that no other chat gets the row for a moment.
+   */
+  async end_sign_ins(
+    is_same: (card: PendingSignIn) => boolean,
+    message: string,
+    end: (body: ConnectionCardRowBody) => void,
+  ): Promise<void> {
+    const { database, core } = this.runtime;
+    const next = (sql: ReadSql): PendingSignIn | undefined => {
+      const same = pending_sign_ins(sql).filter(is_same);
+      const published = published_attention(
+        sql,
+        same.map(({ conversation_id }) => conversation_id),
+      );
+      const has_row = ({ card_id, conversation_id }: PendingSignIn) => {
+        const ask = published.get(conversation_id)?.review_ask;
+        return ask?.kind === 'sign_in' && ask.card_id === card_id;
+      };
+      return same.find((card) => !has_row(card)) ?? same[0];
+    };
+    await this.shield_operation(async () => {
+      const ended: { card_id: string; attempt: string | null }[] = [];
+      for (;;) {
+        const card = database.read(next);
+        if (!card) break;
+        const { card_id } = card;
+        const attempt = await core.record_events_transaction(card.conversation_id, (tx) => {
+          const body = connection_cards.read(tx, card_id);
+          if (body.state !== 'pending') return { value: null, payloads: [] };
+          end(body);
+          return this.tell_agent(tx, body, message);
+        });
+        ended.push({ card_id, attempt });
+      }
+      // After the last card, because an agent that hears it can ask again at once.
+      const told = await Promise.allSettled(
+        ended.map(({ card_id, attempt }) => this.dispatch(card_id, attempt)),
+      );
+      for (const result of told)
+        if (result.status === 'rejected')
+          console.error('an agent did not hear the end of a sign-in', result.reason);
+    });
   }
   async close_for_account(account_id: string, message: string): Promise<void> {
     // The script still waits, so it gets a new card that shows the accounts of that moment.

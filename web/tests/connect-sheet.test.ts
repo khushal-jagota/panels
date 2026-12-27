@@ -2,7 +2,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, expect, it, vi } from "vitest";
 import ConnectSheetWithQueryClient from "./fixtures/ConnectSheetWithQueryClient.svelte";
-import { connectService } from "../src/lib/connections/connect";
+import { attemptProblem, connectService, disconnectQuestion } from "../src/lib/connections/connect";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -14,6 +14,12 @@ it("leads through the steps of the home, and says which account came back", asyn
     ["own", "Slack works again", "All your agents can use it."],
     ["new", "A different account is connected", "eve@example.com is connected now. sam@example.com still needs a sign-in."]
   ] as const) await comesBack(account_id, title, line);
+  // Risk: an old code reads like a fault, because the sheet drops the reason of the home.
+  expect(attemptProblem({ state: "timed_out", message: "The code ran out." })).toBe("The code ran out.");
+  // Risk: a person ends the logins of their own terminals and does not know it, or reads it about another service.
+  expect(disconnectQuestion({ service: "github", auth_type: "short_code" })).toBe("Disconnect GitHub on every machine? This can also sign out gh in your own terminals.");
+  for (const [service, auth_type] of [["github", "api_key"], ["gmail", "oauth2"]] as const)
+    expect(disconnectQuestion({ service, auth_type })).toBe("Disconnect for every agent?");
 }, 15_000);
 
 async function comesBack(account_id: string, title: string, line: string): Promise<void> {

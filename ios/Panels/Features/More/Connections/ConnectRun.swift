@@ -162,8 +162,9 @@ struct GoogleSetupDraft: Codable, Equatable {
                 guard isWaiting else { return }
                 switch result?.state {
                 case "connected": return done(result?.accountId)
-                case "timed_out": return fail(Self.outOfTime)
-                case "failed", "not_approved": return fail(result?.message ?? Self.notFinished)
+                case "timed_out": return fail(result?.message ?? Self.outOfTime)
+                case "not_approved": return fail(Self.notApproved)
+                case "failed": return fail(result?.message ?? Self.notFinished)
                 // The home says itself when the time is over. If it does not answer, the sheet says it.
                 case nil where Date.now.timeIntervalSince1970 >= started.expiresAt: return fail(Self.outOfTime)
                 default: break

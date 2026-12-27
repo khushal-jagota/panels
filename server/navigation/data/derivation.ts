@@ -17,6 +17,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import { compact } from '../logic/json.ts';
 import { derive_ticket_status } from '../../tickets/logic/status_presentation.ts';
 import {
+  asksInReview,
   currentAttention,
   hasColumn,
   lifecycleSummary,
@@ -351,6 +352,7 @@ export function derive(
       dep('navigation_signal_publications', id);
       value.attention = currentAttention(sql, id);
       const ask = value.attention.current.awaiting_answer ? pendingAsk(sql, id) : null;
+      value.asks_in_review = asksInReview(sql, id);
       value.pending_ask = ask?.body ?? null;
       value.pending_ask_identity = ask?.identity ?? null;
       value.latest_ask_at = ask?.created_at;
