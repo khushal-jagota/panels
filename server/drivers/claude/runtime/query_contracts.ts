@@ -38,6 +38,8 @@ export interface ClaudeSdkClient {
   task_output_bytes(id: string): Promise<number>;
   apply_reasoning_effort(level: EffortLevel): Promise<void>;
   change_access(resolve_access: () => Promise<ClaudeAccess>): Promise<void>;
+  /** A turn or a background command ends at once in the next disconnect. */
+  end_work?(): void;
   disconnect(options?: StopOptions): Promise<void>;
   local_child_identity?(): Promise<LocalChildIdentity | null>;
   settled?(): Promise<void>;
