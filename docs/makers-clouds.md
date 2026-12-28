@@ -16,6 +16,7 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 
 - The chat shows what the Worker says at the end of each cloud turn, and each command as a step. The work inside the cloud does not show.
 - If a turn changed nothing, the Worker is asked one time to use its commands or to say that it has nothing to do.
+- Small models miss steps more often there, for example they answer you only in the folded words of the chat.
 - The Worker can ask a question only at the end of a turn. A message to a working Worker waits until its requests are done.
 - Model and effort stay as they are at the start. Restart the Worker to change them.
 - The Worker starts from the default branch of the project. If the Ticket has a starting branch, the Worker gets it first.
