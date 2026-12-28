@@ -1,3 +1,4 @@
+import { renameSync } from 'node:fs';
 import { registerArea } from '../core/authority/register.ts';
 import { IN_PROCESS_REQUEST_CONTEXT } from '../core/authority/identity.ts';
 /** New boundary: Settings must not issue credentials before owner/config admission.
@@ -433,6 +434,11 @@ test('the line for a new home address finds the machine code from its start file
         },
         runtime,
       ),
+    );
+    expect(run('linux')).toBe('executor server-address --url https://new.example\n');
+    renameSync(
+      join(units, LINUX_EXECUTOR_SERVICE_NAME),
+      join(units, 'regular-staff-machine.service'),
     );
     program(mac_installation_paths(home).console);
     for (const platform of ['linux', 'darwin'])

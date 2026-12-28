@@ -196,17 +196,30 @@ function fixture(system: System) {
     return root;
   }
   /** The machine code of a join. It works for the server at `server_url`. */
-  function joined(server_url: string): string {
-    const paths = mac_installation_paths(account);
+  function joined(server_url: string, future = false): string {
+    const paths = mac_installation_paths(
+      account,
+      future ? join(account, 'Library/Application Support/RegularStaffMachine') : undefined,
+    );
     const state =
       system === 'darwin'
         ? paths.state
-        : join(account, '.local/share/panels/executor-typescript/data');
+        : join(
+            account,
+            future
+              ? '.local/share/regular-staff-machine/data'
+              : '.local/share/panels/executor-typescript/data',
+          );
     file(
       join(state, 'server-link.json'),
       JSON.stringify({ server_id: 's', highest_move_number: 1, server_url }),
     );
-    const label = system === 'darwin' ? paths.job : 'panels-executor-typescript.service';
+    const label =
+      system === 'darwin'
+        ? paths.job
+        : future
+          ? 'regular-staff-machine.service'
+          : 'panels-executor-typescript.service';
     const path = system === 'darwin' ? paths.plist : join(login, label);
     const environment = { PLAN_EXECUTOR_ROOT: state };
     file(
@@ -400,10 +413,37 @@ async function setup_goes_on(): Promise<void> {
 for (const system of ['linux', 'darwin'] as const) {
   test(`${system}: off and on leave a second home and a joined machine whole, and go on after a crash at any step`, async () => {
     const f = fixture(system);
+    const future = join(
+      f.account,
+      system === 'linux'
+        ? '.local/share/regular-staff-home'
+        : 'Library/Application Support/RegularStaff',
+    );
+    f.file(join(future, 'personal'), 'kept');
     await f.home(join(f.account, 'my home'), 'com.example.second', SECOND_PORT, true);
     f.joined('https://elsewhere.example');
     const others = f.snapshot();
     await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+    const next = fixture(system);
+    const path = join(
+      next.account,
+      system === 'linux'
+        ? '.local/share/regular-staff-home'
+        : 'Library/Application Support/RegularStaff',
+    );
+    await next.home(path, 'com.regularstaff.home', USUAL_PORT, true);
+    next.file(join(next.usual, 'personal'), 'kept');
+    const list = await next.ask('list');
+    assert(
+      list.answer === 'homes' && list.homes.some((home) => home.root === path && home.usual_folder),
+    );
+    assert.equal((await next.ask('turn_off', path)).answer, 'off');
+    assert.equal((await next.ask('turn_on', path)).answer, 'on');
+    next.file(join(path, 'data/update-installer.lock'), '');
+    next.file(join(path, 'app/program'), '');
+    const removed = await next.ask('remove', path);
+    assert.equal(removed.answer, 'removed', JSON.stringify(removed));
+    assert.equal(readFileSync(join(next.usual, 'personal'), 'utf8'), 'kept');
     // The job of a machine update that hangs is part of the home too.
     const helper = 'panels-machine-update-abc' + (system === 'linux' ? '.service' : ''),
       updates = join(f.usual, 'machine/data/updates');
@@ -471,7 +511,7 @@ for (const system of ['linux', 'darwin'] as const) {
     await f.home(f.usual, 'com.panels.home', USUAL_PORT, true, true);
     const back = await f.home(f.usual + '-2', 'com.panels.home-2', BACK_PORT, false);
     const address = executor_link_socket_path(join(back, 'data/planner.db'));
-    const joined = f.joined(address);
+    const joined = f.joined(address, true);
     const all = f.snapshot();
     const removal = await f.ask('remove', back);
     assert(removal.answer === 'refused' && removal.reason.includes('is in another folder'));
@@ -712,6 +752,16 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
       f.deps.execution,
     );
     Object.assign(f.deps, { host, services });
+    f.file(
+      join(
+        f.account,
+        system === 'linux'
+          ? '.local/share/regular-staff-home'
+          : 'Library/Application Support/RegularStaff',
+        'unrelated',
+      ),
+      'kept',
+    );
     const second = await f.home(
       join(f.account, 'my home'),
       'com.example.second',

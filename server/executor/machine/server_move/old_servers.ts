@@ -1,3 +1,4 @@
+import { every_form, INSTALLED_NAMES } from '../../../installation/names.ts';
 /**
  * The servers that this machine held before. A server that moved away leaves its folder here,
  * because Tickets still live in it. A move back puts the new server in the next free folder.
@@ -178,6 +179,26 @@ async function service_root(options: ServerPlaceOptions, service: string): Promi
 export async function place_for_server(options: ServerPlaceOptions): Promise<ServerPlace> {
   const roots = await server_roots(options);
   for (const root of roots) refuse_other_server(root, options.server_id);
+  for (const service of every_form(INSTALLED_NAMES.home_service)) {
+    if (service === SERVER_MOVE_DEFAULT_SERVICE) continue;
+    for (const name of await start_names(options)) {
+      if (
+        name !== service &&
+        !(name.startsWith(service + '-') && /^\d+$/.test(name.slice(service.length + 1)))
+      )
+        continue;
+      const root = await service_root(options, name);
+      if (root === null)
+        throw new ServerMoveFailure(
+          'Check the home start file for ' +
+            name +
+            ' in ' +
+            start_file_folder(options) +
+            ' before moving here.',
+        );
+      refuse_other_server(root, options.server_id);
+    }
+  }
   const first = server_install_root(options.platform, options.home);
   for (let number = 1; ; number++) {
     const suffix = number === 1 ? '' : `-${number}`;
@@ -279,7 +300,12 @@ export async function old_servers(
   options: Omit<ServerPlaceOptions, 'server_id'>,
 ): Promise<InstalledServer[]> {
   const place = { ...options, server_id: '' };
-  return with_services(place, await server_roots(place));
+  const roots = await server_roots(place);
+  // Never offer an unrelated directory, even an empty one, to machine removal.
+  return with_services(
+    place,
+    roots.filter((root) => existsSync(join(root, 'data/planner.db'))),
+  );
 }
 /** The servers of this account, also in a folder that the person chose if a start file names it. */
 export async function account_servers(

@@ -14,7 +14,7 @@ import type { FileVersion } from './file_metadata.ts';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS } from '../configuration.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
-import { INSTALLED_NAMES } from '../../installation/names.ts';
+import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
 import {
   joined_machine_job,
   MAC_RUNTIME_LAUNCHER_APP,
@@ -724,14 +724,23 @@ const MAC_SUPERVISOR_BOOTSTRAP = 'supervisor/server/executor/mac/entrypoint.ts';
 export const MAC_APP_NAME = INSTALLED_NAMES.mac_joined_machine_app.newest;
 const MAC_BUNDLE_ID = 'com.panels.executor.typescript.app';
 export { MAC_RUNTIME_LAUNCHER_APP };
-export function mac_installation_paths(home: string) {
+export function mac_joined_machines(home: string) {
+  return every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map((folder) =>
+    mac_installation_paths(home, join(home, folder)),
+  );
+}
+export function mac_installation_paths(home: string, selected_root?: string) {
   if (!isAbsolute(home) || home.includes('\0'))
     throw new Error('Mac installation HOME must be absolute.');
   const install = join(home, MAC_INSTALL_DIRECTORY);
-  const supervisor = join(install, 'supervisor'),
-    state = darwin_executor_root(home);
+  const supervisor = join(install, 'supervisor');
+  const future =
+    selected_root === join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.future);
+  const state = future ? selected_root : darwin_executor_root(home);
   const app = join(home, 'Applications', MAC_APP_NAME);
-  const job = INSTALLED_NAMES.mac_joined_machine_job.newest;
+  const job = future
+    ? INSTALLED_NAMES.mac_joined_machine_job.future
+    : INSTALLED_NAMES.mac_joined_machine_job.newest;
   return {
     home,
     install,

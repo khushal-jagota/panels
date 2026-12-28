@@ -13,10 +13,9 @@ import { is_record } from '../core/records.ts';
 import { installed_sha } from '../environments/updates/installer/selection.ts';
 import { read_update_files } from '../environments/updates/recovery.ts';
 import { with_installer_lock } from '../environments/write_admission.ts';
-import { LINUX_EXECUTOR_SERVICE_NAME } from '../environments/linux_executor/configuration.ts';
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { MACHINE_SERVICE_TRIAL_FILE } from '../executor/machine/configuration.ts';
-import { mac_installation_paths } from '../executor/machine/platform.ts';
+import { mac_joined_machines } from '../executor/machine/platform.ts';
 import {
   SERVER_MOVE_INSTALLER_SECONDS,
   SERVER_MOVE_SETTLE_MARGIN_SECONDS,
@@ -58,7 +57,7 @@ import { ServicesDidNotAnswer } from './service_answer.ts';
 import { home_job_file, unit_directory } from './service_definition.ts';
 import { complete_linux_home } from './linux.ts';
 import { home_command_wrapper } from './logic/home.ts';
-import { INSTALLED_NAMES } from './names.ts';
+import { every_form, INSTALLED_NAMES } from './names.ts';
 import {
   HOME_COMMAND,
   HOME_LOCK_WAIT_SECONDS,
@@ -270,14 +269,14 @@ async function account_homes(
     places.push(found.place);
     if (found.machine) machines.push(found.machine);
   }
-  const joined = joined_machine_root(host);
   // A join always connects to a home elsewhere. Only a move saves the address of a home here.
-  if (joined !== null && existsSync(machine_server_path(joined))) {
-    const found = await unless_damaged(joined, () =>
-      machine_at({ root: joined, installed_with: null }, joined),
-    );
-    if (found) machines.push(found);
-  }
+  for (const joined of joined_machine_roots(host))
+    if (existsSync(machine_server_path(joined))) {
+      const found = await unless_damaged(joined, () =>
+        machine_at({ root: joined, installed_with: null }, joined),
+      );
+      if (found) machines.push(found);
+    }
   return places.map((place) => {
     const socket = executor_link_socket_path(join(place.root, 'data/planner.db'));
     return {
@@ -319,11 +318,17 @@ function home_port(
   return port === undefined ? null : Number(port);
 }
 /** Turn off can hold the start file of the Mac in a home, but its folder is fixed. */
-function joined_machine_root(host: HomeInstallHost): string | null {
-  if (host.system === 'darwin') return mac_installation_paths(host.account_home).state;
-  const path = join(unit_directory(host.account_home), LINUX_EXECUTOR_SERVICE_NAME);
-  if (!existsSync(path)) return null;
-  return /^Environment="PLAN_EXECUTOR_ROOT=(.+)"$/m.exec(readFileSync(path, 'utf8'))?.[1] ?? null;
+function joined_machine_roots(host: HomeInstallHost): string[] {
+  if (host.system === 'darwin')
+    return mac_joined_machines(host.account_home).map((machine) => machine.state);
+  const roots: string[] = [];
+  for (const name of every_form(INSTALLED_NAMES.linux_joined_machine_service)) {
+    const path = join(unit_directory(host.account_home), name);
+    if (!existsSync(path)) continue;
+    const root = /^Environment="PLAN_EXECUTOR_ROOT=(.+)"$/m.exec(readFileSync(path, 'utf8'))?.[1];
+    if (root) roots.push(root);
+  }
+  return roots;
 }
 
 // --- Their state ---------------------------------------------------------------------------
@@ -474,7 +479,10 @@ async function complete_setup(
     {
       root,
       port,
-      service: INSTALLED_NAMES.home_service.newest,
+      service:
+        root === real(join(host.account_home, INSTALLED_NAMES.linux_home_folder.future))
+          ? INSTALLED_NAMES.home_service.future
+          : INSTALLED_NAMES.home_service.newest,
       isolated_providers: false,
       revision: String(installed_sha(join(root, 'app'))),
       archive: '',
@@ -538,13 +546,13 @@ async function remove(
   unread: readonly string[],
   deps: HomeControlDependencies,
 ): Promise<HomeControlAnswer> {
-  const joined = joined_machine_root(deps.host);
+  const joined = joined_machine_roots(deps.host).filter(existsSync);
   const neighbors = {
     homes: [
       ...homes.filter(({ root }) => root !== home.root),
       ...unread.map((root) => ({ root, port: null })),
     ],
-    joined: joined !== null && existsSync(joined) ? joined : null,
+    joined,
   };
   const usual_links = usual_server_roots(deps.host.system, deps.host.account_home).filter(
     (path) =>

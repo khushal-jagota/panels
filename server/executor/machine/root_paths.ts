@@ -1,3 +1,5 @@
+import { credential_path } from '../credential_file.ts';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -12,9 +14,27 @@ export function darwin_executor_root(home: string): string {
   return join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.newest);
 }
 export function default_executor_root(home: string, xdg_data_home?: string): string {
-  return process.platform === 'linux'
+  const linux = process.platform === 'linux';
+  const usual = linux
     ? default_linux_executor_root(home, xdg_data_home)
     : darwin_executor_root(home);
+  const next = linux
+    ? join(
+        xdg_data_home || join(home, '.local/share'),
+        INSTALLED_NAMES.linux_joined_machine_folder.future,
+        'data',
+      )
+    : join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.future);
+  const installed = [usual, next].filter((root) => existsSync(credential_path(root)));
+  if (installed.length > 1)
+    throw new ExecutorValidationError(
+      'Machine folders exist in ' +
+        usual +
+        ' and ' +
+        next +
+        '. Set PLAN_EXECUTOR_ROOT to the folder you want.',
+    );
+  return installed[0] ?? usual;
 }
 export function python_executor_root(home: string, xdg_data_home?: string): string {
   if (process.platform === 'linux')

@@ -90,7 +90,7 @@ export interface Neighbors {
   /** The port is null when nobody could read it. */
   readonly homes: readonly { readonly root: string; readonly port: number | null }[];
   /** The machine code of a join, or null. */
-  readonly joined: string | null;
+  readonly joined: readonly string[];
 }
 
 /** It goes only while this is still true. */
@@ -191,7 +191,7 @@ export async function refuse_removal(
     throw new HomeRefusal(
       'This home moved to this computer, and the part that runs its agents is in another folder. Regular Staff cannot remove such a home yet. You can turn it off.',
     );
-  const inside = [deps.host.account_home, ...homes.map((other) => other.root), joined].find(
+  const inside = [deps.host.account_home, ...homes.map((other) => other.root), ...joined].find(
     (path) => path !== null && path_is_within(root, path),
   );
   if (inside != null)
@@ -296,7 +296,7 @@ async function folders_elsewhere(
 }
 const paths_of = ({ homes, joined }: Neighbors): ExecutorPaths[] => [
   ...homes.map((other) => home_paths(other.root)),
-  ...(joined === null ? [] : [new ExecutorPaths(joined)]),
+  ...joined.map((root) => new ExecutorPaths(root)),
 ];
 /** The home is off, and nothing is deleted yet. */
 async function find_outside(

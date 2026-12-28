@@ -4,12 +4,12 @@ import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { checkpointDatabase, createDatabase } from '../core/database/index.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
-import { LINUX_EXECUTOR_SERVICE_NAME } from '../environments/linux_executor/configuration.ts';
+import { every_form, INSTALLED_NAMES } from '../installation/names.ts';
 import { valid_uuid } from '../execution_identity.ts';
 import { credential_path, read_credential } from '../executor/credential_file.ts';
 import { executor_paths } from '../executor/machine/configuration.ts';
 import { mac_installation_paths } from '../executor/machine/platform.ts';
-import { server_install_root } from '../executor/machine/server_move/logic.ts';
+import { usual_server_roots } from '../executor/machine/server_move/logic.ts';
 import { issue_home_machine_credential } from '../machines/executor_credentials.ts';
 import { SERVER_MOVE_ATTEMPT_FILE, SERVER_MOVE_HELD_FILE } from '../server_move/contracts.ts';
 import type { MachineServerRecord } from './contracts.ts';
@@ -30,9 +30,15 @@ function saved_machine_id(root: string, joined_root: string, account_home: strin
     return (JSON.parse(readFileSync(identity, 'utf8')) as { machine_id: string }).machine_id;
   const start_file =
     process.platform === 'darwin'
-      ? mac_installation_paths(account_home).plist
-      : join(account_home, '.config/systemd/user', LINUX_EXECUTOR_SERVICE_NAME);
-  if (root !== joined_root || !existsSync(start_file)) return null;
+      ? mac_installation_paths(account_home, root).plist
+      : every_form(INSTALLED_NAMES.linux_joined_machine_service)
+          .map((name) => join(account_home, '.config/systemd/user', name))
+          .find(
+            (file) =>
+              existsSync(file) &&
+              readFileSync(file, 'utf8').includes('PLAN_EXECUTOR_ROOT=' + root + '"'),
+          );
+  if (root !== joined_root || !start_file || !existsSync(start_file)) return null;
   return (
     /--executor-id(?:<\/string>\s*<string>|"?\s+"?)([0-9a-f-]{36})/.exec(
       readFileSync(start_file, 'utf8'),
@@ -51,9 +57,11 @@ async function find_local_machine(
   const installed_with_home = join(dirname(dirname(database_path)), 'machine/data');
   const joined_root = executor_paths({ ...environment, HOME: account_home }).root;
   const platform = process.platform === 'darwin' ? 'darwin' : 'linux';
-  const first_home = join(server_install_root(platform, account_home), 'machine/data');
+  const first_homes = usual_server_roots(platform, account_home).map((folder) =>
+    join(folder, 'machine/data'),
+  );
   const found: (LocalMachine & { readonly root: string })[] = [];
-  for (const root of new Set([installed_with_home, joined_root, first_home])) {
+  for (const root of new Set([installed_with_home, joined_root, ...first_homes])) {
     const credential = await read_credential(credential_path(root));
     const machine_id = saved_machine_id(root, joined_root, account_home);
     if (credential === null || machine_id === null || !valid_uuid(machine_id)) continue;

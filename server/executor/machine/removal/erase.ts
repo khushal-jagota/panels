@@ -80,7 +80,7 @@ export async function plan_erase({
   const home = account_home({ environment });
   const programs: string[] = [];
   if (darwin) {
-    const installed = mac_installation_paths(home);
+    const installed = mac_installation_paths(home, root);
     if (installed.state === root) programs.push(installed.app, installed.install);
   }
   const install = dirname(root);

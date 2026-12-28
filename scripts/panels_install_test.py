@@ -129,6 +129,27 @@ class HostNode(unittest.TestCase):
                 join_args = argparse.Namespace(command="join", root=home / "new", service="proof", port=18767)
                 panels_install.preflight(join_args, "linux")
                 self.assertFalse(join_args.root.exists())
+                for target, old, new in (("linux", ".local/share/panels-home", ".local/share/regular-staff-home"),
+                                         ("darwin", "Library/Application Support/PanelsHome", "Library/Application Support/RegularStaff")):
+                    request = argparse.Namespace(command="home", root=home / old, service="com.panels.home", port=18767)
+                    other = home / new
+                    other.mkdir(parents=True)
+                    with self.assertRaisesRegex(ValueError, "Check that folder"):
+                        panels_install.preflight(request, target)
+                    self.assertTrue(other.is_dir())
+                    (other / "data").mkdir()
+                    (other / "data/planner.db").touch()
+                    with patch.object(panels_install, "refuse_existing", side_effect=ValueError("existing")) as existing:
+                        with self.assertRaisesRegex(ValueError, "existing"):
+                            panels_install.preflight(request, target)
+                        existing.assert_called_once_with(other, "com.regularstaff.home", 18767, target)
+                        (request.root / "data").mkdir(parents=True)
+                        (request.root / "data/planner.db").touch()
+                        with self.assertRaisesRegex(ValueError, "found homes in"):
+                            panels_install.preflight(request, target)
+                        existing.assert_called_once()
+                    shutil.rmtree(other)
+                    shutil.rmtree(request.root)
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
                         panels_install.preflight(args, target)
