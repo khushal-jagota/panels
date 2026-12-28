@@ -583,7 +583,7 @@ def _release_asset_number(address: str) -> bool:
     match = re.match(r"/github-production-release-asset/([0-9]+)/", url.path)
     if not match:
         return False
-    if match[1] != REPOSITORY_ID:
+    if match[1] != REPOSITORY_ID or ".." in urllib.parse.unquote(url.path).split("/"):
         raise ValueError("The release file belongs to another repository.")
     return True
 
