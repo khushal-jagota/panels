@@ -561,48 +561,28 @@ export class Learning {
       ...row,
       folder: row.id.slice('project_'.length).replaceAll('_', '-'),
     }));
-    const allowed = new Map<string, { words: string; product: string }[]>(
-      folders.map((row) => [row.folder, []]),
-    );
-    /** No saved project has the name of the thing. */
-    const unnamed = new Set<string>();
-    /** And this work has no project either, so no page can take the thing. */
-    const homeless = new Set<string>();
-    const others: string[] = [];
-    for (const point of points) {
-      const kind = /^Kind: project(?:, project (.*))?$/m.exec(point);
-      if (!kind) {
-        others.push(...quotations(point));
-        continue;
-      }
-      const name = kind[1]?.trim().toLowerCase() ?? '';
-      const current = folders.find((row) => row.current);
-      const named = (wanted: string) =>
-        folders.find(
-          (row) => row.name.toLowerCase() === wanted || row.folder === wanted || row.id === wanted,
-        ) ?? (wanted === talk ? current : undefined);
-      // The talk "Manager Garden app" is about the project "Garden app".
-      const match = name ? (named(name) ?? named(name.replace(/^manager /, ''))) : current;
-      const project = match ?? current;
-      if (!match) unnamed.add(point);
-      if (!project) {
-        homeless.add(point);
-        continue;
-      }
-      for (const words of quotations(point))
-        allowed.get(project.folder)!.push({ words, product: match ? '' : name });
-    }
-    // A page of the project of this work is narrower than a general one, so each thing can go there. One
-    // that is also about a product still needs its name.
-    const here = allowed.get(folders.find((row) => row.current)?.folder ?? '');
-    for (const words of others)
-      if (!here?.some((one) => one.words === words)) here?.push({ words, product: '' });
+    const current = folders.find((row) => row.current);
+    const named = (wanted: string) =>
+      folders.find(
+        (row) => row.name.toLowerCase() === wanted || row.folder === wanted || row.id === wanted,
+      ) ?? (wanted === talk ? current : undefined);
+    const routes = points.map((point) => {
+      const kind = /^Kind: (\w+)(?:, project (.*))?$/m.exec(point);
+      const name = kind?.[2]?.trim().toLowerCase();
+      const match = name && (named(name) ?? named(name.replace(/^manager /, '')));
+      return {
+        point,
+        words: quotations(point),
+        project: kind?.[1] === 'project' || !!name,
+        folder: (match || current)?.folder,
+        general: /^Width: general/m.test(point),
+      };
+    });
     return {
-      allowed,
-      unnamed,
-      homeless,
+      routes,
+      ids: new Set(folders.map((row) => row.folder)),
       folders: [
-        'Use only these saved project folders. If the User speaks of a product that has no folder here, use the folder of the project of this work and name the product in the title.',
+        'Use only these saved project folders. A saved project name fixes the folder. Otherwise use the current project. If there is none, choose one saved project only when the words and their context identify it, even for kind panels or taste. An unsaved product name can be wrong. Use the actual subject in the title. Never turn a project remark into a general one. If the project is uncertain, report waiting.',
         ...folders.map((row) =>
           JSON.stringify({
             name: row.name,
@@ -622,30 +602,16 @@ export class Learning {
     const remaining: string[] = [];
     const open: LessonNotUsed[] = [];
     for (let start = 0; start < points.length; start += batch_size) {
-      const all = points.slice(start, start + batch_size);
-      const projects = this.#projects(work, all);
-      const no_project = (point: string) => {
-        const missing = this.#not_filed(note);
-        this.#queue.add_not_used(note, {
-          ...missing,
-          title: 'No project',
-          text: 'There is no saved project for this remark.',
-          said: missing.said.filter((item) =>
-            quotations(point).some((quote) => plain(item.words).includes(quote)),
-          ),
-        });
-      };
-      for (const point of projects.homeless) no_project(point);
-      const batch = all.filter((point) => !projects.homeless.has(point));
-      if (!batch.length) continue;
+      const batch = points.slice(start, start + batch_size);
+      const projects = this.#projects(work, batch);
       const tools = filing_tools(
         this.#pages,
         note,
         (from) => this.#queue.own_words(from),
         ready.only_my_taste,
         (name, input) => this.#options.memory.use_for_learning(name, input),
-        batch.filter((point) => !/^Kind: project\b/m.test(point)).flatMap(quotations),
-        projects.allowed,
+        projects.routes,
+        projects.ids,
       );
       const text = filing_instruction(
         note,
@@ -678,33 +644,34 @@ export class Learning {
         this.#queue.keep_not_used(note, [...this.#queue.without_project(note), ...open]);
       const decisions = json_answer(finished_work(answer.text)).things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
-      const left = batch.filter((point) => {
-        const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
-        const decision = decisions.find((one) => is_record(one) && one.thing === n);
-        if (!decision) return true;
-        const project = /^Kind: project\b/m.test(point);
-        if (decision.did === 'left out') {
-          if (!projects.unnamed.has(point)) return project || tools.refused.size > 0;
-          no_project(point);
-          return false;
-        }
-        if (decision.did !== 'made' && decision.did !== 'added') return true;
-        return (
-          !Array.isArray(decision.pages) ||
-          !decision.pages.length ||
-          (project && !decision.pages.some((slug: string) => slug.startsWith('in-projects/'))) ||
-          decision.pages.some(
-            (slug: string) =>
-              !tools.filed.has(slug) ||
-              tools.refused.has(slug) ||
-              !quotations(point).some((words) => tools.filed.get(slug)!.includes(words)),
-          ) ||
-          quotations(point).some(
-            (words) =>
-              !decision.pages.some((slug: string) => tools.filed.get(slug)?.includes(words)),
-          )
-        );
-      });
+      const left = projects.routes
+        .filter(({ point, project, words }) => {
+          const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
+          const decision = decisions.find((one) => is_record(one) && one.thing === n);
+          if (!decision) return true;
+          if (decision.did === 'left out')
+            return (
+              tools.failed(words) ||
+              (decision.reason !== 'duplicate' && decision.reason !== 'temporary')
+            );
+          if (decision.did !== 'made' && decision.did !== 'added') return true;
+          return (
+            !Array.isArray(decision.pages) ||
+            !decision.pages.length ||
+            (project && !decision.pages.some((slug: string) => slug.startsWith('in-projects/'))) ||
+            decision.pages.some(
+              (slug: string) =>
+                !tools.filed.has(slug) ||
+                tools.refused.has(slug) ||
+                !words.some((quote) => tools.filed.get(slug)!.includes(quote)),
+            ) ||
+            words.some(
+              (quote) =>
+                !decision.pages.some((slug: string) => tools.filed.get(slug)?.includes(quote)),
+            )
+          );
+        })
+        .map(({ point }) => point);
       remaining.push(...(tools.held.size && !left.length ? batch : left));
       if (start + batch_size < points.length)
         this.#queue.filed(work, this.#now, words, [

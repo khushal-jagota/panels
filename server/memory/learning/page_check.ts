@@ -358,12 +358,19 @@ export function filing_tools(
   own_words: OwnWordsOf,
   only_taste: boolean,
   use: MemoryTools['use'],
-  quotations: readonly string[],
-  projects: ReadonlyMap<string, readonly { words: string; product: string }[]>,
+  routes: readonly {
+    words: string[];
+    folder: string | undefined;
+    project: boolean;
+    general: boolean;
+  }[],
+  projects: ReadonlySet<string>,
 ) {
   const refused = new Set<string>();
+  const unsaved = new Set<string>();
+  let unidentified = false;
   const filed = new Map<string, string[]>();
-  const record = (slug: string, content: string) =>
+  const record = (slug: string, content: string) => {
     filed.set(
       slug,
       remarks_of(content).flatMap((line) => {
@@ -371,10 +378,15 @@ export function filing_tools(
         return item?.note === note ? [item.words] : [];
       }),
     );
+    for (const quote of filed.get(slug)!) unsaved.delete(quote);
+  };
   const held = new Map<string, { words: string[]; saved: boolean }>();
   const save = with_free_addresses(use);
   const command: MemoryTools['use'] = async (name, input) => {
-    if (!is_record(input)) return fail('A command needs its arguments.');
+    if (!is_record(input)) {
+      if (name === 'put_page') unidentified = true;
+      return fail('A command needs its arguments.');
+    }
     if (name !== 'put_page') {
       const result = await read_for_filing(use, name, input, note, own_words);
       if (
@@ -390,34 +402,46 @@ export function filing_tools(
       }
       return result;
     }
-    if (typeof input.content !== 'string' || typeof input.slug !== 'string')
+    if (typeof input.content !== 'string' || typeof input.slug !== 'string') {
+      unidentified = true;
       return fail('Use put_page with the complete page.');
+    }
     const { slug } = input;
     if (
       !available(slug) ||
       (only_taste && slug.startsWith('lessons/')) ||
       (input.source_id && input.source_id !== 'default')
-    )
+    ) {
+      unidentified = true;
       return fail('This folder is not available.');
+    }
     refused.add(slug);
     const content = clean_text(input.content);
     const old = await pages.current(slug);
     const lines = remarks_of(content);
     const existing = remarks_of(old?.content);
     const added = lines.filter((line) => !existing.includes(line)).map((line) => read_remark(line));
-    if (slug.startsWith('in-projects/')) {
-      const folder = slug.split('/')[1]!;
-      if (!projects.has(folder)) return fail('Use a saved project folder.');
-      const title = title_of(content).toLowerCase();
-      const permitted = projects.get(folder)!;
-      for (const item of added) {
-        const things = permitted.filter(({ words }) => item?.words === words);
-        if (!things.length) return fail('Use the matching project, and a remark from the list.');
-        if (!things.some(({ product }) => title.includes(product)))
-          return fail(`Name "${things[0]!.product}" in the title.`);
+    for (const item of added) {
+      if (item && routes.some((route) => route.words.includes(item.words))) unsaved.add(item.words);
+      else unidentified = true;
+    }
+    const folder = slug.startsWith('in-projects/') ? slug.split('/')[1] : undefined;
+    if (folder !== undefined && !projects.has(folder)) return fail('Use a saved project folder.');
+    const chosen = new Set<(typeof routes)[number]>();
+    for (const item of added) {
+      const matches = routes.filter((route) => item && route.words.includes(item.words));
+      if (!matches.length) return fail('Use a complete quotation from the list.');
+      if (!folder) {
+        if (matches.every((route) => route.project))
+          return fail('This remark needs a project page.');
+        continue;
       }
-    } else if (added.some((item) => !item || !quotations.includes(item.words)))
-      return fail('Use a complete quotation from the list.');
+      const specific = matches.filter((route) => !route.general);
+      if (!specific.length) return fail('Width: general needs a general page.');
+      const fixed = specific.find((route) => route.folder && route.folder !== folder);
+      if (fixed) return fail(`Use in-projects/${fixed.folder}/ for this remark.`);
+      for (const route of specific) chosen.add(route);
+    }
     const known = new Set(addresses(old?.content ?? ''));
     const sources = own_words(note).flatMap((one) => [one.text, one.answered ?? '', one.answers]);
     const supplied = new Set(sources.flatMap(addresses));
@@ -461,6 +485,10 @@ export function filing_tools(
         refused.delete(slug);
       }
       return appended;
+    }
+    for (const route of chosen) {
+      route.folder = folder;
+      route.project = true;
     }
     const result = await save(name, {
       slug,
@@ -513,7 +541,9 @@ export function filing_tools(
     record(slug, saved.content);
     return reply({ slug, revision: saved.revision });
   };
-  return { command, refused, filed, held };
+  const failed = (words: string[]) =>
+    unidentified || held.size > 0 || words.some((quote) => unsaved.has(quote));
+  return { command, failed, refused, filed, held };
 }
 
 export interface PageCheckOptions {

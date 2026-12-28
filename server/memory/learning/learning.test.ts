@@ -199,6 +199,7 @@ function learning_with(
               things: [...work.text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
                 thing: Number(n),
                 did: 'left out',
+                reason: 'temporary',
                 pages: [],
               })),
             }) + '\nDONE'
@@ -303,7 +304,12 @@ test('a note has only the words of the User, and work that failed is done later'
       if (size === 'middle')
         return agent_works
           ? JSON.stringify({
-              things: [1, 2].map((thing) => ({ thing, did: 'left out', pages: [] })),
+              things: [1, 2].map((thing) => ({
+                thing,
+                did: 'left out',
+                reason: 'temporary',
+                pages: [],
+              })),
             }) + '\nDONE'
           : 'I could not write a file.';
       const item = (words?: string) => ({ what: 'They agree', words, cause: 'worker' });
@@ -806,14 +812,13 @@ test('a filing retries only unfinished points and checks every quotation', async
           .replace('type: lesson', 'type: project-lesson'),
       });
     await draft('orchid', 'Orchid');
-    await draft('garden-shop', 'Different');
-    const made = await draft('garden-shop', 'Orchid');
+    const made = await draft('garden-shop', 'Garden shop colors');
     if (!made.is_error)
       return (
         JSON.stringify({
           things: [
             { thing: 1, did: 'made', pages: ['in-projects/garden-shop/flowers'] },
-            { thing: 2, did: 'left out' },
+            { thing: 2, did: 'left out', reason: 'duplicate' },
             { thing: 3, did: 'added', pages: ['in-projects/garden-shop/flowers'] },
           ],
         }) + '\nDONE'
@@ -840,7 +845,7 @@ test('a filing retries only unfinished points and checks every quotation', async
   expect(question).toMatch(/### Thing 2[^]*?Where: message 2/);
   expect(question).toContain('in-projects/garden-shop/');
   expect(product.pages.has('in-projects/orchid/flowers')).toBe(false);
-  expect(product.pages.get('in-projects/garden-shop/flowers')).toContain('Orchid');
+  expect(product.pages.get('in-projects/garden-shop/flowers')).toContain('Garden shop colors');
   const pending = new LearningQueue(product.database);
   const saved = [...product.pages.keys()].find((slug) => slug.startsWith('sources/notes/'))!;
   expect(pending.pending(saved).points?.join('')).toContain('### Thing 3');
@@ -869,8 +874,6 @@ test('a filing retries only unfinished points and checks every quotation', async
   ).toContain('Use lists.');
   expect(product.state(garden)).toMatchObject({ state: 'set_aside' });
   await close();
-  // A remark about something without a saved project keeps nothing open. Without any project, no agent
-  // gets it. The name of the talk counts as its project.
   const missing = learning_with(async ({ use, text }) => {
     if (!use)
       return text.includes('Draw the bed.')
@@ -889,16 +892,19 @@ test('a filing retries only unfinished points and checks every quotation', async
         slug,
         content: lesson('Beds.', remark(NOTE_LINK.exec(text)![0], words)).replace('Alerts', title),
       });
-    expect((await draft('Garden shop', 'Publish it.')).text).toBe('Name "poster" in the title.');
+    if (text.includes('Use lists.'))
+      return JSON.stringify({ things: [{ thing: 1, did: 'waiting' }] }) + '\nDONE';
     expect((await draft('Garden shop', 'Draw the bed.')).is_error).toBeFalsy();
     // How agents work can also be true for the project of this work only, and never for another one.
     const elsewhere = 'in-projects/other/questions';
-    expect((await draft('Questions', 'Ask one thing.', elsewhere)).is_error).toBe(true);
+    expect((await draft('Questions', 'Ask one thing.', elsewhere)).text).toContain(
+      'in-projects/garden-shop/',
+    );
     expect((await draft('Questions', 'Ask one thing.', questions)).is_error).toBeFalsy();
     const things = [
       { thing: 1, did: 'made', pages: [slug] },
       { thing: 3, did: 'made', pages: [questions] },
-      { thing: 2, did: 'left out', why: 'Only for this one poster.' },
+      { thing: 2, did: 'left out', reason: 'temporary', why: 'Only for this one poster.' },
     ];
     return JSON.stringify({ things }) + '\nDONE';
   });
@@ -908,9 +914,7 @@ test('a filing retries only unfinished points and checks every quotation', async
   );
   missing.database.write((tx) => tx.run('UPDATE tickets SET project_id=NULL WHERE id=?', [orphan]));
   for (const wait of [0, 60, 600, 3600, 14400]) await missing.work_after(wait);
-  expect(missing.state(orphan)).toMatchObject({ state: 'done' });
-  expect(missing.not_used()[0]?.title).toBe('No project');
-  expect(missing.asked.some((one) => one.use)).toBe(false);
+  expect(missing.state(orphan)).toMatchObject({ state: 'set_aside' });
   expect(missing.not_used().flatMap((item) => item.said)).toMatchObject([{ words: 'Use lists.' }]);
   const shop = add_invented_ticket(
     missing.database,
@@ -930,9 +934,83 @@ test('a filing retries only unfinished points and checks every quotation', async
   await missing.work_after();
   expect(missing.state(shop)).toMatchObject({ state: 'done' });
   expect(missing.pages.get('in-projects/garden-shop/bed')).toContain('Draw the bed.');
-  expect(missing.not_used().flatMap(({ said }) => said.map(({ words }) => words))).toContain(
+  expect(missing.not_used().flatMap(({ said }) => said.map(({ words }) => words))).not.toContain(
     'Publish it.',
   );
+});
+
+// Risk: the suggested kind hides a product or a refusal looks like a deliberate omission.
+test('a Manager without a project can file each remark in one saved project', async () => {
+  const refusals: string[] = [];
+  const one = 'Keep the seed list.';
+  const two = 'Keep the tide chart.';
+  const third = 'Print once.';
+  const item = learning_with(async ({ use, text }) => {
+    if (!use)
+      return {
+        things: [
+          { ...point(one), kind: 'panels' },
+          { ...point(two), kind: 'project', project: 'Harbor' },
+          { ...point(third), kind: 'project', project: 'Cedar' },
+        ],
+      };
+    const cedar = 'in-projects/cedar/seeds',
+      harbor = 'in-projects/harbor/tides';
+    const put = async (slug: string, words: string) => {
+      const result = await use('put_page', {
+        slug,
+        content: lesson('Details.', remark(NOTE_LINK.exec(text)![0], words)),
+      });
+      if (result.is_error) refusals.push(result.text);
+    };
+    if (text.includes('### Thing 1')) {
+      await put(cedar, 'Words of the agent.');
+      await put(cedar, two);
+      await put(cedar, one);
+      await put(harbor, one);
+      await put(harbor, two);
+      await put('taste/orders', third);
+      return (
+        JSON.stringify({
+          things: [
+            { thing: 1, did: 'made', pages: [cedar] },
+            { thing: 2, did: 'made', pages: [harbor] },
+            { thing: 3, did: 'left out', reason: 'temporary' },
+          ],
+        }) + '\nDONE'
+      );
+    }
+    return (
+      JSON.stringify({ things: [{ thing: 3, did: 'left out', reason: 'duplicate' }] }) + '\nDONE'
+    );
+  });
+  item.database.write((tx) => {
+    tx.run(
+      "INSERT INTO managers(id,title,manager_backend,manager_model,created_at,updated_at) VALUES('m_garden','Ideas','claude','model-a',0,0)",
+    );
+    for (const name of ['Cedar', 'Harbor'])
+      tx.run('INSERT INTO projects(id,name,created_at,updated_at) VALUES(?,?,0,0)', [
+        'project_' + name.toLowerCase(),
+        name,
+      ]);
+  });
+  add_invented_day(
+    item.database,
+    [one, two, third].map((text) => ({ by: 'user', text })),
+    START - DAY / 2 - 180,
+  );
+  await item.work_after();
+  expect(refusals).toEqual([
+    'Use a complete quotation from the list.',
+    'Use in-projects/harbor/ for this remark.',
+    'Use in-projects/cedar/ for this remark.',
+    'This remark needs a project page.',
+  ]);
+  expect(item.pages.get('in-projects/cedar/seeds')).toContain(one);
+  expect(item.pages.get('in-projects/harbor/tides')).toContain(two);
+  expect(item.state('m_garden')).toMatchObject({ state: 'file' });
+  await item.work_after(60);
+  expect(item.state('m_garden')).toMatchObject({ state: 'done' });
 });
 
 // Risk: a private value survives in a raw copy or a slow reading stops other work.
