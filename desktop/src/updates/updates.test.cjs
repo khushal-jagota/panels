@@ -778,6 +778,67 @@ test('a slow home gets the opening page after one second, and a closed or replac
   });
 });
 
+function checkLinuxRecovery() {
+  const Module = require('node:module');
+  const fs = require('node:fs');
+  const home = fs.mkdtempSync(join(require('node:os').tmpdir(), 'linux-launch-'));
+  const original = Module._load;
+  const path = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/linux_versions.js');
+  const system = require('node:child_process');
+  try {
+    Module._load = function(request, parent, ...args) {
+      if (parent?.filename === path) {
+        if (request === 'node:os') return { userInfo: () => ({ homedir: home }) };
+        if (request === 'node:path') return { join: (first, ...rest) => join(first === '/opt' ? home : first, ...rest) };
+        if (request === 'node:child_process') return {
+          execFileSync: (program, args) => program === '/usr/bin/sync' ? undefined : system.execFileSync(program, args),
+        };
+      }
+      return original.call(this, request, parent, ...args);
+    };
+    const { LinuxVersions, packaged, program } = require(path);
+    Module._load = original;
+    const make = (dir, version) => {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(join(dir, 'release.json'), JSON.stringify({ version, bridge: 8 }));
+      fs.writeFileSync(join(dir, program), 'fixture', { mode: 0o700 });
+    };
+    fs.chmodSync(home, 0o770);
+    make(packaged, '1.0.0');
+    const versions = new LinuxVersions();
+    const stage = version => {
+      make(versions.staging, version);
+      new LinuxVersions().stage(version);
+      return join(versions.versions, version);
+    };
+    const select = () => new LinuxVersions().select();
+    const shown = version => new LinuxVersions().shown(version);
+    assert.equal(select(), packaged);
+    const good = stage('1.0.2');
+    assert.equal(select(), good);
+    shown('1.0.2');
+    const broken = stage('1.0.4');
+    assert.equal(select(), broken);
+    assert.equal(select(), broken);
+    assert.equal(select(), good);
+    shown('1.0.2');
+    assert.equal(fs.existsSync(broken), false);
+    for (const old of ['1.0.1', '1.0.2', '1.0.4']) assert.equal(new LinuxVersions().canOffer(old), false);
+    assert.equal(new LinuxVersions().canOffer('1.0.5'), true);
+    fs.chmodSync(good, 0o770);
+    assert.throws(select, /private/);
+    fs.chmodSync(good, 0o700);
+    make(packaged, '1.0.6');
+    assert.equal(select(), packaged);
+    fs.writeFileSync(join(versions.root, 'update.json'), '{}');
+    assert.throws(select, /Unknown update/);
+  } finally {
+    Module._load = original;
+    delete require.cache[path];
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
 // On Wayland `ready-to-show` often never comes, and a home can take long to answer.
 function linuxLaunch() {
   const { openFirstWindow, showWhenReady } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
@@ -792,6 +853,7 @@ function linuxLaunch() {
 }
 
 test('the Linux window shows with no signal and before the workspace answers', async () => {
+  if (process.platform === 'linux') checkLinuxRecovery();
   const page = linuxLaunch();
   assert.deepEqual(page.events, ['show']);
   page.workspace.resolve('panels://app/');

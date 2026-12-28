@@ -32,6 +32,12 @@ export const INSTALLED_NAMES = {
   mac_joined_machine_job: { newest: 'com.panels.executor.typescript', earlier: [] },
   /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
   mac_app_identifier: { newest: 'com.khushaljagota.panels.desktop', earlier: [] },
+  linux_app_data: { newest: '.local/share/regular-staff', earlier: [] },
+  linux_app_versions: { newest: 'versions', earlier: [] },
+  linux_app_link: { newest: 'current', earlier: [] },
+  linux_app_state: { newest: 'update.json', earlier: [] },
+  linux_app_release: { newest: 'release.json', earlier: [] },
+  linux_app_staging: { newest: '.installing', earlier: [] },
   linux_app_archive: { newest: 'regular-staff.tar.gz', earlier: [] },
   linux_app_list: { newest: 'latest-linux.yml', earlier: [] },
   linux_app_list_signature: { newest: 'latest-linux.yml.sig', earlier: [] },

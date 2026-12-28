@@ -65,6 +65,7 @@ import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
 import { ConfirmedSave } from './updates/failures';
+import { linuxPackage, linuxWindowShown } from './updates/linux_package';
 import { SETUP_RUNNING, startShellUpdates } from './updates';
 import { forgetOtherUpdates, updateStore } from './updates/store';
 import { updateModal } from './updates/modal';
@@ -86,6 +87,7 @@ import { reporter, startWorkspace, workspace } from './failures/report';
 import { endNetLog, selectFailureLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
 // The package supplies the visible name. Keep the original data folder across renames.
+const packagedLinux = app.isPackaged && linux;
 const packagedMac = app.isPackaged && process.platform === 'darwin';
 if (packagedMac) app.setPath('userData', join(app.getPath('appData'), 'Panels'));
 
@@ -133,6 +135,7 @@ function setupRunning(): boolean {
 }
 
 const updateRun = desktopUpdateRun({
+  computer: words.computer, updateApp: words.updateApp,
   address: serverAddress,
   store: updateStore,
   server: () => {
@@ -268,6 +271,7 @@ function createWindow(resume?: () => void): BrowserWindow {
     },
   });
   shellUpdates?.windowChanged();
+  if (packagedLinux && startingFirstWindow) window.once('show', linuxWindowShown);
   showRestoredWindow = showWhenReady(window, maximized, resume);
   rememberWindowPlace(window);
   rememberLastScreen(window);
@@ -512,7 +516,7 @@ async function offerProtectionRetry(): Promise<boolean> {
     ({ response } = await dialog.showMessageBox({
       type: 'warning',
       message: 'Regular Staff could not save edits for the update.',
-      detail: 'Work stays open. The Mac app updates after Regular Staff saves it.',
+      detail: `Work stays open. The ${words.updateApp} updates after Regular Staff saves it.`,
       buttons: ['Try Again', 'Later'],
       defaultId: 0,
       cancelId: 1,
@@ -746,7 +750,7 @@ function assertUpdatePage(event: IpcMainInvokeEvent): void {
   const frame = event.senderFrame;
   const owner = modal?.contents ?? mainWindow?.webContents;
   if (!frame || frame !== event.sender.mainFrame || event.sender !== owner || frame.url !== DESKTOP_UPDATE_URL)
-    throw new Error('Only the bundled update page can control Mac updates.');
+    throw new Error(`Only the bundled update page can control ${words.computer} updates.`);
 }
 
 function answerBridgeCalls(): void {
@@ -778,7 +782,7 @@ function answerBridgeCalls(): void {
         if (modal && !updateRun.current()) dismissOffer();
         else if (updateRun.dismiss()) returnFromUpdate();
         break;
-      default: throw new Error('Unknown Mac update action.');
+      default: throw new Error(`Unknown ${words.computer} update action.`);
     }
     return updateRun.view();
   });
@@ -1032,7 +1036,7 @@ function applicationMenu(): Menu {
           { role: 'windowMenu' },
         ]
       : [
-          { label: 'File', submenu: [changeServer, retryScreens, netLogSwitch, { type: 'separator' }, { role: 'quit' }] },
+          { label: 'File', submenu: [checkForUpdates, changeServer, retryScreens, netLogSwitch, { type: 'separator' }, { role: 'quit' }] },
           { role: 'editMenu' },
           { role: 'viewMenu' },
           { role: 'windowMenu' },
@@ -1106,11 +1110,11 @@ const started = app.whenReady().then(async () => {
   loadStoredServerAddress();
   selectFailureLog();
   let reopenedUpdated = false;
-  if (packagedMac) {
+  if (packagedMac || packagedLinux) {
     updateRun.restore(app.getVersion());
-    // The Mac app reopened on the version it installed: it opens on Updated.
+    // The app reopened on the version it installed: it opens on Updated.
     reopenedUpdated = updateRun.result()?.completedAt != null;
-    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning);
+    shellUpdates = startShellUpdates(serverAddress, updateRun.current, () => modal !== null, setupRunning, packagedLinux ? linuxPackage() : undefined);
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,

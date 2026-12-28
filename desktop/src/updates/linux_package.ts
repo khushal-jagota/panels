@@ -1,0 +1,99 @@
+import { execFile, spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { app, dialog, net, shell } from 'electron';
+import { INSTALLED_NAMES as names } from '../installation_names';
+import { updateFeed } from './feed';
+import { archiveBridge, saveLinuxArchive, unpackLinuxArchive } from './linux_archive';
+import { linuxOffer } from './linux_signature';
+import { LinuxVersions, packaged, program, release, start } from './linux_versions';
+import { DOWNLOAD_FOLDER_PREFIX } from './old_downloads';
+import type { PackageUpdater } from './package';
+
+const run = promisify(execFile);
+
+export function linuxPackage(): PackageUpdater {
+  let prompted: string | undefined;
+  return {
+    source() {
+      let offer: Awaited<ReturnType<typeof linuxOffer>>;
+      return {
+        async latest(signal = AbortSignal.timeout(30_000)) {
+          offer = null;
+          if (!require('./linux_public_keys.json').length) return null;
+          const feed = await updateFeed(signal);
+          const update = await linuxOffer(feed, app.getVersion(), release(packaged).version, (url, init) => net.fetch(String(url), init), signal);
+          if (!update || !new LinuxVersions().canOffer(update.version)) return null;
+          if (update.kind === 'package') {
+            if (prompted !== update.version) {
+              prompted = update.version;
+              void dialog.showMessageBox({
+                message: 'Download Regular Staff to update this computer.',
+                detail: 'The new version needs a newer installation package.',
+                buttons: ['Open Download Page', 'Later'], cancelId: 1,
+              }).then(({ response }) => { if (!response) return shell.openExternal('https://regularstaff.com/'); }).catch(console.warn);
+            }
+            return null;
+          }
+          offer = update;
+          return { version: update.version, signedSha512: update.sha512 };
+        },
+        async prepare() {
+          if (offer?.kind !== 'archive') throw Error('There is no verified update.');
+          const { version, sha512, url } = offer;
+          const folder = await mkdtemp(join(app.getPath('userData'), DOWNLOAD_FOLDER_PREFIX));
+          const file = join(folder, names.linux_app_archive.newest);
+          try {
+            const response = await net.fetch(url.href, { signal: AbortSignal.timeout(10 * 60_000) });
+            await saveLinuxArchive(response, file, sha512);
+            const bridgeVersion = await archiveBridge(file, sha512, version);
+            return { file, folder, version, sha512, bridgeVersion, resumesMachines: true };
+          } catch (error) {
+            await rm(folder, { recursive: true, force: true });
+            throw error;
+          }
+        },
+      };
+    },
+    async install({ file, sha512, folder, version }) {
+      const versions = new LinuxVersions();
+      const discard = () => run('/bin/rm', ['-rf', versions.staging]);
+      await discard();
+      try {
+        await unpackLinuxArchive(file, sha512, versions.staging);
+        const profile = await mkdtemp(join(folder, 'trial-'));
+        try {
+          const result = await run(join(versions.staging, program),
+            ['--update-trial', '--user-data-dir=' + profile], { timeout: 30_000 });
+          if (result.stdout !== 'ready ' + version) throw Error('The new app did not open.');
+        } catch (error) {
+          versions.reject(version);
+          throw error;
+        } finally {
+          await rm(profile, { recursive: true, force: true });
+        }
+        versions.stage(version);
+      } finally {
+        await discard();
+      }
+    },
+    restart() {
+      const child = spawn(start, [], { detached: true, stdio: 'ignore' });
+      child.once('error', () => dialog.showErrorBox('Regular Staff', 'Close and open Regular Staff to finish the update.'));
+      child.once('spawn', () => { child.unref(); app.quit(); });
+    },
+  };
+}
+
+export function linuxWindowShown() {
+  try {
+    if (process.argv.includes('--update-folder-error')) throw Error('The saved update files or their permissions are invalid.');
+    new LinuxVersions().shown(app.getVersion());
+  } catch (error) {
+    void dialog.showMessageBox({
+      type: 'warning', message: 'Regular Staff could not use the saved update.',
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  }
+}

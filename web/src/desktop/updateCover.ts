@@ -1,3 +1,4 @@
+import { updateApp } from "./computer";
 import type { DesktopUpdateView } from "../../../desktop/src/updates/contracts";
 import { stepWhileAway, type UpdateCoverView } from "../lib/updates/cover";
 import { updateWords } from "../lib/updates/logic/presentation";
@@ -29,7 +30,7 @@ export function desktopUpdateCover(native: DesktopUpdateView | undefined, error:
       };
     case "failed":
       return {
-        phase: "failed", title: native.mac ? "The Mac app did not update" : words.failed.title,
+        phase: "failed", title: native.mac ? `The ${updateApp} did not update` : words.failed.title,
         lead: native.restored ? words.failed.restored : native.status?.attempt?.state === "failed" ? words.failed.not_restored ?? "" : "",
         detail: native.detail, retry: native.retry ? words.failed.retry : undefined, continue: words.failed.continue,
       };

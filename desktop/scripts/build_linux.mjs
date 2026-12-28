@@ -42,14 +42,16 @@ async function stage() {
   writeFileSync(config, JSON.stringify({
     directories: { output: join(work, 'dist') },
     files: [{ from: compiled, to: 'build' }, 'package.json'],
-    extraMetadata: { version, desktopName, name, description: title },
+    extraMetadata: { version, desktopName, name, description: title, main: 'build/updates/linux_entry.js' },
     linux: { executableName: name, syncDesktopName: true },
   }));
   await build({ targets: Platform.LINUX.createTarget('dir', Arch.x64), config, publish: 'never' });
   mkdirSync(join(root, 'opt'), { recursive: true });
   renameSync(join(work, 'dist/linux-unpacked'), join(root, folder));
+  const { DESKTOP_BRIDGE_VERSION: bridge } = await import(join(compiled, 'bridge_version.js'));
+  file(`${folder}/${INSTALLED_NAMES.linux_app_release.newest}`, JSON.stringify({ version, bridge }));
   file(`${folder}/${launcher}`, `#!/bin/sh
-exec "${executable}" "$@"
+ELECTRON_RUN_AS_NODE=1 exec "${executable}" "${folder}/resources/app.asar/build/updates/linux_launcher.js"
 `, 0o755);
   file(`usr/share/applications/${desktopName}`, `[Desktop Entry]
 Type=Application

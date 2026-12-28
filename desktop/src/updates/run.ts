@@ -6,7 +6,6 @@ import { UpdateConnectionError, type Adoption, type ConfirmedUpdate, type Deskto
 import { attemptProgress, installedAtLeast, serverUpdateNotice } from './logic';
 import { CONFIRMATION_MAX_AGE_MS, MAC_OFFER_MS, RUN_POLL_MS, UPDATE_WAIT_MS } from './configuration';
 
-const macCheckError = 'The Mac app could not check for updates.';
 type Target = NonNullable<ConfirmedUpdate['server']>;
 type Retry = ConfirmedUpdate['retryStep'];
 
@@ -14,7 +13,7 @@ const selected = (machines: Readonly<Target['machines']>): Target['machines'] =>
   machines.map(({ machine_id, target_build_id }) => ({ machine_id, target_build_id }));
 
 export function desktopUpdateRun({
-  address, store, server, checkMac, installMac, changed,
+  address, store, server, checkMac, installMac, changed, computer = 'Mac', updateApp = 'Mac app',
   delay = (signal: AbortSignal) => wait(RUN_POLL_MS, undefined, { signal }),
 }: {
   address: () => string | null;
@@ -23,8 +22,11 @@ export function desktopUpdateRun({
   checkMac: (signal?: AbortSignal) => Promise<boolean>;
   installMac: ShellUpdates['installForUpdate'];
   changed: () => void;
+  computer?: string;
+  updateApp?: string;
   delay?: (signal: AbortSignal) => Promise<void>;
 }): DesktopUpdateRun {
+  const macCheckError = `The ${updateApp} could not check for updates.`;
   let view: DesktopUpdateView = { phase: 'unavailable', status: null };
   let status: DesktopServerStatus | null = null;
   let run: ConfirmedUpdate | null = null;
@@ -112,7 +114,7 @@ export function desktopUpdateRun({
       progress(record);
     } else if (record.macTarget && !record.failure) {
       reporter()('restart');
-      fail(record, `The Mac app restarted at ${installedVersion} instead of ${record.macTarget}.`, 'mac');
+      fail(record, `The ${updateApp} restarted at ${installedVersion} instead of ${record.macTarget}.`, 'mac');
     } else progress(record);
   }
 
@@ -256,7 +258,7 @@ export function desktopUpdateRun({
           const restarting = await installMac(target.minimumBridge, version => {
             signal.throwIfAborted();
             if (address() !== record.address || Date.parse(confirmation.expires_at) <= Date.now())
-              throw new Error('The Mac update confirmation changed or expired.');
+              throw new Error(`The ${computer} update confirmation changed or expired.`);
             record.step = 'mac';
             record.macTarget = version;
             record.awaitMachines = true;
@@ -317,7 +319,7 @@ export function desktopUpdateRun({
         save(record);
       });
       if (signal.aborted || restarting) return;
-      if (record.macTarget) throw new Error(`The Mac update to ${record.macTarget} is still unavailable.`);
+      if (record.macTarget) throw new Error(`The ${computer} update to ${record.macTarget} is still unavailable.`);
       finish(record, true);
     } catch (error) {
       if (signal.aborted || record.failure) return;
