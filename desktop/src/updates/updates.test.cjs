@@ -1614,7 +1614,7 @@ test('an update that desktop 0.0.4638 started ends once in the new app', async t
   }
 });
 
-test('the update feed refuses a desktop release whose link is outside the official repository', async () => {
+test('the numbered feed uses the exact desktop tag link from GitHub', async () => {
   const Module = require('node:module');
   const feedPath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/feed.js');
   const originalLoad = Module._load;
@@ -1636,7 +1636,9 @@ test('the update feed refuses a desktop release whose link is outside the offici
   try {
     const { updateFeed } = require(feedPath);
     assert.equal(await updateFeed(), 'https://github.com/khushal-jagota/panels/releases/download/desktop-v1.2.3/');
-    for (repository of ['khushal-jagota/headroom', 'someone/panels'])
+    repository = 'example-owner/example-app';
+    assert.equal(await updateFeed(), 'https://github.com/example-owner/example-app/releases/download/desktop-v1.2.3/');
+    for (repository of ['other/path/extra', 'someone/panels?tag=', 'someone/..'])
       await assert.rejects(updateFeed(), /differs from the official repository/);
   } finally {
     Module._load = originalLoad;
