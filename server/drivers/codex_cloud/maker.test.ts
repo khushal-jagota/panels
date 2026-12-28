@@ -22,6 +22,7 @@ process.stdin.on('data', (part) => (text += part)).on('end', () => {
   if (text === 'other form') return console.log('{"kind":"started"}');
   say({ type: 'thread.started', thread_id: 'task' });
   say({ type: 'turn.started' });
+  if (text === 'no words') return say({ type: 'turn.completed', usage: {} });
   answer('I look first.', 'commentary');
   if (text === 'cut') return process.kill(process.pid, 'SIGKILL');
   if (text === 'limit') { say({ type: 'turn.failed', error: { message: 'No plan left.' } }); process.exit(1); }
@@ -75,6 +76,10 @@ test('each end of Codex without an answer has its own meaning', async () => {
     state: 'failed',
     words: 'Codex Cloud refused: No plan left.',
   });
+  expect(await send('no words')).toEqual({ state: 'sent' });
+  expect(await codex.read('task', 1)).toEqual({ state: 'changed' });
+  // The next prompt sends the message again.
+  expect(await codex.read('task', 1)).toEqual({ state: 'lost' });
   // A message after a stop does not wait for the turn before.
   expect(await send('long')).toEqual({ state: 'sent' });
   const stopped = codex.read('task', 1);

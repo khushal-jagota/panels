@@ -54,9 +54,15 @@ const run: RunProgram = (program, args, { input, environment } = {}) =>
       },
       (error, stdout, stderr) =>
         resolve({
-          code: error ? (typeof error.code === 'number' ? error.code : 1) : 0,
+          code: error?.signal ? null : typeof error?.code === 'number' ? error.code : error ? 1 : 0,
           stdout,
-          stderr: stderr || (error && typeof error.code !== 'number' ? error.message : ''),
+          stderr:
+            stderr ||
+            (error?.signal
+              ? 'It was ended before it was done.'
+              : error && typeof error.code !== 'number'
+                ? error.message
+                : ''),
         }),
     );
     child.stdin!.on('error', () => {});
@@ -76,6 +82,7 @@ const ask_home: AskHome = async (path, body) => {
   if (told?.code === 'agent_forbidden') return { state: 'refused', words: String(told.message) };
   return told || result === null ? { state: 'no_answer' } : { state: 'answered', value: result };
 };
+const wait = (ms: number, signal: AbortSignal) => sleep(ms, undefined, { signal });
 
 // The home starts an agent in the folder of its Ticket.
 const checkout = join(process.cwd(), WORKTREE_DIRECTORY);
@@ -93,6 +100,7 @@ const worker = create_worker({
     artifacts: process.env.PLAN_TICKET_ARTIFACTS_DIR!,
     checkout,
     folder,
+    wait,
     async forget_answer(submission_id) {
       await request('forget_answer', { submission_id });
     },
@@ -107,7 +115,7 @@ const worker = create_worker({
   },
   new_name: () => randomUUID(),
   now_ms: Date.now,
-  wait: (ms, signal) => sleep(ms, undefined, { signal }),
+  wait,
 });
 
 type Json = Record<string, unknown>;

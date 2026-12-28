@@ -150,7 +150,7 @@ export function create_maker(options: MakerOptions): Maker {
       if (live?.number !== number) return { state: 'lost' };
       const { answer, failed, completed } = await live.end;
       // A new prompt sends the message again, and does not find this end.
-      if (!completed) live = null;
+      if (!completed || answer === null) live = null;
       if (failed !== null) return { state: 'failed', words: refused(failed) };
       if (completed) return answer === null ? { state: 'changed' } : { state: 'ended', answer };
       return { state: 'lost' };

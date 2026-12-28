@@ -10,7 +10,8 @@ const WRONG_FORMS_IN_A_ROW = 3;
 const LOST_ANSWERS_IN_A_ROW = 5;
 const WAITING_START_MS = 5_000;
 const REMIND_MS = 30 * 60_000;
-const STOPPED = 'The User stopped your last turn. None of its open requests ran.\n\n';
+const STOPPED = 'The User stopped your last turn.';
+const NOTHING_RAN = 'None of its open requests ran.';
 
 /** What the chat shows. */
 export interface Chat {
@@ -103,6 +104,8 @@ export function create_worker(options: WorkerOptions) {
   }
   /** Sends the open message if it did not go out, and waits for the answer to it. */
   async function answer(chat: Chat, signal: AbortSignal): Promise<string> {
+    const { answer: saved } = record.facts.open!;
+    if (saved !== undefined) return saved;
     const task = await start(chat, signal);
     const since = now_ms();
     let reminded = false;
@@ -110,7 +113,10 @@ export function create_worker(options: WorkerOptions) {
       if (step_now() === 'send') await send(task, signal);
       signal.throwIfAborted();
       const read = await maker.read(task, record.facts.open!.number);
-      if (read.state === 'ended') return read.answer;
+      if (read.state === 'ended') {
+        record.save_open({ answer: read.answer });
+        return read.answer;
+      }
       if (read.state === 'gone') throw gone();
       if (read.state === 'changed') throw changed();
       if (read.state === 'failed') throw new TurnFailed(read.words);
@@ -141,12 +147,28 @@ export function create_worker(options: WorkerOptions) {
     for (const [index, request] of asked.entries()) {
       signal.throwIfAborted();
       const end = chat.step(request.command);
-      const result = await requests.run_request(request, index + 1, stage);
-      end(result);
+      let result: string | undefined;
+      try {
+        result = await requests.run_request(request, index + 1, stage, signal);
+      } finally {
+        end(result);
+      }
       done.push({ request, result });
     }
     return results_text(number, done);
   }
+  /** What became of the requests of an answer that does not go on. */
+  const so_far = ({ number, requests: began }: OpenMessage, asked: readonly Request[]) =>
+    results_text(
+      number,
+      asked.map((request, index) => {
+        const saved = began[index + 1];
+        if (!saved) return { request, result: 'This did not run.' };
+        const unknown =
+          'It is not known if this ran. Look at the state before you ask for it again.';
+        return { request, result: saved.result ?? unknown };
+      }),
+    );
   const waiting = async <T>(chat: Chat, work: () => Promise<T>): Promise<T> => {
     const end = chat.step(`Works in ${maker.label}`);
     try {
@@ -155,7 +177,7 @@ export function create_worker(options: WorkerOptions) {
       end();
     }
   };
-  async function compose(words: string): Promise<void> {
+  async function compose(words: string, signal: AbortSignal): Promise<void> {
     const number = record.facts.last_number + 1;
     const { stage, ...code } = await options.ticket();
     const rules = number === 1 ? `${worker_rules(maker, code)}\n\n# Your first message\n` : '';
@@ -163,7 +185,8 @@ export function create_worker(options: WorkerOptions) {
       last_number: number,
       open: {
         ...{ number, text: `${rules}${words}`, stage },
-        ...{ tried: false, sent: false, stopped: false, requests: {} },
+        // A stop during the look at the Ticket came too early to mark this message.
+        ...{ tried: false, sent: false, stopped: signal.aborted, requests: {} },
       },
     });
   }
@@ -172,22 +195,26 @@ export function create_worker(options: WorkerOptions) {
     const { open } = record.facts;
     if (!open) return '';
     // It never left, and its words are in no other message.
-    if (!open.sent && open.stopped) return `${open.text}\n\nThe User stopped this message.\n\n`;
+    if (!open.sent && open.stopped) return `${open.text}\n\nThe User stopped the turn here.\n\n`;
     const text = await waiting(chat, () => answer(chat, signal));
     const read = read_requests(text, open.number);
     if (read.state !== 'requests') {
-      if (read.state === 'none' && !open.stopped) chat.text(text);
-      return open.stopped ? STOPPED : '';
+      if (open.stopped) return `${STOPPED} ${NOTHING_RAN}\n\n`;
+      if (read.state === 'wrong')
+        return `The block of your last answer had a wrong form, so nothing ran. ${read.words}\n\n`;
+      chat.text(text);
+      return '';
     }
-    if (open.stopped) return STOPPED;
+    if (open.stopped)
+      return `${STOPPED} Its open requests do not run any more:\n${so_far(open, read.requests)}\n\n`;
     const left = read.requests.some((_, index) => open.requests[index + 1]?.result === undefined);
     if (left && (await options.ticket()).stage !== open.stage)
-      return 'The Ticket is at another Stage now. The open requests of your last answer did not run.\n\n';
+      return `The Ticket is at another Stage now. The open requests of your last answer do not run any more:\n${so_far(open, read.requests)}\n\n`;
     return `${await results(open, read.requests, chat, signal)}\n\n`;
   }
   return {
     async turn(prompt: string, chat: Chat, signal: AbortSignal): Promise<void> {
-      await compose((await finish_open(chat, signal)) + prompt);
+      await compose((await finish_open(chat, signal)) + prompt, signal);
       for (let wrong_forms = 0; ;) {
         const open = record.facts.open!;
         const text = await waiting(chat, () => answer(chat, signal));
@@ -207,12 +234,13 @@ export function create_worker(options: WorkerOptions) {
           }
           await compose(
             `Nothing ran. ${read.words} Write the block again, with "reply_to": ${record.facts.last_number + 1}.`,
+            signal,
           );
           continue;
         }
         wrong_forms = 0;
         if (read.rest) chat.text(read.rest);
-        await compose(await results(open, read.requests, chat, signal));
+        await compose(await results(open, read.requests, chat, signal), signal);
       }
     },
     async stop(): Promise<void> {
