@@ -5,6 +5,8 @@ export interface Request {
   readonly command: string;
   readonly text: string | null;
 }
+/** What came of a request. Only words: nothing changed. */
+export type Outcome = string | { readonly did: string };
 export type Requests =
   | { readonly state: 'none' }
   | { readonly state: 'wrong'; readonly words: string }

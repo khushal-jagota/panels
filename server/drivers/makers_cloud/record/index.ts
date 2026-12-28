@@ -9,6 +9,14 @@ export interface SavedRequest {
   /** Absent: it began, and we do not know its end. */
   readonly result?: string;
 }
+/** What the turn did so far, also over a restart. */
+export interface TurnFacts {
+  /** A request changed something, or it is not known if it did. */
+  readonly changed: boolean;
+  /** The Worker was told that its turn changed nothing. */
+  readonly reminded: boolean;
+}
+export const NEW_TURN: TurnFacts = { changed: false, reminded: false };
 export interface OpenMessage {
   readonly number: number;
   readonly text: string;
@@ -31,6 +39,8 @@ export interface Facts {
   readonly last_number: number;
   /** The words of the User that are in no message yet. */
   readonly waiting_words?: string;
+  /** Absent in a record of an earlier version. */
+  readonly turn?: TurnFacts;
   /** Until its results are in the next message. */
   readonly open: OpenMessage | null;
 }

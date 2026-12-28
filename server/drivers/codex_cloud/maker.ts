@@ -40,10 +40,14 @@ export function create_maker(options: MakerOptions): Maker {
   function open_turn(args: readonly string[], cwd: string, text: string): Turn {
     const child = spawn(executable, ['exec', ...args, '-'], {
       cwd,
-      // The identity of the Ticket is only for `panels`.
-      env: Object.fromEntries(
-        Object.entries(process.env).filter(([name]) => !name.startsWith('PLAN_')),
-      ),
+      env: {
+        // The identity of the Ticket is only for `panels`.
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([name]) => !name.startsWith('PLAN_')),
+        ),
+        // Without a project, Codex would take the one of a folder above.
+        GIT_CEILING_DIRECTORIES: folder,
+      },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let task: string | null = null;
@@ -125,7 +129,7 @@ export function create_maker(options: MakerOptions): Maker {
   return {
     label: 'Codex Cloud',
     rules:
-      'A command can end with "Read-only file system". Then run it again and ask for approval to run it outside the sandbox. An automatic review answers at once. This is normal here.',
+      'A command can end with "Read-only file system". Then run it again and ask for approval to run it outside the sandbox. An automatic review answers at once. This is normal here. If you cannot ask, work in /dev/shm.',
     look_again_ms: () => 0,
     async start() {
       const choice = [
