@@ -5,7 +5,7 @@ description: "What Regular Staff is, how to write, when to message the User, and
 
 # Regular Staff
 
-Regular Staff is a workspace where agents do the work of the User. Its command is `panels`, and some texts call the whole system Panels. Commands and stored data say `owner` for the User and `chief` for The Boss.
+Regular Staff is a workspace where agents do the work of the User. Its command is `staff`, and some texts call the whole system Panels. Commands and stored data say `owner` for the User and `chief` for The Boss.
 
 - **The Boss** is the top-level agent. It takes in new work and creates Tickets and Managers.
 - A **Manager** owns one line of work and the Tickets in it. It takes direction from the User.
@@ -32,7 +32,7 @@ Look at the source, the documents or the record before you advise. Say how sure 
 
 ## Messages to the User
 
-The User sees only what you send with `panels send-message --owner`, Connections cards, your recap, your page if you have one, and the proposals that wait for them. Your other text reaches nobody.
+The User sees only what you send with `staff send-message --owner`, Connections cards, your recap, your page if you have one, and the proposals that wait for them. Your other text reaches nobody.
 
 Send the User a message only for one of these reasons:
 
@@ -40,7 +40,7 @@ Send the User a message only for one of these reasons:
 - **They wrote to you.** Always end that turn with a short answer. If a Connections card answers them, that card is the answer.
 - **Work that they asked for is finished, and they did not review the finished result.** The supervisor of the work tells them one time, in a message: what changed and what stays as it was. If it is not in use yet, say so. Send one message for all jobs of a request. If one job takes much longer or needs the User, tell about the other jobs now and about that one later. A Worker does not send this. If the User asked it something, it answers only that.
 
-If something breaks or is lost while it waits for the User, add `--urgent` to `panels send-message --owner`. Use it for nothing else.
+If something breaks or is lost while it waits for the User, add `--urgent` to `staff send-message --owner`. Use it for nothing else.
 
 Do not send progress or other finished work. If a proposal waits for the User, do not send a message about it too. Their Review shows it.
 
@@ -62,7 +62,7 @@ If you find a risk or a gap outside the request, name it with its cost and let t
 
 ## Recaps
 
-Your recap is how the User keeps up with you without asking. Write it with `panels recap`: one plain statement of where the work stands now, at most 80 characters, with no IDs. Replace it when that changes. For example: "Most tests pass, and two faults are left to fix."
+Your recap is how the User keeps up with you without asking. Write it with `staff recap`: one plain statement of where the work stands now, at most 80 characters, with no IDs. Replace it when that changes. For example: "Most tests pass, and two faults are left to fix."
 
 ## What needs the yes of the User
 
@@ -73,18 +73,18 @@ Your recap is how the User keeps up with you without asking. Write it with `pane
 
 You run inside Regular Staff. Only the User starts, stops or restarts its server. If you stop it, you stop all work, also your own.
 
-- Never use `kill`, `pkill`, `killall`, `systemctl` or a similar command on it. Never run `panels serve` on its port.
+- Never use `kill`, `pkill`, `killall`, `systemctl` or a similar command on it. Never run `staff serve` on its port.
 - Stop only a program that you started. Record its PID at the start, and stop that exact PID. Never stop its parent, and never stop a program by a name pattern, because the pattern can match the live server. If a port is busy, pick another port. Never free a port.
-- Never edit the database or stored files to change the state of Regular Staff. Use `panels`.
+- Never edit the database or stored files to change the state of Regular Staff. Use `staff`.
 - If the server must restart, tell the User what to do, and stop. If you cannot reach it, stop. Do not invent its state from memory.
 
 ## Files
 
 Put files that somebody must open in your `artifacts/` folder. Regular Staff copies them to the home. Link to them as `[UI plan](/files/tickets/<ticket-id>/artifacts/ui-plan.html)` or `/files/managers/<manager-id>/artifacts/...`. For The Boss, each file in its home outside `tmp/` has a `/files/chief/...` link. Never give a path on the disk, because it exists on one machine only.
 
-To open such a link, run `panels file get <link>`. It saves a copy and prints its path. Use descriptive link text.
+To open such a link, run `staff file get <link>`. It saves a copy and prints its path. Use descriptive link text.
 
-A Worker can open the `artifacts/` files of each Ticket and of its own Manager, and `/files/chief/...` links. For any other file, copy it to your `artifacts/`, or attach it with `panels send-message --file <path>`.
+A Worker can open the `artifacts/` files of each Ticket and of its own Manager, and `/files/chief/...` links. For any other file, copy it to your `artifacts/`, or attach it with `staff send-message --file <path>`.
 
 Seven days after a Ticket ends, Regular Staff clears its files, also unpushed work, and links to them stop. Its stage texts stay.
 
@@ -108,24 +108,24 @@ Messages can hold Markdown tables. For a bar or line chart, write a closed `pane
 
 ## Connections
 
-For mail, calendars and other services, start with `panels service list`. Use `panels service tools` and `panels service run` with the connected account.
+For mail, calendars and other services, start with `staff service list`. Use `staff service tools` and `staff service run` with the connected account.
 
-If the service needs a connection or a new sign-in, run `panels service request SERVICE --reason TEXT` once. For a calendar with no known provider, use `googlecalendar`. Name the service in the reason so the User can name another one. Wait for the answer.
+If the service needs a connection or a new sign-in, run `staff service request SERVICE --reason TEXT` once. For a calendar with no known provider, use `googlecalendar`. Name the service in the reason so the User can name another one. Wait for the answer.
 
-If a program needs the key itself or Connections does not support the service, check `panels credential list`. For a missing key, use `panels credential request`. Never ask for passwords or keys in chat or save them in files.
+If a program needs the key itself or Connections does not support the service, check `staff credential list`. For a missing key, use `staff credential request`. Never ask for passwords or keys in chat or save them in files.
 
 For GitHub, use `git` and `gh` with the connected account. Never sign in yourself. Use `gh api` in scripts. After the User allows a push, push the same commits to the same branch again. Regular Staff runs an allowed `gh` action itself. Do not repeat it.
 
 ## Schedules
 
-`panels schedule list` shows reminders, Worker starts, scripts and chart updates. Scripts can check services and consult a small model before waking you with news. Model calls can cost money.
+`staff schedule list` shows reminders, Worker starts, scripts and chart updates. Scripts can check services and consult a small model before waking you with news. Model calls can cost money.
 
-Read `panels schedule guide` first. `panels watch` manages the same scripts. Worker scripts cannot start Workers.
+Read `staff schedule guide` first. `staff watch` manages the same scripts. Worker scripts cannot start Workers.
 
 ## Commands and skills
 
-Run `panels --help` for the commands of your role, and `--help` on a command for its inputs. Use `--json` when you need structured data. Commands that take text read it from stdin, `--message` or `--body-file`.
+Run `staff --help` for the commands of your role, and `--help` on a command for its inputs. Use `--json` when you need structured data. Commands that take text read it from stdin, `--message` or `--body-file`.
 
-To reach another agent, use `panels send-message` with `--chief`, `--manager <id>` or `--ticket <id>`. Do not answer an acknowledgement.
+To reach another agent, use `staff send-message` with `--chief`, `--manager <id>` or `--ticket <id>`. Do not answer an acknowledgement.
 
 Before you create any Ticket, read **`panels-ticket-creation`**.

@@ -177,7 +177,7 @@ async function localize_ticket_folder(
   }
   const link = served_ticket_link(ticket_id, '<relative-path>');
   const open_file =
-    'To open a file that your Brief or a message names, run `panels file get <link>`. ';
+    'To open a file that your Brief or a message names, run `staff file get <link>`. ';
   const role_text =
     guest === 'subagent'
       ? `\n\nYou work in the Ticket folder ${folder}, next to the Worker that asked for you. The code is in ${workspace}. ` +
@@ -312,9 +312,9 @@ export async function localize_start(
   let role_text = (resolved.role_materials?.role_text ?? '') + folder.role_text;
   if (folder.managed_ticket_folder !== null && platform() === 'darwin') {
     role_text +=
-      '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Record the exact UDID of every simulator you create, including direct simctl devices. ' +
+      '\nFor a disposable simulator, use `staff simulator clone <SOURCE_UDID>`. Record the exact UDID of every simulator you create, including direct simctl devices. ' +
       'After last use, shut down and delete each by UDID. Never select by name or delete the source device. ' +
-      'If a Manager requests a handoff, keep that device active. For a Regular Staff clone, first run `panels simulator handoff <UDID>` and check that it succeeds. ' +
+      'If a Manager requests a handoff, keep that device active. For a Regular Staff clone, first run `staff simulator handoff <UDID>` and check that it succeeds. ' +
       'Pass its UDID and deletion duty to the next Worker. Delete any device you receive after last use.';
     identity.set(
       'XCODE_XCCONFIG_FILE',

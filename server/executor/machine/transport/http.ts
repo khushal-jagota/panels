@@ -128,7 +128,7 @@ export class MachineHttpClient {
       require_open();
       if (credential === null)
         throw new ExecutorValidationError(
-          'This machine has no saved credential. Ask The Boss for a new one, and save it with "panels executor credential --file FILE".',
+          'This machine has no saved credential. Ask The Boss for a new one, and save it with "staff executor credential --file FILE".',
         );
       this.request_headers = Object.freeze({
         ...this.headers,

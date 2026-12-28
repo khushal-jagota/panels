@@ -350,7 +350,7 @@ function notice(
   if (missing.some((file) => file.relative_path.startsWith(`${ARTIFACTS_DIRECTORY}/`)))
     lines.push(
       'To bring a file of artifacts/ later, run ' +
-        `\`panels file get ${served_ticket_link(ticket_id, '<path in artifacts>')}\`.`,
+        `\`staff file get ${served_ticket_link(ticket_id, '<path in artifacts>')}\`.`,
     );
   return lines.join('\n\n');
 }

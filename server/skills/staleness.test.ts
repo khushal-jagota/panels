@@ -5,7 +5,7 @@ import { stale_references } from './staleness.ts';
 
 test('the skill check reads the declared command tree, hidden commands included', () => {
   const source =
-    'Run `panels ticket request-recap <ticket-id>`, `panels ticket show brief`, ' +
+    'Run `panels ticket request-recap <ticket-id>`, `staff ticket show brief`, `staff unknown-command`, ' +
     '`panels api GET /api/tickets`, and `panels worker my-ticket`.';
   const sql = {
     all: (query: string) =>
@@ -13,5 +13,6 @@ test('the skill check reads the declared command tree, hidden commands included'
   } as unknown as ReadSql;
   expect(stale_references(sql).filter((reference) => reference.skill_name === 'probe')).toEqual([
     { skill_name: 'probe', kind: 'command', reference: 'panels worker my-ticket' },
+    { skill_name: 'probe', kind: 'command', reference: 'staff unknown-command' },
   ]);
 });

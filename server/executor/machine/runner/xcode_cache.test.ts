@@ -92,14 +92,14 @@ test('managed Mac starts deliver a shared cache through the backend without shar
               expect(start.role_materials?.role_text).toContain(
                 'shut down and delete each by UDID',
               );
-              expect(start.role_materials?.role_text).toContain('panels simulator handoff');
-              expect(start.role_materials?.role_text).toContain('panels simulator clone');
+              expect(start.role_materials?.role_text).toContain('staff simulator handoff');
+              expect(start.role_materials?.role_text).toContain('staff simulator clone');
               expect(configuration).toBe(
                 join(paths.ticket_folders, mode, 'xcode-compilation-cache.xcconfig'),
               );
               configurations.push(configuration!);
             } else {
-              expect(start.role_materials?.role_text).not.toContain('panels simulator clone');
+              expect(start.role_materials?.role_text).not.toContain('staff simulator clone');
               expect(configuration).toBeUndefined();
             }
             return () => ({
