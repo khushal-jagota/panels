@@ -42,13 +42,25 @@ export async function linuxOffer(
 ) {
   const keys: readonly string[] = require('./linux_public_keys.json');
   if (keys.length === 0) return null;
-  const read = async (name: string) => {
+  const read = async (name: string, limit: number) => {
     const response = await request(new URL(name, feed), { cache: 'no-store', signal });
-    if (!response.ok) throw new UpdateFault('metadata', 'The signed Linux update list is unavailable.');
-    return Buffer.from(await response.arrayBuffer());
+    if (!response.ok || !response.body) throw new UpdateFault('metadata', 'The signed Linux update list is unavailable.');
+    const reader = response.body.getReader();
+    const bytes = Buffer.alloc(limit);
+    let offset = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return bytes.subarray(0, offset);
+      if (offset + value.length > limit) {
+        await reader.cancel();
+        throw new UpdateFault('metadata', 'The Linux update list or signature is too large.');
+      }
+      bytes.set(value, offset);
+      offset += value.length;
+    }
   };
   const [list, signature] = await Promise.all([
-    read(INSTALLED_NAMES.linux_app_list.newest), read(INSTALLED_NAMES.linux_app_list_signature.newest),
+    read(INSTALLED_NAMES.linux_app_list.newest, 4096), read(INSTALLED_NAMES.linux_app_list_signature.newest, 64),
   ]);
   const update = verifyLinuxUpdate(keys, currentVersion, list, signature);
   if (!update) return null;

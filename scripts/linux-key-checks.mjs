@@ -52,7 +52,9 @@ export async function checkLinuxUpdates(build) {
     assert.equal(available.url.pathname, '/' + name);
     const filePath = join(directory, name);
     await assert.rejects(saveLinuxArchive(new Response('changed'), filePath, available.sha512), /does not match/);
-    rmSync(filePath);
+    await assert.rejects(linuxOffer('https://example.invalid/', '1.0.9', '1.0.5',
+      async url => new Response(url.pathname.endsWith('.sig') ? signed(listWithFloor) : Buffer.alloc(4097)),
+      AbortSignal.timeout(1000)), /too large/);
     await saveLinuxArchive(new Response(archive), filePath, available.sha512);
     if (process.platform !== 'linux') return;
     const target = join(directory, 'app');
@@ -61,6 +63,10 @@ export async function checkLinuxUpdates(build) {
     rmSync(filePath);
     writeFileSync(filePath, 'changed after download');
     await assert.rejects(unpackLinuxArchive(filePath, hash, join(directory, 'changed')), /does not match/);
+    const corrupt = Buffer.alloc(2 * 1024 * 1024);
+    writeFileSync(filePath, corrupt);
+    await assert.rejects(unpackLinuxArchive(filePath, createHash('sha512').update(corrupt).digest('base64'),
+      join(directory, 'corrupt')), { failure: 'verify' });
     symlinkSync('../outside', join(directory, 'link'));
     const link = execFileSync('tar', ['-czf', '-', './link'], { cwd: directory });
     writeFileSync(filePath, link);
