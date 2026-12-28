@@ -53,12 +53,14 @@ To end it, choose **Delete token** in the scheduled task and remove the key in *
 Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_cloud"` in `panels ticket create`. It needs three things:
 
 - Codex 0.180.0 or later on the machine of the Ticket, signed in with ChatGPT. Codex Cloud has no sign-in of its own, and it always uses the first account of Codex.
-- The connection of ChatGPT to GitHub, with access to the project. A private project works without a saved environment. Without a project on GitHub, the Worker has no code.
+- The connection of ChatGPT to GitHub, with access to the project. A private project works without a saved environment. Without a project on GitHub, the Worker has no code. It can still use each command of Regular Staff, also `file put`.
 - For `code take` and pull requests, the GitHub account of the project in Regular Staff.
 
 ## What is different for a person
 
 - The chat shows what the Worker says at the end of each cloud turn, and each command as a step. The work inside the cloud does not show.
+- If a turn changed nothing, the Worker is asked one time to use its commands or to say that it has nothing to do.
+- Small models miss steps more often there, for example they answer you only in the folded words of the chat.
 - The Worker can ask a question only at the end of a turn. A message to a working Worker waits until its requests are done.
 - Model and effort stay as they are at the start. Restart the Worker to change them. With Claude, the scheduled task has them, and the menu shows one entry.
 - Stop with Claude stops the effects and not the work. The open requests do not run, but Claude works until its turn ends. The next message waits for that.
@@ -81,6 +83,8 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 
 **Messages** have a number. If the answer was lost, for example in a restart, the program sends the same message again with its number, and the Worker gives its answer again. An answer is saved before its first request runs. After a restart, the saved answer counts, and no second one. Claude takes messages in order. While a turn runs, Codex refuses a message, and the program tries again each 10 seconds.
 
+**A turn that changed nothing** gets one more message, `NOTHING_CHANGED` in `rules.ts`: a Worker can write its answer only in the chat, where no message goes out, or stop because it finds no `panels` program. The record keeps what the turn changed and that the message was made, so a restart does not send it two times.
+
 **Requests** come from one table, in `requests/table.ts`. The program splits the line itself and uses no shell. A `panels` command has the rights of its Ticket. Each write has an ID, so the home does it one time (see [Executor](executor.md)). A write has a result only after its receipt ended. Until then, the program asks the machine code again each 5 seconds, also after a restart. If the receipt is uncertain, the result is "not known". A Stop ends that wait and the running `panels` command. A request of a stopped turn, or of an earlier Stage, does not run. The next message tells the Worker what ran, what did not run, and what is not known.
 
-**Code.** The Worker pushes a branch and asks for `code take BRANCH`. That moves the checkout forward and never merges. `code pull-request open` and `code pull-request merge` use `gh`. A merge into the default branch of the project is always refused: the Manager does it.
+**Code.** The Worker pushes a branch and asks for `code take BRANCH`. That moves the checkout forward and never merges. `code pull-request open` and `code pull-request merge` use `gh`. A merge takes one exact commit: the one of `--head COMMIT`, or else the one that the branch held just before. If the branch moved, nothing is merged, and the Worker reads which commit it holds now. The result names the merged commit. A merge into the default branch of the project is always refused: the Manager does it.

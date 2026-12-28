@@ -1,9 +1,9 @@
 /** One turn of a cloud Worker: messages out, answers in, and the requests between them. */
 import { TurnFailed, type Maker } from './contracts.ts';
-import type { OpenMessage, TaskRecord } from './record/index.ts';
+import { NEW_TURN, type OpenMessage, type TaskRecord, type TurnFacts } from './record/index.ts';
 import { read_requests, type Request } from './requests/read.ts';
 import { results_text, type Requests } from './requests/run.ts';
-import { worker_rules, type Code } from './rules.ts';
+import { FIRST_MESSAGE_END, NOTHING_CHANGED, worker_rules, type Code } from './rules.ts';
 import { next_step } from './step.ts';
 
 const WRONG_FORMS_IN_A_ROW = 3;
@@ -173,15 +173,23 @@ export function create_worker(options: WorkerOptions) {
       end();
     }
   };
-  async function compose(words: string, signal: AbortSignal): Promise<void> {
+  async function compose(
+    words: string,
+    signal: AbortSignal,
+    turn: TurnFacts = record.facts.turn ?? NEW_TURN,
+  ): Promise<void> {
     const number = record.facts.last_number + 1;
     const { stage, ...code } = await options.ticket();
-    const rules = number === 1 ? `${worker_rules(maker, code)}\n\n# Your first message\n` : '';
+    const text =
+      number === 1
+        ? `${worker_rules(maker, code)}\n\n# Your first message\n${words}\n\n${FIRST_MESSAGE_END}`
+        : words;
     record.save({
       last_number: number,
       waiting_words: '',
+      turn,
       open: {
-        ...{ number, text: `${rules}${words}`, stage },
+        ...{ number, text, stage },
         // A stop during the look at the Ticket came too early to mark this message.
         ...{ tried: false, sent: false, stopped: signal.aborted, requests: {} },
       },
@@ -192,6 +200,7 @@ export function create_worker(options: WorkerOptions) {
     const { open } = record.facts;
     if (!open) return '';
     // It never left, and its words are in no other message.
+    if (!open.sent && open.stopped && open.text === NOTHING_CHANGED) return '';
     if (!open.sent && open.stopped) return `${open.text}\n\n${STOPPED_HERE}\n\n`;
     const text = await waiting(chat, () => answer(chat, signal));
     const read = read_requests(text, open.number);
@@ -205,42 +214,60 @@ export function create_worker(options: WorkerOptions) {
     if (open.stopped)
       return `${STOPPED} This is how each of its requests ended:\n${await ends_of(open, read.requests)}\n\n`;
     const left = read.requests.some((_, index) => open.requests[index + 1]?.result === undefined);
-    if (left && (await options.ticket()).stage !== open.stage)
+    if (left && (await options.ticket()).stage !== open.stage) {
+      record.save({ turn: NEW_TURN });
       return `The Ticket is at another Stage now. This is how each request of your last answer ended:\n${await ends_of(open, read.requests)}\n\n`;
+    }
     return `${await results(open, read.requests, chat, signal)}\n\n`;
+  }
+  async function run_turn(prompt: string, chat: Chat, signal: AbortSignal): Promise<void> {
+    const { waiting_words, open: left } = record.facts;
+    const words = waiting_words ? `${waiting_words}\n\n${prompt}` : prompt;
+    // A message that is still open and was not stopped: a restart cut this turn.
+    record.save({ waiting_words: words, ...(!left || left.stopped ? { turn: NEW_TURN } : {}) });
+    await compose((await finish_open(chat, signal)) + words, signal);
+    for (let wrong_forms = 0; ;) {
+      const open = record.facts.open!;
+      const text = await waiting(chat, () => answer(chat, signal));
+      const read = read_requests(text, open.number);
+      if (read.state === 'none') {
+        chat.text(text);
+        signal.throwIfAborted();
+        const { changed: did, reminded } = record.facts.turn ?? NEW_TURN;
+        if (did || reminded) return record.save({ open: null });
+        await compose(NOTHING_CHANGED, signal, { changed: false, reminded: true });
+        continue;
+      }
+      if (read.state === 'wrong') {
+        wrong_forms += 1;
+        if (wrong_forms === WRONG_FORMS_IN_A_ROW) {
+          record.save({ open: null });
+          throw new TurnFailed(
+            `The Worker in ${maker.label} wrote its requests in a wrong form three times. The last problem: ${read.words}`,
+          );
+        }
+        await compose(
+          `Nothing ran. ${read.words} Write the block again, with "reply_to": ${record.facts.last_number + 1}.`,
+          signal,
+        );
+        continue;
+      }
+      wrong_forms = 0;
+      if (read.rest) chat.text(read.rest);
+      await compose(await results(open, read.requests, chat, signal), signal);
+    }
   }
   return {
     async turn(prompt: string, chat: Chat, signal: AbortSignal): Promise<void> {
-      const { waiting_words } = record.facts;
-      const words = waiting_words ? `${waiting_words}\n\n${prompt}` : prompt;
-      record.save({ waiting_words: words });
-      await compose((await finish_open(chat, signal)) + words, signal);
-      for (let wrong_forms = 0; ;) {
-        const open = record.facts.open!;
-        const text = await waiting(chat, () => answer(chat, signal));
-        const read = read_requests(text, open.number);
-        if (read.state === 'none') {
-          chat.text(text);
-          record.save({ open: null });
-          return;
+      try {
+        await run_turn(prompt, chat, signal);
+      } catch (error) {
+        // This turn ended. The next one does not send its reminder again.
+        if (error instanceof TurnFailed) {
+          const { open } = record.facts;
+          record.save({ turn: NEW_TURN, open: open?.text === NOTHING_CHANGED ? null : open });
         }
-        if (read.state === 'wrong') {
-          wrong_forms += 1;
-          if (wrong_forms === WRONG_FORMS_IN_A_ROW) {
-            record.save({ open: null });
-            throw new TurnFailed(
-              `The Worker in ${maker.label} wrote its requests in a wrong form three times. The last problem: ${read.words}`,
-            );
-          }
-          await compose(
-            `Nothing ran. ${read.words} Write the block again, with "reply_to": ${record.facts.last_number + 1}.`,
-            signal,
-          );
-          continue;
-        }
-        wrong_forms = 0;
-        if (read.rest) chat.text(read.rest);
-        await compose(await results(open, read.requests, chat, signal), signal);
+        throw error;
       }
     },
     async stop(): Promise<void> {

@@ -64,9 +64,10 @@ function setup(
     place = 1,
     signal = new AbortController().signal,
   ) => open().run_request({ command, text: words }, place, 'needs_count', signal);
-  const saved = (place = 1) =>
-    (JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as Facts).open!.requests[place];
-  return { root, artifacts, folder, ran, ask, saved };
+  const facts = () => JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as Facts;
+  const saved = (place = 1) => facts().open!.requests[place];
+  const changed = () => facts().turn?.changed ?? false;
+  return { root, artifacts, folder, ran, ask, saved, changed };
 }
 const block = (value: unknown) => '```panels\n' + JSON.stringify(value) + '\n```';
 
@@ -153,7 +154,7 @@ test('a write has a result only after it ended', async () => {
   ] as const) {
     const left = [first];
     const kept: (Partial<IpcResponse> | null)[] = [...answers];
-    const { ran, ask, saved } = setup(
+    const { ran, ask, saved, changed } = setup(
       () => {
         expect(saved()?.result).toBeUndefined();
         return left.shift() ?? { code: 0, stdout: 'filed' };
@@ -165,6 +166,7 @@ test('a write has a result only after it ended', async () => {
     expect(asked).toBe(commands);
     expect(ran[0]!.args).toEqual(['ticket', 'propose', '--stage', 'needs_count']);
     expect(saved()?.result).toContain(result);
+    expect(changed()).toBe(result !== refused.stdout);
   }
   // A stop ends a command that still runs, and the write stays open.
   const stop = new AbortController();
@@ -181,30 +183,68 @@ test('a write has a result only after it ended', async () => {
 
 // Risk: a cloud Worker merges into the default branch without the User's yes.
 test('a merge into the default branch is refused, and another one goes on', async () => {
+  const [first, second] = ['a'.repeat(40), 'b'.repeat(40)];
   let base = 'main';
   let main = 'main';
-  const { ran, ask } = setup((args) => {
+  let state = 'OPEN';
+  let head = first;
+  let on_merge = () => {
+    state = 'MERGED';
+  };
+  const { ran, ask, changed } = setup((args) => {
     if (args.includes('get-url'))
       return { code: 0, stdout: 'https://github.com/acorn-books/shop.git\n' };
     if (args[0] === 'repo') return { code: 0, stdout: `${main}\n` };
-    return { code: 0, stdout: `OPEN ${base}\n`, stderr: args[1] === 'view' ? 'A note.\n' : '' };
+    if (args[1] === 'view')
+      return { code: 0, stdout: `${state} ${base} ${head}\n`, stderr: 'A note.\n' };
+    on_merge();
+    return { code: state === 'MERGED' ? 0 : 1, stdout: '', stderr: 'GitHub is busy.' };
   });
-  const merges = () => ran.filter(({ args }) => args[1] === 'merge').length;
-  expect(await ask('code pull-request merge 7')).toContain('Ask your Manager to merge this.');
+  const merges = () => ran.filter(({ args }) => args[1] === 'merge').map(({ args }) => args.at(-1));
+  let place = 0;
+  const merge = (option = '') => ask(`code pull-request merge 7${option}`, null, (place += 1));
+  expect(await merge()).toContain('Ask your Manager to merge this.');
   base = '';
-  expect(await ask('code pull-request merge 7', null, 2)).toMatch(/^Refused/);
+  expect(await merge()).toMatch(/^Refused/);
   base = 'feature/lamps';
   main = '';
-  expect(await ask('code pull-request merge 7', null, 3)).toMatch(/^Refused/);
-  expect(merges()).toBe(0);
+  expect(await merge()).toMatch(/^Refused/);
   main = 'main';
-  await ask('code pull-request merge 7', null, 4);
-  expect(merges()).toBe(1);
+  head = '';
+  expect(await merge()).toMatch(/^Refused/);
+  head = first;
+  ran.length = 0;
+  for (const wrong of ['aaaaaaa', 'A'.repeat(40), `${first}a`, 'main'])
+    expect(await merge(` --head ${wrong}`)).toMatch(/^Refused/);
+  expect(ran).toEqual([]);
+  expect(await merge(` --head ${second}`)).toMatch(
+    new RegExp(`^Nothing was merged.*${first} now, and not ${second}`),
+  );
+  expect(merges()).toEqual([]);
+
+  // The branch moves between the look and the merge.
+  const merge_now = on_merge;
+  on_merge = () => {
+    head = second;
+  };
+  expect(await merge()).toMatch(new RegExp(`^Nothing was merged.*${second} now, and not ${first}`));
+  on_merge = () => {};
+  expect(await merge()).toBe('Nothing was merged. GitHub said: GitHub is busy.');
+  expect(changed()).toBe(false);
+  on_merge = merge_now;
+  expect(await merge(` --head ${second}`)).toBe(
+    `It is merged into feature/lamps, with the commit ${second}.`,
+  );
+  expect(changed()).toBe(true);
+  expect(merges()).toEqual([first, second, second]);
+  expect(await merge()).toContain(`already merged into feature/lamps, with the commit ${second}.`);
+  expect(await merge(` --head ${first}`)).toContain('So something else was merged.');
+  expect(merges()).toHaveLength(3);
 });
 
 // Risk: a request does something that its table does not name.
 test('a request cannot leave its table or its artifacts', async () => {
-  const { root, artifacts, ran, ask } = setup(() => ({ code: 0, stdout: 'ran' }));
+  const { root, artifacts, ran, ask, changed } = setup(() => ({ code: 0, stdout: 'ran' }));
   mkdirSync(join(artifacts, 'folder'));
   for (const [command, text] of [
     ['credential list', null],
@@ -229,7 +269,9 @@ test('a request cannot leave its table or its artifacts', async () => {
   ] as const)
     expect(await ask(command, text, ran.length + Math.random()), command).toMatch(/^Refused/);
   expect(ran).toEqual([]);
+  expect(changed()).toBe(false);
   expect(await ask('file put page.html', '<p>One', 2)).toContain('artifacts/page.html');
+  expect(changed()).toBe(true);
   await ask('file add page.html 2', ' two</p>', 3);
   await ask('file add page.html 2', ' 2</p>', 4);
   expect(readFileSync(join(artifacts, 'page.html'), 'utf8')).toBe('<p>One 2</p>');

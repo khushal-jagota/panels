@@ -2,6 +2,7 @@
 import { constants } from 'node:fs';
 import { mkdir, open, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
+import type { Outcome } from './read.ts';
 
 export const RESULT_BYTES = 200 * 1024;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
@@ -59,7 +60,7 @@ export async function put_file(
   name: string,
   number: number,
   text: string,
-): Promise<string> {
+): Promise<Outcome> {
   if (!NAME.test(name)) return 'Refused: a name has only letters, digits, ".", "_" and "-".';
   if (!Number.isSafeInteger(number) || number < 1) return 'Refused: a part has a number from 1.';
   const folder = join(parts, name);
@@ -86,5 +87,5 @@ export async function put_file(
   } finally {
     await file.close();
   }
-  return `Saved artifacts/${name}, ${Buffer.byteLength(content)} bytes.`;
+  return { did: `Saved artifacts/${name}, ${Buffer.byteLength(content)} bytes.` };
 }
