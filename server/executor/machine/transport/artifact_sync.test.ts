@@ -106,6 +106,7 @@ async function fixture(
     ...transfer,
   };
   const sync = new MachineArtifactSync({
+    staff_command: true,
     scope,
     store,
     files,

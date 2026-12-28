@@ -122,13 +122,13 @@ export class MachineHttpClient {
     );
   }
   /** Every request after this one carries the saved credential of this machine. */
-  async use_saved_credential(path: string): Promise<void> {
+  async use_saved_credential(path: string, staff = false): Promise<void> {
     return this.sessions.own('lease', async (require_open) => {
       const credential = await read_credential(path);
       require_open();
       if (credential === null)
         throw new ExecutorValidationError(
-          'This machine has no saved credential. Ask The Boss for a new one, and save it with "staff executor credential --file FILE".',
+          `This machine has no saved credential. Ask The Boss for a new one, and save it with "${staff ? 'staff' : 'panels'} executor credential --file FILE".`,
         );
       this.request_headers = Object.freeze({
         ...this.headers,

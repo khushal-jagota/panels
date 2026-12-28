@@ -201,7 +201,7 @@ async function prepare_main_checkout(
   if (entry?.isSymbolicLink()) throw new Error('Ticket workspace must not be a symlink');
   const marker = await json<WorkspaceMarker>(marker_path);
   if (marker.ticket_id !== ticket_id) throw new Error('Ticket workspace ownership does not match');
-  await prepare_agent_home(root, 'worker');
+  await prepare_agent_home(root, 'worker', undefined, options.staff_command);
   await mkdir(ticket_artifacts_folder(root), { recursive: true });
   const repository_url = repository?.repository_url ?? null;
   let default_branch = repository?.starting_branch ?? repository?.default_branch ?? null;

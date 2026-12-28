@@ -86,6 +86,7 @@ export interface FileArrival {
   readonly signal: AbortSignal;
 }
 export interface TicketFileArrival extends Omit<FileArrival, 'arriving'> {
+  readonly staff_command?: boolean;
   readonly ticket_id: string;
   readonly transfer: Pick<MachineFileTransport, 'list_ticket_files' | 'download_ticket_file'>;
   /** What the home knows about the move, for the new Worker. */
@@ -328,7 +329,7 @@ export async function remove_earlier_duplicates(
 }
 
 function notice(
-  { ticket_id, folder, move_note }: TicketFileArrival,
+  { ticket_id, folder, move_note, staff_command }: TicketFileArrival,
   earlier: boolean,
   missing: readonly MissingFile[],
 ): string {
@@ -350,7 +351,7 @@ function notice(
   if (missing.some((file) => file.relative_path.startsWith(`${ARTIFACTS_DIRECTORY}/`)))
     lines.push(
       'To bring a file of artifacts/ later, run ' +
-        `\`staff file get ${served_ticket_link(ticket_id, '<path in artifacts>')}\`.`,
+        `\`${staff_command ? 'staff' : 'panels'} file get ${served_ticket_link(ticket_id, '<path in artifacts>')}\`.`,
     );
   return lines.join('\n\n');
 }

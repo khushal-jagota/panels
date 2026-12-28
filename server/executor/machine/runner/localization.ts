@@ -163,6 +163,7 @@ async function localize_ticket_folder(
       }
       workspace = await prepare_workspace(folder, ticket_id, repository, {
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
+        staff_command: options.staff_command,
         on_fresh_copy: options.on_fresh_copy,
         tell_worker: options.tell_worker,
         after_move: input.bring_ticket_files === true,
@@ -176,8 +177,7 @@ async function localize_ticket_folder(
     throw new BackendSpawnFailed(`Ticket worktree unavailable: ${workspace_failure(error)}`);
   }
   const link = served_ticket_link(ticket_id, '<relative-path>');
-  const open_file =
-    'To open a file that your Brief or a message names, run `staff file get <link>`. ';
+  const open_file = `To open a file that your Brief or a message names, run \`${options.staff_command ? 'staff' : 'panels'} file get <link>\`. `;
   const role_text =
     guest === 'subagent'
       ? `\n\nYou work in the Ticket folder ${folder}, next to the Worker that asked for you. The code is in ${workspace}. ` +
@@ -245,7 +245,7 @@ async function supervisor_home(
       options.paths.manager_workspaces.existing_folder(owner.id) === undefined;
     await create_directory(options, home, new_home);
     if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
-    await prepare_agent_home(home, owner.kind);
+    await prepare_agent_home(home, owner.kind, undefined, options.staff_command);
     if (input.manager_frame !== undefined)
       // The home keeps the frame and sends it with the next start.
       await write_manager_frame(home, input.manager_frame).then(
@@ -312,9 +312,9 @@ export async function localize_start(
   let role_text = (resolved.role_materials?.role_text ?? '') + folder.role_text;
   if (folder.managed_ticket_folder !== null && platform() === 'darwin') {
     role_text +=
-      '\nFor a disposable simulator, use `staff simulator clone <SOURCE_UDID>`. Record the exact UDID of every simulator you create, including direct simctl devices. ' +
+      `\nFor a disposable simulator, use \`${options.staff_command ? 'staff' : 'panels'} simulator clone <SOURCE_UDID>\`. Record the exact UDID of every simulator you create, including direct simctl devices. ` +
       'After last use, shut down and delete each by UDID. Never select by name or delete the source device. ' +
-      'If a Manager requests a handoff, keep that device active. For a Regular Staff clone, first run `staff simulator handoff <UDID>` and check that it succeeds. ' +
+      `If a Manager requests a handoff, keep that device active. For a Regular Staff clone, first run \`${options.staff_command ? 'staff' : 'panels'} simulator handoff <UDID>\` and check that it succeeds. ` +
       'Pass its UDID and deletion duty to the next Worker. Delete any device you receive after last use.';
     identity.set(
       'XCODE_XCCONFIG_FILE',

@@ -312,6 +312,7 @@ export class MachineHostService {
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
       native: {
+        staff_command: bindings.staff_command,
         backend_launch_guard: this.backend_launch_guard,
         github: this.github_access,
         on_backend_launch: (backend: string) => this.catalog.launched(backend),
@@ -450,6 +451,7 @@ export class MachineHostService {
     });
     const artifact_sync = (scope: 'ticket' | 'manager') =>
       new MachineArtifactSync({
+        staff_command: bindings.staff_command,
         ...artifact_sync_folders(configuration.paths, scope),
         store: outbox,
         files: this.files,
@@ -654,7 +656,10 @@ export class MachineHostService {
     if (this.options) return Promise.reject(new ServerLifecycleError('Mac host is shutting down.'));
     this.starting ??= (async () => {
       void this.reports.start();
-      await this.client.use_saved_credential(credential_path(this.configuration.paths.root));
+      await this.client.use_saved_credential(
+        credential_path(this.configuration.paths.root),
+        this.bindings.staff_command,
+      );
       this.controller.signal.throwIfAborted();
       try {
         await migrate_once(
