@@ -7,8 +7,6 @@ export interface Command {
   readonly text?: 'needed';
   /** A write has an ID, so the home does it one time. */
   readonly write?: true;
-  /** What shows the state, if the home does not know how the write ended. */
-  readonly look?: (given: { text: string; write_id: string }) => readonly string[];
   /** For the rules of the Worker. */
   readonly help: string;
 }
@@ -46,7 +44,6 @@ export const PANELS_COMMANDS: Readonly<Record<string, Command>> = {
     options: { '--read-note': true, '--stage': true },
     text: 'needed',
     write: true,
-    look: () => ['ticket', 'show'],
     help: 'ticket propose, with the proposal as text',
   },
   'send-message': {
@@ -56,14 +53,12 @@ export const PANELS_COMMANDS: Readonly<Record<string, Command>> = {
     },
     text: 'needed',
     write: true,
-    look: ({ write_id }) => ['message', 'status', write_id],
     help: 'send-message --owner | --chief | --ticket ID | --manager ID, with the message as text',
   },
   'ticket create': {
     options: { '--machine-id': true },
     text: 'needed',
     write: true,
-    look: ({ text }) => ['ticket', 'list', '--all', '--search', title_of(text)],
     help: 'ticket create, with the JSON record as text',
   },
   'wait-for-checks': { words: [1, 1], write: true, help: 'wait-for-checks PULL_REQUEST_URL' },
@@ -97,13 +92,6 @@ export const OWN_COMMANDS: Readonly<Record<string, Command>> = {
   'code pull-request merge': { words: [1, 1], help: 'code pull-request merge NUMBER' },
 };
 
-function title_of(record: string): string {
-  try {
-    return String((JSON.parse(record) as { title?: unknown }).title ?? '');
-  } catch {
-    return '';
-  }
-}
 export interface Checked {
   readonly name: string;
   readonly command: Command;

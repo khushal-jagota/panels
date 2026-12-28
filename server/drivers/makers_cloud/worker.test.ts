@@ -38,6 +38,7 @@ function world(answers: Record<number, string>) {
     /** Answers that went by while no program listened. */
     lost: new Set<number>(),
     on_write: () => {},
+    on_ticket: () => {},
   };
   const maker: Maker = {
     label: 'The cloud',
@@ -67,11 +68,15 @@ function world(answers: Record<number, string>) {
       ...{
         maker,
         record,
-        ticket: async () => ({ stage: state.stage, starting_branch: null, project: null }),
+        async ticket() {
+          state.on_ticket();
+          return { stage: state.stage, starting_branch: null, project: null };
+        },
       },
       requests: create_requests({
         ...{ record, artifacts: root, folder: root, checkout: root },
         forget_answer: async () => {},
+        wait: async () => {},
         async run(_program, args, { environment } = {}) {
           if (args[0] === 'executor')
             return { code: 3, stdout: '{"publication":"unknown"}', stderr: '' };
@@ -106,16 +111,20 @@ test('a turn runs the requests, sends their results and ends with an answer', as
 
 // Risk: the machine code stops in a turn, and a request runs twice or its result is lost.
 test('a new program goes on where the last one stopped', async () => {
-  const { state, turn } = world({
+  const answers: Record<number, string> = {
     1: ask(1, 'recap', 'send-message --owner'),
     2: 'The count is 4.',
-  });
+  };
+  const { state, turn } = world(answers);
   state.on_write = () => {
     if (state.writes.length === 2) throw new Error('stopped');
   };
   await expect(turn('Count.')).rejects.toThrow('stopped');
   state.on_write = () => {};
   state.writes = [];
+  // A second, different answer runs nothing.
+  state.lost.add(1);
+  answers[1] = ask(1, 'send-message --owner', 'recap');
   await turn('Your last turn was cut off.');
   expect(state.starts).toHaveLength(1);
   expect(state.writes).toEqual(['send-message']);
@@ -124,25 +133,48 @@ test('a new program goes on where the last one stopped', async () => {
   );
 });
 
-// Risk: an old request changes what a person decided since.
-test('open requests do not run after a stop or at another Stage', async () => {
+// Risk: an old request changes what a person decided since, or the Worker asks again for what ran.
+test('after a stop or at another Stage, nothing more runs and the Worker hears what ran', async () => {
   for (const change of ['stop', 'stage'] as const) {
-    const { state, open, turn, chat } = world({ 1: ask(1, 'recap'), 2: 'Good.' });
+    const { state, open, turn, chat } = world({
+      1: ask(1, 'recap', 'send-message --owner', 'ticket create'),
+      2: 'Good.',
+    });
     const worker = open();
     const abort = new AbortController();
-    state.on_read = () => {
+    state.on_write = () => {
+      if (state.writes.length < 2) return;
       if (change === 'stop') void worker.stop();
       abort.abort();
+      throw new Error('cut');
     };
-    state.on_write = () => {
-      throw new Error('no request may run');
-    };
-    await expect(worker.turn('Count.', chat, abort.signal)).rejects.toThrow();
-    state.on_read = () => {};
+    await expect(worker.turn('Count.', chat, abort.signal)).rejects.toThrow('cut');
     if (change === 'stage') state.stage = 'needs_other';
     await turn('Go on.');
-    expect(state.writes).toEqual([]);
-    expect(state.sent.at(-1)![1]).toMatch(/did not run|None of its open requests ran/);
+    expect(state.writes).toEqual(['recap', 'send-message']);
+    expect(state.sent.at(-1)![1]).toMatch(
+      /\[1\.1] recap\ndid recap\n\n\[1\.2] send-message --owner\nIt is not known[^]*\[1\.3] ticket create\nThis did not run\.\n\nGo on\.$/,
+    );
+  }
+  // The stop comes before the answer, in the last request, or while the next message is made.
+  for (const when of ['on_read', 'on_write', 'on_ticket'] as const) {
+    const { state, open, turn, chat } = world({ 1: ask(1, 'recap'), 2: 'Good.', 3: 'Good.' });
+    const worker = open();
+    const abort = new AbortController();
+    state[when] = () => {
+      if (when === 'on_ticket' && !state.writes.length) return;
+      void worker.stop();
+      abort.abort();
+    };
+    await expect(worker.turn('Count.', chat, abort.signal)).rejects.toThrow();
+    state[when] = () => {};
+    await turn('Go on.');
+    expect(state.sent).toHaveLength(2);
+    expect(state.sent[1]![1]).toMatch(
+      when === 'on_read'
+        ? /stopped[^]*\[1\.1] recap\nThis did not run\.\n\nGo on\.$/
+        : /did recap\n\nThe User stopped the turn here\.\n\nGo on\.$/,
+    );
   }
 });
 
@@ -188,4 +220,13 @@ test('three wrong forms in a row end the turn', async () => {
   const { state, turn } = world({ 1: ask(9, 'recap'), 2: ask(9, 'recap'), 3: ask(9, 'recap') });
   await expect(turn('Count.')).rejects.toThrow('wrong form three times');
   expect(state.writes).toEqual([]);
+  // After a restart, the Worker still hears of it.
+  const cut = world({ 1: ask(9, 'recap'), 2: 'Good.' });
+  cut.state.on_ticket = () => {
+    if (cut.state.sent.length) throw new Error('cut');
+  };
+  await expect(cut.turn('Count.')).rejects.toThrow('cut');
+  cut.state.on_ticket = () => {};
+  await cut.turn('Go on.');
+  expect(cut.state.sent.at(-1)![1]).toMatch(/wrong form, so nothing ran[^]*Go on\.$/);
 });
