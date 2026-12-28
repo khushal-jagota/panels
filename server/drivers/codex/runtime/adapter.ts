@@ -1242,7 +1242,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           this.background_commands.set_turn_active(true);
           try {
             const token = await this.sink.start_agent_turn?.(
-              'Codex started a turn without a Panels prompt',
+              'Codex started a turn without a prompt from Regular Staff',
               this.agent_turn_cancel.signal,
             );
             if (
