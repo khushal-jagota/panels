@@ -154,7 +154,7 @@ test('after a stop or at another Stage, nothing more runs and the Worker hears w
     await turn('Go on.');
     expect(state.writes).toEqual(['recap', 'send-message']);
     expect(state.sent.at(-1)![1]).toMatch(
-      /\[1\.1] recap\ndid recap\n\n\[1\.2] send-message --owner\nIt is not known[^]*\[1\.3] ticket create\nThis did not run\.\n\nGo on\.$/,
+      /\[1\.1] recap\nThis is done\. Its result:\ndid recap\n\n\[1\.2] send-message --owner\nIt is not known[^]*\[1\.3] ticket create\nThis did not run\.\n\nGo on\.$/,
     );
   }
   // The stop comes before the answer, in the last request, or while the next message is made.
