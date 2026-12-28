@@ -61,7 +61,7 @@ test('Mac publication binds source, attempt, Node proof, and sealed TypeScript a
       run_attempt: source.run_attempt,
       archive_sha256: await hash_archive(archive),
       archive_size: (await stat(archive)).size,
-      node_version: '22.18.0',
+      node_version: '26.0.0',
       node_sha256: 'b'.repeat(64),
       proof: {
         relocated_archive: 'passed',

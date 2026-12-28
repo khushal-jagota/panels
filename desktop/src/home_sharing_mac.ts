@@ -1,5 +1,6 @@
 // The real steps of sharing a home on this Mac: Tailscale's own tool, the home's API and the
 // app's data folder. home_sharing.ts holds the order and the checks.
+import { words } from './this_computer/system';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { HomeRename, HomeSharingPurpose } from './bridge';
 import { homeRequest, ownerAnswer, sameServerAt, sharedAddress } from './home_api';
@@ -71,7 +72,7 @@ export async function isAnotherDevice(origin: string): Promise<boolean> {
 export async function howToReachShared(shared: string): Promise<string> {
   const status = await readTailscaleStatus() as { BackendState?: unknown } | null;
   return status?.BackendState === 'Running'
-    ? `This Regular Staff is shared as ${new URL(shared).host} in Tailscale, but it does not answer there. Give this Mac that name again in Tailscale, then try again.`
+    ? `This Regular Staff is shared as ${new URL(shared).host} in Tailscale, but it does not answer there. Give this ${words.computer} that name again in Tailscale, then try again.`
     : 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.';
 }
 

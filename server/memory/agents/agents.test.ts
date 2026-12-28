@@ -92,7 +92,15 @@ function agents(
 
 // Risk: a question goes to the wrong one of two agents, or its limit counts for the other one.
 // Risk: the setup names the wrong agent when one does not answer.
-test('each of two agents answers for its own model, also when both models have one name', async () => {
+// Risk: the date of an old build counts as a version, so a new model never takes over.
+test('the newest model is found by its version, and each of two agents answers for its own model', async () => {
+  const family = agents('', {
+    first: { models: ['tiny-5-20260901', 'tiny-5-5', 'tiny-4-9', 'large-10', 'large-9-5'] },
+  });
+  expect(await family.memory.options()).toMatchObject([
+    { newest_small_model: 'tiny-5-5', newest_middle_model: 'large-10' },
+  ]);
+
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
   const { memory, asked } = agents(folder, {
     first: { models: ['shared-1', 'silent-1'], answers: ['shared-1'] },
@@ -332,14 +340,4 @@ test('an agent that works in the memory has only the commands and the skills', a
     await memory.stop();
     rmSync(folder, { recursive: true, force: true });
   }
-});
-
-// Risk: the date of an old build counts as a version, so a new model never takes over.
-test('the newest model of a family is found by its version and not by its date', async () => {
-  const { memory } = agents('', {
-    first: { models: ['tiny-5-20260901', 'tiny-5-5', 'tiny-4-9', 'large-10', 'large-9-5'] },
-  });
-  expect(await memory.options()).toMatchObject([
-    { newest_small_model: 'tiny-5-5', newest_middle_model: 'large-10' },
-  ]);
 });

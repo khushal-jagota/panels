@@ -46,6 +46,7 @@ function pressing_client(request: FastifyRequest): ClientIdentity | null {
 function server_update_step(attempt: UpdateAttempt): ServerUpdateStep | null {
   if (attempt.state === 'preparing') return 'backup';
   if (attempt.state !== 'installing') return null;
+  if (attempt.steps.installer_started === undefined) return 'starting';
   return attempt.steps.service_stopped === undefined ? 'pausing' : 'restarting';
 }
 function body(raw: unknown): Record<string, unknown> {

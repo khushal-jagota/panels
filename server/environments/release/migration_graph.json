@@ -454,6 +454,9 @@
       "ts_20270225_finished_messages"
     ],
     "ts_20270227_cloud_start_keys": [
+      "ts_20270227_working_text"
+    ],
+    "ts_20270227_working_text": [
       "ts_20270226_wrapped_months"
     ],
     "worker_cleanup_recheck": [

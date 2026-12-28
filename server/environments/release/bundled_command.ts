@@ -43,7 +43,7 @@ export async function write_bundled_command(root: string): Promise<string> {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node22.18',
+    target: 'node26',
     keepNames: true,
     logLevel: 'error',
     // Node keeps each import that is not a type import.

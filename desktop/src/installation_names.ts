@@ -8,6 +8,9 @@ export interface InstalledName {
 }
 export const INSTALLED_NAMES = {
   mac_home_folder: { newest: 'Library/Application Support/PanelsHome', earlier: [] },
+  linux_joined_machine_folder: { newest: 'panels/executor-typescript', earlier: [] },
+  linux_joined_machine_service: { newest: 'panels-executor-typescript.service', earlier: [] },
+  linux_app: { newest: 'regular-staff', earlier: [] },
   linux_home_folder: { newest: '.local/share/panels-home', earlier: [] },
   home_service: { newest: 'com.panels.home', earlier: [] },
   command: { newest: '.local/bin/panels', earlier: [] },

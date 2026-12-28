@@ -696,7 +696,8 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
 );
 
 // Risk: A done Ticket's checkout stays forever when its branch was squash-merged and deleted;
-// unpushed commits may keep only the code, until day seven.
+// unpushed commits may keep only the code, until day seven. One closed subfolder of our own user
+// kept the whole folder for good, or hid an unpushed branch from Git.
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   'at done throwaway files go, unpushed code waits for day seven, and a pull request counts as origin',
   async () => {
@@ -765,7 +766,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     // ref holds the commit.
     await command(checkout, ['push', 'origin', 'HEAD:refs/pull/1/head']);
     const work_branch = await command(checkout, ['symbolic-ref', '--short', 'HEAD']);
-    await command(checkout, ['switch', '-c', 'side']);
+    await command(checkout, ['switch', '-c', 'side/work']);
     writeFileSync(join(checkout, 'tracked.txt'), 'side');
     await command(checkout, [
       '-c',
@@ -777,21 +778,23 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       'side',
     ]);
     await command(checkout, ['switch', work_branch]);
+    // Git leaves out a folder that it cannot read and still succeeds.
+    chmodSync(join(checkout, '.git', 'refs', 'heads', 'side'), 0o000);
     expect((await cleanup_local_workspaces(dirname(path), states, 1, options)).skipped).toEqual([
       { path, reason: `unpushed work in ${checkout}; the code waits for day seven` },
     ]);
-    const side = await command(checkout, ['rev-parse', 'side']);
-    await command(checkout, ['branch', '-D', 'side']);
+    const side = await command(checkout, ['rev-parse', 'side/work']);
+    await command(checkout, ['branch', '-D', 'side/work']);
     const changed = await cleanup_local_workspaces(dirname(path), states, 1, {
       ...options,
       async before_remove() {
-        await command(checkout, ['branch', 'side', side]);
+        await command(checkout, ['branch', 'side/work', side]);
         return null;
       },
     });
     expect(changed.removed).toEqual([]);
-    expect(await command(checkout, ['rev-parse', 'side'])).toBe(side);
-    await command(checkout, ['branch', '-D', 'side']);
+    expect(await command(checkout, ['rev-parse', 'side/work'])).toBe(side);
+    await command(checkout, ['branch', '-D', 'side/work']);
     scratch();
     const done = await cleanup_local_workspaces(dirname(path), states, 1, options);
     expect(done).toEqual({ removed: [checkout], skipped: [] });
@@ -810,14 +813,29 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       '-am',
       'unpushed',
     ]);
-    const expired = await cleanup_local_workspaces(
-      dirname(path),
-      states,
-      RETENTION_SECONDS,
-      options,
-    );
+    const outside = join(root, 'outside'),
+      image = join(path, 'artifacts', 'image');
+    const mode = (path: string) => lstatSync(path).mode & 0o777;
+    mkdirSync(outside);
+    mkdirSync(join(image, 'read-only', 'closed'), { recursive: true });
+    mkdirSync(join(image, 'no-list', 'inner'), { recursive: true });
+    symlinkSync(outside, join(image, 'link'), 'dir');
+    chmodSync(outside, 0o500);
+    chmodSync(join(image, 'read-only', 'closed'), 0o000);
+    chmodSync(join(image, 'read-only'), 0o555);
+    chmodSync(join(image, 'no-list'), 0o111);
+    const expire = () =>
+      cleanup_local_workspaces(dirname(path), states, RETENTION_SECONDS, options);
+    const another_user = vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 1);
+    const refused = await expire();
+    another_user.mockRestore();
+    expect(refused.removed).toEqual([]);
+    expect(refused.skipped[0]?.reason).toContain('EACCES');
+    expect(mode(join(image, 'no-list'))).toBe(0o111);
+    const expired = await expire();
     expect(expired).toEqual({ removed: [path], skipped: [] });
     expect(readdirSync(path)).toEqual(['logs']);
+    expect(mode(outside)).toBe(0o500);
   },
 );
 
@@ -1134,6 +1152,9 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     mkdirSync(join(path, 'logs'));
     writeFileSync(join(path, 'logs', 'tools.md'), '- 17 Nov. The build failed.\n');
     writeFileSync(join(path, 'artifact.txt'), 'removed');
+    mkdirSync(join(path, 'read-only'));
+    writeFileSync(join(path, 'read-only', 'file.txt'), 'removed');
+    chmodSync(join(path, 'read-only'), 0o500);
     const target = await prepare_workspace_retirement(
       path,
       { ticket_id: ticket, done_at: 0, deleted: false },
@@ -1354,6 +1375,7 @@ test.skipIf(process.platform !== 'darwin')(
             dev: actual.dev,
             ino: actual.ino,
             mode: actual.mode,
+            uid: actual.uid,
           });
         }
       } finally {

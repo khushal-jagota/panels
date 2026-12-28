@@ -88,6 +88,7 @@ export interface ThisMacSetupView {
   /** The sentence that the person's own panels command stays, or null when there is none. */
   kept_command_note: string | null;
   moved?: true;
+  homeOff?: true;
   /** No data arrives, and the download goes on when the line is back. */
   no_connection?: true;
   /** This macOS is too old for a home or for agents. The app can still use a home elsewhere. */
@@ -173,6 +174,7 @@ export interface PanelsBridge {
    * where setup skips its Tailscale step.
    */
   tailscaleIsOn?(): Promise<boolean>;
+  linuxTailscale?(): Promise<'missing' | 'service' | 'login' | 'stopped' | 'on'>;
   /**
    * Setup only: the Regular Staff homes on this Mac's Tailscale account. Missing in apps before
    * bridge version 5, where setup does not offer to find a home.
@@ -227,7 +229,7 @@ export interface PanelsBridge {
    * Open the Mac share menu (AirDrop, Messages) with this home's iPhone connect link, after a
    * click. The app builds the link itself. Shells before this call lack it, so the page checks for it.
    */
-  shareLink(): Promise<void>;
+  shareLink?(): Promise<void>;
   /**
    * Setup only: download the newest trusted home release and install it on this Mac, with no
    * terminal. A second call while setup runs joins that run. When it is done, the app stores the

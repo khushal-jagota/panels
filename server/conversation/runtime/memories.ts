@@ -98,20 +98,27 @@ function read_talk(sql: ReadSql, conversation_id: string): Talk {
   ]
     .sort((one, other) => one.sequence - other.sequence)
     .flatMap(({ payload }) => turn_of(payload));
-  const brought = sql.all<{ payload: string }>(
-    `SELECT payload FROM conversation_events WHERE conversation_id=? AND kind='prompt' AND sequence>?
+  const brought = sql
+    .all<{ payload: string; created_at: number }>(
+      `SELECT payload,created_at FROM conversation_events WHERE conversation_id=? AND kind='prompt' AND sequence>?
        AND json_extract(payload,'$.memory_pages') IS NOT NULL ORDER BY sequence`,
-    [conversation_id, compacted],
-  );
+      [conversation_id, compacted],
+    )
+    .map(({ payload, created_at }) => ({
+      created_at,
+      text: message_content_text(
+        (conversation_event_payload_from_canonical_json('prompt', payload) as PromptEventPayload)
+          .content,
+      ),
+    }));
+  const yesterday = Date.now() / 1000 - 86_400;
   return {
     conversation_id,
     moment: prompted === 0 ? 'start' : compacted > prompted ? 'after_compaction' : 'message',
     turns,
-    brought: brought.map(({ payload }) =>
-      message_content_text(
-        (conversation_event_payload_from_canonical_json('prompt', payload) as PromptEventPayload)
-          .content,
-      ),
+    brought: brought.map(({ text }) => text),
+    brought_today: brought.flatMap(({ text, created_at }) =>
+      created_at > yesterday ? [text] : [],
     ),
   };
 }

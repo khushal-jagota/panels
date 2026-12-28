@@ -33,8 +33,8 @@
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   });
 
-  const ORDER: UpdateStep[] = ["backup", "pausing", "restarting", "machines", "mac"];
-  const EXPECTED_SECONDS = [20, 5, 50, 20, 10];
+  const ORDER: UpdateStep[] = ["backup", "starting", "pausing", "restarting", "machines", "mac"];
+  const EXPECTED_SECONDS = [20, 10, 5, 50, 20, 10];
   let place = $state({ index: 0, since: Date.now() });
   $effect(() => {
     const index = view?.step ? ORDER.indexOf(view.step) : -1;

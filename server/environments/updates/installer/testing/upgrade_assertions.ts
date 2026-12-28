@@ -2236,6 +2236,13 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270227_working_text() {
+    // Nobody learned a text before the update.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS texts FROM working_text'),
+      expected: { texts: 0 },
+    };
+  },
   ts_20270226_wrapped_months() {
     // No release before this one makes a page, so each month is still open.
     return {

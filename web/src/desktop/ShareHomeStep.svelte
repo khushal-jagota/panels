@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { computer } from "./computer";
   import { onMount } from "svelte";
   import OfficeLine from "../components/office/OfficeLine.svelte";
   import OfficeStep from "../components/office/OfficeStep.svelte";
@@ -87,7 +88,7 @@
   {#if result?.kind === "https-off"}
     <p class="office-problem" role="alert">Your Tailscale account needs MagicDNS and HTTPS certificates. Turn both on in <a href={result.settings} target="_blank" rel="noreferrer">Tailscale’s DNS settings</a>, then try again.</p>
   {:else if result?.kind === "moved"}
-    <p class="moved" role="status">Regular Staff moved from this Mac to {result.address}. Share it from there.</p>
+    <p class="moved" role="status">Regular Staff moved from this {computer} to {result.address}. Share it from there.</p>
   {:else if result?.kind === "problem"}
     <p class="office-problem" role="alert">{result.problem}</p>
   {:else if started && !question}
@@ -107,13 +108,13 @@
     {#snippet lead()}Its address is now <b>{address}</b>. Your other devices need it too:{/snippet}
     <ul>
       <li>iPhone: scan the code in Settings, Add iPhone again.</li>
-      <li>Another Mac with the app: choose Change server address in the menu.</li>
+      <li>Another {computer} with the app: choose Change server address in the menu.</li>
       <li>Browser: open the new address.</li>
     </ul>
     {#snippet buttons()}<button type="button" class="button button--primary" onclick={() => void desktopBridge().returnToServer()}>Open Regular Staff</button>{/snippet}
   </OfficeStep>
 {:else if renaming}
-  <OfficeStep name="rename" title="This Mac has a new name in Tailscale.">
+  <OfficeStep name="rename" title={`This ${computer} has a new name in Tailscale.`}>
     {#snippet lead()}
       {#if question}
         {@const [before, after] = names(question)}
@@ -133,7 +134,7 @@
   </OfficeStep>
 {:else}
   <OfficeStep name="share" title={`Share Regular Staff with ${devices}`}
-    lead={`${purpose === "iphone" ? "Your iPhone reaches" : "Your other computers reach"} this Mac through Tailscale. Only devices signed in to your Tailscale account get in. Regular Staff restarts once, which takes about a minute.`}>
+    lead={`${purpose === "iphone" ? "Your iPhone reaches" : "Your other computers reach"} this ${computer} through Tailscale. Only devices signed in to your Tailscale account get in. Regular Staff restarts once, which takes about a minute.`}>
     {@render outcome("Setting up sharing…")}
     {#snippet buttons()}
       {#if result?.kind === "moved"}{@render openMovedButton(result.address)}
