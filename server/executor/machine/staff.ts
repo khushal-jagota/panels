@@ -1,5 +1,10 @@
 import { userInfo } from 'node:os';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
+import {
+  executor_link_data_folder,
+  executor_link_socket_path,
+} from '../../core/http/executor_link.ts';
+import { local_server_address } from '../../server_link/logic.ts';
 import { driver_environment } from '../../drivers/core/environment.ts';
 import { owns_staff } from '../../installation/commands.ts';
 import { OneShotChildren } from '../../lifecycle/one_shot_children.ts';
@@ -7,7 +12,7 @@ import { OneShotChildren } from '../../lifecycle/one_shot_children.ts';
 /** Read the account profile once, before the first lease. Never invoke the selected command. */
 export async function staff_ready(
   environment: Readonly<NodeJS.ProcessEnv>,
-  machine: string,
+  server_url: string,
 ): Promise<boolean> {
   const root = environment.PLAN_APP_ROOT;
   const home = environment.HOME;
@@ -35,7 +40,13 @@ export async function staff_ready(
       child.once('error', () => finish());
       child.once('close', (code) => finish(code === 0 ? output.replace(/\n$/, '') : ''));
     });
-    return owns_staff(root, home, machine, path);
+    const socket = local_server_address(server_url);
+    const install = socket && dirname(executor_link_data_folder(socket));
+    const local =
+      install && executor_link_socket_path(join(install, 'data/planner.db')) === socket
+        ? install
+        : null;
+    return owns_staff(root, home, local, path);
   } catch {
     return false;
   } finally {

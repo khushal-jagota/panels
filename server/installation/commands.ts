@@ -40,15 +40,18 @@ function matches(path: string, text: string): boolean {
   );
 }
 
-export function owns_staff(root: string, home: string, machine: string, selected: string): boolean {
+export function owns_staff(
+  root: string,
+  home: string,
+  install: string | null,
+  selected: string,
+): boolean {
   const path = join(root, 'bin/staff');
   if (!matches(path, STAFF_LAUNCHER)) return false;
   accessSync(path, constants.X_OK);
   accessSync(join(root, 'bin/panels'), constants.X_OK);
   if (selected === path) return true;
-  const install = dirname(dirname(machine));
-  if (machine !== join(install, 'machine/data') || selected !== join(home, STAFF_COMMAND))
-    return false;
+  if (!install || selected !== join(home, STAFF_COMMAND)) return false;
   if (!matches(selected, home_command_wrapper(install, 'staff'))) return false;
   accessSync(selected, constants.X_OK);
   accessSync(join(install, 'app/bin/panels'), constants.X_OK);

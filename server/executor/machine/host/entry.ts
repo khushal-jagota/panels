@@ -142,7 +142,7 @@ export async function run_machine_service(
           environment,
           await load_executor_drivers(BUILT_IN_DRIVERS, configuration.executor_id),
           replacing,
-          await staff_ready(environment, configuration.paths.root),
+          await staff_ready(environment, configuration.panels_server_url),
         ),
         exiting,
       },

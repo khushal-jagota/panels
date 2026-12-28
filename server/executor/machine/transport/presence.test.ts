@@ -1,8 +1,8 @@
 import { staff_ready } from '../staff.ts';
-import { home_command_wrapper } from '../../../installation/logic/home.ts';
-import { STAFF_LAUNCHER } from '../../../installation/commands.ts';
+import { execFileSync } from 'node:child_process';
+import { STAFF_LAUNCHER, update_home_command } from '../../../installation/commands.ts';
 import { afterEach, expect, test, vi } from 'vitest';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MachineLeaseLoop, MachinePresence, type MachineLeaseOptions } from './presence.ts';
@@ -15,32 +15,51 @@ afterEach(() => {
 async function check_manager_cleanup_after_lease() {
   const root = await mkdtemp(join(tmpdir(), 'presence-lease-'));
   try {
-    const bin = join(root, 'bin');
-    await mkdir(bin);
+    const install = join(root, 'Deployments/Panels/current');
+    const socket = join(install, 'data/executor-link/server.sock');
+    const machine = join(root, '.local/share/panels/executor-typescript/data');
+    const runtime = join(machine, 'updates/releases/candidate');
+    const bin = join(runtime, 'bin');
+    await mkdir(bin, { recursive: true });
     const environment = {
       HOME: root,
       SHELL: '/bin/bash',
-      PLAN_APP_ROOT: root,
-      PATH: bin + ':/usr/bin',
+      PLAN_APP_ROOT: runtime,
+      PLAN_EXECUTOR_ROOT: machine,
+      PATH: bin + ':/usr/bin:/bin',
     };
-    const machine = join(root, 'machine/data');
     const profile = join(root, '.bash_profile');
-    await writeFile(profile, 'export PATH="$HOME/bin:/usr/bin:/bin"\n');
+    await writeFile(
+      profile,
+      'export PATH="$HOME/.local/bin:$HOME/.local/share/panels/executor-typescript/data/updates/releases/candidate/bin:$PATH"\n',
+    );
     await writeFile(join(bin, 'panels'), '#!/bin/sh\n', { mode: 0o755 });
-    expect(await staff_ready(environment, machine)).toBe(false);
+    expect(await staff_ready(environment, socket)).toBe(false);
     await writeFile(join(bin, 'staff'), STAFF_LAUNCHER, { mode: 0o755 });
-    expect(await staff_ready({ ...environment, PATH: '/other:' + bin }, machine)).toBe(false);
-    const ready = await staff_ready(environment, machine);
-    await writeFile(profile, 'export PATH="$HOME/.local/bin:$HOME/bin:/usr/bin:/bin"\n');
+    expect(await staff_ready({ ...environment, PATH: '/other:' + bin }, socket)).toBe(false);
+    expect(await staff_ready(environment, 'https://home.example')).toBe(true);
     const local = join(root, '.local/bin/staff');
     await mkdir(join(root, '.local/bin'), { recursive: true });
     await writeFile(local, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-    expect(await staff_ready(environment, machine)).toBe(false);
-    await mkdir(join(root, 'app/bin'), { recursive: true });
-    await writeFile(join(root, 'app/bin/panels'), '#!/bin/sh\n', { mode: 0o755 });
-    await writeFile(local, home_command_wrapper(root, 'staff'));
-    expect(await staff_ready(environment, machine)).toBe(true);
-    expect(await staff_ready(environment, join(root, 'other/machine/data'))).toBe(false);
+    expect(await staff_ready(environment, socket)).toBe(false);
+    await rm(local);
+    await writeFile(profile, 'export PATH="$HOME/.local/bin:/usr/bin:/bin"\n');
+    expect(await staff_ready(environment, socket)).toBe(false);
+    await mkdir(join(install, 'app/bin'), { recursive: true });
+    await writeFile(join(install, 'app/bin/panels'), '#!/bin/sh\necho "$PLAN_COMMAND_NAME $1"\n', {
+      mode: 0o755,
+    });
+    const manual = new URL('../../../../ops/panels-environments/panels', import.meta.url);
+    await writeFile(join(root, '.local/bin/panels'), await readFile(manual), { mode: 0o755 });
+    update_home_command(root, install);
+    expect(
+      execFileSync('/bin/bash', ['-lc', 'staff --help'], { env: environment, encoding: 'utf8' }),
+    ).toBe('staff --help\n');
+    expect(await staff_ready(environment, join(root, 'other/data/executor-link/server.sock'))).toBe(
+      false,
+    );
+    expect(await staff_ready(environment, 'https://home.example')).toBe(false);
+    const ready = await staff_ready(environment, socket);
     const manager_cleanup = vi.fn(async () => {
       throw new Error('Manager folders are unreadable');
     });
