@@ -154,7 +154,11 @@ export function create_worker(options: WorkerOptions) {
         if (!saved) return { request, result: 'This did not run.' };
         const unknown =
           'It is not known if this ran. Look at the state before you ask for it again.';
-        return { request, result: saved.result ?? unknown };
+        const { result } = saved;
+        return {
+          request,
+          result: result === undefined ? unknown : `This is done. Its result:\n${result}`,
+        };
       }),
     );
   const waiting = async <T>(chat: Chat, work: () => Promise<T>): Promise<T> => {
@@ -194,10 +198,10 @@ export function create_worker(options: WorkerOptions) {
       return '';
     }
     if (open.stopped)
-      return `${STOPPED} Its open requests do not run any more:\n${so_far(open, read.requests)}\n\n`;
+      return `${STOPPED} This is how each of its requests ended:\n${so_far(open, read.requests)}\n\n`;
     const left = read.requests.some((_, index) => open.requests[index + 1]?.result === undefined);
     if (left && (await options.ticket()).stage !== open.stage)
-      return `The Ticket is at another Stage now. The open requests of your last answer do not run any more:\n${so_far(open, read.requests)}\n\n`;
+      return `The Ticket is at another Stage now. This is how each request of your last answer ended:\n${so_far(open, read.requests)}\n\n`;
     return `${await results(open, read.requests, chat, signal)}\n\n`;
   }
   return {
