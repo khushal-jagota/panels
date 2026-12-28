@@ -1,9 +1,10 @@
-import { STAFF_COMMAND, home_staff_wrapper, owns_panels } from './commands.ts';
 /**
  * Removes one home. Until its folder has another name, the home is whole and can start again. After
  * that, each new try goes on to the end. Outside the folder, only what the list names is deleted,
  * and only while it still is what the list says.
  */
+import { home_command_wrapper } from './logic/home.ts';
+import { STAFF_COMMAND, owns_panels } from './commands.ts';
 import { createHash } from 'node:crypto';
 import {
   closeSync,
@@ -323,7 +324,9 @@ async function find_outside(
     if (!lstatSync(path).isFile()) continue;
     const text = await readFile(path, 'utf8').catch(() => '');
     if (
-      name === STAFF_COMMAND ? text === home_staff_wrapper(root) : owns_panels(account_home, root)
+      name === STAFF_COMMAND
+        ? text === home_command_wrapper(root, 'staff')
+        : owns_panels(account_home, root, text)
     )
       files.push({ path, proof: await proof_of(path) });
     else if (text.includes(root + '/'))

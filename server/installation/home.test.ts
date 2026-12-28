@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { createServer as http_server } from 'node:http';
 import { shell_quote } from '../conversation/worker_unit/logic.ts';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   linkSync,
@@ -746,11 +747,17 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const original = readFileSync(staff, 'utf8');
     assert(original.includes(app));
     writeFileSync(staff, original + '# personal');
+    chmodSync(staff, 0o444);
     const note = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       update_home_command(f.account, root);
       assert.equal(readFileSync(staff, 'utf8'), original + '# personal');
       assert.equal(note.mock.calls.length, 1);
+      assert.match(note.mock.calls[0]![0], /cannot add staff.*use panels/);
+      rmSync(staff);
+      symlinkSync(join(f.account, 'missing'), staff);
+      update_home_command(f.account, root);
+      assert.equal(readlinkSync(staff), join(f.account, 'missing'));
     } finally {
       note.mockRestore();
     }

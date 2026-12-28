@@ -1,4 +1,4 @@
-import { add_staff, STAFF_LAUNCHER } from '../../installation/commands.ts';
+import { add_staff, MAC_STAFF_CONSOLE } from '../../installation/commands.ts';
 import { mac_installation_paths } from './platform.ts';
 import { userInfo } from 'node:os';
 import { MachineServerLink } from '../../server_link/machine.ts';
@@ -111,7 +111,8 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
     );
     if (process.platform === 'darwin') {
       const joined = mac_installation_paths(userInfo().homedir);
-      if (paths.root === joined.state) add_staff(join(joined.install, 'bin/staff'), STAFF_LAUNCHER);
+      if (paths.root === joined.state)
+        add_staff(join(joined.install, 'bin/staff'), MAC_STAFF_CONSOLE);
     }
     // A Linux supervisor can put the bundled Node before the command folder on restart.
     const bin = join(applicationRootFromEnvironment(invocation.environment), 'bin');

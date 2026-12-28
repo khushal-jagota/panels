@@ -357,6 +357,8 @@ test('a committed move carries exactly the complete list and switches with the o
   const command = join(back.home, '.local/bin/panels');
   await mkdir(dirname(command), { recursive: true });
   await writeFile(command, home_command_wrapper(olds[1]!), { mode: 0o755 });
+  const staff = join(dirname(command), 'staff');
+  await writeFile(staff, home_command_wrapper(olds[1]!, 'staff'), { mode: 0o755 });
   const contents = () =>
     olds.map((root) =>
       readdirSync(join(root, 'data'), { recursive: true, withFileTypes: true })
@@ -372,6 +374,7 @@ test('a committed move carries exactly the complete list and switches with the o
   expect(back.saved).toEqual([back.link]);
   expect(contents()).toEqual(before);
   expect(readFileSync(command, 'utf8')).toBe(home_command_wrapper(fifth));
+  expect(readFileSync(staff, 'utf8')).toBe(home_command_wrapper(fifth, 'staff'));
   expect(statSync(command).mode & 0o777).toBe(0o755);
   expect(back.commits).toEqual([
     { move_id: MOVE, old_command: null, local_settings: ['package_list_url'] },

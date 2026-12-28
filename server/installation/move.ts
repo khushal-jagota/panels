@@ -1,9 +1,9 @@
-import { STAFF_COMMAND, home_staff_wrapper, update_home_command } from './commands.ts';
 /**
  * The installer's move mode. `install` puts a held server around a copied, checked data folder;
  * `remove` takes back a moved home that did not take over. Neither makes a database, a
  * credential, an identity or machine code: the target machine already runs machine code.
  */
+import { STAFF_COMMAND, update_home_command } from './commands.ts';
 import { constants, fstatSync, fsyncSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -241,7 +241,7 @@ export async function remove_moved_home(
   await deps.remove_service(root.path, request.service, deps, deps.execution);
   for (const [command, wrapper] of [
     [HOME_COMMAND, home_command_wrapper(root.path)],
-    [STAFF_COMMAND, home_staff_wrapper(root.path)],
+    [STAFF_COMMAND, home_command_wrapper(root.path, 'staff')],
   ] as const) {
     const command_link = join(deps.account_home, command);
     try {

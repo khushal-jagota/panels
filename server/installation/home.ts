@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { STAFF_COMMAND, home_staff_wrapper, add_staff } from './commands.ts';
 /** Only this attempt's retained entries grant deletion authority. */
+import { randomUUID } from 'node:crypto';
+import { STAFF_COMMAND, add_staff } from './commands.ts';
 import {
   constants,
   fchmodSync,
@@ -642,7 +642,7 @@ export async function install_home(
     if (!request.skip_command_link) {
       add_staff(
         join(deps.account_home, STAFF_COMMAND),
-        home_staff_wrapper(root_path),
+        home_command_wrapper(root_path, 'staff'),
         deps.report_step,
       );
     }

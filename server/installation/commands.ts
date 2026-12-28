@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import {
   accessSync,
   constants,
+  closeSync,
+  fsyncSync,
   linkSync,
+  openSync,
   lstatSync,
   readFileSync,
   unlinkSync,
@@ -17,9 +20,17 @@ export const STAFF_COMMAND = join(dirname(HOME_COMMAND), 'staff');
 export const STAFF_LAUNCHER =
   '#!/bin/sh\nexport PLAN_COMMAND_NAME=staff\nexec "${0%/*}/panels" "$@"\n';
 
-export function home_staff_wrapper(root: string): string {
-  return home_command_wrapper(root, 'staff');
-}
+/** A joined Mac's manual console uses the original supervisor even after a runtime update. */
+export const MAC_STAFF_CONSOLE = `#!/bin/bash
+export PLAN_COMMAND_NAME=staff
+console="\${0%/*}/panels"
+if [[ $# == 0 || \${!#} == --help ]]; then
+  set -o pipefail
+  "$console" "$@" | /usr/bin/sed -E 's/(^|[[:space:](\x60])panels([[:space:]]|$)/\\1staff\\2/g'
+else
+  exec "$console" "$@"
+fi
+`;
 
 function matches(path: string, text: string): boolean {
   const file = lstatSync(path, { throwIfNoEntry: false });
@@ -42,15 +53,13 @@ export function staff_ready(environment: Readonly<NodeJS.ProcessEnv>): boolean {
     return false;
   }
 }
-export function owns_panels(home: string, root: string): boolean {
-  const path = join(home, HOME_COMMAND);
+/** The shared script in ops/panels-environments predates the home installer. */
+export function owns_panels(home: string, root: string, content: string): boolean {
   return (
-    matches(path, home_command_wrapper(root)) ||
+    content === home_command_wrapper(root) ||
     (root === join(home, 'Deployments/Panels/current') &&
-      matches(
-        path,
-        '#!/bin/sh\nset -eu\n\nexec "$HOME/Deployments/Panels/current/app/bin/panels" "$@"\n',
-      ))
+      content ===
+        '#!/bin/sh\nset -eu\n\nexec "$HOME/Deployments/Panels/current/app/bin/panels" "$@"\n')
   );
 }
 
@@ -65,10 +74,19 @@ export function add_staff(
   report: (text: string) => void = console.error,
 ): void {
   try {
-    if (matches(path, content)) return;
+    if (matches(path, content)) {
+      accessSync(path, constants.X_OK);
+      return;
+    }
     const tmp = path + '.' + randomUUID();
-    writeFileSync(tmp, content, { flag: 'wx', mode: 0o755, flush: true });
+    const fd = openSync(tmp, 'wx', 0o755);
     try {
+      try {
+        writeFileSync(fd, content);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
       linkSync(tmp, path);
       fsync_directory_sync(dirname(path));
     } finally {
@@ -82,7 +100,10 @@ export function add_staff(
 export function update_home_command(home: string, root: string): void {
   const path = join(home, STAFF_COMMAND);
   try {
-    if (owns_panels(home, root)) add_staff(path, home_staff_wrapper(root));
+    const panels = join(home, HOME_COMMAND);
+    if (!lstatSync(panels, { throwIfNoEntry: false })?.isFile()) return;
+    if (owns_panels(home, root, readFileSync(panels, 'utf8')))
+      add_staff(path, home_command_wrapper(root, 'staff'));
   } catch {
     console.error(staff_notice(path));
   }
