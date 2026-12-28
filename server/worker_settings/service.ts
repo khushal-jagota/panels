@@ -394,9 +394,11 @@ function put_into_use(
   const { guidance_locked, locked_questions } = learning.stages[stage_id]!;
   const kept = (stage.review_questions ?? []).filter((one) => locked_questions.includes(one));
   const others = written.review_questions.filter((one) => !kept.includes(one));
+  const { learned: before, ...rest } = stage;
+  const learned = guidance_locked ? before : written.learned;
   const next: StageDefinition = {
-    ...stage,
-    learned: guidance_locked ? stage.learned : written.learned,
+    ...rest,
+    ...(learned ? { learned } : {}),
     instructions: written.hard_facts ?? stage.instructions,
     review_questions: [...kept, ...others].slice(0, Math.max(MAX_LEARNED_QUESTIONS, kept.length)),
   };
@@ -419,7 +421,7 @@ function put_into_use(
         tx,
         worker_type,
         stage_id,
-        guidance_locked && written.learned !== stage.learned ? written : null,
+        guidance_locked && written.learned !== before ? written : null,
       ),
   );
   return saved.stages.find(({ id }) => id === stage_id)?.version ?? 1;

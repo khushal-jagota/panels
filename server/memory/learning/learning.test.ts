@@ -1570,6 +1570,28 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await learns(`${OLD} Say why. Keep it small.`);
   expect(stage().learned).toBe(`${OLD} Say why. Keep it small.`);
 
+  // The model has nothing left to say, two times. Only what the User wrote stays, and without it no text.
+  await learns('');
+  expect(asked.at(-1)!.text).toContain('The paragraph is empty.');
+  expect(stage()).toMatchObject({
+    learned: 'Draw it by hand.',
+    review_questions: ['My own question?'],
+  });
+  expect(learned().versions.some((one) => one.learned.endsWith('Keep it small.'))).toBe(true);
+  edit({ learned: 'Nobody needs this.' }, { kind: 'chief', id: 'chief' });
+  await learns('');
+  expect(stage()).not.toHaveProperty('learned');
+  // Without a learned text, one empty answer is enough, and nothing changes.
+  const [without, questions] = [stage(), asked.length];
+  await learns('');
+  expect(stage()).toEqual(without);
+  expect(learned().waiting).toBeNull();
+  expect(asked.slice(questions).some(({ text }) => text.includes('paragraph is empty'))).toBe(
+    false,
+  );
+  await learns(OLD);
+  use_learned_guidance(database, 'coding', read_text(), options());
+
   // A lock keeps its text, also when the version that comes back has no paragraph.
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
   const locked = stage();
