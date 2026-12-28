@@ -232,6 +232,21 @@ function fixture(system: System) {
     running: [...running.keys()].sort(),
     login: [...(system === 'darwin' ? readdirSync(login) : enabled)].sort(),
   });
+  /** Much faster than turning the home off or on again, so a case with many steps stays short. */
+  const save = () => {
+    const [was_running, was_enabled, was_linked] = [[...running], [...enabled], [...linked]];
+    const files = files_in(account);
+    return () => {
+      for (const kept of [running, enabled, linked]) kept.clear();
+      for (const [label, path] of was_running) running.set(label, path);
+      for (const name of was_enabled) enabled.add(name);
+      for (const [name, path] of was_linked) linked.set(name, path);
+      const now = files_in(account);
+      for (const path of Object.keys(now)) if (!(path in files)) rmSync(path);
+      for (const [path, content] of Object.entries(files))
+        if (now[path] !== content) put_back(path, content);
+    };
+  };
   const agents: string[] = [];
   const reported: HomeWorkPart[] = [];
   const deps: HomeControlDependencies = {
@@ -269,6 +284,7 @@ function fixture(system: System) {
     home,
     joined,
     snapshot,
+    save,
     each_step: (action: () => void) => {
       on_step = action;
     },
@@ -406,6 +422,7 @@ for (const system of ['linux', 'darwin'] as const) {
       ['turn_off', others, 'off'],
       ['turn_on', all, 'on'],
     ] as const) {
+      const restore = f.save();
       let steps = 0;
       for (; ; steps++) {
         f.crash(steps);
@@ -415,7 +432,7 @@ for (const system of ['linux', 'darwin'] as const) {
         assert.equal(done.message, 'crash');
         assert.equal((await f.ask(command)).answer, answer);
         assert.deepEqual(f.snapshot(), end);
-        await f.ask(command === 'turn_off' ? 'turn_on' : 'turn_off');
+        restore();
       }
       assert(steps > 5, `${steps} steps`);
       const before = f.changes.length;
@@ -482,12 +499,13 @@ test.each(['linux', 'darwin'] as const)(
   async (system) => {
     const f = fixture(system);
     await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
-    for (const [command, back, end] of [
-      ['turn_off', 'turn_on', 'off'],
-      ['turn_on', 'turn_off', 'on'],
+    for (const [command, end] of [
+      ['turn_off', 'off'],
+      ['turn_on', 'on'],
     ] as const) {
       if (command === 'turn_on') await f.ask('turn_off');
       const before = f.snapshot();
+      const restore = f.save();
       const seen: string[] = [];
       for (let commands = 0; ; commands++) {
         f.answers_only(commands);
@@ -497,9 +515,12 @@ test.each(['linux', 'darwin'] as const)(
         if (answer.answer === end) break;
         assert(answer.answer === 'refused' || answer.answer === 'not_finished');
         assert.match(answer.reason, /does not answer\. Log in to this computer again/);
+        // After a refusal, the next try starts from the same state.
         if (answer.answer === 'refused') assert.deepEqual(f.snapshot(), before);
-        assert.equal((await f.ask(command)).answer, end);
-        await f.ask(back);
+        else {
+          assert.equal((await f.ask(command)).answer, end);
+          restore();
+        }
       }
       assert.equal(seen[0], 'refused');
       assert(seen.includes('not_finished'));
