@@ -26,7 +26,9 @@ process.once('message', async (boot: ReaderBoot) => {
     workerData: { incarnation: boot.incarnation, pid: process.pid },
   });
   watchdog.on('error', (error) => {
-    process.stderr.write(`VPS metrics reader watchdog failed: ${error.stack ?? error}\n`);
+    process.stderr.write(
+      `VPS metrics reader watchdog failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
+    );
     process.kill(process.pid, 'SIGKILL');
   });
   watchdog.on('exit', () => process.kill(process.pid, 'SIGKILL'));

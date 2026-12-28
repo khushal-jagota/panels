@@ -64,7 +64,7 @@ export function parse_mac_home_inventory(value: unknown): DarwinHomeInventory {
     value.system !== 'darwin' ||
     value.architecture !== 'arm64' ||
     value.role !== 'home' ||
-    value.node_major !== 22 ||
+    value.node_major !== 26 ||
     !Array.isArray(value.native_files)
   )
     throw new Error('Invalid Darwin home native inventory');
