@@ -25,8 +25,9 @@ const NOTE = '/var/lib/regular-staff-setup/unfinished';
 const HOME = '/home/regularstaff/.local/share/regular-staff-home';
 const HEADSCALE = 'http://127.0.0.1:8080';
 
+const withoutSignIn = (text) => text.replaceAll(/http:\/\/127\.0\.0\.1:8080\/[^\s"]+/g, '[private sign-in]');
 const say = (text) => {
-  const line = `${new Date().toISOString().slice(11, 19)} ${text}`;
+  const line = `${new Date().toISOString().slice(11, 19)} ${withoutSignIn(text)}`;
   console.log(line);
   appendFileSync(join(evidence, 'steps.log'), `${line}\n`);
 };
@@ -85,7 +86,13 @@ const headscale = (...command) =>
 start('headscale', headscaleProgram, '-c', headscaleConfig, 'serve');
 await until('Headscale answers', () => fetch(`${HEADSCALE}/health`).then((r) => r.ok, () => false));
 const [pat, other] = ['pat', 'other'].map((name) => headscale('users', 'create', name, '--email', `${name}@example.com`));
-const joinKey = (user) => headscale('preauthkeys', 'create', '--user', String(user.id)).key;
+// A failed execFileSync includes its arguments in the error. Never log a test key.
+function signIn(user, program, args) {
+  const key = headscale('preauthkeys', 'create', '--user', String(user.id)).key;
+  assert.ok(typeof key === 'string' && key.length > 0);
+  const result = spawnSync(program, [...args, '--login-server', HEADSCALE, '--auth-key', key], { stdio: 'ignore' });
+  assert.equal(result.status, 0, 'test network sign-in failed');
+}
 const approve = (address, user) =>
   headscale('auth', 'register', '--auth-id', new URL(address).pathname.split('/').at(-1), '--user', user.name);
 
@@ -98,7 +105,7 @@ start('mac', join(folder, 'tools/tailscaled'), '--tun=userspace-networking', '--
   `--statedir=${join(folder, 'mac')}`);
 const macTailscale = [join(folder, 'tools/tailscale'), `--socket=${macSocket}`];
 await delay(3000);
-execFileSync(macTailscale[0], [macTailscale[1], 'up', '--login-server', HEADSCALE, '--auth-key', joinKey(pat), '--hostname', 'mac']);
+signIn(pat, macTailscale[0], [macTailscale[1], 'up', '--hostname', 'mac']);
 
 // The person's server: password sign-in for an account that is neither root nor ubuntu.
 root('useradd', '--create-home', '--shell', '/bin/bash', '--groups', 'sudo', 'debian');
@@ -126,7 +133,7 @@ async function setUp(expected, { key = false, timeZone = 'Europe/Berlin', onEven
   }, (event) => { events.push(event); onEvent?.(event); }, signal ?? cancelInUpload?.signal);
   const text = JSON.stringify({ number, seconds: (Date.now() - began) / 1000, result, events }, null, 1);
   assert.ok(!text.includes(PASSWORD));
-  writeFileSync(join(evidence, `try-${number}-${result.name}.json`), text);
+  writeFileSync(join(evidence, `try-${number}-${result.name}.json`), withoutSignIn(text));
   say(`try ${number}: ${result.name} after ${Math.round((Date.now() - began) / 1000)} s. ${result.detail ?? ''}`);
   assert.equal(result.name, expected);
   return { result, events };
@@ -379,7 +386,7 @@ const homeState = () => [config(), root('stat', '-c', '%Y %i', `${HOME}/data/con
 const unchanged = async () => {
   const before = homeState();
   await setUp('home-exists', { timeZone: 'Europe/Paris' });
-  assert.equal(homeState(), before);
+  assert.ok(homeState() === before, 'setup changed the home');
 };
 assert.match(root('cat', NOTE), /^home=\d+ \d{4}-.*\nsettings=[0-9a-f]{64}$/m);
 root('cp', '-p', `${HOME}/data/config.yaml`, `${HOME}/data/config.kept`);
@@ -426,7 +433,7 @@ const signInAs = (user) => (event) => {
 await setUp('other-account', { onEvent: signInAs(other) });
 const tailscale = () => JSON.parse(root('tailscale', 'status', '--json'));
 assert.equal(tailscale().BackendState, 'NeedsLogin', "this run's own sign-in is undone");
-assert.equal(config(), configBefore);
+assert.ok(config() === configBefore, 'setup changed the configuration');
 noAddressLeft();
 
 say('Cancel during the sign-in leaves no link behind');
@@ -439,7 +446,7 @@ noAddressLeft();
 
 say('A server that is already signed in stays as it is');
 const signInHere = (user) =>
-  root('tailscale', 'up', '--login-server', HEADSCALE, '--auth-key', joinKey(user), '--force-reauth');
+  signIn(user, 'sudo', ['tailscale', 'up', '--force-reauth']);
 signInHere(other);
 await setUp('other-account');
 assert.equal(tailscale().BackendState, 'Running');
@@ -452,7 +459,7 @@ root('tailscale', 'serve', '--bg', '--tcp=443', 'tcp://127.0.0.1:9999');
 const serveBefore = root('tailscale', 'serve', 'status', '--json');
 await setUp('serve-in-use');
 assert.equal(root('tailscale', 'serve', 'status', '--json'), serveBefore);
-assert.equal(config(), configBefore);
+assert.ok(config() === configBefore, 'setup changed the configuration');
 root('tailscale', 'serve', 'reset');
 root('tailscale', 'logout');
 
@@ -509,7 +516,7 @@ for (const [text, mode, owner] of [
   root('chown', owner, NOTE);
   await setUp('home-exists', { timeZone: 'Europe/Paris' });
 }
-assert.equal(homeState(), finished);
+assert.ok(homeState() === finished, 'setup changed the finished home');
 
 const memory = root('sh', '-c', 'cat /sys/fs/cgroup/user.slice/user-$(id -u regularstaff).slice/memory.peak /sys/fs/cgroup/user.slice/user-$(id -u regularstaff).slice/memory.current');
 const [peak, now] = memory.split('\n').map((bytes) => Math.round(Number(bytes) / 1048576));
