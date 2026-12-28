@@ -122,6 +122,7 @@ export class MachineRunner implements MachineRunnerContract {
       publication,
       mark_published: (command_id) => options.journal.mark_outputs_published(command_id),
       bring_ticket_files: options.native.bring_ticket_files,
+      tell_worker: (ticket_id, words) => native.tell_worker(ticket_id, words),
       now_ms: options.now_ms,
     });
     this.command_runs = command_runs;
