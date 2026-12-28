@@ -480,7 +480,12 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     let first_views: Awaited<ReturnType<typeof check_committed_views>> | undefined;
     await wait_for(async () => {
       const journal = await readJournal();
-      assert.equal(journal.attempt_id, retryAttempt, 'Unexpected retry attempt');
+      // The Linux overlap trial writes a newer request for the same installed bytes.
+      assert.equal(
+        journal.attempt_id,
+        overlap?.newer_attempt ?? retryAttempt,
+        'Unexpected retry attempt',
+      );
       if (journal.state === 'failed' || journal.steps?.rollback_failed) {
         if (
           journal.state === 'failed' &&
