@@ -91,5 +91,5 @@ export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
 /** For the instructions of an agent that asks first. */
 export const ASKS_FIRST_NOTE =
   'A command that changes something outside your folder or uses the internet needs a yes first. ' +
-  'Run a `panels` command alone, without a pipe, a redirect, a heredoc or a variable. Only then does it reach Regular Staff without a question. ' +
+  'Run a `staff` command alone, without a pipe, a redirect, a heredoc or a variable. Only then does it reach Regular Staff without a question. ' +
   'Write a long text to a file in your folder, then give that file to the command.';

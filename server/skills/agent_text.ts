@@ -26,7 +26,7 @@ export function skill_text(name: string, text: string, staff: boolean): string {
 export function agent_commands(text: string, staff: boolean): string {
   if (!staff) return text;
   return text.replace(
-    /(?<![\w./-])panels(?= (?:--help|account|agent|api|credential|file|machine|manager|memory|page|recap|review|send-message|service|skill|structure|subagent|ticket|wait-for-checks|worker-type)\b)/g,
+    /(?<![\w./-])panels(?=` command| (?:--help|account|agent|api|credential|file|machine|manager|memory|page|recap|review|send-message|service|skill|structure|subagent|ticket|wait-for-checks|worker-type)\b)/g,
     'staff',
   );
 }
