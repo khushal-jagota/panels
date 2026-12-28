@@ -271,7 +271,7 @@ function createWindow(resume?: () => void): BrowserWindow {
     },
   });
   shellUpdates?.windowChanged();
-  if (packagedLinux && startingFirstWindow) window.once('show', linuxWindowShown);
+  if (packagedLinux && startingFirstWindow) window.once('show', () => void linuxWindowShown(window));
   showRestoredWindow = showWhenReady(window, maximized, resume);
   rememberWindowPlace(window);
   rememberLastScreen(window);

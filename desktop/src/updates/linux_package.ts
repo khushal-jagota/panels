@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { app, dialog, net, shell } from 'electron';
+import { app, type BrowserWindow, dialog, net, shell } from 'electron';
 import { INSTALLED_NAMES as names } from '../installation_names';
 import { updateFeed } from './feed';
 import { archiveBridge, saveLinuxArchive, unpackLinuxArchive } from './linux_archive';
@@ -92,12 +92,15 @@ export function linuxPackage(): PackageUpdater {
   };
 }
 
-export async function linuxWindowShown() {
+export async function linuxWindowShown(window: BrowserWindow) {
   try {
     if (process.argv.includes('--update-folder-error')) throw Error('Invalid saved update.');
     LinuxVersions.locked(versions => versions.shown(app.getVersion()));
   } catch {
-    const { response } = await dialog.showMessageBox({
+    // Let the first show finish so the warning stays above the app on Wayland.
+    await new Promise<void>(resolve => setImmediate(resolve));
+    if (window.isDestroyed()) return;
+    const { response } = await dialog.showMessageBox(window, {
       type: 'warning', message: 'Regular Staff could not use the saved update.',
       detail: 'Your work is safe. Remove the saved app copies to keep using the installed app and get updates again.',
       buttons: ['Remove Saved Copies', 'Later'], defaultId: 1, cancelId: 1,
