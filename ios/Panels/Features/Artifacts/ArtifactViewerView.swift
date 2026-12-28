@@ -39,7 +39,9 @@ struct ArtifactViewerView: View {
     @State private var linkToOpen: URL?
     @Environment(ReviewSession.self) private var reviewSession: ReviewSession?
     private var fadesAtFoot: Bool { if case .reviewMessage = dock { true } else { false } }
-    private var answersGo: AnswersGo? { AnswersGo(dock, session: reviewSession, server: LocalStore.server(store.baseURL)) }
+    private var answersGo: AnswersGo? {
+        AnswersGo(dock, file: .artifact(owner.conversationOwner), session: reviewSession, store: store)
+    }
     private var target: ArtifactTarget { .init(owner: owner, path: path, title: title) }
     private var isPage: Bool { target.kind == .html }
     private var pageURL: URL { currentHTMLURL ?? target.previewURL(baseURL: store.baseURL) }

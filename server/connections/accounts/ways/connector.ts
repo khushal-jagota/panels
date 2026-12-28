@@ -9,6 +9,50 @@ import type { Logins } from '../logins.ts';
 import { check_tool } from '../logic/check_tool.ts';
 import type { StartedSignIn, WaysToSignIn } from './contracts.ts';
 
+/** The services where the connector can end a sign-in. A test compares them with the connector. */
+export const ENDS_SIGN_INS: ReadonlySet<string> = new Set([
+  'attio',
+  'bling',
+  'box',
+  'calendly',
+  'canva',
+  'conta_azul',
+  'discord',
+  'dropbox',
+  'github',
+  'gmail',
+  'google_analytics',
+  'google_bigquery',
+  'google_search_console',
+  'googleads',
+  'googlecalendar',
+  'googlechat',
+  'googlecontacts',
+  'googledocs',
+  'googledrive',
+  'googleforms',
+  'googlemeet',
+  'googlephotos',
+  'googlesheets',
+  'googleslides',
+  'googletasks',
+  'intercom',
+  'jira',
+  'limrun_mcp',
+  'linear',
+  'linear_mcp',
+  'olist_tiny',
+  'openalex_mcp',
+  'quickbooks',
+  'salesforce',
+  'slack',
+  'twitter',
+  'xero',
+  'youtube',
+  'zendesk',
+  'zoom',
+]);
+
 export interface ConnectorWaysRuntime {
   readonly client: ConnectorClient;
   readonly permissions: Pick<Permissions, 'for_regular_staff'>;
@@ -82,6 +126,16 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
       );
     },
     end: async () => null,
+    can_end: (row, others) =>
+      row.auth_type === 'oauth2' &&
+      ENDS_SIGN_INS.has(row.connector_service) &&
+      // `disconnect` leaves the login of a person who has another account here.
+      !others.some(
+        ({ connector_id, provider_account_id }) =>
+          connector_id !== null &&
+          provider_account_id !== null &&
+          provider_account_id === row.provider_account_id,
+      ),
     end_replaced: async () => {},
   };
 }

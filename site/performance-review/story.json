@@ -1,0 +1,195 @@
+{
+ "month": "2026-12",
+ "name": "December",
+ "names": [
+  [
+   "band-site",
+   "one project"
+  ]
+ ],
+ "staff": [],
+ "casting": {
+  "seed": 4132129806,
+  "lead": "centurion",
+  "jobs": [
+   "web",
+   "helpers",
+   "reading",
+   "searching",
+   "writing",
+   "commands",
+   "testing",
+   "git"
+  ]
+ },
+ "opening": "The reviewer is the centurion. So are you.",
+ "ending": "Permission to continue.",
+ "words": {
+  "kicker": "Your performance review, 1 Dec to 28 Dec. Reviewer: the {lead}",
+  "word": "performance-review",
+  "credit": "Reviewed by the {lead}",
+  "title": "Your performance review",
+  "address": "regularstaff.com/review",
+  "call": "Get yours. You only need Claude Code or Codex."
+ },
+ "last": "",
+ "screens": [
+  {
+   "fact": "character",
+   "scene": "spotlight",
+   "draws": {},
+   "lead": {
+    "job": "web"
+   },
+   "lines": [
+    {
+     "size": "title",
+     "text": "You are the centurion."
+    },
+    {
+     "size": "turn",
+     "text": "You give orders of four words or fewer more often than 95 of 100 people."
+    }
+   ]
+  },
+  {
+   "fact": "own_phrase",
+   "scene": "strangers",
+   "draws": {
+    "phrase": "if at all possible",
+    "n": 12,
+    "others": 1,
+    "people": 2066
+   },
+   "lead": {
+    "job": "git"
+   },
+   "lines": [
+    {
+     "size": "title",
+     "text": "You wrote “if at all possible” in 12 messages."
+    },
+    {
+     "size": "turn",
+     "text": "Of 2,066 strangers, one ever wrote it."
+    },
+    {
+     "size": "note",
+     "text": "Since 16 January."
+    }
+   ]
+  },
+  {
+   "fact": "you_are_right",
+   "scene": "towers",
+   "draws": {
+    "a": 37,
+    "b": 2,
+    "labels": [
+     "us",
+     "you"
+    ]
+   },
+   "lead": {
+    "job": "helpers"
+   },
+   "lines": [
+    {
+     "size": "title",
+     "text": "We told you “you are right” in 37 messages."
+    },
+    {
+     "size": "turn",
+     "text": "You told us in 2 messages."
+    },
+    {
+     "size": "note",
+     "text": "Once you wrote “do not say you’re right, check it”."
+    }
+   ]
+  },
+  {
+   "fact": "i_dont_care",
+   "scene": "shrug",
+   "draws": {
+    "n": 6,
+    "went_on": 5
+   },
+   "lead": {
+    "job": "helpers"
+   },
+   "lines": [
+    {
+     "size": "title",
+     "text": "You wrote “I don’t care” in 6 messages."
+    },
+    {
+     "size": "turn",
+     "text": "In 5 of them, you then went on for 20 words or more."
+    },
+    {
+     "size": "note",
+     "text": "Since 16 January."
+    }
+   ]
+  },
+  {
+   "fact": "word_that_went_away",
+   "scene": "gone",
+   "draws": {
+    "word": "sidebar",
+    "then": "May",
+    "now": "December",
+    "n": 24
+   },
+   "lead": {
+    "job": "writing"
+   },
+   "lines": [
+    {
+     "size": "title",
+     "text": "In May you wrote “sidebar” in 24 messages."
+    },
+    {
+     "size": "turn",
+     "text": "In December, in none."
+    }
+   ]
+  }
+ ],
+ "type": {
+  "name": "The Breathless Commander",
+  "because": [
+   "You give orders of four words or fewer more often than 95 of 100 people.",
+   "One of your sentences has 118 words.",
+   "You told us “no” 17 times."
+  ],
+  "turn": "You keep it short, and then you do not."
+ },
+ "tiles": [
+  [
+   "132",
+   "messages from you"
+  ],
+  [
+   "4 to 1",
+   "our words to yours"
+  ],
+  [
+   "13 of 17",
+   "times we gave in at once"
+  ],
+  [
+   "37 to 2",
+   "“you are right”"
+  ],
+  [
+   "118 words",
+   "in one sentence"
+  ],
+  [
+   "0",
+   "times “sidebar”"
+  ]
+ ]
+}

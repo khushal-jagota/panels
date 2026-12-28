@@ -9,16 +9,9 @@
  * outranks the tool.
  */
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { system } from './this_computer/system';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
-
-/** The Tailscale app. Setup opens it so that the person can switch accounts. */
-export const TAILSCALE_APP = '/Applications/Tailscale.app';
-
-/** The command-line tool inside the Tailscale app. With `TAILSCALE_BE_CLI=1` it acts as the CLI. */
-export const TAILSCALE_CLI = `${TAILSCALE_APP}/Contents/MacOS/Tailscale`;
-
-/** Homebrew's `tailscale`, on Apple Silicon and on Intel. */
-const HOMEBREW_CLIS = ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
 
 /** How long one status read may take before it counts as "not on". */
 const STATUS_TIMEOUT_MS = 3000;
@@ -42,7 +35,7 @@ export function hasTailscaleAddress(
  * tests never read or change this Mac's real Tailscale.
  */
 export function tailscaleTools(): string[] {
-  return process.env.PANELS_TAILSCALE_CLI ? [process.env.PANELS_TAILSCALE_CLI] : [TAILSCALE_CLI, ...HOMEBREW_CLIS];
+  return process.env.PANELS_TAILSCALE_CLI ? [process.env.PANELS_TAILSCALE_CLI] : system.tailscale;
 }
 
 /** What one Tailscale command answered and whether it succeeded. A tool that cannot run fails. */
@@ -102,4 +95,14 @@ export async function readTailscaleStatus(): Promise<unknown> {
 export async function tailscaleIsOn(candidates?: string[], interfaces?: NodeJS.Dict<NetworkInterfaceInfo[]>): Promise<boolean> {
   const answered = await askTools(candidates);
   return answered ? answered.status.BackendState === 'Running' : hasTailscaleAddress(interfaces);
+}
+
+export async function linuxTailscale(tools = tailscaleTools()) {
+  const answer = await askTools(tools);
+  if (!answer) return tools.some(existsSync) ? 'service' : 'missing';
+  switch (answer.status.BackendState) {
+    case 'Running': return 'on';
+    case 'NeedsLogin': return 'login';
+    default: return 'stopped';
+  }
 }

@@ -22,12 +22,6 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent' as const,
   })),
   {
-    path: 'server/memory/brain/gbrain.ts',
-    driver_kind: 'claude',
-    reason: 'GBrain starts Claude by itself and has its own name and setting for it.',
-    until: 'Permanent',
-  },
-  {
     path: 'server/drivers/cline/provider_choice.ts',
     driver_kind: 'codex',
     reason: "Cline's own ID for its ChatGPT provider is openai-codex. It is not the codex driver.",
@@ -148,6 +142,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     driver_kind: 'copilot',
     name: 'requestCopilotCodeReview',
     reason: "GitHub's own name for a change in its API, and not the copilot driver.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/wrapped/logic/strangers.ts',
+    driver_kind: 'fx',
+    reason: 'The packed counts hold these two letters by chance, and they name nothing.',
     until: 'Permanent',
   },
   {

@@ -1,15 +1,8 @@
-import { chmodSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
-import type {
-  AgentModel,
-  AgentsLogin,
-  ChosenModels,
-  SearchAccess,
-  SearchService,
-} from '../contracts.ts';
+import type { AgentModel, AgentsLogin, SearchAccess, SearchService } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { AGENT_FOLDERS } from './page_types.ts';
 import {
@@ -31,7 +24,6 @@ export interface GBrainAccess {
   readonly home_environment: Readonly<Record<string, string | undefined>>;
   readonly answers: { readonly address: string; readonly key: string };
   readonly search: SearchAccess | null;
-  readonly models: ChosenModels | null;
 }
 /** GBrain reads the address of Voyage only from its settings, and the others only from here. */
 export const SEARCH_MODELS: Readonly<
@@ -49,18 +41,9 @@ export const SEARCH_MODELS: Readonly<
   },
 };
 
-/** The agents that GBrain starts by itself. It asks each other one at the private address. */
-const STARTED_BY_GBRAIN: Readonly<
-  Record<string, { readonly provider: string; readonly program_environment_name: string }>
-> = {
-  claude: { provider: 'claude-cli', program_environment_name: 'GBRAIN_CLAUDE_CLI_BIN' },
-};
-const started_by_gbrain = ({ program }: AgentModel) =>
-  program ? STARTED_BY_GBRAIN[program.driver_kind] : undefined;
-/** As GBrain names it, with the provider. */
+/** All questions use the same private address and the same limit. */
 export function model_name(model: AgentModel): string {
-  const own = started_by_gbrain(model);
-  return own ? `${own.provider}:${model.program!.model}` : `litellm:${model.name}`;
+  return `litellm:${model.name}`;
 }
 type RunOptions = Parameters<typeof run_command>[3] & { readonly extra?: Environment };
 interface GBrainSource {
@@ -83,7 +66,7 @@ export class GBrain {
   readonly #environment: Environment;
   constructor(access: GBrainAccess) {
     this.#access = access;
-    const { folder, home_environment: home, search, models } = access;
+    const { folder, home_environment: home, search } = access;
     const environment: Record<string, string> = {
       TMPDIR: folder.temporary,
       GBRAIN_HOME: folder.brain,
@@ -99,22 +82,7 @@ export class GBrain {
       environment[key!] = search.key;
       if (address) environment[address] = search.address;
     }
-    for (const model of models ? [models.small, models.middle] : []) {
-      const own = started_by_gbrain(model);
-      if (!own) continue;
-      const { argv, home: agent_home } = model.program!;
-      environment[own.program_environment_name] = this.#agent_command(argv);
-      if (agent_home) environment[agent_home[0]] = agent_home[1];
-    }
     this.#environment = environment;
-  }
-  /** GBrain takes one path and gives its own arguments, so our arguments go in a file. */
-  #agent_command(argv: readonly string[]): string {
-    const path = join(this.#access.folder.root, 'agent-command');
-    const quoted = argv.map((part) => `'${part.replaceAll("'", `'\\''`)}'`).join(' ');
-    writeFileSync(path, `#!/bin/sh\nexec ${quoted} "$@"\n`);
-    chmodSync(path, 0o700);
-    return path;
   }
   run(args: readonly string[], options?: RunOptions): Promise<CommandResult> {
     const { children, program, signal } = this.#access;

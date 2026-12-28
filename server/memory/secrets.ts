@@ -100,12 +100,37 @@ export function clean_text(text: string): string {
     .replace(/\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s<>"'\x60]+/gi, clean_url)
     .replace(/([?&#](?:code|state|key)=)[^&#\s"'<>]{12,}/gi, '$1' + REMOVED)
     .replace(/\b(Bearer|Authorization:[ \t]*Basic)([ \t]+)[\w+./~=-]{8,}/gi, '$1$2' + REMOVED)
-    .replace(/\b(sk-[\w-]{20,}|tskey-[\w-]{12,}|\d{5,16}:A[\w-]{34})/g, REMOVED)
+    .replace(
+      /\b(ak_[\w-]{8,}|(?:sk|pk|rk|whsec|sess)[_-][\w-]{16,}|tskey-[\w-]{12,}|\d{5,16}:A[\w-]{34})/g,
+      REMOVED,
+    )
     .replace(
       /(\buser[ \t]+\S+[ \t]+pass[ \t]+|(?<![\w.+/@-])[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,}(?:[ \t]*[:|,;/–—-][ \t]*|[ \t]+))([^\s,;]+)/gi,
       (all, prefix, value) => (password(value) ? prefix + REMOVED : all),
     )
-    .replace(assignment, assignment_text);
+    .replace(assignment, assignment_text)
+    .replace(
+      /((?<!\[)\b(?:(?:password|pw)\s+for\s+(?:[\w.-]+[ \t]+){1,4}is|api[ _-]?key|key|password|pw|passwd|passphrase|token|secret)["'\x60*]*\s+(?:(?:is|was)\s+|for\s+(?:[\w.-]+[ \t]+){0,3}[\w.-]+:\s*)?["'\x60*]*)([^\s"'\x60,;<>]+)/gi,
+      (all, prefix, value) => {
+        if (/^[a-z]+[.:,?)]$/i.test(value)) return all;
+        return literal(value) && (password(value) || /^\d{6,}$|^[\w-]{16,}$/.test(value))
+          ? prefix + REMOVED
+          : all;
+      },
+    )
+    .replace(
+      /(\buse\s+["'\x60]?)([^\s"'\x60,;<>]+)(?=["'\x60]?\s+as\s+(?:the\s+)?password\b)/gi,
+      (all, prefix, value) =>
+        literal(value) && (password(value) || /^\d{6,}$/.test(value)) ? prefix + REMOVED : all,
+    )
+    .replace(/\b[A-Za-z0-9_-]{18,}\b/g, (value) =>
+      /[a-z]/.test(value) &&
+      /[A-Z]/.test(value) &&
+      /\d/.test(value) &&
+      !/^[a-f0-9]+$|^[a-f0-9-]{36}$/i.test(value)
+        ? REMOVED
+        : value,
+    );
   return provider_keys(result);
 }
 

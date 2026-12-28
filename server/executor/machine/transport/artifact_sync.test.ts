@@ -24,11 +24,7 @@ import { OutboxStore } from '../storage/outbox.ts';
 import { ExecutorHttpError } from './errors.ts';
 import { MachineArtifactSync } from './artifact_sync.ts';
 import type { ArtifactSyncOptions, MoveFilesAnswer } from './artifact_sync.ts';
-import {
-  ExecutorPaths,
-  MAX_ARTIFACT_UPLOADS,
-  TICKET_FILES_MAX_ATTEMPTS,
-} from '../configuration.ts';
+import { ExecutorPaths, MAX_ARTIFACT_UPLOADS } from '../configuration.ts';
 import { check_home_arrivals } from '../../testing/home_arrivals.ts';
 import { read_arrival_notice } from './ticket_file_arrival.ts';
 
@@ -252,22 +248,24 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
       { move_id: `move-${move}`, move_note },
       new AbortController().signal,
     );
-  /** Runs each pause between two tries at once. */
-  const with_pauses = async (tries: () => number, count: number) => {
-    for (let done = 1; done < count; done++) {
-      await vi.waitFor(() => expect(tries()).toBe(done), { timeout: 5000 });
-      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
-      await vi.advanceTimersByTimeAsync(60_000);
+  // A fast read of the arrival marker can schedule the next retry inside the same clock
+  // jump. Poll without moving the clock, then advance only to the next pause.
+  const with_pauses = async (tries: () => number, waits: number[]) => {
+    for (const [index, ms] of waits.entries()) {
+      await vi.waitFor(() => expect(tries()).toBe(index + 1), { interval: 0, timeout: 5000 });
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1), { interval: 0 });
+      const before = vi.getMockedSystemTime()!.getTime();
+      await vi.advanceTimersToNextTimerAsync();
+      expect.soft(vi.getMockedSystemTime()!.getTime() - before).toBe(ms);
     }
   };
   const old_uploads = f.uploads.length;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const failed = expect(bring()).rejects.toThrow('"artifacts/a.txt": home is away');
-  await with_pauses(
-    () => downloads.filter((path) => path === 'artifacts/a.txt').length,
-    TICKET_FILES_MAX_ATTEMPTS,
-  );
+  const download_attempts = () => downloads.filter((path) => path === 'artifacts/a.txt').length;
+  await with_pauses(download_attempts, [1000, 2000, 4000]);
   await failed;
+  expect(download_attempts()).toBe(4);
   // A failure leaves the old folders whole, and nobody hears that the files arrived.
   expect(own('artifacts/a.txt')).toBe('late write of an old process');
   expect(existsSync(join(f.ticket, 'artifacts/new'))).toBe(false);
@@ -279,7 +277,7 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
   downloads = [];
   unconfirmed = 2;
   const brought = bring();
-  await with_pauses(() => confirmed.length, unconfirmed + 1);
+  await with_pauses(() => confirmed.length, [1000, 2000]);
   await brought;
   vi.useRealTimers();
   expect(downloads).toEqual(['artifacts/a.txt']);

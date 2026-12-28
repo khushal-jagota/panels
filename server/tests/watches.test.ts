@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { TestClock } from '../core/clock.ts';
@@ -17,6 +17,11 @@ import { control } from '../schedules/control.ts';
 import { IDLE_SWEEP } from '../watches/guide.ts';
 import { idle_agents } from '../watches/idle_agents.ts';
 import { WatchRunner } from '../watches/runner.ts';
+import watch_helpers from '../watches/helpers.ts';
+import type { ScriptJob, ScriptOutcome, ScriptRunner } from '../script_runner/index.ts';
+import { ScriptFailure } from '../script_runner/child_contracts.ts';
+import type { ScriptFault } from '../script_runner/contracts.ts';
+import { parse_runtime_json, stringify_runtime_json } from '../script_runner/json.ts';
 import { service_reads } from '../watches/logic/totals.ts';
 import { create, fixture, fixture_path } from './ticket_fixture.ts';
 
@@ -27,7 +32,35 @@ afterEach(async () => {
 const START = Date.parse('2026-10-14T12:00:00Z') / 1000;
 const OWNER_CALLER = { kind: 'owner', id: 'owner' } as Principal;
 
-/** The service is invented. The script process, the database and the runner are real. */
+const over_the_wire = (value: unknown) => parse_runtime_json(stringify_runtime_json(value));
+/** Runs a script as its process does, with the real helpers and the same JSON in both directions. */
+async function run_here(job: ScriptJob): Promise<ScriptOutcome> {
+  const kit = watch_helpers({
+    context: over_the_wire(job.context),
+    limits: job.limits,
+    freeze: (value) => value,
+    async call(operation, values) {
+      const { value = null, fault } = await job.operations[operation]!(
+        over_the_wire(values) as Record<string, unknown>,
+      );
+      if (fault) throw new ScriptFailure(over_the_wire(fault) as ScriptFault);
+      return over_the_wire(value);
+    },
+  });
+  const outcome = { fault: null, value: null, metrics: {} as ScriptOutcome['metrics'] };
+  try {
+    const script = await import('data:text/javascript,' + encodeURIComponent(job.text));
+    return { ...outcome, value: over_the_wire(kit.returned!(await script.default(kit.helpers))) };
+  } catch (error) {
+    if (!(error instanceof ScriptFailure)) throw error;
+    return { ...outcome, fault: error.detail };
+  }
+}
+/**
+ * The service is invented. The database and the runner are real. A look has a real process the
+ * first time that a script meets an answer of the service. A process start is most of the time of
+ * a look, so later looks at the same answer run here.
+ */
 function home() {
   const database = fixture();
   const clock = new TestClock(new Date(START * 1000).toISOString());
@@ -44,10 +77,7 @@ function home() {
   };
   const service = {
     calls: [] as { caller: Caller; request: ActionRequest }[],
-    answer: (async () => ({
-      state: 'done',
-      result: { events: [] },
-    })) as () => Promise<ActionAnswer>,
+    answer: NO_NEWS as () => Promise<ActionAnswer>,
   };
   const asked: { model: string; reasoning: string; instructions: string }[] = [];
   const driver = {
@@ -89,6 +119,16 @@ function home() {
       },
     },
     assert_database_owned() {},
+  });
+  const scripts = (runner as unknown as { looks: { runner: ScriptRunner } }).looks.runner;
+  const in_a_process = scripts.run.bind(scripts);
+  const met = new Map<string, Set<unknown>>();
+  vi.spyOn(scripts, 'run').mockImplementation((job) => {
+    const answers = met.get(job.text) ?? new Set();
+    met.set(job.text, answers);
+    if (answers.has(service.answer)) return run_here(job);
+    answers.add(service.answer);
+    return in_a_process(job);
   });
   cleanups.push(async () => {
     runner.stop({ deadline: monotonic_seconds() + 5 });
@@ -132,6 +172,7 @@ function home() {
   };
 }
 const NEWS = (events: unknown[]): ActionAnswer => ({ state: 'done', result: { events } });
+const NO_NEWS = async () => NEWS([]);
 
 // Risk: news comes two times, or it is lost, or a test already acts.
 test('a script wakes its Manager one time for the same news, and a test does nothing', async () => {
@@ -272,7 +313,7 @@ test('a script wakes its Manager one time for the same news, and a test does not
   });
   await c.run(START + 120);
   expect(c.show('clock')).toMatchObject({ on: true, memory: '{}', broken: { since: START + 120 } });
-  c.service.answer = async () => NEWS([]);
+  c.service.answer = NO_NEWS;
   await c.run(START + 419);
   expect(c.notes()).toHaveLength(0);
   await c.run(START + 420);
@@ -396,7 +437,7 @@ test('a broken script tells its agent one time until it works again', async () =
   await look(3);
   expect(h.notes()).toHaveLength(1);
   expect(h.notes()[0]!.summary).toMatch(/is broken.+words from outside.+Mail refused list: No\./s);
-  h.service.answer = async () => NEWS([]);
+  h.service.answer = NO_NEWS;
   await look(1);
   expect(h.show().broken).toBeNull();
 
@@ -407,7 +448,7 @@ test('a broken script tells its agent one time until it works again', async () =
   expect(h.notes()[1]!.summary).toContain('panels service request mail');
 
   // A pause that the service asks for is no fault, and each script on the account keeps to it.
-  h.service.answer = async () => NEWS([]);
+  h.service.answer = NO_NEWS;
   await look(1);
   await h.start(h.show().text, 'second');
   h.service.answer = refuse('slow', 429, { 'retry-after': '300' });
@@ -416,7 +457,7 @@ test('a broken script tells its agent one time until it works again', async () =
   await look(3);
   expect(h.service.calls).toHaveLength(calls);
   expect(h.show()).toMatchObject({ broken: null, waits_until: expect.any(Number) });
-  h.service.answer = async () => NEWS([]);
+  h.service.answer = NO_NEWS;
   await look(3);
   expect(h.service.calls.length).toBeGreaterThan(calls);
   expect(h.notes()).toHaveLength(2);
@@ -490,7 +531,7 @@ test('a broken script tells its agent one time until it works again', async () =
       tx.run(`CREATE TRIGGER refused BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'ours'); END`),
     );
   for (const on of ['UPDATE OF memory ON watch_scripts', 'UPDATE OF fault ON watch_scripts']) {
-    h.service.answer = async () => NEWS([]);
+    h.service.answer = NO_NEWS;
     refuse_write(on);
     await look(1);
     const reads = h.service.calls.length;
@@ -523,7 +564,7 @@ test('a script runs only while the User and the state of its owner allow it', as
   expect(h.notes()).toEqual([]);
   expect(h.show()).toMatchObject({ on: false, off_by: 'owner', memory: '{}' });
   expect(() => h.turn(true)).toThrow('Only the User can turn it on again');
-  h.service.answer = async () => NEWS([]);
+  h.service.answer = NO_NEWS;
   // The same name with other capitals or spaces is the same script.
   for (const name of ['news', 'News', 'ne ws', 'ne\u200bws']) {
     h.save(script, name);
@@ -541,7 +582,7 @@ test('a script runs only while the User and the state of its owner allow it', as
   await h.run();
   expect(h.notes()).toEqual([]);
   expect(h.show().memory).toBe('{}');
-  h.service.answer = async () => NEWS([]);
+  h.service.answer = NO_NEWS;
   h.turn(false);
   h.turn(true);
   await h.run();

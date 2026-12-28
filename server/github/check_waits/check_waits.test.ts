@@ -13,6 +13,7 @@ import { HomeGitHubAccess } from '../access.ts';
 import type { GitHubAccessRuntime } from '../access.ts';
 import type { GitHubAnswer, GitHubCall } from '../client.ts';
 import { CheckWaits } from './index.ts';
+import { conversations_waiting_for_checks } from './waiting.ts';
 
 const SHOP = 'https://github.com/Acorn-Books/Shop/pull/7';
 const run = (
@@ -132,6 +133,14 @@ test('one question wakes each agent once, after a restart too, and only for a su
   home.shows = pull([run('server', 'SUCCESS')]);
   expect(await wait(CHIEF)).toBeNull();
   expect(await wait(worker)).toBeNull();
+  // The screens show both as working from here to the result.
+  db.write((tx) => {
+    tx.run("UPDATE tickets SET conversation_id='worker' WHERE id=?", [worker.id]);
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','boss')");
+  });
+  const waiting = () =>
+    db.read((sql) => [...conversations_waiting_for_checks(sql, ['boss', 'worker', 'other'])]);
+  expect(waiting().sort()).toEqual(['boss', 'worker']);
   await look();
   await look();
   expect(heard()).toEqual([]);
@@ -147,6 +156,7 @@ test('one question wakes each agent once, after a restart too, and only for a su
     `chief: ${URL}: All required checks passed ${AT}`,
     `ticket: ${URL}: All required checks passed ${AT}`,
   ]);
+  expect(waiting()).toEqual([]);
   await look();
   expect(heard()).toEqual([]);
   expect(home.questions - before).toBe(1);

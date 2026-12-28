@@ -7,7 +7,7 @@ const { createHash } = require('node:crypto');
 const { desktopRelease, newestDesktopRelease } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/logic.js'));
 const { windowlessInstall } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/lifecycle.js'));
 
-test('desktop release selection ignores server releases, drafts, and prereleases regardless of listing order', () => {
+test('desktop release selection ignores server releases, drafts, and prereleases regardless of listing order and checks Linux signatures', async () => {
   const candidates = [
     ['desktop-v0.0.9', false, false], ['release-99999', false, false],
     ['desktop-v0.0.12', true, false], ['desktop-v0.0.11', false, true],
@@ -15,6 +15,8 @@ test('desktop release selection ignores server releases, drafts, and prereleases
   ].map(args => desktopRelease(...args)).filter(Boolean);
   assert.equal(newestDesktopRelease(candidates).tag, 'desktop-v0.0.10');
   assert.equal(newestDesktopRelease([]), null);
+  const { checkLinuxUpdates } = await import('../../../scripts/linux-key-checks.mjs');
+  checkLinuxUpdates(require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/linux_signature.js')).verifyLinuxUpdate);
 });
 
 test('a download needs ten continuous windowless minutes, reopening resets them, and quit cancels installation', () => {
@@ -1612,7 +1614,7 @@ test('an update that desktop 0.0.4638 started ends once in the new app', async t
   }
 });
 
-test('the update feed refuses a desktop release whose link is outside the official repository', async () => {
+test('the numbered feed uses the exact desktop tag link from GitHub', async () => {
   const Module = require('node:module');
   const feedPath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/feed.js');
   const originalLoad = Module._load;
@@ -1634,7 +1636,9 @@ test('the update feed refuses a desktop release whose link is outside the offici
   try {
     const { updateFeed } = require(feedPath);
     assert.equal(await updateFeed(), 'https://github.com/khushal-jagota/panels/releases/download/desktop-v1.2.3/');
-    for (repository of ['khushal-jagota/headroom', 'someone/panels'])
+    repository = 'example-owner/example-app';
+    assert.equal(await updateFeed(), 'https://github.com/example-owner/example-app/releases/download/desktop-v1.2.3/');
+    for (repository of ['other/path/extra', 'someone/panels?tag=', 'someone/..'])
       await assert.rejects(updateFeed(), /differs from the official repository/);
   } finally {
     Module._load = originalLoad;

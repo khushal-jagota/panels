@@ -124,6 +124,12 @@ export function has_connection_permission_ask(sql: ReadSql, conversation_id: str
     ) !== undefined
   );
 }
+export const has_key_request = (sql: ReadSql, conversation_id: string): boolean =>
+  sql.get(
+    `SELECT 1 FROM connection_key_requests WHERE conversation_id=?
+      AND json_extract(body,'$.state')='pending'`,
+    [conversation_id],
+  ) !== undefined;
 export function key_request_asker(
   sql: ReadSql,
   request_id: string,

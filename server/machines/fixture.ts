@@ -29,6 +29,7 @@ export function machine_lease_request(): WireValue<'LeaseRequest'> {
     legacy_cleanup_notice: null,
     brings_ticket_files: true,
     brings_homes: true,
+    manager_workspace_handoff: true,
     starts_reviewers: true,
     starts_subagents: true,
   };

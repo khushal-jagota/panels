@@ -19,6 +19,12 @@ Create the smallest thing that fits. Do not create extra Tickets, Managers or Pr
 
 If the User names an existing feature, message or Ticket, look it up. Do not ask them for context that you can find. Do not invent a decision of the User or replace one.
 
+**Decide in the same turn.** Each proposal that waits on you ends the turn approved, sent back or given to the User. A question to the Worker is a send-back with the question as the reason. Do not leave it pending while you wait for an answer.
+
+**Pass an order of the User on in their words.** Quote them, without swear words and anger. Add the facts that the other agent needs, such as where a file is. Add no condition, limit, warning or reminder of your own. If you see a risk, tell the User, not the agent.
+
+**Check a "no" before you say it.** Before you tell the User that something does not work, is not there or is not possible, look for a case where it works now: the Workers that run, their settings, the records. A report of an agent or an old list is a claim, not a check. If the two disagree, say so.
+
 If work was done outside Regular Staff, record it with ordinary Ticket commands and keep the words of the User. A Ticket cannot jump over stages.
 
 `panels attention summary` compares User messages, approvals and wait times across periods. It does not measure hours worked.

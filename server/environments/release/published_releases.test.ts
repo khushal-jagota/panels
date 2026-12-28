@@ -11,8 +11,8 @@ import { GitHubReleaseServerPackages } from '../../server_move/packages/github_r
 import { GitHubUpdateProvider } from '../updates/provider.ts';
 import { LINUX_HOME, MAC_HOME } from './contracts.ts';
 import { find_trusted_publication } from './published_releases.ts';
-import { RELEASE_REPOSITORY, UntrustedRelease } from './source.ts';
-import { fictional_release, release_cases } from './testing/published_releases.ts';
+import { release_asset_number, RELEASE_REPOSITORY, UntrustedRelease } from './source.ts';
+import { asset_redirects, fictional_release, release_cases } from './testing/published_releases.ts';
 
 vi.mock('./configuration.ts', async (original) => ({
   ...(await original<object>()),
@@ -120,6 +120,11 @@ test('the server, its updater and the move give the answer of each shared case',
 });
 
 test('a redirect to HTTP and a too large download are refused, and another host gets no token', async () => {
+  for (const { url, result } of asset_redirects) {
+    const verify = () => release_asset_number(new URL(url));
+    if (result === 'refused') expect(verify).toThrow('another repository');
+    else expect(verify()).toBe(result === 'verified');
+  }
   const root = await mkdtemp(join(tmpdir(), 'panels-release-redirect-'));
   try {
     const token = join(root, 'token');
@@ -153,6 +158,14 @@ test('a redirect to HTTP and a too large download are refused, and another host 
       'HTTPS',
     );
     expect(store_tokens).toEqual([]);
+
+    store = asset_redirects.find(({ result }) => result === 'refused')!.url;
+    await expect(updater.download_artifact(11, join(root, 'wrong.zip'))).rejects.toThrow(
+      'another repository',
+    );
+    await expect(
+      move.download('linux', revision, join(root, 'wrong.tar.gz'), signal),
+    ).rejects.toThrow('another repository');
 
     store = 'https://store.example/package.zip';
     await updater.download_artifact(11, join(root, 'c.zip'));

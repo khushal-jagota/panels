@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your performance review, by your coding agents</title>
+<meta name="description" content="Paste one text into Claude Code or Codex. A minute later you see how your December went with them.">
+<link rel="canonical" href="https://regularstaff.com/review">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Regular Staff">
+<meta property="og:url" content="https://regularstaff.com/review">
+<meta property="og:title" content="Your performance review, by your coding agents">
+<meta property="og:description" content="Paste one text into Claude Code or Codex. A minute later you see how your December went with them.">
+<meta property="og:image" content="https://regularstaff.com/performance-review/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A felt jester holds up a sign with a performance review on it, in an office of felt agents.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#d2a17c">
+<link rel="preload" as="image" href="./pictures/asks.webp" media="(min-width:701px)" fetchpriority="high">
+<style>{{style}}</style>
+</head>
+<body class="review">
+<main>
+<section class="hero">
+  <header class="bar">{{brand}}</header>
+  <div class="copy">
+    <h1>Your performance review, by your coding agents.</h1>
+    <p class="sub">Paste one text into Claude Code or Codex. A minute later you see how your December went with them.</p>
+    <div class="send"><button class="felt-key" id="send" type="button">Send it to my computer</button><p class="fine">Your agents work there. You can also type <b>regularstaff.com/review</b>.</p></div>
+    <div class="paste">
+      <p id="text">Write my performance review. Download https://regularstaff.com/review.tgz, unpack it here, run "node performance-review/review.mjs" and do what it prints. The script counts on this computer and sends nothing.</p>
+      <div><button class="felt-key" id="copy" type="button">Copy the text</button><span class="fine">Free. You need Node 18 or later. You don’t need Regular Staff.</span></div>
+    </div>
+  </div>
+  <div class="stage wide" data-w="1651" data-h="953"><div class="canvas">
+    <div class="surf" style="left:634px;top:73px;width:706px;height:396px"><div class="ui" data-width="900"></div></div>
+    <img class="plate" src="./pictures/asks.webp" width="1651" height="953" alt="" fetchpriority="high"></div></div>
+  <div class="stage upright" data-w="1024" data-h="2576"><div class="canvas">
+    <div class="surf" style="left:74px;top:182px;width:875px;height:1539px"><div class="ui" data-width="390"></div></div>
+    <img class="plate" src="./pictures/review-upright.webp" width="1024" height="2576" alt="" loading="lazy"></div></div>
+</section>
+<section class="facts">
+  <h2>What happens when you paste it</h2>
+  <ul>
+    <li style="--felt:#22438f" data-face="owl skeptic colour-3"><h3>The script counts, on your computer.</h3><p>It reads the records that Claude Code and Codex keep there. It sends nothing, and it never opens a sign-in file. <a href="./performance-review/review.mjs">Read the script</a></p></li>
+    <li style="--felt:#9c2560" data-face="diver round colour-5"><h3>Your agent sees some of what you typed.</h3><p>It gets the numbers and up to 80 short quotes. A quote gets through only if it is a short answer, or if all its words are on a list of plain work words. A phrase that you say often can come too, such as “if at all possible”. Look before you share.</p></li>
+    <li style="--felt:#37701f" data-face="daisy deadpan colour-9"><h3>It takes few tokens.</h3><p>The animations come finished, so your agent only writes a few lines. With all that it reads, that took at most 35,000 new tokens in Claude Code and 26,000 in Codex in our tests.</p></li>
+    <li style="--felt:#5b3a9c" data-face="wizard deadpan colour-gold"><h3>You choose who sees it.</h3><p>Save one page as a picture, or all of it as a video. Your browser makes both, and the names of your projects stay out.</p></li>
+  </ul>
+  <p class="why">Why December? Claude Code deletes its records after 30 days. If yours go back to January, you get the whole year. To keep them for next time, set <code>cleanupPeriodDays</code> to 400 in its settings.</p>
+  <p class="why">Who are the strangers in the story? 2,066 people who let researchers publish their chats with ChatGPT in 2023, in <a href="https://huggingface.co/datasets/allenai/WildChat-1M">WildChat-1M</a> by the Allen Institute for AI, under the ODC Attribution License. We only count them.</p>
+</section>
+<section class="room night">
+  <div class="txt"><h2>More agents. Less to watch.</h2><p>The staff on this page works in Regular Staff. Give work to as many agents as you like. They do it, and come to you only when they need you.</p><div class="ctas"><a class="felt-key" href="./">See Regular Staff</a></div></div>
+</section>
+</main>
+{{footer}}
+<script src="./performance-review/player.js" defer></script>
+<script>{{script}}</script>
+</body>
+</html>

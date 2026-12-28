@@ -49,7 +49,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: github.event_name == 'pull_request'
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Count tests before qualification
         if: github.event_name == 'pull_request'
         run: |
@@ -71,14 +71,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
       - name: Add the candidate to staging's copy of the release history
         run: |
           git switch --detach origin/staging
           echo "Checking staging at $(git rev-parse HEAD) against $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
           git rev-parse origin/main "$GITHUB_SHA" > server/environments/updates/installer/testing/release_history.txt
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
       - name: Upgrade used homes through startup and rollback
         run: |
           scripts/dev npm --prefix server ci
@@ -108,9 +108,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Prepare native tools and the admission host Node
         run: |
           set -euo pipefail
@@ -118,7 +117,7 @@ jobs:
           sudo apt-get install -y patchelf binutils libicu-dev pkg-config
           selected_node=$(env -i PATH="$PATH" node -p 'require("node:fs").realpathSync(process.execPath)')
           if [ "$selected_node" != /usr/local/bin/node ]; then sudo ln -sfn "$selected_node" /usr/local/bin/node; fi
-          env -i PATH=/usr/local/bin:/usr/bin:/bin node -e 'const fs=require("node:fs");if(process.platform!=="linux"||process.arch!=="x64"||!/^22\.(?:1[89]|[2-9][0-9])\./.test(process.versions.node)||fs.realpathSync(process.execPath)!==process.argv[1])throw Error("Selected Linux Node22 >=22.18 is required in admission HOST_PATH")' "$selected_node"
+          env -i PATH=/usr/local/bin:/usr/bin:/bin node -e 'const fs=require("node:fs");if(process.platform!=="linux"||process.arch!=="x64"||!/^26\./.test(process.versions.node)||fs.realpathSync(process.execPath)!==process.argv[1])throw Error("Selected Linux Node 26 is required in admission HOST_PATH")' "$selected_node"
       - name: Build, seal, admit, and boot the exact Linux archive
         run: |
           set -euo pipefail
@@ -182,9 +181,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Prepare native tools and the admission host Node
         run: |
           set -euo pipefail
@@ -192,7 +190,7 @@ jobs:
           sudo apt-get install -y patchelf binutils libicu-dev pkg-config
           selected_node=$(env -i PATH="$PATH" node -p 'require("node:fs").realpathSync(process.execPath)')
           if [ "$selected_node" != /usr/local/bin/node ]; then sudo ln -sfn "$selected_node" /usr/local/bin/node; fi
-          env -i PATH=/usr/local/bin:/usr/bin:/bin node -e 'const fs=require("node:fs");if(process.platform!=="linux"||process.arch!=="x64"||!/^22\.(?:1[89]|[2-9][0-9])\./.test(process.versions.node)||fs.realpathSync(process.execPath)!==process.argv[1])throw Error("Selected Linux Node22 >=22.18 is required in admission HOST_PATH")' "$selected_node"
+          env -i PATH=/usr/local/bin:/usr/bin:/bin node -e 'const fs=require("node:fs");if(process.platform!=="linux"||process.arch!=="x64"||!/^26\./.test(process.versions.node)||fs.realpathSync(process.execPath)!==process.argv[1])throw Error("Selected Linux Node 26 is required in admission HOST_PATH")' "$selected_node"
       - name: Build and prove the relocated Linux executor archive
         run: |
           set -euo pipefail
@@ -247,9 +245,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Prepare native Mac build prerequisites
         run: brew install icu4c pkgconf
       - name: Install the launcher build's dependencies without the signing secrets
@@ -488,7 +485,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - run: npm ci --prefix server --omit=dev
       - name: Download the exact qualified Mac runtime before opening the keychain
         env:
@@ -565,7 +562,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Install receipt validation tools
         run: npm ci --prefix server
       - name: Bind the selected ZIPs to GitHub and the signed launcher proof
@@ -614,7 +611,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.receipt.outputs.release_tag }}

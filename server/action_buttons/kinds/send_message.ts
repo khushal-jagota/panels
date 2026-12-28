@@ -21,7 +21,8 @@ export const send_message: ActionKind = {
     const sent = `${text}\n\n(Button: ${action.label})`;
     const body: OwnerSendBody = {
       conversation_id: null,
-      owner_read_through_sequence: null,
+      // A press answers no message. Without a mark, the send ends every waiting one.
+      owner_read_through_sequence: 0,
       backend_key: null,
       model: null,
       reasoning_effort: null,
@@ -51,6 +52,7 @@ export const send_message: ActionKind = {
           body.mode,
           {
             created_conversation_id: new_conversation_id(),
+            owner_read_through_sequence: body.owner_read_through_sequence,
             sender_message_id: press_id,
             recording_receipt,
           },

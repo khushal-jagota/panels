@@ -223,7 +223,7 @@
           {#if !slim}{@render pill()}{/if}
           {#if phase === "running" && card.kind === "version"}<span class="track"></span>{/if}
         </button>
-        {#if card.close || (isStep(card) && !done)}
+        {#if card.close || (isStep(card) && !done && !(card.kind === "offer" && phase === "running"))}
           <button type="button" class="dismiss" aria-label={`Dismiss ${copy.title}`} onclick={card.close ?? (() => ondismiss(card))}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
           </button>
@@ -358,6 +358,8 @@
   @container (max-width: 260px) {
     .card-button { --copy-width: 132px; }
     .scene { right: -28px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+    /* The bow is at the right edge of these two. */
+    :is([data-picture="wrap"], [data-picture="wrapped"]) .scene { right: 0; }
     [data-size="large"] .title { font-size: 18px; line-height: 1.08; }
     [data-size="large"] .line { font-size: 12px; }
     [data-size="slim"] .card-button { gap: 6px; padding-right: 28px; }

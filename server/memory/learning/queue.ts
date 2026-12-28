@@ -1,7 +1,6 @@
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
-import type { KeptWords, OwnWords } from './contracts.ts';
-import { said_in_work } from './records.ts';
+import type { OwnWords } from './contracts.ts';
 
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
@@ -9,11 +8,20 @@ import { said_in_work } from './records.ts';
  * - version: a new version of the guidance of a stage. An edit of the User becomes a note.
  * - guidance: the guidance of a stage, on the day after its lessons changed.
  * - advice: the model and effort for a Worker type, on the day after a remark about it.
+ * - working_text: how the User wants to be worked with, on the day after a remark about all work.
  * - join and remove: the skill of GBrain for idea pages, each week and each month.
  * - day_end: finds what a new day brings.
  */
 export type WorkKind =
-  'ticket' | 'day' | 'version' | 'guidance' | 'advice' | 'join' | 'remove' | 'day_end';
+  | 'ticket'
+  | 'day'
+  | 'version'
+  | 'guidance'
+  | 'advice'
+  | 'working_text'
+  | 'join'
+  | 'remove'
+  | 'day_end';
 export interface QueuedWork {
   readonly kind: WorkKind;
   readonly subject_id: string;
@@ -46,14 +54,23 @@ export class LearningQueue {
       );
     });
   }
-  next(now: number): QueuedWork | null {
-    return this.#read((sql) =>
-      sql.get<QueuedWork>(
-        `SELECT * FROM learning_work WHERE state IN ('read','file') AND next_try_at<=?
-         ORDER BY created_at,rowid LIMIT 1`,
+  next(now: number): QueuedWork[] {
+    const rows = this.#database.read((sql) =>
+      sql.all<QueuedWork>(
+        `SELECT * FROM learning_work AS w WHERE state IN ('read','file') AND next_try_at<=?
+           AND (kind<>'ticket' OR NOT EXISTS (
+             SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
+             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid))
+         ORDER BY created_at,rowid LIMIT 4`,
         [now],
       ),
     );
+    const batch: QueuedWork[] = [];
+    for (const row of rows) {
+      if (row.kind !== 'ticket') return batch.length ? batch : [row];
+      if (!batch.some((one) => one.subject_id === row.subject_id)) batch.push(row);
+    }
+    return batch;
   }
   /** The day whose end was the last one that is done. */
   last_day_end(subject_id: string): string | null {
@@ -66,15 +83,15 @@ export class LearningQueue {
     );
     return row?.moment ?? null;
   }
-  /** What was read of a Ticket before: up to when, and its one note, also when nobody filed it yet. */
+  /** The last completed reading of this Ticket. */
   ticket_before(work: WorkName): {
     readonly read_until: number | null;
     readonly note: string | null;
   } {
     return this.#read((sql) =>
       sql.get<{ read_until: number | null; note: string | null }>(
-        `SELECT max(CASE WHEN state='done' THEN CAST(moment AS INTEGER) END) AS read_until, max(note) AS note
-         FROM learning_work WHERE kind='ticket' AND subject_id=? AND moment<>?`,
+        `SELECT max(CAST(moment AS INTEGER)) AS read_until, max(note) AS note
+         FROM learning_work WHERE kind='ticket' AND subject_id=? AND state='done' AND moment<>?`,
         [work.subject_id, work.moment],
       ),
     )!;
@@ -85,13 +102,22 @@ export class LearningQueue {
       now,
     ]);
   }
+  reread(work: QueuedWork): void {
+    this.#change(work, "state='read', attempts=0,next_try_at=0", []);
+  }
   /** The note is in the memory. The User's words of it are kept here, where no agent can write. */
-  file(work: WorkName, now: number, note: string, own_words: readonly OwnWords[]): void {
+  file(
+    work: WorkName,
+    now: number,
+    note: string,
+    own_words: readonly OwnWords[],
+    points: readonly string[],
+  ): void {
     this.#database.write((tx) => {
       tx.run(
         `INSERT INTO learning_notes(note,own_words) VALUES(?,?)
          ON CONFLICT(note) DO UPDATE SET own_words=excluded.own_words`,
-        [note, JSON.stringify(own_words)],
+        [note, JSON.stringify({ words: own_words, points })],
       );
       tx.run(
         `UPDATE learning_work SET state='file',attempts=0,next_try_at=0,note=?,updated_at=?
@@ -100,21 +126,35 @@ export class LearningQueue {
       );
     });
   }
-  /** What the User wrote in each message of a note. */
-  own_words(note: string): KeptWords[] {
-    return this.#database.read((sql) => {
-      const row = sql.get<{ own_words: string }>(
-        'SELECT own_words FROM learning_notes WHERE note=?',
-        [note],
+  pending(note: string) {
+    const row = this.#database.read((sql) =>
+      sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes WHERE note=?', [note]),
+    );
+    if (!row) return { words: [], points: null };
+    const saved = JSON.parse(row.own_words) as OwnWords[] | { words: OwnWords[]; points: string[] };
+    return Array.isArray(saved) ? { words: saved, points: null } : saved;
+  }
+  filed(work: QueuedWork, now: number, words: OwnWords[], points: string[]) {
+    const skipped = points.length ? [] : this.without_project(work.note!);
+    this.#database.write((tx) => {
+      tx.run('UPDATE learning_notes SET own_words=? WHERE note=?', [
+        JSON.stringify(points.length ? { words, points } : words),
+        work.note,
+      ]);
+      if (points.length) return;
+      tx.run('UPDATE learning_notes SET not_used=? WHERE note=?', [
+        JSON.stringify(skipped),
+        work.note,
+      ]);
+      tx.run(
+        "UPDATE learning_work SET state='done',attempts=0,next_try_at=0,updated_at=? WHERE kind=? AND subject_id=? AND moment=?",
+        [now, work.kind, work.subject_id, work.moment],
       );
-      if (!row) return [];
-      const work = sql.get<WorkName>(
-        "SELECT kind,subject_id,moment FROM learning_work WHERE note=? AND kind IN ('ticket','day') LIMIT 1",
-        [note],
-      );
-      const said_in = work ? said_in_work(sql, work) : null;
-      return (JSON.parse(row.own_words) as OwnWords[]).map((one) => ({ ...one, said_in }));
     });
+  }
+  /** What the User wrote in each message of a note. */
+  own_words(note: string): OwnWords[] {
+    return this.pending(note).words;
   }
   /** The last filing of a note counts. These never go into the memory, so no agent finds them there. */
   keep_not_used(note: string, lessons: readonly LessonNotUsed[]): void {
@@ -122,13 +162,43 @@ export class LearningQueue {
       tx.run('UPDATE learning_notes SET not_used=? WHERE note=?', [JSON.stringify(lessons), note]),
     );
   }
+  #unused(note: string): LessonNotUsed[] {
+    const row = this.#read((sql) =>
+      sql.get<{ not_used: string }>('SELECT not_used FROM learning_notes WHERE note=?', [note]),
+    );
+    return JSON.parse(row?.not_used ?? '[]');
+  }
+  without_project(note: string) {
+    return this.#unused(note).filter((item) => item.title === 'No project');
+  }
+  add_not_used(note: string, missing: LessonNotUsed) {
+    const before = this.#unused(note);
+    const said = missing.said.filter(
+      (one) => !before.some((item) => item.said.some((existing) => one.words === existing.words)),
+    );
+    if (said.length) this.keep_not_used(note, [...before, { ...missing, said }]);
+  }
   /** The newest first. */
   not_used(): LessonNotUsed[] {
     const rows = this.#database.read((sql) =>
       sql.all<{ not_used: string }>("SELECT not_used FROM learning_notes WHERE not_used<>'[]'"),
     );
+    const held = this.#database.read((sql) =>
+      sql.all<QueuedWork>(
+        "SELECT * FROM learning_work WHERE state='set_aside' AND note IS NULL AND kind IN ('ticket','day','version')",
+      ),
+    );
     return rows
       .flatMap(({ not_used }) => JSON.parse(not_used) as LessonNotUsed[])
+      .concat(
+        held.map(({ subject_id, moment, updated_at }): LessonNotUsed => ({
+          title: 'The memory could not read this work',
+          text: [subject_id, moment].join(' · '),
+          said: [],
+          why: 'not_filed',
+          stopped_at: updated_at,
+        })),
+      )
       .sort((one, other) => other.stopped_at - one.stopped_at);
   }
   /** The memory came back as it was at this time, so the notes of all later work are gone. */
@@ -147,7 +217,7 @@ export class LearningQueue {
   /** After the last failure the work waits for the User, and the next work goes on. Then it is true. */
   failed(work: QueuedWork, now: number): boolean {
     const wait = RETRY_SECONDS[work.attempts];
-    if (wait === undefined) this.#change(work, "state='set_aside'", []);
+    if (wait === undefined) this.#change(work, "state='set_aside',updated_at=?", [now]);
     else this.#change(work, 'attempts=attempts+1,next_try_at=?', [now + wait]);
     return wait === undefined;
   }

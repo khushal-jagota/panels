@@ -77,7 +77,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       read: async () => {},
       try_again: async () => {},
       tokens: async () => null,
-      keep_file: async () => {},
       check_links: async () => [],
       read_mac: async () => {},
       claims: async () => [],
@@ -133,6 +132,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     },
     agents_work: () => false,
     works_without: ({ id }) => id === ticket_without_memory,
+    working_text: () => null,
     reads_conversations_of: (caller, id) =>
       db.read((sql) => searchesConversationsOf(sql, caller, id)),
     now: () => new Date(),
@@ -191,14 +191,27 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         await scope.register(decision_routes, services);
         await scope.register(
           create_memory_routes(
-            new Memory(memory, {
-              start: () => {},
-              close: async () => {},
-              try_again: () => {},
-              allow_removal: () => {},
-              view: () => ({ waiting: 0, set_aside: 0, first_removal: null }),
-              not_used: () => [],
-            }),
+            new Memory(
+              memory,
+              {
+                start: () => {},
+                close: async () => {},
+                try_again: () => {},
+                allow_removal: () => {},
+                view: () => ({ waiting: 0, set_aside: 0, first_removal: null }),
+                not_used: () => [],
+                read_note: async () => {
+                  throw new Error('No work');
+                },
+                save_note: async () => {},
+              },
+              {
+                read: () => {
+                  throw new Error('No text');
+                },
+                change: () => {},
+              },
+            ),
           ),
           services,
         );
@@ -295,6 +308,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         ['POST', '/api/memory/try-again'],
         ['POST', '/api/memory/allow-removal'],
         ['GET', '/api/memory/learning/not-used'],
+        ['PUT', '/api/memory/working-text'],
         ['POST', '/api/memory/claims/judge'],
       ] as const) {
         const refused = await app.inject({
@@ -302,7 +316,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
           url,
           headers,
           ...(method !== 'GET' && {
-            payload: url.endsWith('judge') ? { claims: [7], accepted: true } : choices,
+            payload: url.endsWith('judge')
+              ? { claims: [7], accepted: true }
+              : url.endsWith('working-text')
+                ? { locked: true }
+                : choices,
           }),
         });
         expect(refused.json().error.code).toBe('agent_forbidden');

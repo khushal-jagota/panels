@@ -46,6 +46,8 @@ export interface ConnectionAccount {
   state: AccountState;
   stopped_at: number | null;
   updated_at: number;
+  /** Only for the User. It stands after the question before Disconnect. An older home sends none. */
+  disconnect_note?: string | null;
 }
 /** An account that only the home uses, for the cloud computers of Tickets. */
 export interface CloudAccount {

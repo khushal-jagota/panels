@@ -15,6 +15,7 @@ import {
   openPage,
   openReviewPass,
   reviewFront,
+  settleAnimations,
   proposeAsWorker,
   test,
   ticketPrincipal,
@@ -200,6 +201,17 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     await rowMarks(conversation, row, true, false);
     await post(server, `/api/test/signals/${conversation}/finish`);
     await paneMarks(pane, false, false);
+    await rowMarks(conversation, row, false, false);
+    // The turn ended, and the home watches the checks of a pull request for this agent.
+    const { kind, id } = identities[conversation]!;
+    await post(server, `/api/test/signals/${conversation}/check-wait`, { kind, id });
+    const waiting = pane.getByText('Waiting for GitHub checks', { exact: true }).first();
+    await expect(waiting).toBeVisible({ timeout: WAIT_MS });
+    await expect(pane.locator('[data-conversation-stop]')).toHaveCount(0);
+    await rowMarks(conversation, row, true, false);
+    await captureSuccess(page, join(evidence, `${conversation}-check-wait.png`));
+    await post(server, `/api/test/signals/${conversation}/check-wait/end`, { kind, id });
+    await expect(waiting).toHaveCount(0, { timeout: WAIT_MS });
     await rowMarks(conversation, row, false, false);
     await page.evaluate("location.hash = '#/workspace?view=items'");
     await expect(row).toBeVisible({ timeout: WAIT_MS });
@@ -537,5 +549,43 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   if (await line.isVisible()) await expect(line).toHaveText('Needs your permission', { timeout: WAIT_MS });
   await expect(pane.getByText(/^Working for /)).toHaveCount(0);
   await captureSuccess(page, join(evidence, 'activity-waiting.png'));
+  // The card of a low sidebar row stays beside the cursor, and a press on it never answers the request below.
+  await page.setViewportSize({ width: 1320, height: 820 });
+  for (const title of ['Garden shop', 'Harbor notes', 'Kitchen', 'Bakery', 'Book corner', 'Bike repair', 'Flower stall', 'Music room', 'Toy shop'])
+    await api.post(server, '/api/managers', { title, project_id: project.id });
+  const lowRow = page.locator('.manager-card', { hasText: 'Toy shop' }).locator('a.item-head');
+  await lowRow.hover({ timeout: WAIT_MS });
+  await expect(preview).toContainText('Toy shop');
+  await captureSuccess(page, join(evidence, 'hover-beside-request.png'));
+  const row = (await lowRow.boundingBox())!;
+  await expect.poll(async () => {
+    const card = (await preview.boundingBox())!;
+    return card.y <= row.y + row.height / 2 && card.y + card.height >= row.y + row.height / 2;
+  }).toBe(true);
+  // The keyboard holds the card open, so the pointer can press it without a race.
+  const answers: string[] = [];
+  await page.route('**/api/**', (route) => {
+    if (route.request().method() === 'GET') return route.fallback();
+    answers.push(`${route.request().url()} ${route.request().postData()}`);
+    return route.abort();
+  });
+  const press = async (name: RegExp) => {
+    const button = (await pane.getByRole('button', { name }).boundingBox())!;
+    await page.mouse.click(button.x + 20, button.y + 10);
+  };
+  for (const name of [/Allow once/, /Deny/]) {
+    await page.mouse.move(1300, 100);
+    await expect(preview).toBeHidden();
+    await page.locator('.manager-card', { hasText: 'Music room' }).locator('a.item-head').focus();
+    await page.keyboard.press('Tab');
+    await expect(preview).toContainText('Toy shop');
+    await settleAnimations(page);
+    await press(name);
+    await expect(preview).toBeHidden();
+    expect(answers).toEqual([]);
+  }
+  await press(/Deny/);
+  await expect.poll(() => answers.join()).toContain('deny');
+  await page.unroute('**/api/**');
   await post(server, '/api/test/signals/activity-ask/finish');
 });

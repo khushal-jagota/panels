@@ -358,6 +358,12 @@ private extension ReviewItem {
     private(set) var exits = 0
     var shown: ReviewItem? { queue.shown }
     var page: [ReviewItem] { queue.page }
+    /// A card that ended elsewhere can still be on the page.
+    func waitingCard(_ id: String) -> ReviewItem? {
+        guard !queue.summary, queue.notices[id] == nil, page.contains(where: { $0.id == id }) else { return nil }
+        let matches = cards.filter { $0.id == id }
+        return matches.count == 1 ? matches[0] : nil
+    }
     private(set) var presented: Set<String> = []
     func present(_ ids: [String]) { presented.formUnion(ids) }
     var shownMessages: [ReviewItem] {

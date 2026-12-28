@@ -34,6 +34,7 @@ import {
   read_arrival_notice,
   requested_move,
 } from '../transport/ticket_file_arrival.ts';
+import { add_repositories_before_start } from './ticket_code.ts';
 import { localize_start, supervisor_folder } from './localization.ts';
 import type {
   MachineNativeChildrenContract,
@@ -281,8 +282,18 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       if (workspace_ticket && input.workspace_repository?.further?.length)
         await this.bring(
           entry,
-          (signal) =>
-            fill_further_mirrors(
+          async (signal) => {
+            await add_repositories_before_start(
+              { ticket_id: workspace_ticket, repository: input.workspace_repository! },
+              signal,
+              {
+                ticket_folders: this.options.paths.ticket_folders,
+                workspace_lock: this.options.workspace_lock,
+                workspace: { git_execution: this.options.workspace_git },
+                tell_worker: (id, words) => this.tell_worker(id, words),
+              },
+            );
+            await fill_further_mirrors(
               ticket_folder(this.options.paths.ticket_folders, workspace_ticket),
               input.workspace_repository,
               {
@@ -290,7 +301,8 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
                 git_execution: this.options.workspace_git,
                 mirror_root: join(this.options.paths.root, 'cache', 'git-mirrors'),
               },
-            ),
+            );
+          },
           'The repositories of the Ticket are not ready.',
         );
       const backend = input.resolved_start.backend_key;

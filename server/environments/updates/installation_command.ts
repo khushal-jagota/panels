@@ -47,3 +47,7 @@ export function installer_unit(
     '',
   ].join('\n');
 }
+/** A unit whose start still waits is also "inactive", but `Job` then holds a number. */
+export function installer_unit_ended(properties: string): boolean {
+  return /^ActiveState=(?:inactive|failed)$/m.test(properties) && !/^Job=[1-9]/m.test(properties);
+}

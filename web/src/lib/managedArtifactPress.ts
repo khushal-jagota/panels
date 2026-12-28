@@ -2,6 +2,7 @@ import { managedFileTargetFromLinkHref } from "./artifactStrip";
 import { resolvePreview, targetFromPreviewHref, type ViewerTarget } from "./filePreview";
 import { isPlainLinkClick, type ClickedLink, type LinkClick } from "./linkClick";
 import { appPreview, panelsOrigin } from "./appPreview";
+import { pageOfPress } from "./proposalCard/openPages.svelte";
 import { wideLayout, isDesktopWindow } from "./stage/frame.svelte";
 
 export type RegisterManagedArtifactFrame = (frame: HTMLIFrameElement) => () => void;
@@ -30,6 +31,8 @@ export function artifactForPressedLink(
 
 export function artifactForPressOnThePage(event: MouseEvent): ViewerTarget | null {
   if (event.defaultPrevented) return null;
+  const page = pageOfPress(event);
+  if (page) return page;
   const anchor = (event.target as Element | null)?.closest?.("a[href]");
   if (!anchor) return null;
   return artifactForPressedLink(

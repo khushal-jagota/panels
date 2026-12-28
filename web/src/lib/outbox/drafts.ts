@@ -208,6 +208,11 @@ export async function flushDrafts(): Promise<void> {
   await Promise.all([...opened.values()].map(owned => owned.tail));
 }
 
+/** A write that is still on its way would put the sent words back after the send. */
+export async function draftWritten(key: string): Promise<void> {
+  await opened.get(key)?.tail.catch(() => undefined);
+}
+
 /** The committed message replaces only the submitting window's unchanged draft.
  * A close before the composer clears must not offer those words a second time. */
 export function releaseSubmitted(store: IDBObjectStore, key: string, message: SentMessage): void {

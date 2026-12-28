@@ -162,6 +162,7 @@ async function owned_server(
     before_start?(root: string): void;
     configure_environment?(environment: ComposedEnvironmentRuntime): void;
     worker_readiness?: boolean;
+    reader_threads?: boolean;
   },
 ) {
   const published = release();
@@ -208,6 +209,9 @@ async function owned_server(
     PLAN_APP_SHA: 'a'.repeat(40),
   }))
     vi.stubEnv(key, value);
+  if (startup?.reader_threads === false)
+    for (const key of ['PLAN_READ_THREADS_LISTS', 'PLAN_READ_THREADS_VERSIONS'])
+      vi.stubEnv(key, 'false');
   vi.stubEnv('PLAN_SERVER_LISTENER_FD', undefined);
   vi.stubEnv('PLAN_TICKET_SCRATCH_ROOT', undefined);
   vi.stubEnv('PLAN_TICKET_SCRATCH_DATABASE', undefined);
@@ -275,6 +279,7 @@ async function owned_server(
             launch: async () => {
               throw new Error('no actual installer');
             },
+            has_ended: async () => false,
             ...installer,
           },
           create_machine(mac_context) {
@@ -631,42 +636,72 @@ test('ordinary shutdown retains ownership beyond grace while a provider return i
   }
 }, 20_000);
 
-test('an installed home reopens when a registered coordinator never claims the update', async () => {
+test('a home waits for a late installer, and reopens when it ended or never answers', async () => {
+  let has_ended = false;
   const owned = await owned_server({
-    prepare() {
-      mkdirSync(join(owned.root, 'app'), { recursive: true });
-      writeFileSync(
-        join(owned.root, 'app/manifest.json'),
-        JSON.stringify({ app_sha: 'a'.repeat(40) }),
-      );
-      pin_existing(owned.root, 'a'.repeat(40));
-      return ['scripted-installer'];
-    },
     async launch(attempt_id) {
       new InstallationRecord({ data_directory: join(owned.root, 'data'), attempt_id }).record(
         'coordinator_registered',
       );
     },
+    has_ended: async () => has_ended,
   });
   try {
-    await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
-    const install = await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
-    expect(install.status).toBe(200);
-    const { attempt } = await install.json();
-    const marker = join(owned.root, 'data/update-barrier.json');
-    await vi.waitFor(() => expect(existsSync(marker)).toBe(true));
-    await vi.waitFor(() => expect(existsSync(marker)).toBe(false), { timeout: 10_000 });
-    expect((await owned.status()).attempt).toMatchObject({
-      attempt_id: attempt.attempt_id,
-      state: 'failed',
-    });
-    expect((await owned.post('/api/projects', { name: 'retained', summary: 'proof' })).status).toBe(
-      200,
+    mkdirSync(join(owned.root, 'app'), { recursive: true });
+    writeFileSync(
+      join(owned.root, 'app/manifest.json'),
+      JSON.stringify({ app_sha: 'a'.repeat(40) }),
     );
+    pin_existing(owned.root, 'a'.repeat(40));
+    await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
+    const marker = join(owned.root, 'data/update-barrier.json');
+    const clock = Date.now;
+    let passed = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => clock() + passed * 1000);
+    const recover = vi.spyOn(
+      owned.environment as Required<ComposedEnvironmentRuntime>,
+      'recover_update_pause',
+    );
+    for (const installer of ['silent', 'ended', 'late'] as const) {
+      has_ended = false;
+      const press = await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
+      expect(press.status).toBe(200);
+      const { attempt_id } = (await press.json()).attempt;
+      const claim = () =>
+        new InstallationRecord({ data_directory: join(owned.root, 'data'), attempt_id }).claim();
+      await vi.waitFor(async () => expect((await owned.status()).attempt.step).toBe('starting'), {
+        timeout: 5000,
+      });
+      passed += 50;
+      // A probe can already run, so the second one is the first with the new time.
+      const calls = recover.mock.calls.length;
+      await vi.waitFor(
+        () => expect(recover.mock.calls.length > calls + 1 || !existsSync(marker)).toBe(true),
+        { timeout: 8000 },
+      );
+      expect((await owned.status()).attempt).toMatchObject({ state: 'installing', attempt_id });
+      if (installer === 'late') {
+        expect(claim()).not.toBeNull();
+        expect((await owned.status()).attempt.step).toBe('pausing');
+        continue;
+      }
+      if (installer === 'ended') has_ended = true;
+      else passed += 11;
+      await vi.waitFor(() => expect(existsSync(marker)).toBe(false), { timeout: 5000 });
+      expect((await owned.status()).attempt).toMatchObject({
+        attempt_id,
+        state: 'failed',
+        detail: expect.stringMatching(/did not start in time, so nothing changed. Try again/),
+      });
+      expect(claim()).toBeNull();
+      expect(
+        (await owned.post('/api/projects', { name: installer, summary: 'proof' })).status,
+      ).toBe(200);
+    }
   } finally {
     await owned.close();
   }
-}, 20000);
+}, 45_000);
 
 test.each(['candidate', 'retained'] as const)(
   'a live %s home loses its registered coordinator and stays frozen until safe recovery',
@@ -995,7 +1030,8 @@ test('an accepted queued send drains even when worker readiness polling is disab
         throw new Error('stop after observing the launch');
       },
     },
-    { worker_readiness: false },
+    // The other servers in this file start reader threads. Here the same queries run without them.
+    { worker_readiness: false, reader_threads: false },
   );
   try {
     await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));

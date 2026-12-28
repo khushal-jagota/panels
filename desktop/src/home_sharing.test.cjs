@@ -631,7 +631,7 @@ test('a renamed Mac keeps its home and its drafts, and only proof of the same ho
   // Without a clear answer from Tailscale the app asks nothing. It names the old name, if Tailscale is on.
   for (const [state, problem] of [
     [{ status: { ...studio, BackendState: 'Stopped' } }, /Open Tailscale, sign in/],
-    [{ status: { ...studio, Self: { UserID: 7 } } }, /Give this Mac that name again/],
+    [{ status: { ...studio, Self: { UserID: 7 } } }, process.platform === 'linux' ? /Give this computer that name again/ : /Give this Mac that name again/],
   ]) {
     rename(mac, state);
     assert.equal(await renamedHome(), null, JSON.stringify(state));
@@ -688,7 +688,9 @@ test('a renamed Mac keeps its home and its drafts, and only proof of the same ho
   mac.state.refusesName = true;
   assert.equal((await switchServer(mac.address, host, true)).ok, true);
   const refused = await continueSharing(mac.address);
-  assert.match(refused.problem, /could not read this Mac’s name in Tailscale\. Try again\. If that does not help, give this Mac its old name, mira-air, again in Tailscale/);
+  assert.match(refused.problem, process.platform === 'linux'
+    ? /could not read this Mac’s name in Tailscale\. Try again\. If that does not help, give this computer its old name, mira-air, again in Tailscale/
+    : /could not read this Mac’s name in Tailscale\. Try again\. If that does not help, give this Mac its old name, mira-air, again in Tailscale/);
   assert.equal(served(), 0);
   tailscale({ serve: JSON.stringify(entry(mac.address)) });
   tailnet.set(SHARED, mac.address);

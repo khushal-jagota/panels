@@ -15,6 +15,7 @@
 
 <script lang="ts">
   /** The box of Panels at a button: it asks for what is missing, asks before a step, and says what was done. */
+  import { untrack } from "svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
   import { popoverIn, popoverOut } from "../../lib/motion/popover";
@@ -25,6 +26,13 @@
   import ErrorLine from "../ErrorLine.svelte";
 
   let { open, onrun, onclose }: { open: OpenAction; onrun: (answer: string) => void; onclose: () => void } = $props();
+  /** The page can take the button away while a person types here. The box then stays where it is. */
+  const place = untrack((): Element | VirtualElement => {
+    const { trigger } = open;
+    if (!(trigger instanceof Element)) return trigger;
+    let last = trigger.getBoundingClientRect();
+    return { contextElement: trigger, getBoundingClientRect: () => trigger.isConnected ? last = trigger.getBoundingClientRect() : last };
+  });
   let panel = $state<HTMLElement>();
   let input = $state<HTMLInputElement>();
   let answer = $state("");
@@ -64,7 +72,7 @@
 <svelte:window {onpointerdown} />
 
 <div class="popover-panel box" role="dialog" aria-label={action.label} tabindex="-1" popover="manual" data-action-box={open.state} bind:this={panel}
-  in:popoverIn out:popoverOut {@attach floatingPanel(open.trigger, "bottom-start", placed)}>
+  in:popoverIn out:popoverOut {@attach floatingPanel(place, "bottom-start", placed)}>
   {#if open.state === "done"}
     <p class="done" role="status"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg><span>{open.answer.done}: {open.answer.what}</span></p>
   {:else}

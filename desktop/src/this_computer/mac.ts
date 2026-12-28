@@ -5,11 +5,35 @@ import { basename, dirname, join } from 'node:path';
 import { INSTALLED_NAMES } from '../installation_names';
 import type { System } from './system';
 
+export const TAILSCALE_APP = '/Applications/Tailscale.app';
+
 /** A home in its usual place. */
 export const mac: System = {
   root: join(homedir(), INSTALLED_NAMES.mac_home_folder.newest),
   service: INSTALLED_NAMES.home_service.newest,
   temporaryFolder: tmpdir,
+  homePackage: 'mac_home',
+  machinePackage: 'mac',
+  joinEntry: 'server/environments/mac_executor/join_main.ts',
+  joinPaths: () => joinPaths(),
+  hasMachine: () => present(JOINED_MACHINE_ROOT),
+  joinOptions: () => ({}),
+  port: portInStartFile,
+  off: () => false,
+  canHold: canHoldRegularStaff,
+  supported: () => process.platform === 'darwin' && process.arch === 'arm64' && !macIsTooOld(),
+  pathProblem: installFolderPathTooLong,
+  check: refuseOldMac,
+  notification: {},
+  tailscale: [`${TAILSCALE_APP}/Contents/MacOS/Tailscale`, '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'],
+  runtime(payload, revision, machine) {
+    const data = JSON.parse(readFileSync(join(payload, machine ? 'mac-runtime.json' : 'manifest.json'), 'utf8'));
+    const target = machine ? data : data.runtime_contract;
+    if (machine ? data.application_revision !== revision || data.platform !== 'darwin' || data.architecture !== 'arm64'
+      : data.app_sha !== revision || target?.system !== 'darwin' || target.architecture !== 'arm64' || target.role !== 'home' || target.version !== 2)
+      throw new Error('This download is not for this Mac. Download Regular Staff again.');
+    return join(payload, 'node/bin/node');
+  },
 };
 /** Machine code that a join installed for another home. */
 export const JOINED_MACHINE_ROOT = join(homedir(), INSTALLED_NAMES.mac_joined_machine_data_folder.newest);

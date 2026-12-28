@@ -1,5 +1,5 @@
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { build_exported_app } from '../release/build.ts';
 import { create_app_archive, hash_archive, remove_owned_tree } from '../release/archive.ts';
 import { AppValidationError, LINUX_EXECUTOR } from '../release/contracts.ts';
@@ -116,13 +116,18 @@ export async function build_linux_executor(
       await mkdir(state, { mode: 0o700 });
       await writeFile(join(state, 'config.yaml'), '{}\n', { mode: 0o600 });
       await run_release_command(
-        [process.execPath, join(proved, LINUX_EXECUTOR_ENTRYPOINT), 'executor', '--help'],
+        [
+          join(proved, 'node/bin/node'),
+          join(proved, LINUX_EXECUTOR_ENTRYPOINT),
+          'executor',
+          '--help',
+        ],
         {
           timeout_seconds: 30,
           cwd: proved,
           environment: {
             ...probe_environment(state),
-            PATH: dirname(process.execPath) + ':/usr/local/bin:/usr/bin:/bin',
+            PATH: join(proved, 'node/bin') + ':/usr/local/bin:/usr/bin:/bin',
             PLAN_APP_ROOT: proved,
             PLAN_APP_SHA: revision,
           },
