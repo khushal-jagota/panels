@@ -155,7 +155,6 @@ private struct ActionBox: View {
         .foregroundStyle(PanelsTheme.Web.text)
         .padding(isSheet ? 20 : 12)
         .frame(maxWidth: isSheet ? .infinity : nil, maxHeight: isSheet ? .infinity : nil, alignment: .topLeading)
-        .presentationSizing(.fitted)
         .presentationCompactAdaptation(isSheet ? .sheet : .popover)
         .presentationDetents([.medium, .large])
         .presentationBackground(PanelsTheme.Web.raised)
@@ -225,8 +224,8 @@ private struct ActionBox: View {
         }
     }
 
-    /// The keyboard leaves a popover no room for all that the press sends.
-    private var isSheet: Bool { (presses.box ?? last).map { $0.isClosed && $0.action.ask != nil } ?? false }
+    /// The keyboard and the change notice can leave a popover no room for the answer.
+    private var isSheet: Bool { (presses.box ?? last)?.action.ask != nil }
 
     private func go() {
         if presses.box?.action.ask != nil, answer.allSatisfy(\.isWhitespace) { types = true }
