@@ -170,7 +170,9 @@ test('a new try hands a home that broke off to the installer, and leaves each ot
     getconf: 'echo glibc 2.39',
     crontab: `echo "$*" >>'${crontab}'`,
     uname: 'case "$1" in -s) echo Linux ;; *) echo x86_64 ;; esac',
-    id: 'echo 0', loginctl: '', systemctl: '', flock: '', tailscale: `case "$1" in serve) echo '{}' ;; *) exit 1 ;; esac`,
+    id: 'echo 0', loginctl: '', flock: '',
+    systemctl: `case "$*" in '--user is-active --quiet com.regularstaff.home.service') test -f '${place}/active' ;; esac`,
+    tailscale: `case "$1" in serve) echo '{}' ;; *) exit 1 ;; esac`,
     // Only the wait of the note is real.
     sleep: '[ "$1" != 0.2 ] || exec /usr/bin/sleep 0.2',
     getent: `[ "$2" != panels ] || [ -d "${home}/.local/share/panels-home" ] || exit 2
@@ -280,6 +282,10 @@ time.sleep(3)
   const goesOn = /Continue a setup that did not finish[^]*Regular Staff is already installed in /;
   assert.match(again('{"answer":"on","address":"http://127.0.0.1:0"}\n'), goesOn);
   assert.deepEqual(JSON.parse(readFileSync(`${answers}.asked`, 'utf8')), { command: 'finish_setup', root, port: 0 });
+  writeFileSync(join(place, 'active'), '');
+  rmSync(`${answers}.asked`);
+  assert.match(again('{"answer":"on","address":"http://127.0.0.1:0"}\n'), goesOn);
+  assert.deepEqual(JSON.parse(readFileSync(`${answers}.asked`, 'utf8')), { command: 'turn_on', root, port: 0 });
   assert.match(again('{"answer":"refused","reason":"A person turned it off."}\n'), /setup refused: A person turned it off\./);
   assert.match(again(''), /setup refused: .* did not answer/);
   // A person changed the settings, or put another folder in its place.

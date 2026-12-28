@@ -537,8 +537,11 @@ with socket.socket() as listener:
   report step installing
   if [ -e "$home_root" ] && [ -z "$broken_off" ]; then
     if grep -qs finish_setup "$home_root/app/server/installation/home_control.ts"; then
-      # The home writes the start files that a power loss left out, and starts what does not run.
-      answer=$(printf '{"command":"finish_setup","root":"%s","port":%s}\n' "$home_root" "$HOME_PORT" \
+      # Earlier releases repair only their original default service. A running home
+      # already has its start file, so let it find and start the remaining parts.
+      action=finish_setup
+      if as_home systemctl --user is-active --quiet "$HOME_SERVICE"; then action=turn_on; fi
+      answer=$(printf '{"command":"%s","root":"%s","port":%s}\n' "$action" "$home_root" "$HOME_PORT" \
         | as_home "$home_root/app/node/bin/node" --disable-warning=ExperimentalWarning \
           "$home_root/app/server/installation/home_control_main.ts" | tail -n 1)
       case "$answer" in
