@@ -1,12 +1,13 @@
-// The newest trusted release for an Apple Silicon Mac: a home, or the machine code of a home
+// The newest trusted desktop release: a home, or the machine code of a home
 // elsewhere. The desktop build cannot import the server's check,
 // server/environments/release/published_releases.ts, so this file repeats it.
 // release.test.cjs runs the cases that the server and scripts/panels_install.py also run.
+import { words } from './system';
 
 export const REPOSITORY = 'khushal-jagota/panels';
 const PUBLICATION_WORKFLOW = '.github/workflows/publish-typescript-release.yml';
 const PACKAGE_FILES = [
-  [null, 'app.zip'],
+  ['linux_home', 'app.zip'],
   ['mac_home', 'mac-home.zip'],
   ['mac', 'mac.zip'],
   ['linux_executor', 'linux-executor.zip'],
@@ -14,6 +15,8 @@ const PACKAGE_FILES = [
 const GIB = 1024 ** 3;
 /** ARCHIVE_MAX_* in server/environments/release/configuration.ts, and MAX_MAC_RUNTIME_* for machine code. */
 export const PACKAGE_LIMITS = {
+  linux_home: { packed: 4 * GIB, unpacked: 8 * GIB },
+  linux_executor: { packed: 2 * GIB, unpacked: 4 * GIB },
   mac_home: { packed: 4 * GIB, unpacked: 8 * GIB },
   mac: { packed: 2 * GIB, unpacked: 4 * GIB },
 } as const;
@@ -30,10 +33,10 @@ const RELEASE_FILES = `https://github.com/${REPOSITORY}/releases/download`;
 export const installationFile = (revision?: string) => `${RELEASE_FILES}/installation-files/${revision ?? 'newest'}.json`;
 
 /** `mac_home` is a whole home. `mac` is the machine code, for a Mac that works for a home elsewhere. */
-export type MacPackage = keyof typeof PACKAGE_LIMITS;
+export type SetupPackage = keyof typeof PACKAGE_LIMITS;
 
 /** What the setup needs to download and check one release package. */
-export interface MacRelease {
+export interface SetupRelease {
   assetId: number;
   address: string;
   /** The size of the package's ZIP, as the release states it. */
@@ -68,7 +71,7 @@ function assets(release: Json): Json[] {
  * An install from a fixed address has no release record. The address holds the tag and the file
  * name, so GitHub can give only that file of that release.
  */
-function trustedMacRelease(listed: Json | null, publication: unknown, wanted: MacPackage): MacRelease | null {
+function trustedRelease(listed: Json | null, publication: unknown, wanted: SetupPackage): SetupRelease | null {
   const original = isObject(publication) ? publication : {};
   const source = isObject(original.source_run) ? original.source_run : {};
   const { source_sha: sha, run_id: runId, run_attempt: attempt } = source;
@@ -91,7 +94,7 @@ function trustedMacRelease(listed: Json | null, publication: unknown, wanted: Ma
   )
     refuse(release, 'its publication does not prove its source');
   for (const [key, name] of PACKAGE_FILES) {
-    const entry = key === null ? original : (original[key] ?? null);
+    const entry = key === 'linux_home' ? original : (original[key] ?? null);
     if (entry === null) continue;
     if (
       !isObject(entry)
@@ -102,18 +105,19 @@ function trustedMacRelease(listed: Json | null, publication: unknown, wanted: Ma
     )
       refuse(release, `its publication names another file as ${name}`);
   }
-  const selected = original[wanted];
+  const selected = wanted === 'linux_home' ? original : original[wanted];
   if (!isObject(selected)) return null;
-  if (wanted === 'mac_home') {
+  if (wanted === 'mac_home' || wanted === 'linux_home') {
+    const apple = wanted === 'mac_home';
     const manifest = isObject(selected.manifest) ? selected.manifest : {};
     const contract = manifest.runtime_contract ?? null;
     if (contract === null) return null;
     if (
       !isObject(contract)
       || contract.version !== 2
-      || contract.system !== 'darwin'
-      || contract.architecture !== 'arm64'
-      || contract.role !== 'home'
+      || contract.system !== (apple ? 'darwin' : 'linux')
+      || contract.architecture !== (apple ? 'arm64' : 'x86_64')
+      || apple && contract.role !== 'home'
       || manifest.app_sha !== sha
     )
       refuse(release, 'its server package is for another system or version');
@@ -137,13 +141,13 @@ function trustedMacRelease(listed: Json | null, publication: unknown, wanted: Ma
  * gave no file, or the release does not have the package. A file that fails a check throws, and
  * never leads to the list.
  */
-export function macReleaseAtFixedAddress(file: string | null, wanted: MacPackage, revision?: string): MacRelease | null {
+export function releaseAtFixedAddress(file: string | null, wanted: SetupPackage, revision?: string): SetupRelease | null {
   if (file === null) return null;
   let publication: unknown;
   try { publication = JSON.parse(file); } catch { publication = null; }
   if (!isObject(publication))
     throw new Error('The download failed its safety check, so nothing was installed. (The first file is not readable.)');
-  const trusted = trustedMacRelease(null, publication, wanted);
+  const trusted = trustedRelease(null, publication, wanted);
   if (revision !== undefined && (publication.source_run as Json).source_sha !== revision)
     throw new Error('The download failed its safety check, so nothing was installed. (The first file names another version.)');
   return trusted;
@@ -174,13 +178,13 @@ async function publishedReleases(read: ReadGitHub, revision?: string): Promise<J
  * The newest trusted release with the package, of one revision if it is given. A release on the
  * way that fails a check stops the choice.
  */
-export async function findMacRelease(read: ReadGitHub, wanted: MacPackage, revision?: string): Promise<MacRelease> {
+export async function findRelease(read: ReadGitHub, wanted: SetupPackage, revision?: string): Promise<SetupRelease> {
   for (const release of await publishedReleases(read, revision)) {
     const proof = assets(release).find((asset) => asset.name === 'publication.json');
     if (!proof) continue;
     const publication = await read(`releases/assets/${String(proof.id)}`, 'application/octet-stream');
-    const trusted = trustedMacRelease(release, publication, wanted);
+    const trusted = trustedRelease(release, publication, wanted);
     if (trusted) return trusted;
   }
-  throw new Error('There is no Regular Staff for this Mac yet.');
+  throw new Error(`There is no Regular Staff for this ${words.computer} yet.`);
 }

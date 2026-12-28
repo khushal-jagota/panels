@@ -6,7 +6,7 @@ const { join } = require('node:path');
 const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 
-const { tailscaleIsOn, askTools, isTailscaleAddress, hasTailscaleAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'tailscale.js'));
+const { linuxTailscale, tailscaleIsOn, askTools, isTailscaleAddress, hasTailscaleAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'tailscale.js'));
 
 test('Tailscale addresses are 100.64.0.0/10 and fd7a:115c:a1e0::/48 only', () => {
   for (const address of ['100.64.0.1', '100.118.172.84', '100.127.255.254', 'fd7a:115c:a1e0::5e36:ac55', 'FD7A:115C:A1E0:ab12::1']) {
@@ -35,10 +35,14 @@ test("Tailscale's own tool decides, and an address counts only when no tool answ
   const running = tool('running', '{"BackendState":"Running"}');
   const broken = tool('broken', 'The Tailscale CLI failed to start');
   const missing = join(folder, 'missing');
+  assert.equal(await linuxTailscale([missing]), 'missing');
+  assert.equal(await linuxTailscale([broken]), 'service');
+  assert.equal(await linuxTailscale([running]), 'on');
   // Another VPN holds an address in the same range.
   const vpn = { utun4: [{ address: '100.101.1.2' }] };
   for (const state of ['NeedsLogin', 'Stopped', 'Starting', 'NoState', 'NeedsMachineAuth']) {
     const off = tool('off', JSON.stringify({ BackendState: state }));
+    assert.equal(await linuxTailscale([off]), state === 'NeedsLogin' ? 'login' : 'stopped');
     assert.equal(await tailscaleIsOn([off, missing], vpn), false, state);
     assert.equal((await askTools([off, running])).tool, running, 'commands go to the tool that runs');
   }

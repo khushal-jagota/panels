@@ -66,7 +66,7 @@ export async function leaveHello(page: Page): Promise<void> {
 /** First launch always requires the person's explicit choice. This Mac finds the server that already answers. */
 export async function connectThisMac(page: Page): Promise<void> {
   await leaveHello(page);
-  await page.getByRole('button', { name: /^This Mac/ }).click();
+  await page.getByRole('button', { name: process.platform === 'linux' ? /^This computer/ : /^This Mac/ }).click();
   await page.getByRole('button', { name: 'Connect to it', exact: true }).click();
 }
 

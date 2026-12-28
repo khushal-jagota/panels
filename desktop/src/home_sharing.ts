@@ -1,3 +1,4 @@
+import { words } from './this_computer/system';
 /**
  * Share a home on this Mac with the person's other devices, through Tailscale Serve.
  *
@@ -58,13 +59,13 @@ export function sharingPlan(status: unknown, serve: ServeReading, target: string
   const certificates = Array.isArray(value.CertDomains) && value.CertDomains.includes(host);
   if (value.CurrentTailnet?.MagicDNSEnabled !== true || !certificates) return { kind: 'https-off', settings: TAILSCALE_DNS_SETTINGS };
   if (typeof serve?.config !== 'object' || serve.config === null)
-    return { kind: 'problem', problem: 'The app could not read what Tailscale shares on this Mac. Try again.' };
+    return { kind: 'problem', problem: `The app could not read what Tailscale shares on this ${words.computer}. Try again.` };
   const shared = serve.config as ServeStatus;
   const foreground = Object.values(shared.Foreground ?? {}).some((session) => session && usesHttps(session));
   const names = Object.keys(shared.Web ?? {}).filter((address) => address.endsWith(':443')).map((address) => address.slice(0, -4));
   const onlyThisHome = names.length > 0 && names.every((name) => servesOnly(shared, name, target));
   if (foreground || (usesHttps(shared) && !onlyThisHome))
-    return { kind: 'problem', problem: 'Tailscale already uses this Mac’s address for something else. Turn that off, then try again.' };
+    return { kind: 'problem', problem: `Tailscale already uses this ${words.computer}’s address for something else. Turn that off, then try again.` };
   return mac;
 }
 
@@ -75,11 +76,11 @@ export function thisMacInTailscale(status: unknown): SharingPlan | HomeSharingRe
     return { kind: 'problem', problem: 'Tailscale is not on. Open Tailscale, sign in, and try again.' };
   const self = value.Self;
   if (Array.isArray(self?.Tags) && self.Tags.length > 0)
-    return { kind: 'problem', problem: 'This Mac is tagged in Tailscale, so Tailscale cannot say who is calling. Remove its tags in the Tailscale admin console.' };
+    return { kind: 'problem', problem: `This ${words.computer} is tagged in Tailscale, so Tailscale cannot say who is calling. Remove its tags in the Tailscale admin console.` };
   const login = typeof self?.UserID === 'number' ? value.User?.[String(self.UserID)]?.LoginName : undefined;
   const host = typeof self?.DNSName === 'string' ? self.DNSName.replace(/\.$/, '') : '';
   if (typeof login !== 'string' || !login || !host.endsWith('.ts.net'))
-    return { kind: 'problem', problem: 'Tailscale did not give this Mac’s account and address. Open Tailscale, sign in, and try again.' };
+    return { kind: 'problem', problem: `Tailscale did not give this ${words.computer}’s account and address. Open Tailscale, sign in, and try again.` };
   return { login, origin: `https://${host}` };
 }
 
@@ -245,7 +246,7 @@ function oldNameWorks(old: string, now: string, problem: string): HomeSharingRes
   const [before, after] = [new URL(old).host, new URL(now).host];
   const short = before.split('.')[0]!;
   const name = short === after.split('.')[0] ? before : short;
-  return { kind: 'problem', changed: true, problem: `${problem} Try again. If that does not help, give this Mac its old name, ${name}, again in Tailscale, then try again.` };
+  return { kind: 'problem', changed: true, problem: `${problem} Try again. If that does not help, give this ${words.computer} its old name, ${name}, again in Tailscale, then try again.` };
 }
 
 const NOT_BACK: HomeSharingResult = { kind: 'problem', changed: true, problem: 'Regular Staff did not come back after its restart. Check that it is running, then try again.' };

@@ -1,3 +1,4 @@
+import { linuxDesktop } from "../../desktop/computer";
 import type { Machine } from "../machines/contracts";
 import type { BackendSnapshot } from "../conversation/wire";
 import { ageText } from "../age";
@@ -34,7 +35,7 @@ export function backendStatus(
   return parts.join(", ");
 }
 
-const KIND_LABELS = { ios: "iPhone", desktop: "Mac app", browser: "Browser" } as const;
+const KIND_LABELS = { ios: "iPhone", desktop: linuxDesktop ? "Desktop app" : "Mac app", browser: "Browser" } as const;
 
 /** A Devices row: its title and the line under it (last use and kind), and the device page's
  *  Added and Last used. Times are Unix seconds. */
