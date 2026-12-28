@@ -122,6 +122,7 @@ export function commandTarget(
   if (family === 'worker-types' && method === 'POST' && actor.kind === 'manager')
     return owned(actor);
   // An agent reads and writes the memory in its own name. The settings of the memory act on Panels.
+  if (route === '/api/memory/past-work' && method === 'POST') return owned(actor);
   if (family === 'memory' && section === 'commands' && !read) return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;

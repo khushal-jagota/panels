@@ -293,6 +293,12 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     // Saved before the switches were there.
     choose({});
     expect(await all()).toEqual(['cards', 'cards', 'pages']);
+    memory.importing = true;
+    expect(await all()).toEqual([null, null, null]);
+    expect((await memory.use({ kind: 'ticket', id: 't' }, 'search', {})).text).toContain(
+      'Go on without it',
+    );
+    memory.importing = false;
     ticket_works_without = true;
     expect(await all()).toEqual([null, null, null]);
     ticket_works_without = false;

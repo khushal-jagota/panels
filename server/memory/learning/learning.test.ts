@@ -1,3 +1,6 @@
+import { PastWork } from './past_work.ts';
+import { invented } from './testing/invented.ts';
+import { file_past_work, overlap_with_script, split_manager_day } from './testing/past.ts';
 import { hidden, visible } from './testing/remembered_text.ts';
 import { clean_text, clean_write } from '../secrets.ts';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -88,6 +91,8 @@ function learning_with(
   let enabled = true;
   const missing_links: string[] = [];
   const memory = {
+    import_limit: START - DAY,
+    settled: async () => {},
     get enabled() {
       return enabled;
     },
@@ -104,6 +109,11 @@ function learning_with(
         text: JSON.stringify(value),
         notices: ['a notice for an agent'],
       });
+      if (name === 'put_pages') {
+        for (const p of input.pages as unknown as { slug: string; content: string }[])
+          pages.set(p.slug, p.content);
+        return reply({ state: 'committed' });
+      }
       if (name === 'get_raw_data')
         return reply([...originals.keys()].map((source) => ({ source })));
       if (name === 'get_backlinks' && input.all) throw new Error('Use a cursor');
@@ -231,6 +241,7 @@ function learning_with(
   learning.start();
   return {
     database,
+    memory,
     wider,
     missing_links,
     set_enabled: (choice: boolean) => {
@@ -742,6 +753,7 @@ async function filing_after_a_refusal() {
 
 // Risk: two filings work on the same page. A retry loses a remark or files it twice.
 test('a filing retries only unfinished points and checks every quotation', async () => {
+  await file_past_work();
   const texts: string[] = [];
   const refusals: boolean[] = [];
   const slug = 'taste/alerts';
@@ -1538,6 +1550,56 @@ test('each text stays in its own part of a note', async () => {
 // lost. Or one Ticket gets two notes, so one remark counts twice. Or after a restore, the notes of the last
 // days never come again, or a note comes twice.
 test('later words, and work from after a restored copy, are read once, in one note', async () => {
+  await overlap_with_script();
+  await split_manager_day();
+  for (const script of [false, true]) {
+    const { database, memory, learning, pages, work_after, asked } = learning_with(({ size }) =>
+      size === 'small' ? READING : 'DONE',
+    );
+    const end = START - 2 * DAY;
+    const id = add_invented_ticket(
+      database,
+      ticket({ done_at: end, talk: [{ by: 'user', text: 'Pick orchard 0.' }] }),
+    );
+    const note = 'sources/notes/2026-11-01-' + id.replaceAll('_', '-');
+    const input = invented(1, { id, end });
+    const past = new PastWork({
+      memory,
+      database,
+      learning,
+      backup: async () => {},
+      extract: async () => {},
+      exclusive: (work) => work(),
+      announce: () => {},
+    });
+    if (script) {
+      pages.set(note, 'Pick orchard 0.');
+      database.write((tx) => {
+        tx.run(
+          "INSERT INTO learning_work(kind,subject_id,moment,state,created_at,updated_at,note) VALUES('ticket',?,?,'done',?,?,?)",
+          [id, String(end), end, end, note],
+        );
+        tx.run("INSERT INTO learning_notes(note,own_words,not_used) VALUES(?,?,'[]')", [
+          note,
+          JSON.stringify([{ text: 'Pick orchard 0.', at: end - 200, answered: null, answers: '' }]),
+        ]);
+      });
+    } else {
+      const { id: load } = await past.preview({ kind: 'chief', id: 'chief' }, input);
+      past.decide(OWNER, load!, 'add');
+      await past.settled();
+      expect(past.view()[0]?.state).toBe('added');
+    }
+    expect((await past.preview({ kind: 'chief', id: 'chief' }, input)).items).toBe(0);
+    expect(asked).toHaveLength(0);
+    add_later_words(database, id, 'Choose pears now.', START - 1);
+    database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [START, id]));
+    await work_after();
+    expect([...pages.keys()].filter((k) => k.startsWith('sources/notes/'))).toEqual([note]);
+    expect(pages.get(note)).toContain('Choose pears now.');
+    expect(pages.get(note)?.match(/> Pick orchard 0\./g)).toHaveLength(1);
+    await close();
+  }
   {
     const { database, pages, work_after, go_back_to, state, options } = learning_with(({ size }) =>
       size === 'small' ? READING : 'DONE',

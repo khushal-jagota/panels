@@ -105,6 +105,14 @@ export class Learning {
       own_words: (note) => this.#queue.own_words(note),
     });
   }
+  async drain() {
+    await this.#running;
+    await this.#check_of_pages.put_back();
+  }
+  async imported(since: number) {
+    const ready = this.#options.memory.ready;
+    if (ready) await this.#plan_guidance(since, ready);
+  }
   start(): void {
     this.#timer = setInterval(() => this.#check(), CHECK_SECONDS * 1000);
     this.#timer.unref();
@@ -147,7 +155,13 @@ export class Learning {
     return (await this.#options.memory.run_agent({ size, text, uses_memory: false })).text;
   }
   #check(): void {
-    if (this.#closed || this.#running !== null || this.#now < this.#wait_until) return;
+    if (
+      this.#options.memory.importing ||
+      this.#closed ||
+      this.#running !== null ||
+      this.#now < this.#wait_until
+    )
+      return;
     if (this.#options.memory.ready === null) return;
     this.#running = this.#run()
       .catch((error: unknown) => {
@@ -167,7 +181,13 @@ export class Learning {
     }
     for (;;) {
       const { ready } = this.#options.memory;
-      if (this.#closed || ready === null || this.#now < this.#wait_until) return;
+      if (
+        this.#options.memory.importing ||
+        this.#closed ||
+        ready === null ||
+        this.#now < this.#wait_until
+      )
+        return;
       this.#find_work(ready);
       const active = new Map<string, Promise<void>>();
       let filed = false;
@@ -189,6 +209,7 @@ export class Learning {
           await Promise.race(active.values());
         } while (
           active.size &&
+          !this.#options.memory.importing &&
           !this.#closed &&
           this.#now >= this.#wait_until &&
           this.#options.memory.ready

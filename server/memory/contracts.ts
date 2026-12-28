@@ -94,6 +94,7 @@ export interface FrontState {
   readonly last_night: MemoryNight | null;
   readonly health_problem: boolean;
   /** Unix seconds. The memory learns only from work that ended later. */
+  readonly first_on?: number;
   readonly on_since: number | null;
 }
 /** What the home end of the Mac part keeps for itself. */
@@ -196,7 +197,22 @@ export interface MemoryView {
   readonly mac_sources: { readonly [source in MacSource]: MacSourceView | null } | null;
 }
 /** What the page of the memory gets. */
+export interface PastLoad {
+  id: string;
+  failed?: boolean;
+  state: 'ready' | 'adding' | 'added' | 'removing' | 'removed' | 'stale';
+  checked_by: string;
+  checked_at: number;
+  pages: number;
+  items: number;
+  from: string;
+  until: string;
+  already: number;
+  deferred: number;
+  kept: string[];
+}
 export interface MemoryPage extends MemoryView {
+  readonly past?: PastLoad[];
   readonly learning: LearningView;
 }
 export interface LearningView {

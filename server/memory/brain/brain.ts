@@ -209,6 +209,15 @@ export class Brain {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
+  async save_copy() {
+    await renew_copy(this.#options.folder, this.#ready().postgres);
+  }
+  async extract_links() {
+    await this.#ready().gbrain.must(
+      ['extract', 'links', '--source', 'db', '--source-id', 'default', '--json'],
+      { limit_seconds: 180 },
+    );
+  }
   /**
    * GBrain counts a link in the text of a page only after its sweep. The answer has one line for
    * each link back that is missing: the page that needs it, and the page that it must name.

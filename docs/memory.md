@@ -50,6 +50,21 @@ What the User writes in a Ticket after it is Done is read once more at the end o
 
 A Ticket can work without the memory: the switch is in its menu, or `without_memory` in the CLI. Its Worker cannot use the commands, and no pages come to it. It still gets the guidance of its stages. The memory still learns from that Ticket.
 
+## Add past work
+
+Use a checked folder of finished work on the machine that holds it. Keep the report separate from the folder.
+
+1. Run `panels memory preview FOLDER`. A Worker can do this. The home checks file names, sizes, counts, SHA-256 values, keys, note addresses, exact quotations and links. The preview lists skipped notes and reasons. It saves nothing.
+2. After checking private words offline, a Manager or The Boss runs `panels memory confirm FOLDER SHA256 REPORT` with the manifest SHA-256 from the check and the report link under `/files/`. The server verifies the bytes again. The confirmation attests to the offline check. The server does not read the report or ask a model to repeat that check.
+3. In Settings, the User sees the dates, counts and who checked the work. Only **Add** starts the load. A change to the original folder cannot change the saved copy. If the destination changed, prepare a new preview. Use `panels memory report LOAD` with the ID from confirmation to read the result.
+4. **Take back** restores earlier page text and withdraws new pages. It keeps changed pages, their sources and linked work needed to keep the notes together. Settings lists what stayed. History and backups remain.
+
+The folder holds `manifest.json`, Markdown under `pages/`, one finished record per note under `learning/`, `talks.jsonl` and `links.jsonl`. Only learning pages and notes enter memory. No guidance, access or settings transfer. Normal guidance rules apply.
+
+The first switch second belongs to normal filing, as does the full local day for Managers. A reopened Worker uses the earlier note. If a page already exists, its summary stays and only missing dated remarks enter it. If a new summary mixes skipped and eligible work, the affected work waits for a new set.
+
+The memory waits for active filing, makes a fresh verified backup and records the intended changes before writing pages. New work continues. Requests for memory get a short answer during the pause. A restart repeats the same page requests and saves talks by note and source. After checking the saved remarks and links, one database transaction saves the completion records, exact words and result. If filing stops after a write, memory access waits for recovery. Use **Try again** in Settings after the cause is gone.
+
 ## What an agent gets without a search
 
 Regular Staff asks GBrain when a message goes to an agent. The same place does this for each Worker, each Manager and The Boss, for each agent program and each machine.
