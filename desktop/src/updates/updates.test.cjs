@@ -16,7 +16,7 @@ test('desktop release selection ignores server releases, drafts, and prereleases
   assert.equal(newestDesktopRelease(candidates).tag, 'desktop-v0.0.10');
   assert.equal(newestDesktopRelease([]), null);
   const { checkLinuxUpdates } = await import('../../../scripts/linux-key-checks.mjs');
-  checkLinuxUpdates(require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/linux_signature.js')).verifyLinuxUpdate);
+  await checkLinuxUpdates(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates'));
 });
 
 test('a download needs ten continuous windowless minutes, reopening resets them, and quit cancels installation', () => {

@@ -1,6 +1,6 @@
 # Linux app update signatures
 
-The app must verify the exact bytes of the Linux update list before trusting the version or the archive checksum. The empty key list rejects every update. The updater and release job still need to connect these tools.
+The app must verify the exact bytes of the Linux update list before trusting the version or the archive checksum. The empty key list rejects every update. The Linux package build writes the list and the archive. It does not sign or publish them.
 
 ## One message for the User
 
@@ -38,7 +38,9 @@ path: regular-staff.tar.gz
 sha512: BASE64
 ```
 
-Before publishing the list, signature and archive, verify the signature against the intended active public key, first key 1 and after a switch key 2. A secret name alone proves nothing about the value. The app supplies both pinned base64 SPKI values, its installed version, the expected archive name and the downloaded bytes to `verifyLinuxUpdate`. Only install when that check succeeds.
+If an update needs a newer installed package, pass its minimum version as the third argument to `desktop/scripts/build_linux.mjs`. The build appends one line such as `minimumPackage: 1.2.0` with a final LF. Sign this line with the rest of the list. An older package needs a manual download.
+
+Before publishing the list, signature and archive, verify the signature against the intended active public key, first key 1 and after a switch key 2. A secret name alone proves nothing about the value. The app supplies both pinned base64 SPKI values, its version, the exact list bytes and the detached signature to `verifyLinuxUpdate`. Only a signed list for the expected archive and a newer version supplies a checksum. The app must compare that checksum with the download and again with the bytes read from disk before extraction.
 
 ## Disposable checks
 

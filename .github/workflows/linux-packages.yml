@@ -13,7 +13,7 @@ jobs:
         run: |
           sudo sed -i '/^XDG_CONFIG_HOME=/d; /^XDG_RUNTIME_DIR=/d' /etc/environment
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends imagemagick rpm desktop-file-utils
+          sudo apt-get install -y --no-install-recommends imagemagick rpm desktop-file-utils libgtk-3-0t64 libasound2t64 libnss3 libgbm1
           npm ci --prefix web
           npm ci --prefix desktop
           nice -n 15 npm --prefix web run build
@@ -30,3 +30,19 @@ jobs:
           dpkg-deb -f ./*.deb Depends | grep -w git
           rpm -qpR ./*.rpm | grep -x git
           rpm -qp --provides ./*.rpm | awk '/^lib.*[.]so/ { print; exit 1 }'
+      - name: Check the updater archive against both packages
+        run: |
+          nice -n 15 desktop/node_modules/.bin/tsc -p desktop --outDir "$RUNNER_TEMP/compiled"
+          cd "$RUNNER_TEMP/packages"
+          nice -n 15 node --input-type=commonjs <<'CHECK'
+          const { readFileSync } = require('node:fs');
+          const { unpackLinuxArchive } = require('../compiled/updates/linux_archive.js');
+          const list = readFileSync('latest-linux.yml', 'utf8');
+          const match = /^version: 0\.0\.1\npath: regular-staff\.tar\.gz\nsha512: (\S+)\n$/.exec(list);
+          unpackLinuxArchive('regular-staff.tar.gz', match[1], 'archive').catch(error => {
+            console.error(error);
+            process.exitCode = 1;
+          });
+          CHECK
+          diff -qr deb/opt/regular-staff archive
+          test -x archive/regular-staff
