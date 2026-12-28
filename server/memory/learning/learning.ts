@@ -545,14 +545,18 @@ export class Learning {
   }
   #projects(work: QueuedWork, points: readonly string[]) {
     const table = work.kind === 'ticket' ? 'tickets' : 'managers';
-    const rows = this.#read((sql) =>
-      sql.all<{ id: string; name: string; current: number }>(
-        'SELECT id,name,id=(SELECT project_id FROM ' +
-          table +
-          ' WHERE id=?) AS current FROM projects',
+    const { rows, talk } = this.#read((sql) => {
+      const subject = sql.get<{ title: string; project_id: string | null }>(
+        `SELECT title,project_id FROM ${table} WHERE id=?`,
         [work.subject_id],
-      ),
-    );
+      );
+      return {
+        rows: sql
+          .all<{ id: string; name: string }>('SELECT id,name FROM projects')
+          .map((row) => ({ ...row, current: row.id === subject?.project_id })),
+        talk: subject?.title.trim().toLowerCase(),
+      };
+    });
     const folders = rows.map((row) => ({
       ...row,
       folder: row.id.slice('project_'.length).replaceAll('_', '-'),
@@ -560,17 +564,25 @@ export class Learning {
     const allowed = new Map<string, { words: string; product: string }[]>(
       folders.map((row) => [row.folder, []]),
     );
-    const unmatched = new Set<string>();
+    /** No saved project has the name of the thing. */
+    const unnamed = new Set<string>();
+    /** And this work has no project either, so no page can take the thing. */
+    const homeless = new Set<string>();
     for (const point of points) {
       const kind = /^Kind: project(?:, project (.*))?$/m.exec(point);
       if (!kind) continue;
       const name = kind[1]?.trim().toLowerCase() ?? '';
-      const match = folders.find(
-        (row) => row.name.toLowerCase() === name || row.folder === name || row.id === name,
-      );
-      const project = match ?? folders.find((row) => row.current);
+      const current = folders.find((row) => row.current);
+      const named = (wanted: string) =>
+        folders.find(
+          (row) => row.name.toLowerCase() === wanted || row.folder === wanted || row.id === wanted,
+        ) ?? (wanted === talk ? current : undefined);
+      // The talk "Manager Garden app" is about the project "Garden app".
+      const match = name ? (named(name) ?? named(name.replace(/^manager /, ''))) : current;
+      const project = match ?? current;
+      if (!match) unnamed.add(point);
       if (!project) {
-        unmatched.add(point);
+        homeless.add(point);
         continue;
       }
       for (const words of quotations(point))
@@ -578,14 +590,15 @@ export class Learning {
     }
     return {
       allowed,
-      unmatched,
+      unnamed,
+      homeless,
       folders: [
-        "Use only these saved project folders. If the User speaks of a product that has no folder here, use the folder of the project of this work and name the product in the title. If this work has no project either, leave the thing out and say 'no project' as the reason.",
+        'Use only these saved project folders. If the User speaks of a product that has no folder here, use the folder of the project of this work and name the product in the title.',
         ...folders.map((row) =>
           JSON.stringify({
             name: row.name,
             folder: 'in-projects/' + row.folder + '/',
-            current: !!row.current,
+            current: row.current,
           }),
         ),
       ],
@@ -600,8 +613,22 @@ export class Learning {
     const remaining: string[] = [];
     const open: LessonNotUsed[] = [];
     for (let start = 0; start < points.length; start += batch_size) {
-      const batch = points.slice(start, start + batch_size);
-      const projects = this.#projects(work, batch);
+      const all = points.slice(start, start + batch_size);
+      const projects = this.#projects(work, all);
+      const no_project = (point: string) => {
+        const missing = this.#not_filed(note);
+        this.#queue.add_not_used(note, {
+          ...missing,
+          title: 'No project',
+          text: 'There is no saved project for this remark.',
+          said: missing.said.filter((item) =>
+            quotations(point).some((quote) => plain(item.words).includes(quote)),
+          ),
+        });
+      };
+      for (const point of projects.homeless) no_project(point);
+      const batch = all.filter((point) => !projects.homeless.has(point));
+      if (!batch.length) continue;
       const tools = filing_tools(
         this.#pages,
         note,
@@ -648,19 +675,9 @@ export class Learning {
         if (!decision) return true;
         const project = /^Kind: project\b/m.test(point);
         if (decision.did === 'left out') {
-          if (decision.why === 'no project' && projects.unmatched.has(point)) {
-            const missing = this.#not_filed(note);
-            this.#queue.add_not_used(note, {
-              ...missing,
-              title: 'No project',
-              text: 'There is no saved project for this remark.',
-              said: missing.said.filter((item) =>
-                quotations(point).some((quote) => plain(item.words).includes(quote)),
-              ),
-            });
-            return false;
-          }
-          return project || tools.refused.size > 0;
+          if (!projects.unnamed.has(point)) return project || tools.refused.size > 0;
+          no_project(point);
+          return false;
         }
         if (decision.did !== 'made' && decision.did !== 'added') return true;
         return (
@@ -679,11 +696,7 @@ export class Learning {
           )
         );
       });
-      remaining.push(
-        ...(tools.held.size && !left.length
-          ? batch.filter((point) => !projects.unmatched.has(point))
-          : left),
-      );
+      remaining.push(...(tools.held.size && !left.length ? batch : left));
       if (start + batch_size < points.length)
         this.#queue.filed(work, this.#now, words, [
           ...remaining,

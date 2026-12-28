@@ -869,15 +869,31 @@ test('a filing retries only unfinished points and checks every quotation', async
   ).toContain('Use lists.');
   expect(product.state(garden)).toMatchObject({ state: 'set_aside' });
   await close();
+  // A remark about something without a saved project keeps nothing open. Without any project, no agent
+  // gets it. The name of the talk counts as its project.
   const missing = learning_with(async ({ use, text }) => {
-    if (!use) return { things: [{ ...point('Use lists.'), kind: 'project', project: 'Unknown' }] };
-    await use('put_page', {
-      slug: 'taste/lists',
-      content: lesson('Lists.', remark(NOTE_LINK.exec(text)![0], 'Use lists.')),
-    });
-    return (
-      JSON.stringify({ things: [{ thing: 1, did: 'left out', why: 'no project' }] }) + '\nDONE'
-    );
+    if (!use)
+      return text.includes('Draw the bed.')
+        ? {
+            things: [
+              { ...point('Draw the bed.'), kind: 'project', project: 'Manager Garden shop' },
+              { ...point('Publish it.'), kind: 'project', project: 'Poster' },
+            ],
+          }
+        : { things: [{ ...point('Use lists.'), kind: 'project', project: 'Unknown' }] };
+    const slug = 'in-projects/garden-shop/bed';
+    const draft = (title: string, words: string) =>
+      use('put_page', {
+        slug,
+        content: lesson('Beds.', remark(NOTE_LINK.exec(text)![0], words)).replace('Alerts', title),
+      });
+    expect((await draft('Garden shop', 'Publish it.')).text).toBe('Name "poster" in the title.');
+    expect((await draft('Garden shop', 'Draw the bed.')).is_error).toBeFalsy();
+    const things = [
+      { thing: 1, did: 'made', pages: [slug] },
+      { thing: 2, did: 'left out', why: 'Only for this one poster.' },
+    ];
+    return JSON.stringify({ things }) + '\nDONE';
   });
   const orphan = add_invented_ticket(
     missing.database,
@@ -887,11 +903,24 @@ test('a filing retries only unfinished points and checks every quotation', async
   for (const wait of [0, 60, 600, 3600, 14400]) await missing.work_after(wait);
   expect(missing.state(orphan)).toMatchObject({ state: 'done' });
   expect(missing.not_used()[0]?.title).toBe('No project');
-  expect(missing.asked.find((one) => one.use)?.text).toContain(
-    'Use only these saved project folders.',
-  );
-  expect(missing.pages.has('taste/lists')).toBe(false);
+  expect(missing.asked.some((one) => one.use)).toBe(false);
   expect(missing.not_used().flatMap((item) => item.said)).toMatchObject([{ words: 'Use lists.' }]);
+  const shop = add_invented_ticket(
+    missing.database,
+    ticket({ talk: ['Draw the bed.', 'Publish it.'].map((text) => ({ by: 'user', text })) }),
+  );
+  missing.database.write((tx) => {
+    tx.run(
+      "INSERT INTO projects(id,name,created_at,updated_at) VALUES ('project_garden_shop','Garden shop',0,0)",
+    );
+    tx.run("UPDATE tickets SET project_id='project_garden_shop' WHERE id=?", [shop]);
+  });
+  await missing.work_after();
+  expect(missing.state(shop)).toMatchObject({ state: 'done' });
+  expect(missing.pages.get('in-projects/garden-shop/bed')).toContain('Draw the bed.');
+  expect(missing.not_used().flatMap(({ said }) => said.map(({ words }) => words))).toContain(
+    'Publish it.',
+  );
 });
 
 // Risk: a private value survives in a raw copy or a slow reading stops other work.
