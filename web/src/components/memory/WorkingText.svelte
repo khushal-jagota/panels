@@ -48,15 +48,16 @@
   const versionName = ({ version, saved_at }: Version) => `Version ${version}, ${dayOf(saved_at)}`;
   const reasonOf = ({ saved_by, reason }: Version) => reason ?? (saved_by === "owner" ? "You changed it." : "");
   const waitingNote = $derived(`${present?.locked ? "The text above is locked, so this newer text waits. To use it, unlock the text above."
-    : present?.text ? "This newer text waits. If you use it, it takes the place of the text above."
-      : "Your staff wrote this text from what you said. Nobody gets it before you use it. Later changes then come by themselves."} Why: ${waiting?.reason ?? ""}`);
+    : !waiting?.text ? "Your staff wants to take the text above away. It stays until you say yes."
+      : present?.text ? "Your staff wrote this newer text. Nobody gets it before you use it. It then takes the place of the text above."
+        : "Your staff wrote this text from what you said. Nobody gets it before you use it."} Why: ${waiting?.reason ?? ""}`);
 </script>
 
 <SettingsRow label="How your staff works with you" {description} rowId="memory:working-text">
   {#snippet control()}{#if newest || waiting}<Button variant={waiting && !present?.locked ? "primary" : "ghost"} onclick={() => sheet.open()}>Read</Button>{/if}{/snippet}
 </SettingsRow>
 <SettingsSheet title="How your staff works with you" wide scrimCancels bind:this={sheet} onCancel={() => void sheet.close()}>
-  <p>The Boss and all Managers get this when a conversation starts, after it is compacted, and when it changes. It gives them no permission.</p>
+  <p>The Boss and all Managers get this when a conversation starts, after it is compacted, and when it changes. It gives them no permission. Each new text from your staff waits for your yes.</p>
   {#if present && newest}
     <div class="working-head">
       {#if present.versions.length > 1}
@@ -73,7 +74,7 @@
   {/if}
   {#if waiting}
     {@const read = waiting}
-    {#snippet use()}<Button variant="primary" disabled={busy} onclick={() => void change({ use: read })}>Use it</Button>{/snippet}
+    {#snippet use()}<Button variant="primary" disabled={busy} onclick={() => void change({ use: read })}>{read.text ? "Use it" : "Take it away"}</Button>{/snippet}
     <LearnedText note={waitingNote} text={read.text} questions={[]} action={present?.locked ? undefined : use} />
   {/if}
   {#if failure}<div class="working-error" role="alert">{failure}</div>{/if}

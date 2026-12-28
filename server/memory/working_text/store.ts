@@ -18,10 +18,6 @@ const END = '[/How to work with the User]';
 const frame = (words: string) => `${START}\n${words}\n${END}`;
 const GONE = frame('The text of this kind that you got before does not count any more.');
 
-/** The version that the User went back to, until they say yes to a newer text of the memory. */
-const went_back_to = (versions: readonly WorkingTextVersion[]) =>
-  versions.find((one) => one.went_back_to !== undefined || one.saved_by === 'memory')?.went_back_to;
-
 export class WorkingTextStore {
   readonly #database: Database;
   readonly #now: () => Date;
@@ -48,8 +44,7 @@ export class WorkingTextStore {
         if (!old || old === versions[0])
           throw new PlannerError('not_found', 'There is no such older version');
         const reason = `You went back to version ${old.version}.`;
-        const back = { text: old.text, reason, went_back_to: old.version };
-        return this.#save(tx, present, { ...back, saved_by: 'owner' });
+        return this.#save(tx, present, { text: old.text, reason, saved_by: 'owner' });
       }
       if (text !== change.replaces)
         throw new PlannerError('revision_conflict', 'The memory wrote a newer text');
@@ -58,19 +53,15 @@ export class WorkingTextStore {
     });
   }
   /**
-   * The memory wrote this from `seen`. The first text waits, and so does one that a lock, an older
-   * version or `must_wait` keeps out. False when somebody changed the text while the model wrote.
+   * The memory wrote this from `seen`. It always waits for the User, also when it only takes the text
+   * away. False when somebody changed the text while the model wrote.
    */
-  save_learned(seen: WorkingText, written: WaitingWorkingText, must_wait: boolean): boolean {
+  save_learned(seen: WorkingText, written: WaitingWorkingText): boolean {
     return this.#database.write((tx) => {
       const present = read(tx);
       const same = (one: WorkingText) => [one.text, one.locked, one.versions];
       if (!isDeepStrictEqual(same(present), same(seen))) return false;
-      const { text, locked, versions } = present;
-      if (written.text === text) write(tx, { ...present, waiting: null });
-      else if (!text || locked || must_wait || went_back_to(versions) !== undefined)
-        write(tx, { ...present, waiting: written.text ? written : null });
-      else this.#save(tx, present, { ...written, saved_by: 'memory' });
+      write(tx, { ...present, waiting: written.text === present.text ? null : written });
       return true;
     });
   }

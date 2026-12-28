@@ -115,11 +115,7 @@ Answer with JSON only: {"text":"...","reason":"one line: what changed and why"}`
     if (wrong.form.length) throw new Error(wrong.form.join(' '));
   }
   const reason = wrong.against_the_user.join(' ') || written.reason;
-  return store.save_learned(
-    seen,
-    { text: written.text, reason },
-    wrong.against_the_user.length > 0,
-  );
+  return store.save_learned(seen, { text: written.text, reason });
 }
 const quoted = (lines: readonly string[]) => lines.map((line) => `“${line}”`).join(', ');
 const as_list = (lines: readonly string[]) => lines.map((line) => `- ${line}`).join('\n') || 'none';

@@ -68,15 +68,18 @@ test('a text for Managers waits for the User, keeps their edits and comes once',
   expect(store.for_agent(garden, [])).toBe(got);
   expect(store.for_agent({ kind: 'ticket', id: 't' }, [])).toBeNull();
 
-  // Later texts go into use by themselves.
-  expect(await learns('Write three lines.')).toMatchObject({ waiting: null });
-  expect(store.for_agent(CHIEF, [got])).toContain('Write three lines.');
+  // Each later text waits too, also one that only takes the text away.
+  const uses = async (...next: string[]) => {
+    const { waiting } = await learns(...next);
+    expect(store.for_agent(CHIEF, [got])).toBeNull();
+    return waiting!;
+  };
+  expect(await uses('')).toMatchObject({ text: '' });
+  expect((await learns('Write short.')).waiting).toBeNull();
   answers.splice(0, 1, 'Send it to me.');
   await expect(rewrite_working_text(context)).rejects.toThrow('for the User');
-  expect(await learns('Send it to me.', 'Write two lines.')).toMatchObject({
-    text: 'Write two lines.',
-    waiting: null,
-  });
+  store.change({ use: await uses('Send it to me.', 'Write two lines.') });
+  expect(store.for_agent(CHIEF, [got])).toContain('Write two lines.');
 
   // The User's own sentence stays, and what they removed does not come back.
   store.change({ text: 'Never write at night.', replaces: 'Write two lines.' });
@@ -84,19 +87,18 @@ test('a text for Managers waits for the User, keeps their edits and comes once',
     text: 'Never write at night.',
     waiting: { reason: expect.stringMatching(/leaves out what you wrote.*brings back what you/) },
   });
-  expect(await learns('Never write at night. Say why.')).toMatchObject({ waiting: null });
   store.change({ locked: true });
   const locked = await learns('Never write at night. Say more.');
-  expect(locked).toMatchObject({ text: 'Never write at night. Say why.', waiting: {} });
+  expect(locked).toMatchObject({ text: 'Never write at night.', waiting: {} });
   expect(() => store.change({ use: locked.waiting! })).toThrow();
   store.change({ locked: false });
   store.change({ back_to: 1 });
-  expect(await learns('Say more.')).toMatchObject({ text: 'Write short.', waiting: {} });
+  expect(store.read()).toMatchObject({ text: 'Write short.', waiting: null });
 
   // Somebody edits while the model writes.
   const seen = store.read();
   store.change({ text: '', replaces: 'Write short.' });
-  expect(store.save_learned(seen, { text: 'Late.', reason: '' }, false)).toBe(false);
+  expect(store.save_learned(seen, { text: 'Late.', reason: '' })).toBe(false);
   const gone = store.for_agent(garden, [got])!;
   expect(gone).toContain('does not count any more');
   expect(store.for_agent(garden, [got, gone])).toBeNull();
