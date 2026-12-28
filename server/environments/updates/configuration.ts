@@ -14,8 +14,8 @@ export const DATABASE_BACKUP_BYTES_PER_SECOND = 20_000_000;
 export const DATABASE_BACKUP_FLOOR_SECONDS = 120;
 export const INSTALLER_LAUNCH_TIMEOUT_SECONDS = 30;
 /**
- * From the end of the launch to the claim of the installer. Two Macs needed more than 5 seconds,
- * and no start has a measured end. Messages are refused during this time.
+ * From the end of the launch to the claim of the installer. A Mac normally needs 0.3 seconds, and
+ * two needed more than 5. Messages are refused during this time.
  */
 export const INSTALLER_START_SECONDS = 60;
 export const INSTALLER_OBSERVATION_SECONDS = 10;
