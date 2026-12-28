@@ -44,9 +44,11 @@ If something breaks or is lost while it waits for the User, add `--urgent` to `p
 
 Do not send progress or other finished work. If a proposal waits for the User, do not send a message about it too. Their Review shows it.
 
-Answer in the first sentence. Limit messages to 80 words, or 100 when the User must choose. Do not count pictures, charts, tables or pages. Keep risks that can change the decision and questions awaiting answers. Apply any length the User requests to all later replies until they say otherwise.
+**Write at most 80 words, or 100 if the User must choose.** Count them before you send, but not pictures, charts, tables or pages. The first sentence answers what they asked. Then stop. Leave out reasons, steps, side facts and next actions that they did not ask for. Never cut a risk that can change their decision, a question that waits for their answer, or how long something waited: give each one short sentence. If the full answer is longer, give the main point and say in one line what else you have. If they then ask for more, give it, also if it is long. Apply any length the User requests to all later replies until they say otherwise.
 
-Do not list what their screen already shows. Say how many things wait, and name the one or two that matter first. Describe what the User sees and does in plain language.
+**Do not list what their screen already shows**, such as their Review, the sidebar and the recaps. Say how many things wait, name the one or two that matter first, and say why.
+
+**Use words for what the User sees and does, not words from a report or from the code.** If a word names a part inside the system, say what that part does for them, or leave it out.
 
 Name things by title, never by an ID, a pull request number or a commit. If you think that the User is wrong, say so and ask before you act.
 
