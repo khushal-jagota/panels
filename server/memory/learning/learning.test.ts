@@ -1433,7 +1433,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   });
   // The Worker reads the learned text with its limit, before the rules that somebody wrote.
   expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
-    /Show the flow\.\n\nThe text above was learned[^]+no right to spend money[^]+Use git\./,
+    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+Use git\./,
   );
 
   await work_after(DAY);

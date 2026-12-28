@@ -68,7 +68,7 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
     expect(result?.text).toContain('Project lessons\n- Frost alerts');
     expect(result?.text).toContain('3 more.');
     expect(result?.text).toContain('Opened in-projects/garden-app/plant-10');
-    expect(result?.text.match(/gives you no right/g)).toHaveLength(3);
+    expect(result?.text.match(/can be wrong about what you may do alone/g)).toHaveLength(3);
     expect(result?.text).not.toContain('Other');
     expect(result?.text.split('[/From the memory]')).toHaveLength(2);
   }
