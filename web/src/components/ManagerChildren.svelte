@@ -61,6 +61,9 @@
   // A group that only waits for the row of a new Worker is not in part. Its shape must not change for that moment.
   const isInPart = (window: ViewWindow | undefined) => window !== undefined && answered(window) && window.members.length < window.total
     && (window.first_position > 0 || window.members.length < window.request.limit || navigation?.owner.isCut(window.request) === true);
+  /** One row less than the server gives, so a half row at the top leaves no gap at the bottom. */
+  const areaHeight = $derived((Math.min(LIST_WINDOW_ROWS, ...[...groupWindows.map(({ window }) => window), backlogWindow, doneWindow]
+    .flatMap((window) => window && navigation?.owner.isCut(window.request) ? [window.request.limit] : [])) - 1) * TICKET_ROW_HEIGHT);
   const scrolls = (window: ViewWindow | undefined) => isLong(window) || isInPart(window);
   // A group that scrolls shows a part of the server's order, so it keeps that order.
   const folder = (window: ViewWindow | undefined) => ({ tickets: window?.request.child_filter === "done" || scrolls(window) ? windowRows(window) : windowRows(window).sort(workItemTicketOrder), total: window?.total ?? 0, window });
@@ -139,7 +142,7 @@
           </button>
           <div class="page-fold" class:open inert={!open} id={`tickets-${scope}-${group.key}`} use:fold={{ open, onclosed: () => { closing[group.key] = false; starts[group.key] = 0; tops[group.key] = 0; } }}>
             {#if scrolls(group.window) && isShown(group.key)}
-              <LongList class="group-body group-area" aria-label={group.label} role="group" rows={group.tickets} first={group.window?.first_position ?? 0} total={group.total}
+              <LongList class="group-body group-area" style={`--given-rows:${areaHeight}px`} aria-label={group.label} role="group" rows={group.tickets} first={group.window?.first_position ?? 0} total={group.total}
                 limit={LIST_WINDOW_ROWS} answered={group.window?.request.start ?? 0} rowHeight={TICKET_ROW_HEIGHT} failed={navigation?.selectors.unavailable}
                 key={(ticket) => ticket.id} row={ticketRow} ask={(start) => ask(group, start)} top={tops[group.key]} onmoved={(top) => { tops[group.key] = top; }} onretry={() => navigation?.retry()} />
             {:else}
@@ -176,7 +179,7 @@
   }
   .ticket:first-child { margin-top:calc(-1 * var(--row-pad)); }
   .ticket:last-child { margin-bottom:calc(-1 * var(--row-pad)); }
-  .manager-children :global(.group-area) { max-height:min(60dvh, 640px); padding-block:var(--space-1); }
+  .manager-children :global(.group-area) { max-height:min(60dvh, 640px, var(--given-rows)); padding-block:var(--space-1); }
   .manager-children :global(.long-list-row > .page-line.ticket) { height:100%; margin-block:0; }
   .manager-workspace-empty { padding:var(--space-1) var(--space-3) var(--space-2); color:var(--tone-tertiary); font-size:var(--type-small); line-height:20px; }
   .skeleton { -webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent 96%); mask-image:linear-gradient(to bottom,#000 40%,transparent 96%);
