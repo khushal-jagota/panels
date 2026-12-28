@@ -71,7 +71,7 @@ function fit_card(card: HTMLElement, wide: boolean, k: number) {
   for (const smallest of [.76, .5]) { card.classList.toggle("breaks", smallest < .6); for (let size = 1; size >= smallest; size -= .04) { set("--fit", size.toFixed(2)); if (fits()) return; } }
 }
 
-export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wall: string; you: string }, leave: () => void, more: { older?: { month: string; name: string; open: () => void }; save?: (picture: Blob, name: string) => void; quiet?: boolean; film?: boolean; /** The story is one part of a longer page. */ inside?: boolean; /** The cover starts as a present that opens. */ present?: boolean; words?: Partial<Words> } = {}): Promise<Player> {
+export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wall: string; you: string }, /** Without it, a person cannot close the story. */ leave: (() => void) | null, more: { older?: { month: string; name: string; open: () => void }; save?: (picture: Blob, name: string) => void; quiet?: boolean; film?: boolean; /** The story is one part of a longer page. */ inside?: boolean; /** The cover starts as a present that opens. */ present?: boolean; words?: Partial<Words> } = {}): Promise<Player> {
   const { older, quiet, inside } = more, { data, month } = dressed(named(all, !!quiet)), own = { ...WORDS, ...more.words };
   for (const key of ["kicker", "credit"] as const) own[key] = own[key].replace("{lead}", nameOf(data.staff[0].character));
   const list = pages(data, own, month); if (more.present) Object.assign(list[0], { scene: SCENES.present, draws: { name: data.name, title: own.title } }); const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -110,7 +110,7 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
   const forward = () => { if (now < list.length - 1) show(now + 1); else { cheer = life; if (still.matches) draw(now, 99); } }, back = () => show(now - 1);
   function tick(time: number) { frame = 0; const step = Math.min(.05, (time - clock) / 1000 || 0); clock = time; if (slide < 1) { slide = Math.min(1, slide + step / .5); place(); } if (slide > .62) t += step; life += step; draw(now, t); if (!still.matches && !document.hidden && seen) run(); }
   function run() { if (!frame && !still.matches && !gone) { clock = performance.now(); frame = requestAnimationFrame(tick); } }
-  const away = (then = leave) => { if (gone) return; gone = true; cancelAnimationFrame(frame); size.disconnect(); view.disconnect(); keys.removeEventListener("keydown", key as EventListener); document.removeEventListener("visibilitychange", run); root.remove(); then(); };
+  const away = (then = leave) => { if (gone) return; gone = true; cancelAnimationFrame(frame); size.disconnect(); view.disconnect(); keys.removeEventListener("keydown", key as EventListener); document.removeEventListener("visibilitychange", run); root.remove(); then?.(); };
   /** The page as a tall picture, with the address on it. The person sees it before anyone else can. */
   let sheet: HTMLElement | null = null, address = "";
   const shut = () => { sheet?.remove(); sheet = null; URL.revokeObjectURL(address); root.querySelector<HTMLElement>(".send")?.focus({ preventScroll: true }); };
@@ -136,6 +136,8 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
   }
   async function send() {
     if (sheet) return; const page = list[now], panel = sheet = document.createElement("div"); panel.className = "sheet"; panel.style.setProperty("--ledge", page.look.ledge); panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Share this page"); root.append(panel);
+    // The press that closes this view must not also turn the page behind it.
+    for (const kind of ["pointerdown", "pointerup", "click"]) panel.addEventListener(kind, (e) => e.stopPropagation());
     const hidden = Object.assign(document.createElement("div"), { className: "wrapped-hidden" }); (document.querySelector(".wrapped")!.parentElement ?? document.body).append(hidden); let canvas: HTMLCanvasElement;
     try { keepAwake(true); const copy = await playWrapped(hidden, all, assets, () => {}, { quiet: true, words: own }); copy.hold(now, 99); canvas = pagePicture(hidden.querySelectorAll("section")[now], page.look, page.scene.class === "over", ledge(now)); copy.away(); } finally { keepAwake(false); hidden.remove(); }
     const picture = await new Promise<Blob>((done) => canvas.toBlob((made) => done(made!), "image/png")); if (sheet !== panel) return; address = URL.createObjectURL(picture);
@@ -145,7 +147,7 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
   root.addEventListener("pointerdown", (e) => { from = { x: e.clientX, y: e.clientY }; });
   root.addEventListener("pointerup", (e) => { if (!from || sheet) return; const x = e.clientX - from.x, y = e.clientY - from.y; from = null; if (Math.abs(x) > 44 && Math.abs(x) > Math.abs(y) * 1.4) { swiped = performance.now(); if (x < 0) forward(); else back(); } });
   root.addEventListener("click", (e) => { if (sheet) return; if (performance.now() - swiped < 350) return; const button = (e.target as Element).closest("button"); if (button?.classList.contains("send")) { e.stopPropagation(); void send(); } else if (button?.classList.contains("leave")) away(); else if (button?.classList.contains("older")) away(older!.open); else if (button?.hasAttribute("data-next")) { if (now === list.length - 1) show(0, 1); else forward(); } else if (button) back(); else if (e.clientX - root.getBoundingClientRect().x < root.getBoundingClientRect().width * .3) back(); else forward(); });
-  const key = (e: KeyboardEvent) => { if (e.metaKey || e.ctrlKey || e.altKey) return; const button = (e.target as Element).closest?.("button"); if (sheet) { if (e.key !== "Escape") return; shut(); } else if (e.key === "Escape") { if (inside) return; away(); } else if (["ArrowRight", "PageDown"].includes(e.key) || ([" ", "Enter"].includes(e.key) && !button)) forward(); else if (["ArrowLeft", "PageUp"].includes(e.key)) back(); else return; e.preventDefault(); e.stopPropagation(); };
+  const key = (e: KeyboardEvent) => { if (e.metaKey || e.ctrlKey || e.altKey) return; const button = (e.target as Element).closest?.("button"); if (sheet) { if (e.key !== "Escape") return; shut(); } else if (e.key === "Escape") { if (inside || !leave || e.repeat) return; away(); } else if (["ArrowRight", "PageDown"].includes(e.key) || ([" ", "Enter"].includes(e.key) && !button)) forward(); else if (["ArrowLeft", "PageUp"].includes(e.key)) back(); else return; e.preventDefault(); e.stopPropagation(); };
   const keys = inside ? root : window; if (!quiet) keys.addEventListener("keydown", key as EventListener); const view = new IntersectionObserver(([one]) => { seen = one.isIntersecting; if (seen) run(); }); if (inside) view.observe(root); document.addEventListener("visibilitychange", run);
   const size = new ResizeObserver(() => { rooms.fill(null); place(); draw(now, t); }); size.observe(root);
   if (still.matches) t = 99; else if (inside) t = life = 2.2; // A visitor sees the people at once.
