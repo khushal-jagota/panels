@@ -381,19 +381,20 @@ export function filing_tools(
   const refused = new Set<string>();
   const held = new Map<string, { words: string[]; saved: boolean }>();
   const unsaved = new Map<string, Set<string>>();
-  let unidentified = false;
+  const unidentified = new Set<string | null>();
   function track_write(slug: string, items: ReturnType<typeof read_remark>[]) {
     const words = unsaved.get(slug) ?? new Set<string>();
-    if (!items.length) unidentified = true;
+    if (!items.length) unidentified.add(slug);
     for (const item of items) {
       if (item?.note === note && routes.some((route) => route.words.includes(item.words)))
         words.add(item.words);
-      else unidentified = true;
+      else unidentified.add(slug);
     }
     unsaved.set(slug, words);
   }
   const filed = new Map<string, string[]>();
   const record = (slug: string, content: string) => {
+    unidentified.delete(slug);
     filed.set(
       slug,
       remarks_of(content).flatMap((line) => {
@@ -409,7 +410,7 @@ export function filing_tools(
   const save = with_free_addresses(use);
   const command: MemoryTools['use'] = async (name, input) => {
     if (!is_record(input)) {
-      if (name === 'put_page') unidentified = true;
+      if (name === 'put_page') unidentified.add(null);
       return fail('A command needs its arguments.');
     }
     if (name !== 'put_page') {
@@ -428,7 +429,7 @@ export function filing_tools(
       return result;
     }
     if (typeof input.content !== 'string' || typeof input.slug !== 'string') {
-      unidentified = true;
+      unidentified.add(typeof input.slug === 'string' ? input.slug : null);
       return fail('Use put_page with the complete page.');
     }
     const { slug } = input;
@@ -535,6 +536,7 @@ export function filing_tools(
           }),
           saved: false,
         };
+        for (const quote of status.words) unsaved.get(slug)!.add(quote);
         held.set(slug, status);
         for (const line of additions) {
           const match = /^- \*\*(\d{4}-\d\d-\d\d)\*\* \| (.+?) — (.+)$/.exec(line);
@@ -567,11 +569,15 @@ export function filing_tools(
     record(slug, saved.content);
     return reply({ slug, revision: saved.revision });
   };
+  const held_for = (words: string[]) =>
+    [...held.keys()].some((slug) => {
+      const quotes = unsaved.get(slug);
+      return !quotes || unidentified.has(slug) || words.some((quote) => quotes.has(quote));
+    });
   const failed = (words: string[]) =>
-    unidentified ||
-    [...held.keys()].some((slug) => !unsaved.has(slug)) ||
+    unidentified.size > 0 ||
     [...unsaved.values()].some((quotes) => words.some((quote) => quotes.has(quote)));
-  return { command, failed, refused, filed, held };
+  return { command, failed, refused, filed, held, held_for };
 }
 
 export interface PageCheckOptions {

@@ -657,7 +657,7 @@ export class Learning {
         .filter(({ point, project, words }) => {
           const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
           const decision = decisions.find((one) => is_record(one) && one.thing === n);
-          if (!decision) return true;
+          if (!decision || tools.held_for(words)) return true;
           if (decision.did === 'no project') {
             if (tools.failed(words)) return true;
             const missing = this.#not_filed(note);

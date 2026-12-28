@@ -687,6 +687,59 @@ async function omissions_after_failed_writes() {
   }
 }
 
+// Risk: a second page hides a held summary, or a corrected quotation blocks an unrelated omission.
+async function filing_after_a_refusal() {
+  const first = 'taste/colors';
+  const second = 'taste/posters';
+  for (const kind of ['made', 'added', 'corrected', 'other address', 'no address']) {
+    const held = kind === 'made' || kind === 'added';
+    const replies: boolean[] = [];
+    const trial = learning_with(async ({ use, text }) => {
+      if (!use) return { things: [point('Keep blue.'), point('Print once.')] };
+      const put = async (slug: string | undefined, words: string) => {
+        const answer = await use('put_page', {
+          slug,
+          expected_revision: slug === second && kind === 'made' ? undefined : 'r',
+          content: lesson('Blue.', remark(NOTE_LINK.exec(text)![0], words)),
+        });
+        replies.push(answer.is_error);
+      };
+      await put(kind === 'no address' ? undefined : first, held ? 'Keep blue.' : 'Wrong words.');
+      const saved = held || kind === 'other address' ? second : first;
+      await put(saved, 'Keep blue.');
+      return (
+        JSON.stringify({
+          things: [
+            { thing: 1, did: kind === 'made' ? 'made' : 'added', pages: [saved] },
+            { thing: 2, did: 'left out', reason: 'temporary' },
+          ],
+        }) + '\nDONE'
+      );
+    });
+    trial.pages.set(first, lesson('Colors.'));
+    if (kind === 'added' || kind === 'other address') trial.pages.set(second, lesson('Posters.'));
+    if (held) trial.heldPages.add(first);
+    const id = add_invented_ticket(
+      trial.database,
+      ticket({ talk: [{ by: 'user', text: 'Keep blue. Print once.' }] }),
+    );
+    await trial.work_after();
+    expect(replies).toEqual([true, false]);
+    const note = [...trial.pages.keys()].find((slug) => slug.startsWith('sources/notes/'))!;
+    const pending = new LearningQueue(trial.database).pending(note).points;
+    if (kind === 'corrected') expect(trial.state(id)).toMatchObject({ state: 'done' });
+    else {
+      expect(pending).toHaveLength(1);
+      expect(pending![0]).toContain(held ? '### Thing 1' : '### Thing 2');
+    }
+    if (held) {
+      expect(trial.pages.get(first)).toContain('Colors.');
+      expect(trial.pages.get(second)).toContain('Keep blue.');
+    }
+    await close();
+  }
+}
+
 // Risk: two filings work on the same page. A retry loses a remark or files it twice.
 test('a filing retries only unfinished points and checks every quotation', async () => {
   const texts: string[] = [];
@@ -1027,6 +1080,7 @@ test('a filing retries only unfinished points and checks every quotation', async
   await filing_times_and_form();
   await close();
   await omissions_after_failed_writes();
+  await filing_after_a_refusal();
   await filing_without_a_project();
   await close();
   await filing_with_a_wider_reading();
