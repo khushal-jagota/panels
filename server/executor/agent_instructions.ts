@@ -27,6 +27,8 @@ export function prompt_text(text: string, sender: string | null | undefined): st
   if (sender === 'Regular Staff deployment recovery') return hints(text);
   if (sender === WORKER_STEP_SENDER_LABEL) {
     const step = text.replace(/(?:\. It is at Stage |Re-read your Ticket with )[^\n]*/, hints);
+    if (step.startsWith('You are part-way through a step on ticket '))
+      return after(step, '[/Ticket workflow guidance]');
     return step.endsWith('[/How to file this proposal]')
       ? after(step, '[How to file this proposal]')
       : step;
