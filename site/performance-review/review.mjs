@@ -146,7 +146,7 @@ function covered() {
     from = Math.max(from, first === Infinity ? 0 : first);
   }
   const day = new Date(Math.min(from, TO - 1)), month = Math.min(11, day.getMonth() + (day.getDate() > 15 ? 1 : 0)); // A last bit of November is not a month.
-  return { month, from: Math.max(from === TO ? 0 : from, +new Date(YEAR, month, 1)), name: month === 0 ? String(YEAR) : month === 11 ? 'December' : `${short(+new Date(YEAR, month, 1)).slice(2)} to Dec` };
+  return { month, from: Math.max(from >= TO ? 0 : from, +new Date(YEAR, month, 1)), name: month === 0 ? String(YEAR) : month === 11 ? 'December' : `${short(+new Date(YEAR, month, 1)).slice(2)} to Dec` };
 }
 
 const MOST = 8; // A story has at most eight screens.
@@ -204,7 +204,8 @@ if (!process.argv[2]) {
   if (size > 2) console.error(`Reading ${size.toFixed(0)} GB of records. This takes a few minutes.`);
   read_claude(); read_codex();
   const facts = review_facts();
-  if (facts.facts.length < 3) { console.log(`There is not enough of ${facts.name} on this computer for a good story yet: ${said.length} messages. Tell the person that, and stop.`); process.exit(); }
+  const [{ value: typed }] = facts.numbers;
+  if (facts.facts.length < 3 || typed === '0') { console.log(`There is not enough of ${facts.name} on this computer for a good story yet: ${typed} messages. Tell the person that, and stop.`); process.exit(); }
   writeFileSync(join(HERE, 'facts.json'), JSON.stringify(facts, null, 1));
   const see = { darwin: 'open', win32: 'start' }[process.platform] ?? 'xdg-open';
   console.log(`${recipe(facts, { faults: [] }, setting(facts))}
