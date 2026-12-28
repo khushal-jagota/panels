@@ -388,6 +388,7 @@ export type IpcRequest = {
 };
 export type IpcResponse = {
   error: JsonObject | null;
+  receipt?: ReceiptDisposition;
   request_id: string;
   result: JsonObject | null;
   unconfirmed?: UnconfirmedCliResult | null;

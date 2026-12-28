@@ -350,6 +350,7 @@ test('reads wait through a temporary server failure, and a write keeps its uncer
     expect(response).toMatchObject({
       result: null,
       error: null,
+      receipt: 'uncertain',
       unconfirmed: { submission_id: 'original-write', acceptance: 'unconfirmed' },
     });
     lookup.mockReturnValue({

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
+import type { IpcResponse } from '../../../executor/wire.generated.ts';
 import { open_record, type Facts } from '../record/index.ts';
 import { read_requests } from './read.ts';
 import { create_requests, type RunProgram } from './run.ts';
@@ -10,8 +11,14 @@ const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+const unconfirmed = (publication: 'unknown' | 'preparing' | 'queued'): Partial<IpcResponse> => ({
+  unconfirmed: { request_id: '', submission_id: '', publication },
+});
+const NEVER_ARRIVED = unconfirmed('unknown');
 function setup(
   answer: (args: readonly string[]) => { code: number | null; stdout: string; stderr?: string },
+  /** What the machine code knows of a write. Null: it is away. */
+  kept: () => Partial<IpcResponse> | null = () => NEVER_ARRIVED,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'cloud-requests-')));
   roots.push(root);
@@ -28,8 +35,15 @@ function setup(
     const record = open_record(folder);
     return create_requests({
       ...{ record, run, artifacts, folder, checkout: root },
-      forget_answer: async () => {},
-      wait: async () => {},
+      async ask_machine(question, write_id) {
+        const answer = { request_id: '', result: null, error: null };
+        if (question === 'forget_answer') return answer;
+        ran.push({ program: 'machine', args: [question], write_id });
+        const known = kept();
+        if (!known) throw new Error('The machine code is away.');
+        return { ...answer, ...known };
+      },
+      wait: async (_ms, signal) => signal.throwIfAborted(),
     });
   };
   const text = 'message';
@@ -44,13 +58,12 @@ function setup(
       requests: {},
     },
   });
-  const ask = (command: string, words: string | null = null, place = 1) =>
-    open().run_request(
-      { command, text: words },
-      place,
-      'needs_count',
-      new AbortController().signal,
-    );
+  const ask = (
+    command: string,
+    words: string | null = null,
+    place = 1,
+    signal = new AbortController().signal,
+  ) => open().run_request({ command, text: words }, place, 'needs_count', signal);
   const saved = (place = 1) =>
     (JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as Facts).open!.requests[place];
   return { root, artifacts, folder, ran, ask, saved };
@@ -77,66 +90,93 @@ test('only a correct last block for this message gives requests', () => {
 
 // Risk: a stop between the write and its saved answer sends a message two times, or loses it.
 test('after a stop, a write is asked for by its ID and does not run again', async () => {
-  const unconfirmed = (publication: string) => ({
-    code: 3,
-    stdout: JSON.stringify({ publication }),
-  });
   for (const arrived of [true, false]) {
     let cut = true;
-    const { ran, ask } = setup((args) => {
-      if (cut) throw new Error('The program stopped.');
-      if (args[0] === 'executor' && !arrived) return unconfirmed('unknown');
-      return { code: 0, stdout: 'sent' };
-    });
+    const { root, artifacts, ran, ask } = setup(
+      () => {
+        if (cut) throw new Error('The program stopped.');
+        return { code: 0, stdout: 'sent' };
+      },
+      () => (arrived ? { receipt: 'accepted', result: { state: 'sent' } } : NEVER_ARRIVED),
+    );
     await expect(ask('send-message --owner', 'Hello.')).rejects.toThrow('stopped');
     cut = false;
-    expect(await ask('send-message --owner', 'Hello.')).toBe('sent');
-    expect(await ask('send-message --owner', 'Hello.')).toBe('sent');
-    expect(ran.map(({ args }) => args[0])).toEqual([
-      'send-message',
-      'executor',
-      ...(arrived ? [] : ['send-message']),
-    ]);
+    // What is wrong only now does not change what ran.
+    if (arrived) symlinkSync(root, join(artifacts, 'out'));
+    const result = arrived ? '{"state":"sent"}' : 'sent';
+    expect(await ask('send-message --owner', 'Hello.')).toBe(result);
+    expect(await ask('send-message --owner', 'Hello.')).toBe(result);
     const id = ran[0]!.write_id;
     expect(id).toBeTruthy();
-    expect(ran[1]!.args[2]).toBe(id);
-    if (!arrived) expect(ran[2]!.write_id).toBe(id);
+    expect(ran.map(({ args, write_id }) => [args[0], write_id])).toEqual([
+      ['send-message', id],
+      ['retry', id],
+      ...(arrived
+        ? []
+        : [
+            ['retry', id],
+            ['send-message', id],
+          ]),
+    ]);
   }
 });
 
 // Risk: a write that still waits counts as done or as failed, and the Worker asks for it again.
-test('a write has a result only after the home answered', async () => {
-  const unconfirmed = (publication: string) => ({
-    code: 3,
-    stdout: JSON.stringify({ publication }),
-  });
-  const no_connection = { code: 2, stdout: 'unavailable' };
-  const ended = { code: null, stdout: '' };
-  for (const [ends, commands] of [
+test('a write has a result only after it ended', async () => {
+  const lost = { code: 3, stdout: '{"publication":"unknown"}' };
+  const refused = { code: 1, stdout: 'A recap has at most 80 characters.' };
+  const queued = unconfirmed('queued');
+  // The machine code refuses the question, and says nothing about the write.
+  const retired = { error: { code: 'agent_forbidden', message: 'unknown child' } };
+  const accepted = { receipt: 'accepted', result: { state: 'filed' } } as const;
+  const no = { receipt: 'refused', error: { message: 'Too long.' } } as const;
+  const uncertain = { ...queued, receipt: 'uncertain' } as const;
+  for (const [first, answers, commands, result] of [
+    [lost, [queued, unconfirmed('preparing'), accepted], 'write ask ask ask', '{"state":"filed"}'],
+    [lost, [retired, null, accepted], 'write ask ask ask', '{"state":"filed"}'],
     [
-      [unconfirmed('unknown'), unconfirmed('queued'), unconfirmed('preparing')],
+      lost,
+      [NEVER_ARRIVED, retired, uncertain],
       'write ask ask ask',
+      'It is not known if this ran.',
     ],
-    [[unconfirmed('unknown'), no_connection], 'write ask ask'],
-    [[ended, unconfirmed('unknown')], 'write ask write'],
-    [[no_connection, no_connection, unconfirmed('unknown')], 'write ask ask write'],
+    [{ code: null, stdout: '' }, [NEVER_ARRIVED, NEVER_ARRIVED], 'write ask ask write', 'filed'],
+    [refused, [retired, NEVER_ARRIVED, NEVER_ARRIVED], 'write ask ask ask write', 'filed'],
+    [refused, [no], 'write ask', 'A recap has at most 80 characters.'],
+    // `panels` itself refused it.
+    [
+      refused,
+      [NEVER_ARRIVED, NEVER_ARRIVED],
+      'write ask ask',
+      'A recap has at most 80 characters.',
+    ],
   ] as const) {
-    const left: { code: number | null; stdout: string }[] = [...ends];
-    const { ran, ask, saved } = setup(() => {
-      expect(saved()?.result).toBeUndefined();
-      return left.shift() ?? { code: 0, stdout: 'filed' };
-    });
-    expect(await ask('ticket propose', 'The count is 4.')).toBe('filed');
-    const asked = ran.map(({ args }) => (args[0] === 'executor' ? 'ask' : 'write')).join(' ');
+    const left = [first];
+    const kept: (Partial<IpcResponse> | null)[] = [...answers];
+    const { ran, ask, saved } = setup(
+      () => {
+        expect(saved()?.result).toBeUndefined();
+        return left.shift() ?? { code: 0, stdout: 'filed' };
+      },
+      () => kept.shift()!,
+    );
+    expect(await ask('ticket propose', 'The count is 4.')).toContain(result);
+    const asked = ran.map(({ args }) => (args[0] === 'retry' ? 'ask' : 'write')).join(' ');
     expect(asked).toBe(commands);
     expect(ran[0]!.args).toEqual(['ticket', 'propose', '--stage', 'needs_count']);
-    expect(saved()?.result).toBe('filed');
+    expect(saved()?.result).toContain(result);
   }
-  // `panels` itself refused it.
-  const { ask } = setup((args) =>
-    args[0] === 'executor' ? unconfirmed('unknown') : no_connection,
+  // A stop ends a command that still runs, and the write stays open.
+  const stop = new AbortController();
+  const { ask, saved } = setup(
+    () => {
+      stop.abort();
+      return { code: 1, stdout: '' };
+    },
+    () => queued,
   );
-  expect(await ask('ticket propose', 'The count is 4.')).toBe('unavailable');
+  await expect(ask('ticket propose', 'The count is 4.', 1, stop.signal)).rejects.toThrow();
+  expect(saved()).toEqual({ write_id: expect.any(String) });
 });
 
 // Risk: a cloud Worker merges into the default branch without the User's yes.
@@ -180,6 +220,7 @@ test('a request cannot leave its table or its artifacts', async () => {
     ['ticket create', '["x"]'],
     ['recap', `artifacts/%${'25'.repeat(5000)}2e./other.png`],
     ['ticket list --search "a\0b"', null],
+    [`ticket propose --read-note ${'9'.repeat(200_000)}`, 'x'],
     ['file put folder', 'x'],
     ['file get /etc/hostname', null],
     ['file put ../other', 'x'],

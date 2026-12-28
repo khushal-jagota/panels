@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
+import type { IpcResponse } from '../../executor/wire.generated.ts';
 import type { Maker, Sent, Start } from './contracts.ts';
 import { open_record } from './record/index.ts';
 import { create_requests } from './requests/run.ts';
@@ -19,6 +20,9 @@ const ask = (number: number, ...commands: string[]) =>
   }) +
   '\n```';
 
+const unconfirmed = (publication: 'unknown' | 'queued'): Partial<IpcResponse> => ({
+  unconfirmed: { request_id: '', submission_id: '', publication },
+});
 /** A maker that a test can cut, and a home that counts its writes. */
 function world(answers: Record<number, string>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'cloud-worker-')));
@@ -39,6 +43,10 @@ function world(answers: Record<number, string>) {
     lost: new Set<number>(),
     on_write: () => {},
     on_ticket: () => {},
+    /** While a write waits for the home. */
+    on_wait: () => {},
+    /** What the machine code knows of a write that began. */
+    kept: unconfirmed('unknown'),
   };
   const maker: Maker = {
     label: 'The cloud',
@@ -75,11 +83,12 @@ function world(answers: Record<number, string>) {
       },
       requests: create_requests({
         ...{ record, artifacts: root, folder: root, checkout: root },
-        forget_answer: async () => {},
-        wait: async () => {},
+        ask_machine: async () => ({ request_id: '', result: null, error: null, ...state.kept }),
+        async wait(_ms, signal) {
+          state.on_wait();
+          signal.throwIfAborted();
+        },
         async run(_program, args, { environment } = {}) {
-          if (args[0] === 'executor')
-            return { code: 3, stdout: '{"publication":"unknown"}', stderr: '' };
           const id = environment!.PANELS_WRITE_ID!;
           if (!seen.has(id)) state.writes.push(args[0]!);
           seen.add(id);
@@ -150,11 +159,17 @@ test('after a stop or at another Stage, nothing more runs and the Worker hears w
     };
     await expect(worker.turn('Count.', chat, abort.signal)).rejects.toThrow('cut');
     if (change === 'stage') state.stage = 'needs_other';
+    state.kept =
+      change === 'stage'
+        ? { receipt: 'accepted', result: { state: 'sent' } }
+        : unconfirmed('queued');
+    const second = change === 'stage' ? /This is done[^]*sent/ : /It is not known/;
     await turn('Go on.');
     expect(state.writes).toEqual(['recap', 'send-message']);
-    expect(state.sent.at(-1)![1]).toMatch(
-      /\[1\.1] recap\nThis is done\. Its result:\ndid recap\n\n\[1\.2] send-message --owner\nIt is not known[^]*\[1\.3] ticket create\nThis did not run\.\n\nGo on\.$/,
-    );
+    const told = state.sent.at(-1)![1].split(/\n\n(?=\[1\.)/);
+    expect(told[0]).toMatch(/\[1\.1] recap\nThis is done\. Its result:\ndid recap$/);
+    expect(told[1]).toMatch(second);
+    expect(told[2]).toBe('[1.3] ticket create\nThis did not run.\n\nGo on.');
   }
   // The stop comes before the answer, in the last request, or while the next message is made.
   for (const when of ['on_read', 'on_write', 'on_ticket'] as const) {
@@ -176,6 +191,24 @@ test('after a stop or at another Stage, nothing more runs and the Worker hears w
         : /did recap\n\nThe User stopped the turn here\.\n\nGo on\.$/,
     );
   }
+  // The new words still wait for a write of the turn before.
+  const { state, open, turn, chat } = world({ 1: ask(1, 'recap'), 2: 'Good.' });
+  state.on_write = () => {
+    throw new Error('cut');
+  };
+  await expect(turn('Count.')).rejects.toThrow('cut');
+  state.kept = unconfirmed('queued');
+  const worker = open();
+  const abort = new AbortController();
+  state.on_wait = () => {
+    void worker.stop();
+    abort.abort();
+  };
+  await expect(worker.turn('Paint it red.', chat, abort.signal)).rejects.toThrow();
+  await turn('Go on.');
+  expect(state.sent.at(-1)![1]).toMatch(
+    /It is not known if this ran[^]*Paint it red\.\n\nThe User stopped the turn here\.\n\nGo on\.$/,
+  );
 });
 
 // Risk: an unknown start makes a second task that works beside the first one.
