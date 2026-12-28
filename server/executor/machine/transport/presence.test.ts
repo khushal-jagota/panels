@@ -1,4 +1,6 @@
-import { staff_ready, STAFF_LAUNCHER } from '../../../installation/commands.ts';
+import { staff_ready } from '../staff.ts';
+import { home_command_wrapper } from '../../../installation/logic/home.ts';
+import { STAFF_LAUNCHER } from '../../../installation/commands.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,18 +17,37 @@ async function check_manager_cleanup_after_lease() {
   try {
     const bin = join(root, 'bin');
     await mkdir(bin);
-    const environment = { PLAN_APP_ROOT: root, PATH: bin + ':/usr/bin' };
+    const environment = {
+      HOME: root,
+      SHELL: '/bin/bash',
+      PLAN_APP_ROOT: root,
+      PATH: bin + ':/usr/bin',
+    };
+    const machine = join(root, 'machine/data');
+    const profile = join(root, '.bash_profile');
+    await writeFile(profile, 'export PATH="$HOME/bin:/usr/bin:/bin"\n');
     await writeFile(join(bin, 'panels'), '#!/bin/sh\n', { mode: 0o755 });
-    expect(staff_ready(environment)).toBe(false);
+    expect(await staff_ready(environment, machine)).toBe(false);
     await writeFile(join(bin, 'staff'), STAFF_LAUNCHER, { mode: 0o755 });
-    expect(staff_ready({ ...environment, PATH: '/other:' + bin })).toBe(false);
+    expect(await staff_ready({ ...environment, PATH: '/other:' + bin }, machine)).toBe(false);
+    const ready = await staff_ready(environment, machine);
+    await writeFile(profile, 'export PATH="$HOME/.local/bin:$HOME/bin:/usr/bin:/bin"\n');
+    const local = join(root, '.local/bin/staff');
+    await mkdir(join(root, '.local/bin'), { recursive: true });
+    await writeFile(local, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    expect(await staff_ready(environment, machine)).toBe(false);
+    await mkdir(join(root, 'app/bin'), { recursive: true });
+    await writeFile(join(root, 'app/bin/panels'), '#!/bin/sh\n', { mode: 0o755 });
+    await writeFile(local, home_command_wrapper(root, 'staff'));
+    expect(await staff_ready(environment, machine)).toBe(true);
+    expect(await staff_ready(environment, join(root, 'other/machine/data'))).toBe(false);
     const manager_cleanup = vi.fn(async () => {
       throw new Error('Manager folders are unreadable');
     });
     const ticket_cleanup = vi.fn(async () => {});
     const warn = vi.fn();
     const loop = new MachineLeaseLoop({
-      staff_command: staff_ready(environment),
+      staff_command: ready,
       can_sleep: () => false,
       client: {
         lease: async (request: { staff_command?: boolean }) => {

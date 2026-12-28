@@ -1,6 +1,6 @@
 /** Only this attempt's retained entries grant deletion authority. */
 import { randomUUID } from 'node:crypto';
-import { STAFF_COMMAND, add_staff } from './commands.ts';
+import { STAFF_COMMAND, staff_notice } from './commands.ts';
 import {
   constants,
   fchmodSync,
@@ -239,14 +239,21 @@ export class InstallationFiles {
   }
   async command(path: string, content: string): Promise<void> {
     const temporary = path + '.' + randomUUID();
-    await this.file(temporary, content, 0o755);
-    const proof = this.entries.get(temporary)!;
-    current_directory(proof.parent);
-    link_relative(proof.parent.fd, basename(temporary), basename(path));
-    this.entries.set(path, { ...proof, path });
-    unlink_relative(proof.parent.fd, basename(temporary));
-    this.entries.delete(temporary);
-    fsyncSync(proof.parent.fd);
+    try {
+      await this.file(temporary, content, 0o755);
+      const proof = this.entries.get(temporary)!;
+      current_directory(proof.parent);
+      link_relative(proof.parent.fd, basename(temporary), basename(path));
+      this.entries.set(path, { ...proof, path });
+    } finally {
+      const proof = this.entries.get(temporary);
+      if (proof) {
+        if (!this.entries.has(path)) await this.assert_owned(temporary);
+        unlink_relative(proof.parent.fd, basename(temporary));
+        this.entries.delete(temporary);
+        fsyncSync(proof.parent.fd);
+      }
+    }
   }
   async link(path: string, target: string): Promise<void> {
     const parent = await this.ensure_directory(dirname(path));
@@ -626,8 +633,15 @@ export async function install_home(
     const outside_home = service.files.filter((file) => !inside_home(file));
     await write_service_files(outside_home, files, deps);
     await write_start_links(service, files);
-    if (!request.skip_command_link)
+    if (!request.skip_command_link) {
       await files.command(command_link, home_command_wrapper(root_path));
+      const staff = join(deps.account_home, STAFF_COMMAND);
+      try {
+        await files.command(staff, home_command_wrapper(root_path, 'staff'));
+      } catch {
+        (deps.report_step ?? console.error)(staff_notice(staff));
+      }
+    }
     await service.start_home(deps.execution);
     if (!(await deps.healthy(request.port, request.revision, deps.execution.signal)))
       throw new Error(`The home did not report ready release ${request.revision}`);
@@ -639,13 +653,6 @@ export async function install_home(
     await service.start_auxiliaries(deps.execution);
     files.remove_tree(temporary, deps.execution);
     attempt.temporary = undefined;
-    if (!request.skip_command_link) {
-      add_staff(
-        join(deps.account_home, STAFF_COMMAND),
-        home_command_wrapper(root_path, 'staff'),
-        deps.report_step,
-      );
-    }
     return `http://127.0.0.1:${request.port}`;
   } catch (error) {
     return await abandon_installation(error, attempt);

@@ -1,4 +1,3 @@
-import { staff_ready } from '../../../installation/commands.ts';
 import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
@@ -525,7 +524,7 @@ export class MachineHostService {
       },
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
-      staff_command: staff_ready(adapters.environment),
+      staff_command: bindings.staff_command,
       mac_sources: this.mac_sources !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||

@@ -68,7 +68,8 @@ export async function missing_sandbox_tools(
 }
 
 /** Claude Code matches each command from its start, and only if it stands alone. */
-const COMMANDS = ALLOWED_PANELS_COMMANDS.flatMap((command) => [
+const PANELS = ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`);
+const BOTH = ALLOWED_PANELS_COMMANDS.flatMap((command) => [
   `panels ${command}:*`,
   `staff ${command}:*`,
 ]);
@@ -88,31 +89,35 @@ const ONLY_THE_USER =
 export const asks_first_settings = (
   has_sandbox: boolean,
   folder: string,
-): Pick<Settings, 'permissions' | 'sandbox' | 'autoMode'> => ({
-  autoMode: { hard_deny: ['$defaults', ONLY_THE_USER] },
-  permissions: {
-    allow: COMMANDS.map((command) => `Bash(${command})`),
-    // Two slashes start an absolute path.
-    deny: [`Edit(/${folder}/${OWNERSHIP_FILE})`],
-    ask: PROGRAM_SETTINGS.filter((name) => !asks_by_itself(name)).flatMap((name) => [
-      `Edit(/${folder}/${name})`,
-      `Edit(/${folder}/${name}/**)`,
-    ]),
-  },
-  sandbox: has_sandbox
-    ? {
-        enabled: true,
-        failIfUnavailable: true,
-        autoAllowBashIfSandboxed: true,
-        excludedCommands: COMMANDS,
-        filesystem: {
-          denyWrite: READ_ONLY_NAMES.filter((name) => !asks_by_itself(name)).map((name) =>
-            join(folder, name),
-          ),
-        },
-      }
-    : { enabled: false },
-});
+  staff = false,
+): Pick<Settings, 'permissions' | 'sandbox' | 'autoMode'> => {
+  const commands = staff ? BOTH : PANELS;
+  return {
+    autoMode: { hard_deny: ['$defaults', ONLY_THE_USER] },
+    permissions: {
+      allow: commands.map((command) => `Bash(${command})`),
+      // Two slashes start an absolute path.
+      deny: [`Edit(/${folder}/${OWNERSHIP_FILE})`],
+      ask: PROGRAM_SETTINGS.filter((name) => !asks_by_itself(name)).flatMap((name) => [
+        `Edit(/${folder}/${name})`,
+        `Edit(/${folder}/${name}/**)`,
+      ]),
+    },
+    sandbox: has_sandbox
+      ? {
+          enabled: true,
+          failIfUnavailable: true,
+          autoAllowBashIfSandboxed: true,
+          excludedCommands: commands,
+          filesystem: {
+            denyWrite: READ_ONLY_NAMES.filter((name) => !asks_by_itself(name)).map((name) =>
+              join(folder, name),
+            ),
+          },
+        }
+      : { enabled: false },
+  };
+};
 /** All of them work inside the same sandbox, and our settings ask in each one. */
 const ASKING_MODES = ['default', 'acceptEdits', 'auto'] as const;
 
@@ -121,6 +126,7 @@ export type ClaudeAccess =
   | {
       readonly asks_first: true;
       readonly mode?: string | undefined;
+      readonly staff_command?: boolean;
       readonly has_sandbox: boolean;
     };
 
@@ -132,5 +138,5 @@ export const access_mode = (access: ClaudeAccess): Options['permissionMode'] =>
 /** For a running Claude Code. Null takes our value away again. */
 export const access_settings = (access: ClaudeAccess, folder: string) =>
   access.asks_first
-    ? asks_first_settings(access.has_sandbox, folder)
+    ? asks_first_settings(access.has_sandbox, folder, access.staff_command)
     : { permissions: null, sandbox: { enabled: false }, autoMode: null };

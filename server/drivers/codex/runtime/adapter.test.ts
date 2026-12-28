@@ -253,10 +253,15 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
         ],
       }),
     );
-    const rules = await readFile(join(folder, '.codex/rules/panels.rules'), 'utf8');
+    const file = join(folder, '.codex/rules/panels.rules');
+    expect(await readFile(file, 'utf8')).not.toContain('"staff"');
+    await write_allowed_command_rules(folder, true);
+    const rules = await readFile(file, 'utf8');
     expect(rules).toContain('prefix_rule(pattern=["panels","ticket","show"], decision="allow")\n');
     expect(rules).toContain('prefix_rule(pattern=["staff","ticket","show"], decision="allow")\n');
     expect(rules.match(/^prefix_rule/gm)).toHaveLength(2 * ALLOWED_PANELS_COMMANDS.length);
+    await write_allowed_command_rules(folder, false);
+    expect(await readFile(file, 'utf8')).not.toContain('"staff"');
     expect(state.calls.find(([method]) => method === 'thread/start')![1]).toMatchObject({
       approvalPolicy: 'on-request',
       approvalsReviewer: 'auto_review',
