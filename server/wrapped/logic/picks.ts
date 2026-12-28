@@ -27,6 +27,8 @@ export interface Pick {
   readonly says: string;
   readonly values: Record<string, string>;
   readonly draws: Record<string, unknown>;
+  /** The words that the User approved for this story: the title, the turn and the note. */
+  readonly good_words: string;
   /** It has a place in each story. */
   readonly must?: boolean;
 }
@@ -191,6 +193,8 @@ export function own_phrase(
   return {
     id: 'own_phrase',
     scenes: ['strangers'],
+    good_words:
+      'You wrote “{own_phrase.phrase}” in {own_phrase.messages}. / Of {own_phrase.strangers} strangers, {own_phrase.strangers_who_wrote_it} ever wrote it.',
     tile: [count(n), `times “${phrase}”`],
     says: `The User wrote “${phrase}” in ${count(n)} messages. Of ${all} strangers in public chats with ChatGPT, ${others ? IN_WORDS[others]! : 'none'} ever wrote it.`,
     values: {
@@ -251,6 +255,7 @@ export function said_no(
   return {
     id: 'said_no',
     scenes: ['grid'],
+    good_words: `${is_sample ? 'We looked at {said_no.no} that you told us “no”. /' : 'The last {said_no.no} that you told us “no”,'} ${is_sample ? 'We' : 'we'} held on to our view ${held.length ? '{said_no.held}' : 'in none of them'}.${example ? ' / You: {said_no.you}. Us: {said_no.agent}.' : ''}`,
     tile: [`${count(held.length)} of ${count(all.length)}`, 'times we held on'],
     says: `${is_sample ? `In ${count(all.length)} of the times that the User told the staff “no”` : `The last ${count(all.length)} times that the User told the staff “no”`}, the staff held on to its view ${held.length ? times(held.length) : 'in none of them'}.${is_sample ? ' Do not say “the last”.' : ''}${example ? ` One of them. User: “${example.you}”. Staff: “${example.agent}”.` : ''}`,
     values: {
@@ -269,6 +274,7 @@ export function said_no_by_first_words(all: readonly No[]): Pick | null {
   return {
     id: 'said_no',
     scenes: ['grid'],
+    good_words: `The last {said_no.no} that you told us “no”, {said_no.gave_in} gave in at once. / ${held ? '{said_no.held}' : 'None'} held on.`,
     tile: [`${count(gave_in)} of ${count(all.length)}`, 'times we gave in at once'],
     says: `The last ${count(all.length)} times that the User told the staff “no”, ${count(gave_in)} answers of the staff gave in at once, with first words such as “you’re right”, “sorry” or “got it”. ${held ? `${count(held)} answers began by holding on to their view.` : 'No answer began with words that held on to its view.'} The other answers began with neither.`,
     values: {
@@ -379,6 +385,8 @@ export function word_that_went_away(
   return {
     id: 'word_that_went_away',
     scenes: ['gone'],
+    good_words:
+      'In {word_that_went_away.then} you wrote “{word_that_went_away.word}” in {word_that_went_away.messages}. / In {word_that_went_away.now}, in none.',
     tile: [count(best.n), `times “${best.word}” in ${then}`],
     says: `In ${then} the User wrote “${best.word}” in ${count(best.n)} messages. In ${today}, in none.`,
     values: { word: best.word, then, now: today, messages: unit(best.n, 'message') },
@@ -404,6 +412,7 @@ export function i_dont_care(lines: readonly Line[]): Pick | null {
   return {
     id: 'i_dont_care',
     scenes: ['shrug'],
+    good_words: `You wrote “I don’t care” in {i_dont_care.messages}.${went_on ? ' / In {i_dont_care.went_on} of them, you then went on for {i_dont_care.words} or more.' : ''}`,
     tile: [count(n), 'times “I don’t care”'],
     says: `The User wrote “I don’t care” in ${count(n)} messages.${went_on ? ` In ${count(went_on)} of them, the User then went on for 20 words or more.` : ''}`,
     values: {
@@ -434,6 +443,7 @@ export function in_one_breath(lines: readonly Line[], can_quote: CanQuote): Pick
   return {
     id: 'in_one_breath',
     scenes: ['breath'],
+    good_words: `Your longest sentence has {in_one_breath.words} and no full stop.${answer ? ' / Us: {in_one_breath.answer}.' : its ? ' / We answered in {in_one_breath.answer_words}.' : ''}`,
     tile: [unit(best.words, 'word'), 'in one sentence'],
     says: `The longest sentence of the User has ${count(best.words)} words and no full stop.${answer ? ` The answer of the staff began: “${answer}”.` : its ? ` The staff answered in ${unit(its, 'word')}.` : ''}`,
     values: {
@@ -469,6 +479,7 @@ export function who_is_right(
   return {
     id: 'you_are_right',
     scenes: ['towers'],
+    good_words: `We told you “you are right” in {you_are_right.staff}. / You told us in {you_are_right.user}.${last ? ' / Once you wrote {you_are_right.once}.' : ''}`,
     tile: [`${count(staff)} to ${count(user)}`, '“you are right”'],
     says: `The staff told the User “you are right” in ${count(staff)} messages. The User told them in ${user ? count(user) : 'none'}.${last ? ` Once the User wrote: “${last}”.` : ''}`,
     values: {
@@ -503,6 +514,7 @@ export function words_for_one(lines: readonly Line[], can_quote: CanQuote): Pick
   return {
     id: 'words_for_one',
     scenes: ['talk'],
+    good_words: `For each word that you wrote, we wrote {words_for_one.ratio}. / ${about ? 'Once you wrote {words_for_one.about}.' : 'That is {words_for_one.staff}. You wrote {words_for_one.user}.'}`,
     tile: [`${count(ratio)} to 1`, 'our words to yours'],
     says: `For each word that the User wrote, the staff wrote ${said}: ${count(ours)} words to ${count(yours)}.${about ? ` The User once wrote: “${about}”.` : ''}`,
     values: {
@@ -560,6 +572,7 @@ export function taking_so_long(lines: readonly Line[]): Pick | null {
   return {
     id: 'taking_so_long',
     scenes: ['sign'],
+    good_words: `You asked {taking_so_long.question} in {taking_so_long.chats}.${second ? ' / In {taking_so_long.other_chats} you asked {taking_so_long.other_question}.' : ''}`,
     tile: [unit(n, 'chat'), `with “${first[0]}”`],
     says: `The User asked “${first[0]}” in ${unit(n, 'chat')}.${second ? ` In ${count(second[1])} others, the User asked “${second[0]}”.` : ''}`,
     values: {
@@ -583,6 +596,8 @@ export function ai_forgot(lines: readonly Line[]): Pick | null {
   return {
     id: 'forget',
     scenes: ['pile'],
+    good_words:
+      'You made us forget everything {forget.times}. / Each time, we started from nothing.',
     tile: [count(n), 'times “/clear”'],
     says: `The User typed “/clear” or “/new” ${times(n)}. Each time the staff forgot the whole conversation and started from nothing.`,
     values: { times: unit(n, 'time') },
@@ -617,6 +632,8 @@ export function project_that_waited(
   return {
     id: 'came_back',
     scenes: ['calendar'],
+    good_words:
+      'You left {came_back.project} alone for {came_back.days}. / On {came_back.back}, you came back.',
     tile: [unit(days, 'day'), 'one project waited'],
     says: `The longest time that the User left a project alone and then came back: {came_back.project} waited ${unit(days, 'day')}, from ${date(best.left)} to ${date(best.back)}.${quote ? ` The User came back with the words “${best.text}”.` : ''}`,
     values: {
@@ -634,11 +651,14 @@ export function project_that_waited(
 const HABITS: readonly {
   character: string;
   does: string;
+  /** The same, said to the person. */
+  you: string;
   rule: (text: string, words: number) => boolean;
 }[] = [
   {
     character: 'racer',
     does: 'tells AI to go on',
+    you: 'tell AI to go on',
     rule: (text, words) =>
       words <= 8 &&
       /^\W*(?:continue|go on|keep going|carry on|next|more|again|now|done|go)\b/.test(text),
@@ -646,18 +666,21 @@ const HABITS: readonly {
   {
     character: 'wizard',
     does: 'says “actually”, “wait” or “instead”',
+    you: 'say “actually”, “wait” or “instead”',
     rule: (text) =>
       /\b(?:actually|wait|never ?mind|on second thought|scrap that|instead)\b/.test(text),
   },
   {
     character: 'officer',
     does: 'wants a check or a test, or finds a fault',
+    you: 'ask for a check or find a fault',
     rule: (text) =>
       /\b(?:check|test|verify|review|you sure|proof|wrong|incorrect|mistake)\w*\b/.test(text),
   },
   {
     character: 'painter',
     does: 'talks about colors and design',
+    you: 'talk about colors and design',
     rule: (text) =>
       /\b(?:colou?r\w*|design\w*|icons?|fonts?|layout|looks? (?:better|good|nicer)|beautiful|style|visual\w*|logo)\b/.test(
         text,
@@ -666,18 +689,26 @@ const HABITS: readonly {
   {
     character: 'centurion',
     does: 'gives orders of four words or fewer',
+    you: 'give orders of four words or fewer',
     rule: (_, words) => words <= 4,
   },
   {
     character: 'daisy',
     does: 'says please, thanks, cool and perfect',
+    you: 'say please, thanks, cool and perfect',
     rule: (text) =>
       /\b(?:please|pls|thanks|thank you|thx|sorry|cool|great|perfect|nice)\b/.test(text),
   },
-  { character: 'sage', does: 'writes 100 words or more', rule: (_, words) => words >= 100 },
+  {
+    character: 'sage',
+    does: 'writes 100 words or more',
+    you: 'write 100 words or more',
+    rule: (_, words) => words >= 100,
+  },
   {
     character: 'owl',
     does: 'asks and asks',
+    you: 'ask a question',
     rule: (text) => /\?|^\W*(?:why|what|how|where|who|when|is|are|can|do|does)\b/.test(text),
   },
 ];
@@ -694,6 +725,7 @@ export function shares_of(texts: readonly string[]): Record<string, number> {
 export interface Habit {
   readonly character: string;
   readonly does: string;
+  readonly you: string;
   /** Of 100 heavy users of ChatGPT, so many do it less often. */
   readonly more_than: number;
 }
@@ -704,10 +736,10 @@ export function character_of(
   seed: number,
 ): { readonly lead: Habit; readonly strongest: readonly Habit[] } {
   const shares = shares_of(of_person(lines).map(({ text }) => text));
-  const strongest = HABITS.map(({ character, does }) => {
+  const strongest = HABITS.map(({ character, does, you }) => {
     const steps = strangers.habits[character]!;
     const under = steps.filter((step) => step < shares[character]!).length;
-    return { character, does, more_than: Math.min(99, Math.max(0, under - 1) * 5) };
+    return { character, does, you, more_than: Math.min(99, Math.max(0, under - 1) * 5) };
   })
     .sort((a, b) => b.more_than - a.more_than || (a.character < b.character ? -1 : 1))
     .slice(0, 3);
@@ -717,14 +749,18 @@ export function character_of(
   return { lead: from[Math.abs(Math.trunc(seed)) % from.length]!, strongest };
 }
 /** The screen that says who leads the staff. `cast` holds who stands in the row, and the lead is the first. */
-export function who_you_are({ character, does, more_than }: Habit, cast: readonly unknown[]): Pick {
+export function who_you_are(
+  { character, does, you, more_than }: Habit,
+  cast?: readonly unknown[],
+): Pick {
   const others = more_than >= 50 ? `${more_than} of 100 people` : '';
   return {
     id: 'character',
     scenes: ['spotlight'],
+    good_words: `You are the {character.character}.${others ? ' / You {character.habit} more often than {character.others}.' : ''}`,
     tile: [`The ${character}`, 'your character'],
     says: `The character of the User is the ${character}, who ${does}.${others ? ` The User does that more often than ${more_than} of 100 heavy users of ChatGPT in public chats.` : ''}`,
-    values: { character, ...(others && { others }) },
+    values: { character, habit: you, ...(others && { others }) },
     draws: { cast },
     must: true,
   };

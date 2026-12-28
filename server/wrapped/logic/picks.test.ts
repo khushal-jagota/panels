@@ -11,6 +11,7 @@ import {
   taking_so_long,
   times_of_no,
   who_is_right,
+  who_you_are,
   word_that_went_away,
   words_for_one,
   type Line,
@@ -258,4 +259,42 @@ test('the habit chooses the character, and chance picks one of three', () => {
   expect(leads[0]!.strongest.map(({ character }) => character)).toContain('racer');
   expect(leads[0]!.strongest[0]!.more_than).toBeGreaterThanOrEqual(90);
   expect(character_of(lines, STRANGERS, 7)).toEqual(character_of(lines, STRANGERS, 7));
+});
+
+test('the good words name only values that the fact has', () => {
+  const said = [
+    ...often(12, (i) =>
+      chat(
+        12,
+        i + 1,
+        '> The menu is red.',
+        'no, it is green',
+        i % 2 ? '> Sorry.' : '> You’re right.',
+      ),
+    ),
+    ...often(6, (i) => chat(12, i + 1, '/clear', 'why is it taking so long')),
+    ...often(6, (i) =>
+      chat(12, i + 13, `move the ${THINGS[i]} if at all possible`, 'I don’t care'),
+    ),
+  ];
+  const all = times_of_no(said);
+  const { lead } = character_of(said, STRANGERS, 1);
+  const found = [
+    own_phrase(said, STRANGERS, yes),
+    said_no(all, [], yes),
+    said_no(all, [1], no, true),
+    said_no_by_first_words(all),
+    i_dont_care(said),
+    who_is_right(said, yes),
+    taking_so_long(said),
+    ai_forgot(said),
+    who_you_are(lead, undefined),
+  ];
+  for (const fact of found) {
+    expect(fact).not.toBeNull();
+    for (const [, id, key] of fact!.good_words.matchAll(/\{(\w+)\.(\w+)\}/g)) {
+      expect(id).toBe(fact!.id);
+      expect(Object.keys(fact!.values)).toContain(key);
+    }
+  }
 });

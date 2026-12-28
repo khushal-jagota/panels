@@ -90,8 +90,7 @@ export function facts_of_talk(
 }
 
 /** The player knows the staff and puts the character in front of them. */
-export const fact_of_character = (habit: Habit): Fact =>
-  as_fact(who_you_are(habit, []), { draws: {} });
+export const fact_of_character = (habit: Habit): Fact => as_fact(who_you_are(habit));
 /** The habit that chance picked from the strongest ones. */
 export function habit_of(talk: readonly Line[], seed: number): Habit | null {
   const enough = talk.filter(({ by }) => by === 'person').length >= ENOUGH_MESSAGES;

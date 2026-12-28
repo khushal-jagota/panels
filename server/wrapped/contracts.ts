@@ -44,6 +44,8 @@ export interface Fact {
   heard?: string[];
   /** Values that are private names. The writer does not see them, and a shared picture says these words. */
   hidden?: Record<string, string>;
+  /** The words that the User approved for it. The writer keeps them or beats them. */
+  good_words?: string;
   /** Its quoted values are words of the person or of the staff. Otherwise they are titles of jobs, and a shared picture hides those. */
   quotes_talk?: boolean;
   /** It has a place on each page. */
