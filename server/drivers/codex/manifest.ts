@@ -36,6 +36,7 @@ export const codex_manifest: DriverManifest = {
   shared_service_arguments: ['app-server', '--managed-daemon'],
   install: { release_check: true, darwin_path_executable: true },
   account_install: { kind: 'npm', package: '@openai/codex', tells_progress: true },
+  reports_compaction: true,
   memory: {
     small_model_family: 'luna',
     middle_model_family: 'sol',

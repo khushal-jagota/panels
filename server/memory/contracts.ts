@@ -292,9 +292,12 @@ export interface Talk {
   readonly turns: readonly { readonly by: 'user' | 'assistant'; readonly text: string }[];
   /** What the memory already brought and the agent still has. */
   readonly brought: readonly string[];
+  /** The part of it from the last day, for an agent that does not say when it forgets. */
+  readonly brought_today: readonly string[];
 }
 /** The text that the agent gets beside a message. */
 export interface BroughtPages {
+  /** Zero when only the text about how to work with the User comes. */
   readonly pages: number;
   readonly text: string;
 }
@@ -322,3 +325,35 @@ export interface ChosenModels {
   readonly middle: AgentModel;
   readonly small_model_takes_facts: boolean;
 }
+
+export interface WorkingTextVersion {
+  readonly version: number;
+  readonly saved_at: number;
+  readonly saved_by: 'owner' | 'memory';
+  readonly reason: string | null;
+  readonly text: string;
+  /** The version that the User brought back with this one. */
+  readonly went_back_to?: number;
+}
+export interface WaitingWorkingText {
+  readonly text: string;
+  /** Why the memory wrote it, or why it did not go into use. */
+  readonly reason: string;
+}
+/** How the User wants The Boss and all Managers to work with them. */
+export interface WorkingText {
+  /** In use now. Empty when there is none. */
+  readonly text: string;
+  readonly locked: boolean;
+  /** Not in use before the User says yes. */
+  readonly waiting: WaitingWorkingText | null;
+  /** The newest first. */
+  readonly versions: readonly WorkingTextVersion[];
+}
+export type WorkingTextChange =
+  /** `replaces` is the text that the User changed. */
+  | { readonly text: string; readonly replaces: string }
+  | { readonly locked: boolean }
+  /** The waiting text that the User read. */
+  | { readonly use: WaitingWorkingText }
+  | { readonly back_to: number };

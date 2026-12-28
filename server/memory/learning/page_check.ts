@@ -410,15 +410,12 @@ export function filing_tools(
       if (!projects.has(folder)) return fail('Use a saved project folder.');
       const title = title_of(content).toLowerCase();
       const permitted = projects.get(folder)!;
-      if (
-        added.some(
-          (item) =>
-            !permitted.some(({ words, product }) => {
-              return item?.words === words && title.includes(product);
-            }),
-        )
-      )
-        return fail('Use the matching project and product name.');
+      for (const item of added) {
+        const things = permitted.filter(({ words }) => item?.words === words);
+        if (!things.length) return fail('Use the matching project, and a remark from the list.');
+        if (!things.some(({ product }) => title.includes(product)))
+          return fail(`Name "${things[0]!.product}" in the title.`);
+      }
     } else if (added.some((item) => !item || !quotations.includes(item.words)))
       return fail('Use a complete quotation from the list.');
     const known = new Set(addresses(old?.content ?? ''));

@@ -70,6 +70,7 @@ export const claude_manifest: DriverManifest = {
     runs_own_script: true,
     tells_progress: true,
   },
+  reports_compaction: true,
   memory: {
     small_model_family: 'haiku',
     middle_model_family: 'sonnet',

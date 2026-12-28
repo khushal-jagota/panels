@@ -32,6 +32,7 @@ import { read_definition } from '../../worker_types/store.ts';
 import type { AgentWork } from '../agents/agents.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
+import { WorkingTextStore } from '../working_text/store.ts';
 import { TAKEN_BACK } from './taken_back.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
@@ -76,6 +77,8 @@ function learning_with(
   const origins = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
   const asked: Asked[] = [];
+  /** What the writer of the text for Managers says. */
+  let working_text = '';
   rmSync(new MemoryFolder(fixture_path(database)).pages_before_agent, { force: true });
   let now = START;
 
@@ -174,6 +177,8 @@ function learning_with(
         }));
         return { text: JSON.stringify({ things }), input_tokens: 1, output_tokens: 1 };
       }
+      if (work.text.startsWith('You write a short text about how'))
+        return { text: JSON.stringify({ text: working_text }), input_tokens: 1, output_tokens: 1 };
       if (work.text.includes('starts with {"slowed":') && !work.text.includes('Tool list'))
         throw new Error('No slowdown reading');
       if (!reads_writers) asked.push(work);
@@ -205,9 +210,11 @@ function learning_with(
 
     check_links: async () => missing_links,
   } as unknown as MemoryService;
+  const texts = new WorkingTextStore(database, () => new Date(now * 1000));
   const make = () =>
     new Learning({
       database,
+      working_text: texts,
       db_path: fixture_path(database),
       memory,
       now: () => new Date(now * 1000),
@@ -232,6 +239,8 @@ function learning_with(
     heldPages,
     origins,
     asked,
+    texts,
+    write_for_managers: (text: string) => void (working_text = text),
     learning,
     not_used: () => learning.not_used(),
     options: () => ({ now, database_parent: dirname(fixture_path(database)) }),
@@ -860,15 +869,38 @@ test('a filing retries only unfinished points and checks every quotation', async
   ).toContain('Use lists.');
   expect(product.state(garden)).toMatchObject({ state: 'set_aside' });
   await close();
+  // A remark about something without a saved project keeps nothing open. Without any project, no agent
+  // gets it. The name of the talk counts as its project.
   const missing = learning_with(async ({ use, text }) => {
-    if (!use) return { things: [{ ...point('Use lists.'), kind: 'project', project: 'Unknown' }] };
-    await use('put_page', {
-      slug: 'taste/lists',
-      content: lesson('Lists.', remark(NOTE_LINK.exec(text)![0], 'Use lists.')),
-    });
-    return (
-      JSON.stringify({ things: [{ thing: 1, did: 'left out', why: 'no project' }] }) + '\nDONE'
-    );
+    if (!use)
+      return text.includes('Draw the bed.')
+        ? {
+            things: [
+              { ...point('Draw the bed.'), kind: 'project', project: 'Manager Garden shop' },
+              { ...point('Publish it.'), kind: 'project', project: 'Poster' },
+              { ...point('Ask one thing.'), kind: 'panels' },
+            ],
+          }
+        : { things: [{ ...point('Use lists.'), kind: 'project', project: 'Unknown' }] };
+    const slug = 'in-projects/garden-shop/bed';
+    const questions = 'in-projects/garden-shop/questions';
+    const draft = (title: string, words: string, slug = 'in-projects/garden-shop/bed') =>
+      use('put_page', {
+        slug,
+        content: lesson('Beds.', remark(NOTE_LINK.exec(text)![0], words)).replace('Alerts', title),
+      });
+    expect((await draft('Garden shop', 'Publish it.')).text).toBe('Name "poster" in the title.');
+    expect((await draft('Garden shop', 'Draw the bed.')).is_error).toBeFalsy();
+    // How agents work can also be true for the project of this work only, and never for another one.
+    const elsewhere = 'in-projects/other/questions';
+    expect((await draft('Questions', 'Ask one thing.', elsewhere)).is_error).toBe(true);
+    expect((await draft('Questions', 'Ask one thing.', questions)).is_error).toBeFalsy();
+    const things = [
+      { thing: 1, did: 'made', pages: [slug] },
+      { thing: 3, did: 'made', pages: [questions] },
+      { thing: 2, did: 'left out', why: 'Only for this one poster.' },
+    ];
+    return JSON.stringify({ things }) + '\nDONE';
   });
   const orphan = add_invented_ticket(
     missing.database,
@@ -878,11 +910,29 @@ test('a filing retries only unfinished points and checks every quotation', async
   for (const wait of [0, 60, 600, 3600, 14400]) await missing.work_after(wait);
   expect(missing.state(orphan)).toMatchObject({ state: 'done' });
   expect(missing.not_used()[0]?.title).toBe('No project');
-  expect(missing.asked.find((one) => one.use)?.text).toContain(
-    'Use only these saved project folders.',
-  );
-  expect(missing.pages.has('taste/lists')).toBe(false);
+  expect(missing.asked.some((one) => one.use)).toBe(false);
   expect(missing.not_used().flatMap((item) => item.said)).toMatchObject([{ words: 'Use lists.' }]);
+  const shop = add_invented_ticket(
+    missing.database,
+    ticket({
+      talk: ['Draw the bed.', 'Publish it.', 'Ask one thing.'].map((text) => ({
+        by: 'user',
+        text,
+      })),
+    }),
+  );
+  missing.database.write((tx) => {
+    tx.run(
+      "INSERT INTO projects(id,name,created_at,updated_at) VALUES ('project_garden_shop','Garden shop',0,0)",
+    );
+    tx.run("UPDATE tickets SET project_id='project_garden_shop' WHERE id=?", [shop]);
+  });
+  await missing.work_after();
+  expect(missing.state(shop)).toMatchObject({ state: 'done' });
+  expect(missing.pages.get('in-projects/garden-shop/bed')).toContain('Draw the bed.');
+  expect(missing.not_used().flatMap(({ said }) => said.map(({ words }) => words))).toContain(
+    'Publish it.',
+  );
 });
 
 // Risk: a private value survives in a raw copy or a slow reading stops other work.
@@ -1300,13 +1350,16 @@ test('later words, and work from after a restored copy, are read once, in one no
 test('learned guidance waits for the User, keeps what they locked, and reads their edits', async () => {
   const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
   let while_it_writes = () => {};
-  const { database, pages, asked, work_after, options } = learning_with(
+  const first_answers: string[] = [];
+  const learning = learning_with(
     ({ size, text }) => {
       if (size === 'small') return READING;
       if (text.includes('the line DONE')) return 'DONE';
       while_it_writes();
       while_it_writes = () => {};
-      return { ...written, used: ['lessons/coding/what-changes/flow'], hard_facts: 'Use git.' };
+      const guidance = first_answers.shift() ?? written.guidance;
+      const used = ['lessons/coding/what-changes/flow'];
+      return { ...written, guidance, used, hard_facts: 'Use git.' };
     },
     () => 'person',
     ({ size, text }) => ({
@@ -1318,6 +1371,8 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
             : [],
     }),
   );
+  const { database, pages, asked, work_after, options, texts } = learning;
+  learning.write_for_managers('Talk softly.');
   const stage = () =>
     database
       .read((sql) => read_definition(sql, 'coding'))
@@ -1377,6 +1432,8 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   });
   expect(stage()).toEqual(before);
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
+  // The same day brings the text for The Boss and the Managers, and it waits too.
+  expect(texts.read()).toMatchObject({ text: '', waiting: { text: 'Talk softly.' } });
   expect(last_question()).toContain('Keep answers short.');
   expect(last_question()).not.toMatch(/A copy from a join|A link to a poster|Plant seeds together/);
   expect(last_question()).toContain(
@@ -1420,7 +1477,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   });
   // The Worker reads the learned text with its limit, before the rules that somebody wrote.
   expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
-    /Show the flow\.\n\nThe text above was learned[^]+no right to spend money[^]+Use git\./,
+    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+Use git\./,
   );
 
   await work_after(DAY);
@@ -1556,6 +1613,42 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   use_learned_guidance(database, 'coding', read_text(), options());
   await learns(`${OLD} Say why. Keep it small.`);
   expect(stage().learned).toBe(`${OLD} Say why. Keep it small.`);
+
+  // One empty answer after a wrong one takes nothing away.
+  const kept = stage();
+  first_answers.push('Too long. '.repeat(60), '');
+  vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+  await learns(kept.learned!);
+  expect(first_answers).toEqual([]);
+  expect(stage()).toEqual(kept);
+
+  // The model has nothing left to say, two times. Only what the User wrote stays, and without it no text.
+  await learns('');
+  expect(asked.at(-1)!.text).toContain('The paragraph is empty.');
+  expect(stage()).toMatchObject({
+    learned: 'Draw it by hand.',
+    review_questions: ['My own question?'],
+  });
+  expect(learned().versions.some((one) => one.learned.endsWith('Keep it small.'))).toBe(true);
+  // Two lines of the User without a period stay two lines, and so they stay the User's.
+  edit({ learned: 'Show cost\nList risks' });
+  edit({ learned: 'Show cost\nList risks\nAdd more' }, { kind: 'chief', id: 'chief' });
+  await learns('');
+  await learns('');
+  expect(stage().learned).toBe('Show cost\nList risks');
+  edit({ learned: 'Nobody needs this.' }, { kind: 'chief', id: 'chief' });
+  await learns('');
+  expect(stage()).not.toHaveProperty('learned');
+  // Without a learned text, one empty answer is enough, and nothing changes.
+  const [without, questions] = [stage(), asked.length];
+  await learns('');
+  expect(stage()).toEqual(without);
+  expect(learned().waiting).toBeNull();
+  expect(asked.slice(questions).some(({ text }) => text.includes('paragraph is empty'))).toBe(
+    false,
+  );
+  await learns(OLD);
+  use_learned_guidance(database, 'coding', read_text(), options());
 
   // A lock keeps its text, also when the version that comes back has no paragraph.
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });

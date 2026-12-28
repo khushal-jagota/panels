@@ -22,6 +22,7 @@ import { Memory } from './memory.ts';
 import { PINNED } from './release_files.ts';
 import { MemorySearch } from './search/search.ts';
 import { MemoryService } from './service.ts';
+import { WorkingTextStore } from './working_text/store.ts';
 
 export interface MemoryContext {
   readonly config: Config;
@@ -48,6 +49,7 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
     activity_changed: context.announce,
   });
   const now = () => new Date();
+  const working_text = new WorkingTextStore(database, now);
   const front = new MemoryService({
     folder,
     brain,
@@ -85,6 +87,8 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
       database.read((sql) =>
         sql.get('SELECT 1 FROM tickets WHERE id=? AND without_memory=1', [id]),
       ) !== undefined,
+    working_text: (caller, conversation_id, still_has) =>
+      working_text.for_agent(caller, conversation_id, still_has),
     reads_conversations_of: (caller, id) =>
       database.read((sql) => searchesConversationsOf(sql, caller, id)),
     save_waiting_claims: (claims) => database.write((tx) => write_claims_card(tx, claims)),
@@ -95,8 +99,9 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
     database,
     db_path: config.db_path,
     memory: front,
+    working_text,
     now,
     announce: context.announce,
   });
-  return new Memory(front, learning);
+  return new Memory(front, learning, working_text);
 }

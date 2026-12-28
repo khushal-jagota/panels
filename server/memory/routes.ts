@@ -8,6 +8,7 @@ import {
   SETUP_STEPS,
   type MacSource,
   type SearchKey,
+  type WorkingTextChange,
 } from './contracts.ts';
 import type { Memory } from './memory.ts';
 import type { MemoryService } from './service.ts';
@@ -65,6 +66,31 @@ const JUDGE_SCHEMA = {
     accepted: { type: 'boolean' },
   },
 } as const;
+const only = (name: string, value: object) => ({
+  type: 'object',
+  additionalProperties: false,
+  required: [name],
+  properties: { [name]: value },
+});
+const TEXT = { type: 'string', maxLength: 5000 } as const;
+const WORKING_TEXT_SCHEMA = {
+  oneOf: [
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['text', 'replaces'],
+      properties: { text: TEXT, replaces: { type: 'string' } },
+    },
+    only('locked', { type: 'boolean' }),
+    only('use', {
+      type: 'object',
+      additionalProperties: false,
+      required: ['text', 'reason'],
+      properties: { text: { type: 'string' }, reason: { type: 'string' } },
+    }),
+    only('back_to', { type: 'integer' }),
+  ],
+} as const;
 type ChoicesBody = Parameters<MemoryService['change']>[0] & {
   readonly search_key?: SearchKey | null;
 };
@@ -72,6 +98,7 @@ type ChoicesBody = Parameters<MemoryService['change']>[0] & {
 export function create_memory_routes({
   front: memory,
   learning,
+  working_text,
 }: Memory): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     const caller = (request: FastifyRequest) => services.identity(request).principal;
@@ -106,6 +133,15 @@ export function create_memory_routes({
     app.get('/memory/learning/not-used', async (request) => {
       only_the_user(request);
       return { lessons: learning.not_used() };
+    });
+    app.get('/memory/working-text', (request) => {
+      only_the_user(request);
+      return working_text.read();
+    });
+    app.put('/memory/working-text', { schema: { body: WORKING_TEXT_SCHEMA } }, (request) => {
+      only_the_user(request);
+      working_text.change(request.body as WorkingTextChange);
+      return working_text.read();
     });
     app.post('/memory/allow-removal', async (request) => {
       only_the_user(request);

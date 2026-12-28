@@ -12,6 +12,7 @@
   import ChoiceMenu from "../ChoiceMenu.svelte";
   import LessonsNotUsed from "../memory/LessonsNotUsed.svelte";
   import MemoryModelRow from "../memory/MemoryModelRow.svelte";
+  import WorkingText from "../memory/WorkingText.svelte";
   import SearchServices from "../memory/SearchServices.svelte";
   import SegmentedControl from "../SegmentedControl.svelte";
   import MemorySources from "../memory/MemorySources.svelte";
@@ -128,6 +129,7 @@
         {#if setup === "starting" || view.activity === "starting"}<SettingsRow label={view.programs_download?.downloaded_bytes != null ? downloadWords(view)! : setup === "starting" ? "Turning on" : "Starting"}>{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
         <SettingsSwitchRow label="Learn from my work" description="Off stops the whole memory. Your staff then cannot search it. What it has stays." rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Makes no lessons about jobs and does not change the guidance. It still keeps notes of finished work." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
+        <WorkingText />
       </SettingsSection>
       <MemorySources />
       <SettingsSection title="What your staff gets without a search">
