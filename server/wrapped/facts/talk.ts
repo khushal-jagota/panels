@@ -12,7 +12,6 @@ import {
   times_of_no,
   who_is_right,
   who_you_are,
-  word_that_went_away,
   words_for_one,
   type CanQuote,
   type Habit,
@@ -22,7 +21,6 @@ import {
 } from '../logic/picks.ts';
 import { can_show_title } from '../logic/private.ts';
 import { STRANGERS } from '../logic/strangers.ts';
-import { is_usual } from '../logic/wording.ts';
 import { read_year, type MonthRecord } from '../record.ts';
 
 /** The judge gets this many texts for one quotation, so that one is left when it keeps some out. */
@@ -73,7 +71,6 @@ export function facts_of_talk(
     (can_quote) => own_phrase(talk, STRANGERS, can_quote),
     (can_quote) =>
       held || !is_judged ? said_no(nos, held ?? perhaps_held, can_quote, true) : null,
-    (can_quote) => word_that_went_away(year, month, can_quote, is_usual),
     () => i_dont_care(talk),
     (can_quote) => in_one_breath(talk, can_quote),
     (can_quote) => words_for_one(talk, can_quote),

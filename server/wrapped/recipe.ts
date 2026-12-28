@@ -35,7 +35,6 @@ const SCENES: Record<SceneKind, string> = {
   pile: 'the same small word falls again and again onto a character.',
   strangers:
     'one dot for each stranger. The person says the phrase, and only the strangers who ever wrote it light up.',
-  gone: 'the word hangs on a line in its month. The month changes, and the letters fall down.',
   shrug:
     'the person says “I don’t care” to one of the staff. Then the speech bubble grows, line after line.',
   breath:

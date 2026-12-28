@@ -225,7 +225,7 @@ export const SCENES: Record<string, Scene> = {
       if (says > 0) { const w = min(art.w * .8, 380), cx = clamp(me, art.x + w / 2 + 12, art.x + art.w - w / 2 - 12), cy = foot - size - high * .42; p.save(); p.translate(me, foot - size * .96); p.scale(says, says); p.translate(cx - me, cy - (foot - size * .96)); p.fillStyle = "#fff8ea"; p.beginPath(); p.moveTo(me - cx - 12, high * .4); p.lineTo(me - cx + 12, high * .4); p.lineTo(me - cx, high * .5 + 13); p.fill(); box(p, -w / 2, -high / 2, w, high, 14, "#fff8ea", 5); fitted(p, `“${draws.phrase}”`, 0, 0, w * .88, high * .74, "#17120d"); p.restore(); }
     }
   },
-  /** The word hangs on a line in its month. Then the month changes, and the letters fall. */
+  /** The word hangs on a line in its month. Then the month changes, and the letters fall. Only saved months still have it. */
   gone: {
     ends: 5,
     draw(p, room, { t, life }, look, { draws, lead }) {

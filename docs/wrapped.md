@@ -17,7 +17,7 @@ The home fills in the values and saves the finished page in `wrapped_months`. Th
 The facts about how the person and the agents talk are rules in `server/wrapped/logic/picks.ts`. The performance review on the website uses the same file, so a rule knows only a list of messages. `server/wrapped/facts/talk.ts` gives it the messages of the home. All chats count in which the person wrote in the month. An agent speaks with a message to the User. In a turn without one, its last words are the answer.
 
 - **Your own phrase** and the character compare the person with 2,066 strangers. `server/wrapped/logic/strangers.ts` holds only counts from WildChat-1M, and no message.
-- **The word that went away** and **the project that waited** also read the eleven months before.
+- **The project that waited** also reads the eleven months before.
 - **When you say no** needs a reader. The agent gets up to 100 pairs, each a “no” and the start of the answer, and names the answers that held on to their view. A pair that the list of private words stops stays out, so the page does not say “the last”. If the answer of the agent cannot be read, the fact is not there.
 - **The character** comes from the three strongest habits, and chance picks one. It stays the same for one person and month. It has a place on each page, and so has “you are right” from six times on.
 
