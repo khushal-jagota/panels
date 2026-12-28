@@ -543,7 +543,6 @@ const WAITING: readonly (readonly [string, RegExp])[] = [
   ['how much longer', /\bhow (?:much|many) (?:longer|more time|more minutes)\b/],
   ['how long will it take', /\bhow long (?:will|does|is) (?:it|this|that)\b/],
   ['any update', /\bany (?:update|news|progress)s?\b/],
-  ['hello?', /^\W*(?:hello|hey|yo)\W*\?\W*$/],
 ];
 export function taking_so_long(lines: readonly Line[]): Pick | null {
   const chats = new Map<string, Set<string>>();

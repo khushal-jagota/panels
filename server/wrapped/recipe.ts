@@ -98,12 +98,12 @@ ${facts.facts.some((fact) => fact.good_words) ? '- “Good words” of a fact ar
 
 # What to return
 Only one JSON object, with no text around it:
-{"opening": "one line under the title of the cover, at most ${LIMITS.opening} characters, true, that makes the User want the next screen",
+{"opening": "empty, or one line under the title of the cover, at most ${LIMITS.opening} characters, true, and only if the cover is better with it",
  "screens": [{"fact": "id", "scene": "one scene of that fact", "lines": [{"size": "title", "text": "..."}, {"size": "turn", "text": "..."}, {"size": "note", "text": "..."}], "remarks": ["only for the scene hits"]}],
  "type": {"name": "The Adjective Noun", "because": ["evidence", "evidence", "evidence"], "turn": "..."},
  "ending": "the last line of the page, at most ${LIMITS.ending} characters"}
 - Choose exactly ${screens} screens${screens < facts.facts.length ? `, the best ones, from the ${facts.facts.length} facts` : ''}. Each fact at most once. Order them as a story: start with something light that the User knows at once, put the strangest one in the second half, and put the largest feeling last.
-- One title for each screen, at most ${LIMITS.title} characters when filled in. At most one or two turns, each at most ${LIMITS.turn}. A note only for something small that adds, at most ${LIMITS.note}.
+${facts.facts.some((fact) => fact.id === 'character') ? '- The character is the first screen, and it is the first to tell the User who they are. The opening does not name the character, and does not hint at it.\n' : ''}- One title for each screen, at most ${LIMITS.title} characters when filled in. At most one or two turns, each at most ${LIMITS.turn}. A note only for something small that adds, at most ${LIMITS.note}.
 - The picture already shows the numbers of its scene, so words need not repeat all of them.
 - A remark answers the message in its row, from the staff, in at most ${LIMITS.remark} characters. It is what the staff did or thought.
 - The type is the kind of person that these facts show, as a title that nobody else would get, such as "The Hands-off Perfectionist". It holds two things that pull against each other. Each evidence is one fact, at most ${LIMITS.because} characters. The turn sums the person up in one short sentence.

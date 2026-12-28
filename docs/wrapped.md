@@ -54,7 +54,7 @@ The Boss's own agent and model write the page. If that agent is signed out or ca
 
 `cast.ts` chooses who is on the page. The character of the person stands in front. The others are those of the Managers, and guests join in a home with fewer than five. Chance gives the order and the guests. The home saves the `seed` with the page, so a page keeps its cast.
 
-Share gives one screen as a picture (`picture.ts`) or the whole page as a video (`film.ts`). The video opens with a present, and the staff jump out of it. The browser makes both, and nobody gets them until the User sends them. A browser that cannot make H.264 says so. The first and the last screen say that a viewer can get one without Regular Staff. The words and the address are `INVITE` in `pictures.ts`.
+Share gives one screen as a picture (`picture.ts`) or the whole page as a video (`film.ts`). The video opens with a present, and the staff jump out of it. Each page stands still for about two seconds after all of it has come, and longer if it has much to read (`seconds_for` in `player.ts`). The last page asks the viewer what their own agents would call them. On the page where a light finds one of the staff, the name comes only after the light has stopped. The browser makes both, and nobody gets them until the User sends them. A browser that cannot make H.264 says so. The first and the last screen say that a viewer can get one without Regular Staff. The words and the address are `INVITE` in `pictures.ts`.
 
 ## The iPhone app
 
