@@ -13,7 +13,7 @@ import type {
   ScheduleGroup,
   ScheduleSummary,
 } from './contracts.ts';
-import { cadence, when, outcome } from './logic/display.ts';
+import { cadence, when, outcome, schedule_status } from './logic/display.ts';
 
 function summary(row: ScheduleSummary) {
   const { zone } = row.timing;
@@ -32,13 +32,9 @@ function summary(row: ScheduleSummary) {
     lines.push(
       '  Last · ' + when(Number(scalar_text(row.last_at)), zone, 'year') + ' · ' + outcome(row),
     );
-  lines.push(
-    row.paused
-      ? '  Off.'
-      : row.next_at === null
-        ? '  No further runs.'
-        : '  Next · ' + when(Number(scalar_text(row.next_at)), zone, 'year'),
-  );
+  const next = row.next_at === null ? null : Number(scalar_text(row.next_at));
+  const status = schedule_status({ ...row, next_at: next }, Date.now() / 1000);
+  lines.push('  ' + (status ?? 'Next · ' + when(next!, zone, 'year')));
   return lines.join('\n');
 }
 function detail(row: ScheduleDetails, show: boolean, account: string | null = null) {
