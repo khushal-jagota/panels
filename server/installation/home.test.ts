@@ -636,6 +636,13 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     };
     const before = readdirSync(f.base, { recursive: true }).sort();
     await assert.rejects(
+      install_home(
+        { ...f.request, root: join(f.account, '.local/share/regular-staff/home') },
+        deps,
+      ),
+      /outside the Linux app folder/,
+    );
+    await assert.rejects(
       install_home(f.request, deps),
       /then install again: sudo loginctl enable-linger /,
     );

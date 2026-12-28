@@ -202,7 +202,13 @@ export async function place_for_server(options: ServerPlaceOptions): Promise<Ser
   const first = server_install_root(options.platform, options.home);
   for (let number = 1; ; number++) {
     const suffix = number === 1 ? '' : `-${number}`;
-    const place = { root: first + suffix, service: SERVER_MOVE_DEFAULT_SERVICE + suffix };
+    let root = first + suffix;
+    if (
+      options.platform === 'darwin' &&
+      socket_path_excess(executor_link_socket_path(join(root, 'data/planner.db'))) > 0
+    )
+      root = join(options.home, INSTALLED_NAMES.mac_home_folder.earlier[0]!) + suffix;
+    const place = { root, service: SERVER_MOVE_DEFAULT_SERVICE + suffix };
     if ((await start_files(options, place.service)).length > 0) {
       const user = await service_root(options, place.service);
       if (user !== null) refuse_other_server(user, options.server_id);

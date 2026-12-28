@@ -32,12 +32,12 @@ set_up
 grep -qx 'Install git.' setup.log
 echo "--- The home's account clones over HTTPS, with the PATH of its machine service"
 on_server sh -euc '
-  pid=$(systemctl --user -M panels@ show --property=MainPID --value com.panels.home.machine.service)
+  pid=$(systemctl --user -M regularstaff@ show --property=MainPID --value com.regularstaff.home.machine.service)
   path=$(tr "\0" "\n" <"/proc/$pid/environ" | sed -n "s/^PATH=//p")
-  as_service() { runuser -u panels -- env -i -C /home/panels HOME=/home/panels PATH="$path" "$@"; }
+  as_service() { runuser -u regularstaff -- env -i -C /home/regularstaff HOME=/home/regularstaff PATH="$path" "$@"; }
   as_service git --version
   as_service git clone --quiet https://github.com/octocat/Hello-World.git cloned
-  test -f /home/panels/cloned/README
+  test -f /home/regularstaff/cloned/README
   test -z "$(dpkg --audit)"'
 echo '--- The next run continues and leaves git alone'
 set_up

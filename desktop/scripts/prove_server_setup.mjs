@@ -22,7 +22,7 @@ const PASSWORD = 'fictional-password-7d1c';
 const JOB = 'regular-staff-setup.service';
 const RUN = '/run/regular-staff-setup';
 const NOTE = '/var/lib/regular-staff-setup/unfinished';
-const HOME = '/home/panels/.local/share/panels-home';
+const HOME = '/home/regularstaff/.local/share/regular-staff-home';
 const HEADSCALE = 'http://127.0.0.1:8080';
 
 const say = (text) => {
@@ -132,7 +132,7 @@ async function setUp(expected, { key = false, timeZone = 'Europe/Berlin', onEven
   return { result, events };
 }
 const untouched = () => {
-  assert.ok(!succeeds('id', 'panels'), 'no panels user');
+  assert.ok(!succeeds('id', 'regularstaff'), 'no regularstaff user');
   assert.ok(!succeeds('test', '-e', '/var/lib/regular-staff-setup'), 'no note');
   assert.ok(!succeeds('sh', '-c', 'command -v tailscale'), 'no Tailscale');
 };
@@ -187,12 +187,12 @@ await delay(2000);
 await setUp('port-in-use');
 untouched();
 listener.kill();
-root('mkdir', '/home/panels');
-root('mount', '-t', 'tmpfs', '-o', 'size=100m', 'tmpfs', '/home/panels');
+root('mkdir', '/home/regularstaff');
+root('mount', '-t', 'tmpfs', '-o', 'size=100m', 'tmpfs', '/home/regularstaff');
 await setUp('too-small');
 untouched();
-root('umount', '/home/panels');
-root('rmdir', '/home/panels');
+root('umount', '/home/regularstaff');
+root('rmdir', '/home/regularstaff');
 
 say('A lost connection does not stop the work, and one setup runs at a time');
 // The installer comes from main, so it can still say the older line.
@@ -226,7 +226,7 @@ await jobEnds();
 assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
 assert.ok(!succeeds('test', '-e', HOME), 'no half home');
 // The note can already name the home that the installer then removed.
-assert.match(root('cat', NOTE), /^user=panels\nfolder=\/home\/panels\/\S+\nhome=(none$|\d+ )/);
+assert.match(root('cat', NOTE), /^user=regularstaff\nfolder=\/home\/regularstaff\/\S+\nhome=(none$|\d+ )/);
 assert.equal(root('stat', '-c', '%U %a', NOTE), 'root 600');
 
 await setUp('connection-lost', { onEvent: installing(() => root('pkill', '-KILL', '-u', 'debian', 'sshd')) });
@@ -256,9 +256,9 @@ const continues = async () => {
 };
 /** As the home's account, with the PATH that its machine service really has. */
 const asService = (...command) => {
-  const pid = root('systemctl', '--user', '-M', 'panels@', 'show', '--property=MainPID', '--value', 'com.panels.home.machine.service');
+  const pid = root('systemctl', '--user', '-M', 'regularstaff@', 'show', '--property=MainPID', '--value', 'com.regularstaff.home.machine.service');
   const path = root('cat', `/proc/${pid}/environ`).split('\0').find((entry) => entry.startsWith('PATH='));
-  return root('runuser', '-u', 'panels', '--', 'env', '-i', '-C', '/home/panels', 'HOME=/home/panels', path, ...command);
+  return root('runuser', '-u', 'regularstaff', '--', 'env', '-i', '-C', '/home/regularstaff', 'HOME=/home/regularstaff', path, ...command);
 };
 const APT_SLEEP = '/etc/apt/apt.conf.d/99-server-setup-proof';
 root('install', '-m', '644', join(desktop, '../scripts/panels_server_setup.sh'), '/srv/setup.sh');
@@ -305,7 +305,7 @@ assert.equal(root('dpkg', '--audit'), '');
 assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
 say(`${asService('git', '--version')} from Ubuntu's own packages: ${root('dpkg-query', '--show', 'git')}`);
 asService('git', 'clone', '--quiet', 'https://github.com/octocat/Hello-World.git', 'cloned');
-assert.ok(succeeds('test', '-f', '/home/panels/cloned/README'));
+assert.ok(succeeds('test', '-f', '/home/regularstaff/cloned/README'));
 
 say('A hard stop in the middle of the unpack of git blocks apt, and the next try repairs it');
 root('sh', '-c', `DEBIAN_FRONTEND=noninteractive apt-get purge --yes --quiet git
@@ -333,10 +333,10 @@ root('rm', '/usr/local/bin/systemctl');
 assert.equal(homeKept(), homeWithoutGit);
 
 say('An install that ends without its script still belongs to the setup: a stop just after the home is ready');
-const homeUser = root('id', '-u', 'panels');
-root('loginctl', 'disable-linger', 'panels');
+const homeUser = root('id', '-u', 'regularstaff');
+root('loginctl', 'disable-linger', 'regularstaff');
 root('systemctl', 'stop', `user@${homeUser}.service`);
-root('userdel', '--remove', 'panels');
+root('userdel', '--remove', 'regularstaff');
 root('rm', NOTE);
 // The installer also refuses a port whose last connections are still closing.
 const portIsQuiet = () => spawnSync('python3', ['-c', 'import socket; socket.socket().bind(("127.0.0.1", 8767))'],
@@ -349,7 +349,7 @@ await setUp('canceled', {
     await until('the installer runs', installerRuns, 300);
     await delay(1000); // It got its request.
     // The download's own program waits here, so that the stop always meets it after the install.
-    root('pkill', '-STOP', '-u', 'panels', '-f', '[p]anels_install.py home');
+    root('pkill', '-STOP', '-u', 'regularstaff', '-f', '[p]anels_install.py home');
     await until('the home is ready', () => !installerRuns(), 300);
     stopReady.abort();
   }),
@@ -358,10 +358,10 @@ await jobEnds();
 assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
 // Only the service's PATH finds this git. It stays as it is, and no other one is installed.
 root('mv', '/usr/bin/git', '/srv/git');
-root('ln', '-s', '/srv/git', '/home/panels/.local/bin/git');
+root('ln', '-s', '/srv/git', '/home/regularstaff/.local/bin/git');
 assert.equal(await continues(), false);
 assert.ok(!succeeds('test', '-e', '/usr/bin/git'));
-root('rm', '/home/panels/.local/bin/git');
+root('rm', '/home/regularstaff/.local/bin/git');
 root('mv', '/srv/git', '/usr/bin/git');
 clearInterval(measure);
 root('mv', '/etc/hosts.proof', '/etc/hosts');
@@ -375,7 +375,7 @@ assert.equal(await loopbackAnswer(), 'validation', 'before the sign-in, loopback
 const config = () => root('cat', `${HOME}/data/config.yaml`);
 const configBefore = config();
 const homeState = () => [config(), root('stat', '-c', '%Y %i', `${HOME}/data/config.yaml`),
-  root('systemctl', '--user', '-M', 'panels@', 'show', '--property=MainPID', 'com.panels.home.service')].join('\n');
+  root('systemctl', '--user', '-M', 'regularstaff@', 'show', '--property=MainPID', 'com.regularstaff.home.service')].join('\n');
 const unchanged = async () => {
   const before = homeState();
   await setUp('home-exists', { timeZone: 'Europe/Paris' });
@@ -387,7 +387,7 @@ root('sh', '-c', `echo ' ' >>${HOME}/data/config.yaml`); // A person finished it
 await unchanged();
 root('mv', `${HOME}/data/config.kept`, `${HOME}/data/config.yaml`);
 root('mv', HOME, `${HOME}.kept`); // A person removed it and installed again, with the same settings.
-root('install', '-d', '-o', 'panels', HOME, `${HOME}/data`);
+root('install', '-d', '-o', 'regularstaff', HOME, `${HOME}/data`);
 root('cp', '-p', `${HOME}.kept/data/config.yaml`, `${HOME}/data/config.yaml`);
 await unchanged();
 root('rm', '-r', HOME);
@@ -500,7 +500,7 @@ assert.match(typed.stderr, /^Regular Staff setup refused: Regular Staff is alrea
 // others could write, and one that fits the home and its settings, because Serve leads there.
 const fitting = `${noteBefore}\nsettings=${root('sha256sum', `${HOME}/data/config.yaml`).split(' ')[0]}\n`;
 for (const [text, mode, owner] of [
-  [`${noteBefore}\n`, '600', 'root'], [`user=panels\nfolder=${HOME}\n`, '600', 'root'],
+  [`${noteBefore}\n`, '600', 'root'], [`user=regularstaff\nfolder=${HOME}\n`, '600', 'root'],
   [fitting.replace(HOME, '/srv/other'), '600', 'root'], [fitting, '644', 'root'], [fitting, '600', 'debian'],
   [fitting, '600', 'root'],
 ]) {
@@ -511,11 +511,11 @@ for (const [text, mode, owner] of [
 }
 assert.equal(homeState(), finished);
 
-const memory = root('sh', '-c', 'cat /sys/fs/cgroup/user.slice/user-$(id -u panels).slice/memory.peak /sys/fs/cgroup/user.slice/user-$(id -u panels).slice/memory.current');
+const memory = root('sh', '-c', 'cat /sys/fs/cgroup/user.slice/user-$(id -u regularstaff).slice/memory.peak /sys/fs/cgroup/user.slice/user-$(id -u regularstaff).slice/memory.current');
 const [peak, now] = memory.split('\n').map((bytes) => Math.round(Number(bytes) / 1048576));
-say(`Disk used at the peak of the install: ${diskBefore - leastDisk} MiB. Memory of the panels user, with file cache: peak ${peak} MiB, now ${now} MiB.`);
+say(`Disk used at the peak of the install: ${diskBefore - leastDisk} MiB. Memory of the regularstaff user, with file cache: peak ${peak} MiB, now ${now} MiB.`);
 writeFileSync(join(evidence, 'memory.txt'), root('sh', '-c',
-  'ps -u panels -o rss,args --sort=-rss | cut -c1-150; grep -E "^(anon|file) " /sys/fs/cgroup/user.slice/user-$(id -u panels).slice/memory.stat; free -m'));
+  'ps -u regularstaff -o rss,args --sort=-rss | cut -c1-150; grep -E "^(anon|file) " /sys/fs/cgroup/user.slice/user-$(id -u regularstaff).slice/memory.stat; free -m'));
 // The password in no log, and in none of the places where the setup writes.
 assert.ok(!root('journalctl', '--no-pager', '--output=cat').includes(PASSWORD));
 const holders = rootInput(PASSWORD, 'sh', '-c',

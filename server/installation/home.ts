@@ -17,6 +17,7 @@ import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { path_is_within } from '../core/path_containment.ts';
+import { INSTALLED_NAMES } from './names.ts';
 import { usual_server_roots } from '../executor/machine/server_move/logic.ts';
 import { expand_path } from '../environments/paths.ts';
 import { assert_installer_path } from '../environments/updates/installer/configuration.ts';
@@ -540,6 +541,11 @@ export async function install_home(
   const command_link = join(deps.account_home, HOME_COMMAND);
   assert_release_execution(deps.execution);
   const { path: root_path, exists } = await canonical_root(request.root, deps.account_home);
+  if (deps.system === 'linux') {
+    const app = join(deps.account_home, '.local/share', INSTALLED_NAMES.linux_app.newest);
+    if (path_is_within((await canonical_root(app, deps.account_home)).path, root_path))
+      throw new Error('Choose a home folder outside the Linux app folder: ' + app);
+  }
   const defaults = usual_server_roots(deps.system, deps.account_home);
   if (defaults.includes(request.root)) {
     for (const other of defaults) {

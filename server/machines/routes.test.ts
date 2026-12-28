@@ -438,7 +438,7 @@ test('the line for a new home address finds the machine code from its start file
     expect(run('linux')).toBe('executor server-address --url https://new.example\n');
     renameSync(
       join(units, LINUX_EXECUTOR_SERVICE_NAME),
-      join(units, 'regular-staff-machine.service'),
+      join(units, 'panels-executor-typescript.service'),
     );
     program(mac_installation_paths(home).console);
     for (const platform of ['linux', 'darwin'])

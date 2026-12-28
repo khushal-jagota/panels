@@ -316,7 +316,11 @@ function serverNumbers(root: string): number[] {
 function installedAddresses(target: { root: string; service: string }): string[] {
   const addresses: string[] = [];
   for (const suffix of [...serverNumbers(target.root).map((number) => `-${number}`), '']) {
-    const port = system.port(`${target.service}${suffix}`, `${basename(target.root)}${suffix}`);
+    // A long Mac account name can pair the earlier folder with the new service.
+    const folder = basename(target.root) + suffix;
+    const port = system.port(target.service + suffix, folder)
+      ?? (system.homePackage === 'mac_home' && target.service !== system.service
+        ? system.port(system.service + suffix, folder) : null);
     if (port) addresses.push(`http://127.0.0.1:${port}`);
   }
   return addresses;
