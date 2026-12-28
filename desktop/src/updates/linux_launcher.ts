@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readlinkSync, statSync } from 'node:fs';
+import { readFileSync, readlinkSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { LinuxVersions, packaged, program } from './linux_versions';
@@ -11,14 +11,22 @@ function running(pid: number) {
   } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
 }
 
-function stopPending(versions: LinuxVersions, pid: number) {
+// Field 22 distinguishes a reused process number. The command can contain spaces and parentheses.
+function started(pid: number) {
+  const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+  return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+}
+
+function stopPending(versions: LinuxVersions, pid: number, previous?: string) {
   const path = versions.pendingProgram;
   if (!path || pid === process.ppid || pid === process.pid) return false;
   try {
-    if (versions.owner !== pid || statSync(`/proc/${pid}`).uid !== process.getuid!() ||
+    const identity = started(pid);
+    if (!identity || (previous && previous !== identity) || versions.owner !== pid ||
+        statSync(`/proc/${pid}`).uid !== process.getuid!() ||
         readlinkSync(`/proc/${pid}/exe`) !== path) return false;
-    process.kill(pid, 'SIGKILL');
-    return true;
+    process.kill(pid, previous ? 'SIGKILL' : 'SIGTERM');
+    return identity;
   } catch { return false; }
 }
 
@@ -43,9 +51,17 @@ async function launch() {
       until = Date.now() + 30_000;
     }
     if (Date.now() >= until) {
-      const stopped = LinuxVersions.locked(current => current.owner !== pid ||
+      const identity = LinuxVersions.locked(current => current.owner !== pid ||
         !running(pid) || stopPending(current, pid));
-      if (!stopped) {
+      if (typeof identity === 'string') {
+        const deadline = Date.now() + 10_000;
+        while (running(pid) && Date.now() < deadline) await wait(100);
+        if (running(pid)) {
+          const changed = LinuxVersions.locked(current => current.owner === pid &&
+            running(pid) && !stopPending(current, pid, identity));
+          if (changed) return;
+        }
+      } else if (!identity) {
         spawnSync('/usr/bin/gdbus', ['call', '--session', '--dest', 'org.freedesktop.Notifications',
           '--object-path', '/org/freedesktop/Notifications', '--method', 'org.freedesktop.Notifications.Notify',
           'Regular Staff', '0', program, 'Regular Staff is still closing',

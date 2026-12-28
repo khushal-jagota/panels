@@ -242,11 +242,14 @@ The launcher and app replace `update.json` atomically. It has six required field
 | trying | Selected version awaiting its first window, or null. |
 | starts | Starts without a window for that version, from zero to two. |
 | owner | Process number that must finish before the next start of a pending version, or null. |
-| timedOut | Optional version that exceeded the trial limit once. A second timeout refuses that version. |
+| timedOut | Optional version whose trial timed out or ended by signal once. A second such failure refuses that version. |
 
-The launcher locks the update directory with `flock` while it selects a copy. A second launch checks the record while it waits. Once the first window opens, the second start brings that window forward. If the old app still runs after 30 seconds, the launcher asks the person to close and reopen it. It starts nothing and does not count an attempt. If a pending copy hangs for 30 seconds, the launcher checks its process number, account and exact executable before it stops that copy and retries or returns to the last good version.
+The launcher locks the update directory with `flock` while it selects a copy. A second launch checks the record while it waits. Once the first window opens, the second start brings that window forward. If the old app still runs after 30 seconds, the launcher asks the person to close and reopen it. It starts nothing and does not count an attempt. If a copy has no success mark after 30 seconds, the launcher checks its process number, account and exact executable before it sends SIGTERM. It waits ten more seconds before it can send SIGKILL. It first checks the pending record and the same process details again, including the process start time.
 
-The hidden trial has a separate 30 second limit. A failed exit refuses the version immediately. A failure to create the process leaves it eligible for another try.
+If a running copy cannot save its success mark, it retries every minute and at Quit. It handles SIGTERM as Quit. Only the installed package offers to remove saved copies.
+
+The hidden trial has a separate 30 second limit. A nonzero exit refuses the version immediately. A failure to create the process leaves it eligible for another try.
+
 A window clears the pending fields. After two starts without a window, the launcher selects the last good copy or the package. A newer package takes precedence. The app ignores offers at or below the running, packaged, good or refused version. The launcher uses the package and shows a warning if it cannot validate the saved state or the selected folder. Remove Saved Copies clears only saved app versions, the link and the record. Signature verification happens before extraction.
 
 ### Mac packages

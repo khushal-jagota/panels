@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, type ExecFileException, spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -72,9 +72,7 @@ export function linuxPackage(): PackageUpdater {
             throw Error('The new app did not open.');
           }
         } catch (error) {
-          const failure = error as { killed?: boolean, code?: number | string };
-          if (failure.killed) versions.trialTimeout(version);
-          else if (typeof failure.code === 'number') versions.reject(version);
+          versions.trialFailure(version, error as ExecFileException);
           throw error;
         } finally {
           await rm(profile, { recursive: true, force: true });
@@ -92,11 +90,27 @@ export function linuxPackage(): PackageUpdater {
   };
 }
 
+function retryMark() {
+  const quit = () => app.quit();
+  const retry = () => {
+    try { LinuxVersions.locked(versions => versions.markGood(app.getVersion())); }
+    catch { return; }
+    clearInterval(timer);
+    app.off('will-quit', retry);
+    process.off('SIGTERM', quit);
+  };
+  const timer = setInterval(retry, 60_000);
+  timer.unref();
+  app.on('will-quit', retry);
+  process.on('SIGTERM', quit);
+}
+
 export async function linuxWindowShown(window: BrowserWindow) {
   try {
     if (process.argv.includes('--update-folder-error')) throw Error('Invalid saved update.');
     LinuxVersions.locked(versions => versions.shown(app.getVersion()));
   } catch {
+    if (process.execPath !== join(packaged, program)) return retryMark();
     // Let the first show finish so the warning stays above the app on Wayland.
     await new Promise<void>(resolve => setImmediate(resolve));
     if (window.isDestroyed()) return;

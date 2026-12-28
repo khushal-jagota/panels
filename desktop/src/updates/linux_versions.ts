@@ -136,7 +136,12 @@ export class LinuxVersions {
       .some(v => v && installedAtLeast(v, version));
   }
 
-  trialTimeout(version: string) {
+  trialFailure(version: string, failure: { killed?: boolean, signal?: string | null, code?: number | string | null }) {
+    if (!failure.killed && !failure.signal) {
+      // A failure to spawn the trial says nothing about the version.
+      if (typeof failure.code === 'number') this.reject(version);
+      return;
+    }
     if (this.state.timedOut === version) return this.reject(version);
     this.state.timedOut = version;
     this.save();
@@ -210,7 +215,7 @@ export class LinuxVersions {
     return s.good && !installedAtLeast(this.packageVersion, s.good) ? this.check(s.good) : packaged;
   }
 
-  shown(version: string) {
+  markGood(version: string) {
     const s = this.state;
     if (s.trying === version) {
       s.previous = s.good;
@@ -220,6 +225,11 @@ export class LinuxVersions {
       s.starts = 0;
       this.save();
     }
+  }
+
+  shown(version: string) {
+    this.markGood(version);
+    const s = this.state;
     if (s.previous && installedAtLeast(this.packageVersion, s.previous)) {
       s.previous = null;
       this.save();
