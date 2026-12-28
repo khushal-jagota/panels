@@ -120,6 +120,10 @@ test('the word that went away: only a word that was due in the last month', () =
     now: 'December',
     messages: '20 messages',
   });
+  expect(word_that_went_away(lines, december, yes, is_usual)?.tile).toEqual([
+    '0',
+    'times “sidebar”',
+  ]);
   const back = [...lines, ...chat(12, 26, 'where are the sidebars')];
   expect(word_that_went_away(back, december, yes, is_usual)?.values.word).not.toBe('sidebar');
   // A quiet December proves nothing.

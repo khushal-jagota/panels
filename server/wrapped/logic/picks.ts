@@ -387,7 +387,8 @@ export function word_that_went_away(
     scenes: ['gone'],
     good_words:
       'In {word_that_went_away.then} you wrote “{word_that_went_away.word}” in {word_that_went_away.messages}. / In {word_that_went_away.now}, in none.',
-    tile: [count(best.n), `times “${best.word}” in ${then}`],
+    // The last page has the name of this month as its title, so its card tells this month.
+    tile: ['0', `times “${best.word}”`],
     says: `In ${then} the User wrote “${best.word}” in ${count(best.n)} messages. In ${today}, in none.`,
     values: { word: best.word, then, now: today, messages: unit(best.n, 'message') },
     draws: { word: best.word, then, now: today, n: best.n },
