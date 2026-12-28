@@ -13,7 +13,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { createGunzip } from 'node:zlib';
 import type { ThisMacSetupView } from '../bridge';
 import { INSTALLED_NAMES, type InstalledName } from '../installation_names';
-import { findRelease, installationFile, releaseAtFixedAddress, PACKAGE_LIMITS, REPOSITORY_API, type SetupPackage, type SetupRelease } from './release';
+import { releaseAssetNumber, findRelease, installationFile, releaseAtFixedAddress, PACKAGE_LIMITS, REPOSITORY_API, type SetupPackage, type SetupRelease } from './release';
 import { system, words } from './system';
 
 /** The installer runs from the app's folder and can outlive the app, so an entry there names it too. */
@@ -35,6 +35,7 @@ const EARLY_PACKAGE_LASTS_MS = 24 * 60 * 60_000;
 
 /** GitHub gave no answer or refused. It did not give wrong content. */
 export class NotGiven extends Error {}
+class MissingAssetProof extends NotGiven {}
 /** GitHub refused, but the same request can work a moment later. */
 class RefusedForNow extends NotGiven {}
 /** The line went away in the middle of the download. The cause is for the person. */
@@ -193,7 +194,16 @@ export class ReleasePackage {
     this.work = work;
     try {
       const zip = join(work, 'release.zip');
-      await this.download(release, response, zip, limits.packed, signal);
+      try {
+        await this.download(release, response, zip, limits.packed, signal);
+      } catch (error) {
+        // A resumed request can lose the fixed address proof after a partial download.
+        if (!(error instanceof MissingAssetProof)) throw error;
+        await rm(zip, { force: true });
+        release = await findRelease((path, accept) => this.readJson(path, signal, accept), wanted, revision);
+        response = await this.get(release.address, 'application/octet-stream', signal);
+        await this.download(release, response, zip, limits.packed, signal);
+      }
       const { size } = await lstat(zip);
       this.changed({ step: 'unpack' });
       const archive = await this.unpackArchive(zip, join(work, 'runtime.tar.gz'), limits.packed, signal);
@@ -220,6 +230,9 @@ export class ReleasePackage {
 
   /** One public GitHub address, with every redirect kept on HTTPS. `from` asks only for the bytes from there on. */
   private async get(url: string, accept: string, signal: AbortSignal, from = 0): Promise<Response> {
+    const fixed = url.startsWith('https://github.com/');
+    const suffix = fixed && url.slice(url.indexOf('/releases/download/'));
+    let verified = false;
     for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
       const response = await this.host.fetch(url, {
         headers: { Accept: accept, 'User-Agent': 'panels-install', ...(from > 0 && { Range: `bytes=${from}-` }) },
@@ -238,10 +251,24 @@ export class ReleasePackage {
           const Refusal = response.status >= 500 ? RefusedForNow : NotGiven;
           throw new Refusal(`GitHub refused the download (${response.status}). Try again later.`);
         }
+        if (fixed && !verified) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new MissingAssetProof('Missing asset address');
+        }
         return response;
       }
-      url = new URL(location, url).href;
-      if (!url.startsWith('https://')) throw new Error('GitHub sent the download to an address that is not safe, so it stopped.');
+      await response.body?.cancel().catch(() => undefined);
+      if (url.startsWith(REPOSITORY_API + '/releases?')) throw new Error('The numbered release list cannot redirect.');
+      const next = new URL(location, url);
+      url = next.href;
+      if (next.protocol !== 'https:') throw new Error('GitHub sent the download to an address that is not safe, so it stopped.');
+      const numbered = releaseAssetNumber(next);
+      if (!fixed) continue;
+      if (verified) throw new MissingAssetProof('Unknown asset redirect');
+      if (numbered) verified = true;
+      else if (next.origin !== 'https://github.com') throw new MissingAssetProof('Unknown asset address');
+      else if (url.replace(/^https:\/\/github\.com\/[a-zA-Z0-9-]+\/[\w.-]+\//, '/') !== suffix)
+        throw new Error('GitHub redirected to a different release file.');
     }
     throw new Error('GitHub gave no working address for the download. Try again later.');
   }

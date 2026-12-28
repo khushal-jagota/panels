@@ -597,6 +597,7 @@ class PermanentReleaseSource(unittest.TestCase):
             }
         self.release = {
             "tag_name": f"server-{self.sha}-123-2",
+            "html_url": f"https://github.com/{panels_install.REPOSITORY}/releases/tag/server-{self.sha}-123-2",
             "published_at": "2026-12-21T07:55:48Z",
             "target_commitish": self.sha,
             "draft": False,
@@ -675,6 +676,10 @@ class PermanentReleaseSource(unittest.TestCase):
             address = request.full_url
             self.requests.append(address)
             if address in given:
+                redirects = next(h for h in _opener.handlers if isinstance(h, panels_install.DownloadRedirect))
+                moved = address.replace(panels_install.REPOSITORY, "example-owner/example-app")
+                request = redirects.redirect_request(request, None, 301, "Moved", {}, moved)
+                redirects.redirect_request(request, None, 302, "Found", {}, stores.get(address, store))
                 response = io.BytesIO(given[address])
                 response.length = promised.get(address, len(given[address]))
                 return response
@@ -683,6 +688,8 @@ class PermanentReleaseSource(unittest.TestCase):
         package = io.BytesIO()
         with zipfile.ZipFile(package, "w") as zipped:
             zipped.writestr("panels-app.tar.gz", b"archive")
+        stores = {}
+        store = "https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/file"
         proof = json.dumps(self.receipt).encode()
         with patch.object(urllib.request.OpenerDirector, "open", respond):
             for name, revision in [("newest", None), (self.sha, self.sha)]:
@@ -695,6 +702,16 @@ class PermanentReleaseSource(unittest.TestCase):
                     self.assertEqual(receipt["revision"], self.sha)
             self.assertFalse([item for item in self.requests if "api.github.com" in item])
             newest = f"{fixed}/installation-files/newest.json"
+            given = {newest: proof, app: package.getvalue()}
+            for address in (newest, app):
+                for location, problem in [
+                    (store.replace("1820", "18201"), "another repository"),
+                    (store.replace("github-production-release-asset", "other"), "Try again in an hour"),
+                ]:
+                    stores = {address: location}
+                    with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(ValueError, problem):
+                        panels_install.fetch_newest_release("linux", "home", None, Path(temporary))
+            stores.clear()
             for given, message, uses_list in [
                 ({}, "Try again in an hour", True),
                 ({newest: proof}, "Try again in an hour", True),
@@ -714,6 +731,12 @@ class PermanentReleaseSource(unittest.TestCase):
             self.assertFalse([item for item in self.requests if "api.github.com" in item])
 
     def test_a_redirect_to_http_is_refused(self) -> None:
+        url = f"{panels_install.INSTALLATION_FILES}/newest.json"
+        for other in (url.replace("newest", "wrong"), url.replace("installation-files", "other-tag")):
+            with self.assertRaisesRegex(ValueError, "different release file"):
+                panels_install.DownloadRedirect().redirect_request(
+                    urllib.request.Request(url), io.BytesIO(), 302, "Found", {}, other
+                )
         request = urllib.request.Request("https://api.github.com/release")
         with self.assertRaisesRegex(ValueError, "must use HTTPS"):
             panels_install.DownloadRedirect().redirect_request(
@@ -783,6 +806,12 @@ class SharedReleaseCases(unittest.TestCase):
             Path(__file__).parents[1]
             / "server/environments/release/testing/published_releases.json"
         ).read_text())
+        for redirect in shared["asset_redirects"]:
+            if redirect["result"] == "refused":
+                with self.assertRaisesRegex(ValueError, "another repository"):
+                    panels_install._release_asset_number(redirect["url"])
+            else:
+                self.assertEqual(panels_install._release_asset_number(redirect["url"]), redirect["result"] == "verified")
         for case in shared["cases"]:
             listed = [{"tag_name": "desktop-v1.0.0"}] * case.get("padding", 0)
             proofs = {}
