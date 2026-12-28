@@ -89,7 +89,11 @@ export const OWN_COMMANDS: Readonly<Record<string, Command>> = {
     text: 'needed',
     help: 'code pull-request open BRANCH --base BASE --title "TITLE", with the description as text',
   },
-  'code pull-request merge': { words: [1, 1], help: 'code pull-request merge NUMBER' },
+  'code pull-request merge': {
+    options: { '--head': true },
+    words: [1, 1],
+    help: 'code pull-request merge NUMBER --head COMMIT (merges only this full commit)',
+  },
 };
 
 export interface Checked {

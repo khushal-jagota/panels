@@ -129,7 +129,7 @@ export function create_requests(options: RequestsOptions) {
           body: text,
         });
       default:
-        return code.merge_pull_request(words[0]!);
+        return code.merge_pull_request(words[0]!, given.get('--head'));
     }
   }
   /** The write, or what is wrong. Nothing goes out here. */

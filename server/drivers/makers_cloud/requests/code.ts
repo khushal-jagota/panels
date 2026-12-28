@@ -58,29 +58,51 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
         )
       ).words;
     },
-    async merge_pull_request(number: string): Promise<string> {
+    /** Merges only `head`. Absent: the commit that the branch holds now. */
+    async merge_pull_request(number: string, head?: string): Promise<string> {
       if (!/^[1-9]\d{0,9}$/.test(number)) return 'Refused: give the number of the pull request.';
+      if (head !== undefined && !/^[0-9a-f]{40}$/.test(head))
+        return 'Refused: --head needs the full commit, 40 characters from 0-9 and a-f.';
       const project = await repository();
       if (!project) return NO_PROJECT;
-      const state = () =>
-        gh([
-          ...['pr', 'view', number, '--repo', project],
-          ...['--json', 'state,baseRefName', '--jq', '.state + " " + .baseRefName'],
+      const look = async () => {
+        const { ok, answer, words } = await gh([
+          ...['pr', 'view', number, '--repo', project, '--json', 'state,baseRefName,headRefOid'],
+          ...['--jq', '.state + " " + .baseRefName + " " + .headRefOid'],
         ]);
-      const before = await state();
-      const [now, target] = /^([A-Z]+) (\S+)$/.exec(before.answer)?.slice(1) ?? [];
-      if (!before.ok || !target) return `Refused: GitHub did not name the target: ${before.words}`;
-      if (now === 'MERGED') return `It is already merged into ${target}.`;
+        const [, state, target, commit] =
+          (ok && /^([A-Z]+) (\S+) ([0-9a-f]{40})$/.exec(answer)) || [];
+        return { state, target: target!, commit: commit!, words };
+      };
+      const before = await look();
+      if (!before.state)
+        return `Refused: GitHub did not name the target and the commit: ${before.words}`;
+      const wanted = head ?? before.commit;
+      const merged = ({ target, commit }: typeof before) =>
+        commit === wanted
+          ? `merged into ${target}, with the commit ${commit}.`
+          : `merged into ${target}, but with the commit ${commit} and not with ${wanted}. So something else was merged.`;
+      if (before.state === 'MERGED') return `It was already ${merged(before)}`;
+      const moved = (commit: string) =>
+        `Nothing was merged. The branch holds the commit ${commit} now, and not ${wanted}. Look at the new commit before you merge.`;
       const main = await gh([
         ...['repo', 'view', project, '--json', 'defaultBranchRef'],
         ...['--jq', '.defaultBranchRef.name'],
       ]);
       if (!main.ok || !/^\S+$/.test(main.answer))
         return `Refused: GitHub did not name the default branch: ${main.words}`;
-      if (target === main.answer)
-        return `Refused: ${target} is the default branch. Ask your Manager to merge this.`;
-      const merged = await gh(['pr', 'merge', number, '--repo', project, '--merge']);
-      return `${merged.words}\nNow: ${(await state()).words.replace(' ', ' into ')}`.trim();
+      if (before.target === main.answer)
+        return `Refused: ${before.target} is the default branch. Ask your Manager to merge this.`;
+      if (before.commit !== wanted) return moved(before.commit);
+      const { words } = await gh([
+        ...['pr', 'merge', number, '--repo', project, '--merge', '--match-head-commit', wanted],
+      ]);
+      const after = await look();
+      if (after.state === 'MERGED') return `It is ${merged(after)}`;
+      if (!after.state)
+        return `It is not known if it was merged. Look at the pull request. GitHub said: ${words}\n${after.words}`;
+      if (after.commit !== wanted) return moved(after.commit);
+      return `Nothing was merged. GitHub said: ${words}`;
     },
   };
 }
