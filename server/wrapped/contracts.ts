@@ -18,7 +18,6 @@ export type SceneKind =
   | 'spotlight'
   | 'pile'
   | 'strangers'
-  | 'gone'
   | 'shrug'
   | 'breath'
   | 'talk';

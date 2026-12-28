@@ -157,5 +157,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
       'An agent copies the example, so it needs the name of a real model. The small agent runs only on these models.',
     until: 'Permanent',
   },
+  ...['claude', 'codex'].map((driver_kind) => ({
+    path: 'web/src/lib/wrapped/pictures.ts',
+    driver_kind,
+    reason:
+      'A shared video tells a viewer without Regular Staff which programs can make their own page.',
+    until: 'Permanent' as const,
+  })),
 ];
 export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [];
