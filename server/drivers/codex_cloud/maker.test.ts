@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,8 @@ const answer = (words, phase) =>
   say({ type: 'item.completed', item: { type: 'agent_message', text: words, phase } });
 const fail = (words) => { console.error('Error: ' + words); process.exit(1); };
 process.stdin.on('data', (part) => (text += part)).on('end', () => {
+  const git = require('node:child_process').spawnSync('git', ['remote', 'get-url', 'origin']);
+  if (git.status === 0) fail('This is the project of a folder above.');
   if (text === 'busy') fail('remote thread already has an active turn');
   if (text === 'unknown') fail('thread/resume failed: mutation outcome unknown; request outcome may be unknown');
   if (text === 'signed out') fail('Sign in with ChatGPT and reopen Codex to use Cloud.');
@@ -35,6 +38,8 @@ function maker() {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'codex-cloud-')));
   roots.push(folder);
   mkdirSync(join(folder, 'empty'));
+  execFileSync('git', ['init', '--quiet', folder]);
+  execFileSync('git', ['-C', folder, 'remote', 'add', 'origin', 'https://github.com/a/b.git']);
   const executable = join(folder, 'codex');
   writeFileSync(executable, CODEX);
   chmodSync(executable, 0o755);

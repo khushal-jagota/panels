@@ -29,8 +29,12 @@ To use a command of Regular Staff, end your answer with one block:
 \`\`\`
 "reply_to" is the number of the message that you answer. The home runs the calls in order and sends all results in the next message. An answer without a block ends your turn, so end each answer with a block while you still need something. A message can come again with the same number. Then give the same answer again and do no work twice.
 
-The instructions below can name other ways: a \`panels\` program, folders and files of the home. They are not here. Use the block. These are all commands:
+Your computer has no \`panels\` program. This is normal, and it stops nothing. Never run \`panels\` in the shell. If an instruction says to run \`panels recap\` or another command, put that command in the block. The folders and files of the home are not here either. These are all commands:
 ${[...list(PANELS_COMMANDS), ...list(OWN_COMMANDS)].join('\n')}
 
 Files go as text, at most 200 KB for all results of one message. To show a file in a proposal, save it with file put and name it as artifacts/NAME.
 ${code_rules(code)}${rules ? `\n${rules}` : ''}`;
+
+/** Long instructions stand between the rules and the first answer. */
+export const FIRST_MESSAGE_END =
+  'Remember: do the work now. End your answer with the `panels` block from the top of this message, because only the home can run `panels` commands.';

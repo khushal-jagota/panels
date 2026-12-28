@@ -39,6 +39,8 @@ function world(answers: Record<number, string>) {
     send: (): Sent => ({ state: 'sent' }),
     /** Runs before each read. */
     on_read: (_number: number) => {},
+    /** The maker refuses the turn, for example at an empty limit. */
+    failed: '',
     /** Answers that went by while no program listened. */
     lost: new Set<number>(),
     on_write: () => {},
@@ -61,6 +63,7 @@ function world(answers: Record<number, string>) {
     },
     async read(_task, number) {
       state.on_read(number);
+      if (state.failed) return { state: 'failed', words: state.failed };
       if (state.lost.delete(number)) return { state: 'lost' };
       const answer = answers[number];
       return answer === undefined ? { state: 'working' } : { state: 'ended', answer };
@@ -113,7 +116,7 @@ test('a turn runs the requests, sends their results and ends with an answer', as
   const { state, turn } = world({ 1: ask(1, 'recap'), 2: 'The count is 4.' });
   await turn('Count.');
   expect(state.sent.map(([number]) => number)).toEqual([1, 2]);
-  expect(state.sent[0]![1]).toMatch(/^\[Regular Staff 1\]\n[^]*Count\.$/);
+  expect(state.sent[0]![1]).toMatch(/^\[Regular Staff 1\]\n[^]*\nCount\.\n\nRemember: [^\n]*$/);
   expect(state.sent[1]![1]).toBe('[Regular Staff 2]\n[1.1] recap\ndid recap');
   expect(state.chat).toEqual(['The count is 4.']);
 });
@@ -235,8 +238,18 @@ test('a lost answer brings the same message again, with the same number', async 
   state.lost.add(1);
   await turn('Count.');
   expect(state.sent.map(([number]) => number)).toEqual([1, 1]);
-  expect(state.sent[1]![1]).toMatch(/^\[Regular Staff 1, sent again\]\n[^]*Count\.$/);
+  expect(state.sent[1]![1]).toMatch(/^\[Regular Staff 1, sent again\]\n[^]*\nCount\.\n/);
   expect(state.chat).toEqual(['The count is 4.']);
+
+  const limit = world({ 1: 'The count is 4.', 2: 'It is red.' });
+  limit.state.failed = 'No plan left.';
+  await expect(limit.turn('Count.')).rejects.toThrow('The cloud refused: No plan left.');
+  limit.state.failed = '';
+  limit.state.lost.add(1);
+  await limit.turn('Paint it red.');
+  expect(limit.state.sent.map(([number]) => number)).toEqual([1, 1, 2]);
+  expect(limit.state.sent[2]![1]).toBe('[Regular Staff 2]\nPaint it red.');
+  expect(limit.state.chat).toEqual(['The count is 4.', 'It is red.']);
 });
 
 // Risk: two programs send to one task after a restart.

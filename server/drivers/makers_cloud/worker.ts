@@ -3,7 +3,7 @@ import { TurnFailed, type Maker } from './contracts.ts';
 import type { OpenMessage, TaskRecord } from './record/index.ts';
 import { read_requests, type Request } from './requests/read.ts';
 import { results_text, type Requests } from './requests/run.ts';
-import { worker_rules, type Code } from './rules.ts';
+import { FIRST_MESSAGE_END, worker_rules, type Code } from './rules.ts';
 import { next_step } from './step.ts';
 
 const WRONG_FORMS_IN_A_ROW = 3;
@@ -164,12 +164,15 @@ export function create_worker(options: WorkerOptions) {
   async function compose(words: string, signal: AbortSignal): Promise<void> {
     const number = record.facts.last_number + 1;
     const { stage, ...code } = await options.ticket();
-    const rules = number === 1 ? `${worker_rules(maker, code)}\n\n# Your first message\n` : '';
+    const text =
+      number === 1
+        ? `${worker_rules(maker, code)}\n\n# Your first message\n${words}\n\n${FIRST_MESSAGE_END}`
+        : words;
     record.save({
       last_number: number,
       waiting_words: '',
       open: {
-        ...{ number, text: `${rules}${words}`, stage },
+        ...{ number, text, stage },
         // A stop during the look at the Ticket came too early to mark this message.
         ...{ tried: false, sent: false, stopped: signal.aborted, requests: {} },
       },
