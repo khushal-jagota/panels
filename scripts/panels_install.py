@@ -385,6 +385,18 @@ def every_form(key: str) -> list[str]:
     return [name["newest"], *name["earlier"], *([name["future"]] if "future" in name else [])]
 
 
+def moved_away(root: Path) -> bool:
+    # Only the home's own report can rule it out. An older install may have no report.
+    try:
+        listed = ask_home(root, {"command": "list"})
+    except HomeDidNotAnswer:
+        return False
+    return bool(listed) and any(
+        home["root"] == str(root.resolve()) and home["state"] == "moved"
+        for home in listed["homes"]
+    )
+
+
 def check_other_names(args: argparse.Namespace, target: str) -> None:
     mac = target == "darwin"
     if args.command == "join":
@@ -417,8 +429,11 @@ def check_other_names(args: argparse.Namespace, target: str) -> None:
             candidates.append((path, args.service if path == args.root else service))
     homes = [(path, label) for path, label in candidates if (path / "data/planner.db").is_file()]
     if len(homes) > 1:
-        places = " and ".join(str(path) for path, _ in homes)
-        raise ValueError(f"Regular Staff found homes in {places}. Open the address of the home you want.")
+        remaining = [(path, label) for path, label in homes if not moved_away(path)]
+        if len(remaining) != 1:
+            places = " and ".join(str(path) for path, _ in homes)
+            raise ValueError(f"Regular Staff found homes in {places}. Check which home to use before trying again.")
+        homes = remaining
     for path, service in homes or candidates:
         if path != args.root:
             if not homes:
@@ -426,9 +441,9 @@ def check_other_names(args: argparse.Namespace, target: str) -> None:
             refuse_existing(path, service, args.port, target)
     if not homes and args.root in defaults and len(defaults) > 1:
         directory = Path.home() / ("Library/LaunchAgents" if mac else ".config/systemd/user")
-        for service in services:
+        for path, service in zip(defaults, services, strict=True):
             definition = directory / (service + (".plist" if mac else ".service"))
-            if service != args.service and os.path.lexists(definition):
+            if path != args.root and os.path.lexists(definition):
                 raise ValueError(f"Setup found {definition}. Check the existing home before trying again.")
 
 

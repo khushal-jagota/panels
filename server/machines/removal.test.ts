@@ -738,6 +738,9 @@ exit 1
   }
 
   // A deletion fails, stops and starts again. A broken checkout cannot be judged any more.
+  // This saved removal already deleted a database when it stopped.
+  const interrupted = join(home, 'after-database');
+  mkdirSync(join(interrupted, 'data'), { recursive: true });
   const stranger = join(home, 'no-database');
   const person = join(home, 'person');
   mkdirSync(join(stranger, 'data'), { recursive: true });
@@ -752,7 +755,10 @@ exit 1
     erasing: {
       start_file: null,
       start_file_target: null,
-      servers: [{ root: stranger, service: null }],
+      servers: [
+        { root: stranger, service: null },
+        { root: interrupted, service: null },
+      ],
       scratch: [scratch('link')],
       programs: [],
     },
@@ -797,6 +803,7 @@ exit 1
   rmSync(blocker, { recursive: true });
   expect(await remove()).toBe('removed');
   expect(existsSync(stranger)).toBe(false);
+  expect(existsSync(interrupted)).toBe(false);
   expect(existsSync(paths.root)).toBe(false);
   expect(database.read(removed_machines_with_work)).toEqual([]);
 }, 60_000);
@@ -890,6 +897,7 @@ async function check_old_server_folders() {
   const own = { server_id: 'own', highest_move_number: 2, server_url: '/s' };
   for (const [name, values, content, expected] of [
     ['moved to this home', ['own', 1, 'moved'], 'artifacts', []],
+    ['database missing', ['own', 1, 'moved'], 'artifacts', ['']],
     ['still active', ['own', 1, 'active'], 'artifacts', ['']],
     ['another server', ['other', 1, 'moved'], 'artifacts', ['']],
     ['moved, not to a newer one', ['own', 2, 'moved'], 'artifacts', ['']],
@@ -909,6 +917,7 @@ async function check_old_server_folders() {
     const [server_id, number, state] = values;
     write_server_link(database, server_id, number, state);
     database.close();
+    if (name === 'database missing') rmSync(join(data, 'planner.db'));
     const none = { only_here: async () => [] };
     const { items } = await new KeptWorkSearch({
       paths: new ExecutorPaths(join(home, 'machine')),

@@ -4,6 +4,7 @@ import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { checkpointDatabase, createDatabase } from '../core/database/index.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { linux_machine_root, unit_directory } from '../installation/service_definition.ts';
 import { every_form, INSTALLED_NAMES } from '../installation/names.ts';
 import { valid_uuid } from '../execution_identity.ts';
 import { credential_path, read_credential } from '../executor/credential_file.ts';
@@ -28,22 +29,20 @@ function saved_machine_id(root: string, joined_root: string, account_home: strin
   const identity = join(root, 'identity.json');
   if (existsSync(identity))
     return (JSON.parse(readFileSync(identity, 'utf8')) as { machine_id: string }).machine_id;
-  const start_file =
-    process.platform === 'darwin'
-      ? mac_installation_paths(account_home, root).plist
-      : every_form(INSTALLED_NAMES.linux_joined_machine_service)
-          .map((name) => join(account_home, '.config/systemd/user', name))
-          .find(
-            (file) =>
-              existsSync(file) &&
-              readFileSync(file, 'utf8').includes('PLAN_EXECUTOR_ROOT=' + root + '"'),
-          );
-  if (root !== joined_root || !start_file || !existsSync(start_file)) return null;
-  return (
-    /--executor-id(?:<\/string>\s*<string>|"?\s+"?)([0-9a-f-]{36})/.exec(
-      readFileSync(start_file, 'utf8'),
-    )?.[1] ?? null
-  );
+  if (root !== joined_root) return null;
+  const mac = process.platform === 'darwin';
+  const files = mac
+    ? [mac_installation_paths(account_home, root).plist]
+    : every_form(INSTALLED_NAMES.linux_joined_machine_service).map((name) =>
+        join(unit_directory(account_home), name),
+      );
+  for (const file of files) {
+    if (!existsSync(file)) continue;
+    const text = readFileSync(file, 'utf8');
+    if (!mac && linux_machine_root(text, account_home) !== root) continue;
+    return /--executor-id(?:<\/string>\s*<string>|"?\s+"?)([0-9a-f-]{36})/.exec(text)?.[1] ?? null;
+  }
+  return null;
 }
 
 /** The machine code on this computer that belongs to this home. */

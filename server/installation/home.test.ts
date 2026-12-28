@@ -650,6 +650,14 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     await assert.rejects(install_home(usual, deps), /com.regularstaff.home.service/);
     assert.equal(readFileSync(other_unit, 'utf8'), 'kept');
     rmSync(other_unit);
+    const own_unit = join(unit_directory, 'com.panels.home.service');
+    writeFileSync(own_unit, 'kept');
+    await assert.rejects(
+      install_home({ ...usual, service: 'com.example.custom' }, deps),
+      /then install again: sudo loginctl enable-linger /,
+    );
+    assert.equal(readFileSync(own_unit, 'utf8'), 'kept');
+    rmSync(own_unit);
     const before = readdirSync(f.base, { recursive: true }).sort();
     await assert.rejects(
       install_home(f.request, deps),

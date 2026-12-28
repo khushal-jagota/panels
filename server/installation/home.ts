@@ -546,7 +546,7 @@ export async function install_home(
   const requested = resolve(expand_path(request.root, deps.account_home));
   if (defaults.includes(requested)) {
     const other_services = every_form(INSTALLED_NAMES.home_service)
-      .filter((name) => name !== request.service)
+      .filter((_, index) => defaults[index] !== requested)
       .map((name) =>
         deps.system === 'darwin'
           ? login_link(deps.account_home, name)

@@ -308,8 +308,15 @@ test('setup opens the server that is active in any folder, or offers the address
     assert.equal((await start()).address,'http://127.0.0.1:48123');
     mkdirSync(join(old,'data'),{recursive:true});
     writeFileSync(join(old,'data/planner.db'),'');
+    // The old folder stays when the home moves back under the new name.
+    mac.servers[first] = moved;
+    assert.equal((await start()).address, 'http://127.0.0.1:48123');
+    mac.servers['http://127.0.0.1:48123'] = undefined;
+    assert.equal((await start()).address, 'https://new.example');
+    mac.servers[first] = undefined;
     const problem = (await start()).problem;
     assert(problem.includes(old) && problem.includes(root));
+    mac.servers['http://127.0.0.1:48123'] = 'here';
   }
   assert.equal(mac.requests(), 0);
 });

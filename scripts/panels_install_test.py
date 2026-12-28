@@ -281,6 +281,32 @@ class ExistingInstall(unittest.TestCase):
             self.assertEqual(end.exception.code, 0)
             self.assertEqual(asked.call_args.args[1], {"command": "turn_on", "root": str(root)})
 
+            old = Path(temporary) / ".local/share/panels-home"
+            active = old.with_name("regular-staff-home")
+            for path in (old, active):
+                (path / "data").mkdir(parents=True)
+                (path / "data/planner.db").touch()
+            request = SimpleNamespace(command="home", root=old, service="com.panels.home", port=8767)
+            report = {"homes": [
+                {"root": str(old.resolve()), "state": "moved"},
+                {"root": str(active.resolve()), "state": "off"},
+            ]}
+            def control(path, action):
+                if action["command"] == "list":
+                    return report
+                self.assertEqual(path, active)
+                self.assertEqual(action, {"command": "turn_on", "root": str(active)})
+                return {"answer": "on", "address": "http://127.0.0.1:18999"}
+            with patch.object(panels_install, "ask_home", side_effect=control) as asked:
+                with self.assertRaises(SystemExit) as end:
+                    panels_install.preflight(request, "linux")
+                self.assertEqual(end.exception.code, 0)
+                report["homes"][0]["state"] = "off"
+                asked.reset_mock()
+                with self.assertRaisesRegex(ValueError, "found homes in"):
+                    panels_install.preflight(request, "linux")
+                self.assertTrue(all(call.args[1]["command"] == "list" for call in asked.call_args_list))
+
     def test_a_second_run_never_names_what_another_install_uses(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, \
              patch.object(Path, "home", return_value=Path(temporary)):

@@ -12,6 +12,7 @@ import { path_is_within } from '../../../core/path_containment.ts';
 import { remove_owned_tree } from '../../../environments/release/archive.ts';
 import { run_release_command } from '../../../environments/release/process.ts';
 import { remove_darwin_home_service } from '../../../installation/darwin.ts';
+import { linux_machine_root } from '../../../installation/service_definition.ts';
 import { remove_linux_home_service } from '../../../installation/linux.ts';
 import { production_home_dependencies } from '../../../installation/production.ts';
 import type { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
@@ -64,9 +65,7 @@ async function own_start_file(root: string, home: string): Promise<string | null
     const text = await readFile(join(folder, name), 'utf8').catch(() => '');
     const named = darwin
       ? /<key>PLAN_EXECUTOR_ROOT<\/key>\s*<string>([^<]*)<\/string>/.exec(text)?.[1]
-      : /^Environment="?PLAN_EXECUTOR_ROOT=(.*?)"?$/m
-          .exec(text)?.[1]
-          ?.replace(/%([%h])/g, (_, code) => (code === 'h' ? home : '%'));
+      : linux_machine_root(text, home);
     if (named === root) return join(folder, name);
   }
   return null;

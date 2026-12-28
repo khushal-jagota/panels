@@ -26,7 +26,7 @@ import { parse_server_location } from '../../../server_link/logic.ts';
 import type { ServerFolders } from '../configuration.ts';
 import { FREE_PORT_SEARCH } from './configuration.ts';
 import { ServerMoveFailure } from './contracts.ts';
-import { server_install_root, usual_server_roots } from './logic.ts';
+import { home_folder, server_install_root, usual_server_roots } from './logic.ts';
 
 const missing = (error: unknown) =>
   ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
@@ -301,8 +301,20 @@ export async function old_servers(
 ): Promise<InstalledServer[]> {
   const place = { ...options, server_id: '' };
   const roots = await server_roots(place);
-  // Never offer an unrelated directory, even an empty one, to machine removal.
-  return with_services(place, roots);
+  // A damaged original home or a saved location still needs the checks for work that stays.
+  const folder = home_folder(place.platform);
+  const original = join(place.home, folder.earlier[0] ?? folder.newest);
+  const saved = place.saved_folders && dirname(old_server_data_folder(place.saved_folders));
+  return with_services(
+    place,
+    roots.filter(
+      (root) =>
+        root === saved ||
+        root === original ||
+        root.startsWith(original + '-') ||
+        existsSync(join(root, 'data/planner.db')),
+    ),
+  );
 }
 /** The servers of this account, also in a folder that the person chose if a start file names it. */
 export async function account_servers(
@@ -312,7 +324,9 @@ export async function account_servers(
   const place = { platform, home, server_id: '', saved_folders: null };
   const usual = await usual_roots(platform, home);
   const servers = await with_services(place, usual, true);
-  return servers.map((server) => ({ ...server, usual_folder: usual.includes(server.root) }));
+  return servers
+    .filter(({ root }) => existsSync(join(root, 'data/planner.db')))
+    .map((server) => ({ ...server, usual_folder: usual.includes(server.root) }));
 }
 async function with_services(
   place: ServerPlaceOptions,
@@ -327,7 +341,5 @@ async function with_services(
     const previous = found.get(root);
     if (!previous || previous.length > name.length) found.set(root, name);
   }
-  return [...found]
-    .filter(([root]) => existsSync(join(root, 'data/planner.db')))
-    .map(([root, service]) => ({ root, service }));
+  return [...found].map(([root, service]) => ({ root, service }));
 }
