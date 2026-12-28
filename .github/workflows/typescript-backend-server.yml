@@ -35,7 +35,8 @@ jobs:
         run: node scripts/check-test-limits.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: ${{ matrix.node }}
+          node-version-file: ${{ matrix.node == '26' && '.node-version' || '' }}
+          node-version: ${{ matrix.node != '26' && matrix.node || '' }}
           cache: npm
           cache-dependency-path: |
             server/package-lock.json
