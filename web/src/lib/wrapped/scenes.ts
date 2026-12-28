@@ -8,6 +8,10 @@ export type Scene = { ends: number; class?: "whole" | "right" | "over"; draw: (p
 export type Cast = { lead: Who; all: Who[]; extra: Who };
 const { sin, cos, min, max, floor, ceil, sqrt, PI, abs } = Math;
 
+/** The size of the character on a card of the last page. The words get the room that it leaves. */
+export const card_face = (w: number, h: number, wide: boolean, you: boolean) => min(h * .86, w * (wide ? .44 : you ? .3 : .38), 190);
+/** The size of the characters on the last card of the last page. */
+export const row_face = (w: number, h: number, wide: boolean) => wide ? min(h * .72, w * .26, 170) : min(h * .42, w * .25);
 /** Rows of squares that fill a box as well as they can. */
 function tiles(n: number, w: number, h: number, most = 60) {
   let size = min(most, sqrt(w * h / max(1, n)) + 1);
@@ -368,11 +372,11 @@ export const SCENES: Record<string, Scene> = {
     draw(p, room, { t, life }, look, { all, month, cheer }) {
       const cast = [...all, ...month.extras.map(([character, eyes, colour]) => ({ character, eyes, colour }))]; let k = 0;
       room.at(".q"); for (const el of ["0", "1", "2", "3", "4", "5", "you"]) {
-        let at; try { at = room.at(`[data-tile="${el}"]`); } catch { continue; } const who = cast[k++ % cast.length], size = min(at.h * .86, at.w * (room.wide ? .44 : el === "you" ? .3 : .38), 190), show = comes(t, .5 + k * .1, .6);
+        let at; try { at = room.at(`[data-tile="${el}"]`); } catch { continue; } const who = cast[k++ % cast.length], size = card_face(at.w, at.h, room.wide, el === "you"), show = comes(t, .5 + k * .1, .6);
         if (show <= 0) continue; p.save(); p.beginPath(); p.roundRect(at.x, at.y, at.w, at.h, 12); p.clip(); const x = at.x + at.w - size * .54, foot = at.y + at.h + (1 - show) * size * 1.2;
         if (el === "you") { person(p, x, foot, size * 1.02, { gx: -.5, blink: blinks(life, 20) }); k--; } else staff(p, who, x, foot, size, { gx: -.5, blink: blinks(life, k + 20), hit: sin(clamp((life - cheer - k * .06) / .5) * PI) }); p.restore();
       }
-      const last = room.at("[data-last]"), size = room.wide ? min(last.h * .72, last.w * .26, 170) : min(last.h * .42, last.w * .25), n = min(6, cast.length); p.save(); p.beginPath(); p.roundRect(last.x, last.y, last.w, last.h, 12); p.clip();
+      const last = room.at("[data-last]"), size = row_face(last.w, last.h, room.wide), n = min(6, cast.length); p.save(); p.beginPath(); p.roundRect(last.x, last.y, last.w, last.h, 12); p.clip();
       for (let i = n - 1; i >= 0; i--) { const back = i % 2, x = last.x + last.w * (room.wide ? .46 : .1) + size * .4 + i * (last.w * (room.wide ? .54 : .9) - size * .9) / max(1, n - 1); staff(p, cast[(i + 4) % cast.length], x, last.y + last.h - back * size * .24 + (1 - comes(t, 1.2 + i * .07, .6)) * last.h * 1.3 - sin(clamp((life - cheer - i * .06) / .5) * PI) * size * .16, size, { blink: max(blinks(life, i + 40), life - cheer > .8 && life - cheer < .96 ? 1 : 0) }); }
       p.restore(); void both;
     }

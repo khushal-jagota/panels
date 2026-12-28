@@ -5,7 +5,7 @@ import { canFilm, film } from "./film";
 import { MONTHS, type Look, type MonthLook } from "./looks";
 import { parcel } from "./parcel";
 import { pagePicture } from "./picture";
-import { SCENES, type Room, type Scene } from "./scenes";
+import { SCENES, card_face, row_face, type Room, type Scene } from "./scenes";
 
 /** One finished month. The home filled in every number before it saved this. */
 export type Wrapped = {
@@ -58,6 +58,19 @@ function pages(data: Wrapped, own: Words, month: MonthLook): Page[] {
   return list;
 }
 
+/** Makes the words of a card smaller until they stand inside its stitches and beside its characters. */
+function fit_card(card: HTMLElement, wide: boolean, k: number) {
+  const STITCHES = 11, last = "last" in card.dataset, you = card.dataset.tile === "you", words = [...card.children] as HTMLElement[], lines = document.createRange(), { width, height } = card.getBoundingClientRect(), w = width / k, h = height / k;
+  const over_row = last ? h - row_face(w, h, wide) * 1.24 : 0, foot = last && !wide ? over_row : h - STITCHES, side = last ? w - STITCHES : w - card_face(w, h, wide, you) * 1.04, set = (name: string, value: string | number) => card.style.setProperty(name, String(value));
+  const text = (el: Element) => { lines.selectNodeContents(el); return lines.getBoundingClientRect(); };
+  const fits = () => { const at = card.getBoundingClientRect(); return words.every((el) => { const own = el.getBoundingClientRect(), { right } = text(el); return (own.top - at.top) / k >= STITCHES && (own.bottom - at.top) / k <= foot && (right - at.left) / k <= (last && (own.bottom - at.top) / k > over_row ? w * .46 : side) && right <= own.right + k; }); };
+  set("--fit", 1); set("--value", 1); card.classList.remove("breaks");
+  // A long number gets a little smaller before it takes two lines.
+  if (!last && !you) { const room = side - 14; set("--room", `${room}px`); card.classList.add("whole"); const over = text(words[0]).width / k / room; card.classList.toggle("whole", over <= 1.25); if (over > 1 && over <= 1.25) set("--value", (.99 / over).toFixed(3)); }
+  // A word breaks only if it is too long in small letters too.
+  for (const smallest of [.76, .5]) { card.classList.toggle("breaks", smallest < .6); for (let size = 1; size >= smallest; size -= .04) { set("--fit", size.toFixed(2)); if (fits()) return; } }
+}
+
 export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wall: string; you: string }, leave: () => void, more: { older?: { month: string; name: string; open: () => void }; save?: (picture: Blob, name: string) => void; quiet?: boolean; film?: boolean; /** The story is one part of a longer page. */ inside?: boolean; /** The cover starts as a present that opens. */ present?: boolean; words?: Partial<Words> } = {}): Promise<Player> {
   const { older, quiet, inside } = more, { data, month } = dressed(named(all, !!quiet)), own = { ...WORDS, ...more.words };
   for (const key of ["kicker", "credit"] as const) own[key] = own[key].replace("{lead}", nameOf(data.staff[0].character));
@@ -75,6 +88,7 @@ export async function playWrapped(host: HTMLElement, all: Wrapped, assets: { wal
     const known = rooms[i]; if (known) return known;
     const section = sections[i], w = root.clientWidth, h = root.clientHeight, wide = w / h >= .95, scale = quiet ? 3 : Math.min(2, devicePixelRatio || 1), canvas = pens[i].canvas; for (const { el } of timed[i]) el.style.transform = "";
     canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale); const base = section.getBoundingClientRect(), k = base.width / w || 1, measure = (el: Element) => { const b = el.getBoundingClientRect(); return { x: (b.x - base.x) / k, y: (b.y - base.y) / k, w: b.width / k, h: b.height / k }; }; // The page around the story can scale it.
+    if (list[i].kind === "end") for (const card of section.querySelectorAll<HTMLElement>(".q>div")) fit_card(card, wide, k);
     const text = section.querySelector(".x"), x = text ? measure(text) : { x: 0, y: 0, w, h: 0 }, foot = h - 64, kind = list[i].scene.class, right = kind === "right", free = w - x.w - x.x * (right ? 0 : 1) - (right ? w - x.x - x.w : 0), side = Math.min(40, w * .03);
     const art = wide && kind !== "whole" ? { x: right ? side : w - free + 8, y: 30, w: free - 8 - side, h: foot - 30 } : { x: 0, y: x.y + x.h + 14, w, h: foot - x.y - x.h - 14 }, found = new Map<string, any>();
     return rooms[i] = { w, h, foot, wide, art, at: (selector) => { if (!found.has(selector)) { const el = section.querySelector(selector); if (!el) throw new Error(selector); found.set(selector, measure(el)); } return found.get(selector); } };
