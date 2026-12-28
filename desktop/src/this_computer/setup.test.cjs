@@ -308,7 +308,18 @@ test('setup opens the server that is active in any folder, or offers the address
     assert.equal((await start()).address,'http://127.0.0.1:48123');
     mkdirSync(join(old,'data'),{recursive:true});
     writeFileSync(join(old,'data/planner.db'),'');
-    // The old folder stays when the home moves back under the new name.
+    // Either service can be the one that still points to a moved home.
+    writeFileSync(isMac ? join(agents,'com.panels.home.plist') : join(units,'com.panels.home.service'),
+      isMac ? '<key>PLAN_DB_PATH</key><string>'+old+'/data/planner.db</string><key>PLAN_PORT</key><string>48124</string>'
+        : 'Environment="PLAN_DB_PATH='+old+'/data/planner.db"\nEnvironment="PLAN_PORT=48124"\n');
+    const previous = 'http://127.0.0.1:48124';
+    const newer = 'http://127.0.0.1:48123';
+    for (const [active, left] of [[previous, newer], [newer, previous]]) {
+      mac.servers[active] = 'here';
+      mac.servers[left] = moved;
+      assert.equal((await start()).address, active);
+    }
+    mac.servers[previous] = undefined;
     mac.servers[first] = moved;
     assert.equal((await start()).address, 'http://127.0.0.1:48123');
     mac.servers['http://127.0.0.1:48123'] = undefined;
