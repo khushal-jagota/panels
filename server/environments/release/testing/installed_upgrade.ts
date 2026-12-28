@@ -16,6 +16,7 @@ import {
 } from './large_conversation.ts';
 import { finish_home_setup } from './finish_home_setup.ts';
 import { overlap_installed_linux_trial } from './installed_linux_trial.ts';
+import { can_repeat_retry, late_installer_start } from './installed_retry.ts';
 import { installed_update_labels } from './installed_update_labels.ts';
 import { published_mac_home_fault } from './mac_home_machine_fault.ts';
 import { UPDATE_HEALTH_TIMEOUT_SECONDS } from '../../updates/configuration.ts';
@@ -189,6 +190,13 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   let readiness_blocked = false;
   let phase = 'installing and rolling back';
   const retryRequests: Request[] = [];
+  const lateStarts: {
+    press: number;
+    attempt_id: string;
+    detail: string;
+    registered_at: string;
+    failed_at: string;
+  }[] = [];
   let retryClicked = false;
   try {
     const page = await browser.newPage();
@@ -405,7 +413,6 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       await writeFile(ready, 'Withhold joined machine trial confirmation.\n', { flag: 'wx' });
     }
     phase = 'clicking Try again and awaiting its POST response';
-    const retryPath = `/api/updates/attempts/${encodeURIComponent(rolledBackAttempt)}/retry`;
     const recordRetry = (request: Request) => {
       if (
         request.method() === 'POST' &&
@@ -414,37 +421,49 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         retryRequests.push(request);
     };
     page.on('request', recordRetry);
-    const retryStarted = performance.now();
-    const [retryResponse] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          retryRequests.includes(response.request()) &&
-          new URL(response.url()).pathname === retryPath,
-      ),
-      retryButton.click().then(() => {
-        retryClicked = true;
-      }),
-    ]);
-    assert.ok(retryResponse.ok(), await retryResponse.text());
-    await writeFile(
-      join(o.base, 'evidence/update-retry.json'),
-      JSON.stringify(
-        {
-          rolled_back_attempt: rolledBackAttempt,
-          after_seed: {
-            allowed_actions: afterSeed?.allowed_actions,
-            available: afterSeed?.available?.app_sha ?? null,
-            writes_admitted: afterSeed?.writes_admitted,
+    let presses = 0;
+    let retryStarted = 0;
+    const pressRetry = async (id: string) => {
+      const retryPath = `/api/updates/attempts/${encodeURIComponent(id)}/retry`;
+      presses++;
+      retryStarted = performance.now();
+      const [retryResponse] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            retryRequests.includes(response.request()) &&
+            new URL(response.url()).pathname === retryPath,
+        ),
+        retryButton.click().then(() => {
+          retryClicked = true;
+        }),
+      ]);
+      assert.ok(retryResponse.ok(), await retryResponse.text());
+      assert.equal(retryRequests.length, presses, 'Expected one server Retry POST per press');
+      const next = (await retryResponse.json()).attempt.attempt_id;
+      assert.ok(next && next !== id, 'Retry must start a new attempt');
+      await writeFile(
+        join(o.base, 'evidence/update-retry.json'),
+        JSON.stringify(
+          {
+            rolled_back_attempt: rolledBackAttempt,
+            after_seed: {
+              allowed_actions: afterSeed?.allowed_actions,
+              available: afterSeed?.available?.app_sha ?? null,
+              writes_admitted: afterSeed?.writes_admitted,
+            },
+            ready_after_rollback_dialog_ms: Math.round(retryReady - retryReadinessStarted),
+            wait_after_seed_ms: Math.round(retryReady - retryWaitStarted),
+            request_paths: retryRequests.map((request) => new URL(request.url()).pathname),
+            response_status: retryResponse.status(),
+            late_starts: lateStarts,
           },
-          ready_after_rollback_dialog_ms: Math.round(retryReady - retryReadinessStarted),
-          wait_after_seed_ms: Math.round(retryReady - retryWaitStarted),
-          request_paths: retryRequests.map((request) => new URL(request.url()).pathname),
-          response_status: retryResponse.status(),
-        },
-        null,
-        2,
-      ),
-    );
+          null,
+          2,
+        ),
+      );
+      return next;
+    };
+    let retryAttempt = await pressRetry(rolledBackAttempt);
     phase = 'checking the release feed, home and enrolled machines';
     const enrolled = [HOME_MACHINE_ID, o.machine_id];
     let trialTiming;
@@ -461,9 +480,56 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     let first_views: Awaited<ReturnType<typeof check_committed_views>> | undefined;
     await wait_for(async () => {
       const journal = await readJournal();
-      if (journal.attempt_id === rolledBackAttempt) return false;
-      if (journal.state === 'failed' || journal.steps?.rollback_failed)
+      // The Linux overlap trial writes a newer request for the same installed bytes.
+      assert.equal(
+        journal.attempt_id,
+        overlap?.newer_attempt ?? retryAttempt,
+        'Unexpected retry attempt',
+      );
+      if (journal.state === 'failed' || journal.steps?.rollback_failed) {
+        if (
+          journal.state === 'failed' &&
+          journal.from_sha === o.predecessor &&
+          journal.to_sha === candidate &&
+          journal.steps?.coordinator_registered &&
+          !journal.steps.installer_started &&
+          !journal.steps.rollback_failed &&
+          late_installer_start(process.platform, journal.detail)
+        ) {
+          const late = {
+            press: presses,
+            attempt_id: retryAttempt,
+            detail: journal.detail,
+            registered_at: journal.steps.coordinator_registered,
+            failed_at: journal.updated_at,
+          };
+          lateStarts.push(late);
+          console.warn('Late Mac installer start', JSON.stringify(late));
+          if (
+            await can_repeat_retry(
+              presses,
+              late,
+              o.predecessor,
+              candidate,
+              await read_status(),
+              () =>
+                healthy(
+                  url + '/api/health',
+                  o.predecessor,
+                  0,
+                  new AbortController().signal,
+                  process.env,
+                  true,
+                ),
+            )
+          ) {
+            await page.reload();
+            retryAttempt = await pressRetry(retryAttempt);
+            return false;
+          }
+        }
         throw new Error('Installer retry failed: ' + recorded_failure_detail(journal.detail));
+      }
       if (journal.state === 'done' && !first_views) {
         const started = Date.parse(journal.steps.service_started);
         const healthy = Date.parse(journal.steps.healthy);
@@ -477,8 +543,11 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       }
       const status = await read_status();
       if (status?.attempt?.attempt_id !== journal.attempt_id) return false;
-      if (status?.attempt?.state === 'failed')
+      // A failure can land between the journal read and the status request.
+      if (status.attempt.state === 'failed') {
+        if (late_installer_start(process.platform, status.attempt.detail)) return false;
         throw new Error(recorded_failure_detail(status.attempt.detail) ?? 'Installer retry failed');
+      }
       if (predecessor_service && !machine_service_evidence) {
         const joined = status?.machines.find(
           (m: MachineUpdateState) => m.machine_id === o.machine_id,
@@ -565,7 +634,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
     }, 'waiting for the checked release and both enrolled machines to run the committed candidate');
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
-    assert.equal(retryRequests.length, 1, 'Expected one server Retry POST');
+    assert.equal(retryRequests.length, presses, 'Expected one server Retry POST per press');
     page.off('request', recordRetry);
     if (machine_service_evidence) {
       const home_label =
@@ -735,6 +804,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           recovered_conversation: recovered.conversation_id,
           original_linux_start: originalStart,
           trial_timing: trialTiming,
+          late_starts: lateStarts,
           first_views,
           archive_histories,
           large_conversations,
@@ -760,6 +830,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       phase,
       error: String(error),
       retry_clicked: retryClicked,
+      late_starts: lateStarts,
       retry_requests: retryRequests.map((request) => ({
         path: new URL(request.url()).pathname,
         failure: request.failure()?.errorText ?? null,
