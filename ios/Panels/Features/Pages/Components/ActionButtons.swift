@@ -1,5 +1,26 @@
 import SwiftUI
 
+private extension EnvironmentValues {
+    @Entry var askPageQuestion: (ActionPresses) -> Void = { _ in }
+}
+
+/// The page keeps the question open even if a refresh removes the entire button group.
+struct PageActionAnswers: ViewModifier {
+    @State private var answering: ActionPresses?
+
+    private var isPresented: Binding<Bool> {
+        Binding { answering?.box?.action.ask != nil } set: { if !$0 { answering?.close() } }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.askPageQuestion, { answering = $0 })
+            .sheet(isPresented: isPresented, onDismiss: { answering = nil }) {
+                if let answering { ActionBox(presses: answering) }
+            }
+    }
+}
+
 /// The buttons of a Manager on its page: the typical buttons, or HTML that draws them. The HTML
 /// only names a saved action.
 struct ActionButtons: View {
@@ -8,6 +29,7 @@ struct ActionButtons: View {
     let holder: PageHolder
     @Environment(AppStore.self) private var store
     @Environment(\.openRoute) private var openRoute
+    @Environment(\.askPageQuestion) private var askPageQuestion
     @State private var presses = ActionPresses()
     private var isPressable: Bool { holder.id.map { store.archivedAt($0) == nil } ?? true }
 
@@ -16,6 +38,9 @@ struct ActionButtons: View {
             .onAppear(perform: connect)
             .onChange(of: actions) { connect() }
             .onChange(of: isPressable) { connect() }
+            .onChange(of: presses.box?.action.ask) { _, question in
+                if question != nil { askPageQuestion(presses) }
+            }
             .onChange(of: presses.done?.answer) { _, answer in
                 guard let answer else { return }
                 Haptics.play(.success)
@@ -54,11 +79,7 @@ struct ActionButtons: View {
                 .accessibilityLabel(Text(verbatim: action.label))
                 .accessibilityValue(answer?.done ?? (runs ? "Working" : ""))
                 .accessibilityIdentifier("action-button-\(action.name)")
-                .background {
-                    if let box = presses.box, box.action.name == action.name, !box.place.isDrawn {
-                        ActionAnchor(presses: presses)
-                    }
-                }
+                .popover(isPresented: presses.opens { $0.action.name == action.name && !$0.place.isDrawn }, arrowEdge: .top) { ActionBox(presses: presses) }
             }
         }
     }
@@ -82,11 +103,7 @@ private struct DrawnButtons<Instead: View>: View {
             if let frame {
                 SealedHTMLView(frame: frame, title: "Buttons", holds: .part, isFull: .constant(false),
                                read: { [files = store.client.cardFiles] _ in try await files.html(file) }) { instead }
-                    .background {
-                        if case .drawn(let place) = presses.box?.place {
-                            ActionAnchor(presses: presses, drawn: place)
-                        }
-                    }
+                    .popover(isPresented: presses.opens(\.place.isDrawn), attachmentAnchor: .rect(.rect(place)), arrowEdge: .top) { ActionBox(presses: presses) }
             } else { Color.clear.frame(height: Self.firstHeight) }
         }
         .allowsHitTesting(isPressable).opacity(isPressable ? 1 : 0.5)
@@ -98,44 +115,13 @@ private struct DrawnButtons<Instead: View>: View {
         // The width changes when the phone turns.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in frame?.windowHeight = LiveHTMLPart.windowHeight }
     }
+
+    private var place: CGRect { if case .drawn(let place) = presses.box?.place { place } else { .zero } }
 }
 
-/// The page keeps the box and its last position when a refresh removes the button or its block.
-struct PageActionBoxes: ViewModifier {
-    @State private var anchor = ActionAnchor.Position()
-
-    private var isPresented: Binding<Bool> {
-        Binding { anchor.presses?.box != nil } set: { if !$0 { anchor.presses?.close() } }
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .coordinateSpace(name: "page-buttons")
-            .environment(anchor)
-            .popover(isPresented: isPresented, attachmentAnchor: .rect(.rect(anchor.rect)), arrowEdge: .top) {
-                if let presses = anchor.presses { ActionBox(presses: presses) }
-            }
-    }
-}
-
-private struct ActionAnchor: View {
-    @MainActor @Observable final class Position {
-        var presses: ActionPresses?
-        var rect = CGRect.zero
-    }
-
-    let presses: ActionPresses
-    var drawn: CGRect? = nil
-    @Environment(Position.self) private var anchor
-
-    var body: some View {
-        Color.clear.onGeometryChange(for: CGRect.self) { [drawn] proxy in
-            let frame = proxy.frame(in: .named("page-buttons"))
-            return drawn?.offsetBy(dx: frame.minX, dy: frame.minY) ?? frame
-        } action: { rect in
-            anchor.rect = rect
-            anchor.presses = presses
-        }
+private extension ActionPresses {
+    func opens(_ stands: @escaping (Box) -> Bool) -> Binding<Bool> {
+        Binding { self.box.map { $0.action.ask == nil && stands($0) } ?? false } set: { if !$0 { self.close() } }
     }
 }
 
@@ -175,13 +161,18 @@ private struct ActionBox: View {
                 Button("Try again") { presses.go("") }.buttonStyle(ActionButtonStyle()).fixedSize()
             }
         case .changed(let reason, _):
-            let message = VStack(alignment: .leading, spacing: 8) {
+            if answer.isEmpty {
                 Text(reason).foregroundStyle(PanelsTheme.error).modifier(BoxWords())
-                if !answer.isEmpty { Text(verbatim: answer).textSelection(.enabled).modifier(BoxWords()).accessibilityIdentifier("action-kept-answer") }
-            }
-            ViewThatFits(in: .vertical) {
-                message.fixedSize(horizontal: false, vertical: true)
-                ScrollView { message }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(reason).foregroundStyle(PanelsTheme.error).fixedSize(horizontal: false, vertical: true)
+                    CopyKey(text: answer, label: "Copy answer")
+                    ScrollView {
+                        Text(verbatim: answer).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("action-kept-answer")
+                    }.scrollBounceBehavior(.basedOnSize)
+                }
             }
         case .asks, .runs:
             let runs = box.step == .runs
@@ -224,7 +215,6 @@ private struct ActionBox: View {
         }
     }
 
-    /// The keyboard and the change notice can leave a popover no room for the answer.
     private var isSheet: Bool { (presses.box ?? last)?.action.ask != nil }
 
     private func go() {
