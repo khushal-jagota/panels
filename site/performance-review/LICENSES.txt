@@ -4,7 +4,7 @@ The two typefaces are free to pass on, under the SIL Open Font License 1.1. Both
 The characters, the felt pictures and the animations are by Regular Staff (regularstaff.com).
 You can use them in your own performance review, and share its pages and pictures. Please do not use them for anything else.
 
-review.mjs, words.mjs, picks.mjs: you can use, change and pass them on.
+The other .mjs files: you can use, change and pass them on.
 
 strangers.mjs holds counts from WildChat-1M by the Allen Institute for AI: https://huggingface.co/datasets/allenai/WildChat-1M
 It contains information from WildChat-1M, which is made available under the ODC Attribution License: https://opendatacommons.org/licenses/by/1-0/
