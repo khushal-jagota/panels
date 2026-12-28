@@ -85,7 +85,12 @@ export interface SubagentsRuntime {
   readonly core: SqliteProcessConversationSystem;
   readonly cards: Pick<
     ConnectionOperations['cards'],
-    'record' | 'create' | 'correct' | 'cancel_those_of_subagents' | 'subagent_asks'
+    | 'record'
+    | 'create'
+    | 'correct'
+    | 'cancel_those_of_subagents'
+    | 'subagent_asks'
+    | 'settle_deliveries_of_subagents'
   >;
 }
 interface Asker {
@@ -486,17 +491,17 @@ export class Subagents {
     return work;
   }
   async settle(): Promise<void> {
+    const failed = (id: string) => (error: unknown) => {
+      if (!this.runtime.core.shutting_down)
+        console.error('a sub-agent was not brought up to date', id, error);
+    };
     // The report of one waits for its asker, so it does not hold up the others.
-    await Promise.all(
-      this.runtime.database
+    await Promise.all([
+      this.runtime.cards.settle_deliveries_of_subagents().catch(failed('its cards')),
+      ...this.runtime.database
         .read((sql) => this.to_look_at(sql))
-        .map((subagent) =>
-          this.settle_one(subagent).catch((error: unknown) => {
-            if (!this.runtime.core.shutting_down)
-              console.error('a sub-agent was not brought up to date', subagent.subagent_id, error);
-          }),
-        ),
-    );
+        .map((subagent) => this.settle_one(subagent).catch(failed(subagent.subagent_id))),
+    ]);
   }
   /** A home keeps the sub-agents of its Managers for months, so a look leaves out those at rest. */
   private to_look_at(sql: ReadSql): Subagent[] {

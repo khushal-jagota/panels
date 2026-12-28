@@ -1,10 +1,10 @@
 /** Send the HTML, images and files that a proposal names, before its text. */
 import { constants } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { file_inside } from '../files/logic/paths.ts';
 import { ARTIFACTS_DIRECTORY } from '../files/logic/ticket_folder.ts';
 import { FILE_PART_BYTES } from '../files/contracts.ts';
 import { address_names, file_address, is_of_another } from '../files/cli/links.ts';
@@ -28,17 +28,17 @@ import { write_temporary_file } from './temporary_file.ts';
 
 /**
  * `artifacts/name` in the Worker's own folder, else in this folder or in one above it, but not in
- * the folder of another agent: that file has a link.
+ * the folder of another agent: that file has a link. The real file must be in that `artifacts/`.
  */
 export function find_artifact(inv: Invocation, ticket_id: string, path: string): string | null {
   if (!path.startsWith(`${ARTIFACTS_DIRECTORY}/`)) return null;
   const own = inv.environment.PLAN_TICKET_ARTIFACTS_DIR;
-  const in_own = own && join(own, path.slice(ARTIFACTS_DIRECTORY.length + 1));
-  if (in_own && existsSync(in_own)) return in_own;
+  const name = path.slice(ARTIFACTS_DIRECTORY.length + 1);
+  const in_own = own && file_inside(own, name);
+  if (in_own) return in_own;
   for (let folder = process.cwd(); ; folder = dirname(folder)) {
-    const candidate = join(folder, path);
-    if (existsSync(candidate))
-      return is_of_another(candidate, `tickets/${ticket_id}/`) ? null : candidate;
+    const candidate = file_inside(join(folder, ARTIFACTS_DIRECTORY), name);
+    if (candidate) return is_of_another(candidate, `tickets/${ticket_id}/`) ? null : candidate;
     if (dirname(folder) === folder) return null;
   }
 }

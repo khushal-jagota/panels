@@ -73,6 +73,7 @@ export function program_ways(
       return await program.login_works(login);
     },
     end,
+    can_end: ({ auth_type }) => auth_type === SHORT_CODE,
     async end_replaced(row) {
       if (!program.sign_in.end_can_end_others) await end(row);
     },
