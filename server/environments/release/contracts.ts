@@ -112,7 +112,7 @@ export type InactiveNativeFile = {
 );
 export interface NativeInventory {
   readonly version: 2;
-  readonly node_major: 26;
+  readonly node_major: 22;
   readonly package_metadata: 'npm package.json files remain in payload';
   readonly cpu_policy: 'conservative x86-64-v3 support boundary, not vendor minimum';
   readonly native_files: readonly (NativeElfFile | InactiveNativeFile)[];

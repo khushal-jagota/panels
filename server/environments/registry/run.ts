@@ -41,8 +41,9 @@ export async function prepare_environment_run(
   );
   const entrypoint = paths.admit_path(join(root!, 'server/cli/main.ts'));
   await access(entrypoint, constants.R_OK);
-  if (!/^(24|26)\./.test(process.versions.node))
-    throw new EnvironmentValidationError('application runtime requires Node 26 or Node 24');
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major! < 22 || (major === 22 && minor! < 18))
+    throw new EnvironmentValidationError('application runtime requires Node 22.18 or newer');
   const credentials =
     manifest.credentials_env_file === null
       ? {}

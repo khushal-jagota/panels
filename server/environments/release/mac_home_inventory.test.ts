@@ -28,7 +28,7 @@ test('Mac home inventory refuses cross-platform binaries, external providers, an
     system: 'darwin',
     architecture: 'arm64',
     role: 'home',
-    node_major: 26,
+    node_major: 22,
     native_files: [addon, library],
   };
   assert.equal(parse_mac_home_inventory(inventory), inventory);

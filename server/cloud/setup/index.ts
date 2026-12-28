@@ -13,6 +13,10 @@ import type { EmptyBox } from '../contracts.ts';
 import { BoxRefusal } from '../host/contracts.ts';
 import type { MachinePackage } from './package.ts';
 
+const NODE = {
+  folder: 'node-v22.24.0-linux-x64',
+  sha256: '041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463',
+};
 const FOLDER = INSTALLED_NAMES.cloud_computer_folder.newest;
 const LINK_PORT = 7070;
 const LINK_TRIES = 10;
@@ -37,9 +41,13 @@ curl -fsSL --retry 5 --retry-all-errors --max-time 60 -o /root/keep_running.sh "
   && sh /root/keep_running.sh "$1" || true
 ROOT
 root="$HOME/${FOLDER}"
-mkdir -m 700 "$root" "$root/first"
+mkdir -m 700 "$root" "$root/node" "$root/first"
 cd "$root"
 echo "${sha256}  ${ARCHIVE}" | sha256sum -c - >&2
+curl -fsSL --retry 8 --retry-all-errors --retry-max-time 180 -o node.tar.gz "https://nodejs.org/dist/${NODE.folder.split('-')[1]}/${NODE.folder}.tar.gz"
+echo "${NODE.sha256}  node.tar.gz" | sha256sum -c - >&2
+tar -xzf node.tar.gz -C node --strip-components=1
+rm node.tar.gz
 tar -xzf "${ARCHIVE}" -C first
 cat > link.sh <<LINK
 unit="$HOME/.config/systemd/user/${LINUX_EXECUTOR_SERVICE_NAME}"
@@ -49,7 +57,7 @@ root="$(dirname "$0")"
 # An update of the machine code writes its new folder into the unit.
 runtime=$(sed -n 's/^Environment=.*PLAN_APP_ROOT=\\([^"]*\\)"*$/\\1/p' "$unit" 2>/dev/null | head -n 1)
 [ -f "$runtime/${LINUX_EXECUTOR_ENTRYPOINT}" ] || runtime="$root/first"
-exec "$runtime/node/bin/node" "$runtime/${LINUX_EXECUTOR_ENTRYPOINT}" executor link --listen "127.0.0.1:${LINK_PORT}" --socket "$root/link/home.sock"
+exec "$root/node/bin/node" "$runtime/${LINUX_EXECUTOR_ENTRYPOINT}" executor link --listen "127.0.0.1:${LINK_PORT}" --socket "$root/link/home.sock"
 LINK
 printf '%s' "$HOME"
 `;
@@ -57,7 +65,7 @@ const join = (home: string, request: LinuxExecutorJoinRequest): string => `set -
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 # The home refuses this path. Its answer shows that the link carries requests now, and a join asks only once.
 curl -sS -o /dev/null --retry 15 --retry-delay 1 --retry-all-errors --unix-socket "${home}/${FOLDER}/link/home.sock" http://home/
-"${home}/${FOLDER}/first/node/bin/node" "${home}/${FOLDER}/first/${JOIN_PROGRAM}" <<'REQUEST'
+"${home}/${FOLDER}/node/bin/node" "${home}/${FOLDER}/first/${JOIN_PROGRAM}" <<'REQUEST'
 ${JSON.stringify(request)}
 REQUEST
 rm "${ARCHIVE}"
@@ -94,6 +102,7 @@ export async function set_up_box(
       credential: await new_credential(),
       root: default_linux_installation_root(home),
       home,
+      node_executable: `${home}/${FOLDER}/node/bin/node`,
       isolated_providers: false,
       stay_awake_command: seller.stay_awake_command,
     }),

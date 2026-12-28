@@ -61,7 +61,8 @@ export function require_minimum_node(version: string, contract: NodeRuntimeContr
     throw new AppValidationError(
       `unreadable Node version: ${Array.from(version).slice(0, 40).join('')}`,
     );
-  // A rollback must use the Node major that the older archive declares.
+  // Node is held to major 22 because native modules use that ABI, and a newer major can load them
+  // incorrectly.
   if (Number(match[1]) !== contract.node_major || !at_least(text, contract.minimum_node_version))
     throw new AppValidationError(
       `runtime requires Node ${contract.minimum_node_version} or a later Node ${contract.node_major}`,

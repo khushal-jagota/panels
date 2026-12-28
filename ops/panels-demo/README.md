@@ -36,7 +36,7 @@ To install a new revision, run `systemctl --user stop panels-demo.service` and `
 
 ## Install on a separate VM
 
-On a VM that you administer, the demo can run under its own system account. Run these commands from a checkout that contains the approved commit. Use a host with Node.js 26, npm, Git, and systemd. Set `DEMO_REVISION` to the approved full SHA. Build as the operator and install the compiled files as root.
+On a VM that you administer, the demo can run under its own system account. Run these commands from a checkout that contains the approved commit. Use a host with Node.js 22.18+ or 24, npm, Git, and systemd. Set `DEMO_REVISION` to the approved full SHA. Build as the operator and install the compiled files as root.
 
 ```bash
 export DEMO_REVISION='<approved full commit SHA>'

@@ -313,6 +313,7 @@ function joined_start_file(home: string, data: string, executor_id: string) {
         installation,
         data,
         home,
+        node_executable: process.execPath,
         executor_id,
         revision: REVISION,
         server_url,

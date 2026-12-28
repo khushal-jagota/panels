@@ -38,7 +38,7 @@ permissions:
   contents: read
 jobs:
   app-checks:
-    name: Desktop app checks (Linux, Node 26)
+    name: Desktop app checks (Linux, Node 22)
     if: ${{ !inputs.gbrain_helper }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version: '22'
       - name: Install dependencies
         run: |
           set -euo pipefail
@@ -130,7 +130,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version: '22'
       - name: Install dependencies
         run: |
           set -euo pipefail
@@ -257,7 +257,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version: '22'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: panels-desktop-mac-proof-*

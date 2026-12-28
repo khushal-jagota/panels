@@ -45,6 +45,6 @@ export interface DarwinHomeInventory {
   readonly system: 'darwin';
   readonly architecture: 'arm64';
   readonly role: 'home';
-  readonly node_major: 26;
+  readonly node_major: 22;
   readonly native_files: readonly (DarwinHomeMachO | DarwinHomeInactiveNative)[];
 }

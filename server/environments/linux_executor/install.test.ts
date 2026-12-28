@@ -45,6 +45,7 @@ async function fixture() {
     server_url: 'https://home.example',
     revision: 'a'.repeat(40),
     home: root,
+    node_executable: process.execPath,
   };
   const request: LinuxExecutorInstallRequest = {
     archive: join(root, 'archive.tar.gz'),
@@ -58,11 +59,11 @@ async function fixture() {
     runtime_contract: {
       version: 2,
       system: 'linux',
-      node_major: 26,
-      minimum_node_version: '26.0.0',
+      node_major: 22,
+      minimum_node_version: '22.18.0',
     },
   } as Awaited<ReturnType<typeof validate_app_manifest>>);
-  vi.mocked(run_release_command).mockResolvedValue({ code: 0, stdout: 'v26.0.0\n', stderr: '' });
+  vi.mocked(run_release_command).mockResolvedValue({ code: 0, stdout: 'v22.18.0\n', stderr: '' });
   const runtime = join(configuration.installation, 'releases/new-runtime');
   vi.mocked(extract_runtime).mockImplementation(async () => {
     await mkdir(runtime);
@@ -92,10 +93,10 @@ test('archive or ExecStart Node refusal precedes credential and unit writes', as
       stderr: '',
     });
     await expect(install(value.configuration, value.request, value.execution)).rejects.toThrow(
-      'runtime requires Node 26',
+      'runtime requires Node 22',
     );
     expect(vi.mocked(run_release_command).mock.calls[0]?.[0]).toEqual([
-      join(value.runtime, 'node/bin/node'),
+      process.execPath,
       '--version',
     ]);
     await expect(stat(value.runtime)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -135,7 +136,6 @@ test('late unit collision preserves foreign files, restores empty data, and perm
     expect(await readFile(unit, 'utf8')).toContain(
       'UnsetEnvironment=NODE_OPTIONS NODE_PATH LD_PRELOAD LD_LIBRARY_PATH\n',
     );
-    expect(await readFile(unit, 'utf8')).toContain(join(value.runtime, 'node/bin/node'));
     // A planned stop of a joined machine stays stopped.
     expect(await readFile(unit, 'utf8')).toContain(
       'Restart=on-failure\nRestartSec=10\nTimeoutStopSec=90\n',

@@ -13,10 +13,9 @@ import {
 } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
-import { SHUTDOWN_GRACE_SECONDS } from '../../lifecycle/configuration.ts';
 import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes.ts';
 import { DarwinWorkerProcesses } from '../../platform_runtime/darwin/worker_processes.ts';
 import { LinuxWorkerProcesses } from '../../platform_runtime/linux/worker_processes.ts';
@@ -423,16 +422,6 @@ try {
   if (!historical_api) assert.match(command, / && curl /);
   const private_input = join(base, 'join-credential');
   await writeFile(private_input, credential + '\n', { flag: 'wx', mode: 0o600 });
-  // Only the predecessor needs the original host Node. Fresh Linux joins must work without it.
-  const join_environment =
-    system !== 'linux'
-      ? environment
-      : qualifying
-        ? {
-            ...environment,
-            PATH: dirname(process.env.PREVIOUS_LINUX_NODE!) + ':' + environment.PATH,
-          }
-        : no_node_environment;
   join_attempted = true;
   try {
     await run(
@@ -448,7 +437,7 @@ try {
           ' < "$FIRST_INSTALL_CREDENTIAL"',
       ],
       {
-        ...join_environment,
+        ...environment,
         ...(historical_api ? { GH_TOKEN: process.env.GH_TOKEN } : {}),
         FIRST_INSTALL_CREDENTIAL: private_input,
       },
@@ -498,9 +487,7 @@ try {
             '--value',
           ])
         : await run('process-' + job, ['/bin/launchctl', 'print', `${domain}/${job}`]);
-    const pid: number = Number(
-      system === 'linux' ? result.trim() : result.match(/\bpid = (\d+)/)?.[1],
-    );
+    const pid = Number(system === 'linux' ? result.trim() : result.match(/\bpid = (\d+)/)?.[1]);
     assert.ok(Number.isSafeInteger(pid) && pid > 0, 'Every program needs a running native job');
     pids.push(pid);
   }
@@ -671,10 +658,8 @@ try {
           { environment, timeout_seconds: 45, allow_nonzero: true },
           cleanup_execution,
         );
-        // launchctl can return while the service is still shutting down.
-        const stop_deadline = performance.now() + SHUTDOWN_GRACE_SECONDS * 1000;
         let absent = false;
-        while (performance.now() < stop_deadline) {
+        for (let attempt = 0; attempt < 50; attempt++) {
           const status = await run_release_command(
             ['/bin/launchctl', 'print', `${domain}/${job}`],
             { environment, timeout_seconds: 10, allow_nonzero: true },

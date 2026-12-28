@@ -8,7 +8,7 @@ The scripts in `scripts/measure/` measure how fast Regular Staff is. They are no
 cd scripts/measure && npm ci          # Playwright 1.65.1, the version that tests/e2e pins
 ```
 
-Browser scripts use Playwright's headless shell only. If a machine has another Playwright install, set `PANELS_PLAYWRIGHT=<folder of that playwright>` to use it. Node 26 runs everything (it runs `.ts` directly).
+Browser scripts use Playwright's headless shell only. If a machine has another Playwright install, set `PANELS_PLAYWRIGHT=<folder of that playwright>` to use it. Node 22 or later runs everything (it runs `.ts` directly).
 
 ## Pick the server
 

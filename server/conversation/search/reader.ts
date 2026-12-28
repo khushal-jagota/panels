@@ -16,5 +16,5 @@ process.once('message', ({ database_path, caller, query }: SearchRequest) => {
   } catch (error) {
     response = { error: (error as NodeJS.ErrnoException).code ?? 'search_failed' };
   }
-  process.send!(response, undefined, undefined, () => process.disconnect!());
+  process.send!(response, undefined, undefined, () => process.disconnect());
 });

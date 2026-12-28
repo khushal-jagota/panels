@@ -74,8 +74,9 @@ def host_target() -> str:
     if pair == ("Linux", "x86_64"):
         return "linux"
     raise ValueError(
-        "Regular Staff needs a Mac with Apple Silicon or a Linux computer with an "
-        "Intel or AMD x86-64 processor."
+        "Regular Staff does not run on this computer. It runs on a Mac with Apple Silicon, and on "
+        + LINUX_SYSTEMS_IN_WORDS
+        + " with an Intel or AMD processor."
     )
 
 
@@ -427,6 +428,8 @@ def preflight(args: argparse.Namespace, target: str) -> None:
                 f"Another program uses port {args.port}. Close that program, or add "
                 f"--port {other} after the word home in the command."
             )
+    if args.command == "join" and target == "linux":
+        linux_join_node()
     if target == "darwin":
         if int(platform.mac_ver()[0].split(".")[0]) < 15:
             raise ValueError("Update this Mac to macOS 15 or newer.")
@@ -455,7 +458,9 @@ def preflight(args: argparse.Namespace, target: str) -> None:
     else:
         if shutil.which("systemctl") is None:
             raise ValueError(
-                "Regular Staff needs systemd. This Linux system does not have the systemctl command."
+                "Regular Staff needs systemd, and this Linux system does not have it. It runs on "
+                + LINUX_SYSTEMS_IN_WORDS
+                + "."
             )
         if _run("systemctl", "--user", "show-environment", check=False).returncode:
             raise ValueError(
@@ -1000,6 +1005,38 @@ def check_linux_contract(contract: dict[str, Any]) -> None:
             )
 
 
+def linux_join_node() -> Path:
+    """The first fitting Node in a system folder. One in a person's folder can go away with an update."""
+    found: list[str] = []
+    seen: list[Path] = []
+    for folder in SYSTEM_PROGRAM_FOLDERS.split(":"):
+        candidate = shutil.which("node", path=folder)
+        if candidate is None or (node := Path(candidate).resolve(strict=True)) in seen:
+            continue
+        seen.append(node)
+        try:
+            version = _run(str(node), "--version").stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            found.append(f"{candidate} does not say its version.")
+            continue
+        match = re.fullmatch(r"v22\.(\d+)\.\d+", version)
+        if match and int(match[1]) >= 18:
+            return node
+        found.append(f"{candidate} is {version or 'without a version'}, which does not fit.")
+    own = shutil.which("node")
+    if own is not None and Path(own).resolve() not in seen:
+        found.append(
+            f"{own} does not count, because it is not in a system folder. nvm, for example, "
+            "installs Node for one person only."
+        )
+    raise ValueError(
+        "This computer needs Node.js 22, version 22.18 or newer, in /usr/local/bin or /usr/bin. "
+        + " ".join(found or ["No Node.js was found."])
+        + " Install Node.js 22 for the whole computer, for example with the packages from "
+        "https://github.com/nodesource/distributions. Then run the command again."
+    )
+
+
 def linux_executor_node(payload: Path, revision: str) -> Path:
     """Bind the native executor target before any downloaded helper executes."""
     manifest = json.loads((payload / "manifest.json").read_text())
@@ -1009,8 +1046,8 @@ def linux_executor_node(payload: Path, revision: str) -> Path:
         or type(contract.get("version")) is not int
         or contract["version"] != 2
         or (contract.get("system"), contract.get("architecture")) != ("linux", "x86_64")
-        or contract.get("node_major") != 26
-        or contract.get("minimum_node_version") != "26.0.0"
+        or contract.get("node_major") != 22
+        or contract.get("minimum_node_version") != "22.18.0"
         or manifest.get("app_sha") != revision
     ):
         raise ValueError("Linux join requires a native version 2 Linux executor release.")
@@ -1028,12 +1065,7 @@ def linux_executor_node(payload: Path, revision: str) -> Path:
         != ("linux", "x86_64", "executor", revision)
     ):
         raise ValueError("Linux executor target or revision differs from the approved release.")
-    node = payload / "node/bin/node"
-    if not node.is_file() or node.is_symlink() or not os.access(node, os.X_OK):
-        raise ValueError("The Linux machine package has no executable Node of its own.")
-    if not re.fullmatch(r"v26\.\d+\.\d+", _run(str(node), "--version").stdout.strip()):
-        raise ValueError("The Linux machine package requires Node 26.")
-    return node
+    return linux_join_node()
 
 
 def mac_executor_node(payload: Path, revision: str) -> Path:
@@ -1328,6 +1360,7 @@ def main() -> None:
                     "credential": getpass.getpass("Private machine credential: "),
                     "root": str(args.root),
                     "home": str(Path.home()),
+                    "node_executable": str(linux_node),
                 }
             if args.command == "join":
                 say("Installing. This takes about a minute.")

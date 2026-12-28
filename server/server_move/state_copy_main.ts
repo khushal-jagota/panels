@@ -32,4 +32,4 @@ try {
 } catch (error) {
   response = { error: error instanceof Error ? error.message : String(error) };
 }
-process.send!(response, undefined, undefined, () => process.disconnect!());
+process.send!(response, undefined, undefined, () => process.disconnect());

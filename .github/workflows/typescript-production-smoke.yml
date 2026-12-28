@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version: '22'
       - name: Build and smoke the production server with a private populated fixture
         shell: bash
         run: |

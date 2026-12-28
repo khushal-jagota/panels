@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect } from 'vitest';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { COMMANDS_FROM_SOURCE } from '../bundled_command.ts';
+import { LINUX_EXECUTOR } from '../contracts.ts';
 import { write_app_entrypoints } from '../entrypoints.ts';
 
 const run = promisify(execFile);
@@ -32,6 +33,7 @@ export async function a_released_command_answers_as_its_source() {
         'a'.repeat(40),
         { public_cli_entrypoint: 'server/cli/main.ts' },
         execution,
+        LINUX_EXECUTOR,
       );
     // The build refuses a link out of its folder, so it gets copies of what the bundle needs.
     const packages = await realpath(join(server, 'node_modules')),
@@ -52,8 +54,6 @@ export async function a_released_command_answers_as_its_source() {
         recursive: true,
       });
     await write();
-    await mkdir(join(root, 'node/bin'), { recursive: true });
-    await symlink(process.execPath, join(root, 'node/bin/node'));
     await rm(released_packages, { recursive: true });
     await symlink(packages, released_packages);
     const manifest = JSON.stringify({ format: 'sample', app_sha: 'a'.repeat(40) }, null, 2);

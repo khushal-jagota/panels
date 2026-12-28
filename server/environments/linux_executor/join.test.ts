@@ -36,6 +36,7 @@ async function fixture() {
     home_url: 'https://home.example',
     root: join(home, 'executor'),
     home,
+    node_executable: process.execPath,
     isolated_providers: true,
   };
   const controller = new AbortController(),

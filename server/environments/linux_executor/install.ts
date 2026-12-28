@@ -104,12 +104,12 @@ export async function install(
     if (manifest.runtime_contract?.version !== 2 || manifest.runtime_contract.system !== 'linux')
       throw new Error('Linux executor requires its native Node runtime contract');
     const node = await run_release_command(
-      [join(runtime, 'node/bin/node'), '--version'],
+      [configuration.node_executable, '--version'],
       {
         timeout_seconds: RUNTIME_PROBE_TIMEOUT_SECONDS,
         environment: {
           HOME: configuration.home,
-          PATH: join(runtime, 'node/bin') + ':/usr/bin:/bin',
+          PATH: dirname(configuration.node_executable) + ':/usr/bin:/bin',
         },
       },
       execution,

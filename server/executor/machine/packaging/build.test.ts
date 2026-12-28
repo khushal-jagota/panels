@@ -43,7 +43,7 @@ test('Mac package carries every file that it is given and the shared launcher, n
     await put(join(node, 'LICENSE'), 'fixture');
     await put(
       join(node, 'include/node/node_version.h'),
-      '#define NODE_MAJOR_VERSION 26\n#define NODE_MINOR_VERSION 1\n#define NODE_PATCH_VERSION 0\n',
+      '#define NODE_MAJOR_VERSION 24\n#define NODE_MINOR_VERSION 1\n#define NODE_PATCH_VERSION 0\n',
     );
     for (const [name, version] of Object.entries(dependencies))
       await put(join(modules, name, 'package.json'), JSON.stringify({ name, version }));

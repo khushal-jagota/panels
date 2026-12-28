@@ -125,7 +125,7 @@ Your host needs to stay running and be reachable from your phone. Phone push not
 Use the official public [home installer](ops/mac-home/installation.md) on Apple Silicon Mac or Linux x86_64. The download requires no GitHub login.
 Use the [join command](ops/linux-executor/installation.md) to add another Mac or Linux machine. Regular Staff requires Tailscale when you connect from another device or add a machine.
 
-A source checkout requires **Node.js 26** and npm:
+A source checkout requires **Node.js 22.18+ or 24** and npm:
 
 ```sh
 git clone https://github.com/khushal-jagota/panels.git

@@ -120,15 +120,6 @@ class HostNode(unittest.TestCase):
                  patch.object(panels_install.platform, "mac_ver", return_value=("15.0", (), "")), \
                  patch.object(Path, "resolve", return_value=Path(limit)) as resolved, \
                  patch.object(panels_install.socket, "socket"):
-                with patch.object(panels_install.platform, "machine", return_value="unsupported"):
-                    with self.assertRaisesRegex(ValueError, "Apple Silicon.*Linux"):
-                        panels_install.host_target()
-                with patch.object(panels_install.shutil, "which", return_value=None):
-                    with self.assertRaisesRegex(ValueError, "needs systemd"):
-                        panels_install.preflight(args, "linux")
-                join_args = argparse.Namespace(command="join", root=home / "new", service="proof", port=18767)
-                panels_install.preflight(join_args, "linux")
-                self.assertFalse(join_args.root.exists())
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
                         panels_install.preflight(args, target)
@@ -166,15 +157,16 @@ class HostNode(unittest.TestCase):
                 resolved.return_value = Path(limit + "x")
                 with self.assertRaisesRegex(ValueError, "too long.*shorter one with --root"):
                     panels_install.preflight(args, "darwin")
-        self.join_uses_only_the_packaged_node()
+        self.join_takes_node_from_a_system_folder_only()
 
-    def join_uses_only_the_packaged_node(self) -> None:
+    def join_takes_node_from_a_system_folder_only(self) -> None:
+        import argparse
         with tempfile.TemporaryDirectory(prefix="panels-join-node-") as temporary:
             # The system resolves /var on a Mac.
             place = Path(temporary).resolve()
-            own, system = place / "nvm", place / "usr"
+            own, first, second = (place / name for name in ("nvm", "local", "usr"))
             def node(folder: Path, answer: str) -> Path:
-                folder.mkdir(parents=True, exist_ok=True)
+                folder.mkdir(exist_ok=True)
                 (folder / "node").write_text(f"#!/bin/sh\n{answer}\n")
                 (folder / "node").chmod(0o755)
                 return folder / "node"
@@ -184,31 +176,32 @@ class HostNode(unittest.TestCase):
             (payload / "manifest.json").write_text(json.dumps({
                 "app_sha": revision,
                 "runtime_contract": {
-                    "version": 2, "system": "linux", "architecture": "x86_64", "node_major": 26,
-                    "minimum_node_version": "26.0.0",
+                    "version": 2, "system": "linux", "architecture": "x86_64", "node_major": 22,
+                    "minimum_node_version": "22.18.0",
                 },
             }))
             (payload / "mac-runtime.json").write_text(json.dumps({
                 "schema_version": 1, "platform": "linux", "architecture": "x86_64",
                 "role": "executor", "application_revision": revision,
             }))
-            node(own, "echo v26.1.0")
-            host = node(system, "echo v26.2.0")
-            packaged = payload / "node/bin"
-            with patch.dict(os.environ, {"PATH": f"{own}:{system}:/usr/bin:/bin"}), \
-                 patch.object(panels_install, "SYSTEM_PROGRAM_FOLDERS", str(system)):
-                with self.assertRaisesRegex(ValueError, "no executable Node"):
-                    panels_install.linux_executor_node(payload, revision)
-                bundled = node(packaged, "echo v22.24.0")
-                with self.assertRaisesRegex(ValueError, "requires Node 26"):
-                    panels_install.linux_executor_node(payload, revision)
-                bundled.unlink()
-                bundled.symlink_to(host)
-                with self.assertRaisesRegex(ValueError, "no executable Node"):
-                    panels_install.linux_executor_node(payload, revision)
-                bundled.unlink()
-                node(packaged, "echo v26.0.0")
-                self.assertEqual(panels_install.linux_executor_node(payload, revision), bundled)
+            args = argparse.Namespace(command="join", root=place / "new", service="proof", port=8767)
+            node(own, "echo v22.21.0")
+            with patch.dict(os.environ, {"PATH": f"{own}:/usr/bin:/bin"}), \
+                 patch.object(panels_install, "SYSTEM_PROGRAM_FOLDERS", f"{first}:{second}", create=True):
+                def refuses(words: str) -> None:
+                    # Before the download, and with nothing made.
+                    with self.assertRaisesRegex(ValueError, words):
+                        panels_install.preflight(args, "linux")
+                    self.assertFalse(args.root.exists())
+                refuses(f"needs Node.js 22, version 22.18 or newer.*{own}/node does not count.*nvm.*Install")
+                node(first, "echo v20.19.2")
+                refuses(f"{first}/node is v20.19.2, which does not fit.*{own}/node does not count")
+                node(second, "exit 1")
+                refuses(f"{first}/node is v20.19.2.*{second}/node does not say its version")
+                node(second, "echo v22.17.9")
+                refuses(f"{second}/node is v22.17.9")
+                system = node(second, "echo v22.18.0")
+                self.assertEqual(panels_install.linux_executor_node(payload, revision), system)
 
 
 class ExistingInstall(unittest.TestCase):

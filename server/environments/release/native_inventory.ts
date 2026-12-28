@@ -62,7 +62,6 @@ export async function complete_node_runtime(
   app_root: string,
   execution: ReleaseExecution,
   target: RuntimeTarget,
-  contents: 'application' | 'memory programs' = 'application',
 ): Promise<NodeRuntimeContract> {
   assert_release_execution(execution);
   app_root = await realpath(app_root);
@@ -72,9 +71,10 @@ export async function complete_node_runtime(
     throw new RuntimeContractError('Node runtime packaging requires Linux x86_64');
   if (target.system !== 'linux' || target.architecture !== 'x86_64')
     throw new RuntimeContractError('Linux native packaging requires a Linux x86_64 target');
-  if (!process.versions.node.startsWith('26.'))
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major !== 22 || minor < 18)
     throw new RuntimeContractError(
-      `Node runtime packaging requires host Node ${MINIMUM_NODE_VERSION} or newer in major 26`,
+      `Node runtime packaging requires host Node ${MINIMUM_NODE_VERSION} or newer in major 22`,
     );
   const readelf = await find_release_executable('readelf'),
     patchelf = await find_release_executable('patchelf');
@@ -99,7 +99,7 @@ export async function complete_node_runtime(
     return object;
   }
   const node = await source_object(process.execPath);
-  if (contents === 'application') {
+  if (target.role === 'home') {
     const bundled_node = join(app_root, BUNDLED_NODE_PATH);
     await mkdir(dirname(bundled_node), { recursive: true });
     await copy_with_metadata(node.path, bundled_node, execution);
@@ -287,7 +287,7 @@ export async function complete_node_runtime(
     copied_components[path] = await copied_component(source, app_root, execution);
   const document: NativeInventory = {
     version: 2,
-    node_major: 26,
+    node_major: 22,
     package_metadata: 'npm package.json files remain in payload',
     cpu_policy: 'conservative x86-64-v3 support boundary, not vendor minimum',
     native_files: inventory.sort((a, b) =>
@@ -305,11 +305,11 @@ export async function complete_node_runtime(
     architecture: 'x86_64',
     platforms: SUPPORTED_PLATFORMS.map((platform) => ({ ...platform })),
     minimum_glibc: MINIMUM_GLIBC,
-    node_major: 26,
+    node_major: 22,
     minimum_node_version: MINIMUM_NODE_VERSION,
     cpu_features: [...SUPPORTED_CPU_FEATURES],
     external_libraries: [...GLIBC_LIBRARIES],
-    external_executables: ['sh'],
+    external_executables: target.role === 'home' ? ['sh'] : ['sh', 'node'],
     inventory_sha256: createHash('sha256').update(bytes).digest('hex'),
   };
   assert_release_execution(execution);

@@ -49,7 +49,8 @@ export interface LinuxNodeRuntimeContract extends RuntimeBoundary {
   version: 2;
   system: 'linux';
   architecture: 'x86_64';
-  minimum_node_version: string;
+  node_major: 22;
+  minimum_node_version: '22.18.0';
 }
 export interface DarwinNodeRuntimeContract {
   version: 2;
@@ -57,8 +58,8 @@ export interface DarwinNodeRuntimeContract {
   architecture: 'arm64';
   role: 'home';
   minimum_os: '15.0';
-  node_major: number;
-  minimum_node_version: string;
+  node_major: 22;
+  minimum_node_version: '22.18.0';
   inventory_sha256: string;
   external_libraries: string[];
 }

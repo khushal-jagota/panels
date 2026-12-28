@@ -11,12 +11,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import type { Server } from 'node:http';
-import {
-  createServer,
-  type Http2Server,
-  type ServerHttp2Session,
-  type ServerHttp2Stream,
-} from 'node:http2';
+import { createServer, type Http2Server, type ServerHttp2Session } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import Sqlite from 'better-sqlite3';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -147,7 +142,7 @@ beforeEach(async () => {
           : apple.answer;
       const reply = () => {
         if (stream.destroyed) return;
-        (stream as ServerHttp2Stream).respond({ ':status': status });
+        stream.respond({ ':status': status });
         stream.end(status === 200 ? '' : JSON.stringify(detail));
       };
       if (apple.delay) setTimeout(reply, apple.delay);

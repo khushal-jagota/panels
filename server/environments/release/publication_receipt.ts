@@ -148,7 +148,6 @@ export async function validate_linux_executor_publication(
     inspected.manifest.build_id !== value.build_id ||
     inspected.native_linux?.app_sha !== requested ||
     !inspected.native_linux.panels ||
-    !inspected.node ||
     !inspected.entrypoint
   )
     throw new Error('Linux executor archive lacks its native source-bound runtime');

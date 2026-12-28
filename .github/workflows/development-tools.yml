@@ -31,7 +31,7 @@ jobs:
         run: node scripts/check-test-limits.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version: '22'
       - name: Match the tested merge and tools
         id: proof
         if: github.event_name == 'push' || github.base_ref == 'staging'

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24 <25 || >=26 <27"
+    "node": ">=22.18.0 <23 || >=24 <25"
   },
   "scripts": {
     "start": "node main.ts",
@@ -38,7 +38,7 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "7.6.13",
-    "@types/node": "26.6.12",
+    "@types/node": "22.19.3",
     "typescript": "5.9.3",
     "vitest": "4.1.10",
     "prettier": "3.10.0",

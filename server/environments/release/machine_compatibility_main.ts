@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createWriteStream, existsSync } from 'node:fs';
+import { createWriteStream } from 'node:fs';
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -305,11 +305,7 @@ try {
     const state = join(root, label + '-state');
     await mkdir(state, { recursive: true });
     await write_credential(credential_path(state), server!.credential);
-    const bundled = join(runtime, 'node/bin/node');
-    // Older Linux releases need the original host Node for both startup and rollback.
-    const node =
-      platform === 'linux' && !existsSync(bundled) ? process.env.PREVIOUS_LINUX_NODE : bundled;
-    if (!node) throw new Error('The previous Linux machine needs Node 22.');
+    const node = platform === 'darwin' ? join(runtime, 'node/bin/node') : process.execPath;
     const providers = await prepare_machine_providers({ root, home, node, label, source });
     const environment = {
       PATH: `${providers.bin}:${dirname(node)}:${process.env.PATH}`,

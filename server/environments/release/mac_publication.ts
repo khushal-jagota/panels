@@ -55,7 +55,7 @@ export async function validate_mac_publication(
     info.size < 1 ||
     info.size > MAX_MAC_RUNTIME_ARCHIVE_BYTES ||
     typeof value.node_version !== 'string' ||
-    !/^26\.\d+\.\d+$/.test(value.node_version) ||
+    !/^(22\.(?:1[89]|[2-9][0-9])|24\.\d+)\.\d+$/.test(value.node_version) ||
     typeof value.node_sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(value.node_sha256) ||
     proof === null ||

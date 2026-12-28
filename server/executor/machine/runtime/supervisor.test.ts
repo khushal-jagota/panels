@@ -382,9 +382,7 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         log.write(bytes.subarray(0, 4));
         log.end(bytes.subarray(4));
         const stamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z /;
-        const lines = Buffer.concat(await log.toArray())
-          .toString()
-          .split('\n');
+        const lines = String(log.read()).split('\n');
         expect(lines.every((line) => stamp.test(line))).toBe(true);
         expect(lines.map((line) => line.replace(stamp, ''))).toEqual(['café', 'next', 'partial']);
       } else

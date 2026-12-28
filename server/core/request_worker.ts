@@ -37,6 +37,7 @@ export class RequestWorker<Request, Result> {
   }
   private start(): Worker {
     if (this.worker) return this.worker;
+    // Node 22.18+ and 24 run this .ts file directly.
     const worker = new Worker(this.module, { execArgv: [], ...this.options });
     const ended = (error: Error) => {
       if (this.worker !== worker) return;

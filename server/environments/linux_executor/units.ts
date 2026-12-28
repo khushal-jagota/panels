@@ -13,17 +13,23 @@ export function render_service(configuration: LinuxExecutorInstallation, runtime
     configuration.server_url,
   );
   validate_app_sha(configuration.revision);
-  for (const value of [configuration.installation, configuration.data, configuration.home, runtime])
+  for (const value of [
+    configuration.installation,
+    configuration.data,
+    configuration.home,
+    configuration.node_executable,
+    runtime,
+  ])
     absolute_executor_path(value);
   const environment = {
     HOME: configuration.home,
     PLAN_EXECUTOR_ROOT: configuration.data,
     PLAN_APP_ROOT: runtime,
     PLAN_APP_SHA: configuration.revision,
-    PATH: linux_executor_path(runtime, join(runtime, 'node/bin/node'), configuration.home),
+    PATH: linux_executor_path(runtime, configuration.node_executable, configuration.home),
   };
   const command = [
-    join(runtime, 'node/bin/node'),
+    configuration.node_executable,
     join(runtime, LINUX_EXECUTOR_ENTRYPOINT),
     'executor',
     'run',

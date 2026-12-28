@@ -41,6 +41,7 @@ export function parse_join_request(value: unknown): LinuxExecutorJoinRequest {
     'credential',
     'root',
     'home',
+    'node_executable',
     'isolated_providers',
     'stay_awake_command',
   ];
@@ -115,7 +116,7 @@ function service_environment(
   environment: Readonly<NodeJS.ProcessEnv>,
 ) {
   const service = join_environment(request, environment);
-  service.PATH = linux_executor_path(runtime, join(runtime, 'node/bin/node'), request.home);
+  service.PATH = linux_executor_path(runtime, request.node_executable, request.home);
   return service;
 }
 export async function wait_for_lease(
@@ -138,12 +139,7 @@ export async function wait_for_lease(
     assert_release_execution(execution);
     try {
       const result = await run_release_command(
-        [
-          join(runtime, 'node/bin/node'),
-          join(runtime, LINUX_EXECUTOR_ENTRYPOINT),
-          'executor',
-          'health',
-        ],
+        [request.node_executable, join(runtime, LINUX_EXECUTOR_ENTRYPOINT), 'executor', 'health'],
         {
           environment: health_environment,
           timeout_seconds: JOIN_HEALTH_TIMEOUT_SECONDS,
@@ -176,7 +172,8 @@ export async function install_linux_executor(
   if (request.credential.length !== 43 || !/^[A-Za-z0-9_-]{43}$/.test(request.credential))
     throw new Error('The private machine credential is invalid');
   validate_app_sha(request.revision, 'release revision');
-  for (const path of [request.root, request.home]) absolute_executor_path(path);
+  for (const path of [request.root, request.home, request.node_executable])
+    absolute_executor_path(path);
   if (await exists(request.root))
     throw new Error(`The installation root already exists: ${request.root}`);
   const units = join(request.home, '.config/systemd/user'),
@@ -217,6 +214,7 @@ export async function install_linux_executor(
       server_url: home_url,
       revision: request.revision,
       home: request.home,
+      node_executable: request.node_executable,
     };
     const temporary = await mkdtemp(join(tmpdir(), 'panels-join-credential-'));
     let staged_unit: string;

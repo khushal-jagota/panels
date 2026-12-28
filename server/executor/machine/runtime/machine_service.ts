@@ -99,11 +99,7 @@ export async function installed_machine_service(
       [...previous.matchAll(/^ExecStart=.+$/gm)].length !== 1
     )
       throw new Error('The installed machine service has different startup inputs.');
-    const start = [
-      join(runtime, 'node/bin/node'),
-      join(runtime, LINUX_EXECUTOR_ENTRYPOINT),
-      ...args,
-    ];
+    const start = [process.execPath, join(runtime, LINUX_EXECUTOR_ENTRYPOINT), ...args];
     // The environment belongs to this installation. All the rest comes from the new release.
     const environment = installed_environment_lines(previous);
     const candidate =
