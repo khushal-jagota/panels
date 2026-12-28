@@ -15,8 +15,9 @@ import {
 import { dirname, join } from 'node:path';
 import { HOME_COMMAND } from './configuration.ts';
 import { home_command_wrapper } from './logic/home.ts';
+import { INSTALLED_NAMES } from './names.ts';
 
-export const STAFF_COMMAND = join(dirname(HOME_COMMAND), 'staff');
+export const STAFF_COMMAND = INSTALLED_NAMES.staff_command.newest;
 export const STAFF_LAUNCHER =
   '#!/bin/sh\nexport PLAN_COMMAND_NAME=staff\nexec "${0%/*}/panels" "$@"\n';
 

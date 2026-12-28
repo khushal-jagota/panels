@@ -15,7 +15,7 @@ import {
   readdirSync,
   readFileSync,
 } from 'node:fs';
-import { access, lstat, readFile, readlink, rename, rmdir } from 'node:fs/promises';
+import { access, lstat, readFile, readlink, rename, rmdir, stat } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -321,12 +321,15 @@ async function find_outside(
   for (const name of [...every_form(INSTALLED_NAMES.command), STAFF_COMMAND]) {
     const path = join(account_home, name);
     if (!present(path)) continue;
-    if (!lstatSync(path).isFile()) continue;
+    const entry = lstatSync(path);
+    const link = entry.isSymbolicLink();
+    if (!(link ? await stat(path).catch(() => null) : entry)?.isFile()) continue;
     const text = await readFile(path, 'utf8').catch(() => '');
     if (
-      name === STAFF_COMMAND
+      !link &&
+      (name === STAFF_COMMAND
         ? text === home_command_wrapper(root, 'staff')
-        : owns_panels(account_home, root, text)
+        : owns_panels(account_home, root, text))
     )
       files.push({ path, proof: await proof_of(path) });
     else if (text.includes(root + '/'))
