@@ -896,6 +896,13 @@ async function check_old_server_folders() {
     ['moved, with a whole home', ['own', 1, 'moved'], 'rules', ['m_fern']],
   ] as const) {
     const home = folder();
+    const other = join(
+      home,
+      PLATFORM === 'linux'
+        ? '.local/share/regular-staff-home'
+        : 'Library/Application Support/RegularStaff',
+    );
+    mkdirSync(other, { recursive: true });
     const data = join(server_install_root(PLATFORM, home), 'data');
     mkdirSync(join(data, 'files/managers/m_fern', content), { recursive: true });
     const database = new DatabaseSync(join(data, 'planner.db'));

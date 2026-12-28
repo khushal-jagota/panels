@@ -17,6 +17,8 @@ import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { observe_promise } from '../core/promise_observer.ts';
 import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { path_is_within } from '../core/path_containment.ts';
+import { login_link, unit_directory } from './service_definition.ts';
+import { every_form, INSTALLED_NAMES } from './names.ts';
 import { usual_server_roots } from '../executor/machine/server_move/logic.ts';
 import { expand_path } from '../environments/paths.ts';
 import { assert_installer_path } from '../environments/updates/installer/configuration.ts';
@@ -541,11 +543,19 @@ export async function install_home(
   assert_release_execution(deps.execution);
   const { path: root_path, exists } = await canonical_root(request.root, deps.account_home);
   const defaults = usual_server_roots(deps.system, deps.account_home);
-  if (defaults.includes(request.root)) {
-    for (const other of defaults) {
-      if (other !== request.root && lstatSync(other, { throwIfNoEntry: false }))
+  const requested = resolve(expand_path(request.root, deps.account_home));
+  if (defaults.includes(requested)) {
+    const other_services = every_form(INSTALLED_NAMES.home_service)
+      .filter((name) => name !== request.service)
+      .map((name) =>
+        deps.system === 'darwin'
+          ? login_link(deps.account_home, name)
+          : join(unit_directory(deps.account_home), name + '.service'),
+      );
+    for (const other of [...defaults, ...other_services]) {
+      if (other !== requested && lstatSync(other, { throwIfNoEntry: false }))
         throw new Error(
-          'Setup found ' + other + '. Check that folder for an existing home before trying again.',
+          'Setup found ' + other + '. Check for an existing home there before trying again.',
         );
     }
   }
