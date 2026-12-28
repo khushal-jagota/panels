@@ -30,7 +30,8 @@
   "credit": "Reviewed by the {lead}",
   "title": "Your performance review",
   "address": "regularstaff.com/review",
-  "call": "Get yours. You only need Claude Code or Codex."
+  "call": "Get yours. You only need Claude Code or Codex.",
+  "how": "Paste one text into Claude Code or Codex to find out."
  },
  "last": "",
  "screens": [

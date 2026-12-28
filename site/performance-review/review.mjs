@@ -11,6 +11,7 @@
 // words and the check of each quote. picks.mjs holds the rule of each story. strangers.mjs holds
 // counts from public chats, to compare with. story.html holds the finished animations.
 
+import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -148,6 +149,12 @@ function read_codex() {
 
 const date = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 const short = (t) => date(t).replace(/([A-Z][a-z]{2})[a-z]+/, '$1'), short_name = (name) => (name.length > 22 ? `${name.slice(0, 21)}…` : name);
+const low = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+/** facts.json holds no names of folders, only their hashes, because a name can be a secret too. */
+const trimmed = (name) => name.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''), hash = (name) => createHash('sha256').update(name).digest('hex');
+/** The page shows one name to the person. It must not look like a key or a password. */
+const looks_safe = (name) => can_show(name) && /^[\p{L} ._-]+$/u.test(name) && !/[b-df-hj-np-tv-xz]{5}/i.test(name) && !/^[a-f]{8,}$/i.test(name) && name.split(/[ ._-]+/).length < 4
+  && name.split(/[ ._-]+/).every((part) => part.length < 16 && (part.length < 4 || /[aeiouy]|[^a-z]/i.test(part)));
 const JOBS = ['reading', 'searching', 'writing', 'commands', 'testing', 'git', 'web', 'helpers']; // The staff of the page. Chance gives each job a character.
 const number_of = (text) => [...text].reduce((all, letter) => Math.imul(all ^ letter.codePointAt(0), 16777619) >>> 0, 2166136261);
 
@@ -188,8 +195,11 @@ function review_facts() {
   const names = [...new Set(said.map((one) => one.project))].filter((name) => name.length > 2).map((name) => name.toLowerCase());
   const small = new Set(said.flatMap((one) => one.text.match(/(?<![\p{L}])\p{Ll}[\p{L}'’]*/gu) ?? []));
   const names_no_project = (text) => !names.some((name) => text.toLowerCase().includes(name) || bare(text).includes(name.replace(/[-_.]/g, ' ')));
+  // The answer to a request for a password or a code can be plain words. It is never quoted.
+  const asks = /passw|passcode|passphrase|\bpin\b|2fa|mfa\b|\botp\b|\bcodes?\b.{0,40}\b(?:sent|send|phone|text|app|mail|enter|paste)|\b(?:send|enter|paste|type|what).{0,40}\bcodes?\b|verif|one-time|recovery|seed|wallet|secret|\btokens?\b|\bkeys?\b|credential|log ?in|sign(?:ed|ing)?[ -]in|authenti/i, withheld = [], before = new Map();
+  for (const one of [...said, ...answered].sort((a, b) => a.t - b.t)) { if (one.by === 'person' && before.get(one.chat)) withheld.push(low(one.text)); before.set(one.chat, asks.test(one.text)); }
   /** A quote is short, and each of its words is on the list of plain work words in words.mjs. It holds no name of a project, and no word that looks like a name. */
-  const can_quote = (text) => text.length <= 90 && can_show(text) && has_only_plain_words(text) && /^[\p{L}\p{N} ,.'’?:;()-]+$/u.test(text) && !/\w\.\w/.test(text) && names_no_project(text)
+  const can_quote = (text) => text.length <= 90 && can_show(text) && has_only_plain_words(text) && /^[\p{L}\p{N} ,.'’?:;()-]+$/u.test(text) && !/\w\.\w/.test(text) && names_no_project(text) && !withheld.some((one) => one.includes(low(text)))
     && (text.match(/\p{Lu}[\p{L}'’]*/gu) ?? []).every((word, i) => /^I(['’]\w+)?$/.test(word) || (text.startsWith(word) && !i && small.has(word.toLowerCase())));
   /** picks.mjs makes a phrase only from its own list of small words, such as “if”, “maybe” or “possible”. With “I” or “they” it can still speak of a life: “my last day”. */
   const can_quote_phrase = (text) => can_show(text) && !/\b(?:i|me|my|myself|we|us|our|they|them|feel|good|better|need|want|day|two|off|since|having)\b/.test(text) && names_no_project(text);
@@ -214,12 +224,12 @@ function review_facts() {
   for (const fact of long) Object.assign(fact, { longer: true, says: `${fact.says} This one covers a longer time, since ${date(said[0].t)}. The page adds that by itself.` });
 
   const turn = seed % JOBS.length, jobs = [...JOBS.slice(turn), ...JOBS.slice(0, turn)];
-  const facts = [...near, ...long].map((fact, i) => ({ ...fact, quotes_talk: true, cast: { job: jobs[i && 1 + ((i - 1) % (jobs.length - 1))] }, ...(fact.id === 'came_back' && { values: { ...fact.values, project: short_name(fact.values.project) }, hidden: { project: 'one project' } }) }));
+  const facts = [...near, ...long].map((fact, i) => ({ ...fact, quotes_talk: true, cast: { job: jobs[i && 1 + ((i - 1) % (jobs.length - 1))] }, ...(fact.id === 'came_back' && { values: { ...fact.values, project: looks_safe(fact.values.project) ? short_name(fact.values.project) : 'one project' }, hidden: { project: 'one project' } }) }));
   const sentences = own.map((one) => one.text.replace(/\s+/g, ' ')).filter((text) => text.length >= 10 && text.split(' ').length >= 3 && can_quote(text));
   return {
     month: `${YEAR}-12`, name: time.name, staff: [], casting: { seed, lead: lead.character, jobs }, facts, titles: [], private_names: [], said: spread([...new Set(sentences)], 60),
     span: `${short(start)} to ${short(Math.min(TO - 1, Date.now()))}`, late_start: start > +new Date(YEAR, time.month, 1) + 7 * DAY ? short(start) : '', older: older ? date(said[0].t) : '',
-    numbers: [{ label: 'messages from you', value: count(own.length) }], projects: names,
+    numbers: [{ label: 'messages from you', value: count(own.length) }], projects: [...new Set([...names, ...facts.flatMap((fact) => Object.keys(fact.hidden ?? {}).map((key) => fact.values[key].toLowerCase()))].map(trimmed).filter(Boolean))].map(hash),
   };
 }
 
@@ -253,7 +263,9 @@ At the end tell the User where the page is, in one or two sentences. Do not rete
   const wrong = faults_of(story, facts).map((fault) => fault.says), scenes = (story.screens ?? []).map((one) => one.scene), words = JSON.stringify(story).toLowerCase();
   for (const scene of new Set(scenes.filter((one, i) => scenes.indexOf(one) !== i))) wrong.push(`Two screens have the scene ${scene}. Take another fact for one of them.`);
   for (const screen of story.screens ?? []) { const most = facts.facts.find((fact) => fact.id === screen.fact)?.counted ? 2 : 3; if (screen.lines?.length > most) wrong.push(`${screen.fact} has more than ${count(most)} lines.`); }
-  for (const name of [...facts.projects, ...facts.facts.flatMap((fact) => Object.keys(fact.hidden ?? {}).map((key) => fact.values[key].toLowerCase()))]) if (new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(words)) wrong.push(`The words name a project or a file of the User. Take the name out: ${name}`);
+  const parts = [...words.matchAll(/[\p{L}\p{N}]+/gu)], known_names = new Set(facts.projects), found_names = new Set();
+  parts.forEach((part, i) => { for (const last of parts.slice(i, i + 8)) { const name = words.slice(part.index, last.index + last[0].length); if (known_names.has(hash(name))) found_names.add(name); } });
+  for (const name of found_names) wrong.push(`The words name a project or a file of the User. Take the name out: ${name}`);
   const of = (id) => facts.facts.find((fact) => fact.id === id), plain = (text) => text.replace(/[“"][^”"]*[”"]/g, '');
   if (!/^\d/.test(facts.name) && /\byears?\b/i.test(plain([story.opening, story.ending, JSON.stringify(story.type).replaceAll('"', ' '), ...(story.screens ?? []).flatMap((one) => [...(one.lines ?? []).map((line) => line.text), ...(one.remarks ?? [])])].join(' ').replace(/\{[^}]*\}/g, '')))) wrong.push(`The page covers ${facts.span}. Do not write “year”.`);
   for (const fact of facts.facts) if (fact.longer && [story.opening, story.ending, JSON.stringify(story.type)].join(' ').includes(`{${fact.id}.`)) wrong.push(`${fact.id} covers a longer time than ${facts.name}. Use it only on its own screen.`);
@@ -267,7 +279,7 @@ At the end tell the User where the page is, in one or two sentences. Do not rete
   const tiled = story.screens.filter((one) => !of(one.fact).longer && one.fact !== 'character'); while (tiled.length > 5) tiled.splice(tiled.findLastIndex((one) => !of(one.fact).must), 1);
   const page = {
     month: facts.month, name: facts.name, names, staff: [], casting: facts.casting, opening: say(story.opening), ending: say(story.ending),
-    words: { kicker: `Your performance review, ${facts.span}.`, word: 'performance-review', credit: 'Reviewed by the {lead}', title: 'Your performance review', address: 'regularstaff.com/review', call: 'Get yours. You only need Claude Code or Codex.' }, last: facts.late_start ? `Your ${facts.name}, since ${facts.late_start}` : '',
+    words: { kicker: `Your performance review, ${facts.span}.`, word: 'performance-review', credit: 'Reviewed by the {lead}', title: 'Your performance review', address: 'regularstaff.com/review', call: 'Get yours. You only need Claude Code or Codex.', how: 'Paste one text into Claude Code or Codex to find out.' }, last: facts.late_start ? `Your ${facts.name}, since ${facts.late_start}` : '',
     screens: story.screens.map((one) => ({ fact: one.fact, scene: one.scene, draws: of(one.fact).draws, lead: of(one.fact).cast ?? null, remarks: one.remarks?.map(say),
       lines: [...one.lines.map((line) => ({ size: line.size, text: say(line.text) })), ...(of(one.fact).longer ? [{ size: 'note', text: `Since ${facts.older}.` }] : []), ...(of(one.fact).counted ? [{ size: 'note', text: of(one.fact).counted }] : [])] })),
     type: { name: say(story.type.name), because: story.type.because.map(say), turn: say(story.type.turn) },
