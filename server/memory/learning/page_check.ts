@@ -362,7 +362,6 @@ export function filing_tools(
     words: string[];
     folder: string | undefined;
     project: boolean;
-    general: boolean;
   }[],
   projects: ReadonlySet<string>,
 ) {
@@ -436,8 +435,8 @@ export function filing_tools(
           return fail('This remark needs a project page.');
         continue;
       }
-      const specific = matches.filter((route) => !route.general);
-      if (!specific.length) return fail('Width: general needs a general page.');
+      const project = matches.filter((route) => route.project);
+      const specific = project.length ? project : matches;
       const fixed = specific.find((route) => route.folder && route.folder !== folder);
       if (fixed) return fail(`Use in-projects/${fixed.folder}/ for this remark.`);
       for (const route of specific) chosen.add(route);

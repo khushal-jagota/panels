@@ -575,14 +575,13 @@ export class Learning {
         words: quotations(point),
         project: kind?.[1] === 'project' || !!name,
         folder: (match || current)?.folder,
-        general: /^Width: general/m.test(point),
       };
     });
     return {
       routes,
       ids: new Set(folders.map((row) => row.folder)),
       folders: [
-        'Use only these saved project folders. A saved project name fixes the folder. Otherwise use the current project. If there is none, choose one saved project only when the words and their context identify it, even for kind panels or taste. An unsaved product name can be wrong. Use the actual subject in the title. Never turn a project remark into a general one. If the project is uncertain, report waiting.',
+        'Use only these saved project folders. A saved project name fixes the folder. Otherwise use the current project. If there is none, choose one saved project only when the words and their context identify it, even for kind panels or taste. An unsaved product name can be wrong. Use the actual subject in the title. Never turn a project remark into a general one. Read what the User answered to identify the project. If two projects fit or none is certain, report "no project". Do not guess or use a general page.',
         ...folders.map((row) =>
           JSON.stringify({
             name: row.name,
@@ -649,6 +648,19 @@ export class Learning {
           const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
           const decision = decisions.find((one) => is_record(one) && one.thing === n);
           if (!decision) return true;
+          if (decision.did === 'no project') {
+            if (tools.failed(words)) return true;
+            const missing = this.#not_filed(note);
+            this.#queue.add_not_used(note, {
+              ...missing,
+              title: 'No project',
+              text: 'The remark does not identify one saved project.',
+              said: missing.said.filter((item) =>
+                words.some((quote) => plain(item.words).includes(quote)),
+              ),
+            });
+            return false;
+          }
           if (decision.did === 'left out')
             return (
               tools.failed(words) ||

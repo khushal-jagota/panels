@@ -71,6 +71,7 @@ function learning_with(
   /** What the next readings say in place of the writers. */
   const other_answers: unknown[] = [];
   const database: Database = fixture();
+  const wider = new Set<number>();
   const pages = new Map<string, string>();
   const deleted = new Map<string, string>();
   const heldPages = new Set<string>();
@@ -173,7 +174,7 @@ function learning_with(
       if (work.text.startsWith('Below is a list of things')) {
         const things = [...work.text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
           n: Number(n),
-          general: null,
+          general: wider.has(Number(n)) ? { kind: 'panels', wants: 'Keep the last filter.' } : null,
         }));
         return { text: JSON.stringify({ things }), input_tokens: 1, output_tokens: 1 };
       }
@@ -230,6 +231,7 @@ function learning_with(
   learning.start();
   return {
     database,
+    wider,
     missing_links,
     set_enabled: (choice: boolean) => {
       enabled = choice;
@@ -893,7 +895,7 @@ test('a filing retries only unfinished points and checks every quotation', async
         content: lesson('Beds.', remark(NOTE_LINK.exec(text)![0], words)).replace('Alerts', title),
       });
     if (text.includes('Use lists.'))
-      return JSON.stringify({ things: [{ thing: 1, did: 'waiting' }] }) + '\nDONE';
+      return JSON.stringify({ things: [{ thing: 1, did: 'no project' }] }) + '\nDONE';
     expect((await draft('Garden shop', 'Draw the bed.')).is_error).toBeFalsy();
     // How agents work can also be true for the project of this work only, and never for another one.
     const elsewhere = 'in-projects/other/questions';
@@ -913,8 +915,9 @@ test('a filing retries only unfinished points and checks every quotation', async
     ticket({ talk: [{ by: 'user', text: 'Use lists.' }] }),
   );
   missing.database.write((tx) => tx.run('UPDATE tickets SET project_id=NULL WHERE id=?', [orphan]));
-  for (const wait of [0, 60, 600, 3600, 14400]) await missing.work_after(wait);
-  expect(missing.state(orphan)).toMatchObject({ state: 'set_aside' });
+  await missing.work_after();
+  expect(missing.state(orphan)).toEqual({ state: 'done', attempts: 0 });
+  expect(missing.not_used()[0]?.title).toBe('No project');
   expect(missing.not_used().flatMap((item) => item.said)).toMatchObject([{ words: 'Use lists.' }]);
   const shop = add_invented_ticket(
     missing.database,
@@ -937,10 +940,14 @@ test('a filing retries only unfinished points and checks every quotation', async
   expect(missing.not_used().flatMap(({ said }) => said.map(({ words }) => words))).not.toContain(
     'Publish it.',
   );
+  await close();
+  await filing_without_a_project();
+  await close();
+  await filing_with_a_wider_reading();
 });
 
 // Risk: the suggested kind hides a product or a refusal looks like a deliberate omission.
-test('a Manager without a project can file each remark in one saved project', async () => {
+async function filing_without_a_project() {
   const refusals: string[] = [];
   const one = 'Keep the seed list.';
   const two = 'Keep the tide chart.';
@@ -1011,7 +1018,61 @@ test('a Manager without a project can file each remark in one saved project', as
   expect(item.state('m_garden')).toMatchObject({ state: 'file' });
   await item.work_after(60);
   expect(item.state('m_garden')).toMatchObject({ state: 'done' });
-});
+}
+
+// Risk: the general reading of the same words overrides the saved project.
+async function filing_with_a_wider_reading() {
+  const first = 'Keep the last filter on that screen.';
+  const second = 'Keep the last filter on the tide board.';
+  const local = 'in-projects/other/filter';
+  const named = 'in-projects/harbor/filter';
+  const replies: string[] = [];
+  const item = learning_with(async ({ use, text }) => {
+    if (!use)
+      return {
+        things: [
+          { ...point(first), kind: 'panels' },
+          { ...point(second), kind: 'project', project: 'Harbor' },
+        ],
+      };
+    const put = async (slug: string, words: string) => {
+      const result = await use('put_page', {
+        slug,
+        content: lesson('Filters.', remark(NOTE_LINK.exec(text)![0], words)),
+      });
+      if (result.is_error) replies.push(result.text);
+    };
+    await put(local, second);
+    await put(local, first);
+    await put(named, second);
+    return (
+      JSON.stringify({
+        things: [
+          { thing: 1, did: 'made', pages: [local] },
+          { thing: 2, did: 'made', pages: [named] },
+          { thing: 3, did: 'left out', reason: 'duplicate' },
+        ],
+      }) + '\nDONE'
+    );
+  });
+  item.wider.add(1).add(2);
+  const id = add_invented_ticket(
+    item.database,
+    ticket({ talk: [first, second].map((text) => ({ by: 'user', text })) }),
+  );
+  item.database.write((tx) => {
+    tx.run(
+      "INSERT INTO projects(id,name,created_at,updated_at) VALUES('project_harbor','Harbor',0,0)",
+    );
+    tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [id]);
+  });
+  await item.work_after();
+  expect(item.asked.find((one) => one.use)?.text.match(/Width: general\./g)).toHaveLength(2);
+  expect(replies).toEqual(['Use in-projects/harbor/ for this remark.']);
+  expect(item.pages.get(local)).toContain(first);
+  expect(item.pages.get(named)).toContain(second);
+  expect(item.state(id)).toEqual({ state: 'done', attempts: 0 });
+}
 
 // Risk: a private value survives in a raw copy or a slow reading stops other work.
 test('private readings finish before authorship and hold only the unfinished item', async () => {
