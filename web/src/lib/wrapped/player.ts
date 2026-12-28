@@ -32,7 +32,7 @@ const dressed = (data: Wrapped) => {
 };
 /** The words of the page that are not from the month. A package for another kind of page can change them. */
 export type Words = { /** Large above the present that opens the video. */ title: string; kicker: string; word: string; credit: string; address: string; call: string; /** The last page of the video, for a person who sees it and has none. */ ask: string; how: string };
-const WORDS: Words = { title: "Your month, wrapped", kicker: "Your month, wrapped", word: "wrapped", credit: "Made by my staff", address: "regularstaff.com", call: "", ask: "What would your agents call you?", how: "Paste one text into Claude Code or Codex to find out." };
+const WORDS: Words = { title: "Your month, wrapped", kicker: "Your month, wrapped", word: "wrapped", credit: "Made by my staff", address: "regularstaff.com", call: "", ask: "What would your agents call you?", how: "" };
 export type Player = { pages: Page[]; /** How many seconds the page that shows now needs. */ needs: () => number; away: () => void; hold: (page: number, at: number, again?: boolean) => void; count: number };
 type Page = { scene: Scene; look: Look; html: string; draws: any; lead: Who; kind: string };
 /** How long a finished page stands still, and how fast a person reads. */
