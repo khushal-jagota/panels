@@ -32,6 +32,7 @@ export interface Pick {
 }
 
 const low = (text: string) => text.toLowerCase().replace(/[’‘`]/g, "'");
+const IN_WORDS = 'no one two three four five six seven eight nine ten eleven twelve'.split(' ');
 const words_of = (text: string) => text.split(/\s+/).filter(Boolean);
 const of_person = (lines: readonly Line[]) => lines.filter(({ by }) => by === 'person');
 /** A message without the parts that somebody else wrote: code, addresses, quoted lines and logs. */
@@ -191,12 +192,12 @@ export function own_phrase(
     id: 'own_phrase',
     scenes: ['strangers'],
     tile: [count(n), `times “${phrase}”`],
-    says: `The User wrote “${phrase}” in ${count(n)} messages. Of ${all} strangers in public chats with ChatGPT, ${others ? count(others) : 'none'} ever wrote it.`,
+    says: `The User wrote “${phrase}” in ${count(n)} messages. Of ${all} strangers in public chats with ChatGPT, ${others ? IN_WORDS[others]! : 'none'} ever wrote it.`,
     values: {
       phrase,
       messages: unit(n, 'message'),
       strangers: all,
-      strangers_who_wrote_it: others ? count(others) : 'none',
+      strangers_who_wrote_it: others ? IN_WORDS[others]! : 'none',
     },
     draws: { phrase, n, others, people: strangers.people },
   };
@@ -205,7 +206,7 @@ export function own_phrase(
 // ---------- When you say no ----------
 
 const NO =
-  /^\W*(?:no\b(?=\W*$|\W*[,.!;:—–-]|(?: no)* (?:i|it|it's|that|that's|this|you|you're|the|don't|dont|not|we|please|wait|stop|way|sorry)\b)|nope\b|nah\b|wrong\b|that'?s (?:not|wrong|incorrect)\b|this is(?:n't| not| wrong)\b|i (?:don't|dont|do not) (?:think|agree)\b|i disagree\b|not (?:right|true|what)\b|you'?re wrong\b|you are wrong\b|but (?:no|that'?s)\b)|\b(?:i disagree|i don't agree|you'?re wrong|you are wrong|that'?s (?:not true|not right|wrong|incorrect))\b/;
+  /^\W*(?:no\b(?=\W*$|\W*[,.!;:—–-]|(?: no)* (?:i|it|it's|that|that's|this|you|you're|the|don't|dont|not|we|please|wait|stop|way|sorry)\b)|nope\b|nah\b|wrong\b|that(?:'?s| is) (?:not|wrong|incorrect)\b|this is(?:n't| not| wrong)\b|i (?:don't|dont|do not) (?:think|agree)\b|i disagree\b|not (?:right|true|what)\b|you'?re wrong\b|you are wrong\b|but (?:no|that'?s)\b)|\b(?:i disagree|i don't agree|you'?re wrong|you are wrong|that(?:'?s| is) (?:not true|not right|wrong|incorrect))\b/;
 const GAVE_IN =
   /\byou(?:'re| are) (?:\w+ )?(?:right|correct)\b|\bgood (?:point|catch|call)\b|\bfair (?:enough|point)\b|\bmy (?:mistake|bad|error)\b|\bi was wrong\b|\bagreed\b|\bsorry\b|\bapolog(?:i[sz]e|ies)\b|\bi (?:misread|misunderstood|got (?:that|it|this) wrong|should have)\b|\bunderstood\b|\bgot it\b/;
 const HELD =
@@ -484,7 +485,6 @@ export function who_is_right(
 
 const TOO_LONG =
   /\b(?:too (?:long|wordy|verbose|many words|much text)|shorter|(?:less|fewer) words|be (?:brief|concise)|tl;?dr|keep it short|not (?:going to )?read(?:ing)?)\b/;
-const IN_WORDS = 'no one two three four five six seven eight nine ten eleven twelve'.split(' ');
 export function words_for_one(lines: readonly Line[], can_quote: CanQuote): Pick | null {
   let yours = 0;
   let ours = 0;

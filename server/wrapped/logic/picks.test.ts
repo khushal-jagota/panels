@@ -42,7 +42,7 @@ test('your own phrase: a habit of speech that almost no stranger has', () => {
     phrase: 'if at all possible',
     messages: '8 messages',
     strangers: '2,066',
-    strangers_who_wrote_it: '1',
+    strangers_who_wrote_it: 'one',
   });
   expect(own_phrase(lines, STRANGERS, no)).toBeNull();
   // The same long message again and again is a template.
@@ -65,7 +65,13 @@ test('when you say no: the pairs, for a reader and without one', () => {
   ];
   const lines = [
     ...often(12, (i) =>
-      chat(12, i + 1, '> The menu is red.', 'no, it is still green', answers[i % 3]!),
+      chat(
+        12,
+        i + 1,
+        '> The menu is red.',
+        i % 2 ? 'no, it is still green' : 'that is wrong, it is green',
+        answers[i % 3]!,
+      ),
     ),
     ...chat(12, 20, '> It works.', 'I don’t think that is done', '> It is. I ran it twice.'),
     ...chat(12, 21, '> Done.', 'no worries', '> You’re right.'),
