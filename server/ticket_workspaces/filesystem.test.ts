@@ -696,7 +696,8 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
 );
 
 // Risk: A done Ticket's checkout stays forever when its branch was squash-merged and deleted;
-// unpushed commits may keep only the code, until day seven.
+// unpushed commits may keep only the code, until day seven. One closed subfolder of our own user
+// kept the whole folder for good, or hid an unpushed branch from Git.
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   'at done throwaway files go, unpushed code waits for day seven, and a pull request counts as origin',
   async () => {
@@ -765,7 +766,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     // ref holds the commit.
     await command(checkout, ['push', 'origin', 'HEAD:refs/pull/1/head']);
     const work_branch = await command(checkout, ['symbolic-ref', '--short', 'HEAD']);
-    await command(checkout, ['switch', '-c', 'side']);
+    await command(checkout, ['switch', '-c', 'side/work']);
     writeFileSync(join(checkout, 'tracked.txt'), 'side');
     await command(checkout, [
       '-c',
@@ -777,21 +778,23 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       'side',
     ]);
     await command(checkout, ['switch', work_branch]);
+    // Git leaves out a folder that it cannot read and still succeeds.
+    chmodSync(join(checkout, '.git', 'refs', 'heads', 'side'), 0o000);
     expect((await cleanup_local_workspaces(dirname(path), states, 1, options)).skipped).toEqual([
       { path, reason: `unpushed work in ${checkout}; the code waits for day seven` },
     ]);
-    const side = await command(checkout, ['rev-parse', 'side']);
-    await command(checkout, ['branch', '-D', 'side']);
+    const side = await command(checkout, ['rev-parse', 'side/work']);
+    await command(checkout, ['branch', '-D', 'side/work']);
     const changed = await cleanup_local_workspaces(dirname(path), states, 1, {
       ...options,
       async before_remove() {
-        await command(checkout, ['branch', 'side', side]);
+        await command(checkout, ['branch', 'side/work', side]);
         return null;
       },
     });
     expect(changed.removed).toEqual([]);
-    expect(await command(checkout, ['rev-parse', 'side'])).toBe(side);
-    await command(checkout, ['branch', '-D', 'side']);
+    expect(await command(checkout, ['rev-parse', 'side/work'])).toBe(side);
+    await command(checkout, ['branch', '-D', 'side/work']);
     scratch();
     const done = await cleanup_local_workspaces(dirname(path), states, 1, options);
     expect(done).toEqual({ removed: [checkout], skipped: [] });
@@ -810,14 +813,29 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       '-am',
       'unpushed',
     ]);
-    const expired = await cleanup_local_workspaces(
-      dirname(path),
-      states,
-      RETENTION_SECONDS,
-      options,
-    );
+    const outside = join(root, 'outside'),
+      image = join(path, 'artifacts', 'image');
+    const mode = (path: string) => lstatSync(path).mode & 0o777;
+    mkdirSync(outside);
+    mkdirSync(join(image, 'read-only', 'closed'), { recursive: true });
+    mkdirSync(join(image, 'no-list', 'inner'), { recursive: true });
+    symlinkSync(outside, join(image, 'link'), 'dir');
+    chmodSync(outside, 0o500);
+    chmodSync(join(image, 'read-only', 'closed'), 0o000);
+    chmodSync(join(image, 'read-only'), 0o555);
+    chmodSync(join(image, 'no-list'), 0o111);
+    const expire = () =>
+      cleanup_local_workspaces(dirname(path), states, RETENTION_SECONDS, options);
+    const another_user = vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 1);
+    const refused = await expire();
+    another_user.mockRestore();
+    expect(refused.removed).toEqual([]);
+    expect(refused.skipped[0]?.reason).toContain('EACCES');
+    expect(mode(join(image, 'no-list'))).toBe(0o111);
+    const expired = await expire();
     expect(expired).toEqual({ removed: [path], skipped: [] });
     expect(readdirSync(path)).toEqual(['logs']);
+    expect(mode(outside)).toBe(0o500);
   },
 );
 
@@ -1123,65 +1141,6 @@ test.skipIf(process.platform !== 'linux')(
     } finally {
       swap.before_open = undefined;
     }
-  },
-);
-
-// Risk: Git leaves out a folder that it cannot read and still reports a clean checkout, so a
-// repair that only skips such a folder would delete unpublished work.
-test.skipIf(!['linux', 'darwin'].includes(process.platform))(
-  'a closed subfolder of our own user does not stop cleanup or hide unpublished work',
-  async () => {
-    const { remote } = await published_project({ 'tracked.txt': 'published' });
-    const prepare = async (id: string) => {
-      const path = folder(id);
-      const repository = { repository_url: remote, default_branch: 'main' };
-      return { path, checkout: await prepare_workspace(path, id, repository, options) };
-    };
-    const mode = (path: string) => lstatSync(path).mode & 0o777;
-    const outside = join(root, 'outside');
-    mkdirSync(outside);
-    chmodSync(outside, 0o500);
-
-    const old = await prepare(ticket);
-    const image = join(old.path, 'artifacts', 'image');
-    mkdirSync(join(image, 'read-only', 'closed'), { recursive: true });
-    mkdirSync(join(image, 'no-list', 'inner'), { recursive: true });
-    symlinkSync(outside, join(image, 'link'), 'dir');
-    chmodSync(join(image, 'read-only', 'closed'), 0o000);
-    chmodSync(join(image, 'read-only'), 0o555);
-    chmodSync(join(image, 'no-list'), 0o111);
-
-    const recent = await prepare('t_00000001');
-    await command(recent.checkout, ['branch', 'side/unpublished']);
-    const tree = await command(recent.checkout, ['rev-parse', 'HEAD^{tree}']);
-    const commit = await command(recent.checkout, [
-      ...['-c', 'user.name=Synthetic proof', '-c', 'user.email=proof@example.test'],
-      ...['commit-tree', tree, '-m', 'only here'],
-    ]);
-    await command(recent.checkout, ['update-ref', 'refs/heads/side/unpublished', commit]);
-    chmodSync(join(recent.checkout, '.git', 'refs', 'heads', 'side'), 0o000);
-
-    const ended = (ticket_id: string, done_at: number) =>
-      [ticket_id, { ticket_id, done_at, deleted: false }] as const;
-    const states = new Map([ended(ticket, 0), ended('t_00000001', RETENTION_SECONDS - 1)]);
-    const clean = () =>
-      cleanup_local_workspaces(dirname(old.path), states, RETENTION_SECONDS, options);
-
-    const another_user = vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 1);
-    const refused = await clean();
-    another_user.mockRestore();
-    expect(refused.removed).toEqual([]);
-    expect(refused.skipped.find(({ path }) => path === old.path)?.reason).toContain('EACCES');
-    expect(mode(join(image, 'no-list'))).toBe(0o111);
-
-    const cleaned = await clean();
-    expect(cleaned.removed).toEqual([old.path]);
-    expect(readdirSync(old.path)).toEqual(['logs']);
-    expect(mode(outside)).toBe(0o500);
-    expect(cleaned.skipped.find(({ path }) => path === recent.path)?.reason).toContain(
-      'unpushed work',
-    );
-    expect(await command(recent.checkout, ['rev-parse', 'side/unpublished'])).toBe(commit);
   },
 );
 
