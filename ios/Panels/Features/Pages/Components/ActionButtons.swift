@@ -54,7 +54,11 @@ struct ActionButtons: View {
                 .accessibilityLabel(Text(verbatim: action.label))
                 .accessibilityValue(answer?.done ?? (runs ? "Working" : ""))
                 .accessibilityIdentifier("action-button-\(action.name)")
-                .popover(isPresented: presses.opens { $0.action.name == action.name && !$0.place.isDrawn }, arrowEdge: .top) { ActionBox(presses: presses) }
+                .background {
+                    if let box = presses.box, box.action.name == action.name, !box.place.isDrawn {
+                        ActionAnchor(presses: presses)
+                    }
+                }
             }
         }
     }
@@ -78,7 +82,11 @@ private struct DrawnButtons<Instead: View>: View {
             if let frame {
                 SealedHTMLView(frame: frame, title: "Buttons", holds: .part, isFull: .constant(false),
                                read: { [files = store.client.cardFiles] _ in try await files.html(file) }) { instead }
-                    .popover(isPresented: presses.opens(\.place.isDrawn), attachmentAnchor: .rect(.rect(place)), arrowEdge: .top) { ActionBox(presses: presses) }
+                    .background {
+                        if case .drawn(let place) = presses.box?.place {
+                            ActionAnchor(presses: presses, drawn: place)
+                        }
+                    }
             } else { Color.clear.frame(height: Self.firstHeight) }
         }
         .allowsHitTesting(isPressable).opacity(isPressable ? 1 : 0.5)
@@ -90,13 +98,44 @@ private struct DrawnButtons<Instead: View>: View {
         // The width changes when the phone turns.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in frame?.windowHeight = LiveHTMLPart.windowHeight }
     }
-
-    private var place: CGRect { if case .drawn(let place) = presses.box?.place { place } else { .zero } }
 }
 
-private extension ActionPresses {
-    func opens(_ stands: @escaping (Box) -> Bool) -> Binding<Bool> {
-        Binding { self.box.map(stands) ?? false } set: { if !$0 { self.close() } }
+/// The page keeps the box and its last position when a refresh removes the button or its block.
+struct PageActionBoxes: ViewModifier {
+    @State private var anchor = ActionAnchor.Position()
+
+    private var isPresented: Binding<Bool> {
+        Binding { anchor.presses?.box != nil } set: { if !$0 { anchor.presses?.close() } }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .coordinateSpace(name: "page-buttons")
+            .environment(anchor)
+            .popover(isPresented: isPresented, attachmentAnchor: .rect(.rect(anchor.rect)), arrowEdge: .top) {
+                if let presses = anchor.presses { ActionBox(presses: presses) }
+            }
+    }
+}
+
+private struct ActionAnchor: View {
+    @MainActor @Observable final class Position {
+        var presses: ActionPresses?
+        var rect = CGRect.zero
+    }
+
+    let presses: ActionPresses
+    var drawn: CGRect? = nil
+    @Environment(Position.self) private var anchor
+
+    var body: some View {
+        Color.clear.onGeometryChange(for: CGRect.self) { [drawn] proxy in
+            let frame = proxy.frame(in: .named("page-buttons"))
+            return drawn?.offsetBy(dx: frame.minX, dy: frame.minY) ?? frame
+        } action: { rect in
+            anchor.rect = rect
+            anchor.presses = presses
+        }
     }
 }
 
@@ -135,10 +174,10 @@ private struct ActionBox: View {
                 Text(reason).foregroundStyle(PanelsTheme.error).modifier(BoxWords())
                 Button("Try again") { presses.go("") }.buttonStyle(ActionButtonStyle()).fixedSize()
             }
-        case .changed(let reason, let said):
+        case .changed(let reason, _):
             VStack(alignment: .leading, spacing: 8) {
                 Text(reason).foregroundStyle(PanelsTheme.error).modifier(BoxWords())
-                if !said.isEmpty { Text(verbatim: said).textSelection(.enabled).modifier(BoxWords()).accessibilityIdentifier("action-kept-answer") }
+                if !answer.isEmpty { Text(verbatim: answer).textSelection(.enabled).modifier(BoxWords()).accessibilityIdentifier("action-kept-answer") }
             }
         case .asks, .runs:
             let runs = box.step == .runs
