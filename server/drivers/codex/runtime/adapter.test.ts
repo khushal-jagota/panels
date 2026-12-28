@@ -824,7 +824,7 @@ test('a prompt to a child that ended while idle asks for a new child', async () 
           conversation_id: 'scripted-large-history-overflow',
         });
         await raw.request('initialize', {
-          clientInfo: { name: 'panels', title: 'Panels', version: '2.0.0' },
+          clientInfo: { name: 'panels', title: 'Regular Staff', version: '2.0.0' },
           capabilities: { experimentalApi: true },
         });
         await raw.notify('initialized');

@@ -5,6 +5,12 @@
 import { words } from './system';
 
 export const REPOSITORY = 'khushal-jagota/panels';
+/** Only use links from the list fetched by repository ID. */
+export function releaseRepository(link: unknown, tag: string): string | undefined {
+  const name = typeof link === 'string' && /^https:\/\/github\.com\/([a-zA-Z0-9-]+\/(?!\.{1,2}(?:\/|$))[\w.-]+)\/releases\/tag\//.exec(link)?.[1];
+  return name && link === `https://github.com/${name}/releases/tag/${tag}` ? name : undefined;
+}
+
 const PUBLICATION_WORKFLOW = '.github/workflows/publish-typescript-release.yml';
 const PACKAGE_FILES = [
   ['linux_home', 'app.zip'],
@@ -22,7 +28,17 @@ export const PACKAGE_LIMITS = {
 } as const;
 
 /** GitHub keeps the repository ID through a rename. */
-export const REPOSITORY_API = 'https://api.github.com/repositories/1308911820';
+const REPOSITORY_ID = '1308911820';
+export const REPOSITORY_API = `https://api.github.com/repositories/${REPOSITORY_ID}`;
+
+// GitHub puts the owning repository ID in the asset URL. This path format is not guaranteed.
+export function releaseAssetNumber(url: URL): boolean {
+  if (url.username || url.password || url.origin !== 'https://release-assets.githubusercontent.com') return false;
+  const id = /^\/github-production-release-asset\/(\d+)\//.exec(url.pathname)?.[1];
+  if (!id) return false;
+  if (id !== REPOSITORY_ID) throw new Error('The release file belongs to another repository.');
+  return true;
+}
 
 /**
  * Release files have fixed addresses here, which need no API. The publisher,
@@ -77,12 +93,17 @@ function trustedRelease(listed: Json | null, publication: unknown, wanted: Setup
   const { source_sha: sha, run_id: runId, run_attempt: attempt } = source;
   const tag = `server-${String(sha)}-${String(runId)}-${String(attempt)}`;
   const release = listed ?? { tag_name: tag };
+  const recorded = source.repository;
+  const publisher = original.publishing_run;
+  const current = listed ? releaseRepository(listed.html_url, tag) : recorded;
   if (
-    source.repository !== REPOSITORY
+    !text(recorded, /^[a-zA-Z0-9-]+\/(?!\.{1,2}(?:\/|$))[\w.-]+$/)
+    || !current || (recorded !== current && recorded !== REPOSITORY)
+    || (publisher !== undefined && (!isObject(publisher) || publisher.repository !== recorded || publisher.workflow_ref !== source.workflow_ref))
     || source.event !== 'push'
     || source.ref !== 'refs/heads/main'
     || source.workflow_path !== PUBLICATION_WORKFLOW
-    || source.workflow_ref !== `${REPOSITORY}/${PUBLICATION_WORKFLOW}@refs/heads/main`
+    || source.workflow_ref !== `${recorded}/${PUBLICATION_WORKFLOW}@refs/heads/main`
     || !text(sha, SHA)
     || !text(runId, COUNT)
     || !text(attempt, COUNT)

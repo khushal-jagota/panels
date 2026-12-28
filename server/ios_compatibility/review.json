@@ -1,12 +1,12 @@
 {
   "oldest_supported_build": 36,
   "decision": "compatible",
-  "contract_sha256": "d29d01c1ff8f986a79d87ba85e7e384a6bdcf9f339c5e339cc85414d52397844",
+  "contract_sha256": "b56bb91d066a195f5c5fae3959dd84cbda4ab37f26f77e76a472aafd47091515",
   "internal_testflight": {
     "group": "Team",
-    "build": 37,
-    "expires_at": "2027-03-27T09:31:44Z",
-    "read_at": "2026-12-27T17:27:56Z",
+    "build": 38,
+    "expires_at": "2027-03-27T23:08:48Z",
+    "read_at": "2026-12-28T21:39:05Z",
     "external_groups": [
       {
         "name": "External Testers",
@@ -14,5 +14,5 @@
       }
     ]
   },
-  "evidence": "On fresh private homes at 6f5022fe2a6d6668236cdf3b832d3e59400dd961 and 5c74d2b586d16f68bb986b769ef48068ece59ade, simulated builds 36 to 38 read Review and a workspace, approved, sent with a delivered outcome and received snapshots on connection and reconnect. Build 35 got 426 with no recorded decision, send or socket frames. The new home adds Review cards, recap and open_questions, formats older filings as headings and links, and accepts schedule controls. Both homes delivered inline and linked replies from 2010eddd2588111acc44e67691fbfe8f565660d6. Only the new home left messages 2 and 4 unread after answering 3. Update the home before build 38. No device, draft persistence or Apple delivery check."
+  "evidence": "Fresh private homes at cc42a9df75a3f85a1e4ee140392ebad02c6047a6 and fa94db36ca76c7a5910ee8454739e806d37a62ca gave identical results for simulated builds 35 through 39. Builds 36 through 39 read Review and a workspace, approved a proposal, sent a message with a delivered outcome and received snapshots on connection and reconnect. Build 35 got 426 with no recorded decision, send or socket frames. The new schedule state is optional. No device or Apple delivery test."
 }
