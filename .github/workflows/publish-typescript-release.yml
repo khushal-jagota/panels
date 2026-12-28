@@ -71,14 +71,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
       - name: Add the candidate to staging's copy of the release history
         run: |
           git switch --detach origin/staging
           echo "Checking staging at $(git rev-parse HEAD) against $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
           git rev-parse origin/main "$GITHUB_SHA" > server/environments/updates/installer/testing/release_history.txt
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version-file: .node-version
       - name: Upgrade used homes through startup and rollback
         run: |
           scripts/dev npm --prefix server ci
