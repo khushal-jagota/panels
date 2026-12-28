@@ -7,7 +7,7 @@ import {
   absolute_executor_path,
   default_linux_executor_root,
 } from '../../environments/linux_executor/logic/paths.ts';
-import { INSTALLED_NAMES } from '../../installation/names.ts';
+import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
 import { ExecutorValidationError } from '../protocol_errors.ts';
 
 export function darwin_executor_root(home: string): string {
@@ -18,20 +18,16 @@ export function default_executor_root(home: string, xdg_data_home?: string): str
   const usual = linux
     ? default_linux_executor_root(home, xdg_data_home)
     : darwin_executor_root(home);
-  const next = linux
-    ? join(
-        xdg_data_home || join(home, '.local/share'),
-        INSTALLED_NAMES.linux_joined_machine_folder.future,
-        'data',
+  const roots = linux
+    ? every_form(INSTALLED_NAMES.linux_joined_machine_folder).map((name) =>
+        join(xdg_data_home || join(home, '.local/share'), name, 'data'),
       )
-    : join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.future);
-  const installed = [usual, next].filter((root) => existsSync(credential_path(root)));
+    : every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map((name) => join(home, name));
+  const installed = roots.filter((root) => existsSync(credential_path(root)));
   if (installed.length > 1)
     throw new ExecutorValidationError(
       'Machine folders exist in ' +
-        usual +
-        ' and ' +
-        next +
+        installed.join(' and ') +
         '. Set PLAN_EXECUTOR_ROOT to the folder you want.',
     );
   return installed[0] ?? usual;

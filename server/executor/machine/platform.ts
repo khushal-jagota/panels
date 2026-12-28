@@ -734,13 +734,15 @@ export function mac_installation_paths(home: string, selected_root?: string) {
     throw new Error('Mac installation HOME must be absolute.');
   const install = join(home, MAC_INSTALL_DIRECTORY);
   const supervisor = join(install, 'supervisor');
-  const future =
-    selected_root === join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.future);
-  const state = future ? selected_root : darwin_executor_root(home);
+  const roots = every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map((folder) =>
+    join(home, folder),
+  );
+  const index = selected_root ? roots.indexOf(selected_root) : -1;
+  const state = roots[index] ?? darwin_executor_root(home);
   const app = join(home, 'Applications', MAC_APP_NAME);
-  const job = future
-    ? INSTALLED_NAMES.mac_joined_machine_job.future
-    : INSTALLED_NAMES.mac_joined_machine_job.newest;
+  const job =
+    every_form(INSTALLED_NAMES.mac_joined_machine_job)[index] ??
+    INSTALLED_NAMES.mac_joined_machine_job.newest;
   return {
     home,
     install,

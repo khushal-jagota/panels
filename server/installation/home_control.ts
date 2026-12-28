@@ -475,14 +475,15 @@ async function complete_setup(
   { host, execution }: HomeControlDependencies,
 ): Promise<void> {
   if (host.system !== 'linux') throw new Refusal('Only a server setup on Linux goes on this way.');
+  const index = usual_server_roots(host.system, host.account_home).findIndex(
+    (path) => real(path) === root,
+  );
   await complete_linux_home(
     {
       root,
       port,
       service:
-        root === real(join(host.account_home, INSTALLED_NAMES.linux_home_folder.future))
-          ? INSTALLED_NAMES.home_service.future
-          : INSTALLED_NAMES.home_service.newest,
+        every_form(INSTALLED_NAMES.home_service)[index] ?? INSTALLED_NAMES.home_service.newest,
       isolated_providers: false,
       revision: String(installed_sha(join(root, 'app'))),
       archive: '',

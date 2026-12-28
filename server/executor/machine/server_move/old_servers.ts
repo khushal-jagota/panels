@@ -302,10 +302,7 @@ export async function old_servers(
   const place = { ...options, server_id: '' };
   const roots = await server_roots(place);
   // Never offer an unrelated directory, even an empty one, to machine removal.
-  return with_services(
-    place,
-    roots.filter((root) => existsSync(join(root, 'data/planner.db'))),
-  );
+  return with_services(place, roots);
 }
 /** The servers of this account, also in a folder that the person chose if a start file names it. */
 export async function account_servers(
@@ -314,29 +311,23 @@ export async function account_servers(
 ): Promise<(InstalledServer & { readonly usual_folder: boolean })[]> {
   const place = { platform, home, server_id: '', saved_folders: null };
   const usual = await usual_roots(platform, home);
-  const roots = new Set(usual);
-  for (const name of await start_names(place)) {
-    const root = await service_root(place, name).catch(() => null);
-    if (root !== null) roots.add(root);
-  }
-  const servers = await with_services(
-    place,
-    [...roots].filter((root) => existsSync(join(root, 'data/planner.db'))),
-  );
+  const servers = await with_services(place, usual, true);
   return servers.map((server) => ({ ...server, usual_folder: usual.includes(server.root) }));
 }
 async function with_services(
   place: ServerPlaceOptions,
   roots: readonly string[],
+  include_custom = false,
 ): Promise<InstalledServer[]> {
-  const names = await start_names(place);
-  return Promise.all(
-    roots.map(async (root) => {
-      const services: string[] = [];
-      for (const name of names)
-        if ((await service_root(place, name).catch(() => null)) === root) services.push(name);
-      // Its schedules and its machine code have the same name with a word at the end.
-      return { root, service: services.sort((a, b) => a.length - b.length)[0] ?? null };
-    }),
-  );
+  const found = new Map<string, string | null>(roots.map((root) => [root, null]));
+  // The schedules and machine code append a word to the home service name.
+  for (const name of await start_names(place)) {
+    const root = await service_root(place, name).catch(() => null);
+    if (!root || (!include_custom && !found.has(root))) continue;
+    const previous = found.get(root);
+    if (!previous || previous.length > name.length) found.set(root, name);
+  }
+  return [...found]
+    .filter(([root]) => existsSync(join(root, 'data/planner.db')))
+    .map(([root, service]) => ({ root, service }));
 }

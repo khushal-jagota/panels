@@ -424,26 +424,6 @@ for (const system of ['linux', 'darwin'] as const) {
     f.joined('https://elsewhere.example');
     const others = f.snapshot();
     await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
-    const next = fixture(system);
-    const path = join(
-      next.account,
-      system === 'linux'
-        ? '.local/share/regular-staff-home'
-        : 'Library/Application Support/RegularStaff',
-    );
-    await next.home(path, 'com.regularstaff.home', USUAL_PORT, true);
-    next.file(join(next.usual, 'personal'), 'kept');
-    const list = await next.ask('list');
-    assert(
-      list.answer === 'homes' && list.homes.some((home) => home.root === path && home.usual_folder),
-    );
-    assert.equal((await next.ask('turn_off', path)).answer, 'off');
-    assert.equal((await next.ask('turn_on', path)).answer, 'on');
-    next.file(join(path, 'data/update-installer.lock'), '');
-    next.file(join(path, 'app/program'), '');
-    const removed = await next.ask('remove', path);
-    assert.equal(removed.answer, 'removed', JSON.stringify(removed));
-    assert.equal(readFileSync(join(next.usual, 'personal'), 'utf8'), 'kept');
     // The job of a machine update that hangs is part of the home too.
     const helper = 'panels-machine-update-abc' + (system === 'linux' ? '.service' : ''),
       updates = join(f.usual, 'machine/data/updates');
@@ -530,6 +510,26 @@ for (const system of ['linux', 'darwin'] as const) {
     assert([...f.running.keys()].every((name) => !name.includes('.machine')));
     const answer = await f.ask('turn_off');
     assert(answer.answer === 'refused' && answer.reason.includes('moved to another computer'));
+    const next = fixture(system);
+    const path = join(
+      next.account,
+      system === 'linux'
+        ? '.local/share/regular-staff-home'
+        : 'Library/Application Support/RegularStaff',
+    );
+    await next.home(path, 'com.regularstaff.home', USUAL_PORT, true);
+    next.file(join(next.usual, 'personal'), 'kept');
+    const list = await next.ask('list');
+    assert(
+      list.answer === 'homes' && list.homes.some((home) => home.root === path && home.usual_folder),
+    );
+    assert.equal((await next.ask('turn_off', path)).answer, 'off');
+    assert.equal((await next.ask('turn_on', path)).answer, 'on');
+    next.file(join(path, 'data/update-installer.lock'), '');
+    next.file(join(path, 'app/program'), '');
+    const removed = await next.ask('remove', path);
+    assert.equal(removed.answer, 'removed', JSON.stringify(removed));
+    assert.equal(readFileSync(join(next.usual, 'personal'), 'utf8'), 'kept');
     if (system === 'linux') await setup_goes_on();
   });
 }
