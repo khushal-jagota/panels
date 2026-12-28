@@ -1,4 +1,4 @@
-import { createHash, randomInt } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { IncomingMessage } from 'node:http';
 import { createServer, Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -20,7 +20,7 @@ import type {
   ServerMoveInstallRequest,
   ServerMoveRemoveRequest,
 } from '../../../server_move/contracts.ts';
-import { probe_loopback_port } from '../../../core/http/loopback_port.ts';
+import { free_loopback_port } from '../../../testing/free_port.ts';
 import type { MachineServerRecord } from '../../../server_link/contracts.ts';
 import { home_command_wrapper } from '../../../installation/logic/home.ts';
 import { FilesService } from '../files.ts';
@@ -48,20 +48,10 @@ type Route = (body: unknown) => Answer;
 const roots: string[] = [],
   workers: FilesService[] = [],
   runners: MachineServerMove[] = [];
-/**
- * The port of a case that names none, free when the case starts. Linux and macOS give outgoing
- * connections only ports from 32768 up, so none of them can take it during the case.
- */
+/** The port of a case that names none. */
 let free_port: number;
 beforeEach(async () => {
-  for (;;) {
-    free_port = randomInt(20_000, 32_768);
-    const free = await probe_loopback_port(free_port).then(
-      () => true,
-      () => false,
-    );
-    if (free) return;
-  }
+  free_port = await free_loopback_port();
 });
 afterEach(async () => {
   for (const runner of runners.splice(0))

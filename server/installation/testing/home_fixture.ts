@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { AppManifest } from '../../environments/release/contracts.ts';
 import { darwin_home_jobs } from '../darwin.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
+import { free_loopback_port } from '../../testing/free_port.ts';
 import type {
   HomeInstallDependencies,
   HomeInstallSubmission,
@@ -18,14 +18,6 @@ export const crash_restart_jobs: typeof darwin_home_jobs = (request, ...bindings
   return jobs;
 };
 
-async function unused_port(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const address = server.address();
-  assert(address && typeof address !== 'string');
-  await new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done())));
-  return address.port;
-}
 export async function home_install_fixture() {
   const base = mkdtempSync(join(tmpdir(), 'home-install-'));
   const account = join(base, 'account');
@@ -37,7 +29,7 @@ export async function home_install_fixture() {
   const request = {
     root: join(base, 'new-parent', 'home'),
     service: 'com.panels.test',
-    port: await unused_port(),
+    port: await free_loopback_port(),
     isolated_providers: true,
     archive: join(base, 'archive'),
     archive_sha256: 'a'.repeat(64),
