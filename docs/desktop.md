@@ -228,11 +228,11 @@ On Wayland, check the restored size and maximized state. The desktop chooses the
 
 The installed package owns the launcher. Newer copies must keep this contract. If a change needs a different launcher, set `minimumPackage` in the signed list. The app offers the download page when the installed package is too old.
 
-The menu and restarts use `/opt/regular-staff/start`. It runs the packaged Electron in Node mode. The launcher removes Node mode and replaces itself with the selected program. The package and each complete copy contain `regular-staff` and `release.json` with the app version and bridge number.
+The menu and restarts use `/opt/regular-staff/start`. Neither the menu nor restart supplies arguments. The script ignores arguments, clears `NODE_OPTIONS` and runs the packaged Electron in Node mode. The launcher removes Node mode and replaces itself with the selected program. The package and each complete copy contain `regular-staff` and `release.json` with the app version and bridge number.
 
-The account database gives the home directory. Below it, `.local/share/regular-staff` and all update directories have mode 0700. The relative link `current` selects `versions/X.Y.Z`. The app unpacks into `versions/.installing`, tries a hidden bundled page with a fresh profile, then renames and flushes the tree. It saves the pending version before replacing the link in one step. A ready update gets a final check on Quit. In that case the next opening uses the selected app.
+The account database gives the home directory. Below it, `.local/share/regular-staff` and all update directories are private (0700, also with inherited setgid). The app checks the unpacked tree before the trial. The relative link `current` selects `versions/X.Y.Z`. The app unpacks into `versions/.installing`, tries a hidden bundled page with a fresh profile, then renames and flushes the tree. It saves the pending version before replacing the link in one step. A ready update gets a final check on Quit. In that case the next opening uses the selected app.
 
-The launcher and app replace `update.json` atomically. Its six fields are:
+The launcher and app replace `update.json` atomically. It has six required fields and one optional field.
 
 | Field | Meaning |
 | --- | --- |
@@ -242,8 +242,12 @@ The launcher and app replace `update.json` atomically. Its six fields are:
 | trying | Selected version awaiting its first window, or null. |
 | starts | Starts without a window for that version, from zero to two. |
 | owner | Process number that must finish before the next start of a pending version, or null. |
+| timedOut | Optional version that exceeded the trial limit once. A second timeout refuses that version. |
 
-The launcher waits up to 30 seconds. On timeout it asks the person to close and reopen the app. It starts nothing and does not count an attempt. A window clears the pending fields. After two starts without a window, the launcher selects the last good copy or the package. A newer package takes precedence. The app ignores offers at or below the running, packaged, good or refused version. The launcher uses the package and shows a warning if it cannot validate the saved state or the selected folder. Signature verification happens before extraction.
+The launcher locks the update directory with `flock` while it selects a copy. A second launch checks the record while it waits. Once the first window opens, the second start brings that window forward. If the old app still runs after 30 seconds, the launcher asks the person to close and reopen it. It starts nothing and does not count an attempt. If a pending copy hangs for 30 seconds, the launcher checks its process number, account and exact executable before it stops that copy and retries or returns to the last good version.
+
+The hidden trial has a separate 30 second limit. A failed exit refuses the version immediately. A failure to create the process leaves it eligible for another try.
+A window clears the pending fields. After two starts without a window, the launcher selects the last good copy or the package. A newer package takes precedence. The app ignores offers at or below the running, packaged, good or refused version. The launcher uses the package and shows a warning if it cannot validate the saved state or the selected folder. Remove Saved Copies clears only saved app versions, the link and the record. Signature verification happens before extraction.
 
 ### Mac packages
 

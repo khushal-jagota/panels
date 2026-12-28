@@ -791,7 +791,7 @@ function checkLinuxRecovery() {
         if (request === 'node:os') return { userInfo: () => ({ homedir: home }) };
         if (request === 'node:path') return { join: (first, ...rest) => join(first === '/opt' ? home : first, ...rest) };
         if (request === 'node:child_process') return {
-          execFileSync: (program, args) => program === '/usr/bin/sync' ? undefined : system.execFileSync(program, args),
+          execFileSync: (program, ...args) => program === '/usr/bin/sync' ? undefined : system.execFileSync(program, ...args),
         };
       }
       return original.call(this, request, parent, ...args);
@@ -808,23 +808,37 @@ function checkLinuxRecovery() {
     const versions = new LinuxVersions();
     const stage = version => {
       make(versions.staging, version);
+      fs.mkdirSync(join(versions.staging, 'resources'), { mode: 0o700 });
+      fs.chmodSync(join(versions.staging, 'resources'), 0o2700);
+      new LinuxVersions().checkStaging(version);
       new LinuxVersions().stage(version);
       return join(versions.versions, version);
     };
-    const select = () => new LinuxVersions().select();
+    const select = () => LinuxVersions.locked(current => current.select());
     const shown = version => new LinuxVersions().shown(version);
     assert.equal(select(), packaged);
     const good = stage('1.0.2');
     assert.equal(select(), good);
     shown('1.0.2');
     const broken = stage('1.0.4');
+    assert.equal(new LinuxVersions().pendingProgram, null);
     assert.equal(select(), broken);
+    assert.equal(new LinuxVersions().pendingProgram, join(broken, program));
     assert.equal(select(), broken);
     assert.equal(select(), good);
     shown('1.0.2');
     assert.equal(fs.existsSync(broken), false);
     for (const old of ['1.0.1', '1.0.2', '1.0.4']) assert.equal(new LinuxVersions().canOffer(old), false);
     assert.equal(new LinuxVersions().canOffer('1.0.5'), true);
+    new LinuxVersions().trialTimeout('1.0.5');
+    assert.equal(new LinuxVersions().canOffer('1.0.5'), true);
+    new LinuxVersions().trialTimeout('1.0.5');
+    assert.equal(new LinuxVersions().canOffer('1.0.5'), false);
+    make(versions.staging, '1.0.7');
+    fs.mkdirSync(join(versions.staging, 'public'), { mode: 0o755 });
+    fs.chmodSync(join(versions.staging, 'public'), 0o755);
+    assert.throws(() => versions.checkStaging('1.0.7'), /private/);
+    assert.equal(select(), good);
     fs.chmodSync(good, 0o770);
     assert.throws(select, /private/);
     fs.chmodSync(good, 0o700);
@@ -832,6 +846,17 @@ function checkLinuxRecovery() {
     assert.equal(select(), packaged);
     fs.writeFileSync(join(versions.root, 'update.json'), '{}');
     assert.throws(select, /Unknown update/);
+    const keep = join(versions.root, 'work');
+    fs.writeFileSync(keep, 'draft');
+    fs.renameSync(versions.versions, versions.versions + '-other');
+    fs.symlinkSync(versions.versions + '-other', versions.versions);
+    assert.throws(() => LinuxVersions.reset(), /copies folder/);
+    fs.unlinkSync(versions.versions);
+    fs.renameSync(versions.versions + '-other', versions.versions);
+    LinuxVersions.reset();
+    assert.equal(select(), packaged);
+    assert.equal(fs.existsSync(good), false);
+    assert.equal(fs.readFileSync(keep, 'utf8'), 'draft');
   } finally {
     Module._load = original;
     delete require.cache[path];

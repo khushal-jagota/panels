@@ -62,13 +62,19 @@ export function linuxPackage(): PackageUpdater {
       await discard();
       try {
         await unpackLinuxArchive(file, sha512, versions.staging);
+        versions.checkStaging(version);
         const profile = await mkdtemp(join(folder, 'trial-'));
         try {
           const result = await run(join(versions.staging, program),
             ['--update-trial', '--user-data-dir=' + profile], { timeout: 30_000 });
-          if (result.stdout !== 'ready ' + version) throw Error('The new app did not open.');
+          if (result.stdout !== 'ready ' + version) {
+            versions.reject(version);
+            throw Error('The new app did not open.');
+          }
         } catch (error) {
-          versions.reject(version);
+          const failure = error as { killed?: boolean, code?: number | string };
+          if (failure.killed) versions.trialTimeout(version);
+          else if (typeof failure.code === 'number') versions.reject(version);
           throw error;
         } finally {
           await rm(profile, { recursive: true, force: true });
@@ -86,14 +92,19 @@ export function linuxPackage(): PackageUpdater {
   };
 }
 
-export function linuxWindowShown() {
+export async function linuxWindowShown() {
   try {
-    if (process.argv.includes('--update-folder-error')) throw Error('The saved update files or their permissions are invalid.');
-    new LinuxVersions().shown(app.getVersion());
-  } catch (error) {
-    void dialog.showMessageBox({
+    if (process.argv.includes('--update-folder-error')) throw Error('Invalid saved update.');
+    LinuxVersions.locked(versions => versions.shown(app.getVersion()));
+  } catch {
+    const { response } = await dialog.showMessageBox({
       type: 'warning', message: 'Regular Staff could not use the saved update.',
-      detail: error instanceof Error ? error.message : String(error),
+      detail: 'Your work is safe. Remove the saved app copies to keep using the installed app and get updates again.',
+      buttons: ['Remove Saved Copies', 'Later'], defaultId: 1, cancelId: 1,
     });
+    if (response === 0) {
+      try { LinuxVersions.reset(); }
+      catch { dialog.showErrorBox('Regular Staff', 'Regular Staff could not remove the saved copies. Check the update folder permissions.'); }
+    }
   }
 }

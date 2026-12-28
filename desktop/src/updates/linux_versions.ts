@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, readdirSync,
+import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, readdirSync,
   renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +27,7 @@ interface State {
   trying: string | null;
   starts: number;
   owner: number | null;
+  timedOut?: string;
 }
 
 function sync(path: string) {
@@ -36,7 +37,7 @@ function sync(path: string) {
 
 function privateFolder(path: string) {
   const info = lstatSync(path);
-  if (!info.isDirectory() || info.uid !== process.getuid!() || (info.mode & 0o777) !== 0o700)
+  if (!info.isDirectory() || info.uid !== process.getuid!() || (info.mode & 0o077))
     throw Error('The update folder is not private.');
 }
 
@@ -61,7 +62,8 @@ export class LinuxVersions {
     }
     if (!info.isFile() || info.uid !== process.getuid!() || (info.mode & 0o077)) throw Error('Invalid update record.');
     const data = JSON.parse(readFileSync(this.record, 'utf8'));
-    if (Object.keys(data).length !== 6 ||
+    if (Object.keys(data).length !== (data.timedOut === undefined ? 6 : 7) ||
+        (data.timedOut !== undefined && !valid(data.timedOut)) ||
         [data.good, data.previous, data.refused, data.trying].some(v => v !== null && !valid(v)) ||
         ![0, 1, 2].includes(data.starts) || (data.trying
           ? !Number.isSafeInteger(data.owner) || data.owner < 2
@@ -70,6 +72,40 @@ export class LinuxVersions {
         (data.trying && data.good && installedAtLeast(data.good, data.trying)))
       throw Error('Unknown update record.');
     this.state = data;
+  }
+
+  // Serialize selection across simultaneous menu launches. Lock the directory itself.
+  static locked<T>(action: (versions: LinuxVersions) => T): T {
+    const fd = openSync(new LinuxVersions().root, 'r');
+    try {
+      execFileSync('/usr/bin/flock', ['-w', '5', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] });
+      return action(new LinuxVersions());
+    } finally { closeSync(fd); }
+  }
+
+  static reset() {
+    const root = join(userInfo().homedir, names.linux_app_data.newest);
+    const info = lstatSync(root);
+    if (!info.isDirectory() || info.uid !== process.getuid!()) throw Error('Invalid update folder.');
+    chmodSync(root, 0o700);
+    const versions = join(root, names.linux_app_versions.newest);
+    const dir = lstatSync(versions, { throwIfNoEntry: false });
+    if (dir) {
+      if (!dir.isDirectory() || dir.uid !== process.getuid!()) throw Error('Invalid copies folder.');
+      chmodSync(versions, 0o700);
+      for (const name of readdirSync(versions)) {
+        if (valid(name) || name === names.linux_app_staging.newest)
+          execFileSync('/bin/rm', ['-rf', '--', join(versions, name)]);
+      }
+    }
+    for (const name of [names.linux_app_link, names.linux_app_state])
+      rmSync(join(root, name.newest), { force: true });
+    sync(root);
+  }
+
+  get pendingProgram() {
+    const { starts, trying } = this.state;
+    return starts && trying ? join(this.versions, trying, program) : null;
   }
 
   get owner() {
@@ -100,7 +136,14 @@ export class LinuxVersions {
       .some(v => v && installedAtLeast(v, version));
   }
 
+  trialTimeout(version: string) {
+    if (this.state.timedOut === version) return this.reject(version);
+    this.state.timedOut = version;
+    this.save();
+  }
+
   reject(version: string) {
+    delete this.state.timedOut;
     if (this.canOffer(version)) this.state.refused = version;
     this.state.trying = null;
     this.state.owner = null;
@@ -114,6 +157,7 @@ export class LinuxVersions {
     renameSync(this.staging, folder);
     // Flush the entire tree before either the record or the link can name it.
     execFileSync('/usr/bin/sync', ['-f', this.versions]);
+    delete this.state.timedOut;
     this.state.trying = version;
     this.state.owner = process.pid;
     this.state.starts = 0;
@@ -121,11 +165,14 @@ export class LinuxVersions {
     this.point(version);
   }
 
-  private check(version: string) {
-    const folder = join(this.versions, version);
+  checkStaging(version: string) {
+    this.check(version, this.staging);
+  }
+
+  private check(version: string, folder = join(this.versions, version)) {
     privateFolder(folder);
     const bad = execFileSync('/usr/bin/find', [folder, '(', '!', '-uid', String(process.getuid!()), '-o',
-      '-type', 'd', '!', '-perm', '0700', '-o', '-type', 'f', '-perm', '/022', '-o',
+      '-type', 'd', '-perm', '/077', '-o', '-type', 'f', '-perm', '/022', '-o',
       '!', '-type', 'd', '!', '-type', 'f', ')', '-print', '-quit']);
     const binary = lstatSync(join(folder, program));
     if (bad.length || release(folder).version !== version || !binary.isFile() ||
