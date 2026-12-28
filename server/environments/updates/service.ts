@@ -42,6 +42,7 @@ import {
 import { add_seconds, instant, resolve } from './logic/experience.ts';
 import {
   ATTEMPT_OBSERVER_SECONDS,
+  INSTALLER_START_SECONDS,
   MEMORY_PROGRAMS_FIRST_WAIT_SECONDS,
   MEMORY_PROGRAMS_LONGEST_WAIT_SECONDS,
   STAGED_APP_PREFIX,
@@ -202,8 +203,17 @@ export class UpdateService {
         this.now() < this.installer_starting.until)
     );
   }
-  installer_observed(attempt_id: string): void {
-    if (this.installer_starting?.attempt_id === attempt_id) this.installer_starting = null;
+  /** Ends the wait early if the installer claimed the update or can no longer come. */
+  async observe_installer(attempt_id: string): Promise<void> {
+    const waiting = this.installer_starting;
+    if (waiting?.attempt_id !== attempt_id) return;
+    const over =
+      this.attempts.read()?.steps.installer_started !== undefined ||
+      (await this.options.installer.has_ended(attempt_id).catch((error: unknown) => {
+        console.warn('The job of the installer could not be read; the home waits for it', error);
+        return false;
+      }));
+    if (over && this.installer_starting === waiting) this.installer_starting = null;
   }
   /** The caller holds the installer lock. Returns the reopened generation, or null. */
   async recover_orphaned_attempt(attempt_id: string, generation: number): Promise<number | null> {
@@ -222,7 +232,8 @@ export class UpdateService {
     if (current?.state === 'installing') {
       // Another release answers here than the one that the home selects.
       if (facts.selected_sha !== this.current_app_sha) return null;
-      detail = 'The installer did not start. The previous version kept running.';
+      detail =
+        'The installer did not start in time, so nothing changed. Try again. If it fails again, restart the computer that Regular Staff runs on.';
     }
     switch (next.action) {
       case 'keep_closed':
@@ -916,7 +927,7 @@ export class UpdateService {
         steps: { ...current.steps, installing: this.record_now() },
       }));
       await this.options.installer.launch(attempt_id, command);
-      this.installer_starting = { attempt_id, until: this.now() + 5 };
+      this.installer_starting = { attempt_id, until: this.now() + INSTALLER_START_SECONDS };
     } catch (error) {
       if (
         !this.owns_attempt(attempt_id, 'installing') &&

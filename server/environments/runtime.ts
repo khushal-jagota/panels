@@ -169,13 +169,13 @@ export async function createEnvironmentRuntime(
       if (!write_admission.writes_closed || write_admission.reason !== 'update') return;
       const generation = write_admission.generation;
       const attempt_id = attempts.read()?.attempt_id ?? '';
+      await updates.observe_installer(attempt_id);
       if (updates.owns_preparation(attempt_id)) return;
-      const owner = await with_installer_lock(data_directory, null, async () => {
+      await with_installer_lock(data_directory, null, async () => {
         if (updates.owns_preparation(attempt_id)) return;
         const released = await updates.recover_orphaned_attempt(attempt_id, generation);
         if (released !== null) write_admission.remove(released);
       });
-      if (!owner.acquired) updates.installer_observed(attempt_id);
     },
     waiting_screens_root: () => updates.ready_screens_root(),
     executor_routes: [move.executor_routes, machine_event_routes(metrics, context)],

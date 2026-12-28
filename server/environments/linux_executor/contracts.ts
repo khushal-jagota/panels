@@ -6,7 +6,6 @@ export interface LinuxExecutorInstallation {
   readonly server_url: string;
   readonly revision: string;
   readonly home: string;
-  readonly node_executable: string;
 }
 export interface LinuxExecutorInstallRequest {
   readonly archive: string;
@@ -25,7 +24,6 @@ export interface LinuxExecutorJoinRequest {
   readonly credential: string;
   readonly root: string;
   readonly home: string;
-  readonly node_executable: string;
   readonly isolated_providers: boolean;
   /** Only for a cloud computer: it stays awake while this command runs. */
   readonly stay_awake_command?: readonly string[];

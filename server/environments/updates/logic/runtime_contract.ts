@@ -45,7 +45,7 @@ export const GLIBC_LIBRARIES = [
   'librt.so.1',
   'libutil.so.1',
 ] as const;
-export const MINIMUM_NODE_VERSION = '22.18.0' as const;
+export const MINIMUM_NODE_VERSION = '26.0.0' as const;
 export class RuntimeContractError extends Error {}
 function fail(message: string): never {
   throw new RuntimeContractError(message);
