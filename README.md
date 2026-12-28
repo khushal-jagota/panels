@@ -8,7 +8,7 @@ One home runs the server and keeps the work record in SQLite. The browser app, t
 
 ## Use the agents you already use
 
-Regular Staff supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Maki, Letta Code, MastraCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. A Ticket can also run in [Codex Cloud](docs/makers-clouds.md).
+Regular Staff supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Maki, Letta Code, MastraCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. A Ticket can also run in [Claude's cloud or Codex Cloud](docs/makers-clouds.md).
 
 Regular Staff is free. It uses your existing agent logins, so you pay only your AI provider, on the plan that you already have. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 

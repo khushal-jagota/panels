@@ -70,6 +70,7 @@ import {
   createServiceFileRoute,
   createSignInReturnRoute,
 } from '../connections/routes.ts';
+import { create_cloud_start_routes } from '../cloud_starts/routes.ts';
 import { createCredentialRequestRoutes } from '../connections/keys/requests/routes.ts';
 import type { UsageHttpRuntime } from '../conversation/usage/contracts.ts';
 import { refresh_route } from '../agent_accounts/routes.ts';
@@ -636,6 +637,7 @@ export class ServerServices {
         },
         { prefix: '/api', routes: refresh_route(usage) },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
+        { prefix: '', routes: create_cloud_start_routes(credentials ?? null) },
         { prefix: '/api', routes: create_agent_sign_in_routes(agent_sign_ins) },
         ...(cloud_setup
           ? [{ prefix: '/api', routes: create_cloud_setup_routes(cloud_setup) }]

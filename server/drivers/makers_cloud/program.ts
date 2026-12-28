@@ -11,8 +11,10 @@ import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { request } from '../../executor/machine/ipc_client.ts';
+import { is_record } from '../../core/records.ts';
 import { WORKTREE_DIRECTORY } from '../../files/logic/ticket_folder.ts';
-import { TurnFailed, type CreateMaker } from './contracts.ts';
+import { SERVICE_CALL_OPERATION } from '../../executor/service_calls.ts';
+import { TurnFailed, type AskHome, type CreateMaker } from './contracts.ts';
 import { open_record } from './record/index.ts';
 import { create_code } from './requests/code.ts';
 import { create_requests, type RunProgram } from './requests/run.ts';
@@ -61,13 +63,27 @@ const run: RunProgram = (program, args, { input, environment } = {}) =>
     child.stdin!.end(input ?? '');
   });
 
+const HOME_ANSWER_SECONDS = 90;
+const ask_home: AskHome = async (path, body) => {
+  const { result, error } = await request(
+    'write',
+    { operation: SERVICE_CALL_OPERATION, arguments: { path, body } },
+    process.env,
+    { result_seconds: HOME_ANSWER_SECONDS, reserve_seconds: 5 },
+  ).catch(() => ({ result: null, error: null }));
+  const told = error ?? (is_record(result) && is_record(result.error) ? result.error : null);
+  if (told?.code === 'connection') return { state: 'not_sent' };
+  if (told?.code === 'agent_forbidden') return { state: 'refused', words: String(told.message) };
+  return told || result === null ? { state: 'no_answer' } : { state: 'answered', value: result };
+};
+
 // The home starts an agent in the folder of its Ticket.
 const checkout = join(process.cwd(), WORKTREE_DIRECTORY);
 const { repository } = create_code({ checkout, run });
 const record = open_record(folder);
 const worker = create_worker({
   maker: create_maker({
-    ...{ executable, folder, run, model, effort },
+    ...{ executable, folder, run, ask_home, model, effort },
     repository,
   }),
   record,

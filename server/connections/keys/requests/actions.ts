@@ -18,6 +18,7 @@ import type {
   RequestReplacement,
 } from './contracts.ts';
 import { validate_request } from './logic/validation.ts';
+import { keep_start_key, project_of_key_request } from '../../../cloud_starts/data.ts';
 
 type Result = EventMutation<readonly [CredentialRequestRowBody, string | null]>;
 interface OwnerOptions {
@@ -37,7 +38,9 @@ export function public_credential(metadata: CredentialMetadata): RequestCredenti
 function stale(metadata: CredentialMetadata): PlannerError {
   return new PlannerError('stale_claim', 'credential changed', { current_credential: metadata });
 }
-function attempt(tx: TransactionSql, body: CredentialRequestRowBody, now: number): string {
+/** Null: the start of a cloud task waits for this key and looks itself, so no agent hears of it. */
+function attempt(tx: TransactionSql, body: CredentialRequestRowBody, now: number): string | null {
+  if (project_of_key_request(tx, body.request_id) !== null) return null;
   const attempt_id = randomUUID();
   const message = data.encoded({
     credential_request_id: body.request_id,
@@ -225,6 +228,8 @@ export function save(
   }
   body.name = metadata.reference.name;
   body.credential = public_credential(metadata);
+  const project_id = project_of_key_request(tx, request_id);
+  if (project_id !== null) keep_start_key(tx, project_id, metadata.id);
   const delivery = attempt(tx, body, options.now);
   return {
     value: [body, delivery],

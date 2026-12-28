@@ -57,6 +57,7 @@ function world(answers: Record<number, string>) {
       return answer === undefined ? { state: 'working' } : { state: 'ended', answer };
     },
     look_again_ms: () => 30_000,
+    remind: async () => 'No answer yet.',
     async stop() {},
   };
   /** Each call is a new program with the saved record. */
@@ -188,4 +189,19 @@ test('three wrong forms in a row end the turn', async () => {
   const { state, turn } = world({ 1: ask(9, 'recap'), 2: ask(9, 'recap'), 3: ask(9, 'recap') });
   await expect(turn('Count.')).rejects.toThrow('wrong form three times');
   expect(state.writes).toEqual([]);
+});
+
+// Risk: a start that waits for a person counts as an unknown start, or fills the chat.
+test('a start that waits goes on by itself, and a very late answer is asked for one time', async () => {
+  const answers: Record<number, string> = {};
+  const { state, turn } = world(answers);
+  let waits = 3;
+  state.start = () =>
+    (waits -= 1) ? { state: 'waits', words: 'A key is missing.' } : { state: 'started', task: 't' };
+  state.on_read = () => {
+    if (state.now > 60 * 60_000) answers[1] = 'Good.';
+  };
+  await turn('Count.');
+  expect(state.starts).toHaveLength(3);
+  expect(state.chat).toEqual(['A key is missing.', 'No answer yet.', 'Good.']);
 });

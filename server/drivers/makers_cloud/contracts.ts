@@ -1,4 +1,4 @@
-/** What our program needs from the cloud of one maker. */
+/** What our program needs from the cloud of one maker. All `words` are full sentences for the chat. */
 import type { RunProgram } from './requests/run.ts';
 
 export type Start =
@@ -6,7 +6,9 @@ export type Start =
   | { readonly state: 'refused'; readonly words: string }
   /** The maker can have made a task, and we do not know its ID. */
   | { readonly state: 'unknown' }
-  | { readonly state: 'changed' };
+  | { readonly state: 'changed' }
+  /** Nothing went out. The same start can go later. The chat shows the words one time. */
+  | { readonly state: 'waits'; readonly words?: string };
 export type Sent =
   | { readonly state: 'sent' }
   | { readonly state: 'refused'; readonly words: string }
@@ -40,15 +42,31 @@ export interface Maker {
   read(task: string, number: number): Promise<Read>;
   /** How long to wait before the next look, by the time since the message went out. */
   look_again_ms(since_ms: number): number;
+  /** Asks one time for an answer that is very late. The chat shows the words that come back. */
+  remind?(task: string, number: number): Promise<string>;
   /** Asks the maker to stop the turn. Some makers have no such way. */
   stop(task: string): Promise<void>;
 }
+/** Goes to the home one time. `no_answer`: the home can have done it. */
+export type AskHome = (
+  path: string,
+  body: Readonly<Record<string, string | null>>,
+) => Promise<
+  | { readonly state: 'answered'; readonly value: unknown }
+  | { readonly state: 'refused'; readonly words: string }
+  | { readonly state: 'not_sent' }
+  | { readonly state: 'no_answer' }
+>;
+/** The identity of the Ticket is only for `panels`, and not for the program of a maker. */
+export const maker_environment = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PLAN_')));
 export interface MakerOptions {
   /** The unchanged program of the maker, with the sign-in that the person made. */
   readonly executable: string;
   /** The private folder of the conversation. */
   readonly folder: string;
   readonly run: RunProgram;
+  readonly ask_home: AskHome;
   /** The project of the Ticket on GitHub as `owner/name`. */
   readonly repository: () => Promise<string | null>;
   readonly model: string;

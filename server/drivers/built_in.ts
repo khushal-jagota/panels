@@ -2,6 +2,7 @@ import type { AnyAgentDriver } from './core/driver.ts';
 import { default_instance_id_for_driver } from './core/identity.ts';
 import { antigravity_driver } from './antigravity/driver.ts';
 import { claude_driver } from './claude/driver.ts';
+import { claude_cloud_driver } from './claude_cloud/driver.ts';
 import { cline_driver } from './cline/driver.ts';
 import { codex_driver } from './codex/driver.ts';
 import { codex_cloud_driver } from './codex_cloud/driver.ts';
@@ -44,6 +45,7 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   letta_driver,
   mastracode_driver,
   maki_driver,
+  claude_cloud_driver,
   codex_cloud_driver,
   installed_acp_driver,
 ];
