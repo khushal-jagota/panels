@@ -56,9 +56,24 @@ function agents(
         drivers: Object.keys(lists).map((name) => ({
           instance_id: name,
           manifest: manifest_of(name),
-          host: { executable: name, environment: { PROGRAM: name, KEY: lists[name]!.key } },
+          host: {
+            executable: name,
+            panels_server_url: 'http://example.test',
+            environment: {
+              PROGRAM: name,
+              KEY: lists[name]!.key,
+              PLAN_ACTOR: 'owner',
+              PANELS_TOKEN: 'example',
+            },
+          },
           executor: {
             answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
+              expect(_host).toMatchObject({
+                panels_server_url: '',
+                environment: { PROGRAM: name },
+              });
+              expect(_host).not.toHaveProperty('environment.PLAN_ACTOR');
+              expect(_host).not.toHaveProperty('environment.PANELS_TOKEN');
               asked.push([name, model]);
               await lists[name]!.asked_with?.(tools);
               const { answers } = lists[name]!;
