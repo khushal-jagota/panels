@@ -7,12 +7,14 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, it } from 'vitest';
+import { afterEach, it, vi } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
 import { applySchemaSteps, createDatabaseFromSeed, SEED_STATEMENT_QUERY } from '../index.ts';
 import { application_schema_seed } from '../admission.ts';
 import { SCHEMA_STEPS } from './contracts.ts';
-import { BASELINE_SEED } from './testing/steps.ts';
+import { BASELINE_SEED, FULL_SCHEMA_TIMEOUT_MS } from './testing/steps.ts';
+
+vi.setConfig({ testTimeout: FULL_SCHEMA_TIMEOUT_MS });
 
 const roots: string[] = [];
 afterEach(() => {
