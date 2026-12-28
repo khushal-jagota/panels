@@ -1,5 +1,5 @@
 import type { MessageContent } from '../message_content.ts';
-import { sender_labeled_message_content } from '../message_content.ts';
+import { MessageText, sender_labeled_message_content } from '../message_content.ts';
 import type { Message } from '../runtime/contracts.ts';
 import type { SelectionChange } from './run_choice.ts';
 
@@ -31,7 +31,20 @@ export function leading_run_that_can_share_a_turn<T extends WaitingMessage>(
   }
   return run;
 }
-export function one_prompt_from(run: readonly WaitingMessage[]): MessageContent {
+export function one_prompt_from(
+  run: readonly WaitingMessage[],
+  render?: (text: string, sender: string) => string,
+): MessageContent {
+  // The driver verifies that the composed prompt ends with the exact sender content.
+  if (render)
+    run = run.map((message) => ({
+      ...message,
+      content: message.content.map((piece) =>
+        piece instanceof MessageText
+          ? new MessageText({ text: render(piece.text, message.sender_label) })
+          : piece,
+      ),
+    }));
   if (run.length === 1) return run[0].content;
   return [
     ...run[0].content,

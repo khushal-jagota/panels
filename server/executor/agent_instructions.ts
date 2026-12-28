@@ -1,18 +1,38 @@
+import {
+  WORKER_ROLE_TEXT,
+  manager_role_text,
+  chief_role_text,
+} from '../runtime/logic/conversation_start_resolution.ts';
+import { SUBAGENT_ROLE_TEXT } from '../subagents/role_text.ts';
 import { WORKER_STEP_SENDER_LABEL } from '../conversation/events.ts';
 import { agent_commands, skill_text } from '../skills/agent_text.ts';
+
+// A role can have a repository path or other supplied text after the program prefix.
+const starts = [WORKER_ROLE_TEXT, manager_role_text(''), chief_role_text(''), SUBAGENT_ROLE_TEXT];
 
 // A saved Worker start quotes the base, role and specialist skills before the workflow.
 // A specialist under a different name keeps all its lines, including the saved guide.
 export function role_text(text: string, staff: boolean): string {
+  const start = starts.find((prefix) => text.startsWith(prefix));
+  if (!start) return text;
+  text = agent_commands(start, staff) + text.slice(start.length);
   const end = text.lastIndexOf('[/Ticket workflow guidance]');
-  if (end < 0) return agent_commands(text, staff);
+  if (start !== WORKER_ROLE_TEXT || end < 0) return text;
   const parts = text.slice(0, end).split(/(?<=\n\n)(?=---\r?\n(?:name|description):)/m);
   const rendered = parts.map((part, index) => {
-    if (!index) return agent_commands(part, staff);
+    if (!index) return part;
     const name = /^name:\s*["']?([\w-]+)/m.exec(part)?.[1];
     return name ? skill_text(name, part, staff) : part;
   });
-  return rendered.join('') + agent_commands(text.slice(end), staff);
+  const tail = text.slice(end);
+  if (!staff) return rendered.join('') + tail;
+  return (
+    rendered.join('') +
+    tail.replace(
+      /Ask with `panels send-message|do not run `panels ticket propose|run `panels ticket repository add/g,
+      hints,
+    )
+  );
 }
 
 const hints = (part: string) => agent_commands(part, true);
@@ -34,15 +54,14 @@ export function prompt_text(text: string, sender: string | null | undefined): st
       : step;
   }
   if (sender === 'Regular Staff') {
+    if (text.startsWith('[From the memory]'))
+      return text.replace(
+        /^(?:Regular Staff added this from the memory\.|\d+ more\. Use panels memory use list_pages).*$/gm,
+        hints,
+      );
     if (text.startsWith('Review the ')) return after(text, 'Read what you need before you decide:');
     return text.replace(
       /^(?:File a short, top-level recap with `panels recap`|Then send the User one short message with `panels send-message --owner`).*$/gm,
-      hints,
-    );
-  }
-  if (text.startsWith('[From the memory]')) {
-    return text.replace(
-      /^(?:Regular Staff added this from the memory\.|\d+ more\. Use panels memory use list_pages).*$/gm,
       hints,
     );
   }

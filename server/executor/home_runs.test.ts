@@ -1,3 +1,11 @@
+import { role_text } from './agent_instructions.ts';
+import {
+  WORKER_ROLE_TEXT,
+  manager_role_text,
+  chief_role_text,
+} from '../runtime/logic/conversation_start_resolution.ts';
+import { native_message_content } from './backend_events.ts';
+import { sender_labeled_composed_message_content } from '../conversation/message_content.ts';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
@@ -1217,8 +1225,16 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
           continue;
         }
         if (command.arguments.kind === 'start') last_start = command.arguments;
-        if (command.arguments.kind === 'write_prompt')
-          last_prompt = JSON.stringify(command.arguments.content);
+        if (command.arguments.kind === 'write_prompt') {
+          const { content, sender_content, sender_label } = command.arguments;
+          last_prompt = JSON.stringify(
+            sender_labeled_composed_message_content(
+              native_message_content(content),
+              native_message_content(sender_content),
+              sender_label,
+            ),
+          );
+        }
         if (command.operation === 'start') started_programs.push(command.child.conversation_id);
         if (command.operation === 'stop') held_stops.push(command);
         if (command.operation === 'stop' && !answers.stop) continue;
@@ -1502,6 +1518,13 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
   const check_restart = async () => {
     const own =
       'Regular Staff keeps /work/Panels/staff and staff records. Run `staff ticket show` or `panels ticket show`.';
+    // Even in the first block, only the program's header is an instruction.
+    for (const header of [WORKER_ROLE_TEXT, manager_role_text(''), chief_role_text('')]) {
+      const start = header + '\n' + own;
+      expect(role_text(start, true)).toContain(own);
+      expect(role_text(start, true)).toContain('staff subagent start');
+      expect(role_text(start, false)).toBe(start);
+    }
     const ticket = mac.ticket(undefined, own);
     const line =
       'Run `panels --help` for the commands of your role, and `--help` on a command for its inputs. Use `--json` when you need structured data. Commands that take text read it from stdin, `--message` or `--body-file`.';

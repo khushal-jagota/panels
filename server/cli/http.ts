@@ -1,5 +1,4 @@
 import { CLI_COMMAND } from './command_name.ts';
-import { agent_commands } from '../skills/agent_text.ts';
 import { is_record } from '../core/records.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { CLIENT_IDENTITY_HEADER } from '../client_versions/contracts.ts';
@@ -93,9 +92,6 @@ export function failure_payload(status: number, data: any, text: string): any {
 function fail_response(inv: Invocation, status: number, data: any, text: string): never {
   const payload = failure_payload(status, data, text);
   const error = payload.error;
-  // A home can still be serving an older machine. Only adapt its command hints here.
-  if (typeof error.message === 'string' && !error.message.includes('\n'))
-    error.message = agent_commands(error.message, CLI_COMMAND === 'staff');
   if (inv.values.as_json)
     throw new CliFailure(
       { exit_code: 1, stdout: '', stderr: json(payload) + '\n' },

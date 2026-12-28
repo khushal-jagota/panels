@@ -134,7 +134,7 @@ export function stale_references(sql: ReadSql): StaleReference[] {
         if (!ids.has(id)) add(name, 'stage', id);
       }
       for (const match of source.matchAll(/\*\*([^*]*?→[^*]*?)\*\*/gs)) {
-        const names = match[2].split('→').map((s) =>
+        const names = match[1].split('→').map((s) =>
           s
             .trim()
             .replace(/\s+/g, ' ')

@@ -577,7 +577,10 @@ async function attempt_steer(
   const memories = message_content_starts_with_slash_token(message.content)
     ? null
     : await bring_memories(host, state, [message]);
-  const content = one_prompt_from(memories === null ? [message] : [message, memories]);
+  const content = one_prompt_from(
+    memories === null ? [message] : [message, memories],
+    child.instructions?.message,
+  );
   let outcome: BackendSteerOutcome;
   let adapter_error: unknown = null;
   host.start_admission.queue(message.sender_message_id);

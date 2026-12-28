@@ -306,11 +306,12 @@ export class MachineRemoteChild implements BackendChild {
     if (typeof outcome.result.process_session_identity === 'string')
       this.process_session_identity = outcome.result.process_session_identity;
   }
-  private prompt_content(content: MessageContent, sender: string | null | undefined) {
-    if (!this.commands.supports_staff_command?.(this.reference)) return [...content];
-    return content.map((piece) =>
-      'text' in piece ? { ...piece, text: prompt_text(piece.text, sender) } : piece,
-    );
+  get instructions() {
+    const staff = this.commands.supports_staff_command?.(this.reference) === true;
+    return {
+      role: (text: string) => role_text(text, staff),
+      message: staff ? prompt_text : undefined,
+    };
   }
   async write_prompt(
     turn: TurnToken,
@@ -320,7 +321,7 @@ export class MachineRemoteChild implements BackendChild {
     const command = this.command(
       {
         kind: 'write_prompt',
-        content: this.prompt_content(content, options.sender_label),
+        content: [...content],
         sender_label: options.sender_label,
         sender_content: [...options.sender_content],
         sender_message_count: options.sender_message_count ?? 1,
@@ -416,7 +417,7 @@ export class MachineRemoteChild implements BackendChild {
           {
             kind: 'steer',
             prepared_files_command_id: options.prepared_files_command_id,
-            content: this.prompt_content(content, options.sender_label),
+            content: [...content],
             sender_content: options.sender_content == null ? null : [...options.sender_content],
             sender_label: options.sender_label,
           },
