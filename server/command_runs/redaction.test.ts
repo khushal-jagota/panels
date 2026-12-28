@@ -44,10 +44,18 @@ test('command output hides each key whole, however its chunks split, and keeps i
       ['Bearer multi\nli', 'ne; ok'],
       'Bearer [redacted:k]; ok',
     ],
-    ['a key with a letter of the marker', { d: 'd' }, ['dd'], '[redacted:d]'],
+    ['a key with a letter of the marker', { d: 'd' }, ['dd'], '[redacted:d][redacted:d]'],
+    ['two keys side by side', { a: 'abcd', b: 'efgh' }, ['abcdefgh'], '[redacted:a][redacted:b]'],
   ];
-  for (const [name, values, chunks, expected] of cases)
+  for (const [name, values, chunks, expected] of cases) {
     expect(redacted(values, chunks), name).toBe(expected);
+    const output = chunks.join('');
+    for (let cut = 0; cut <= output.length; cut++)
+      expect(
+        redacted(values, [output.slice(0, cut), output.slice(cut)]),
+        `${name}, cut at ${cut}`,
+      ).toBe(expected);
+  }
 
   // Risk: an output too large to carry reaches the home empty, or over the result's limit, so its
   // stage cannot file the first part. JSON escapes make text longer than its bytes, and a cut can
