@@ -85,6 +85,7 @@ test('Mac package carries every file that it is given and the shared launcher, n
     expect(members).toEqual(
       expect.arrayContaining([
         'bin/panels',
+        'bin/staff',
         'launcher/Panels TypeScript.app/Contents/Info.plist',
         'launcher/Panels TypeScript.app/Contents/MacOS/Panels',
         'node/bin/node',

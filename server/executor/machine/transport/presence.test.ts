@@ -1,3 +1,4 @@
+import { staff_ready, STAFF_LAUNCHER } from '../../../installation/commands.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,15 +13,26 @@ afterEach(() => {
 async function check_manager_cleanup_after_lease() {
   const root = await mkdtemp(join(tmpdir(), 'presence-lease-'));
   try {
+    const bin = join(root, 'bin');
+    await mkdir(bin);
+    const environment = { PLAN_APP_ROOT: root, PATH: bin + ':/usr/bin' };
+    await writeFile(join(bin, 'panels'), '#!/bin/sh\n', { mode: 0o755 });
+    expect(staff_ready(environment)).toBe(false);
+    await writeFile(join(bin, 'staff'), STAFF_LAUNCHER, { mode: 0o755 });
+    expect(staff_ready({ ...environment, PATH: '/other:' + bin })).toBe(false);
     const manager_cleanup = vi.fn(async () => {
       throw new Error('Manager folders are unreadable');
     });
     const ticket_cleanup = vi.fn(async () => {});
     const warn = vi.fn();
     const loop = new MachineLeaseLoop({
+      staff_command: staff_ready(environment),
       can_sleep: () => false,
       client: {
-        lease: async () => ({ mailbox_high_sequence: 0, update: { target: null, prefetch: null } }),
+        lease: async (request: { staff_command?: boolean }) => {
+          expect(request.staff_command).toBe(true);
+          return { mailbox_high_sequence: 0, update: { target: null, prefetch: null } };
+        },
       },
       workspace_root: root,
       presence: new MachinePresence({} as never),

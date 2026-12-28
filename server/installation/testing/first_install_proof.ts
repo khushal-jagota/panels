@@ -337,6 +337,8 @@ try {
     'The native home installer must report its product and installation root',
   );
   if (!qualifying) {
+    const staff = await run('staff-help', [join(bin, 'staff'), 'ticket', '--help']);
+    assert.match(staff, /Usage: staff ticket/);
     await absent(join(root, 'data/secrets/update-token'));
     const record = new DatabaseSync(join(root, 'data/planner.db'), { readOnly: true });
     try {
@@ -455,6 +457,14 @@ try {
     );
   } finally {
     await rm(private_input, { force: true });
+  }
+  if (!qualifying && system === 'darwin') {
+    const help = await run('joined-staff-help', [
+      join(mac.install, 'bin/staff'),
+      'executor',
+      '--help',
+    ]);
+    assert.match(help, /Usage: staff executor/);
   }
   const joined_panels = system === 'linux' ? panels : mac.console;
   const second = JSON.parse(

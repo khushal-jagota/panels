@@ -1,3 +1,4 @@
+import { home_staff_wrapper } from './commands.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -749,6 +750,7 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
     mkdirSync(join(root, 'data/files/tickets/t_22222222'));
     f.file(join(f.account, '.pw/t_11111111-0a1b2c/x'), '');
     f.file(join(f.account, '.local/bin/panels'), home_command_wrapper(root));
+    f.file(join(f.account, '.local/bin/staff'), home_staff_wrapper(root));
     symlinkSync(join(root, 'machine/data/skills/a'), join(skills, 'own'));
     symlinkSync(project, join(root, 'data/link-out'));
     f.file(join(root, 'app/program'), '');
@@ -841,7 +843,12 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
     );
     // What went before the home came back is not in the answer.
     const left = new Set(done.left.map(({ what }) => what));
-    for (const kept of ['.local/bin/panels', '.claude/skills/own', '.pw/t_11111111-0a1b2c'])
+    for (const kept of [
+      '.local/bin/panels',
+      '.local/bin/staff',
+      '.claude/skills/own',
+      '.pw/t_11111111-0a1b2c',
+    ])
       assert(at > 0 || left.has(join(f.account, kept)), `${where}: ${kept} is not named`);
     assert.equal((await f.ask('finish_removal')).answer, 'refused');
     return true;

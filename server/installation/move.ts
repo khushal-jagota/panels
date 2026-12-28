@@ -1,3 +1,4 @@
+import { STAFF_COMMAND, home_staff_wrapper, update_home_command } from './commands.ts';
 /**
  * The installer's move mode. `install` puts a held server around a copied, checked data folder;
  * `remove` takes back a moved home that did not take over. Neither makes a database, a
@@ -185,7 +186,7 @@ export async function install_moved_home(
     await write_start_links(service, files);
     // The machine's join may have written the command already. It is never replaced.
     if (!(await exists(command_link)))
-      await files.file(command_link, home_command_wrapper(root_path), 0o755);
+      await files.command(command_link, home_command_wrapper(root_path));
     current_directory(root);
     current_directory(data);
     assert_release_execution(deps.execution);
@@ -196,6 +197,7 @@ export async function install_moved_home(
     await service.start_auxiliaries(deps.execution);
     files.remove_tree(temporary, deps.execution);
     attempt.temporary = undefined;
+    update_home_command(deps.account_home, root_path);
     return {
       root: root_path,
       data_directory: join(root_path, 'data'),
@@ -237,15 +239,17 @@ export async function remove_moved_home(
   assert_installer_path(root.path, deps.environment);
   if (root.exists) await require_moved_home(root.path);
   await deps.remove_service(root.path, request.service, deps, deps.execution);
-  const command_link = join(deps.account_home, HOME_COMMAND);
-  try {
-    if (
-      lstatSync(command_link).isFile() &&
-      (await readFile(command_link, 'utf8')) === home_command_wrapper(root.path)
-    )
-      await unlink(command_link);
-  } catch (error) {
-    if (!absent(error)) throw error;
+  for (const [command, wrapper] of [
+    [HOME_COMMAND, home_command_wrapper(root.path)],
+    [STAFF_COMMAND, home_staff_wrapper(root.path)],
+  ] as const) {
+    const command_link = join(deps.account_home, command);
+    try {
+      if (lstatSync(command_link).isFile() && (await readFile(command_link, 'utf8')) === wrapper)
+        await unlink(command_link);
+    } catch (error) {
+      if (!absent(error)) throw error;
+    }
   }
   if (!root.exists) return;
   remove_root(root.path, deps.execution);

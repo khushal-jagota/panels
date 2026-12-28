@@ -245,7 +245,7 @@ export class ThisMacSetup {
         revision: unpacked.release.revision,
         // The installer checks the folder again, and keeps one that holds work.
         ...(unfinished && { remove_unfinished: true }),
-      }, unpacked, environment, (detail) => this.set({ detail }));
+      }, unpacked, environment, (detail) => this.set(detail.startsWith('Regular Staff cannot add staff at ') ? { detail, kept_command_note: detail } : { detail }));
       return { phase: 'done', address };
     });
   }

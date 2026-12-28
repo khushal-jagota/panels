@@ -1,3 +1,6 @@
+import { add_staff, STAFF_LAUNCHER } from '../../installation/commands.ts';
+import { mac_installation_paths } from './platform.ts';
+import { userInfo } from 'node:os';
 import { MachineServerLink } from '../../server_link/machine.ts';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
@@ -106,6 +109,13 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
       applicationRootFromEnvironment(invocation.environment),
       args,
     );
+    if (process.platform === 'darwin') {
+      const joined = mac_installation_paths(userInfo().homedir);
+      if (paths.root === joined.state) add_staff(join(joined.install, 'bin/staff'), STAFF_LAUNCHER);
+    }
+    // A Linux supervisor can put the bundled Node before the command folder on restart.
+    const bin = join(applicationRootFromEnvironment(invocation.environment), 'bin');
+    const search = (invocation.environment.PATH ?? '').split(':').filter((path) => path !== bin);
     const exit_code = await run_machine_service(
       {
         paths,
@@ -115,7 +125,7 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
         panels_server_url,
         runtime,
       },
-      invocation.environment,
+      { ...invocation.environment, PATH: [bin, ...search].join(':') },
     );
     return (await remove_when_ordered()) ?? { exit_code, stdout: '', stderr: '' };
   }

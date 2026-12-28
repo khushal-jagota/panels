@@ -1,3 +1,4 @@
+import { update_home_command } from './commands.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -726,6 +727,14 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     const wrapper = `#!/bin/sh\nexec ${shell_quote(join(root, 'app/bin/panels'))} "$@"\n`;
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
     assert.equal(statSync(command_link).mode & 0o777, 0o755 & ~process.umask());
+    const staff = join(f.account, '.local/bin/staff');
+    const app = join(root, 'app/bin/panels');
+    mkdirSync(dirname(app), { recursive: true });
+    writeFileSync(app, '#!/bin/sh\nprintf "%s\\n" "$PLAN_COMMAND_NAME" "$@"\n', { mode: 0o755 });
+    assert.equal(
+      spawnSync(staff, ['two words', '*'], { encoding: 'utf8' }).stdout,
+      'staff\ntwo words\n*\n',
+    );
     const second = { ...f.request, root: join(f.base, 'second'), service: 'com.panels.other' };
     await assert.rejects(
       install_home(second, { ...deps, service: async () => f.service }),
@@ -733,6 +742,18 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
     );
     assert(!existsSync(second.root));
     assert.equal(readFileSync(command_link, 'utf8'), wrapper);
+    update_home_command(f.account, second.root);
+    const original = readFileSync(staff, 'utf8');
+    assert(original.includes(app));
+    writeFileSync(staff, original + '# personal');
+    const note = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      update_home_command(f.account, root);
+      assert.equal(readFileSync(staff, 'utf8'), original + '# personal');
+      assert.equal(note.mock.calls.length, 1);
+    } finally {
+      note.mockRestore();
+    }
     // The first machine writes a crontab line when it starts, so an install that stops after that
     // takes the line away, and only after the machine stopped.
     commands.length = 0;
