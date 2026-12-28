@@ -67,10 +67,11 @@ export async function release_answers(archive: string, folder: string, revision:
     mac: { ...file, artifact_id: 2 },
   };
   return async (url: string): Promise<Response> => {
-    if (url === `${RELEASE_FILES}installation-files/${revision}.json`)
-      return Response.json(publication);
-    if (url === `${RELEASE_FILES}server-${revision}-1-1/mac.zip`)
-      return new Response(readFileSync(zip));
+    const store =
+      'https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/';
+    if (url.startsWith(RELEASE_FILES)) return Response.redirect(url.replace(RELEASE_FILES, store));
+    if (url === `${store}installation-files/${revision}.json`) return Response.json(publication);
+    if (url === `${store}server-${revision}-1-1/mac.zip`) return new Response(readFileSync(zip));
     throw new Error(`The app asked for something else: ${url}`);
   };
 }
