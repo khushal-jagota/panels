@@ -1,9 +1,8 @@
 /** Put the files that a page names into the page, because a sealed page cannot load them. */
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { address_names, replace_references } from '../files/cli/links.ts';
 import { read_served_file } from '../files/cli/index.ts';
+import { file_inside } from '../files/logic/paths.ts';
 import { file_type } from '../files/mime.ts';
 import { ARTIFACTS_DIRECTORY } from '../files/logic/ticket_folder.ts';
 import type { Invocation } from './contracts.ts';
@@ -19,8 +18,8 @@ export async function read_page_file(
   const own = inv.environment.PLAN_TICKET_ARTIFACTS_DIR;
   const [, owner, folder, ...path] = address_names(address);
   if (own && address.startsWith('/files/tickets/') && owner === ticket_id) {
-    const file = join(own, ...path);
-    if (folder === ARTIFACTS_DIRECTORY && existsSync(file)) return readFile(file);
+    const file = folder === ARTIFACTS_DIRECTORY && file_inside(own, path.join('/'));
+    if (file) return readFile(file);
   }
   return read_served_file(inv, address).catch(() => null);
 }
