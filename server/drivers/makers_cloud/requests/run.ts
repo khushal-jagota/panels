@@ -9,7 +9,8 @@ import { split_command, type Request } from './read.ts';
 import { check_command, OWN_COMMANDS, type Checked } from './table.ts';
 
 export interface Ran {
-  readonly code: number;
+  /** Null: it was ended before it was done, for example at its time limit. */
+  readonly code: number | null;
   readonly stdout: string;
   readonly stderr: string;
 }
@@ -29,15 +30,50 @@ export interface RequestsOptions {
   readonly checkout: string;
   /** The private folder of the conversation. */
   readonly folder: string;
+  readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
 }
+/** The exit codes of `panels` while the home did not confirm a write, and while nothing took the command. */
+const UNCONFIRMED = 3;
+const NOT_TAKEN = 2;
+const ASK_AGAIN_MS = 5_000;
+const is_answer = ({ code }: Ran) => code !== null && code !== UNCONFIRMED && code !== NOT_TAKEN;
+
 /** The home and its machine code have no write with this ID. */
-const never_arrived = ({ stdout }: Ran): boolean => {
+function never_arrived({ code, stdout }: Ran): boolean {
+  if (code !== UNCONFIRMED) return false;
   const value: unknown = JSON.parse(stdout);
   return is_record(value) && value.publication === 'unknown';
-};
-/** The exit code of `panels` while the home did not confirm a write. */
-const UNCONFIRMED = 3;
-const UNCONFIRMED_TRIES = 3;
+}
+/** All names and texts in a JSON value, one on each line. */
+const texts_in = (value: unknown): string =>
+  Array.isArray(value)
+    ? value.map(texts_in).join('\n')
+    : is_record(value)
+      ? Object.entries(value).flat().map(texts_in).join('\n')
+      : String(value);
+
+/** A write that can go out. */
+interface Write {
+  readonly args: readonly string[];
+  readonly input: string;
+}
+/** A new Ticket as the home reads it, or what is wrong. */
+function read_new_ticket(text: string): { input: string; texts: string } | string {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return 'Refused: the text is not correct JSON.';
+  }
+  if (!is_record(value)) return 'Refused: the text must be one JSON object.';
+  const stages = is_record(value.workflow) ? value.workflow.stages : null;
+  if (Array.isArray(stages) && stages.some((stage) => is_record(stage) && 'design' in stage))
+    return 'Refused: a new Ticket from here cannot bring the design of a card.';
+  return { input: JSON.stringify(value), texts: texts_in(value) };
+}
+/** Without the message of the error, which can name a folder of the home. */
+const failed = (error: unknown): string =>
+  `Refused: the home could not do this (${(error as NodeJS.ErrnoException).code ?? (error as Error).name}).`;
 
 export function create_requests(options: RequestsOptions) {
   const { record, run, artifacts } = options;
@@ -76,47 +112,62 @@ export function create_requests(options: RequestsOptions) {
         return code.merge_pull_request(words[0]!);
     }
   }
-  async function panels(
-    name: string,
-    checked: Checked,
+  /** The write, or what is wrong. Nothing goes out here. */
+  async function prepare(
+    { name, given, options: chosen }: Checked,
     text: string,
-    { write_id, repeats, stage }: { write_id: string; repeats: boolean; stage: string },
-  ) {
-    const { command, given } = checked;
-    const args = [...name.split(' '), ...given];
-    if (!command.write) return words_of(await run('panels', args));
-    const problem = await check_paths(text, artifacts);
+    stage: string,
+  ): Promise<Write | string> {
+    const read = name === 'ticket create' ? read_new_ticket(text) : { input: text, texts: text };
+    if (typeof read === 'string') return read;
+    const problem = await check_paths(read.texts, artifacts);
     if (problem) return `Refused: ${problem}`;
-    if (name === 'ticket create' && /"design"\s*:/.test(text))
-      return 'Refused: a new Ticket from here cannot bring the design of a card.';
+    const args = [...name.split(' '), ...given];
     if (name === 'ticket propose') {
-      if ((checked.options.get('--stage') ?? stage) !== stage)
+      if ((chosen.get('--stage') ?? stage) !== stage)
         return `Refused: this message is about the Stage ${stage}.`;
-      if (!checked.options.has('--stage')) args.push('--stage', stage);
+      if (!chosen.has('--stage')) args.push('--stage', stage);
     }
-    const kept_answer = () => run('panels', ['executor', 'retry', write_id, '--json']);
-    let ran = repeats ? await kept_answer() : null;
-    if (!ran || (ran.code === UNCONFIRMED && never_arrived(ran)))
-      ran = await run('panels', args, {
-        input: text,
-        environment: { PANELS_WRITE_ID: write_id },
-      });
-    for (let tries = 1; ran.code === UNCONFIRMED && tries < UNCONFIRMED_TRIES; tries += 1)
-      ran = await kept_answer();
-    if (ran.code !== UNCONFIRMED) return words_of(ran);
-    const look = command.look?.({ text, write_id });
-    return [
-      'It is not known if this command ran. It does not run again by itself.',
-      ...(look ? [`This is the state now:\n${words_of(await run('panels', look))}`] : []),
-    ].join('\n');
+    return { args, input: read.input };
+  }
+  /** Goes on until the home answers. With one ID, the home does it one time. */
+  async function write(
+    { args, input }: Write,
+    { write_id, began, signal }: { write_id: string; began: boolean; signal: AbortSignal },
+  ): Promise<string> {
+    let ask = began;
+    let ran: Ran | null = null;
+    for (;;) {
+      if (ask) {
+        const kept = await run('panels', ['executor', 'retry', write_id, '--json']);
+        if (is_answer(kept)) return words_of(kept);
+        if (!never_arrived(kept)) {
+          ran = null;
+          await options.wait(ASK_AGAIN_MS, signal);
+          continue;
+        }
+        // `panels` itself refused it, for example for a wrong option.
+        if (ran?.code === NOT_TAKEN) return words_of(ran);
+      }
+      ran = await run('panels', args, { input, environment: { PANELS_WRITE_ID: write_id } });
+      if (is_answer(ran)) return words_of(ran);
+      ask = true;
+      await options.wait(ASK_AGAIN_MS, signal);
+    }
   }
 
-  /** The result as text for the Worker. A request with a saved result does not run again. */
-  async function run_request(request: Request, place: number, stage: string): Promise<string> {
+  /**
+   * The result as text for the Worker. A request with a saved result does not run again, and a
+   * write has a result only after the home answered.
+   */
+  async function run_request(
+    request: Request,
+    place: number,
+    stage: string,
+    signal: AbortSignal,
+  ): Promise<string> {
     const saved = record.facts.open?.requests[place];
     if (saved?.result !== undefined) return saved.result;
-    const line = split_command(request.command);
-    const checked = line ? check_command(line, request.text) : 'A quote is not closed.';
     const write_id = saved?.write_id ?? randomUUID();
     const save = (result?: string) =>
       record.save_open({
@@ -126,21 +177,23 @@ export function create_requests(options: RequestsOptions) {
         },
       });
     if (!saved) save();
-    let result: string;
-    if (typeof checked === 'string') result = `Refused: ${checked}`;
-    else {
+    const run_or_prepare = async (): Promise<Write | string> => {
+      const line = split_command(request.command);
+      const checked = typeof line === 'string' ? line : check_command(line, request.text);
+      if (typeof checked === 'string') return `Refused: ${checked}`;
       const text = request.text ?? '';
-      const { name } = checked;
-      result = Object.hasOwn(OWN_COMMANDS, name)
-        ? await own(name, checked, text)
-        : await panels(name, checked, text, { write_id, repeats: saved !== undefined, stage });
-      if (checked.command.write) {
-        save(result);
-        await options.forget_answer(write_id).catch(() => {});
-        return result;
-      }
+      if (checked.command.write) return prepare(checked, text, stage);
+      if (Object.hasOwn(OWN_COMMANDS, checked.name)) return own(checked.name, checked, text);
+      return words_of(await run('panels', [...checked.name.split(' '), ...checked.given]));
+    };
+    const ready = await run_or_prepare().catch(failed);
+    if (typeof ready === 'string') {
+      save(ready);
+      return ready;
     }
+    const result = await write(ready, { write_id, began: saved !== undefined, signal });
     save(result);
+    await options.forget_answer(write_id).catch(() => {});
     return result;
   }
   return { run_request };

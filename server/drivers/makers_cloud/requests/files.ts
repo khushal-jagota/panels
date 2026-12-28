@@ -6,18 +6,19 @@ import { join, relative, sep } from 'node:path';
 export const RESULT_BYTES = 200 * 1024;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
-/** The text with percent signs and HTML entities read. */
-function plain(text: string): string {
-  let before: string;
-  do {
-    before = text;
+const ROUNDS = 10;
+/** The text with percent signs and HTML entities read. Null: it hides them in too many rounds. */
+function plain(text: string): string | null {
+  for (let round = 0; round < ROUNDS; round += 1) {
+    const before = text;
     text = text
       .replace(/&#x([0-9a-f]{1,6});?/gi, (all, code: string) => letter(all, parseInt(code, 16)))
       .replace(/&#(\d{1,7});?/g, (all, code: string) => letter(all, Number(code)))
       .replace(/&(?:period|sol|bsol|percnt|amp);/g, (all) => ENTITIES[all]!)
       .replace(/%([0-7][0-9a-f])/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)));
-  } while (text !== before);
-  return text;
+    if (text === before) return text;
+  }
+  return null;
 }
 const ENTITIES: Record<string, string> = {
   ...{ '&period;': '.', '&sol;': '/', '&bsol;': '\\', '&percnt;': '%', '&amp;': '&' },
@@ -27,7 +28,9 @@ const letter = (all: string, code: number) =>
 
 /** A cloud Worker names files only as `artifacts/NAME`. Null: each path of this text is one. */
 export async function check_paths(text: string, artifacts: string): Promise<string | null> {
-  if (/(?:^|[\\/"'(\s=@])\.\.[\\/]/m.test(plain(text)))
+  const read = plain(text);
+  if (read === null) return 'The text has percent signs or entities in too many layers.';
+  if (/(?:^|[\\/"'(\s=@])\.\.[\\/]/m.test(read))
     return 'A path in the text goes up with "..". Write it as artifacts/NAME.';
   const own = await realpath(artifacts);
   for (const entry of await readdir(own, { recursive: true, withFileTypes: true })) {

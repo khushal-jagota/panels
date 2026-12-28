@@ -25,12 +25,12 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 
 `server/drivers/makers_cloud/` holds what all makers share. The machine starts its `program.ts` in place of an agent, one for each conversation, and speaks ACP to it. A driver such as `server/drivers/codex_cloud/` adds a `maker.ts`, which starts a task, sends a message, reads its answer and stops a turn.
 
-**The record.** The private folder of the conversation has the ID of the task, the open message and the result of each request. The program saves it before and after each effect. The newest program holds the record. An older one cannot save, so it cannot send.
+**The record.** The private folder of the conversation has the ID of the task, the open message, its answer and the result of each request. The program saves it before and after each effect. The newest program holds the record. An older one cannot save, so it cannot send.
 
 **A start** is a short hello with no work. If nobody knows if a start made a task, the program tries one more time. A task that got lost has no work, and the program listens only to the task in its record.
 
-**Messages** have a number. If the answer was lost, for example in a restart, the program sends the same message again with its number, and the Worker gives its answer again. While a turn runs, Codex refuses a message, and the program tries again each 10 seconds.
+**Messages** have a number. If the answer was lost, for example in a restart, the program sends the same message again with its number, and the Worker gives its answer again. An answer is saved before its first request runs. After a restart, the saved answer counts, and no second one. While a turn runs, Codex refuses a message, and the program tries again each 10 seconds.
 
-**Requests** come from one table, in `requests/table.ts`. The program splits the line itself and uses no shell. A `panels` command has the rights of its Ticket. Each write has an ID, so the home does it one time (see [Executor](executor.md)). If its end stays unknown, it does not run again, and the Worker sees the state. A request of a stopped turn, or of an earlier Stage, does not run.
+**Requests** come from one table, in `requests/table.ts`. The program splits the line itself and uses no shell. A `panels` command has the rights of its Ticket. Each write has an ID, so the home does it one time (see [Executor](executor.md)). A write has a result only after the home answered. Until then, the program asks again each 5 seconds, also after a restart. A Stop ends that wait. A request of a stopped turn, or of an earlier Stage, does not run. The next message tells the Worker what ran, what did not run, and what is not known.
 
 **Code.** The Worker pushes a branch and asks for `code take BRANCH`. That moves the checkout forward and never merges. `code pull-request open` and `code pull-request merge` use `gh`. A merge into the default branch of the project is always refused: the Manager does it.

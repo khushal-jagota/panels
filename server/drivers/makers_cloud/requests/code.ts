@@ -9,7 +9,7 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
   const git = (args: readonly string[]) =>
     git_with_copied_settings(checkout, args, undefined, async (argv, environment) => {
       const { code, stdout, stderr } = await run('git', argv, { environment });
-      return { returncode: code, stdout, stderr };
+      return { returncode: code ?? 1, stdout, stderr };
     });
   const repository = async () => {
     const { stdout } = await git(['remote', 'get-url', 'origin']);
@@ -19,7 +19,7 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
     !name.startsWith('-') && !(await git(['check-ref-format', `refs/heads/${name}`])).returncode;
   const gh = async (args: readonly string[], input?: string) => {
     const { code, stdout, stderr } = await run('gh', args, { input });
-    return { ok: code === 0, words: `${stdout}\n${stderr}`.trim() };
+    return { ok: code === 0, answer: stdout.trim(), words: `${stdout}\n${stderr}`.trim() };
   };
   const NO_PROJECT = 'Refused: this Ticket has no project on GitHub.';
   return {
@@ -47,7 +47,7 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
         ...['pr', 'list', '--repo', project, '--head', branch, '--base', base],
         ...['--state', 'open', '--json', 'url', '--jq', '.[0].url // empty'],
       ]);
-      if (there.ok && there.words) return `This pull request is already open: ${there.words}`;
+      if (there.ok && there.answer) return `This pull request is already open: ${there.answer}`;
       return (
         await gh(
           [
@@ -65,19 +65,22 @@ export function create_code({ checkout, run }: { checkout: string; run: RunProgr
       const state = () =>
         gh([
           ...['pr', 'view', number, '--repo', project],
-          ...['--json', 'state,baseRefName', '--jq', '.state + " into " + .baseRefName'],
+          ...['--json', 'state,baseRefName', '--jq', '.state + " " + .baseRefName'],
         ]);
       const before = await state();
-      if (!before.ok || before.words.startsWith('MERGED')) return before.words;
+      const [now, target] = /^([A-Z]+) (\S+)$/.exec(before.answer)?.slice(1) ?? [];
+      if (!before.ok || !target) return `Refused: GitHub did not name the target: ${before.words}`;
+      if (now === 'MERGED') return `It is already merged into ${target}.`;
       const main = await gh([
         ...['repo', 'view', project, '--json', 'defaultBranchRef'],
         ...['--jq', '.defaultBranchRef.name'],
       ]);
-      if (!main.ok || !main.words) return `GitHub did not name the default branch: ${main.words}`;
-      if (before.words.endsWith(` into ${main.words}`))
-        return `Refused: ${main.words} is the default branch. Ask your Manager to merge this.`;
+      if (!main.ok || !/^\S+$/.test(main.answer))
+        return `Refused: GitHub did not name the default branch: ${main.words}`;
+      if (target === main.answer)
+        return `Refused: ${target} is the default branch. Ask your Manager to merge this.`;
       const merged = await gh(['pr', 'merge', number, '--repo', project, '--merge']);
-      return `${merged.words}\nNow: ${(await state()).words}`.trim();
+      return `${merged.words}\nNow: ${(await state()).words.replace(' ', ' into ')}`.trim();
     },
   };
 }

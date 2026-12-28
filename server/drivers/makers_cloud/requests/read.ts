@@ -45,13 +45,14 @@ export function read_requests(answer: string, number: number): Requests {
   return { state: 'requests', requests, rest: last.input.slice(0, last.index).trim() };
 }
 
-/** The words of a command line. No shell reads it, so only quotes have a meaning. */
-export function split_command(line: string): string[] | null {
+/** The words of a command line, or what is wrong. No shell reads it, so only quotes have a meaning. */
+export function split_command(line: string): string[] | string {
+  if (/\p{Cc}/u.test(line.trim())) return 'A command is one line of plain text.';
   const words: string[] = [];
   const word = /\s*((?:"[^"]*"|'[^']*'|[^\s"'])+)/y;
   while (line.slice(word.lastIndex).trim()) {
     const found = word.exec(line);
-    if (!found) return null;
+    if (!found) return 'A quote is not closed.';
     words.push(found[1]!.replace(/"([^"]*)"|'([^']*)'/g, (_, a?: string, b?: string) => a ?? b!));
   }
   return words;

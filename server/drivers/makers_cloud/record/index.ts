@@ -18,6 +18,8 @@ export interface OpenMessage {
   readonly tried: boolean;
   readonly sent: boolean;
   readonly stopped: boolean;
+  /** Saved before its first request runs. A second, different answer runs nothing. */
+  readonly answer?: string;
   /** By the place of the request in the answer, from 1. */
   readonly requests: Readonly<Record<string, SavedRequest>>;
 }
@@ -43,12 +45,6 @@ export interface TaskRecord {
  */
 export function open_record(folder: string): TaskRecord {
   const file = join(folder, 'record.json');
-  let facts = EMPTY;
-  try {
-    facts = JSON.parse(readFileSync(file, 'utf8')) as Facts;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
   const flush = (path: string, write?: string) => {
     const handle = openSync(path, write === undefined ? 'r' : 'w', 0o600);
     try {
@@ -61,6 +57,13 @@ export function open_record(folder: string): TaskRecord {
   const holder = randomUUID();
   const holder_file = join(folder, 'holder');
   flush(holder_file, holder);
+  // Only now, because an earlier program could save until here.
+  let facts = EMPTY;
+  try {
+    facts = JSON.parse(readFileSync(file, 'utf8')) as Facts;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   const save = (change: Partial<Facts>) => {
     if (readFileSync(holder_file, 'utf8') !== holder)
       throw new Error('A newer program has this conversation now.');
