@@ -184,6 +184,7 @@ The home and the machine check ownership and active work before removal. Cleanup
 - On the first safe pass after Done, Regular Staff clears the private `build-cache/` and untracked and ignored checkout files. Shared caches keep their own schedules.
 - Regular Staff records the branch and commit in `logs/` before checkout removal. A branch, tag or pull request on origin proves publication. If Git cannot confirm that, or a checkout holds a Git stash, only the code and its history wait until day seven.
 - At day seven, Regular Staff clears everything except `logs/`, even unpublished work. This includes the artifacts. Stage text and proposals survive, but links to removed files expire. `panels file get` says when that is the reason.
+- For an ended Ticket, Regular Staff first gives our own user full rights to its own subfolders that lack them, for example in an unpacked container image. They stay open, because Git leaves out a folder that it cannot read and still reports a clean checkout. It follows no link. A closed subfolder of another user keeps the whole Ticket folder.
 - Deletion skips the wait and the Git check. A deletion marker tells cleanup that a folder belongs to a deleted Ticket. Unknown folders stay in place.
 - A [cloud computer](cloud-computers.md) clears no Ticket folder. It goes as a whole, after the home asked for work that only it has. For a deleted Manager, only its checkouts count as such work, and not its notes, rules and logs.
 

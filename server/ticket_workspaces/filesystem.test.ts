@@ -1126,6 +1126,65 @@ test.skipIf(process.platform !== 'linux')(
   },
 );
 
+// Risk: Git leaves out a folder that it cannot read and still reports a clean checkout, so a
+// repair that only skips such a folder would delete unpublished work.
+test.skipIf(!['linux', 'darwin'].includes(process.platform))(
+  'a closed subfolder of our own user does not stop cleanup or hide unpublished work',
+  async () => {
+    const { remote } = await published_project({ 'tracked.txt': 'published' });
+    const prepare = async (id: string) => {
+      const path = folder(id);
+      const repository = { repository_url: remote, default_branch: 'main' };
+      return { path, checkout: await prepare_workspace(path, id, repository, options) };
+    };
+    const mode = (path: string) => lstatSync(path).mode & 0o777;
+    const outside = join(root, 'outside');
+    mkdirSync(outside);
+    chmodSync(outside, 0o500);
+
+    const old = await prepare(ticket);
+    const image = join(old.path, 'artifacts', 'image');
+    mkdirSync(join(image, 'read-only', 'closed'), { recursive: true });
+    mkdirSync(join(image, 'no-list', 'inner'), { recursive: true });
+    symlinkSync(outside, join(image, 'link'), 'dir');
+    chmodSync(join(image, 'read-only', 'closed'), 0o000);
+    chmodSync(join(image, 'read-only'), 0o555);
+    chmodSync(join(image, 'no-list'), 0o111);
+
+    const recent = await prepare('t_00000001');
+    await command(recent.checkout, ['branch', 'side/unpublished']);
+    const tree = await command(recent.checkout, ['rev-parse', 'HEAD^{tree}']);
+    const commit = await command(recent.checkout, [
+      ...['-c', 'user.name=Synthetic proof', '-c', 'user.email=proof@example.test'],
+      ...['commit-tree', tree, '-m', 'only here'],
+    ]);
+    await command(recent.checkout, ['update-ref', 'refs/heads/side/unpublished', commit]);
+    chmodSync(join(recent.checkout, '.git', 'refs', 'heads', 'side'), 0o000);
+
+    const ended = (ticket_id: string, done_at: number) =>
+      [ticket_id, { ticket_id, done_at, deleted: false }] as const;
+    const states = new Map([ended(ticket, 0), ended('t_00000001', RETENTION_SECONDS - 1)]);
+    const clean = () =>
+      cleanup_local_workspaces(dirname(old.path), states, RETENTION_SECONDS, options);
+
+    const another_user = vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 1);
+    const refused = await clean();
+    another_user.mockRestore();
+    expect(refused.removed).toEqual([]);
+    expect(refused.skipped.find(({ path }) => path === old.path)?.reason).toContain('EACCES');
+    expect(mode(join(image, 'no-list'))).toBe(0o111);
+
+    const cleaned = await clean();
+    expect(cleaned.removed).toEqual([old.path]);
+    expect(readdirSync(old.path)).toEqual(['logs']);
+    expect(mode(outside)).toBe(0o500);
+    expect(cleaned.skipped.find(({ path }) => path === recent.path)?.reason).toContain(
+      'unpushed work',
+    );
+    expect(await command(recent.checkout, ['rev-parse', 'side/unpublished'])).toBe(commit);
+  },
+);
+
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   'retry after an interrupted seven-day removal keeps logs and prunes the recorded scratch',
   async () => {
@@ -1134,6 +1193,9 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     mkdirSync(join(path, 'logs'));
     writeFileSync(join(path, 'logs', 'tools.md'), '- 17 Nov. The build failed.\n');
     writeFileSync(join(path, 'artifact.txt'), 'removed');
+    mkdirSync(join(path, 'read-only'));
+    writeFileSync(join(path, 'read-only', 'file.txt'), 'removed');
+    chmodSync(join(path, 'read-only'), 0o500);
     const target = await prepare_workspace_retirement(
       path,
       { ticket_id: ticket, done_at: 0, deleted: false },
