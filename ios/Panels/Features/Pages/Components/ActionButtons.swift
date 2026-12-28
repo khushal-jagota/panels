@@ -155,6 +155,7 @@ private struct ActionBox: View {
         .foregroundStyle(PanelsTheme.Web.text)
         .padding(isSheet ? 20 : 12)
         .frame(maxWidth: isSheet ? .infinity : nil, maxHeight: isSheet ? .infinity : nil, alignment: .topLeading)
+        .presentationSizing(.fitted)
         .presentationCompactAdaptation(isSheet ? .sheet : .popover)
         .presentationDetents([.medium, .large])
         .presentationBackground(PanelsTheme.Web.raised)
@@ -175,9 +176,13 @@ private struct ActionBox: View {
                 Button("Try again") { presses.go("") }.buttonStyle(ActionButtonStyle()).fixedSize()
             }
         case .changed(let reason, _):
-            VStack(alignment: .leading, spacing: 8) {
+            let message = VStack(alignment: .leading, spacing: 8) {
                 Text(reason).foregroundStyle(PanelsTheme.error).modifier(BoxWords())
                 if !answer.isEmpty { Text(verbatim: answer).textSelection(.enabled).modifier(BoxWords()).accessibilityIdentifier("action-kept-answer") }
+            }
+            ViewThatFits(in: .vertical) {
+                message.fixedSize(horizontal: false, vertical: true)
+                ScrollView { message }
             }
         case .asks, .runs:
             let runs = box.step == .runs
