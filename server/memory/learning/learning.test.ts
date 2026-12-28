@@ -1,6 +1,12 @@
 import { PastWork } from './past_work.ts';
 import { invented } from './testing/invented.ts';
-import { file_past_work, overlap_with_script, split_manager_day } from './testing/past.ts';
+import {
+  recover_past_work,
+  shared_pages,
+  file_past_work,
+  overlap_with_script,
+  split_manager_day,
+} from './testing/past.ts';
 import { hidden, visible } from './testing/remembered_text.ts';
 import { clean_text, clean_write } from '../secrets.ts';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -754,6 +760,8 @@ async function filing_after_a_refusal() {
 // Risk: two filings work on the same page. A retry loses a remark or files it twice.
 test('a filing retries only unfinished points and checks every quotation', async () => {
   await file_past_work();
+  await recover_past_work();
+  await shared_pages();
   const texts: string[] = [];
   const refusals: boolean[] = [];
   const slug = 'taste/alerts';

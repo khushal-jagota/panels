@@ -92,7 +92,8 @@ function home() {
 }
 
 export async function file_past_work() {
-  const { past, run, pages, backup, queue, memory, make, extract, imported, raw } = home(),
+  const { database, past, run, pages, backup, queue, memory, make, extract, imported, raw } =
+      home(),
     input = invented();
   const agent = worker('t_one');
   const current = 'Newer words.\n\n<!-- timeline -->\n\n- Newer line.\n';
@@ -136,16 +137,36 @@ export async function file_past_work() {
   await run();
   expect([...pages]).toEqual([[slug, current]]);
   expect(past.view()[0]?.failed).toBe(true);
+  const restarted = home();
   extract.mockImplementationOnce(async () => {
+    // Restart from the durable state between the two stores.
+    const row = database.read((sql) =>
+      sql.get<{ summary: string; plan: string }>(
+        'SELECT summary,plan FROM memory_imports WHERE id=?',
+        [id],
+      ),
+    )!;
+    restarted.database.write((tx) =>
+      tx.run('INSERT INTO memory_imports(id,summary,plan) VALUES(?,?,?)', [
+        id,
+        row.summary,
+        row.plan,
+      ]),
+    );
+    for (const [k, v] of pages) restarted.pages.set(k, v);
+    for (const [k, v] of raw) restarted.raw.set(k, new Map(v));
     expect(memory.importing).toBe(true);
     queue.add({ kind: 'ticket', subject_id: 't_new', moment: '1798500001' }, 1798500001);
     throw Error('Stop');
   });
   await run();
-  expect(
-    queue.ticket_before({ kind: 'ticket', subject_id: 't_0', moment: '1798500010' }).note,
-  ).toBeNull();
-  expect(past.view()[0]).toMatchObject({ state: 'adding', failed: true });
+  expect(extract).toHaveBeenCalledTimes(2);
+  restarted.past.resume();
+  await restarted.past.settled();
+  expect(restarted.past.view()[0]?.state).toBe('added');
+  expect(restarted.queue.own_words(note)).toHaveLength(1);
+  expect(restarted.raw.get(note)?.size).toBe(1);
+  expect(restarted.pages.get(slug)).toBe(pages.get(slug));
   const again = make();
   again.resume();
   await again.settled();
@@ -168,7 +189,7 @@ export async function file_past_work() {
   expect(pages.has(note)).toBe(false);
   expect(raw.get(note)?.get('conversation-1')).toEqual({});
   expect(pages.get('taste/fruit-1')).toContain('Later edit.');
-  expect(again.view()[0]?.kept.sort()).toEqual(['sources/notes/2026-11-01-t-1', 'taste/fruit-1']);
+  expect(again.view()[0]?.kept.sort()).toEqual(['Apples 1', 'Orchard visit 1']);
 }
 
 export async function overlap_with_script() {
@@ -189,7 +210,7 @@ export async function overlap_with_script() {
   const { run, pages } = other;
   queue.add({ kind: 'ticket', subject_id: 't_2', moment: '1798500001' }, 1798500001);
   await run();
-  expect(past.view()[0]?.state).toBe('stale');
+  expect(past.view()[0]?.state).toBe('empty');
   expect(pages.size).toBe(0);
 }
 
@@ -225,4 +246,98 @@ export async function split_manager_day() {
   await run();
   queue.add({ kind: 'day', subject_id: 'm_0', moment: '2026-11-02' }, 1798500000);
   expect(queue.next(1798500001).map((w) => w.moment)).toEqual(['2026-11-02']);
+}
+
+export async function recover_past_work() {
+  for (const failUndo of [false, true]) {
+    const { past, run, extract, pages, memory, queue } = home();
+    const old = '---\ntitle: Orchard\n---\n\nKeep this.';
+    pages.set(slug, old);
+    await past.preview(manager, invented());
+    extract.mockRejectedValueOnce(Error('First')).mockRejectedValueOnce(Error('Second'));
+    if (failUndo) extract.mockRejectedValueOnce(Error('Undo stopped'));
+    await run();
+    expect(extract).toHaveBeenCalledTimes(3);
+    if (failUndo) {
+      expect(memory.import_read_only).toBe(true);
+      expect(past.view()[0]).toMatchObject({ state: 'removing', failed: true });
+      await run('retry');
+    }
+    expect(past.view()[0]?.state).toBe('reversed');
+    expect(memory.importing).toBe(false);
+    expect([...pages]).toEqual([[slug, old]]);
+    expect(
+      queue.ticket_before({ kind: 'ticket', subject_id: 't_0', moment: '1798500010' }).note,
+    ).toBeNull();
+  }
+}
+
+export async function shared_pages() {
+  const { pages, queue, past, run, extract } = home();
+  const input = invented(5);
+  const manifest = JSON.parse(Buffer.from(input.files['manifest.json']!, 'base64').toString());
+  const read = (name: string) => Buffer.from(input.files[name]!, 'base64').toString();
+  const links = read('links.jsonl')
+    .split('\n')
+    .map((l) => JSON.parse(l));
+  const first = links[0].from_page;
+  const second = links[1].from_page;
+  const third = links[2].from_page;
+  const fourth = links[3].from_page;
+  const path = (slug: string) => 'pages/' + slug + '.md';
+  const before = '---\ntype: taste\ntitle: Older\n---\n\nOlder words.';
+  pages.set(third, before);
+  pages.set(fourth, before);
+  const replacements = new Map<string, string>();
+  for (let i = 1; i < 5; i++) {
+    const line = read(path(links[i - 1].from_page))
+      .trim()
+      .split('\n')
+      .at(-1)!;
+    replacements.set(path(links[i].from_page), read(path(links[i].from_page)) + line + '\n');
+    links.push({ from_page: links[i].from_page, to_page: links[i - 1].to_page });
+  }
+  replacements.set('links.jsonl', links.map((l) => JSON.stringify(l)).join('\n'));
+  manifest.counts.links = links.length;
+  for (const f of manifest.files) {
+    const value = replacements.get(f.path);
+    if (!value) continue;
+    f.bytes = Buffer.byteLength(value);
+    f.sha256 = hash(value);
+    if (f.path === path(third) || f.path === path(fourth)) f.base_sha256 = hash(before);
+    input.files[f.path] = Buffer.from(value).toString('base64');
+  }
+  input.files['manifest.json'] = Buffer.from(JSON.stringify(manifest)).toString('base64');
+  input.digest = hash(JSON.stringify(manifest));
+  const preview = await past.preview(manager, input);
+  expect(preview.items).toBe(5);
+  queue.add({ kind: 'ticket', subject_id: 't_0', moment: '1798500001' }, 1798500001);
+  pages.set(third, before + ' Later correction.');
+  await run();
+  expect(past.view()[0]).toMatchObject({ state: 'added', items: 4, pages: 4, already: 1 });
+  expect(pages.has(first)).toBe(false);
+  expect(pages.get(second)).not.toContain('Pick orchard 0.');
+  expect(pages.get(second)).toContain('Pick orchard 1.');
+  expect(pages.get(third)).toContain('Later correction.');
+  expect(pages.get(fourth)).toContain('title: Apples 3');
+  expect(past.report(manager, preview.id!)['summary to look at']).toEqual([third]);
+  pages.set('taste/joined', pages.get(links[4].from_page)!);
+  pages.set(
+    fourth,
+    pages.get(fourth)!.replace('title: Apples 3', 'title: >-\n  Apples\n  3') +
+      '\nSee [[' +
+      second +
+      ']].',
+  );
+  await run('undo');
+  expect(past.view()[0]?.kept.sort()).toEqual([
+    'Apples 3',
+    'Orchard visit 2',
+    'Orchard visit 3',
+    'Orchard visit 4',
+  ]);
+  expect(pages.get(third)).toBe(before + ' Later correction.');
+  expect(pages.has(second)).toBe(false);
+  expect(pages.get(fourth)).toContain('See [[' + second + ']].');
+  expect(extract).toHaveBeenLastCalledWith(expect.arrayContaining([second]));
 }

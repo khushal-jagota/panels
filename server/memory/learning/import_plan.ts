@@ -1,15 +1,19 @@
+import { IS_TAKEN_BACK } from './taken_back.ts';
+import { parse } from 'yaml';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { local_time } from '../night.ts';
 import { entries, read_remark } from './page_check.ts';
 import { TIMELINE } from './page_parts.ts';
 import { type LearnedPages } from './pages.ts';
-import type { CheckedSet, Item } from './checked_set.ts';
+import { hash, type CheckedSet, type Item } from './checked_set.ts';
 
 export interface Change {
   slug: string;
   before: string | null;
   revision: string | null;
   content: string;
+  title: string;
+  restore?: boolean;
   saved?: string;
   originals?: string;
 }
@@ -19,6 +23,16 @@ export interface Plan {
   talks: CheckedSet['talks'];
   links: CheckedSet['links'];
   requests?: string[];
+  source?: {
+    pages: [string, string][];
+    bases: [string, string][];
+    items: Item[];
+    talks: CheckedSet['talks'];
+    links: CheckedSet['links'];
+  };
+  summaries: string[];
+  kept?: string[];
+  rollback?: boolean;
   digest: string;
   report: string;
   since: number;
@@ -65,80 +79,100 @@ export async function plan_import(
       ((i.kind === 'day' ? i.moment >= day : Number(i.moment) >= limit) ? 'normal filing' : null);
     if (why) skipped[i.note] = why;
   }
-  if (set.items.some((i) => !skipped[i.note])) {
-    await each([...set.pages.keys()], async (slug) => {
-      const page = await pages.current(slug, true);
-      live.set(slug, page);
-      if (page && slug.startsWith('sources/')) skipped[slug] ??= 'known';
-      else if (page && !(await pages.current(slug))) skipped[slug] = 'deleted';
-    });
-  }
-  // Without a base version, only dated remarks can safely enter an existing page.
-  // Never copy a shared summary that describes a skipped item.
-  const refs = new Map<string, Set<string>>();
-  for (const [slug, content] of set.pages) {
-    const notes = new Set<string>();
-    for (const line of entries(content)) {
-      const remark = read_remark(line);
-      if (remark) notes.add(remark.note);
+  const withdrawn = new Set<string>();
+  const hasWork = set.items.some((i) => !skipped[i.note]);
+  const itemsToCheck = [...set.pages.keys()].filter(
+    (slug) => !skipped[slug] && (set.bases.has(slug) || hasWork),
+  );
+  await each(itemsToCheck, async (slug) => {
+    const current = await pages.current(slug);
+    live.set(slug, current);
+    if (current && slug.startsWith('sources/')) skipped[slug] = 'known';
+    if (!current) {
+      const deleted = await pages.current(slug, true);
+      if (deleted && IS_TAKEN_BACK.test(deleted.content)) withdrawn.add(slug);
+      else if (deleted) skipped[slug] = 'deleted';
     }
-    for (const link of set.links)
-      if (link.from_page === slug && link.to_page.startsWith('sources/')) notes.add(link.to_page);
-    refs.set(slug, notes);
-  }
-  let more = true;
-  while (more) {
-    more = false;
-    for (const [slug, notes] of refs) {
-      if (!skipped[slug] && (live.get(slug) || ![...notes].some((n) => skipped[n]))) continue;
-      for (const n of notes)
-        if (!skipped[n]) {
-          skipped[n] = 'shared page';
-          more = true;
-        }
-    }
-  }
+  });
   const items = set.items.filter((i) => !skipped[i.note]);
-  const changes: Change[] = [];
+  const changes: Change[] = [],
+    summaries: string[] = [];
   for (const [slug, content] of set.pages) {
-    if (!items.length || skipped[slug]) continue;
+    if (skipped[slug] || !live.has(slug)) continue;
     const old = live.get(slug);
-    const notes = refs.get(slug)!;
-    if (!slug.startsWith('sources/') && notes.size && ![...notes].some((n) => !skipped[n]))
-      continue;
     let next = content;
-    if (old) {
-      const previous = entries(old.content).map(read_remark);
-      const missing = entries(content).filter((line) => {
-        const r = read_remark(line);
-        if (!r || skipped[r.note]) return false;
-        const j = previous.findIndex((p) => p?.note === r.note && p.words === r.words);
-        if (j < 0) return true;
-        previous.splice(j, 1);
-        return false;
+    if (!slug.startsWith('sources/')) {
+      const base = set.bases.get(slug);
+      const full = old && base === hash(old.content);
+      const previous = entries(old?.content ?? '').filter(read_remark);
+      const missing: string[] = [];
+      const [above, ...below] = content.split(TIMELINE);
+      const parts = below.join(TIMELINE).split(/\n\s*\n|\n(?=[-*#] ?)/);
+      const timeline = parts.filter((line) => {
+        const r = read_remark(line.trim().replace(/\s+/g, ' '));
+        if (!r) return true;
+        const j = previous.findIndex((one) => {
+          const p = read_remark(one)!;
+          return p.note === r.note && p.words === r.words;
+        });
+        if (j >= 0) {
+          previous.splice(j, 1);
+          return true;
+        }
+        if (skipped[r.note]) return false;
+        missing.push(line.trim());
+        return true;
       });
-      if (!missing.length) continue;
-      next =
-        old.content.trimEnd() +
-        (old.content.includes(TIMELINE) ? '' : '\n\n' + TIMELINE) +
-        '\n\n' +
-        missing.join('\n') +
-        '\n';
+      if (!old && !missing.length) continue;
+      if (old && !full) {
+        if ((missing.length || base) && old.content !== content) summaries.push(slug);
+        if (!missing.length) continue;
+        next = append(old.content, missing);
+      } else {
+        const filtered = timeline.join('\n\n').trim();
+        next =
+          timeline.length === parts.length && !previous.length
+            ? content
+            : append(above!.trimEnd(), [filtered, ...previous]);
+        if (old?.content.trim() === next.trim()) continue;
+      }
     }
     changes.push({
       slug,
+      title: page_title(next),
+      restore: withdrawn.has(slug),
       before: old?.content ?? null,
       revision: old?.revision ?? null,
       content: next,
     });
   }
   const talks = set.talks.filter((t) => !skipped[t.note]);
+  const bySlug = new Map(changes.map((c) => [c.slug, c.content]));
   const links = set.links.filter(
-    (l) =>
-      changes.some((c) => c.slug === l.from_page && c.content.includes('[[' + l.to_page + ']]')) &&
-      !skipped[l.to_page],
+    (l) => bySlug.get(l.from_page)?.includes('[[' + l.to_page + ']]') && bySlug.has(l.to_page),
   );
-  return { changes, items, talks, links, skipped };
+  return { changes, items, talks, links, skipped, summaries };
+}
+function append(text: string, lines: string[]) {
+  return (
+    text.trimEnd() +
+    (text.includes(TIMELINE) ? '' : '\n\n' + TIMELINE) +
+    '\n\n' +
+    lines.join('\n') +
+    '\n'
+  );
+}
+export function page_title(content: string) {
+  const header = /^---\r?\n([\s\S]*?)\r?\n---/u.exec(content)?.[1];
+  if (header) {
+    try {
+      const title: unknown = parse(header)?.title;
+      if (typeof title === 'string' && title.trim()) return title.trim();
+    } catch {
+      // A damaged title must not block recovery.
+    }
+  }
+  return 'Untitled page';
 }
 export function unchanged(sql: ReadSql, i: Item) {
   return sql.get(

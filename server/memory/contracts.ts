@@ -200,7 +200,7 @@ export interface MemoryView {
 export interface PastLoad {
   id: string;
   failed?: boolean;
-  state: 'ready' | 'adding' | 'added' | 'removing' | 'removed' | 'stale';
+  state: 'ready' | 'adding' | 'added' | 'removing' | 'removed' | 'reversed' | 'empty';
   checked_by: string;
   checked_at: number;
   pages: number;

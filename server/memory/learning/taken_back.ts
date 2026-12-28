@@ -14,7 +14,7 @@ title: Taken back
 
 The check took this page back, so it is empty.
 `;
-const IS_TAKEN_BACK = /^---\n(?:(?!---).*\n)*?type: ["']?taken-back["']?\n/m;
+export const IS_TAKEN_BACK = /^---\n(?:(?!---).*\n)*?type: ["']?taken-back["']?\n/m;
 
 type Use = (name: string, input: unknown) => Promise<MemoryCommandAnswer>;
 /** The commands for an agent. A new page goes in where the check took one back. */

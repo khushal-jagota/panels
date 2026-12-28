@@ -50,14 +50,14 @@ export function checked_set(input: unknown) {
     check(typeof value === 'string');
     return Buffer.from(value, 'base64');
   }
-  function text(b: Buffer) {
+  function text(b: Buffer, json = false) {
     const value = b.toString();
-    check(b.equals(Buffer.from(value)) && clean_text(value) === value);
+    check(b.equals(Buffer.from(value)) && (json || clean_text(value) === value));
     return value;
   }
   const manifest = bytes('manifest.json');
   const { files, counts: c } = parse(text(manifest)) as {
-    files: { path: string; bytes: number; sha256: string }[];
+    files: { path: string; bytes: number; sha256: string; base_sha256?: string }[];
     counts: Record<string, number>;
   };
   check(
@@ -66,6 +66,7 @@ export function checked_set(input: unknown) {
       Object.keys(input).length === files.length + 1 &&
       unique(files.map((f) => f.path)),
   );
+  const bases = new Map<string, string>();
   const pages = new Map<string, string>(),
     items: Item[] = [];
   let talks: Talk[] = [],
@@ -74,7 +75,7 @@ export function checked_set(input: unknown) {
     const path = file.path,
       b = bytes(path);
     check(b.length === file.bytes && hash(b) === file.sha256);
-    const content = text(b);
+    const content = text(b, /\.jsonl?$/.test(path));
     const lines = () => (content.trim() ? content.trimEnd().split('\n').map(parse) : []);
     if (
       /^pages\/(?:sources\/notes|lessons|taste|in-projects|how-we-work)\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.md$/.test(
@@ -88,9 +89,17 @@ export function checked_set(input: unknown) {
           /^type: ["']?([\w-]+)["']?\s*$/m.exec(content.split('\n---')[0]!)?.[1] ===
             types[slug.split('/')[0]!],
       );
+      if (file.base_sha256 !== undefined) {
+        check(
+          !slug.startsWith('sources/') &&
+            typeof file.base_sha256 === 'string' &&
+            /^[a-f0-9]{64}$/.test(file.base_sha256),
+        );
+        bases.set(slug, file.base_sha256);
+      }
       pages.set(slug, content);
     } else if (/^learning\/[^/]+\.json$/.test(path)) {
-      const row = parse(content) as Item;
+      const row = JSON.parse(content) as Item;
       check(
         typeof row.subject_id === 'string' &&
           /^[a-z0-9_-]+$/.test(row.subject_id) &&
@@ -129,7 +138,15 @@ export function checked_set(input: unknown) {
               Number.isSafeInteger(n.stopped_at),
           ),
       );
-      const { kind, subject_id, moment, note, own_words, not_used } = row;
+      // A reply is context. Never redact or rewrite a quoted User message during import.
+      const clean = clean_record(row);
+      check(
+        isDeepStrictEqual(
+          row.own_words.map((w) => w.text),
+          clean.own_words.map((w) => w.text),
+        ) && isDeepStrictEqual(row.not_used, clean.not_used),
+      );
+      const { kind, subject_id, moment, note, own_words, not_used } = clean;
       items.push({ kind, subject_id, moment: String(moment), note, own_words, not_used });
     } else if (path === 'talks.jsonl') talks = lines() as Talk[];
     else if (path === 'links.jsonl') links = lines() as Link[];
@@ -177,6 +194,6 @@ export function checked_set(input: unknown) {
       } else check(!/\[Source: User\b/i.test(line));
     }
   }
-  return { digest: hash(manifest), pages, items, talks, links };
+  return { digest: hash(manifest), bases, pages, items, talks, links };
 }
 export type CheckedSet = ReturnType<typeof checked_set>;

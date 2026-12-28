@@ -184,6 +184,7 @@ export class MemoryService {
     };
   }
   importing = false;
+  import_read_only = false;
   get import_limit() {
     return this.#state?.first_on ?? this.#state?.on_since;
   }
@@ -273,7 +274,14 @@ export class MemoryService {
     return this.#options.brain.commands();
   }
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
-    if (this.importing)
+    if (
+      this.import_read_only &&
+      !/^(get_|list_|search$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
+        name,
+      )
+    )
+      return { text: 'The memory is open for reading only.', is_error: true, notices: [] };
+    if (this.importing && !this.import_read_only)
       return {
         text: 'The memory is updating past work. Go on without it.',
         is_error: true,
@@ -305,7 +313,7 @@ export class MemoryService {
   ): Promise<BroughtPages | null> {
     const choices = this.#choices;
     if (
-      this.importing ||
+      (this.importing && !this.import_read_only) ||
       !choices?.enabled ||
       !(choices.brings_at_start || choices.brings_with_messages)
     )
@@ -443,7 +451,7 @@ export class MemoryService {
   }
   /** The one place where Panels can refuse a command of GBrain. */
   #admit(caller: Principal): void {
-    if (this.importing)
+    if (this.importing && !this.import_read_only)
       throw new PlannerError('memory_off', 'The memory is updating past work. Go on without it.');
     const choices = this.#choices;
     if (!choices?.enabled) {

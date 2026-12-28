@@ -15,11 +15,12 @@
     const text = [s.checked_by + " checked for private words on " + checked + "."];
     if (s.already) text.push(s.already === 1 ? "One piece was left out because the memory already has it." : s.already + " pieces were left out because the memory already has them.");
     if (s.deferred) text.push(s.deferred + " left out to protect newer work.");
-    if (s.failed) text.push(busy ? "The memory stopped. Try again to finish." : "The backup or check failed. Nothing changed.");
+    if (s.failed) text.push(busy ? "The memory could not take the work back. It is open for reading only. Try again to finish." : "The backup or check failed. Nothing changed.");
     else if (s.state === "ready" || s.state === "adding" || s.state === "removing") text.push("The memory will pause for a few minutes. Your staff can keep working.");
-    else if (s.state === "added") text.push("Take back leaves changed pages and the work they need. History and backups stay.");
-    else if (s.state === "stale") text.push("The memory changed. Ask for a new check.");
-    else text.push(s.kept.length ? "The memory kept changed pages and the work they need." : "The memory took this work back.");
+    else if (s.state === "added") text.push("Take back leaves changed pages and the notes their remarks need. History and backups stay.");
+    else if (s.state === "reversed") text.push("The memory tried twice, then took the additions back. You can use it again.");
+    else if (s.state === "empty") text.push("Nothing new was added.");
+    else text.push(s.kept.length ? "The memory kept changed pages and the notes their remarks need." : "The memory took this work back.");
     return text.join(" ");
   }
   async function act(s: PastLoad) {
@@ -38,7 +39,7 @@
   {#each loads as s (s.id)}
     {@const count = s.pages + (s.pages === 1 ? " page" : " pages") + " and " + s.items + (s.items === 1 ? " piece" : " pieces") + " of work"}
     {@const dates = s.from === s.until ? " on " + day(s.from) : ", from " + day(s.from) + " to " + day(s.until)}
-    {@const status = {ready:"",adding:"Adding ",added:"Added ",removing:"Taking back ",removed:"Taken back · ",stale:"Check again · "}[s.state]}
+    {@const status = {ready:"",adding:"Adding ",added:"Added ",removing:"Taking back ",removed:s.kept.length ? "Partly taken back · " : "Taken back · ",reversed:"Could not add ",empty:"No new work · "}[s.state]}
     <SettingsRow label={status + count + dates} description={details(s)} error={failed === s.id ? "Could not start. Try again." : null}>
       {#snippet control()}
         {#if s.failed || s.state === "ready" || s.state === "added"}

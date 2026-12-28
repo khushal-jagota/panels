@@ -114,7 +114,7 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
     learning,
     announce: context.announce,
     exclusive: (work) => with_copy_lock(folder, work),
-    extract: () => brain.extract_links(),
+    extract: (gone) => brain.extract_links(gone),
     backup: async () => {
       const { app_sha } = JSON.parse(
         readFileSync(join(applicationRootFromEnvironment(), 'manifest.json'), 'utf8'),
