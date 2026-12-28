@@ -20,15 +20,15 @@ export function parse_client_identity(
 ): ClientIdentity | null {
   if (headers === undefined) return null;
   if (headers.length !== 1 || headers[0]!.length > 2048)
-    throw new Error('Send one bounded X-Panels-Client header.');
+    throw new Error('Send one client identity header of at most 2048 characters.');
   let value: unknown;
   try {
     value = JSON.parse(headers[0]!);
   } catch {
-    throw new Error('X-Panels-Client must contain a JSON identity.');
+    throw new Error('The client identity header must contain a JSON object.');
   }
   if (value === null || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('X-Panels-Client must contain a JSON identity.');
+    throw new Error('The client identity header must contain a JSON object.');
   const identity = value as Record<string, unknown>;
   if (
     !kinds.has(identity.kind as ClientKind) ||

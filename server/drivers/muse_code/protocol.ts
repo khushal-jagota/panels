@@ -25,7 +25,7 @@ export async function connect(owned: OwnedProcess, signal?: AbortSignal) {
   });
   const info = await control(
     rpc.request('initialize', {
-      clientInfo: { name: 'panels', title: 'Panels', version: '1' },
+      clientInfo: { name: 'panels', title: 'Regular Staff', version: '1' },
       capabilities: { requestedCapabilities: [] },
     }),
     signal,

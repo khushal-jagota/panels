@@ -207,7 +207,7 @@ async function probe(
       'initialize',
       {
         protocolVersion: PROTOCOL_VERSION,
-        clientInfo: { name: 'panels', title: 'Panels', version: '2.0.0' },
+        clientInfo: { name: 'panels', title: 'Regular Staff', version: '2.0.0' },
       },
       { signal },
     );
