@@ -1,6 +1,6 @@
 import { IS_TAKEN_BACK } from './taken_back.ts';
 import { parse } from 'yaml';
-import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { local_time } from '../night.ts';
 import { entries, read_remark } from './page_check.ts';
 import { TIMELINE } from './page_parts.ts';
@@ -14,6 +14,7 @@ export interface Change {
   content: string;
   title: string;
   restore?: boolean;
+  added?: string[];
   saved?: string;
   originals?: string;
 }
@@ -33,12 +34,14 @@ export interface Plan {
   summaries: string[];
   kept?: string[];
   rollback?: boolean;
+  repairs?: Record<string, string[]>;
+  repaired: string[];
   digest: string;
   report: string;
   since: number;
   skipped: Record<string, string>;
 }
-export function reason(sql: ReadSql, i: Item) {
+function reason(sql: ReadSql, i: Item) {
   if (
     sql.get(
       `SELECT 1 FROM learning_work WHERE note=? OR (kind=? AND subject_id=? AND (kind='ticket' OR moment=?))`,
@@ -66,25 +69,63 @@ export async function each<T>(items: T[], run: (item: T) => Promise<void>) {
 export async function plan_import(
   set: CheckedSet,
   pages: LearnedPages,
-  limit: number,
-  zone: string,
-  known: (item: Item) => string | null,
+  {
+    database,
+    limit,
+    zone,
+    signal,
+  }: { database: Database; limit: number; zone: string; signal: AbortSignal },
 ) {
+  // A removed load authorizes only the remarks it actually withdrew, for the same set.
+  const rows = database.read((sql) =>
+    sql.all<{ repairs: string | null; repaired: string }>(
+      `SELECT json_extract(plan,'$.repairs') repairs,json_extract(plan,'$.repaired') repaired
+    FROM memory_imports WHERE json_extract(summary,'$.state') IN ('added','removed') AND json_extract(plan,'$.digest')=? ORDER BY rowid`,
+      [set.digest],
+    ),
+  );
+  const repairs: Record<string, string[]> = {};
+  for (const row of rows) {
+    const filled = new Set<string>(JSON.parse(row.repaired));
+    if (filled.size)
+      for (const slug of Object.keys(repairs))
+        repairs[slug] = repairs[slug]!.filter((note) => !filled.has(note));
+    if (row.repairs)
+      for (const [slug, notes] of Object.entries(
+        JSON.parse(row.repairs) as Record<string, string[]>,
+      )) {
+        (repairs[slug] ??= []).push(...notes);
+      }
+  }
   const skipped: Record<string, string> = {};
   const live = new Map<string, Awaited<ReturnType<LearnedPages['current']>>>();
   const day = local_time(new Date(limit * 1000), zone).date;
   for (const i of set.items) {
     const why =
-      known(i) ??
+      database.read((sql) => reason(sql, i)) ??
       ((i.kind === 'day' ? i.moment >= day : Number(i.moment) >= limit) ? 'normal filing' : null);
     if (why) skipped[i.note] = why;
   }
   const withdrawn = new Set<string>();
+  const retained = new Set(Object.values(repairs).flat());
+  const reusable = new Set<string>();
+  for (const i of set.items) {
+    signal.throwIfAborted();
+    if (
+      retained.has(i.note) &&
+      skipped[i.note] === 'known' &&
+      database.read((sql) => unchanged(sql, i)) &&
+      (await pages.current(i.note))
+    )
+      reusable.add(i.note);
+  }
   const hasWork = set.items.some((i) => !skipped[i.note]);
   const itemsToCheck = [...set.pages.keys()].filter(
-    (slug) => !skipped[slug] && (set.bases.has(slug) || hasWork),
+    (slug) =>
+      !skipped[slug] && (set.bases.has(slug) || hasWork || (reusable.size && repairs[slug])),
   );
   await each(itemsToCheck, async (slug) => {
+    signal.throwIfAborted();
     const current = await pages.current(slug);
     live.set(slug, current);
     if (current && slug.startsWith('sources/')) skipped[slug] = 'known';
@@ -94,6 +135,18 @@ export async function plan_import(
       else if (deleted) skipped[slug] = 'deleted';
     }
   });
+  // A deleted destination blocks only the pieces whose own remarks need it.
+  for (const [slug, content] of set.pages) {
+    if (skipped[slug] !== 'deleted' || slug.startsWith('sources/')) continue;
+    for (const line of entries(content)) {
+      const r = read_remark(line);
+      if (r && (!skipped[r.note] || reusable.has(r.note))) {
+        skipped[r.note] = 'deleted destination';
+        reusable.delete(r.note);
+      }
+    }
+  }
+  const repaired = new Set<string>();
   const items = set.items.filter((i) => !skipped[i.note]);
   const changes: Change[] = [],
     summaries: string[] = [];
@@ -101,6 +154,7 @@ export async function plan_import(
     if (skipped[slug] || !live.has(slug)) continue;
     const old = live.get(slug);
     let next = content;
+    const added = new Set<string>();
     if (!slug.startsWith('sources/')) {
       const base = set.bases.get(slug);
       const full = old && base === hash(old.content);
@@ -119,7 +173,11 @@ export async function plan_import(
           previous.splice(j, 1);
           return true;
         }
-        if (skipped[r.note]) return false;
+        if (skipped[r.note]) {
+          if (!reusable.has(r.note) || !repairs[slug]?.includes(r.note)) return false;
+          repaired.add(r.note);
+        }
+        added.add(r.note);
         missing.push(line.trim());
         return true;
       });
@@ -140,6 +198,7 @@ export async function plan_import(
     changes.push({
       slug,
       title: page_title(next),
+      added: [...added],
       restore: withdrawn.has(slug),
       before: old?.content ?? null,
       revision: old?.revision ?? null,
@@ -149,9 +208,12 @@ export async function plan_import(
   const talks = set.talks.filter((t) => !skipped[t.note]);
   const bySlug = new Map(changes.map((c) => [c.slug, c.content]));
   const links = set.links.filter(
-    (l) => bySlug.get(l.from_page)?.includes('[[' + l.to_page + ']]') && bySlug.has(l.to_page),
+    (l) =>
+      bySlug.get(l.from_page)?.includes('[[' + l.to_page + ']]') &&
+      (bySlug.has(l.to_page) || repaired.has(l.to_page)),
   );
-  return { changes, items, talks, links, skipped, summaries };
+  for (const note of repaired) delete skipped[note];
+  return { changes, items, talks, links, skipped, summaries, repaired: [...repaired] };
 }
 function append(text: string, lines: string[]) {
   return (
@@ -202,8 +264,8 @@ export function finish(tx: TransactionSql, plan: Plan, undo: boolean, kept: Set<
         i.note,
       ]);
     } else {
-      const at =
-        i.kind === 'ticket' ? Number(i.moment) : Date.parse(i.moment + 'T23:59:59Z') / 1000;
+      // A restore uses the filing time. The original boundary stays in moment.
+      const at = Math.floor(Date.now() / 1000);
       tx.run(
         "INSERT INTO learning_work(kind,subject_id,moment,state,created_at,updated_at,note) VALUES(?,?,?,'done',?,?,?)",
         [i.kind, i.subject_id, i.moment, at, at, i.note],

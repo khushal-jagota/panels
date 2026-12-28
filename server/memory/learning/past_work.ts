@@ -7,15 +7,7 @@ import type { PastLoad } from '../contracts.ts';
 import type { MemoryService } from '../service.ts';
 import { local_time } from '../night.ts';
 import { checked_set, hash, type CheckedSet } from './checked_set.ts';
-import {
-  each,
-  finish,
-  page_title,
-  plan_import,
-  reason,
-  unchanged,
-  type Plan,
-} from './import_plan.ts';
+import { each, finish, page_title, plan_import, unchanged, type Plan } from './import_plan.ts';
 import { LearnedPages } from './pages.ts';
 import { entries, read_remark } from './page_check.ts';
 import type { Learning } from './learning.ts';
@@ -40,8 +32,9 @@ const save = (tx: TransactionSql, s: PastLoad, p: Plan) =>
     JSON.stringify(p),
   ]);
 function totals(set: CheckedSet, plan: Pick<Plan, 'items' | 'changes' | 'skipped'>, zone: string) {
-  const items = plan.items.length;
-  const dates = (items ? plan.items : set.items)
+  const active = set.items.filter((i) => !plan.skipped[i.note]);
+  const items = active.length;
+  const dates = (items ? active : set.items)
     .map((i) =>
       i.kind === 'day' ? i.moment : local_time(new Date(Number(i.moment) * 1000), zone).date,
     )
@@ -49,7 +42,7 @@ function totals(set: CheckedSet, plan: Pick<Plan, 'items' | 'changes' | 'skipped
   const already = set.items.filter((item) => plan.skipped[item.note] === 'known').length;
   return {
     items,
-    pages: plan.changes.length - items,
+    pages: plan.changes.length - plan.items.length,
     from: dates[0]!,
     until: dates.at(-1)!,
     already,
@@ -61,7 +54,9 @@ export class PastWork {
   readonly #pages: LearnedPages;
   #job: Promise<void> | null = null;
   #busy: string | null = null;
+  #preparing: 'adding' | 'removing' | null = null;
   #failed = false;
+  readonly #stop = new AbortController();
   constructor(options: Options) {
     this.#o = options;
     this.#pages = new LearnedPages(options.memory);
@@ -100,7 +95,7 @@ export class PastWork {
       ),
     );
     require_that(row, 'No such load.');
-    const { items, changes, report, digest, skipped, summaries, source } = JSON.parse(
+    const { items, changes, report, digest, skipped, summaries, source, repaired } = JSON.parse(
       row.plan,
     ) as Plan;
     return {
@@ -109,9 +104,15 @@ export class PastWork {
       digest,
       skipped,
       'summary to look at': summaries,
-      work: (source?.items ?? items).filter((i) => !skipped[i.note]).map((i) => i.note),
+      work: source
+        ? source.items.filter((i) => !skipped[i.note]).map((i) => i.note)
+        : [...items.map((i) => i.note), ...repaired],
       pages: changes.map((c) => c.slug),
     };
+  }
+  #plan(set: CheckedSet, limit: number, zone: string) {
+    const { database } = this.#o;
+    return plan_import(set, this.#pages, { database, limit, zone, signal: this.#stop.signal });
   }
   async preview(actor: Principal, input: unknown) {
     const { database, memory } = this.#o;
@@ -142,9 +143,7 @@ export class PastWork {
         'Give the checked SHA-256 and a link to the private check report.',
       );
     const { time_zone } = memory.ready;
-    const plan = await plan_import(set, this.#pages, memory.import_limit, time_zone, (i) =>
-      database.read((sql) => reason(sql, i)),
-    );
+    const plan = await this.#plan(set, memory.import_limit, time_zone);
     const summary: PastLoad = {
       id: randomUUID(),
       state: 'ready',
@@ -161,7 +160,8 @@ export class PastWork {
             ) ?? 'Manager'),
       checked_at: Date.now(),
     };
-    const useful = plan.changes.length > 0;
+    const useful = plan.changes.length > 0 || summary.deferred > 0;
+    if (!plan.changes.length) summary.state = 'empty';
     if (confirm && useful) {
       const report = String(input.report);
       database.write((tx) =>
@@ -184,6 +184,7 @@ export class PastWork {
       digest: set.digest,
       pages: summary.pages,
       items: summary.items,
+      deferred: summary.deferred,
       from: summary.from,
       until: summary.until,
       skipped: plan.skipped,
@@ -200,7 +201,11 @@ export class PastWork {
       throw new PlannerError('agent_forbidden', 'Only the User can do this.');
     const s = this.view().find((row) => row.id === id);
     require_that(
-      s && !this.#job && this.#o.memory.ready && (!this.#o.memory.importing || this.#busy === id),
+      s &&
+        !this.#stop.signal.aborted &&
+        !this.#job &&
+        this.#o.memory.ready &&
+        (!this.#o.memory.importing || this.#busy === id),
     );
     require_that(
       (s.state === 'ready' && action === 'add') ||
@@ -209,22 +214,44 @@ export class PastWork {
     );
     this.#start(s);
   }
+  stop() {
+    this.#stop.abort();
+    // A shutdown can arrive while filing drains or the backup runs.
+    if (!this.#preparing || !this.#busy) return;
+    const state = this.#preparing,
+      id = this.#busy;
+    this.#o.database.write((tx) =>
+      tx.run("UPDATE memory_imports SET summary=json_set(summary,'$.state',?) WHERE id=?", [
+        state,
+        id,
+      ]),
+    );
+  }
+  async #each<T>(items: T[], run: (item: T) => Promise<void>) {
+    await each(items, async (item) => {
+      this.#stop.signal.throwIfAborted();
+      await run(item);
+    });
+  }
   async settled() {
     await this.#job;
   }
   #start(s: PastLoad) {
     const { memory, announce } = this.#o;
     this.#busy = s.id;
+    this.#preparing = running(s) ? null : s.state === 'ready' ? 'adding' : 'removing';
     memory.importing = true;
     this.#failed = false;
     memory.import_read_only = false;
     this.#job = this.#apply(s)
       .catch(() => {
+        if (this.#stop.signal.aborted) return;
         this.#failed = true;
         memory.import_read_only = running(s);
       })
       .finally(() => {
         this.#job = null;
+        this.#preparing = null;
         memory.importing = memory.import_read_only;
         if (!this.#failed) this.#busy = null;
         announce();
@@ -233,8 +260,11 @@ export class PastWork {
   }
   async #apply(s: PastLoad) {
     const { memory, database, learning, backup, exclusive } = this.#o;
+    const signal = this.#stop.signal;
     await memory.settled();
+    signal.throwIfAborted();
     await learning.drain();
+    signal.throwIfAborted();
     require_that(memory.ready && memory.import_limit);
     const plan = JSON.parse(
       database.read((sql) =>
@@ -242,6 +272,14 @@ export class PastWork {
       )!.plan,
     ) as Plan;
     const save_state = () => database.write((tx) => save(tx, s, plan));
+    if (
+      (s.state === 'adding' && plan.source) ||
+      (s.state === 'removing' && !plan.kept && !plan.rollback)
+    ) {
+      this.#preparing = s.state;
+      s.state = s.state === 'adding' ? 'ready' : 'added';
+      save_state();
+    }
     if (s.state === 'ready') {
       const source = plan.source!;
       const zone = memory.ready.time_zone;
@@ -251,13 +289,13 @@ export class PastWork {
         pages: new Map(source.pages),
         bases: new Map(source.bases),
       };
-      const fresh = await plan_import(set, this.#pages, memory.import_limit, zone, (i) =>
-        database.read((sql) => reason(sql, i)),
-      );
+      const fresh = await this.#plan(set, memory.import_limit, zone);
+      signal.throwIfAborted();
       Object.assign(plan, fresh);
       delete plan.source;
       Object.assign(s, totals(set, plan, zone));
       if (!plan.changes.length) {
+        this.#preparing = null;
         s.state = 'empty';
         save_state();
         return;
@@ -265,9 +303,19 @@ export class PastWork {
       await backup();
     }
     await exclusive(async () => {
+      signal.throwIfAborted();
       if (!running(s)) {
         if (s.state === 'added') {
           plan.kept = await this.#keep(plan);
+          signal.throwIfAborted();
+          // Keep the address of each withdrawn remark whose note remains.
+          plan.repairs = {};
+          const kept = new Set(plan.kept);
+          for (const c of plan.changes) {
+            if (kept.has(c.slug)) continue;
+            const notes = c.added?.filter((note) => kept.has(note) || plan.repaired.includes(note));
+            if (notes?.length) plan.repairs[c.slug] = notes;
+          }
           s.kept = plan.changes.filter((c) => plan.kept!.includes(c.slug)).map((c) => c.title);
         }
         plan.since = Math.floor(Date.now() / 1000);
@@ -276,17 +324,22 @@ export class PastWork {
         );
         s.state = s.state === 'added' ? 'removing' : 'adding';
         save_state();
+        this.#preparing = null;
       }
       if (s.state === 'adding') {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
             await this.#write(plan);
+            signal.throwIfAborted();
             await this.#o.extract();
             await this.#verify(plan);
+            signal.throwIfAborted();
             await learning.imported(plan.since);
+            signal.throwIfAborted();
             this.#commit(s, plan, false);
             return;
           } catch {
+            signal.throwIfAborted();
             if (attempt === 0) continue;
             plan.rollback = true;
             s.state = 'removing';
@@ -295,7 +348,15 @@ export class PastWork {
         }
       }
       await this.#reverse(plan);
-      if (!plan.rollback) await learning.imported(plan.since);
+      signal.throwIfAborted();
+      if (!plan.rollback)
+        await learning.imported(
+          plan.since,
+          plan.changes
+            .filter((c) => c.before === null && !plan.kept?.includes(c.slug))
+            .map((c) => c.slug),
+        );
+      signal.throwIfAborted();
       this.#commit(s, plan, true);
     });
   }
@@ -318,7 +379,7 @@ export class PastWork {
   async #reverse(plan: Plan) {
     const kept = new Set(plan.kept);
     const undo = plan.changes.filter((c) => !kept.has(c.slug));
-    await each(undo, async (c) => {
+    await this.#each(undo, async (c) => {
       if (c.before !== null) {
         const current = await this.#pages.current(c.slug);
         if (current && current.revision !== c.revision)
@@ -328,13 +389,14 @@ export class PastWork {
         await this.#pages.remove(c.slug);
       }
     });
+    this.#stop.signal.throwIfAborted();
     await this.#o.extract();
   }
   async #write(p: Plan) {
     for (let start = 0; start < p.changes.length; start += 40) {
       const batch = p.changes.slice(start, start + 40);
       // Reuse the same request after a crash, even if GBrain normalized the saved Markdown.
-      await each(
+      await this.#each(
         batch.filter((c) => c.restore),
         (c) => this.#pages.bring_back(c.slug, c.content),
       );
@@ -348,6 +410,7 @@ export class PastWork {
       if (!pages.length) continue;
       const request_id = p.requests![start / 40]!;
       for (let n = 0; ; n++) {
+        this.#stop.signal.throwIfAborted();
         const answer = await this.#o.memory.use_for_learning(
           'put_pages',
           n ? { request_id } : { request_id, pages },
@@ -356,13 +419,13 @@ export class PastWork {
         const { state } = JSON.parse(answer.text);
         if (state === 'committed') break;
         require_that(state === 'pending' && n < 180);
-        await wait(1000);
+        await wait(1000, undefined, { signal: this.#stop.signal });
       }
     }
-    await each(p.talks, (t) => this.#pages.keep_original(t.note, t.source, t.data));
+    await this.#each(p.talks, (t) => this.#pages.keep_original(t.note, t.source, t.data));
   }
   async #verify(p: Plan) {
-    await each(p.changes, async (c) => {
+    await this.#each(p.changes, async (c) => {
       const page = await this.#pages.current(c.slug);
       require_that(page);
       const lines = entries(page.content);
@@ -386,7 +449,7 @@ export class PastWork {
         c.originals = hash(JSON.stringify(rows));
       }
     });
-    await each([...new Set(p.links.map((l) => l.to_page))], async (target) => {
+    await this.#each([...new Set(p.links.map((l) => l.to_page))], async (target) => {
       const from = await this.#pages.backlinks(target);
       require_that(p.links.every((l) => l.to_page !== target || from.includes(l.from_page)));
     });
@@ -403,7 +466,7 @@ export class PastWork {
     };
     for (const i of plan.items)
       if (!this.#o.database.read((sql) => unchanged(sql, i))) kept.add(i.note);
-    await each(plan.changes, async (c) => {
+    await this.#each(plan.changes, async (c) => {
       const current = await this.#pages.current(c.slug);
       if (!current) {
         kept.add(c.slug);
@@ -421,12 +484,12 @@ export class PastWork {
     // The weekly join can move a remark to a page outside this load.
     const loaded = new Set(plan.changes.map((c) => c.slug));
     const outside = new Set<string>();
-    await each([...notes], async (note) => {
+    await this.#each([...notes], async (note) => {
       if (!kept.has(note))
         for (const from of await this.#pages.backlinks(note))
           if (!loaded.has(from)) outside.add(from);
     });
-    await each([...outside], async (slug) =>
+    await this.#each([...outside], async (slug) =>
       retain_sources((await this.#pages.current(slug))?.content ?? ''),
     );
     return [...kept];

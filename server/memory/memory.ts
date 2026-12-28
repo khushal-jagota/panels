@@ -27,8 +27,8 @@ export class Memory {
     if (this.front.available) this.learning.start();
   }
   async close(stop: StopOptions): Promise<void> {
-    await this.past?.settled();
-    await Promise.all([this.front.close(stop), this.learning.close()]);
+    this.past?.stop();
+    await Promise.all([this.front.close(stop), this.learning.close(), this.past?.settled()]);
   }
   settled(): Promise<void> {
     return Promise.all([this.front.settled(), this.past?.settled()]).then(() => {});

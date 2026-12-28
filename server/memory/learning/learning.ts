@@ -30,6 +30,7 @@ import {
   JOIN_INSTRUCTION,
   link_instruction,
   MODEL_FOLDER,
+  LINKS_FOLDER,
   REMOVAL_INSTRUCTION,
   stage_folder,
   type_folder,
@@ -109,9 +110,9 @@ export class Learning {
     await this.#running;
     await this.#check_of_pages.put_back();
   }
-  async imported(since: number) {
+  async imported(since: number, withdrawn: string[] = []) {
     const ready = this.#options.memory.ready;
-    if (ready) await this.#plan_guidance(since, ready);
+    if (ready) await this.#plan_guidance(since, ready, withdrawn);
   }
   start(): void {
     this.#timer = setInterval(() => this.#check(), CHECK_SECONDS * 1000);
@@ -758,11 +759,25 @@ export class Learning {
       this.#plan_rewrite('guidance', `${worker_type}/${stage_id}`, ready);
   }
   /** Each stage whose lessons changed gets one rewrite, and so does the text for Managers. */
-  async #plan_guidance(changed_after: number, ready: Ready): Promise<void> {
-    if ((await general_slugs(this.#pages, changed_after - 1)).length)
+  async #plan_guidance(
+    changed_after: number,
+    ready: Ready,
+    withdrawn: string[] = [],
+  ): Promise<void> {
+    if (
+      withdrawn.some(
+        (s) =>
+          s.startsWith('how-we-work/') || (s.startsWith('taste/') && !s.startsWith(LINKS_FOLDER)),
+      ) ||
+      (await general_slugs(this.#pages, changed_after - 1)).length
+    )
       this.#plan_rewrite('working_text', HOME, ready);
     const definitions = this.#read(read_definitions);
-    for (const slug of await this.#pages.list('lesson', 'lessons/', changed_after - 1)) {
+    const lessons = await this.#pages.list('lesson', 'lessons/', changed_after - 1);
+    for (const slug of new Set([
+      ...lessons,
+      ...withdrawn.filter((s) => s.startsWith('lessons/')),
+    ])) {
       const [, type, folder] = slug.split('/');
       const definition = definitions.find((one) => type_folder(one.worker_type) === type);
       if (!definition) continue;

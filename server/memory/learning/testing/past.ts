@@ -1,3 +1,4 @@
+import { Memory } from '../../memory.ts';
 import { Transfers, parts } from '../../transfers.ts';
 import { expect, vi } from 'vitest';
 import { fixture, worker } from '../../../tests/ticket_fixture.ts';
@@ -83,11 +84,12 @@ function home() {
       return reply({});
     },
   } as unknown as MemoryService;
+  const drain = vi.fn(async () => {});
   const make = () =>
     new PastWork({
       database,
       memory,
-      learning: { drain: async () => {}, imported },
+      learning: { drain, imported },
       backup,
       extract,
       exclusive: (work) => work(),
@@ -98,7 +100,21 @@ function home() {
     past.decide(OWNER, past.view()[0]!.id, action);
     await past.settled();
   }
-  return { database, queue, pages, raw, backup, extract, memory, past, make, run, imported };
+  return {
+    drain,
+    database,
+    queue,
+    pages,
+    deleted,
+    raw,
+    backup,
+    extract,
+    memory,
+    past,
+    make,
+    run,
+    imported,
+  };
 }
 
 export async function file_past_work() {
@@ -256,9 +272,93 @@ export async function split_manager_day() {
   await run();
   queue.add({ kind: 'day', subject_id: 'm_0', moment: '2026-11-02' }, 1798500000);
   expect(queue.next(1798500001).map((w) => w.moment)).toEqual(['2026-11-02']);
+  queue.done({ kind: 'day', subject_id: 'm_0', moment: '2026-11-02' }, 1798500002);
+  queue.do_again(Math.floor(Date.now() / 1000) - 1);
+  expect(queue.next(Number.MAX_SAFE_INTEGER).map((w) => w.moment)).toEqual(['2026-11-01']);
+}
+
+async function stop_during_load(undo: boolean) {
+  const { past, run, extract, make, memory, pages, database } = home();
+  const preview = await past.preview(manager, invented());
+  if (undo) await run();
+  const reached = Promise.withResolvers<void>();
+  const sealed = Promise.withResolvers<void>();
+  extract.mockImplementation(async () => {
+    reached.resolve();
+    await sealed.promise;
+    throw Error('Closed at shutdown');
+  });
+  const front = Object.assign(memory, { close: async () => sealed.resolve() });
+  const system = new Memory(
+    front,
+    { close: async () => {} } as Memory['learning'],
+    {} as Memory['working_text'],
+    past,
+  );
+  past.decide(OWNER, preview.id!, undo ? 'undo' : 'add');
+  await reached.promise;
+  await system.close({ deadline: performance.now() / 1000 + 40 });
+  expect(extract).toHaveBeenCalledTimes(undo ? 2 : 1);
+  expect(past.view()[0]?.state).toBe(undo ? 'removing' : 'adding');
+  expect(
+    database.read((sql) =>
+      sql.get("SELECT json_extract(plan,'$.rollback') AS rollback FROM memory_imports"),
+    ),
+  ).toEqual({ rollback: null });
+  extract.mockResolvedValue(undefined);
+  const resumed = make();
+  resumed.resume();
+  await resumed.settled();
+  expect(resumed.view()[0]?.state).toBe(undo ? 'removed' : 'added');
+  expect(pages.size).toBe(undo ? 0 : 4);
 }
 
 export async function recover_past_work() {
+  const pending = home();
+  const waiting = Promise.withResolvers<void>();
+  const stop = Promise.withResolvers<void>();
+  pending.drain.mockImplementationOnce(async () => {
+    waiting.resolve();
+    await stop.promise;
+  });
+  await pending.past.preview(manager, invented());
+  const loading = pending.run();
+  await waiting.promise;
+  pending.past.stop();
+  stop.resolve();
+  await loading;
+  expect(pending.past.view()[0]?.state).toBe('adding');
+  expect(pending.backup).not.toHaveBeenCalled();
+  const after = pending.make();
+  after.resume();
+  await after.settled();
+  expect(after.view()[0]?.state).toBe('added');
+  expect(pending.backup).toHaveBeenCalledTimes(1);
+  await stop_during_load(false);
+  await stop_during_load(true);
+  const gone = home();
+  gone.deleted.set(slug, 'The User deleted this.');
+  const checked = await gone.past.preview(manager, invented());
+  expect(checked).toMatchObject({ items: 1, deferred: 1 });
+  await gone.run();
+  expect(gone.past.view()[0]).toMatchObject({ state: 'added', items: 1, deferred: 1 });
+  expect(gone.pages.has(slug) || gone.pages.has(note)).toBe(false);
+  expect(
+    gone.queue.ticket_before({ kind: 'ticket', subject_id: 't_0', moment: '1798500010' }).note,
+  ).toBeNull();
+  gone.deleted.delete(slug);
+  expect((await gone.past.preview(manager, invented())).items).toBe(1);
+
+  const restore = home();
+  const copied = Math.floor(Date.now() / 1000) - 1;
+  await restore.past.preview(manager, invented());
+  await restore.run();
+  restore.pages.clear();
+  restore.queue.do_again(copied);
+  expect(restore.queue.next(copied + 10).map((i) => i.subject_id)).toEqual(['t_0', 't_1']);
+  expect(
+    restore.queue.ticket_before({ kind: 'ticket', subject_id: 't_0', moment: '1798500010' }).note,
+  ).toBeNull();
   const clean = home();
   const input = invented(5);
   for (let pass = 0; pass < 2; pass++) {
@@ -370,4 +470,27 @@ export async function shared_pages() {
   expect(pages.has(second)).toBe(false);
   expect(pages.get(fourth)).toContain('See [[' + second + ']].');
   expect(extract).toHaveBeenCalledTimes(2);
+  const partial = home();
+  await partial.past.preview(manager, input);
+  await partial.run();
+  // Every note stays. Only the first page needs to return.
+  for (const key of [second, third, fourth, links[4].from_page])
+    partial.pages.set(key, partial.pages.get(key) + '\n\nKeep my edit.');
+  await partial.run('undo');
+  expect(partial.pages.has(first)).toBe(false);
+  expect(partial.pages.has(note)).toBe(true);
+  const reload = await partial.past.preview(manager, input);
+  expect(partial.imported).toHaveBeenLastCalledWith(expect.any(Number), [first]);
+  expect(reload).toMatchObject({ items: 1, pages: 1, deferred: 0 });
+  await partial.run();
+  expect(partial.pages.get(second)).toContain('Keep my edit.');
+  for (const key of [first, second])
+    expect(partial.pages.get(key)?.match(/Pick orchard 0/g)).toHaveLength(1);
+  expect(partial.raw.get(note)?.size).toBe(1);
+  expect(
+    partial.database.read((sql) =>
+      sql.get('SELECT count(*) n FROM learning_work WHERE note=?', [note]),
+    ),
+  ).toEqual({ n: 1 });
+  expect((await partial.past.preview(manager, input)).items).toBe(0);
 }

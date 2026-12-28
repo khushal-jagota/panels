@@ -14,13 +14,14 @@
     const checked = new Date(s.checked_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
     const text = [s.checked_by + " checked for private words on " + checked + "."];
     if (s.already) text.push(s.already === 1 ? "One piece was left out because the memory already has it." : s.already + " pieces were left out because the memory already has them.");
-    if (s.deferred) text.push(s.deferred + " left out to protect newer work.");
+    if (s.deferred) text.push(s.deferred + " left out because work is newer or a page is gone.");
     if (s.failed) text.push(busy ? "The memory could not take the work back. It is open for reading only. Try again to finish." : "The backup or check failed. Nothing changed.");
     else if (s.state === "ready" || s.state === "adding" || s.state === "removing") text.push("The memory will pause for a few minutes. Your staff can keep working.");
     else if (s.state === "added") text.push("Take back leaves changed pages and the notes their remarks need. History and backups stay.");
     else if (s.state === "reversed") text.push("The memory tried twice, then took the additions back. You can use it again.");
     else if (s.state === "empty") text.push("Nothing new was added.");
     else text.push(s.kept.length ? "The memory kept changed pages and the notes their remarks need." : "The memory took this work back.");
+    if (s.state === "added" || s.state === "removed") text.push("If a stage loses its last lesson, its current guidance stays.");
     return text.join(" ");
   }
   async function act(s: PastLoad) {

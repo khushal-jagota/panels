@@ -1561,8 +1561,8 @@ test('later words, and work from after a restored copy, are read once, in one no
   await overlap_with_script();
   await split_manager_day();
   for (const script of [false, true]) {
-    const { database, memory, learning, pages, work_after, asked } = learning_with(({ size }) =>
-      size === 'small' ? READING : 'DONE',
+    const { database, memory, learning, pages, work_after, asked, go_back_to } = learning_with(
+      ({ size }) => (size === 'small' ? READING : 'DONE'),
     );
     const end = START - 2 * DAY;
     const id = add_invented_ticket(
@@ -1600,6 +1600,19 @@ test('later words, and work from after a restored copy, are read once, in one no
     }
     expect((await past.preview({ kind: 'chief', id: 'chief' }, input)).items).toBe(0);
     expect(asked).toHaveLength(0);
+    if (!script) {
+      pages.clear();
+      go_back_to(Math.floor(Date.now() / 1000) - 60);
+      await work_after();
+      expect(pages.get(note)).toContain('Pick orchard 0.');
+      expect(
+        new LearningQueue(database).ticket_before({
+          kind: 'ticket',
+          subject_id: id,
+          moment: String(START),
+        }),
+      ).toEqual({ note, read_until: end });
+    }
     add_later_words(database, id, 'Choose pears now.', START - 1);
     database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [START, id]));
     await work_after();
@@ -1697,6 +1710,25 @@ test('later words, and work from after a restored copy, are read once, in one no
 // edit of another agent for the taste of the User, or undoes an edit with an older text. After the
 // User goes back to a version, a Worker still gets the text that they took back.
 test('learned guidance waits for the User, keeps what they locked, and reads their edits', async () => {
+  {
+    const trial = learning_with(() => {
+      throw Error('No direct model call');
+    });
+    await trial.learning.imported(START, [
+      'lessons/coding/what-changes/removed',
+      'taste/fruit',
+      'sources/notes/gone',
+    ]);
+    const planned = trial.database.read((sql) =>
+      sql.all('SELECT kind,subject_id FROM learning_work ORDER BY kind'),
+    );
+    expect(planned).toEqual([
+      { kind: 'guidance', subject_id: 'coding/needs_what_changes' },
+      expect.objectContaining({ kind: 'working_text' }),
+    ]);
+    expect(trial.asked).toEqual([]);
+    await close();
+  }
   const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
   let while_it_writes = () => {};
   const first_answers: string[] = [];
