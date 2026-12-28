@@ -553,6 +553,13 @@ export async function executor_request(
   request_id?: string,
 ): Promise<any> {
   const { request } = await import('../executor/machine/ipc_client.ts');
+  if (
+    operation === 'write' &&
+    kept_write_id(inv) &&
+    !payload.keep_answer &&
+    payload.operation !== 'message.attach'
+  )
+    fail_validation(inv, 'This command cannot take the ID of its write from PANELS_WRITE_ID.');
   let response: IpcResponse;
   try {
     response = await request(
@@ -600,6 +607,13 @@ function plain_json(inv: Invocation, body: unknown): any {
     return value;
   });
 }
+/**
+ * A caller that can stop before it reads the answer names its one write itself. The machine code
+ * keeps the answer, so the same command with the same ID gives it again and does nothing twice.
+ */
+export function kept_write_id(inv: Invocation): string | undefined {
+  return inv.environment.PANELS_WRITE_ID || undefined;
+}
 async function executor_send(
   inv: Invocation,
   method: string,
@@ -625,11 +639,16 @@ async function executor_send(
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     throw error;
   }
+  const kept_id = kept_write_id(inv);
   return executor_request(
     inv,
     'write',
-    { operation: translated[0], arguments: translated[1] },
-    options.request_id,
+    {
+      operation: translated[0],
+      arguments: translated[1],
+      ...(kept_id ? { keep_answer: true } : {}),
+    },
+    kept_id ?? options.request_id,
   );
 }
 export async function send(

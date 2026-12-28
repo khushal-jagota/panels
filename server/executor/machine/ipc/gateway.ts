@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { is_record } from '../../../core/records.ts';
 import { with_message_attachment } from '../../../message_delivery/local_attachment.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -14,6 +15,8 @@ import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { scalar_text } from '../../../cli/text.ts';
 import { as_object, decode_value, ExecutorValidationError } from '../../protocol.ts';
 import type {
+  ChildReference,
+  CliWrite,
   AcceptanceReceipt,
   IpcRequest,
   IpcResponse,
@@ -48,6 +51,22 @@ const as_the_home_tells = ({ code, message }: PlannerError): JsonObject => ({
 });
 const permission = (message: string) => new MachinePermissionDenied(message);
 const connection = (message: string) => new GatewayConnectionError(message);
+
+/** A repeat uploads its files again, so only the IDs of the uploads can differ. */
+function is_same_write(
+  earlier: Pick<CliWrite, 'operation' | 'arguments'>,
+  now: Pick<CliWrite, 'operation' | 'arguments'>,
+): boolean {
+  const plain = ({ operation, arguments: given }: typeof now) => {
+    const { attachment_upload_ids: ids, files, ...body } = is_record(given.body) ? given.body : {};
+    return {
+      ...{ operation, given: { ...given, body } },
+      ids: Array.isArray(ids) ? ids.length : 0,
+      files: is_record(files) ? Object.keys(files).sort() : [],
+    };
+  };
+  return isDeepStrictEqual(plain(earlier), plain(now));
+}
 
 export class AgentGateway {
   private readonly options: GatewayOptions;
@@ -192,16 +211,21 @@ export class AgentGateway {
             throw permission('submission belongs to another executor child');
           return this.unconfirmed(request.request_id, submission, 'preparing');
         }
-        const record = this.options.outbox.lookup(submission);
+        const record = this.own_write(submission, child.reference);
         if (record === null) return this.unconfirmed(request.request_id, submission, 'unknown');
-        if (
-          record.envelope.kind !== 'cli_write' ||
-          !same_reference(decode_value(record.envelope.payload, 'CliWrite').child, child.reference)
-        )
-          throw permission('submission belongs to another executor child');
         return record.receipt === null
           ? this.unconfirmed(request.request_id, submission, 'queued')
           : this.receipt_response(request.request_id, record.receipt);
+      }
+      if (request.operation === 'forget_answer') {
+        const submission = safe_component(
+          decode_value(request.payload, 'IpcRetryPayload').submission_id,
+        );
+        const record = this.own_write(submission, child.reference);
+        if (record?.receipt === null)
+          throw new ExecutorValidationError('This write has no answer yet.');
+        this.options.outbox.forget_answer(submission);
+        return { request_id: request.request_id, result: {}, error: null };
       }
       if (request.operation !== 'write')
         throw new ExecutorValidationError('unsupported executor IPC operation');
@@ -289,6 +313,9 @@ export class AgentGateway {
           throw new ExecutorValidationError(`Could not attach ${filename}. ${reason}`);
         }
       }
+      const earlier = this.own_write(submission, child.reference);
+      if (earlier && !is_same_write(decode_value(earlier.envelope.payload, 'CliWrite'), incoming))
+        throw new ExecutorValidationError('This ID already names another write.');
       const write = {
         operation: incoming.operation,
         arguments: incoming.arguments,
@@ -296,7 +323,13 @@ export class AgentGateway {
         turn: child.active_turn,
       };
       const task = this.options.runner.source_work(child.reference, () =>
-        this.options.outbox.add(write, submission, child_ticket_id(child.owner)),
+        this.options.outbox.add(
+          write,
+          submission,
+          child_ticket_id(child.owner),
+          false,
+          incoming.keep_answer,
+        ),
       );
       const publication = { child: child.reference, task };
       this.publishing.set(submission, publication);
@@ -339,6 +372,17 @@ export class AgentGateway {
         error: { code, message: (error as Error).message, detail: {} },
       };
     }
+  }
+  /** After a restart the agent is a new child, so a write belongs to its conversation. */
+  private own_write(submission: string, child: ChildReference) {
+    const record = this.options.outbox.lookup(submission);
+    if (
+      record !== null &&
+      (record.envelope.kind !== 'cli_write' ||
+        record.envelope.conversation_id !== child.conversation_id)
+    )
+      throw permission('submission belongs to another conversation');
+    return record;
   }
   /** A command uses its declared credentials and the connected services, and nothing else. */
   private async command_run_request(
