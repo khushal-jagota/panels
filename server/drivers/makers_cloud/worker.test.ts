@@ -116,7 +116,9 @@ test('a turn runs the requests, sends their results and ends with an answer', as
   const { state, turn } = world({ 1: ask(1, 'recap'), 2: 'The count is 4.' });
   await turn('Count.');
   expect(state.sent.map(([number]) => number)).toEqual([1, 2]);
-  expect(state.sent[0]![1]).toMatch(/^\[Regular Staff 1\]\n[^]*\nCount\.\n\nRemember: [^\n]*$/);
+  expect(state.sent[0]![1]).toMatch(
+    /^\[Regular Staff 1\]\n[^]*\nCount\.\n\nIf you need a command [^\n]*$/,
+  );
   expect(state.sent[1]![1]).toBe('[Regular Staff 2]\n[1.1] recap\ndid recap');
   expect(state.chat).toEqual(['The count is 4.']);
 });
