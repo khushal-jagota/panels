@@ -49,6 +49,18 @@ const sentences = (text: string) =>
     .split(/(?<=[.!?])\s+|\n+/)
     .map((one) => one.replace(/^[-*]\s+/, '').trim())
     .filter(Boolean);
+/** The text without the other sentences. Two lines stay two, also without a period at their end. */
+const own_lines = (text: string, own: (lines: readonly string[]) => readonly string[]) =>
+  text
+    .split('\n')
+    .map((line) => {
+      const all = sentences(line);
+      const mine = own(all);
+      return mine.length === all.length ? line : mine.join(' ');
+    })
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 /** Each sentence of the paragraph and each question. */
 export const guidance_lines = ({ learned, instructions, review_questions }: StageGuidanceText) => [
   ...sentences(learned),
@@ -220,7 +232,7 @@ ${WHOSE_WORDS}`,
       ? answered
       : {
           ...answered,
-          guidance: own(sentences(stage.learned ?? '')).join(' '),
+          guidance: own_lines(stage.learned ?? '', own),
           questions: own(stage.review_questions ?? []),
         };
     const quoted = (lines: readonly string[]) => lines.map((line) => `"${line}"`).join(', ');
@@ -362,9 +374,8 @@ Answer with JSON only: {"advice":"..."}`,
     // A text against an edit of the User waits next to the one in use.
     const still_wrong = check(written, WORDS_OVER).filter(
       (one) =>
-        ![PARAGRAPH_IS_EMPTY, SENTENCES_ARE_GONE, SENTENCES_ARE_BACK].some((known) =>
-          one.startsWith(known),
-        ),
+        !(one === PARAGRAPH_IS_EMPTY && !first.written.guidance) &&
+        ![SENTENCES_ARE_GONE, SENTENCES_ARE_BACK].some((known) => one.startsWith(known)),
     );
     if (still_wrong.length) throw new Error(still_wrong.join(' '));
     return written;
@@ -403,8 +414,7 @@ export async function general_slugs(
     ...(await pages.list('way-of-working', 'how-we-work/', changed_after)),
   ];
 }
-export const general_pages = async (pages: LearnedPages) =>
-  pages.read([...(await general_slugs(pages))]);
+export const general_pages = async (pages: LearnedPages) => pages.read(await general_slugs(pages));
 /** The newest come first, so an old page falls out when there are too many. */
 export function newest_pages_that_fit(
   pages: readonly LearnedPage[],

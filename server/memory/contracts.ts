@@ -332,6 +332,8 @@ export interface WorkingTextVersion {
   readonly saved_by: 'owner' | 'memory';
   readonly reason: string | null;
   readonly text: string;
+  /** The version that the User brought back with this one. */
+  readonly went_back_to?: number;
 }
 export interface WaitingWorkingText {
   readonly text: string;

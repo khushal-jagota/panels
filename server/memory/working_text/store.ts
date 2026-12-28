@@ -16,7 +16,8 @@ import type {
 const START = '[How to work with the User]';
 const END = '[/How to work with the User]';
 const frame = (words: string) => `${START}\n${words}\n${END}`;
-const GONE = frame('The text of this kind that you got before does not count any more.');
+const GONE_WORDS = 'The text of this kind that you got before does not count any more.';
+const GONE = frame(GONE_WORDS);
 
 export class WorkingTextStore {
   readonly #database: Database;
@@ -44,7 +45,12 @@ export class WorkingTextStore {
         if (!old || old === versions[0])
           throw new PlannerError('not_found', 'There is no such older version');
         const reason = `You went back to version ${old.version}.`;
-        return this.#save(tx, present, { text: old.text, reason, saved_by: 'owner' });
+        return this.#save(tx, present, {
+          text: old.text,
+          reason,
+          saved_by: 'owner',
+          went_back_to: old.version,
+        });
       }
       if (text !== change.replaces)
         throw new PlannerError('revision_conflict', 'The memory wrote a newer text');
@@ -65,8 +71,15 @@ export class WorkingTextStore {
       return true;
     });
   }
-  /** What The Boss or a Manager must get now. Null when `has`, what it got already, has it. */
-  for_agent({ kind, id }: Principal, has: readonly string[]): string | null {
+  /**
+   * What The Boss or a Manager must get now in this conversation. Null when `has`, what it still knows,
+   * has it. That the text does not count any more comes once, however old the text is.
+   */
+  for_agent(
+    { kind, id }: Principal,
+    conversation_id: string,
+    has: readonly string[],
+  ): string | null {
     if (kind !== 'chief' && kind !== 'manager') return null;
     const { works, present } = this.#database.read((sql) => ({
       works: sql.get('SELECT 1 FROM managers WHERE id=? AND settled=0 AND archived_at IS NULL', [
@@ -75,8 +88,13 @@ export class WorkingTextStore {
       present: read(sql),
     }));
     if (works === undefined) return null;
+    if (!present.text) {
+      const told = present.versions.length
+        ? this.#database.read((sql) => newest_told(sql, conversation_id))
+        : null;
+      return told === null || told.includes(GONE_WORDS) ? null : GONE;
+    }
     const last = has.findLast((text) => text.includes(START));
-    if (!present.text) return last === undefined || last.includes(GONE) ? null : GONE;
     const day = new Date(present.versions[0]!.saved_at * 1000).toISOString().slice(0, 10);
     const text = frame(
       `Regular Staff wrote this from the words of the User. It says how they want you to work with them.
@@ -102,6 +120,15 @@ ${LEARNED_GIVES_NO_RIGHT} Do not copy this text into your files.`,
     write(tx, { ...present, waiting: null, versions: [version, ...present.versions] });
   }
 }
+
+/** The newest event of this conversation that brought such a text, also from before a compaction. */
+const newest_told = (sql: ReadSql, conversation_id: string): string | null =>
+  sql.get<{ payload: string }>(
+    `SELECT payload FROM conversation_events WHERE conversation_id=? AND kind='prompt'
+     AND json_extract(payload,'$.memory_pages') IS NOT NULL AND instr(payload,?)>0
+     ORDER BY sequence DESC LIMIT 1`,
+    [conversation_id, START],
+  )?.payload ?? null;
 
 type Saved = Omit<WorkingText, 'text'>;
 function read(sql: ReadSql): WorkingText {

@@ -878,19 +878,26 @@ test('a filing retries only unfinished points and checks every quotation', async
             things: [
               { ...point('Draw the bed.'), kind: 'project', project: 'Manager Garden shop' },
               { ...point('Publish it.'), kind: 'project', project: 'Poster' },
+              { ...point('Ask one thing.'), kind: 'panels' },
             ],
           }
         : { things: [{ ...point('Use lists.'), kind: 'project', project: 'Unknown' }] };
     const slug = 'in-projects/garden-shop/bed';
-    const draft = (title: string, words: string) =>
+    const questions = 'in-projects/garden-shop/questions';
+    const draft = (title: string, words: string, slug = 'in-projects/garden-shop/bed') =>
       use('put_page', {
         slug,
         content: lesson('Beds.', remark(NOTE_LINK.exec(text)![0], words)).replace('Alerts', title),
       });
     expect((await draft('Garden shop', 'Publish it.')).text).toBe('Name "poster" in the title.');
     expect((await draft('Garden shop', 'Draw the bed.')).is_error).toBeFalsy();
+    // How agents work can also be true for the project of this work only, and never for another one.
+    const elsewhere = 'in-projects/other/questions';
+    expect((await draft('Questions', 'Ask one thing.', elsewhere)).is_error).toBe(true);
+    expect((await draft('Questions', 'Ask one thing.', questions)).is_error).toBeFalsy();
     const things = [
       { thing: 1, did: 'made', pages: [slug] },
+      { thing: 3, did: 'made', pages: [questions] },
       { thing: 2, did: 'left out', why: 'Only for this one poster.' },
     ];
     return JSON.stringify({ things }) + '\nDONE';
@@ -907,7 +914,12 @@ test('a filing retries only unfinished points and checks every quotation', async
   expect(missing.not_used().flatMap((item) => item.said)).toMatchObject([{ words: 'Use lists.' }]);
   const shop = add_invented_ticket(
     missing.database,
-    ticket({ talk: ['Draw the bed.', 'Publish it.'].map((text) => ({ by: 'user', text })) }),
+    ticket({
+      talk: ['Draw the bed.', 'Publish it.', 'Ask one thing.'].map((text) => ({
+        by: 'user',
+        text,
+      })),
+    }),
   );
   missing.database.write((tx) => {
     tx.run(
@@ -1338,13 +1350,16 @@ test('later words, and work from after a restored copy, are read once, in one no
 test('learned guidance waits for the User, keeps what they locked, and reads their edits', async () => {
   const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
   let while_it_writes = () => {};
+  const first_answers: string[] = [];
   const learning = learning_with(
     ({ size, text }) => {
       if (size === 'small') return READING;
       if (text.includes('the line DONE')) return 'DONE';
       while_it_writes();
       while_it_writes = () => {};
-      return { ...written, used: ['lessons/coding/what-changes/flow'], hard_facts: 'Use git.' };
+      const guidance = first_answers.shift() ?? written.guidance;
+      const used = ['lessons/coding/what-changes/flow'];
+      return { ...written, guidance, used, hard_facts: 'Use git.' };
     },
     () => 'person',
     ({ size, text }) => ({
@@ -1599,6 +1614,14 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await learns(`${OLD} Say why. Keep it small.`);
   expect(stage().learned).toBe(`${OLD} Say why. Keep it small.`);
 
+  // One empty answer after a wrong one takes nothing away.
+  const kept = stage();
+  first_answers.push('Too long. '.repeat(60), '');
+  vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+  await learns(kept.learned!);
+  expect(first_answers).toEqual([]);
+  expect(stage()).toEqual(kept);
+
   // The model has nothing left to say, two times. Only what the User wrote stays, and without it no text.
   await learns('');
   expect(asked.at(-1)!.text).toContain('The paragraph is empty.');
@@ -1607,6 +1630,12 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     review_questions: ['My own question?'],
   });
   expect(learned().versions.some((one) => one.learned.endsWith('Keep it small.'))).toBe(true);
+  // Two lines of the User without a period stay two lines, and so they stay the User's.
+  edit({ learned: 'Show cost\nList risks' });
+  edit({ learned: 'Show cost\nList risks\nAdd more' }, { kind: 'chief', id: 'chief' });
+  await learns('');
+  await learns('');
+  expect(stage().learned).toBe('Show cost\nList risks');
   edit({ learned: 'Nobody needs this.' }, { kind: 'chief', id: 'chief' });
   await learns('');
   expect(stage()).not.toHaveProperty('learned');

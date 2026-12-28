@@ -63,7 +63,11 @@ export interface MemoryServiceOptions {
   /** The User can let one Ticket work without the memory. */
   works_without(caller: Principal): boolean;
   /** How the User wants this agent to work with them. Null when it needs nothing new. */
-  working_text(caller: Principal, still_has: readonly string[]): string | null;
+  working_text(
+    caller: Principal,
+    conversation_id: string,
+    still_has: readonly string[],
+  ): string | null;
   /** As the search of Panels decides it, for a Ticket, a Manager or The Boss with this ID. */
   reads_conversations_of(caller: Principal, id: string): boolean;
   /** For the card in Review. */
@@ -289,24 +293,32 @@ export class MemoryService {
     if (!choices?.enabled || !(choices.brings_at_start || choices.brings_with_messages))
       return null;
     // A slow or broken GBrain does not hold back the text about how to work with the User.
-    let working_text: string | null = null;
-    const alone = () => (working_text === null ? null : { pages: 0, text: working_text });
+    // The User can change it or turn the memory off during the lookup, so it is read after that.
+    let working_text = (): string | null => null;
+    const with_text = (found: BroughtPages | null): BroughtPages | null => {
+      const text = working_text();
+      if (text === null) return found;
+      return found ? { ...found, text: `${text}\n\n${found.text}` } : { pages: 0, text };
+    };
     try {
       const asks = read();
       if (asks === null) return null;
       const { caller, talk, still_has } = asks;
       if (this.#options.works_without(caller)) return null;
-      if (choices.brings_at_start) working_text = this.#options.working_text(caller, still_has);
-      if (this.#options.brain.activity !== 'on') return alone();
+      working_text = () => {
+        const now = this.#choices;
+        return now?.enabled && now.brings_at_start
+          ? this.#options.working_text(caller, talk.conversation_id, still_has)
+          : null;
+      };
+      if (this.#options.brain.activity !== 'on') return with_text(null);
       const opens = talk.moment !== 'message' && choices.brings_at_start;
-      if (!opens && !choices.brings_with_messages) return alone();
+      if (!opens && !choices.brings_with_messages) return with_text(null);
       const limit = AbortSignal.timeout(opens ? START_LIMIT_MS : MESSAGE_LIMIT_MS);
-      const found = await this.#options.brain.bring(talk, opens, limit);
-      if (found === null || working_text === null) return found ?? alone();
-      return { ...found, text: `${working_text}\n\n${found.text}` };
+      return with_text(await this.#options.brain.bring(talk, opens, limit));
     } catch (error) {
       console.error(`The memory brought no pages for a message: ${String(error)}`);
-      return alone();
+      return with_text(null);
     }
   }
   /** GBrain's own record, and the agents that work for the memory. */

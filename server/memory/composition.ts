@@ -87,7 +87,8 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
       database.read((sql) =>
         sql.get('SELECT 1 FROM tickets WHERE id=? AND without_memory=1', [id]),
       ) !== undefined,
-    working_text: (caller, still_has) => working_text.for_agent(caller, still_has),
+    working_text: (caller, conversation_id, still_has) =>
+      working_text.for_agent(caller, conversation_id, still_has),
     reads_conversations_of: (caller, id) =>
       database.read((sql) => searchesConversationsOf(sql, caller, id)),
     save_waiting_claims: (claims) => database.write((tx) => write_claims_card(tx, claims)),

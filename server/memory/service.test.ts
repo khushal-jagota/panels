@@ -257,6 +257,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
   let hangs = false;
   let ticket_works_without = false;
   let working_text: string | null = null;
+  let during_the_lookup = () => {};
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const memory = new MemoryService({
     folder,
@@ -265,10 +266,12 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
       get activity() {
         return activity;
       },
-      bring: (_talk: Talk, with_cards: boolean, limit: AbortSignal) =>
-        hangs
+      bring: (_talk: Talk, with_cards: boolean, limit: AbortSignal) => {
+        during_the_lookup();
+        return hangs
           ? new Promise((_, reject) => limit.addEventListener('abort', () => reject(limit.reason)))
-          : Promise.resolve({ pages: 1, text: with_cards ? 'cards' : 'pages' }),
+          : Promise.resolve({ pages: 1, text: with_cards ? 'cards' : 'pages' });
+      },
     },
     works_without: () => ticket_works_without,
     working_text: () => working_text,
@@ -314,6 +317,16 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     expect(await brings('message')).toBe('how');
     hangs = false;
     expect(await all()).toEqual(['how\n\ncards', 'how\n\ncards', 'how\n\npages']);
+    // The User takes the text away, or turns the memory off, while the pages are looked up.
+    during_the_lookup = () => void (working_text = null);
+    expect(await brings('message')).toBe('pages');
+    working_text = 'how';
+    during_the_lookup = () => choose({ enabled: false });
+    hangs = true;
+    expect(await brings('message')).toBeNull();
+    hangs = false;
+    during_the_lookup = () => {};
+    choose({});
     activity = 'off';
     expect(await all()).toEqual(['how', 'how', 'how']);
     choose({ brings_at_start: false });

@@ -568,9 +568,13 @@ export class Learning {
     const unnamed = new Set<string>();
     /** And this work has no project either, so no page can take the thing. */
     const homeless = new Set<string>();
+    const others: string[] = [];
     for (const point of points) {
       const kind = /^Kind: project(?:, project (.*))?$/m.exec(point);
-      if (!kind) continue;
+      if (!kind) {
+        others.push(...quotations(point));
+        continue;
+      }
       const name = kind[1]?.trim().toLowerCase() ?? '';
       const current = folders.find((row) => row.current);
       const named = (wanted: string) =>
@@ -588,6 +592,11 @@ export class Learning {
       for (const words of quotations(point))
         allowed.get(project.folder)!.push({ words, product: match ? '' : name });
     }
+    // A page of the project of this work is narrower than a general one, so each thing can go there. One
+    // that is also about a product still needs its name.
+    const here = allowed.get(folders.find((row) => row.current)?.folder ?? '');
+    for (const words of others)
+      if (!here?.some((one) => one.words === words)) here?.push({ words, product: '' });
     return {
       allowed,
       unnamed,
