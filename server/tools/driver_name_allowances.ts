@@ -145,6 +145,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent',
   },
   {
+    path: 'server/wrapped/logic/strangers.ts',
+    driver_kind: 'fx',
+    reason: 'The packed counts hold these two letters by chance, and they name nothing.',
+    until: 'Permanent',
+  },
+  {
     path: 'server/watches/guide.ts',
     driver_kind: 'claude',
     reason:

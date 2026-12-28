@@ -1,7 +1,15 @@
 import { randomInt } from 'node:crypto';
 import type { AgentAnswer } from '../drivers/core/question.ts';
 import type { MonthFacts, WrappedPage } from './contracts.ts';
-import { fell_for_a_trap, harmless_lines, judge_question, with_traps } from './logic/judge.ts';
+import {
+  fell_for_a_trap,
+  harmless_lines,
+  held_places,
+  held_question,
+  judge_question,
+  with_traps,
+} from './logic/judge.ts';
+import type { No } from './logic/picks.ts';
 import { as_read, faults_of, finished_page, read_story, without_faults } from './logic/story.ts';
 import { recipe } from './recipe.ts';
 
@@ -25,6 +33,16 @@ export async function judge(
   return { harmless: is_trusted ? harmless : [], tokens: input_tokens + output_tokens };
 }
 
+/** The answers that held on to their view when the person said no. */
+export async function read_answers(
+  nos: readonly No[],
+  ask: (text: string) => Promise<AgentAnswer>,
+): Promise<{ held: number[] | null; tokens: number }> {
+  if (nos.length === 0) return { held: null, tokens: 0 };
+  const { text, input_tokens, output_tokens } = await ask(held_question(nos));
+  return { held: held_places(nos, text), tokens: input_tokens + output_tokens };
+}
+
 /**
  * A draft, then a sharp editor, and a repair only when the check still finds a fault. Null when too
  * little of the last answer is true. Each question goes alone, so any agent can answer it.
@@ -45,5 +63,5 @@ export async function write_page(
   const faults = faults_of(story, facts);
   if (faults.length > 0) story = await story_of(recipe(facts, { answer: story, faults }));
   const good = without_faults(story, facts);
-  return good && { page: finished_page(good, facts, randomInt(1, 10_000)), tokens };
+  return good && { page: finished_page(good, facts), tokens };
 }
