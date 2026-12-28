@@ -243,21 +243,14 @@ async function admit(
     await writeFile(join(state, 'config.yaml'), '{}\n', { mode: 0o600 });
     const contract = manifest.runtime_contract;
     await verify_host(contract, state, deadline, child_processes);
-    const host_node = expected_target?.system === 'linux' && expected_target.role === 'executor';
-    const node = host_node
-      ? await realpath(process.execPath)
-      : await candidate_tool_path(root, join(root, 'node/bin/node'), true);
-    if (host_node)
-      require_host_node(
-        await run_runtime_probe([node, '--version'], state, deadline, child_processes),
-        contract,
-      );
+    const node = await candidate_tool_path(root, join(root, 'node/bin/node'), true);
     current(deadline);
-    if (!proved) return;
+    if (!proved && expected_target?.role !== 'executor') return;
     require_host_node(
       await run_runtime_probe([node, '--version'], state, deadline, child_processes),
       contract,
     );
+    if (!proved) return;
     const report = await run_runtime_json_probe(
       [
         node,

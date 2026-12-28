@@ -131,9 +131,8 @@ export async function make_memory_programs(
     for (const name of ['COPYRIGHT', 'LICENSE', 'dependency-notices'])
       await cp(join(postgres, name), join(kept, name), { recursive: true });
     await cp(join(pgvector, 'LICENSE'), join(root, 'pgvector-LICENSE'));
-    // Nobody can look into the packed file later, so this looks at each program and library now.
-    if (system === 'linux')
-      await complete_node_runtime(root, execution, { ...target, role: 'executor' });
+    // Check each program and library before compression.
+    if (system === 'linux') await complete_node_runtime(root, execution, target, 'memory programs');
     else await collect_mac_home_inventory(root, execution);
     return await pack_programs(root, file);
   } finally {

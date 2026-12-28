@@ -1,6 +1,7 @@
 // Each change of the server that the app holds: a typed address, a new home on this Mac, a
 // shared home's new address, and another server that took over the address the app holds. The
 // main process supplies the window and its other parts.
+import { words } from './this_computer/system';
 import { followMove, movedServer, ownerAnswer, sameServerAt, serverIdentity, sharedAddress, type ServerIdentity } from './home_api';
 import type { SharingPlan } from './home_sharing';
 import { forgetHomeSharing, homeOfOldName, howToReachShared, isAnotherDevice, rememberHomeSharing, renameOfThisMac, sharingFromThisMac } from './home_sharing_mac';
@@ -73,7 +74,7 @@ async function addressThatSaves(address: string): Promise<AddressThatSaves> {
   const renamed = shared ? await renameOfThisMac(shared, address) : null;
   if (renamed) {
     const { login, origin, ...rename } = renamed;
-    return { ok: false, plan: { login, origin }, rename, problem: `This Mac is now ${new URL(origin).host} in Tailscale. Connect to Regular Staff on this Mac to use the new name.` };
+    return { ok: false, plan: { login, origin }, rename, problem: `This ${words.computer} is now ${new URL(origin).host} in Tailscale. Connect to Regular Staff on this ${words.computer} to use the new name.` };
   }
   const plan = shared ? await sharingFromThisMac() : null;
   if (plan?.origin === shared)

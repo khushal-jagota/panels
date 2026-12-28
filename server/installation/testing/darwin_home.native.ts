@@ -18,7 +18,10 @@ import { release_path } from '../../environments/updates/installer/selection.ts'
 import { create_darwin_home_io } from '../../environments/updates/darwin/service.ts';
 import { read_home_job, write_home_job } from '../../environments/updates/darwin/jobs.ts';
 import { home_job_file, mac_job_start } from '../service_definition.ts';
-import { authenticate_loaded_job } from '../../environments/updates/darwin/logic/launchd.ts';
+import {
+  authenticate_loaded_job,
+  loaded_job_ended,
+} from '../../environments/updates/darwin/logic/launchd.ts';
 import { healthy } from '../../environments/updates/installer/health.ts';
 import { DarwinProcessInspector } from '../../previews/darwin.ts';
 import type { DarwinWorkerProcesses } from '../../platform_runtime/darwin/worker_processes.ts';
@@ -349,6 +352,7 @@ export async function native_retained_updates(options: {
         const path = join(root, 'data/update-agent/installer.plist'),
           job = await read_home_job(path, io, execution());
         assert.deepEqual(job.ProgramArguments, installer_arguments(item.command!));
+        assert(!loaded_job_ended(value.stdout), value.stdout);
         const pid = authenticate_loaded_job(
           value.stdout,
           path,
@@ -454,6 +458,10 @@ export async function native_retained_updates(options: {
             ? true
             : undefined,
         30,
+      );
+      record.update_observation = 'ended updater job';
+      await wait(async () =>
+        loaded_job_ended((await control(['print', item.target])).stdout) ? true : undefined,
       );
       await cleanup(item);
       phases.push({

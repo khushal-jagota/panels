@@ -104,6 +104,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       stage_snapshot,
       prepare,
       launch: async () => {},
+      has_ended: async () => false,
     },
     machine_updates: {
       machine_states: (offer) => [
@@ -238,10 +239,14 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     // Risk: the take-over names the wrong step or counts from the wrong time.
     expect(attempt_body(pressed)).toMatchObject({ started_at: pressed.created_at, step: 'backup' });
     const installing = { ...pressed, state: 'installing' as const };
-    expect(attempt_body(installing).step).toBe('pausing');
+    expect(attempt_body(installing).step).toBe('starting');
     const stopped = {
       ...installing,
-      steps: { ...pressed.steps, service_stopped: pressed.created_at },
+      steps: {
+        ...pressed.steps,
+        installer_started: pressed.created_at,
+        service_stopped: pressed.created_at,
+      },
     };
     expect(attempt_body(stopped).step).toBe('restarting');
     expect(attempt_body({ ...stopped, state: 'done' }).step).toBeNull();

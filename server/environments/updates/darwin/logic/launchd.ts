@@ -11,6 +11,13 @@ function block(text: string, name: string): string[] {
 export function launchd_field(text: string, name: string): string | null {
   return new RegExp('^\\s*' + name + ' = (.+)$', 'm').exec(text)?.[1] ?? null;
 }
+/** A job that launchd has not started yet is also "not running", but it has no exit code. */
+export function loaded_job_ended(text: string): boolean {
+  return (
+    launchd_field(text, 'state') === 'not running' &&
+    /^\d+/.test(launchd_field(text, 'last exit code') ?? '')
+  );
+}
 /**
  * The file of a loaded job. When the switch in Login Items turns a job on again, launchd reports
  * "(submitted by smd.87)" until the next login. macOS took it from the login folder, so its file is

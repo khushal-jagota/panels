@@ -10,9 +10,11 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {
   installer_unit,
+  installer_unit_ended,
   selected_installer_environment,
   supervised_installer,
 } from './installation_command.ts';
+import { loaded_job_ended } from './darwin/logic/launchd.ts';
 
 it('keeps literal paths and production variables without forwarding test-runner markers', () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-installer-command-'));
@@ -68,6 +70,25 @@ it('keeps literal paths and production variables without forwarding test-runner 
 });
 
 it('runs the exact retained command a second time only after failure and honors a second failure', () => {
+  // Risk: a job that still waits for its start reads as ended, and a slow computer loses its update.
+  for (const [properties, ended] of [
+    ['ActiveState=inactive\nJob=812\n', false],
+    ['ActiveState=active\nJob=\n', false],
+    ['ActiveState=inactive\nJob=\n', true],
+    ['ActiveState=failed\nJob=\n', true],
+  ] as const)
+    assert.equal(installer_unit_ended(properties), ended, properties);
+  for (const [state, code, ended] of [
+    ['not running', '(never exited)', false],
+    ['running', '2', false],
+    ['not running', '2', true],
+    ['not running', '78: EX_CONFIG', true],
+  ] as const)
+    assert.equal(
+      loaded_job_ended(`job = {\n\tstate = ${state}\n\tlast exit code = ${code}\n}\n`),
+      ended,
+      `${state}, ${code}`,
+    );
   const root = mkdtempSync(join(tmpdir(), 'panels-coordinator-retry-'));
   try {
     for (const [initial, final, count] of [

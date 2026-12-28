@@ -387,7 +387,8 @@ export class CommandJournal implements AsyncCommandJournal {
         this.worker = worker;
         this.exit = new Promise((resolve) => worker.once('exit', () => resolve()));
         worker.on('message', (message: JournalWorkerMessage) => this.receive(worker, message));
-        worker.on('error', (error) => {
+        worker.on('error', (cause) => {
+          const error = cause instanceof Error ? cause : new Error(String(cause));
           this.cleanup_failures.add(error);
           this.fail(error, true);
         });

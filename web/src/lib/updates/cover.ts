@@ -10,6 +10,7 @@ export type UpdateStep = ServerUpdateStep | "machines" | "mac" | "waiting";
 
 export const UPDATE_STEP_WORDS: Record<UpdateStep, string> = {
   backup: "Saving a backup",
+  starting: "Starting the update",
   pausing: "Pausing work",
   restarting: "Restarting the server",
   machines: "Updating machines",
@@ -82,7 +83,7 @@ export function startingUpdateProgress(session: UpdateSession, now: number): Pro
 }
 
 export function stepWhileAway(last: UpdateStep | null | undefined): UpdateStep {
-  return last === "pausing" || last === "restarting" ? "restarting" : "waiting";
+  return last === "starting" || last === "pausing" || last === "restarting" ? "restarting" : "waiting";
 }
 
 export function updateCoverView({
@@ -135,7 +136,7 @@ export function updateCoverView({
   const phase = reconnecting && Number.isFinite(deadline) && now >= deadline ? "late" : "updating";
   const running = attempt?.state === "preparing" || attempt?.state === "installing";
   const named = running && !reconnecting ? attempt.step ?? null : null;
-  const step = named ?? (reconnecting || !status || progress?.step === "pausing" || progress?.step === "restarting"
+  const step = named ?? (reconnecting || !status || progress?.step === "starting" || progress?.step === "pausing" || progress?.step === "restarting"
     ? stepWhileAway(progress?.step) : progress?.step ?? null);
   const serverStart = Date.parse((running ? attempt.started_at : null) ?? accepted?.started_at ?? "");
   const startedAt = progress?.startedAt ?? pressedAt ??

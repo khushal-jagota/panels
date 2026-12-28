@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const { findMacRelease, macReleaseAtFixedAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/release.js'));
+const { findRelease, releaseAtFixedAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/release.js'));
 const { installFolderPathTooLong } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/mac.js'));
 
 const shared = JSON.parse(readFileSync(join(__dirname, '../../../server/environments/release/testing/published_releases.json'), 'utf8'));
@@ -29,9 +29,9 @@ for (const item of shared.cases) {
       if (page) return listed.slice((page[1] - 1) * 100, page[1] * 100);
       return releases[item.releases.findIndex(({ number }) => path === `releases/assets/${number}0`)].publication;
     };
-    for (const [name, wanted] of [['darwin_home', 'mac_home'], ['darwin_executor', 'mac']]) {
+    for (const [name, wanted] of [['linux_home', 'linux_home'], ['linux_executor', 'linux_executor'], ['darwin_home', 'mac_home'], ['darwin_executor', 'mac']]) {
       if (!(name in item.answers)) continue;
-      const answer = await findMacRelease(read, wanted, item.revision)
+      const answer = await findRelease(read, wanted, item.revision)
         .then((found) => found.assetId, (error) => error.message.includes('failed its safety check') ? 'refused' : 'none');
       assert.equal(answer, item.answers[name], name);
     }
@@ -41,9 +41,9 @@ for (const item of shared.cases) {
 for (const item of shared.fixed_address_cases) {
   test(`the app answers the shared case at the fixed address: ${item.name}`, () => {
     const file = isObject(item.file) ? JSON.stringify(built(item.file).publication) : item.file;
-    for (const [name, wanted] of [['darwin_home', 'mac_home'], ['darwin_executor', 'mac']]) {
+    for (const [name, wanted] of [['linux_home', 'linux_home'], ['linux_executor', 'linux_executor'], ['darwin_home', 'mac_home'], ['darwin_executor', 'mac']]) {
       let answer;
-      try { answer = macReleaseAtFixedAddress(file, wanted, item.revision)?.assetId ?? 'list'; } catch (error) {
+      try { answer = releaseAtFixedAddress(file, wanted, item.revision)?.assetId ?? 'list'; } catch (error) {
         assert.match(error.message, /failed its safety check/);
         answer = 'refused';
       }
