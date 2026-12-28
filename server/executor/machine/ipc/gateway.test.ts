@@ -11,6 +11,7 @@ import { executor_response } from '../../../cli/http.ts';
 import { CliFailure } from '../../../cli/errors.ts';
 import { CliCommand } from '../../../cli/declarations.ts';
 import { AgentGateway } from './gateway.ts';
+import { cli_mutation } from '../ipc_client.ts';
 import { encode_bounded, ExecutorValidationError } from '../../protocol.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
@@ -51,7 +52,7 @@ test('a command is saved without a question to Home, and the agent reads a refus
         source_work: (async (_reference, work) =>
           work()) as GatewayOptions['runner']['source_work'],
       } as unknown as GatewayOptions['runner'],
-      outbox: { add, wait_confirmed } as unknown as GatewayOutbox,
+      outbox: { add, wait_confirmed, lookup: () => null } as unknown as GatewayOutbox,
       presence: {} as GatewayOptions['presence'],
       client,
       request_exit() {},
@@ -228,7 +229,7 @@ test('reads wait through a temporary server failure, and a write keeps its uncer
     async () => receipt as AcceptanceReceipt,
   );
   const read = vi.fn();
-  const lookup = vi.fn();
+  const lookup = vi.fn((): unknown => null);
   const gateway = new AgentGateway({
     connections: NEAR_DOOR,
     runner: {
@@ -354,6 +355,7 @@ test('reads wait through a temporary server failure, and a write keeps its uncer
     lookup.mockReturnValue({
       envelope: {
         kind: 'cli_write',
+        conversation_id: child.reference.conversation_id,
         payload: {
           child: child.reference,
           operation: 'cli.request',
@@ -417,6 +419,13 @@ test('a kept write answers again after a restart, until its caller has the answe
         throw error;
       },
     );
+  const send = (message: string, upload: string) => {
+    const [operation, given] = cli_mutation('POST', '/api/messages/send', {
+      ...{ target: { kind: 'owner', id: 'owner' }, message },
+      attachment_upload_ids: [upload],
+    });
+    return { operation, arguments: given, keep_answer: true };
+  };
   let store = await open();
   try {
     const run = (child_id: string, conversation_id: string, request: Partial<IpcRequest>) => {
@@ -446,17 +455,20 @@ test('a kept write answers again after a restart, until its caller has the answe
         operation: 'write',
         child_id,
         capability: 'capability',
-        payload: {
-          operation: 'cli.request',
-          arguments: { method: 'POST', path: '/api/messages/send', body: {} },
-          keep_answer: true,
-        },
+        payload: send('The count is 4.', 'upload-1'),
         ...request,
       });
       return { answer, outbox };
     };
+    const forget = {
+      request_id: 'forget',
+      operation: 'forget_answer' as const,
+      payload: { submission_id: 'write-7-1' },
+    };
+    const retry = { ...forget, request_id: 'retry', operation: 'retry' as const };
     const first = run('child_1', 'chat', {});
     await vi.waitFor(() => expect(store.pending_count()).toBe(1));
+    expect((await run('child_1', 'chat', forget).answer).error?.code).toBe('validation');
     const receipt: AcceptanceReceipt = {
       submission_id: 'write-7-1',
       sender_id: store.sender_id,
@@ -475,23 +487,16 @@ test('a kept write answers again after a restart, until its caller has the answe
 
     await store.stop(until());
     store = await open();
-    expect(await run('child_2', 'chat', {}).answer).toEqual(answered);
+    const again = { payload: send('The count is 4.', 'upload-2') };
+    expect(await run('child_2', 'chat', again).answer).toEqual(answered);
+    expect((await run('child_2', 'chat', retry).answer).result).toEqual(answered.result);
     expect(store.pending_count()).toBe(0);
-    expect((await run('child_3', 'other_chat', {}).answer).error?.code).toBe('agent_forbidden');
-    const other_path = {
-      operation: 'cli.request',
-      arguments: { method: 'POST', path: '/api/tickets/t_one/propose', body: {} },
-      keep_answer: true,
-    };
-    expect((await run('child_2', 'chat', { payload: other_path }).answer).error?.code).toBe(
-      'validation',
-    );
-
-    const forget = {
-      request_id: 'forget',
-      operation: 'forget_answer' as const,
-      payload: { submission_id: 'write-7-1' },
-    };
+    for (const request of [{}, retry, { payload: { ...send('Mine.', 'x'), keep_answer: false } }])
+      expect((await run('child_3', 'other_chat', request).answer).error?.code).toBe(
+        'agent_forbidden',
+      );
+    const other = { payload: send('The count is 5.', 'upload-1') };
+    expect((await run('child_2', 'chat', other).answer).error?.code).toBe('validation');
     expect((await run('child_2', 'chat', forget).answer).error).toBeNull();
     expect(store.lookup('write-7-1')).toBeNull();
   } finally {

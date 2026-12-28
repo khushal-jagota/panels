@@ -553,6 +553,13 @@ export async function executor_request(
   request_id?: string,
 ): Promise<any> {
   const { request } = await import('../executor/machine/ipc_client.ts');
+  if (
+    operation === 'write' &&
+    kept_write_id(inv) &&
+    !payload.keep_answer &&
+    payload.operation !== 'message.attach'
+  )
+    fail_validation(inv, 'This command cannot take the ID of its write from PANELS_WRITE_ID.');
   let response: IpcResponse;
   try {
     response = await request(
