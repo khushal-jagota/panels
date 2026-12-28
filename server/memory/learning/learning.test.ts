@@ -609,6 +609,84 @@ const lesson = (point: string, ...remarks: string[]) =>
 const remark = (note: string, words: string) =>
   `- **2026-03-02** | [[${note}]] (version 1, model-a) — "${words}" [Source: User, message, 2026-03-02]`;
 
+// Risk: the filer copies an invalid reason or replaces a later decision from the same day.
+async function filing_times_and_form() {
+  const slug = 'taste/colors';
+  const prompts: string[] = [];
+  let earlier = '';
+  const trial = learning_with(async ({ text, use }) => {
+    if (!use) return { things: [point(text.includes('Use red.') ? 'Use red.' : 'Use blue.')] };
+    prompts.push(text);
+    if (prompts.length === 2) {
+      earlier = (await use('get_page', { slug })).text;
+      return 'DONE';
+    }
+    await use('put_page', {
+      slug,
+      content: lesson('Colors.', remark(NOTE_LINK.exec(text)![0], 'Use blue.')),
+    });
+    return JSON.stringify({ things: [{ thing: 1, did: 'made', pages: [slug] }] }) + '\nDONE';
+  });
+  for (const [i, text] of ['Use blue.', 'Use red.'].entries()) {
+    add_invented_ticket(
+      trial.database,
+      ticket({ done_at: START - 3600 - i * 3600, talk: [{ by: 'user', text }] }),
+    );
+    await trial.work_after();
+  }
+  expect(prompts[1]).toContain('Message time (UTC): 2026-03-02T09:00:30.000Z');
+  expect(JSON.parse(earlier).remark_times).toEqual([
+    { words: 'Use blue.', utc: '2026-03-02T10:00:30.000Z' },
+  ]);
+  expect(trial.pages.get(slug)).not.toContain('10:00');
+  expect(prompts[1]).toContain(
+    'A title has at most 15 words: it names the subject and the main point, and the rest stands in the text.',
+  );
+  expect(prompts[1]).not.toContain('temporary or empty');
+  expect(prompts[1]).toContain('"reason":"temporary"');
+  expect(prompts[1]).toContain('"reason":"duplicate"');
+  expect(prompts[1]).toContain('end with the line DONE, even if some decisions are "waiting"');
+}
+
+// Risk: a failed save reopens an unrelated omission, or a duplicate hides the failed save.
+async function omissions_after_failed_writes() {
+  for (const kind of ['held', 'failed', 'unknown']) {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const slug = 'taste/colors';
+    const trial = learning_with(async ({ use, text }) => {
+      if (!use) return { things: [point('Keep blue.'), point('Print once.')] };
+      await use('put_page', {
+        slug,
+        expected_revision: kind === 'failed' ? 'old' : 'r',
+        content:
+          kind === 'unknown'
+            ? 'Invalid'
+            : lesson('Blue.', remark(NOTE_LINK.exec(text)![0], 'Keep blue.')),
+      });
+      return (
+        JSON.stringify({
+          things: [
+            { thing: 1, did: 'left out', reason: 'duplicate' },
+            { thing: 2, did: 'left out', reason: 'temporary' },
+          ],
+        }) + '\nDONE'
+      );
+    });
+    trial.pages.set(slug, lesson('Colors.'));
+    if (kind === 'held') trial.heldPages.add(slug);
+    add_invented_ticket(
+      trial.database,
+      ticket({ talk: [{ by: 'user', text: 'Keep blue. Print once.' }] }),
+    );
+    await trial.work_after();
+    const note = [...trial.pages.keys()].find((slug) => slug.startsWith('sources/notes/'))!;
+    const pending = new LearningQueue(trial.database).pending(note).points!;
+    expect(pending).toHaveLength(kind === 'unknown' ? 2 : 1);
+    expect(pending[0]).toContain('### Thing 1');
+    await close();
+  }
+}
+
 // Risk: two filings work on the same page. A retry loses a remark or files it twice.
 test('a filing retries only unfinished points and checks every quotation', async () => {
   const texts: string[] = [];
@@ -641,7 +719,12 @@ test('a filing retries only unfinished points and checks every quotation', async
         refusals.push((await use('get_page', { slug: 'agents/other' })).is_error);
         const link = 'taste/links/alerts';
         const listed = JSON.parse((await use('get_page', { slug: link })).text);
-        expect(listed).toEqual({ revision: 'r', addresses: [], quotations: ['Keep blue.'] });
+        expect(listed).toEqual({
+          revision: 'r',
+          addresses: [],
+          quotations: ['Keep blue.'],
+          remark_times: [{ words: 'Keep blue.', utc: '2026-03-02T10:00:30.000Z' }],
+        });
         for (const words of ['Keep blue.', 'https://example.test/cloud']) {
           const result = await use('put_page', {
             slug: link,
@@ -941,6 +1024,9 @@ test('a filing retries only unfinished points and checks every quotation', async
     'Publish it.',
   );
   await close();
+  await filing_times_and_form();
+  await close();
+  await omissions_after_failed_writes();
   await filing_without_a_project();
   await close();
   await filing_with_a_wider_reading();

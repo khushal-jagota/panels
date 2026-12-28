@@ -245,6 +245,7 @@ function shown(thing: Thing, found: Work, pieces: Pieces, time_zone: string, res
     return [
       `Their words: ${JSON.stringify(words)}`,
       `Where: message ${message + 1} of the note, ${where}`,
+      `Message time (UTC): ${new Date(said.at * 1000).toISOString()}`,
       `Their whole message: ${JSON.stringify(cut(own_words_of(pieces[message]!).replaceAll(' \u0000 ', ' […] '), 3000))}`,
       restricted
         ? ''

@@ -323,15 +323,28 @@ async function read_for_filing(
     const page = JSON.parse(answer.text);
     if (page.slug !== slug || page.source_id !== 'default')
       return fail('This page is not available.');
+    if (!links(slug) && (page.from_outside || page.trust_tier === 'external_untrusted'))
+      return fail('This page is not available.');
+    const remark_times = newest_first(
+      page.content.split(TIMELINE).slice(1).join('\n').split('\n'),
+      own_words,
+    ).flatMap(({ words, message }) =>
+      message ? [{ words, utc: new Date(message.at * 1000).toISOString() }] : [],
+    );
     if (links(slug))
       return reply({
+        remark_times,
         revision: page.revision,
         addresses: addresses(page.content),
         quotations: proved_links(page.content, own_words),
       });
-    if (page.from_outside || page.trust_tier === 'external_untrusted')
-      return fail('This page is not available.');
-    return reply({ slug, title: page.title, revision: page.revision, content: page.content });
+    return reply({
+      slug,
+      title: page.title,
+      revision: page.revision,
+      content: page.content,
+      remark_times,
+    });
   }
   if (!['list_pages', 'search', 'search_exact', 'find_pages'].includes(name))
     return fail('Use list_pages, search, get_page or put_page.');
@@ -366,8 +379,19 @@ export function filing_tools(
   projects: ReadonlySet<string>,
 ) {
   const refused = new Set<string>();
-  const unsaved = new Set<string>();
+  const held = new Map<string, { words: string[]; saved: boolean }>();
+  const unsaved = new Map<string, Set<string>>();
   let unidentified = false;
+  function track_write(slug: string, items: ReturnType<typeof read_remark>[]) {
+    const words = unsaved.get(slug) ?? new Set<string>();
+    if (!items.length) unidentified = true;
+    for (const item of items) {
+      if (item?.note === note && routes.some((route) => route.words.includes(item.words)))
+        words.add(item.words);
+      else unidentified = true;
+    }
+    unsaved.set(slug, words);
+  }
   const filed = new Map<string, string[]>();
   const record = (slug: string, content: string) => {
     filed.set(
@@ -377,9 +401,11 @@ export function filing_tools(
         return item?.note === note ? [item.words] : [];
       }),
     );
-    for (const quote of filed.get(slug)!) unsaved.delete(quote);
+    // A corrected project can put the same words on another page. A held summary still needs its own repair.
+    for (const [address, words] of unsaved) {
+      if (!held.has(address)) for (const quote of filed.get(slug)!) words.delete(quote);
+    }
   };
-  const held = new Map<string, { words: string[]; saved: boolean }>();
   const save = with_free_addresses(use);
   const command: MemoryTools['use'] = async (name, input) => {
     if (!is_record(input)) {
@@ -411,7 +437,8 @@ export function filing_tools(
       (only_taste && slug.startsWith('lessons/')) ||
       (input.source_id && input.source_id !== 'default')
     ) {
-      unidentified = true;
+      const quotes = remarks_of(input.content).map(read_remark);
+      track_write(slug, quotes);
       return fail('This folder is not available.');
     }
     refused.add(slug);
@@ -420,10 +447,10 @@ export function filing_tools(
     const lines = remarks_of(content);
     const existing = remarks_of(old?.content);
     const added = lines.filter((line) => !existing.includes(line)).map((line) => read_remark(line));
-    for (const item of added) {
-      if (item && routes.some((route) => route.words.includes(item.words))) unsaved.add(item.words);
-      else unidentified = true;
-    }
+    track_write(
+      slug,
+      added.length ? added : lines.map(read_remark).filter((item) => item?.note === note),
+    );
     const folder = slug.startsWith('in-projects/') ? slug.split('/')[1] : undefined;
     if (folder !== undefined && !projects.has(folder)) return fail('Use a saved project folder.');
     const chosen = new Set<(typeof routes)[number]>();
@@ -541,7 +568,9 @@ export function filing_tools(
     return reply({ slug, revision: saved.revision });
   };
   const failed = (words: string[]) =>
-    unidentified || held.size > 0 || words.some((quote) => unsaved.has(quote));
+    unidentified ||
+    [...held.keys()].some((slug) => !unsaved.has(slug)) ||
+    [...unsaved.values()].some((quotes) => words.some((quote) => quotes.has(quote)));
   return { command, failed, refused, filed, held };
 }
 

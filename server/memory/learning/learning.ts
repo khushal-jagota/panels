@@ -7,7 +7,7 @@ import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { is_record } from '../../core/records.ts';
 import { cleaned, removed_places } from './private.ts';
-import { plain } from './exact_words.ts';
+import { place_of, plain } from './exact_words.ts';
 import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
 import { clean_record } from '../secrets.ts';
@@ -507,7 +507,8 @@ export class Learning {
           '\nContext: ' +
           answers +
           '\nTheir words: ' +
-          JSON.stringify(text),
+          JSON.stringify(text) +
+          `\nMessage time (UTC): ${new Date(after.saved_at * 1000).toISOString()}`,
       ),
     );
   }
@@ -616,13 +617,22 @@ export class Learning {
         note,
         this.#read(read_definitions),
         ready.only_my_taste,
-        batch,
+        batch.map((point) => {
+          // A note can wait for filing across an update that added message times.
+          if (point.includes('\nMessage time (UTC):')) return point;
+          return point.replace(/^Their words: (".*")$/gm, (line, quoted) => {
+            const matches = words.filter(({ text }) => place_of(text, JSON.parse(quoted)) !== null);
+            return matches.length === 1
+              ? line + `\nMessage time (UTC): ${new Date(matches[0]!.at * 1000).toISOString()}`
+              : line;
+          });
+        }),
         filed_before || work.attempts > 0 || start > 0,
         projects.folders,
       );
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
-        text: text + '\n\n' + FINISH,
+        text,
         uses_memory: true,
         use: tools.command,
       });
@@ -684,7 +694,7 @@ export class Learning {
           );
         })
         .map(({ point }) => point);
-      remaining.push(...(tools.held.size && !left.length ? batch : left));
+      remaining.push(...left);
       if (start + batch_size < points.length)
         this.#queue.filed(work, this.#now, words, [
           ...remaining,
