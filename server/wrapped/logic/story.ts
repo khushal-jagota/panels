@@ -138,9 +138,9 @@ export function faults_of(story: Story, facts: MonthFacts): Fault[] {
       else wrong(`has a line of the size ${size}.`);
     }
     const counted = /“([^/”][^”]*)”/.exec(fact.tile[1])?.[1];
-    const told = straight(fill(lines.map(({ text }) => text).join(' '), facts));
-    if (counted && !told.includes(straight(counted)))
-      wrong(`does not say which words it counts: “${counted}”.`);
+    const title = straight(fill(lines.find(({ size }) => size === 'title')?.text ?? '', facts));
+    if (counted && /[“"]/.test(title) && !title.includes(straight(counted)))
+      wrong(`has a title that quotes other words than the ones it counts: “${counted}”.`);
     if (scene !== 'hits') continue;
     if (remarks?.length !== 5) wrong('needs five remarks.');
     for (const remark of remarks ?? []) check(id, `${id}, remark`, remark, LIMITS.remark);
