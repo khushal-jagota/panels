@@ -15,9 +15,9 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ai_forgot, character_of, i_dont_care, in_one_breath, own_phrase, project_that_waited, said_no_by_first_words, taking_so_long, times_of_no, who_is_right, who_you_are, word_that_went_away, words_for_one } from './picks.mjs';
+import { ai_forgot, character_of, i_dont_care, in_one_breath, own_phrase, project_that_waited, said_no_by_first_words, taking_so_long, times_of_no, who_is_right, who_you_are, words_for_one } from './picks.mjs';
 import { STRANGERS } from './strangers.mjs';
-import { bare, can_show, count, faults_of, fill, has_only_plain_words, is_usual, read_story, recipe, spread } from './words.mjs';
+import { bare, can_show, count, faults_of, fill, has_only_plain_words, read_story, recipe, spread } from './words.mjs';
 
 const HOME = homedir(), HERE = dirname(fileURLToPath(import.meta.url));
 const CLAUDE = process.env.CLAUDE_CONFIG_DIR || join(HOME, '.claude');
@@ -69,11 +69,15 @@ const answered = [];             // What the agents wrote to the person: { by, t
 const known = new Set();         // Chats whose words are already in a history file.
 const seen = new Set();          // A copied chat repeats its old messages. Each one counts once.
 const kept = new Set();          // Chats that still have the full record of the work.
+const used = new Map();          // What each request to a model took, in tokens: { t, all, again }
 let first = Infinity;            // When the records of the work start.
+let gone = 0;                    // The last time of a chat of Claude Code that is deleted.
 const at_time = (t) => { first = Math.min(first, t); };
 
 const type_in = (t, text, project, chat) => { if (in_year(t) && typeof text === 'string' && text.trim()) said.push({ by: 'person', t, text: text.trim(), project: place(project), chat }); };
 const answers = (t, text, chat) => { if (text?.trim()) answered.push({ by: 'agent', t, text: text.trim(), chat }); };
+/** A copied chat repeats its requests, and one request has a line for each part of its answer. Each request counts once. */
+const uses = (request, t, all, again) => { if (all > (used.get(request)?.all ?? 0)) used.set(request, { t: used.get(request)?.t ?? t, all, again }); };
 /** The name of a project is the last part of its folder. */
 const place = (folder) => (folder && folder !== HOME ? basename(folder.replace(/[\\/]+$/, '')) : '');
 
@@ -88,7 +92,7 @@ function read_claude() {
       const person = line.includes('"type":"user"');
       if ((!person && !line.includes('"type":"assistant"')) || line.includes('"type":"api-request')) continue;
       const t = time_of(line); if (!in_year(t)) continue;
-      at_time(t);
+      at_time(t); if (!person) claude_uses(line, t);
       if (helper || (person && line.includes('"tool_result"'))) continue;
       const one = parse(line), parts = one.message?.content ?? []; if (one.isSidechain) continue; kept.add(one.sessionId);
       if (one.type === 'user') {
@@ -102,20 +106,30 @@ function read_claude() {
       }
     }
   }
+  // Claude Code deletes old chats first. So a chat without a record is a deleted one only if no older chat still has its record.
+  const typed = said.filter((one) => known.has(one.chat) && !one.text.startsWith('/')), last = new Map(typed.map((one) => [one.chat, one.t]));
+  const oldest = [...last].reduce((least, [chat, t]) => (kept.has(chat) ? Math.min(least, t) : least), Infinity);
+  for (const one of typed) if (!kept.has(one.chat) && one.t < oldest) gone = Math.max(gone, one.t);
+}
+function claude_uses(line, t) {
+  const at = line.lastIndexOf('"usage":{'), message = line.indexOf('"message":{'); if (at < 0) return;
+  const numbers = line.toString('latin1', at, at + 900), of = (name) => Number(numbers.match(`"${name}":(\\d+)`)?.[1] ?? 0), again = of('cache_read_input_tokens');
+  uses(line.toString('latin1', message, message + 400).match(/"id":"([^"]+)"/)?.[1] ?? t, t, of('input_tokens') + of('cache_creation_input_tokens') + again + of('output_tokens'), again);
 }
 
 function read_codex() {
   const typed_in = new Map(), past = [];
   for (const line of existsSync(join(CODEX, 'history.jsonl')) ? lines(join(CODEX, 'history.jsonl')) : []) { const one = parse(line); past.push(one); known.add(one.session_id); }
   for (const file of oldest_first([...records(join(CODEX, 'sessions')), ...records(join(CODEX, 'archived_sessions'))])) {
-    let chat = '', project = '', by_person = false, helper = false;
+    let chat = '', oldest = '', project = '', by_person = false, helper = false;
     for (const line of lines(file)) {
-      if (!/"(session_meta|user_message|UserMessage|assistant)"/.test(line.toString('latin1', 0, 700))) continue;
+      if (!/"(session_meta|user_message|UserMessage|assistant|token_count)"/.test(line.toString('latin1', 0, 700))) continue;
       const t = time_of(line), one = parse(line), what = one.payload ?? {}, item = what.item ?? {};
       if (one.type === 'session_meta') {
-        if (chat) continue; // A copied chat holds the first lines of the old one too.
+        oldest = what.id; if (chat) continue; // A copied chat holds the first lines of the old one too.
         chat = what.id; project = what.cwd; typed_in.set(chat, project); helper = !!what.source && typeof what.source === 'object'; by_person = /^(cli|vscode)$/.test(what.source ?? 'cli') && what.originator !== 'panels'; continue;
       }
+      if (what.type === 'token_count') { const { total_token_usage: sum, last_token_usage: one } = what.info ?? {}; if (one) uses(`${oldest} ${sum?.total_tokens}`, t, one.total_tokens, one.cached_input_tokens); continue; }
       if (!in_year(t)) continue; at_time(t); kept.add(chat);
       const typed = what.type === 'user_message' || item.type === 'UserMessage';
       if (helper) continue; // It speaks with another agent, or copies the chat.
@@ -149,6 +163,24 @@ function covered() {
   return { month, from: Math.max(from >= TO ? 0 : from, +new Date(YEAR, month, 1)), name: month === 0 ? String(YEAR) : month === 11 ? 'December' : `${short(+new Date(YEAR, month, 1)).slice(2)} to Dec` };
 }
 
+/** Large numbers in words: 842 million. */
+const large = (n) => { const [size, name] = n >= 1e9 ? [1e9, ' billion'] : n >= 1e6 ? [1e6, ' million'] : [1, '']; return size === 1 ? count(Number(n.toPrecision(2))) : `${n / size < 10 ? Number((n / size).toFixed(1)) : count(Math.round(n / size))}${name}`; };
+/** What the work took, from the day on which every chat still has its record. */
+function tokens(page_from) {
+  const next_day = new Date(gone); next_day.setHours(24, 0, 0, 0);
+  const from = Math.max(page_from, gone && +next_day, Math.min(first, said[0]?.t ?? Infinity)), to = Math.min(TO - 1, Date.now()), rows = [...used.values()].filter((one) => one.t >= from && one.t <= to), sum = (name) => rows.reduce((all, one) => all + one[name], 0);
+  const all = sum('all'), again = Math.floor((100 * sum('again')) / all), typed = said.filter((one) => one.t >= from && !one.text.startsWith('/')).reduce((n, one) => n + one.text.trim().split(/\s+/).length, 0), days = Math.floor((to - from) / DAY) + 1;
+  if (!(all >= 1e6) || typed < 50 || days < 7) return null;
+  const by_day = days <= 62, a = new Date(from), at = (t) => { const d = new Date(t); return by_day ? Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / DAY) : d.getMonth() - a.getMonth(); };
+  const towers = Array(at(to) + 1).fill(0); for (const one of rows) towers[at(one.t)] += one.all;
+  const most = Math.max(...towers), best = towers.indexOf(most), top = by_day ? date(+new Date(a.getFullYear(), a.getMonth(), a.getDate() + best)) : new Date(YEAR, a.getMonth() + best, 1).toLocaleDateString('en-GB', { month: 'long' });
+  const values = { all: large(all), for_each_word: `about ${large(all / typed)}`, most: large(most), best: top }, late = from > page_from + DAY;
+  return { id: 'tokens', must: true, scenes: ['skyline'], tile: [values.all, late ? `tokens since ${short(from)}` : 'tokens'], values, draws: { days: towers, best, label: by_day ? short(+new Date(a.getFullYear(), a.getMonth(), a.getDate() + best)) : top.slice(0, 3) },
+    good_words: 'You got through {tokens.all} tokens. / That is {tokens.for_each_word} for each word that you typed.',
+    says: `The User got through ${values.all} tokens with the staff. That is ${values.for_each_word} for each word that the User typed in the same time. The most in one ${by_day ? 'day' : 'month'}: ${values.most}, ${by_day ? 'on' : 'in'} ${top}. The page says by itself, in a note, from when to when and what is counted. So write at most two lines.`,
+    counted: `All that we read and wrote, ${short(from)} to ${short(to)}.${again >= 50 ? ` ${again} of 100 were read again from the cache.` : ''}` };
+}
+
 const MOST = 8; // A story has at most eight screens.
 function review_facts() {
   said.sort((a, b) => a.t - b.t);
@@ -174,7 +206,7 @@ function review_facts() {
   ].filter(Boolean); };
   const near = [
     who_you_are(lead), who_is_right(together, can_quote), said_no_by_first_words(times_of_no(together)), words_for_one(together, can_quote),
-    word_that_went_away(said.filter(has_words), { from: time.from, to: TO }, can_quote, is_usual), ...from_words(time.from),
+    tokens(time.from), ...from_words(time.from),
   ].filter(Boolean);
   // First the time that the page covers. A story that is too small there can come from the older messages, and then the page says so.
   const start = Math.max(time.from, Math.min(said[0]?.t ?? Infinity, first)), older = said[0]?.t < time.from - 7 * DAY;
@@ -196,7 +228,7 @@ function review_facts() {
 const setting = (facts) => ({
   title: (name) => `Your ${name}: your performance review, by your agents`,
   staff: `The User works with coding agents. They are the staff, and this is the performance review of the User. The page covers ${facts.span}.${/^\d/.test(facts.name) ? '' : ' It does not cover the year, so do not write “year”.'}`,
-  scenes: { sign: 'a hanging sign turns over, once for each question, in order.', grid: 'one square for each time that the User said no. The ones in which the staff gave in turn a bright color.', spotlight: 'five characters in a row. A light finds the character of the User, who is also the reviewer.' },
+  scenes: { sign: 'a hanging sign turns over, once for each question, in order.', grid: 'one square for each time that the User said no. The ones in which the staff gave in turn a bright color.', spotlight: 'five characters in a row. A light finds the character of the User, who is also the reviewer.', skyline: 'one tower for each day, or for each month. A sun stands behind the highest one.' },
 });
 
 if (!process.argv[2]) {
@@ -220,7 +252,7 @@ At the end tell the User where the page is, in one or two sentences. Do not rete
   const facts = JSON.parse(readFileSync(join(HERE, 'facts.json'), 'utf8')), story = read_story(readFileSync(process.argv[2], 'utf8'));
   const wrong = faults_of(story, facts).map((fault) => fault.says), scenes = (story.screens ?? []).map((one) => one.scene), words = JSON.stringify(story).toLowerCase();
   for (const scene of new Set(scenes.filter((one, i) => scenes.indexOf(one) !== i))) wrong.push(`Two screens have the scene ${scene}. Take another fact for one of them.`);
-  for (const screen of story.screens ?? []) if (screen.lines?.length > 3) wrong.push(`${screen.fact} has more than three lines.`);
+  for (const screen of story.screens ?? []) { const most = facts.facts.find((fact) => fact.id === screen.fact)?.counted ? 2 : 3; if (screen.lines?.length > most) wrong.push(`${screen.fact} has more than ${count(most)} lines.`); }
   for (const name of [...facts.projects, ...facts.facts.flatMap((fact) => Object.keys(fact.hidden ?? {}).map((key) => fact.values[key].toLowerCase()))]) if (new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(words)) wrong.push(`The words name a project or a file of the User. Take the name out: ${name}`);
   const of = (id) => facts.facts.find((fact) => fact.id === id), plain = (text) => text.replace(/[“"][^”"]*[”"]/g, '');
   if (!/^\d/.test(facts.name) && /\byears?\b/i.test(plain([story.opening, story.ending, JSON.stringify(story.type).replaceAll('"', ' '), ...(story.screens ?? []).flatMap((one) => [...(one.lines ?? []).map((line) => line.text), ...(one.remarks ?? [])])].join(' ').replace(/\{[^}]*\}/g, '')))) wrong.push(`The page covers ${facts.span}. Do not write “year”.`);
@@ -237,7 +269,7 @@ At the end tell the User where the page is, in one or two sentences. Do not rete
     month: facts.month, name: facts.name, names, staff: [], casting: facts.casting, opening: say(story.opening), ending: say(story.ending),
     words: { kicker: `Your performance review, ${facts.span}.`, word: 'performance-review', credit: 'Reviewed by the {lead}', title: 'Your performance review', address: 'regularstaff.com/review', call: 'Get yours. You only need Claude Code or Codex.' }, last: facts.late_start ? `Your ${facts.name}, since ${facts.late_start}` : '',
     screens: story.screens.map((one) => ({ fact: one.fact, scene: one.scene, draws: of(one.fact).draws, lead: of(one.fact).cast ?? null, remarks: one.remarks?.map(say),
-      lines: [...one.lines.map((line) => ({ size: line.size, text: say(line.text) })), ...(of(one.fact).longer ? [{ size: 'note', text: `Since ${facts.older}.` }] : [])] })),
+      lines: [...one.lines.map((line) => ({ size: line.size, text: say(line.text) })), ...(of(one.fact).longer ? [{ size: 'note', text: `Since ${facts.older}.` }] : []), ...(of(one.fact).counted ? [{ size: 'note', text: of(one.fact).counted }] : [])] })),
     type: { name: say(story.type.name), because: story.type.because.map(say), turn: say(story.type.turn) },
     tiles: [[facts.numbers[0].value, facts.numbers[0].label], ...tiled.map((one) => of(one.fact).tile)],
   };

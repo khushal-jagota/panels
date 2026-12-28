@@ -134,13 +134,41 @@
    ]
   },
   {
-   "fact": "word_that_went_away",
-   "scene": "gone",
+   "fact": "tokens",
+   "scene": "skyline",
    "draws": {
-    "word": "sidebar",
-    "then": "May",
-    "now": "December",
-    "n": 24
+    "days": [
+     5505475,
+     3547530,
+     0,
+     568794,
+     9505905,
+     0,
+     837657,
+     1587130,
+     347744,
+     9946834,
+     1647281,
+     67213,
+     0,
+     232972,
+     545058,
+     4293998,
+     0,
+     3422388,
+     621697,
+     217364,
+     0,
+     729564,
+     864096,
+     599852,
+     1186535,
+     187978,
+     47381,
+     0
+    ],
+    "best": 9,
+    "label": "10 Dec"
    },
    "lead": {
     "job": "writing"
@@ -148,11 +176,15 @@
    "lines": [
     {
      "size": "title",
-     "text": "In May you wrote “sidebar” in 24 messages."
+     "text": "You got through 47 million tokens."
     },
     {
      "size": "turn",
-     "text": "In December, in none."
+     "text": "That is about 68,000 for each word that you typed."
+    },
+    {
+     "size": "note",
+     "text": "All that we read and wrote, 1 Dec to 28 Dec. 92 of 100 were read again from the cache."
     }
    ]
   }
@@ -188,8 +220,8 @@
    "in one sentence"
   ],
   [
-   "0",
-   "times “sidebar”"
+   "47 million",
+   "tokens"
   ]
  ]
 }
