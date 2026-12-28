@@ -430,7 +430,6 @@ test('the line for a new home address finds the machine code from its start file
           server_url: 'https://old.example',
           revision: 'a'.repeat(40),
           home,
-          node_executable: process.execPath,
         },
         runtime,
       ),

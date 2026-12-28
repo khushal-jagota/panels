@@ -19,7 +19,7 @@ const PAGE = `<form data-answers>
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 /** Open the page as a frame does: its script talks to the page around it, which is this window. */
-async function open(scope: string, html = PAGE): Promise<() => void> {
+async function open(scope: string, html = PAGE, meanwhile = () => {}): Promise<() => void> {
   document.title = "Settings";
   document.body.innerHTML = html;
   delete (globalThis as Record<string, unknown>).panelsAnswers;
@@ -37,6 +37,7 @@ async function open(scope: string, html = PAGE): Promise<() => void> {
   }) as typeof window.postMessage);
   const watch = vi.spyOn(MutationObserver.prototype, "observe");
   (0, eval)(script);
+  meanwhile();
   await settle();
   return () => {
     for (const observer of watch.mock.contexts) (observer as MutationObserver).disconnect();
@@ -69,6 +70,18 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   expect(answersIn(scope).text).toBe(text);
   expect([one('[value="Cards"]').getAttribute("aria-pressed"), one<HTMLInputElement>('[value="Machines"]').checked, one<HTMLTextAreaElement>("textarea").value])
     .toEqual(["true", false, "One\nTwo"]);
+  close();
+
+  // The person types before the kept answers come back.
+  close = await open(scope, PAGE, () => {
+    const box = one<HTMLTextAreaElement>("textarea");
+    box.value = "Three";
+    const typed = new Event("input", { bubbles: true });
+    Object.defineProperty(typed, "isTrusted", { value: true });
+    box.dispatchEvent(typed);
+  });
+  expect(one<HTMLTextAreaElement>("textarea").value).toBe("Three");
+  expect(answersIn(scope).text).toBe(text.replace("One\n  Two", "Three"));
   close();
 
   expect(noteWithAnswers("", text)).toBe(text);

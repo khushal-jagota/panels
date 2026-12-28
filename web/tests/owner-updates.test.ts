@@ -1,5 +1,6 @@
 import { usedOnAnotherDay } from "../src/lib/phone/installedApp.svelte";
 import { showStoppedCard } from "../src/lib/connections/stopped";
+import { wrappedCard } from "../src/lib/wrapped/month.svelte";
 import { sidebarQueue, sidebarRequests, type SidebarCard } from "../src/lib/sidebarCards";
 import { offerTimeLeft } from "../src/lib/stickers/offer";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -53,7 +54,7 @@ function setupRequests(press: () => void) {
 }
 
 describe("the update cover and sidebar", () => {
-  it("shows one sidebar card through an outage, an update, dismissal and completion on another device, and dates the sticker offer", () => {
+  it("shows one sidebar card through an outage, an update, dismissal and completion on another device, dates the sticker offer, and carries a month from its offer to its page", () => {
     const failed = at("failed", { attempt, allowed_actions: ["retry"] });
     expect(updatePresentation({ ...base, status: undefined }).state).toBeNull();
     expect(updatePresentation({ ...base, status: at("not_checked") }).state).toBeNull();
@@ -130,6 +131,37 @@ describe("the update cover and sidebar", () => {
       offerTimeLeft({ now: start + days * day, oldestManager: start, managers, shownAt: shown === null ? null : start + shown * day }) / day;
     expect([left(13), left(14), left(14, null, 1)]).toEqual([0, 1, 0]);
     expect([left(14.25, 14), left(15, 14), left(73, 14), left(74, 14)]).toEqual([.75, 0, 0, 1]);
+
+    // A month: the offer, the work without a way to close it, a failure, and the card that stays until somebody opens the page.
+    const december = { month: "2026-12", name: "December", type: null, tokens: 25_000 }, wrap = vi.fn(), openPage = vi.fn();
+    const month = (change: object, waits: string | null = null) =>
+      wrappedCard({ offer: december, months: [december], running: null, failed: null, agent: { key: "sample", label: "Sample" }, missing: null, ...change }, waits, { wrap, open: openPage });
+    expect(month({ offer: null })).toBeNull();
+    const offered = month({})!;
+    expect(offered).toMatchObject({ kind: "offer", title: "Your December, wrapped", line: "Sample uses about 25,000 tokens", action: "Wrap it" });
+    offered.press!();
+    expect(wrap).toHaveBeenCalledWith("2026-12", "sample");
+    const nobody = (looking: boolean, silent: string[] = []) => month({ agent: null, offer: { ...december, tokens: null }, missing: { looking, agents: ["Sample", "Other"], silent } });
+    expect(nobody(false)).toMatchObject({ line: "Sample or Other must be signed in", action: "Sign in" });
+    expect(nobody(true)).toMatchObject({ line: "Looking for your agent…" });
+    expect(nobody(true)!.action).toBeUndefined();
+    expect(nobody(false, ["Sample"])).toMatchObject({ line: "Sample does not answer", action: "Look at it" });
+    expect(month({ running: { month: "2026-12", name: "December", step: "writing" } })).toMatchObject({ id: offered.id, phase: "running", running: "Writing it…" });
+    expect(month({ running: { month: "2026-11", name: "November", step: "writing" } })).toBeNull();
+    expect(month({ failed: { month: "2026-12", name: "December", problem: "usage_limit", agent: "Sample" } }))
+      .toMatchObject({ title: "December is not wrapped yet", line: "Sample reached its limit.", action: "Try again" });
+    expect(month({ failed: { month: "2026-12", name: "December", problem: "signed_out", agent: "Other" } }))
+      .toMatchObject({ title: "Other is signed out", line: "Sample uses about 25,000 tokens" });
+    const made = { offer: null, months: [{ ...december, type: "The Goat Keeper", tokens: null }] };
+    expect(month(made)).toBeNull();
+    const ready = month(made, "2026-12")!;
+    const fifth = open();
+    vi.useFakeTimers();
+    fifth.show([ready]);
+    vi.advanceTimersByTime(60_000);
+    expect(get(fifth)).toBe(ready);
+    ready.press!();
+    expect(openPage).toHaveBeenCalledWith("2026-12");
 
     // The invitation to install waits for the second day on which this browser opens the app.
     const days = new Map<string, string>();

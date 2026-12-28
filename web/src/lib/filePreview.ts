@@ -13,7 +13,10 @@ export type ConversationViewerTarget = Extract<FilePreviewTarget, { kind: "conve
 /** A file that a #/preview address can name. */
 export type ViewerFile = ManagedFileTarget | ConversationViewerTarget;
 
-export type ViewerTarget = ViewerFile | AppPreview;
+/** HTML that has no file, such as HTML in a chat message. */
+export type LivePageTarget = { kind: "live-page"; id: string; name: string };
+
+export type ViewerTarget = ViewerFile | AppPreview | LivePageTarget;
 
 export type FilePreviewTarget =
   | { kind: "ticket-file"; ticketId: string; path: string; htmlSearch?: string; htmlHash?: string }
@@ -207,6 +210,7 @@ export function chiefFileTarget(
 
 export function previewQuery(target: ViewerTarget): string {
   if (target.kind === "app-preview") return `source=app&url=${encodeURIComponent(target.href)}`;
+  if (target.kind === "live-page") return `source=page&id=${target.id}`;
   if (target.kind === "conversation-file") {
     return `source=conversation&href=${encodeURIComponent(target.href)}&name=${encodeURIComponent(target.fileName)}`;
   }

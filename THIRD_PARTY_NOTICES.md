@@ -71,6 +71,27 @@ Copyright 2020 The Archivo Project Authors. Licensed under the SIL Open Font Lic
 The full licence text is retained in [third_party/archivo/LICENSE.txt](third_party/archivo/LICENSE.txt).
 
 
+## Abril Fatface
+
+The large words of Your month, wrapped are set in Abril Fatface, self-hosted as `assets/fonts/AbrilFatface-Regular.ttf`
+(sha256 `5971d4a3758a922a9fedc7f6fb825a96341a2e718c45a4b2c9a6b417c8c4dbe9`). It is unmodified, because "Abril" and
+"Abril Fatface" are reserved font names.
+
+Source: https://github.com/googlefonts/abrilfatface, commit `9d1486e10152a225e46f9d1f787410d7d269015e`
+
+Copyright (c) 2011, TypeTogether. Licensed under the SIL Open Font License, Version 1.1.
+The full licence text is retained in [third_party/abril-fatface/LICENSE.txt](third_party/abril-fatface/LICENSE.txt).
+
+## Figtree
+
+The small words of Your month, wrapped are set in Figtree, self-hosted as `assets/fonts/Figtree-Variable.ttf`
+(sha256 `26ad3db9b31ff7dde67a91ff515d022d2f495cd506590699cf264f0bfe6fb714`), the unmodified variable font `Figtree[wght].ttf`.
+
+Source: https://github.com/googlefonts/figtree, commit `032dfa7fe219ef3a02890d6d3add84eacc9aebfe`
+
+Copyright 2022 The Figtree Project Authors. Licensed under the SIL Open Font License, Version 1.1.
+The full licence text is retained in [third_party/figtree/LICENSE.txt](third_party/figtree/LICENSE.txt).
+
 ## d3-dsv
 
 ```text

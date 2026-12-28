@@ -7,7 +7,7 @@ const { createHash } = require('node:crypto');
 const { desktopRelease, newestDesktopRelease } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/logic.js'));
 const { windowlessInstall } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/lifecycle.js'));
 
-test('desktop release selection ignores server releases, drafts, and prereleases regardless of listing order', () => {
+test('desktop release selection ignores server releases, drafts, and prereleases regardless of listing order and checks Linux signatures', async () => {
   const candidates = [
     ['desktop-v0.0.9', false, false], ['release-99999', false, false],
     ['desktop-v0.0.12', true, false], ['desktop-v0.0.11', false, true],
@@ -15,6 +15,8 @@ test('desktop release selection ignores server releases, drafts, and prereleases
   ].map(args => desktopRelease(...args)).filter(Boolean);
   assert.equal(newestDesktopRelease(candidates).tag, 'desktop-v0.0.10');
   assert.equal(newestDesktopRelease([]), null);
+  const { checkLinuxUpdates } = await import('../../../scripts/linux-key-checks.mjs');
+  checkLinuxUpdates(require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/linux_signature.js')).verifyLinuxUpdate);
 });
 
 test('a download needs ten continuous windowless minutes, reopening resets them, and quit cancels installation', () => {

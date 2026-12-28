@@ -1,0 +1,218 @@
+{
+ "month": "2026-12",
+ "name": "December",
+ "names": [
+  [
+   "dotfiles",
+   "one project"
+  ],
+  [
+   "README.md",
+   "one file"
+  ]
+ ],
+ "staff": [],
+ "casting": {
+  "seed": 326073044,
+  "habits": [
+   "asks",
+   "short"
+  ],
+  "jobs": [
+   "reading",
+   "writing",
+   "searching",
+   "commands",
+   "testing",
+   "git",
+   "web",
+   "helpers"
+  ]
+ },
+ "opening": "You said “try again” 8 times. This is about you.",
+ "ending": "You can say “continue” now.",
+ "words": {
+  "kicker": "Your performance review, 1 Dec to 27 Dec. Reviewer: the {lead}",
+  "word": "performance-review",
+  "credit": "Reviewed by the {lead}",
+  "title": "Your performance review",
+  "address": "regularstaff.com/review",
+  "call": "Get yours. You only need Claude Code or Codex."
+ },
+ "last": "",
+ "screens": [
+  {
+   "fact": "top_five",
+   "scene": "hits",
+   "draws": {
+    "rows": [
+     {
+      "word": "yes",
+      "count": "16"
+     },
+     {
+      "word": "try again",
+      "count": "8"
+     },
+     {
+      "word": "ok do it",
+      "count": "6"
+     },
+     {
+      "word": "continue",
+      "count": "6"
+     },
+     {
+      "word": "still broken",
+      "count": "4"
+     }
+    ]
+   },
+   "lead": null,
+   "remarks": [
+    "We took that as a yes.",
+    "We tried again.",
+    "We did it.",
+    "We had stopped.",
+    "We looked at it again."
+   ],
+   "lines": [
+    {
+     "size": "title",
+     "text": "The message you sent us most is one word long."
+    },
+    {
+     "size": "note",
+     "text": "“still broken” made the list too."
+    }
+   ]
+  },
+  {
+   "fact": "one_message",
+   "scene": "grid",
+   "draws": {
+    "all": 24,
+    "some": 11
+   },
+   "lead": {
+    "job": "searching",
+    "name": "searched"
+   },
+   "lines": [
+    {
+     "size": "title",
+     "text": "You started 24 conversations with us."
+    },
+    {
+     "size": "turn",
+     "text": "In 11 conversations, you wrote once and left."
+    }
+   ]
+  },
+  {
+   "fact": "forget",
+   "scene": "pile",
+   "draws": {
+    "n": 62,
+    "mark": "/clear"
+   },
+   "lead": null,
+   "lines": [
+    {
+     "size": "title",
+     "text": "You made us forget the whole conversation 62 times."
+    },
+    {
+     "size": "turn",
+     "text": "Then we started from nothing."
+    },
+    {
+     "size": "note",
+     "text": "Since 16 January."
+    }
+   ]
+  },
+  {
+   "fact": "you_are_right",
+   "scene": "towers",
+   "draws": {
+    "a": 24,
+    "b": 0,
+    "labels": [
+     "us",
+     "you"
+    ]
+   },
+   "lead": {
+    "job": "testing",
+    "name": "ran tests"
+   },
+   "lines": [
+    {
+     "size": "title",
+     "text": "We told you “you are right” in 24 messages."
+    },
+    {
+     "size": "turn",
+     "text": "Messages where you told us: none."
+    }
+   ]
+  },
+  {
+   "fact": "longest_shift",
+   "scene": "clock",
+   "draws": {
+    "hours": 3.5166666666666666
+   },
+   "lead": {
+    "job": "commands",
+    "name": "ran commands"
+   },
+   "lines": [
+    {
+     "size": "title",
+     "text": "On 5 December, one of us worked 3 hours 31 minutes without a word from you."
+    },
+    {
+     "size": "turn",
+     "text": "Your December requests include “test the export but slower”."
+    }
+   ]
+  }
+ ],
+ "type": {
+  "name": "The Loyal Deserter",
+  "because": [
+   "You left 11 conversations after one message.",
+   "You left one of us alone at work for 3 hours 31 minutes.",
+   "You came back to a project after 61 days."
+  ],
+  "turn": "You go quiet, and then you come back."
+ },
+ "tiles": [
+  [
+   "88",
+   "messages from you"
+  ],
+  [
+   "10 times",
+   "one file changed"
+  ],
+  [
+   "79 days",
+   "of reading"
+  ],
+  [
+   "3h 31m",
+   "longest shift"
+  ],
+  [
+   "11",
+   "chats with one message"
+  ],
+  [
+   "24 to 0",
+   "“you are right”"
+  ]
+ ]
+}

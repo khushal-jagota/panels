@@ -52,6 +52,7 @@ import {
 import {
   judge_presence,
   lease_changes_presence_signal,
+  machine_takes_managers,
   next_presence_change_ms,
 } from './logic/presence.ts';
 import type { SqliteCommandMailbox } from './home_mailbox.ts';
@@ -244,7 +245,9 @@ export class MachinePresenceService {
     await Promise.resolve();
     const { accepted, settled, now, announce } = written;
     const returned =
-      accepted.new_incarnation || judge_presence(accepted.previous, now).presence !== 'present';
+      accepted.new_incarnation ||
+      judge_presence(accepted.previous, now).presence !== 'present' ||
+      (accepted.previous?.lease?.admission_stopped === true && !request.admission_stopped);
     const kept = this.get_record();
     if (
       kept === null ||
@@ -531,6 +534,9 @@ export class MachinePresenceService {
   }
   is_present(): boolean {
     return this.judgement().presence === 'present';
+  }
+  takes_managers(): boolean {
+    return machine_takes_managers(this.get_record(), this.clock());
   }
   supports_backend_controls(operation?: BackendRequest['operation']): boolean {
     const record = this.get_record();

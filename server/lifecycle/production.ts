@@ -32,6 +32,7 @@ import { self_improving_staff_is_shown } from '../memory/shown.ts';
 import type { ProductionBackendBindings } from './production_bindings.ts';
 import type { ShutdownCompletion } from './contracts.ts';
 import { create_small_agent } from '../small_agent/index.ts';
+import { create_wrapped_writer } from '../wrapped/composition.ts';
 
 export interface ProductionServerDependencies {
   readonly backends: Partial<ProductionBackendBindings>;
@@ -100,6 +101,7 @@ export async function start_production_server(
       createMemory: (context) =>
         memory.create_memory({ ...context, announce: () => context.changes.emit() }),
     }),
+    createWrappedWriter: create_wrapped_writer,
     createSmallAgent: (context) =>
       create_small_agent(bindings.drivers, context.one_shot_children, process.env),
     async createEnvironments(context) {

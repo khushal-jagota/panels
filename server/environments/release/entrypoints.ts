@@ -41,7 +41,6 @@ export async function write_app_entrypoints(
   app_sha: string,
   dependencies: ReleaseBuildDependencies,
   execution: ReleaseExecution,
-  target: RuntimeTarget,
 ): Promise<void> {
   const root = await realpath(app_root);
   await validate_app_tree(root);
@@ -52,9 +51,7 @@ export async function write_app_entrypoints(
     process.platform === 'darwin'
       ? ' DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH'
       : '';
-  const host_node = target.system === 'linux' && target.role === 'executor';
-  const node = host_node ? 'node' : '"$root/node/bin/node"';
-  const node_environment = host_node ? '' : 'export PATH="$root/node/bin:$PATH"\n';
+  const node = '"$root/node/bin/node"';
   const prefix =
     '#!/bin/sh\nset -eu\n' +
     'case "$0" in */*) script_dir=${0%/*};; *) script_dir=.;; esac\n' +
@@ -78,7 +75,7 @@ export async function write_app_entrypoints(
     join(root, 'bin/panels'),
     prefix +
       'export PLAN_APP_ROOT="$root"\n' +
-      node_environment +
+      'export PATH="$root/node/bin:$PATH"\n' +
       start_bundled +
       `PLAN_APP_SHA=$(${node} -e 'const m=require(process.argv[1]);if(!/^[0-9a-f]{40}$/.test(m.app_sha))throw Error("Invalid application revision");process.stdout.write(m.app_sha)' "$root/manifest.json")\n` +
       'export PLAN_APP_SHA\n' +
@@ -138,9 +135,8 @@ export async function launch_app(
     ambient,
     process.platform === 'darwin' ? MAC_HOME : undefined,
   );
-  const version = /^22\.(\d+)\.(\d+)$/.exec(process.versions.node);
-  if (!version || Number(version[1]) < 18)
-    throw new AppValidationError('Node launcher requires Node 22 >=22.18.0');
+  if (!process.versions.node.startsWith('26.'))
+    throw new AppValidationError('Node launcher requires Node 26');
   const target = args.mode === 'foreground' ? 'foreground_main.ts' : 'managed_main.ts';
   return execve(
     process.execPath,

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -209,18 +209,6 @@ export class Brain {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
-  /** Keeps a picture with a page. The bytes stay out of the search. */
-  async keep_file(slug: string, name: string, bytes: Uint8Array): Promise<void> {
-    const { gbrain } = this.#ready();
-    const folder = mkdtempSync(join(this.#options.folder.temporary, 'file-'));
-    try {
-      const path = join(folder, name);
-      writeFileSync(path, bytes, { mode: 0o600 });
-      await gbrain.must(['files', 'upload', path, '--page', slug]);
-    } finally {
-      await rm(folder, { recursive: true, force: true });
-    }
-  }
   /**
    * GBrain counts a link in the text of a page only after its sweep. The answer has one line for
    * each link back that is missing: the page that needs it, and the page that it must name.
@@ -371,11 +359,7 @@ export class Brain {
     const silent = sizes.find((_, index) => !answers[index]);
     if (silent) throw new SilentModel(silent);
   }
-  #gbrain(
-    postgres: MemoryPostgres,
-    { search, answers }: BrainSettings,
-    models: ChosenModels | null,
-  ): GBrain {
+  #gbrain(postgres: MemoryPostgres, { search, answers }: BrainSettings): GBrain {
     const { programs, folder, children, home_environment } = this.#options;
     return new GBrain({
       program: programs!.gbrain,
@@ -386,7 +370,6 @@ export class Brain {
       home_environment,
       answers,
       search,
-      models,
     });
   }
 
@@ -437,7 +420,7 @@ export class Brain {
         source_ports: {},
       });
     } else if (version === null) await postgres.create_database();
-    const gbrain = (running.gbrain = this.#gbrain(postgres, settings, null));
+    const gbrain = (running.gbrain = this.#gbrain(postgres, settings));
     const init = ['init', '--no-embedding', '--non-interactive', '--json'];
     if (restored) {
       // The setup refuses a database whose record still names the old page folder.
@@ -495,7 +478,7 @@ export class Brain {
   async #configure(running: RunningBrain, settings: BrainSettings): Promise<void> {
     const are_first_models = settings.models !== null && running.models === null;
     const models = (running.models = settings.models ?? running.models);
-    const gbrain = (running.gbrain = this.#gbrain(running.postgres, settings, models));
+    const gbrain = (running.gbrain = this.#gbrain(running.postgres, settings));
     const wanted: Record<string, string> = {
       'memory.auto_writeback': 'off',
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
@@ -592,11 +575,7 @@ export class Brain {
   async #change_search_service(running: RunningBrain, settings: BrainSettings): Promise<void> {
     const service = settings.search?.service ?? null;
     try {
-      const without_key = this.#gbrain(
-        running.postgres,
-        { ...settings, search: null },
-        running.models,
-      );
+      const without_key = this.#gbrain(running.postgres, { ...settings, search: null });
       await without_key.allow_search_data(service !== null);
       if (service !== null) await running.gbrain.move_search_data(service, 'prepare');
       this.#update_state({ applied_search_service: service, applied_search_key: null });

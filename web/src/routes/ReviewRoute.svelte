@@ -9,6 +9,7 @@
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
+  import { openPage } from "../lib/proposalCard/openPages.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import { navigationWorkingAgentCount, reviewProposalDetailMatches, reviewProposalIdentity } from "../lib/navigation/presentation";
   import { navigationApplication } from "../lib/navigation/application.svelte";
@@ -640,12 +641,15 @@
   });
   $effect(() => () => { reviewSeams.show(null); });
   let wasCovered = false;
+  /** The file viewer shows a page of the card itself. A new card would lose it. */
+  let hasPageOfCard = false;
   $effect.pre(() => {
     const isCovered = Boolean(artifact.shown);
     untrack(() => {
-      if (wasCovered && !isCovered) coverEpoch += 1;
+      if (wasCovered && !isCovered && (!hasPageOfCard || deck.layerExit === "under")) coverEpoch += 1;
       if (!wasCovered && isCovered) {
         layerOpening += 1;
+        hasPageOfCard = openPage(artifact.shown!) !== undefined;
         partsBeforeFile = new Set(cardParts.map(({ id }) => id));
       }
       wasCovered = isCovered;
@@ -851,7 +855,7 @@
 <div class="review-root" data-review-root bind:this={rootElement} onscrollcapture={cardScrolled}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
+  <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed && !openPage(artifact.shown)) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
       <ResourceState shape="block" layout="fill" loading={!opened} hasData={opened} loadingText="Loading review...">
         {#if opened}
         <ReviewDeck {deck} view={viewKey} final={showFinal}>

@@ -43,7 +43,7 @@
   }
 
   let frame = $state<SealedFrame>();
-  export function openFull(): void { frame?.openFull(); }
+  export function openPage(event: MouseEvent): void { frame?.openPage(event); }
 </script>
 
 {#snippet dots(count: number)}

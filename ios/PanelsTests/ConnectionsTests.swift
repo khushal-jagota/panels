@@ -78,7 +78,7 @@ final class ConnectionsTests: XCTestCase {
     }
 
     // Risk: a person ends the logins of their own terminals and does not know it, or reads it about another service.
-    func testOnlyAGitHubCodeAsksAboutEveryMachine() {
+    func testOnlyAGitHubCodeAsksAboutEveryMachine() throws {
         let question = { (service: String, authType: String) in
             ConnectionAccount(accountId: "a", service: service, serviceName: service, name: nil, authType: authType, permission: "changes",
                               state: "active", stoppedAt: nil, scripts: []).disconnectQuestion
@@ -86,6 +86,12 @@ final class ConnectionsTests: XCTestCase {
         XCTAssertEqual(question("github", "short_code"), "Disconnect GitHub on every machine? This can also sign out gh in your own terminals.")
         for (service, authType) in [("github", "api_key"), ("gmail", "oauth2")] {
             XCTAssertEqual(question(service, authType), "Disconnect for every agent?")
+        }
+        // An older home sends no note. A newer one says who can still use a disconnected key.
+        let wire = #"{"account_id":"a","service":"gmail","service_name":"Gmail","name":null,"auth_type":"api_key","permission":"none","state":"active","stopped_at":null,"scripts":[]"#
+        for (note, words) in [("", ""), (#","disconnect_note":null"#, ""), (#","disconnect_note":"Mac 1 is away.""#, " Mac 1 is away.")] {
+            let account = try APIClient.decoder().decode(ConnectionAccount.self, from: Data((wire + note + "}").utf8))
+            XCTAssertEqual(account.disconnectQuestion, "Disconnect for every agent?" + words)
         }
     }
 

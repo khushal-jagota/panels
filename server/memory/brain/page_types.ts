@@ -17,6 +17,8 @@ phases: []
 page_types:
   - {name: lesson, primitive: concept, path_prefixes: [lessons/], aliases: [], extractable: false, expert_routing: false}
   - {name: taste, primitive: concept, path_prefixes: [taste/], aliases: [], extractable: false, expert_routing: false}
+  - {name: way-of-working, primitive: concept, path_prefixes: [how-we-work/], aliases: [], extractable: false, expert_routing: false}
+  - {name: project-lesson, primitive: concept, path_prefixes: [in-projects/], aliases: [], extractable: false, expert_routing: false}
   - {name: stage, primitive: concept, path_prefixes: [guidance/], aliases: [], extractable: false, expert_routing: false}
   - {name: worker-type, primitive: concept, path_prefixes: [worker-types/], aliases: [], extractable: false, expert_routing: false}
 link_types: []

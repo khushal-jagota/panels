@@ -194,7 +194,7 @@ function darwin_entry_status(parent: number, name: string): Buffer {
   require_relative_component(name);
   if (process.platform !== 'darwin' || !['x64', 'arm64'].includes(process.arch))
     throw new Error('Relative entry metadata requires the Darwin LP64 ABI');
-  // struct stat is 144 bytes: dev_t at 0, mode_t at 4 and ino64_t at 8.
+  // struct stat is 144 bytes: dev_t at 0, mode_t at 4, ino64_t at 8 and uid_t at 16.
   const bytes = Buffer.alloc(144);
   const symbol = process.arch === 'x64' ? 'fstatat$INODE64' : 'fstatat';
   let fstatat = functions.get(symbol);
@@ -211,6 +211,7 @@ export function stat_darwin_entry(parent: number, name: string) {
     dev: bytes.readUInt32LE(0),
     ino: Number(bytes.readBigUInt64LE(8)),
     mode: bytes.readUInt16LE(4),
+    uid: bytes.readUInt32LE(16),
   };
 }
 /** Match Node's bigint fstat version without opening the entry or following a symlink. */
@@ -233,6 +234,12 @@ export function mkdir_relative(parent: number, name: string, mode = 0o700): void
   const mode_type = native_platform() === 'darwin' ? 'uint16_t' : 'unsigned int';
   const mkdirat = native(`int mkdirat(int dirfd, const char *path, ${mode_type} mode)`);
   checked('mkdirat', () => mkdirat(parent, native_path_argument(name), mode));
+}
+/** Darwin changes the entry itself, never the target of a link. */
+export function chmod_relative(parent: number, name: string, mode: number): void {
+  require_relative_component(name);
+  const fchmodat = native('int fchmodat(int dirfd, const char *path, uint16_t mode, int flags)');
+  checked('fchmodat', () => fchmodat(parent, native_path_argument(name), mode, 0x20));
 }
 const unlinkat_signature = 'int unlinkat(int dirfd, const char *path, int flags)';
 export function unlink_relative(parent: number, name: string, missing_ok = false): void {

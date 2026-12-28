@@ -1,3 +1,4 @@
+import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -40,7 +41,6 @@ import type { MemorySearch } from './search/search.ts';
 import { days_after, first_night, is_time_zone, local_time, night_is_due } from './night.ts';
 import { problem_words } from './problem_words.ts';
 
-const AGENT_LIMIT_SECONDS = 1800;
 const CHECK_SECONDS = 60;
 const LONGEST_DOWNLOAD_WAIT_SECONDS = 60 * 60;
 const READ_SECONDS = 15 * 60;
@@ -261,7 +261,15 @@ export class MemoryService {
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
     this.#admit(caller);
     if (name === 'get_raw_data') this.#admit_original(caller, input);
-    return this.#options.brain.use(name, input);
+    const answer = await this.#options.brain.use(name, input);
+    if (
+      !answer.is_error &&
+      name === 'get_page' &&
+      is_record(input) &&
+      /^(taste|how-we-work|in-projects|lessons)\//.test(String(input.slug))
+    )
+      return { ...answer, notices: [...answer.notices, LEARNED_GIVES_NO_RIGHT] };
+    return answer;
   }
   /**
    * What an agent gets without a search. Null when there is nothing, and a problem is nothing.
@@ -312,6 +320,9 @@ export class MemoryService {
 
   // For the learning, the only part of Panels that works in the memory by itself.
 
+  get enabled(): boolean {
+    return this.#choices?.enabled === true;
+  }
   /** What the person chose, while GBrain and the two models can work. Null otherwise. */
   get ready(): (Pick<MemoryChoices, 'only_my_taste' | 'time_zone'> & { on_since: number }) | null {
     const choices = this.#choices;
@@ -329,18 +340,12 @@ export class MemoryService {
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
   }
-  keep_file(slug: string, name: string, bytes: Uint8Array): Promise<void> {
-    return this.#options.brain.keep_file(slug, name, bytes);
-  }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
   }
   async run_agent(work: Omit<AgentWork, 'signal'>): Promise<AgentAnswer> {
     const { agents, agent_tokens } = this.#options;
-    const signal = AbortSignal.any([
-      this.#working.signal,
-      AbortSignal.timeout(AGENT_LIMIT_SECONDS * 1000),
-    ]);
+    const signal = this.#working.signal;
     const answer = await agents.run(model_choices(this.#choices!), { ...work, signal });
     agent_tokens.add(answer.input_tokens + answer.output_tokens, this.#now);
     return answer;

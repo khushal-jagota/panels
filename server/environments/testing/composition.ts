@@ -24,6 +24,7 @@ export function create_test_environment_operations(
       stage_snapshot: async () => unavailable(),
       prepare: unavailable,
       launch: async () => unavailable(),
+      has_ended: async () => unavailable(),
     },
     create_machine: (mac_context) => ({
       service: mac_context.signal.aborted

@@ -2,11 +2,14 @@
  * Risk: every agent of a home needs the same sign-in after an update. Then Review shows a row and
  * sends an alert for each of them, and each row hides a later question of its chat.
  */
+import { randomUUID } from 'node:crypto';
 import { expect, vi } from 'vitest';
 import { connection_cards } from '../cards/data.ts';
 import { create_connections } from '../compose.ts';
 import { mark_restored, restore_is_settled, unsettled_restore_of_home } from '../restored.ts';
 import { connection_paths } from '../vault.ts';
+import type { Vault } from '../vault.ts';
+import { create as create_key_request } from '../keys/requests/actions.ts';
 import { InventedConnector } from './invented_connector.ts';
 import type { ConnectionCard } from '../../shared/conversationView.ts';
 import { ConversationStartRequest, PromptDeliveryStarted } from '../../conversation/contracts.ts';
@@ -268,6 +271,30 @@ async function home(chats: number, managers = 0) {
       await connect();
       stopped.mockRestore();
     },
+    /** The server stops after the first card is closed, and before the first message. */
+    connect_and_stop_at_the_cards: async () => {
+      const save = core.record_events_transaction.bind(core);
+      const saves = vi.spyOn(core, 'record_events_transaction');
+      saves.mockImplementation(async () => Promise.reject(new Error('invented stop')));
+      saves.mockImplementationOnce(save as typeof core.record_events_transaction);
+      const dispatch = vi.spyOn(cards, 'dispatch').mockRejectedValue(new Error('invented stop'));
+      await expect(connect()).rejects.toThrow('invented stop');
+      saves.mockRestore();
+      dispatch.mockRestore();
+    },
+    ask_for_key: (n: number) => {
+      time += 10;
+      const request = {
+        ...{ request_id: randomUUID(), name: `Key ${n}`, provider: 'Meadow', use: 'Read' },
+        ...{ auth_kind: 'bearer', header_name: null, help: null, help_url: null },
+        replacement: null,
+      };
+      // Only a key with this name would open the vault.
+      const vault = {} as Vault;
+      return core.record_events_transaction(chat(n), (tx) =>
+        create_key_request(tx, request, { ctx: ctx(n), now: time, vault }),
+      );
+    },
     /** A pause for an update refuses each message, and then it ends. */
     connect_in_a_pause: async () => {
       sent.mockRejectedValue(core.write_admission.refusal());
@@ -321,7 +348,7 @@ async function home(chats: number, managers = 0) {
       database.write((tx) =>
         set_manager_settled(tx, agents[n - 1]!.id, { settled, principal: OWNER, clock }),
       ),
-    script: (n: number) => {
+    script: (n: number, type: 'script' | 'cloud_setup' = 'script') => {
       time += 10;
       return cards.record(chat(n), (tx) =>
         cards.create(
@@ -331,7 +358,7 @@ async function home(chats: number, managers = 0) {
             conversation: chat(n),
             account_id: 'other',
             card: {
-              type: 'script',
+              type,
               service: 'meadow',
               service_name: 'Meadow',
               account_id: 'other',
@@ -509,6 +536,63 @@ async function no_agent_stays_idle(): Promise<void> {
   await restored.next_start();
   expect(restored.told()).toEqual([]);
   expect(restored.deliveries()).toEqual(['uncertain', 'uncertain', 'uncertain']);
+}
+
+/** A stop between two cards leaves some open, and the next start ends them. */
+async function a_start_ends_the_other_cards(): Promise<void> {
+  for (const restored of [false, true]) {
+    const h = await home(5);
+    const signed_out = (id: string, service: string) =>
+      h.database.write((tx) =>
+        tx.run(
+          `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at)
+          VALUES(?,?,'Meadow','meadow','api_key','none','signed_out',0,0)`,
+          [id, service],
+        ),
+      );
+    signed_out('ada', MEADOW);
+    await h.sign_in(4, MEADOW, 'ada');
+    for (const n of [1, 2, 3]) await h.sign_in(n);
+    await h.connect_and_stop_at_the_cards();
+    const left_open = ['pending', 'pending', 'connected', 'pending'];
+    expect([h.states(), h.heard()]).toEqual([left_open, []]);
+    await h.next_start(restored);
+    if (restored) {
+      expect(h.states()).toEqual(left_open);
+      continue;
+    }
+    // The other account of the service was there before, so it is no answer to this card.
+    signed_out('gone', ORCHARD);
+    await h.sign_in(5, ORCHARD, 'gone');
+    h.database.write((tx) => tx.run("DELETE FROM connection_accounts WHERE account_id='gone'"));
+    await h.next_start();
+    expect(h.states()).toEqual(['pending', 'connected', 'connected', 'connected', 'pending']);
+    expect(
+      h
+        .heard()
+        .map(([id]) => id)
+        .sort(),
+    ).toEqual(['chat-1', 'chat-2', 'chat-3']);
+  }
+}
+
+/** A key request of a Manager makes one alert, and none beside another question. */
+async function a_key_request_alerts(): Promise<void> {
+  // Chat 1 is a Ticket, and the others are Managers.
+  const h = await home(1, 3);
+  for (const n of [1, 2]) {
+    await h.ask_for_key(n);
+    expect(h.alerts()).toEqual([n]);
+    await h.ask_for_key(n);
+    h.restart();
+    expect(h.alerts()).toEqual([]);
+  }
+  await h.script(4, 'cloud_setup');
+  expect(h.alerts()).toEqual([]);
+  await h.script(3);
+  expect(h.alerts()).toEqual([3]);
+  await h.ask_for_key(3);
+  expect(h.alerts()).toEqual([]);
 }
 
 /** The row goes to another chat when its own chat cannot show it. */
@@ -710,6 +794,8 @@ export async function check_shared_sign_in(): Promise<void> {
     await later_questions_show();
     await each_chat_hears_the_sign_in();
     await no_agent_stays_idle();
+    await a_start_ends_the_other_cards();
+    await a_key_request_alerts();
     await the_row_is_not_lost();
     await decline_counts_for_all();
     await two_sign_ins_are_two_rows();
