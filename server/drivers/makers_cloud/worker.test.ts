@@ -1,0 +1,191 @@
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vitest';
+import type { Maker, Sent, Start } from './contracts.ts';
+import { open_record } from './record/index.ts';
+import { create_requests } from './requests/run.ts';
+import { create_worker } from './worker.ts';
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+const ask = (number: number, ...commands: string[]) =>
+  '```panels\n' +
+  JSON.stringify({
+    reply_to: number,
+    calls: commands.map((command) => ({ command, text: 'Words.' })),
+  }) +
+  '\n```';
+
+/** A maker that a test can cut, and a home that counts its writes. */
+function world(answers: Record<number, string>) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'cloud-worker-')));
+  roots.push(root);
+  const state = {
+    now: 0,
+    stage: 'needs_count',
+    starts: [] as string[],
+    found: null as string | null,
+    sent: [] as [number, string][],
+    writes: [] as string[],
+    chat: [] as string[],
+    start: (): Start => ({ state: 'started', task: 'task' }),
+    send: (): Sent => ({ state: 'sent' }),
+    /** Runs before each read. */
+    on_read: (_number: number) => {},
+    /** Answers that went by while no program listened. */
+    lost: new Set<number>(),
+    on_write: () => {},
+  };
+  const maker: Maker = {
+    label: 'The cloud',
+    async start(name) {
+      state.starts.push(name);
+      return state.start();
+    },
+    find: async () => state.found,
+    async send(_task, number, text) {
+      state.sent.push([number, text]);
+      return state.send();
+    },
+    async read(_task, number) {
+      state.on_read(number);
+      if (state.lost.delete(number)) return { state: 'lost' };
+      const answer = answers[number];
+      return answer === undefined ? { state: 'working' } : { state: 'ended', answer };
+    },
+    look_again_ms: () => 30_000,
+    async stop() {},
+  };
+  /** Each call is a new program with the saved record. */
+  const open = () => {
+    const record = open_record(root);
+    const seen = new Set<string>();
+    return create_worker({
+      ...{
+        maker,
+        record,
+        ticket: async () => ({ stage: state.stage, starting_branch: null, project: null }),
+      },
+      requests: create_requests({
+        ...{ record, artifacts: root, folder: root, checkout: root },
+        forget_answer: async () => {},
+        async run(_program, args, { environment } = {}) {
+          if (args[0] === 'executor')
+            return { code: 3, stdout: '{"publication":"unknown"}', stderr: '' };
+          const id = environment!.PANELS_WRITE_ID!;
+          if (!seen.has(id)) state.writes.push(args[0]!);
+          seen.add(id);
+          state.on_write();
+          return { code: 0, stdout: `did ${args[0]}`, stderr: '' };
+        },
+      }),
+      new_name: () => `name-${state.starts.length + 1}`,
+      now_ms: () => state.now,
+      async wait(ms, signal) {
+        signal.throwIfAborted();
+        state.now += ms;
+      },
+    });
+  };
+  const signal = new AbortController().signal;
+  const chat = { text: (words: string) => void state.chat.push(words), step: () => () => {} };
+  return { state, open, turn: (words: string) => open().turn(words, chat, signal), chat };
+}
+
+test('a turn runs the requests, sends their results and ends with an answer', async () => {
+  const { state, turn } = world({ 1: ask(1, 'recap'), 2: 'The count is 4.' });
+  await turn('Count.');
+  expect(state.sent.map(([number]) => number)).toEqual([1, 2]);
+  expect(state.sent[0]![1]).toMatch(/^\[Regular Staff 1\]\n[^]*Count\.$/);
+  expect(state.sent[1]![1]).toBe('[Regular Staff 2]\n[1.1] recap\ndid recap');
+  expect(state.chat).toEqual(['The count is 4.']);
+});
+
+// Risk: the machine code stops in a turn, and a request runs twice or its result is lost.
+test('a new program goes on where the last one stopped', async () => {
+  const { state, turn } = world({
+    1: ask(1, 'recap', 'send-message --owner'),
+    2: 'The count is 4.',
+  });
+  state.on_write = () => {
+    if (state.writes.length === 2) throw new Error('stopped');
+  };
+  await expect(turn('Count.')).rejects.toThrow('stopped');
+  state.on_write = () => {};
+  state.writes = [];
+  await turn('Your last turn was cut off.');
+  expect(state.starts).toHaveLength(1);
+  expect(state.writes).toEqual(['send-message']);
+  expect(state.sent.at(-1)![1]).toBe(
+    '[Regular Staff 2]\n[1.1] recap\ndid recap\n\n[1.2] send-message --owner\ndid send-message\n\nYour last turn was cut off.',
+  );
+});
+
+// Risk: an old request changes what a person decided since.
+test('open requests do not run after a stop or at another Stage', async () => {
+  for (const change of ['stop', 'stage'] as const) {
+    const { state, open, turn, chat } = world({ 1: ask(1, 'recap'), 2: 'Good.' });
+    const worker = open();
+    const abort = new AbortController();
+    state.on_read = () => {
+      if (change === 'stop') void worker.stop();
+      abort.abort();
+    };
+    state.on_write = () => {
+      throw new Error('no request may run');
+    };
+    await expect(worker.turn('Count.', chat, abort.signal)).rejects.toThrow();
+    state.on_read = () => {};
+    if (change === 'stage') state.stage = 'needs_other';
+    await turn('Go on.');
+    expect(state.writes).toEqual([]);
+    expect(state.sent.at(-1)![1]).toMatch(/did not run|None of its open requests ran/);
+  }
+});
+
+// Risk: an unknown start makes a second task that works beside the first one.
+test('an unknown start is looked for, tried one more time, and then fails in words', async () => {
+  const found = world({ 1: 'Good.' });
+  found.state.start = () => {
+    found.state.found = 'late-task';
+    return { state: 'unknown' };
+  };
+  await found.turn('Count.');
+  expect(found.state.starts).toEqual(['name-1']);
+
+  const lost = world({});
+  lost.state.start = () => ({ state: 'unknown' });
+  await expect(lost.turn('Count.')).rejects.toThrow('did not say if a task started, two times');
+  expect(lost.state.starts).toEqual(['name-1', 'name-2']);
+  expect(lost.state.now).toBeGreaterThanOrEqual(20 * 60_000);
+  expect(lost.state.sent).toEqual([]);
+});
+
+// Risk: a lost answer hangs the Ticket, or its message counts as new work.
+test('a lost answer brings the same message again, with the same number', async () => {
+  const { state, turn } = world({ 1: 'The count is 4.' });
+  state.lost.add(1);
+  await turn('Count.');
+  expect(state.sent.map(([number]) => number)).toEqual([1, 1]);
+  expect(state.sent[1]![1]).toMatch(/^\[Regular Staff 1, sent again\]\n[^]*Count\.$/);
+  expect(state.chat).toEqual(['The count is 4.']);
+});
+
+// Risk: two programs send to one task after a restart.
+test('a program that is left of an earlier start sends nothing more', async () => {
+  const { state, open, chat } = world({ 1: ask(1, 'recap'), 2: 'Good.' });
+  const old = open();
+  open();
+  await expect(old.turn('Count.', chat, new AbortController().signal)).rejects.toThrow('newer');
+  expect(state.starts).toEqual([]);
+  expect(state.sent).toEqual([]);
+});
+
+test('three wrong forms in a row end the turn', async () => {
+  const { state, turn } = world({ 1: ask(9, 'recap'), 2: ask(9, 'recap'), 3: ask(9, 'recap') });
+  await expect(turn('Count.')).rejects.toThrow('wrong form three times');
+  expect(state.writes).toEqual([]);
+});

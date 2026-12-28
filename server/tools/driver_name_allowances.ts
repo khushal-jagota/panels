@@ -22,6 +22,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent' as const,
   })),
   {
+    path: 'server/drivers/codex_cloud/',
+    driver_kind: 'codex',
+    reason: 'Codex Cloud runs the program of Codex with its sign-in, its models and its state.',
+    until: 'Permanent',
+  },
+  {
     path: 'server/drivers/cline/provider_choice.ts',
     driver_kind: 'codex',
     reason: "Cline's own ID for its ChatGPT provider is openai-codex. It is not the codex driver.",
@@ -152,4 +158,11 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent',
   },
 ];
-export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [];
+export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [
+  {
+    path: 'server/drivers/codex_cloud/',
+    driver_kind: 'codex',
+    reason: 'Codex Cloud runs the program of Codex with its sign-in, its models and its state.',
+    until: 'Permanent',
+  },
+];
