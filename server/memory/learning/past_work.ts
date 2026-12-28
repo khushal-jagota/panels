@@ -26,7 +26,7 @@ interface Options {
   learning: Pick<Learning, 'drain' | 'imported'>;
   backup(): Promise<void>;
   exclusive(work: () => Promise<void>): Promise<void>;
-  extract(withdrawn?: string[]): Promise<void>;
+  extract(): Promise<void>;
   announce(): void;
 }
 function require_that(ok: unknown, message = 'The memory is busy. Try again later.'): asserts ok {
@@ -318,7 +318,6 @@ export class PastWork {
   async #reverse(plan: Plan) {
     const kept = new Set(plan.kept);
     const undo = plan.changes.filter((c) => !kept.has(c.slug));
-    const removing = undo.filter((c) => c.before === null);
     await each(undo, async (c) => {
       if (c.before !== null) {
         const current = await this.#pages.current(c.slug);
@@ -329,7 +328,7 @@ export class PastWork {
         await this.#pages.remove(c.slug);
       }
     });
-    await this.#o.extract(removing.map((c) => c.slug));
+    await this.#o.extract();
   }
   async #write(p: Plan) {
     for (let start = 0; start < p.changes.length; start += 40) {

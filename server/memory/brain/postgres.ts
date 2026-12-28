@@ -1,4 +1,3 @@
-import { Client } from 'pg';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -129,30 +128,6 @@ export class MemoryPostgres {
       if (child.exitCode !== null || child.signalCode !== null || performance.now() > limit)
         throw new Error('Postgres did not start. Its log is in the folder of the memory.');
       await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  }
-  /** GBrain keeps derived links even after delete_page and refuses remove_link for them.
-   * Restrict cleanup to soft-deleted pages of this load in the home source. */
-  async remove_withdrawn_links(slugs: string[]) {
-    const client = new Client({
-      host: '127.0.0.1',
-      port: this.#port,
-      user: DATABASE_USER,
-      database: DATABASE_NAME,
-      password: this.#password,
-      ssl: false,
-      connectionTimeoutMillis: 5000,
-      statement_timeout: 15000,
-    });
-    try {
-      await client.connect();
-      await client.query(
-        `WITH gone AS (SELECT id FROM pages WHERE source_id='default' AND deleted_at IS NOT NULL AND slug=ANY($1::text[]))
-         DELETE FROM links WHERE from_page_id IN (SELECT id FROM gone) OR to_page_id IN (SELECT id FROM gone)`,
-        [slugs],
-      );
-    } finally {
-      await client.end();
     }
   }
   async create_database(): Promise<void> {

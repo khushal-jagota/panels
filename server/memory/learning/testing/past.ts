@@ -16,6 +16,7 @@ function home() {
   const database = fixture(),
     queue = new LearningQueue(database);
   const pages = new Map<string, string>(),
+    deleted = new Map<string, string>(),
     raw = new Map<string, Map<string, unknown>>();
   const backup = vi.fn(async () => {}),
     extract = vi.fn(async () => {}),
@@ -28,6 +29,7 @@ function home() {
       name: string,
       input: {
         slug: string;
+        include_deleted?: boolean;
         pages: { slug: string; content: string }[];
         content: string;
         data: unknown;
@@ -40,19 +42,27 @@ function home() {
         notices: [],
       });
       const { slug, source } = input;
-      const content = pages.get(slug);
+      const content = pages.get(slug) ?? (input.include_deleted ? deleted.get(slug) : undefined);
       switch (name) {
         case 'get_page':
           return content
             ? reply({ content, revision: hash(content) })
             : reply('page_not_found', true);
         case 'put_pages':
-          for (const p of input.pages) pages.set(p.slug, p.content);
+          for (const p of input.pages) {
+            if (deleted.has(p.slug)) return reply('restore_first', true);
+            pages.set(p.slug, p.content);
+          }
           return reply({ state: 'committed' });
         case 'put_page':
           pages.set(slug, input.content);
           break;
+        case 'restore_page':
+          pages.set(slug, deleted.get(slug)!);
+          deleted.delete(slug);
+          break;
         case 'delete_page':
+          deleted.set(slug, content!);
           pages.delete(slug);
           break;
         case 'put_raw_data':
@@ -249,6 +259,26 @@ export async function split_manager_day() {
 }
 
 export async function recover_past_work() {
+  const clean = home();
+  const input = invented(5);
+  for (let pass = 0; pass < 2; pass++) {
+    expect(await clean.past.preview(manager, input)).toMatchObject({
+      items: 5,
+      pages: 5,
+      skipped: {},
+    });
+    await clean.run();
+    expect(clean.past.view()[0]?.state).toBe('added');
+    expect(clean.pages.size).toBe(10);
+    expect(clean.pages.get(slug)?.match(/Pick orchard 0/g)).toHaveLength(1);
+    expect(clean.queue.own_words(note)).toHaveLength(1);
+    expect(clean.raw.get(note)?.size).toBe(1);
+    if (pass === 0) {
+      await clean.run('undo');
+      expect(clean.past.view()[0]).toMatchObject({ state: 'removed', kept: [] });
+      expect(clean.pages.size).toBe(0);
+    }
+  }
   for (const failUndo of [false, true]) {
     const { past, run, extract, pages, memory, queue } = home();
     const old = '---\ntitle: Orchard\n---\n\nKeep this.';
@@ -339,5 +369,5 @@ export async function shared_pages() {
   expect(pages.get(third)).toBe(before + ' Later correction.');
   expect(pages.has(second)).toBe(false);
   expect(pages.get(fourth)).toContain('See [[' + second + ']].');
-  expect(extract).toHaveBeenLastCalledWith(expect.arrayContaining([second]));
+  expect(extract).toHaveBeenCalledTimes(2);
 }

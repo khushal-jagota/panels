@@ -212,12 +212,11 @@ export class Brain {
   async save_copy() {
     await renew_copy(this.#options.folder, this.#ready().postgres);
   }
-  async extract_links(withdrawn: string[] = []) {
+  async extract_links() {
     await this.#ready().gbrain.must(
       ['extract', 'links', '--source', 'db', '--source-id', 'default', '--json'],
       { limit_seconds: 180 },
     );
-    if (withdrawn.length) await this.#ready().postgres.remove_withdrawn_links(withdrawn);
   }
   /**
    * GBrain counts a link in the text of a page only after its sweep. The answer has one line for
