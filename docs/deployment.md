@@ -51,7 +51,7 @@ The release holds no agent. An older release carried Claude Code and Codex, and 
 
 Four parts choose a release: the installer script, the updater, the server move and the setup in the Mac app. They follow the same rules:
 
-- The release comes from the repository `khushal-jagota/panels`. Its `publication.json` proves a push to `main` that `publish-typescript-release.yml` built, and names each package file on the release. The updater, the move, the script and the Mac app find that repository by its permanent GitHub ID.
+- The updater asks GitHub for releases by repository number `1308911820`. The release link gives the current name. The source and publishing records must agree on the name at publication. Its `publication.json` proves a push to `main` that `publish-typescript-release.yml` built, and names each package file on the release. The updater, the move, the script and the Mac app find that repository by its permanent GitHub ID.
 - The newest publication date on any page wins, if that release has a package for this system. Otherwise the next one is checked. The server move and `--revision` ask for one exact revision.
 - A release on the way that fails a check stops the choice, so nothing installs. The server then says why in its update status.
 - Each redirect stays on HTTPS, and a saved GitHub token goes only to GitHub's API.
@@ -61,12 +61,12 @@ The updater and the move share `server/environments/release/published_releases.t
 
 **A first install needs no release list.** GitHub gives its list only some times in an hour to one internet address, and an office or a data center shares one address. The installer script, a machine join and the setup in the Mac app therefore first read a file at a fixed address. The permanent GitHub release `installation-files` holds a copy of each release's `publication.json` under its commit, and the newest one as `newest.json`. A join asks for the commit of its home. The others ask for the newest.
 
-- The identity checks are the same as above. The package comes from the address that contains the release's tag and the file name, so GitHub can give only that file of that release. Its hash must match.
+- For both the file and the ZIP, GitHub must redirect to its release asset host with repository number `1308911820` in the path. GitHub does not guarantee this format. If the format is unknown, the installer discards the response and asks for the list by number. If the number differs, the installer stops. The package comes from the address that contains the release's tag and the file name, so GitHub can give only that file of that release. Its hash must match.
 - An install does not see which commit the tag points to. The publisher checks that, and only then writes the files.
 - If GitHub gives no file or no package, or if the release has no package for the system, the install uses the list with all its checks. Releases from before these files take this way.
 - If the file or the package fails a check, the install stops. It never goes on to the list.
 - "Newest" follows the order of the builds on `main`, so a second run of an older build does not go back.
-- The fixed address contains the name `khushal-jagota/panels`. Keep that name on GitHub. If another person gets it, the Mac apps that people already have trust the files of that person.
+- Keep control of `khushal-jagota/panels`. The install command and setup scripts use that address before the release checks run.
 
 The updater and the server move use only the list. `installation-files` is a pre-release and never the latest release, and every reader of the list skips it. The [release guide](../scripts/release-prep/README.md#withdraw-a-release) says how to withdraw a release.
 

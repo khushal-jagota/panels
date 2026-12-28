@@ -2,7 +2,19 @@ import { readFileSync } from 'node:fs';
 
 export const RELEASE_REPOSITORY = 'khushal-jagota/panels';
 // GitHub keeps a repository's numeric ID through a rename.
-const RELEASE_REPOSITORY_API = 'https://api.github.com/repositories/1308911820';
+const RELEASE_REPOSITORY_ID = '1308911820';
+const RELEASE_REPOSITORY_API = `https://api.github.com/repositories/${RELEASE_REPOSITORY_ID}`;
+
+// GitHub puts the owning repository ID in the asset URL. This path format is not guaranteed.
+export function release_asset_number(url: URL): boolean {
+  if (url.username || url.password || url.origin !== 'https://release-assets.githubusercontent.com')
+    return false;
+  const id = /^\/github-production-release-asset\/(\d+)\//.exec(url.pathname)?.[1];
+  if (!id) return false;
+  if (id !== RELEASE_REPOSITORY_ID)
+    throw new UntrustedRelease('The release file belongs to another repository.');
+  return true;
+}
 export const TRUSTED_RELEASE_WORKFLOW = '.github/workflows/publish-typescript-release.yml';
 const MAX_REDIRECTS = 5;
 
@@ -73,6 +85,11 @@ export async function fetch_release(
     const next = new URL(location, url);
     if (next.protocol !== 'https:')
       throw new UntrustedRelease('The release download redirect must use HTTPS.');
+    if (String(address).startsWith(RELEASE_REPOSITORY_API + '/')) {
+      if (String(address).startsWith(RELEASE_REPOSITORY_API + '/releases?'))
+        throw new UntrustedRelease('The numbered release list cannot redirect.');
+      release_asset_number(next);
+    }
     if (next.origin !== url.origin) {
       const { Authorization: _token, ...anonymous } = sent;
       sent = anonymous;
