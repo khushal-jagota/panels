@@ -168,6 +168,8 @@ export interface InstallerOperations {
     health_timeout_seconds: number;
   }): string[];
   launch(attempt_id: string, command: readonly string[]): Promise<void>;
+  /** True only if the system says that the launched job has ended or is not loaded. */
+  has_ended(attempt_id: string): Promise<boolean>;
 }
 export interface MachineUpdateOperations {
   machine_states(release?: PublishedUpdate | null): MachineUpdateState[];

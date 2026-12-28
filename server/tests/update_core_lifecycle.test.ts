@@ -279,6 +279,7 @@ async function owned_server(
             launch: async () => {
               throw new Error('no actual installer');
             },
+            has_ended: async () => false,
             ...installer,
           },
           create_machine(mac_context) {
@@ -635,42 +636,83 @@ test('ordinary shutdown retains ownership beyond grace while a provider return i
   }
 }, 20_000);
 
-test('an installed home reopens when a registered coordinator never claims the update', async () => {
-  const owned = await owned_server({
-    prepare() {
-      mkdirSync(join(owned.root, 'app'), { recursive: true });
-      writeFileSync(
-        join(owned.root, 'app/manifest.json'),
-        JSON.stringify({ app_sha: 'a'.repeat(40) }),
-      );
-      pin_existing(owned.root, 'a'.repeat(40));
-      return ['scripted-installer'];
-    },
-    async launch(attempt_id) {
-      new InstallationRecord({ data_directory: join(owned.root, 'data'), attempt_id }).record(
-        'coordinator_registered',
-      );
-    },
-  });
-  try {
-    await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
-    const install = await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
-    expect(install.status).toBe(200);
-    const { attempt } = await install.json();
-    const marker = join(owned.root, 'data/update-barrier.json');
-    await vi.waitFor(() => expect(existsSync(marker)).toBe(true));
-    await vi.waitFor(() => expect(existsSync(marker)).toBe(false), { timeout: 10_000 });
-    expect((await owned.status()).attempt).toMatchObject({
-      attempt_id: attempt.attempt_id,
-      state: 'failed',
+test.each(['ended', 'silent', 'late'] as const)(
+  'a home waits for its registered installer: %s',
+  async (installer) => {
+    let has_ended = false;
+    const owned = await owned_server({
+      prepare() {
+        mkdirSync(join(owned.root, 'app'), { recursive: true });
+        writeFileSync(
+          join(owned.root, 'app/manifest.json'),
+          JSON.stringify({ app_sha: 'a'.repeat(40) }),
+        );
+        pin_existing(owned.root, 'a'.repeat(40));
+        return ['scripted-installer'];
+      },
+      async launch(attempt_id) {
+        new InstallationRecord({ data_directory: join(owned.root, 'data'), attempt_id }).record(
+          'coordinator_registered',
+        );
+      },
+      has_ended: async () => has_ended,
     });
-    expect((await owned.post('/api/projects', { name: 'retained', summary: 'proof' })).status).toBe(
-      200,
-    );
-  } finally {
-    await owned.close();
-  }
-}, 20000);
+    try {
+      await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
+      const install = await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
+      expect(install.status).toBe(200);
+      const { attempt } = await install.json();
+      const marker = join(owned.root, 'data/update-barrier.json');
+      await vi.waitFor(async () => expect((await owned.status()).attempt.step).toBe('starting'));
+      const claim = () =>
+        new InstallationRecord({
+          data_directory: join(owned.root, 'data'),
+          attempt_id: attempt.attempt_id,
+        }).claim();
+      const clock = Date.now;
+      const pass = (seconds: number) =>
+        vi.spyOn(Date, 'now').mockImplementation(() => clock() + seconds * 1000);
+      const recover = vi.spyOn(
+        owned.environment as Required<ComposedEnvironmentRuntime>,
+        'recover_update_pause',
+      );
+      // A probe can already run, so the second one is the first with the new time.
+      const probed = async () => {
+        const calls = recover.mock.calls.length;
+        await vi.waitFor(
+          () => expect(recover.mock.calls.length > calls + 1 || !existsSync(marker)).toBe(true),
+          { timeout: 8000 },
+        );
+      };
+      pass(50);
+      await probed();
+      expect((await owned.status()).attempt).toMatchObject({
+        state: 'installing',
+        step: 'starting',
+      });
+      if (installer === 'late') {
+        expect(claim()).not.toBeNull();
+        expect((await owned.status()).attempt.step).toBe('pausing');
+        return;
+      }
+      if (installer === 'ended') has_ended = true;
+      else pass(61);
+      await vi.waitFor(() => expect(existsSync(marker)).toBe(false), { timeout: 5000 });
+      expect((await owned.status()).attempt).toMatchObject({
+        attempt_id: attempt.attempt_id,
+        state: 'failed',
+        detail: expect.stringMatching(/did not start in time, so nothing changed. Try again/),
+      });
+      expect(claim()).toBeNull();
+      expect(
+        (await owned.post('/api/projects', { name: 'retained', summary: 'proof' })).status,
+      ).toBe(200);
+    } finally {
+      await owned.close();
+    }
+  },
+  30_000,
+);
 
 test.each(['candidate', 'retained'] as const)(
   'a live %s home loses its registered coordinator and stays frozen until safe recovery',
