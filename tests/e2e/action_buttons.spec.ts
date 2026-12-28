@@ -138,7 +138,7 @@ test('only a press of a person on a button that an agent drew does its action, o
         stage('needs_work', 'work', {
           structure: [{ id: 'screens', kind: 'images', label: 'Screens', guidance: 'g' }],
           // The design of the coding card: a caption is as wide as its picture.
-          design: { html: '<style>.sp-images[data-as="strip"] figure { width: min-content }</style><part name="screens"></part>' },
+          design: { html: '<style>.sp-images[data-as="strip"] figure { width: min-content }</style><details><summary>See more</summary><p>Two views of the day.</p></details><part name="screens"></part>' },
         }),
         { id: 'done', label: 'Done', gating_field: null, is_terminal: true, ownership_mode: null, instructions: '' },
       ],
@@ -154,6 +154,15 @@ test('only a press of a person on a button that an agent drew does its action, o
   });
 
   const card = await openPage(await newContext(), server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
+  const frame = card.locator('[data-approval-block] iframe');
+  const more = frame.contentFrame().getByText('See more');
+  await expect(more).toBeVisible();
+  const height = () => card.locator('[data-approval-block]').evaluate((node: HTMLElement) => node.offsetHeight);
+  const closed = await height();
+  await more.click();
+  await expect.poll(height).toBeGreaterThan(closed);
+  await more.click();
+  await expect.poll(height).toBe(closed);
   await card.frameLocator('.sp-frame').getByRole('button', { name: 'Open Off' }).click();
   const view = card.locator('[data-media-viewer]');
   await expect(view.locator('[data-media-viewer-count]')).toHaveText('1 of 2');
