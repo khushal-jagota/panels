@@ -129,7 +129,7 @@ export function create_maker(options: MakerOptions): Maker {
   return {
     label: 'Codex Cloud',
     rules:
-      'A command can end with "Read-only file system". Then run it again and ask for approval to run it outside the sandbox. An automatic review answers at once. This is normal here.',
+      'A command can end with "Read-only file system". Then run it again and ask for approval to run it outside the sandbox. An automatic review answers at once. This is normal here. If you cannot ask, work in /dev/shm.',
     look_again_ms: () => 0,
     async start() {
       const choice = [
