@@ -29,7 +29,6 @@ import { DEFAULT_BACKEND_PEER_REPLY } from '../../../tools/smoke/codex_peer.ts';
 import { credential_path } from '../../../executor/credential_file.ts';
 import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/machine/configuration.ts';
 import { mac_installation_paths } from '../../../executor/machine/platform.ts';
-import { LINUX_EXECUTOR_SERVICE_NAME } from '../../linux_executor/configuration.ts';
 import { launchd_field } from '../../updates/darwin/logic/launchd.ts';
 import { RELEASE_AGENTS } from '../agents.ts';
 
@@ -39,6 +38,7 @@ interface Options {
   service: string;
   machine_id: string;
   joined_state: string;
+  joined_label: string;
   predecessor: string;
   verify_rollback?(): Promise<void>;
 }
@@ -180,10 +180,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   await finish_home_setup(url);
   const browser = await chromium.launch();
   const qualify_service = process.env.QUALIFY_MACHINE_SERVICE === '1';
-  const joined_label =
-    process.platform === 'linux'
-      ? LINUX_EXECUTOR_SERVICE_NAME
-      : mac_installation_paths(process.env.HOME!).job;
+  const { joined_label } = o;
   const joined_updates = join(o.joined_state, 'updates');
   const ready = join(joined_updates, 'ready');
   const retained_ready = ready + '.qualification';

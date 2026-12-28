@@ -55,9 +55,25 @@ const qualifying = process.env.QUALIFY_PREVIOUS_RELEASE === '1';
 const revision = qualifying
   ? (await readFile(join(base, 'predecessor.sha'), 'utf8')).trim()
   : process.env.GITHUB_SHA!;
-const root = join(base, 'installed');
-const service = 'com.panels.first-install-proof';
+const bootstrap = qualifying
+  ? join(base, 'predecessor-install.py')
+  : join(source, 'scripts/panels_install.py');
+// A replay joins through the previous installer, even after the defaults change.
+const script = await readFile(bootstrap, 'utf8');
+const table = /^INSTALLED_NAMES: .* = (\{\n[^]*?\n\})$/m.exec(script);
+const names = table ? JSON.parse(table[1]!) : null;
 const home = homedir();
+const root = qualifying
+  ? join(base, 'installed')
+  : join(
+      home,
+      system === 'linux'
+        ? '.local/share/regular-staff-home'
+        : 'Library/Application Support/RegularStaff',
+    );
+const service = qualifying
+  ? (names?.home_service.newest ?? 'com.panels.home')
+  : 'com.regularstaff.home';
 const server_build = join(base, 'build/server');
 const machine_build = join(base, 'build/machine');
 const archive = join(server_build, 'panels-app.tar.gz');
@@ -184,8 +200,23 @@ await new Promise<void>((resolve, reject) =>
   port_server.close((error) => (error ? reject(error) : resolve())),
 );
 const socket = executor_link_socket_path(join(root, 'data/planner.db'));
-const mac = mac_installation_paths(home);
-const linux_join_root = join(home, '.local/share/panels/executor-typescript');
+const mac = mac_installation_paths(
+  home,
+  qualifying
+    ? join(
+        home,
+        names?.mac_joined_machine_data_folder.newest ??
+          'Library/Application Support/Panels/executor-typescript',
+      )
+    : undefined,
+);
+const linux_join_root = join(
+  home,
+  '.local/share',
+  qualifying
+    ? (names?.linux_joined_machine_folder.newest ?? 'panels/executor-typescript')
+    : 'regular-staff-machine',
+);
 const joined_state = system === 'linux' ? join(linux_join_root, 'data') : mac.state;
 const first_state = join(root, 'machine/data');
 const home_jobs = [
@@ -203,7 +234,12 @@ const linux_jobs = [
   ]),
   service + '.service',
 ];
-const joined_job = system === 'linux' ? 'panels-executor-typescript.service' : mac.job;
+const joined_job =
+  system === 'linux'
+    ? qualifying
+      ? (names?.linux_joined_machine_service.newest ?? 'panels-executor-typescript.service')
+      : 'regular-staff-machine.service'
+    : mac.job;
 const persistent_jobs = new Set(
   system === 'linux'
     ? [service + '.service', service + '.machine.service', joined_job]
@@ -298,9 +334,6 @@ try {
   await mkdir(bin, { recursive: true });
   await mkdir(join(home, '.codex'), { recursive: true, mode: 0o700 });
   await write_default_backend_peer(base, source, bin);
-  const bootstrap = qualifying
-    ? join(base, 'predecessor-install.py')
-    : join(source, 'scripts/panels_install.py');
   install_attempted = true;
   const installed = await run(
     'first-install',
@@ -308,10 +341,7 @@ try {
       'python3',
       bootstrap,
       'home',
-      '--root',
-      root,
-      '--service',
-      service,
+      ...(qualifying ? ['--root', root, '--service', service] : []),
       '--port',
       String(port),
       ...(qualifying ? [] : ['--time-zone', 'Asia/Tokyo']),
@@ -328,7 +358,7 @@ try {
   // A replay can start on either side of the rename, so its bootstrap comes from the revision of
   // the installed home.
   const product = qualifying
-    ? /"(Panels|Regular Staff) setup refused:/.exec(await readFile(bootstrap, 'utf8'))?.[1]
+    ? /"(Panels|Regular Staff) setup refused:/.exec(script)?.[1]
     : 'Regular Staff';
   assert.ok(product, 'Unrecognized product in the predecessor bootstrap');
   assert.equal(
@@ -520,6 +550,7 @@ try {
       service,
       machine_id: named[0].machine_id,
       joined_state,
+      joined_label: joined_job,
       predecessor: revision,
       verify_rollback: launcher?.verify_rollback,
     });
