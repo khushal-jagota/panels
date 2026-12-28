@@ -292,109 +292,6 @@ function first_sentence(answer: string, can_quote: CanQuote): string | null {
   return text && words_of(text).length <= 14 && can_quote(text) ? text : null;
 }
 
-// ---------- The word that went away ----------
-
-/** The first moment of the period and the first moment after it. `zone` is where the person lives. Without it, the zone of the computer counts. */
-export interface Period {
-  readonly from: number;
-  readonly to: number;
-  readonly zone?: string;
-}
-/** Asking for the day in a zone is slow, and many lines have the same quarter of an hour. */
-function days_in(zone?: string) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: zone,
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-  });
-  const known = new Map<number, { month: number; day: number }>();
-  return (t: number) => {
-    const quarter = Math.floor(t / 900_000);
-    let found = known.get(quarter);
-    if (!found) {
-      const [day, month, year] = parts.format(t).split('/').map(Number);
-      known.set(quarter, (found = { month: year! * 12 + month! - 1, day: day! }));
-    }
-    return found;
-  };
-}
-const name_of_month = (month: number) =>
-  new Date(Date.UTC(Math.floor(month / 12), month % 12, 1)).toLocaleDateString('en-GB', {
-    month: 'long',
-    timeZone: 'UTC',
-  });
-
-/** A word of an earlier month that the last month does not have. `lines` also holds the months before `from`. */
-export function word_that_went_away(
-  lines: readonly Line[],
-  { from, to, zone }: Period,
-  can_quote: CanQuote,
-  is_usual: (word: string) => boolean,
-): Pick | null {
-  const day_of = days_in(zone);
-  const last = day_of(Math.min(to - 1, lines.at(-1)?.t ?? 0)).month;
-  if (last < day_of(from).month) return null;
-  const months = new Map<
-    number,
-    { sent: number; words: Map<string, { n: number; days: Set<number> }> }
-  >();
-  for (const { t, text } of of_person(lines)) {
-    if (t >= to) continue;
-    const { month, day } = day_of(t);
-    let known = months.get(month);
-    if (!known) months.set(month, (known = { sent: 0, words: new Map() }));
-    known.sent++;
-    for (const word of new Set(clauses(text).flat())) {
-      if (word.length < 4 || word.includes("'")) continue;
-      const row = known.words.get(word) ?? { n: 0, days: new Set() };
-      row.n++;
-      row.days.add(day);
-      known.words.set(word, row);
-    }
-  }
-  const now = months.get(last);
-  if (!now) return null;
-  const roots = (word: string) => [word, `${word}s`, word.replace(/s$/, '')];
-  const [best] = [...months]
-    .filter(([month]) => month < last && month >= last - 11)
-    .flatMap(([month, { sent, words }]) =>
-      [...words].map(([word, { n, days }]) => ({
-        month,
-        word,
-        n,
-        days: days.size,
-        due: (n / sent) * now.sent,
-      })),
-    )
-    // “None” means something only if the word was due in this month too.
-    .filter(
-      ({ word, n, days, due }) =>
-        n >= 8 &&
-        days >= 2 &&
-        due >= 5 &&
-        !is_usual(word) &&
-        !TALK.has(word) &&
-        !roots(word).some((one) => now.words.has(one)) &&
-        can_quote(word),
-    )
-    .sort((a, b) => b.due - a.due || b.n - a.n || (a.word < b.word ? -1 : 1));
-  if (!best) return null;
-  const then = name_of_month(best.month);
-  const today = name_of_month(last);
-  return {
-    id: 'word_that_went_away',
-    scenes: ['gone'],
-    good_words:
-      'In {word_that_went_away.then} you wrote “{word_that_went_away.word}” in {word_that_went_away.messages}. / In {word_that_went_away.now}, in none.',
-    // The last page has the name of this month as its title, so its card tells this month.
-    tile: ['0', `times “${best.word}”`],
-    says: `In ${then} the User wrote “${best.word}” in ${count(best.n)} messages. In ${today}, in none.`,
-    values: { word: best.word, then, now: today, messages: unit(best.n, 'message') },
-    draws: { word: best.word, then, now: today, n: best.n },
-  };
-}
-
 // ---------- I don't care ----------
 
 const CARE =
@@ -543,7 +440,6 @@ const WAITING: readonly (readonly [string, RegExp])[] = [
   ['how much longer', /\bhow (?:much|many) (?:longer|more time|more minutes)\b/],
   ['how long will it take', /\bhow long (?:will|does|is) (?:it|this|that)\b/],
   ['any update', /\bany (?:update|news|progress)s?\b/],
-  ['hello?', /^\W*(?:hello|hey|yo)\W*\?\W*$/],
 ];
 export function taking_so_long(lines: readonly Line[]): Pick | null {
   const chats = new Map<string, Set<string>>();
@@ -609,6 +505,12 @@ export function ai_forgot(lines: readonly Line[]): Pick | null {
 // ---------- The project that waited ----------
 
 const DAY = 86_400_000;
+/** The first moment of the period and the first moment after it. `zone` is where the person lives. Without it, the zone of the computer counts. */
+export interface Period {
+  readonly from: number;
+  readonly to: number;
+  readonly zone?: string;
+}
 /** The longest wait that ended in the period. `lines` also holds the months before it, and each line of the person needs its `project`. The caller hides the name in `values.project` where it must. */
 export function project_that_waited(
   lines: readonly Line[],

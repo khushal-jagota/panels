@@ -17,7 +17,7 @@ The home fills in the values and saves the finished page in `wrapped_months`. Th
 The facts about how the person and the agents talk are rules in `server/wrapped/logic/picks.ts`. The performance review on the website uses the same file, so a rule knows only a list of messages. `server/wrapped/facts/talk.ts` gives it the messages of the home. All chats count in which the person wrote in the month. An agent speaks with a message to the User. In a turn without one, its last words are the answer.
 
 - **Your own phrase** and the character compare the person with 2,066 strangers. `server/wrapped/logic/strangers.ts` holds only counts from WildChat-1M, and no message.
-- **The word that went away** and **the project that waited** also read the eleven months before.
+- **The project that waited** also reads the eleven months before.
 - **When you say no** needs a reader. The agent gets up to 100 pairs, each a “no” and the start of the answer, and names the answers that held on to their view. A pair that the list of private words stops stays out, so the page does not say “the last”. If the answer of the agent cannot be read, the fact is not there.
 - **The character** comes from the three strongest habits, and chance picks one. It stays the same for one person and month. It has a place on each page, and so has “you are right” from six times on.
 
@@ -54,7 +54,7 @@ The Boss's own agent and model write the page. If that agent is signed out or ca
 
 `cast.ts` chooses who is on the page. The character of the person stands in front. The others are those of the Managers, and guests join in a home with fewer than five. Chance gives the order and the guests. The home saves the `seed` with the page, so a page keeps its cast.
 
-Share gives one screen as a picture (`picture.ts`) or the whole page as a video (`film.ts`). The video opens with a present, and the staff jump out of it. The browser makes both, and nobody gets them until the User sends them. A browser that cannot make H.264 says so. The first and the last screen say that a viewer can get one without Regular Staff. The words and the address are `INVITE` in `pictures.ts`.
+Share gives one screen as a picture (`picture.ts`) or the whole page as a video (`film.ts`). The video opens with a present, and the staff jump out of it. Each page stands still for about two seconds after all of it has come, and longer if it has much to read (`seconds_for` in `player.ts`). The last page asks the viewer what their own agents would call them. On the page where a light finds one of the staff, the name comes only after the light has stopped. The browser makes both, and nobody gets them until the User sends them. A browser that cannot make H.264 says so. The first and the last screen say that a viewer can get one without Regular Staff. The words and the address are `INVITE` in `pictures.ts`.
 
 ## The iPhone app
 

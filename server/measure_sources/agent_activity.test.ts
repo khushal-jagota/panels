@@ -623,10 +623,10 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     expect(judged + read + questions.join()).not.toMatch(/doctor|4711/);
     expect(questions.join()).not.toMatch(/krebs/);
     const page = (await pages.inject('/api/wrapped/2026-09')).json<WrappedPage>();
-    // The screen that still quotes invented words is not on the page.
+    // The screen that still quotes invented words is not on the page. The character is the first screen.
     expect(page.screens.map(({ lines }) => lines[0]!.text)).toEqual([
-      'We said it in 6 messages, you in 1 message.',
       'You are the centurion.',
+      'We said it in 6 messages, you in 1 message.',
       'You said no 10 times. We held on twice.',
       'You asked “why is it taking so long” in 3 chats.',
       'You did not care in 4 messages.',
