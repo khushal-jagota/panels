@@ -33,6 +33,14 @@ const SCENES: Record<SceneKind, string> = {
   stamp: 'a character stamps a paper, once.',
   spotlight: 'the Managers in a row. A light finds one of them.',
   pile: 'the same small word falls again and again onto a character.',
+  strangers:
+    'one dot for each stranger. The person says the phrase, and only the strangers who ever wrote it light up.',
+  gone: 'the word hangs on a line in its month. The month changes, and the letters fall down.',
+  shrug:
+    'the person says “I don’t care” to one of the staff. Then the speech bubble grows, line after line.',
+  breath:
+    'one long sentence comes out of the person, row after row, and a counter runs to its number of words.',
+  talk: 'the person says one word, and one of the staff answers with a stack of words.',
 };
 
 export interface Correction {
@@ -42,14 +50,14 @@ export interface Correction {
   readonly answer?: Story;
   readonly faults: readonly Fault[];
 }
-function as_question({ id, scenes, says, values, hidden, heard }: Fact): string {
+function as_question({ id, scenes, says, values, hidden, heard, must }: Fact): string {
   const named = Object.entries(values).map(([key, value]) => {
     const other = hidden?.[key];
     const shown = other ? `${other}. The page fills in its name, and you do not see it` : value;
     return `{${id}.${key}} = ${shown}`;
   });
   return [
-    `## ${id} (scene: ${scenes.join(' or ')})`,
+    `## ${id} (scene: ${scenes.join(' or ')}${must ? '. This one must be a screen' : ''})`,
     says,
     `Values: ${named.join('; ')}`,
     ...(heard?.length ? [`The User about it: ${heard.join(' ')}`] : []),

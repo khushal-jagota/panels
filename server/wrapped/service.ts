@@ -20,10 +20,10 @@ import {
   save_page,
   save_start,
 } from './pages.ts';
-import { judge_question } from './logic/judge.ts';
+import { held_question, judge_question } from './logic/judge.ts';
 import { ENOUGH_FACTS, recipe } from './recipe.ts';
 import type { FindWriter } from './writer.ts';
-import { judge, write_page } from './writing.ts';
+import { judge, read_answers, write_page } from './writing.ts';
 
 /** The shelf goes back this far. */
 const MONTHS_ON_SHELF = 12;
@@ -82,8 +82,13 @@ export class WrappedMonths {
     const writer = found?.writer ?? null;
     for (const { month, facts } of with_enough) {
       const question = recipe(facts).length;
-      // The judge, the draft and the editor.
-      const lengths = [judge_question(facts.to_judge).length, question, question];
+      const nos = facts.answers_to_no;
+      // The judge, the reader of the answers, the draft and the editor.
+      const lengths = [
+        judge_question(facts.to_judge).length,
+        ...(nos.length ? [held_question(nos).length] : []),
+        ...[question, question],
+      ];
       const tokens = writer?.tokens_for(lengths) ?? null;
       months.push({ month, name: month_name(month), type: null, tokens });
     }
@@ -139,8 +144,12 @@ export class WrappedMonths {
     await this.#work;
   }
 
-  async #facts(month: string, zone: string, harmless?: string[]): Promise<MonthFacts> {
-    const input = { month, zone, ...(harmless && { harmless }) };
+  async #facts(
+    month: string,
+    zone: string,
+    judged?: { harmless: string[]; held?: number[] },
+  ): Promise<MonthFacts> {
+    const input = { month, zone, ...judged };
     const answer = await read_answer(this.#options, 'wrapped_month', input, 'long');
     return JSON.parse(answer.toString()) as MonthFacts;
   }
@@ -173,11 +182,12 @@ export class WrappedMonths {
       const signal = AbortSignal.any([this.#stopping.signal, AbortSignal.timeout(LIMIT_MS)]);
       const ask = (text: string) => writer.ask(text, signal);
       const { harmless, tokens } = await judge(count.to_judge, ask);
-      const facts = await this.#facts(month, zone, harmless);
+      const { held, tokens: for_answers } = await read_answers(count.answers_to_no, ask);
+      const facts = await this.#facts(month, zone, { harmless, ...(held && { held }) });
       if (facts.facts.length < ENOUGH_FACTS) return fail('little');
       const written = await write_page(facts, ask);
       if (!written) return fail('failed');
-      const cost = { tokens: tokens + written.tokens, model: writer.model };
+      const cost = { tokens: tokens + for_answers + written.tokens, model: writer.model };
       database.write((tx) => save_page(tx, written.page, cost));
     } catch (error) {
       const problem = error instanceof AgentAnswerRefused ? error.refusal : 'failed';

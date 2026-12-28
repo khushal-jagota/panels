@@ -1,4 +1,5 @@
 import type { PrivateName } from './logic/names.ts';
+import type { No } from './logic/picks.ts';
 
 /** One month of a home, as the numbers that its own records give. */
 export type SceneKind =
@@ -15,7 +16,12 @@ export type SceneKind =
   | 'calendar'
   | 'stamp'
   | 'spotlight'
-  | 'pile';
+  | 'pile'
+  | 'strangers'
+  | 'gone'
+  | 'shrug'
+  | 'breath'
+  | 'talk';
 export interface Cast {
   name: string;
   character: string;
@@ -38,6 +44,10 @@ export interface Fact {
   heard?: string[];
   /** Values that are private names. The writer does not see them, and a shared picture says these words. */
   hidden?: Record<string, string>;
+  /** Its quoted values are words of the person or of the staff. Otherwise they are titles of jobs, and a shared picture hides those. */
+  quotes_talk?: boolean;
+  /** It has a place on each page. */
+  must?: boolean;
 }
 /** What a page calls itself and its staff. Another kind of page can use the same writer. */
 export interface Setting {
@@ -56,6 +66,12 @@ export interface MonthFacts {
   to_judge: string[];
   /** A shared picture must not say these. */
   private_names: PrivateName[];
+  /** The times that the person said no, for an agent that reads how each answer went. */
+  answers_to_no: No[];
+  /** The same number for the same person and month, so chance always picks the same character. */
+  seed: number;
+  /** A habit of the person brought it. Null with too few messages. */
+  character: string | null;
   numbers: { label: string; value: string }[];
 }
 
@@ -85,6 +101,8 @@ export interface WrappedPage {
   staff: Cast[];
   /** Chance orders the staff and picks the guests from this, so an old page keeps its cast. */
   seed: number;
+  /** The character of the person, who leads the staff. An older page has none. */
+  character?: string;
   opening: string;
   ending: string;
   screens: (Screen & { draws: Record<string, unknown>; lead: Cast | null })[];

@@ -200,6 +200,72 @@ export const SCENES: Record<string, Scene> = {
       const v = part(t, 4.1, .45); if (v > 0) label({ x: x + size * .06, y: foot - size * .93, turn: -.2 }, v * v); void wide;
     }
   },
+  /** One dot for each stranger. The person says their phrase, and only those who ever wrote it light up. */
+  strangers: {
+    ends: 4.8,
+    draw(p, room, { t, life }, look, { draws, lead }) {
+      const { art, foot, wide } = room, size = min(art.w * .4, art.h * .42, 240), high = clamp(size * .42, 44, 84), h = art.h - size - high * .7 - 10, { size: side, columns } = tiles(draws.people, art.w - 40, h, 16), rows = ceil(draws.people / columns), x = art.x + (art.w - columns * side) / 2, y = art.y + max(0, (h - rows * side) / 2) + 2;
+      const known = new Set(Array.from({ length: draws.others }, (_, i) => floor(chance(i * 7 + 13) * draws.people))), seen = floor(draws.people * part(t, .3, 1.5)), lit = comes(t, 3, .35);
+      p.fillStyle = look.a; p.globalAlpha = .62; p.beginPath(); for (let i = 0; i < seen; i++) { const cx = x + (i % columns + .5) * side, cy = y + (floor(i / columns) + .5) * side; p.moveTo(cx + side * .36, cy); p.arc(cx, cy, side * .36, 0, TAU); } p.fill(); p.globalAlpha = 1;
+      if (lit > 0) for (const i of known) { const cx = x + (i % columns + .5) * side, cy = y + (floor(i / columns) + .5) * side; p.strokeStyle = look.hi; p.lineWidth = 3; p.globalAlpha = lit; p.beginPath(); p.arc(cx, cy, 9 + 16 * lit + 3 * sin(life * 3), 0, TAU); p.stroke(); p.globalAlpha = 1; disc(p, cx, cy, side * .36 + lit * 8, look.hi, 3); }
+      const me = art.x + art.w * (wide ? .56 : .6), says = comes(t, 1.9, .4); person(p, me, foot + (1 - comes(t, .1, .7)) * size, size, { gy: -.7 * (1 - comes(t, 3.8, .4)), blink: blinks(life, 3) });
+      staff(p, lead, art.x + art.w * (wide ? .24 : .19), foot + (1 - comes(t, .3, .7)) * size, size * .8, { gx: t < 1.9 ? -.2 : .9 * (1 - comes(t, 4, .4)), gy: t < 3 ? 0 : -.8 * (1 - comes(t, 4, .4)), blink: blinks(life, 8), hit: sin(part(t, 2, .4) * PI) * .4 });
+      if (says > 0) { const w = min(art.w * .8, 380), cx = clamp(me, art.x + w / 2 + 12, art.x + art.w - w / 2 - 12), cy = foot - size - high * .42; p.save(); p.translate(me, foot - size * .96); p.scale(says, says); p.translate(cx - me, cy - (foot - size * .96)); p.fillStyle = "#fff8ea"; p.beginPath(); p.moveTo(me - cx - 12, high * .4); p.lineTo(me - cx + 12, high * .4); p.lineTo(me - cx, high * .5 + 13); p.fill(); box(p, -w / 2, -high / 2, w, high, 14, "#fff8ea", 5); fitted(p, `“${draws.phrase}”`, 0, 0, w * .88, high * .74, "#17120d"); p.restore(); }
+    }
+  },
+  /** The word hangs on a line in its month. Then the month changes, and the letters fall. */
+  gone: {
+    ends: 5,
+    draw(p, room, { t, life }, look, { draws, lead }) {
+      const { art, foot, wide } = room, letters = [...String(draws.word)], n = letters.length, side = min(66, (art.w - 36) / n), size = min(art.w * .56, art.h * .5, 330), x = art.x + art.w / 2, line = art.y + max(wide ? 70 : 62, (art.h - size) * .42), flip = goes(t, 2.2, .4), late = flip > .5, w = min(210, art.w * .6);
+      p.save(); p.translate(x, line - 42); p.scale(1, max(.04, abs(cos(flip * PI)))); box(p, -w / 2, -21, w, 42, 9, late ? look.a : look.b, 4); stitch(p, -w / 2, -21, w, 42, 9, look.stitch, 5, 1.4); fitted(p, late ? draws.now : draws.then, 0, 0, w * .8, 29, inkOn(late ? look.a : look.b)); p.restore();
+      p.strokeStyle = look.ledge; p.lineWidth = 3; p.beginPath(); p.moveTo(art.x + 10, line - 4); p.quadraticCurveTo(x, line + 13, art.x + art.w - 10, line - 4); p.stroke();
+      staff(p, lead, x, foot + (1 - comes(t, .1, .7)) * size, size, { gy: t < 2.6 ? -.9 : .8 * (1 - comes(t, 4.4, .4)), gx: (chance(floor(t * 3)) - .5) * (t > 2.6 && t < 4.2 ? 1.2 : .3), blink: blinks(life, 4), hit: t > 2.7 && t < 4 ? max(0, sin(t * 13)) * .3 : 0 });
+      p.save(); p.beginPath(); p.rect(0, 0, room.w, foot); p.clip();
+      letters.forEach((letter, i) => { const come = comes(t, .4 + i * .06, .4), from = 2.6 + chance(i + 5) * .8, v = max(0, t - from), loose = part(t, from - .35, .35); if (come <= 0) return; const cx = x + (i - (n - 1) / 2) * side, sag = 13 * (1 - ((cx - x) / (art.w / 2)) ** 2) * .5;
+        p.save(); p.translate(cx + (chance(i + 21) - .5) * 60 * v, line + sag - 4 + 900 * v * v * .9); p.rotate(sin(life * 1.6 + i) * .05 + loose * (chance(i + 9) - .5) * .7 + v * (chance(i + 31) - .5) * 7); p.scale(come, come); const s = side * .9; box(p, -s / 2, 4, s, s * 1.12, 5, look.b, 4); words(p, letter, 0, 4 + s * .86, s * .84, inkOn(look.b)); if (v <= 0) disc(p, 0, 3, 3.4, look.hi, 1); p.restore(); });
+      p.restore();
+    }
+  },
+  /** “I don't care” stands there. Then come all the words after it. */
+  shrug: {
+    ends: 4.8,
+    draw(p, room, { t, life }, look, { draws, lead }) {
+      const { art, foot, wide } = room, size = min(art.w * .46, art.h * .5, 290), w = min(art.w - 32, 430), high = clamp(art.h * .17, 46, 84), x = art.x + art.w / 2, me = x + w * .24, bubble = comes(t, .5, .4), more = draws.went_on > 0, low = foot - size * .92 - 18, ceiling = art.y + (wide ? 30 : 4), space = low - ceiling - high, strips = more ? max(3, floor(space / 15)) : 0;
+      person(p, me, foot + (1 - comes(t, .1, .7)) * size, size, { gx: more && t > 1.9 ? -.3 : .8, gy: -.5 * (1 - comes(t, 4.2, .4)), blink: max(blinks(life, 6), t > .9 && t < 1.15 ? 1 : 0) });
+      staff(p, lead, x - w * .27, foot + (1 - comes(t, .25, .7)) * size, size * .86, { gx: .7 * (1 - comes(t, 4, .4)), gy: -.8 * goes(t, 1.9, .6) * (1 - comes(t, 4, .4)), blink: max(blinks(life, 2), more ? sin(part(t, 3.4, .7) * PI) : 0) });
+      if (bubble <= 0) return; const grown = strips ? strips * 15 + 8 : 0, tall = min(low - ceiling, high + grown * goes(t, 1.7, 1.9)), top = low - tall; p.save(); p.translate(me, low); p.scale(bubble, bubble); p.translate(-me, -low);
+      p.fillStyle = "#fff8ea"; p.beginPath(); p.moveTo(me - 13, top + tall - 4); p.lineTo(me + 13, top + tall - 4); p.lineTo(me + 4, top + tall + 16); p.fill(); box(p, x - w / 2, top, w, tall, 14, "#fff8ea", 5); fitted(p, "I don’t care", x, top + high / 2, w * .84, high * .72, "#17120d");
+      p.beginPath(); p.rect(x - w / 2, top, w, tall - 5); p.clip(); for (let i = 0; i < strips; i++) { const v = part(t, 1.8 + i * 1.8 / strips, .3); if (v <= 0) break; p.fillStyle = look.bg; p.globalAlpha = .5; p.beginPath(); p.roundRect(x - w * .43, top + high + i * 15, w * .86 * (i === strips - 1 ? .55 : .8 + .2 * chance(i + 3)) * out(v), 7, 3.5); p.fill(); } p.globalAlpha = 1; p.restore();
+    }
+  },
+  /** One sentence comes out, row after row, and no full stop ends it. */
+  breath: {
+    ends: 5.2,
+    draw(p, room, { t, life }, look, { draws, lead }) {
+      const { art, foot, wide } = room, size = min(art.w * .44, art.h * .44, 270), me = art.x + art.w * .6, mouth = foot - size * .46, left = art.x + 26, right = art.x + art.w - 26, bottom = foot - size - 12, rows = max(2, min(7, floor((bottom - art.y) / 26))), step = (bottom - art.y - 8) / rows, thick = min(20, step * .64), r = step / 2, v = goes(t, .7, 3.3);
+      const wave = () => { p.beginPath(); p.moveTo(me, mouth); p.bezierCurveTo(me + size * .3, mouth + size * .22, right - r + size * .12, mouth - size * .05, right - r, bottom - r); for (let i = 0; i < rows; i++) { const y = bottom - r - i * step, end = i % 2 ? right - r : left + r; p.lineTo(end, y); if (i < rows - 1) p.arc(end, y - r, r, i % 2 ? PI / 2 : PI / 2, i % 2 ? -PI / 2 : PI * 1.5, !!(i % 2)); } };
+      const long = size * 1.1 + rows * (right - left - 2 * r) + (rows - 1) * PI * r, gone = long * v;
+      staff(p, lead, art.x + art.w * .19, foot + (1 - comes(t, .25, .7)) * size, size * .86, { gx: (chance(floor(t * 2.5)) - .5) * (t < 4 ? 1.4 : 0), gy: -.9 * goes(t, .9, .8) * (1 - comes(t, 4.3, .4)), blink: blinks(life, 7) });
+      person(p, me, foot + (1 - comes(t, .1, .7)) * size, size, { gy: -.4, blink: max(blinks(life, 3), t > 3.9 && t < 4.2 ? 1 : 0), tilt: sin(life * 9) * .012 * (t > .7 && t < 4 ? 1 : 0) });
+      if (v <= 0) return; p.save(); p.lineCap = "round"; p.lineJoin = "round"; p.shadowColor = "rgba(8,4,12,.35)"; p.shadowBlur = 6; p.shadowOffsetY = 4; p.strokeStyle = "#fff8ea"; p.lineWidth = thick; p.setLineDash([gone, long * 2]); wave(); p.stroke(); p.shadowColor = "transparent";
+      const dashes: number[] = []; let at = 14; for (let i = 0; at < gone - 12; i++) { const word = min(7 + chance(i + 2) * 24, gone - 12 - at); dashes.push(word, 7); at += word + 7; } if (dashes.length) { p.lineCap = "butt"; p.strokeStyle = look.bg; p.globalAlpha = .62; p.lineWidth = max(3, thick * .3); p.setLineDash([0, 14, ...dashes.slice(0, -1), long * 2]); wave(); p.stroke(); } p.restore();
+      const plate = comes(t, .8, .4), n = floor(draws.n * v).toLocaleString("en-GB"), w = max(84, n.length * 17 + 42), px = art.x + art.w * .19; p.globalAlpha = plate; box(p, px - w / 2, foot - 44, w, 44, 6, look.b, 4); words(p, n, px, foot - 17, 26, inkOn(look.b)); words(p, "words", px, foot - 5, 11, inkOn(look.b), "center", "sans"); p.globalAlpha = 1;
+    }
+  },
+  /** One word goes in, and the answer comes back longer. */
+  talk: {
+    ends: 4.8,
+    draw(p, room, { t, life }, look, { draws, lead }) {
+      const { art, foot, wide } = room, size = min(art.w * .46, art.h * .5, 290), most = min(40, draws.ratio), left = art.x + art.w * .27, right = art.x + art.w * .75, space = art.h - size * .98 - 22, wideOne = min(art.w * .56, 300), columns = max(1, ceil(most / max(1, floor(space / 26)))), rows = ceil(most / columns), one = min(34, (space - 14) / rows), tall = rows * one + 14, base = foot - size * .92 - 14, last = 1.9 + 1.9;
+      person(p, right, foot + (1 - comes(t, .1, .7)) * size, size, { gx: -.8 * goes(t, 1.7, .5) * (1 - comes(t, 4.1, .4)), gy: -.5 * goes(t, 1.7, .5) * (1 - comes(t, 4.1, .4)), blink: blinks(life, 5) });
+      staff(p, lead, left, foot + (1 - comes(t, .2, .7)) * size, size, { gx: t < 1.6 ? .8 : 0, blink: blinks(life, 9), hit: t > 1.8 && t < last ? max(0, sin(t * 12)) * .45 : 0 });
+      const bubble = (x: number, w: number, h: number, show: number, tail: number) => { p.translate(x, base); p.scale(show, show); p.fillStyle = "#fff8ea"; p.beginPath(); p.moveTo(tail - 11, -4); p.lineTo(tail + 11, -4); p.lineTo(tail, 15); p.fill(); box(p, -w / 2, -h, w, h, 12, "#fff8ea", 5); }, word = (x: number, y: number, w: number, show: number, colour: string) => { p.save(); p.translate(x, y); p.scale(show, show); box(p, -w / 2, -one * .31, w, one * .62, 5, colour, 2); p.restore(); };
+      const mine = comes(t, .8, .35), theirs = comes(t, 1.7, .35), small = min(art.w * .28, 130);
+      if (mine > 0) { p.save(); bubble(right, small, one + 14, mine, 0); word(0, -one / 2 - 7, small * .66, 1, look.a); p.restore(); }
+      if (theirs > 0) { const x = art.x + 14 + wideOne / 2; p.save(); bubble(x, wideOne, tall, theirs, left - x); const cell = (wideOne - 18) / columns; for (let i = 0; i < most; i++) { const v = comes(t, 1.9 + i * 1.8 / most, .25); if (v > 0) word((i % columns - (columns - 1) / 2) * cell, -tall + 7 + (floor(i / columns) + .5) * one, cell * (columns > 1 ? .84 : .62 + .3 * chance(i + 4)), v, look.a); } p.restore(); } void wide;
+    }
+  },
   towers: {
     ends: 4.6,
     draw(p, room, { t, life }, look, { draws, lead }) {
