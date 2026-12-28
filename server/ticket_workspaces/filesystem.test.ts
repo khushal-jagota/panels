@@ -1375,6 +1375,7 @@ test.skipIf(process.platform !== 'darwin')(
             dev: actual.dev,
             ino: actual.ino,
             mode: actual.mode,
+            uid: actual.uid,
           });
         }
       } finally {
