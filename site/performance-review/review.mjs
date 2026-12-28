@@ -225,6 +225,7 @@ At the end tell the User where the page is, in one or two sentences. Do not rete
   const of = (id) => facts.facts.find((fact) => fact.id === id), plain = (text) => text.replace(/[“"][^”"]*[”"]/g, '');
   if (!/^\d/.test(facts.name) && /\byears?\b/i.test(plain([story.opening, story.ending, JSON.stringify(story.type).replaceAll('"', ' '), ...(story.screens ?? []).flatMap((one) => [...(one.lines ?? []).map((line) => line.text), ...(one.remarks ?? [])])].join(' ').replace(/\{[^}]*\}/g, '')))) wrong.push(`The page covers ${facts.span}. Do not write “year”.`);
   for (const fact of facts.facts) if (fact.longer && [story.opening, story.ending, JSON.stringify(story.type)].join(' ').includes(`{${fact.id}.`)) wrong.push(`${fact.id} covers a longer time than ${facts.name}. Use it only on its own screen.`);
+  if (/\breview(?:er|ed)\b/i.test(story.opening)) wrong.push('opening says who the reviewer is. The screen of the character tells it first. Write another line, or leave the opening empty.');
   if (wrong.length) { console.log(`The check found faults:\n- ${wrong.join('\n- ')}`); process.exit(1); }
 
   // A private name becomes [[0]]. The page shows the name, and a shared picture says "one project".
@@ -234,7 +235,7 @@ At the end tell the User where the page is, in one or two sentences. Do not rete
   const tiled = story.screens.filter((one) => !of(one.fact).longer && one.fact !== 'character'); while (tiled.length > 5) tiled.splice(tiled.findLastIndex((one) => !of(one.fact).must), 1);
   const page = {
     month: facts.month, name: facts.name, names, staff: [], casting: facts.casting, opening: say(story.opening), ending: say(story.ending),
-    words: { kicker: `Your performance review, ${facts.span}. Reviewer: the {lead}`, word: 'performance-review', credit: 'Reviewed by the {lead}', title: 'Your performance review', address: 'regularstaff.com/review', call: 'Get yours. You only need Claude Code or Codex.' }, last: facts.late_start ? `Your ${facts.name}, since ${facts.late_start}` : '',
+    words: { kicker: `Your performance review, ${facts.span}.`, word: 'performance-review', credit: 'Reviewed by the {lead}', title: 'Your performance review', address: 'regularstaff.com/review', call: 'Get yours. You only need Claude Code or Codex.' }, last: facts.late_start ? `Your ${facts.name}, since ${facts.late_start}` : '',
     screens: story.screens.map((one) => ({ fact: one.fact, scene: one.scene, draws: of(one.fact).draws, lead: of(one.fact).cast ?? null, remarks: one.remarks?.map(say),
       lines: [...one.lines.map((line) => ({ size: line.size, text: say(line.text) })), ...(of(one.fact).longer ? [{ size: 'note', text: `Since ${facts.older}.` }] : [])] })),
     type: { name: say(story.type.name), because: story.type.because.map(say), turn: say(story.type.turn) },
