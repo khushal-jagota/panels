@@ -2,16 +2,20 @@
  * Unsupported Home support must refuse before any outbox publication, for send-back and for the
  * generic agent request.
  */
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as retry_wait } from 'node:timers/promises';
 import { expect, test, vi } from 'vitest';
 import { executor_response } from '../../../cli/http.ts';
 import { CliFailure } from '../../../cli/errors.ts';
 import { CliCommand } from '../../../cli/declarations.ts';
 import { AgentGateway } from './gateway.ts';
-import { ExecutorValidationError } from '../../protocol.ts';
+import { encode_bounded, ExecutorValidationError } from '../../protocol.ts';
+import { OutboxStore } from '../storage/outbox.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
 import type { GatewayOptions } from './contracts.ts';
-import type { GatewayOutbox } from './outbox.ts';
+import { GatewayOutbox } from './outbox.ts';
 import type { MachineRunningChild } from '../runner/contracts.ts';
 import type {
   ExecutorIdentity,
@@ -396,5 +400,102 @@ test('reads wait through a temporary server failure, and a write keeps its uncer
         });
       else expect(output.stdout).toContain('Do not repeat the original write.');
     }
+  }
+});
+
+// Risk: a caller that stopped before it read an answer repeats its write after a restart of the
+// machine code, and the Ticket gets the message or the proposal two times.
+test('a kept write answers again after a restart, until its caller has the answer', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kept-write-')));
+  const until = () => ({ deadline: performance.now() / 1000 + 10 });
+  const open = () =>
+    OutboxStore.open(
+      join(root, 'spool'),
+      { monotonic: () => performance.now() / 1000, now_ns: () => BigInt(Date.now()) * 1_000_000n },
+      until(),
+      (error) => {
+        throw error;
+      },
+    );
+  let store = await open();
+  try {
+    const run = (child_id: string, conversation_id: string, request: Partial<IpcRequest>) => {
+      const outbox = new GatewayOutbox(store);
+      const reference = { executor_incarnation: 'inc', child_id, conversation_id };
+      const answer = new AgentGateway({
+        connections: NEAR_DOOR,
+        runner: {
+          authenticate: () => ({
+            reference,
+            active_turn: null,
+            owner: { kind: 'ticket', id: 't_one' },
+          }),
+          admission_stopped: false,
+          source_work: (_reference: unknown, work: () => unknown) => work(),
+        } as unknown as GatewayOptions['runner'],
+        outbox,
+        presence: {} as GatewayOptions['presence'],
+        client: null,
+        request_exit() {},
+        async settle_catalogs() {},
+        on_failure: (error) => {
+          throw error;
+        },
+      }).handle({
+        request_id: 'write-7-1',
+        operation: 'write',
+        child_id,
+        capability: 'capability',
+        payload: {
+          operation: 'cli.request',
+          arguments: { method: 'POST', path: '/api/messages/send', body: {} },
+          keep_answer: true,
+        },
+        ...request,
+      });
+      return { answer, outbox };
+    };
+    const first = run('child_1', 'chat', {});
+    await vi.waitFor(() => expect(store.pending_count()).toBe(1));
+    const receipt: AcceptanceReceipt = {
+      submission_id: 'write-7-1',
+      sender_id: store.sender_id,
+      disposition: 'accepted',
+      accepted_at_vps_ms: 1,
+      result: { fate: 'accepted' },
+    };
+    await store.acknowledge(
+      'write-7-1',
+      store.sender_id,
+      Buffer.from(encode_bounded(receipt, 'AcceptanceReceipt')),
+      () => first.outbox.notify_confirmed(receipt),
+    );
+    const answered = await first.answer;
+    expect(answered.result).toEqual({ fate: 'accepted' });
+
+    await store.stop(until());
+    store = await open();
+    expect(await run('child_2', 'chat', {}).answer).toEqual(answered);
+    expect(store.pending_count()).toBe(0);
+    expect((await run('child_3', 'other_chat', {}).answer).error?.code).toBe('agent_forbidden');
+    const other_path = {
+      operation: 'cli.request',
+      arguments: { method: 'POST', path: '/api/tickets/t_one/propose', body: {} },
+      keep_answer: true,
+    };
+    expect((await run('child_2', 'chat', { payload: other_path }).answer).error?.code).toBe(
+      'validation',
+    );
+
+    const forget = {
+      request_id: 'forget',
+      operation: 'forget_answer' as const,
+      payload: { submission_id: 'write-7-1' },
+    };
+    expect((await run('child_2', 'chat', forget).answer).error).toBeNull();
+    expect(store.lookup('write-7-1')).toBeNull();
+  } finally {
+    await store.stop(until());
+    rmSync(root, { recursive: true, force: true });
   }
 });

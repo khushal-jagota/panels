@@ -30,6 +30,7 @@ import {
   delivery_diagnostics,
   delivery_state,
   NO_DELIVERY_DIAGNOSTICS,
+  NO_LONGER_NEEDED,
   stored_payload,
 } from './delivery.ts';
 import type {
@@ -143,7 +144,7 @@ export class OutboxStore {
       files.assert_healthy();
       database.write((tx) => {
         tx.run(MANAGER_FILES_TABLE);
-        tx.run(`DELETE FROM items WHERE receipt_json IS NOT NULL AND ${NO_DELIVERY_DIAGNOSTICS}`);
+        tx.run(`DELETE FROM items WHERE ${NO_LONGER_NEEDED}`);
         // A file that waited on an item never reached the home, so the file sync must still send
         // it.
         tx.run(
@@ -485,16 +486,28 @@ export class OutboxStore {
           tx.run('UPDATE items SET receipt_json=? WHERE submission_id=?', [receipt, submission_id]);
         else tx.run('DELETE FROM items WHERE submission_id=?', [submission_id]);
         if (row.kind === 'child_stopped')
-          tx.run(
-            `DELETE FROM items WHERE child_id=? AND receipt_json IS NOT NULL AND ${NO_DELIVERY_DIAGNOSTICS}`,
-            [row.child_id],
-          );
+          tx.run(`DELETE FROM items WHERE child_id=? AND ${NO_LONGER_NEEDED}`, [row.child_id]);
         this.assert_healthy();
       });
       this.first_held.delete(row.sequence);
       synchronous(confirmed());
     })();
     return this.track(task);
+  }
+  /** Deletes kept answers: one that its caller has, or all of a conversation that is gone. */
+  forget_answers(which: { submission_id: string } | { conversation_id: string }): void {
+    this.admit();
+    const [column, id] =
+      'submission_id' in which
+        ? ['submission_id', which.submission_id]
+        : ['conversation_id', which.conversation_id];
+    this.database.write((tx) => {
+      tx.run(
+        `DELETE FROM items WHERE ${column}=? AND receipt_json IS NOT NULL AND ${NO_DELIVERY_DIAGNOSTICS}`,
+        [id],
+      );
+      this.assert_healthy();
+    });
   }
   private async clear_legacy_blobs(): Promise<void> {
     const path = join(this.root, 'blobs');

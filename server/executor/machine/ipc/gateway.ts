@@ -14,6 +14,8 @@ import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { scalar_text } from '../../../cli/text.ts';
 import { as_object, decode_value, ExecutorValidationError } from '../../protocol.ts';
 import type {
+  ChildReference,
+  CliWrite,
   AcceptanceReceipt,
   IpcRequest,
   IpcResponse,
@@ -203,6 +205,14 @@ export class AgentGateway {
           ? this.unconfirmed(request.request_id, submission, 'queued')
           : this.receipt_response(request.request_id, record.receipt);
       }
+      if (request.operation === 'forget_answer') {
+        const submission = safe_component(
+          decode_value(request.payload, 'IpcRetryPayload').submission_id,
+        );
+        this.kept_write(submission, child.reference);
+        this.options.outbox.forget_answer(submission);
+        return { request_id: request.request_id, result: {}, error: null };
+      }
       if (request.operation !== 'write')
         throw new ExecutorValidationError('unsupported executor IPC operation');
       const incoming = decode_value(request.payload, 'IpcWritePayload');
@@ -289,6 +299,16 @@ export class AgentGateway {
           throw new ExecutorValidationError(`Could not attach ${filename}. ${reason}`);
         }
       }
+      if (incoming.keep_answer) {
+        const earlier = this.kept_write(submission, child.reference);
+        if (
+          earlier &&
+          (earlier.operation !== incoming.operation ||
+            earlier.arguments.method !== incoming.arguments.method ||
+            earlier.arguments.path !== incoming.arguments.path)
+        )
+          throw new ExecutorValidationError('This ID already names another write.');
+      }
       const write = {
         operation: incoming.operation,
         arguments: incoming.arguments,
@@ -296,7 +316,13 @@ export class AgentGateway {
         turn: child.active_turn,
       };
       const task = this.options.runner.source_work(child.reference, () =>
-        this.options.outbox.add(write, submission, child_ticket_id(child.owner)),
+        this.options.outbox.add(
+          write,
+          submission,
+          child_ticket_id(child.owner),
+          false,
+          incoming.keep_answer,
+        ),
       );
       const publication = { child: child.reference, task };
       this.publishing.set(submission, publication);
@@ -339,6 +365,17 @@ export class AgentGateway {
         error: { code, message: (error as Error).message, detail: {} },
       };
     }
+  }
+  /** After a restart the agent is a new child, so a kept write belongs to its conversation. */
+  private kept_write(submission: string, child: ChildReference): CliWrite | null {
+    const record = this.options.outbox.lookup(submission);
+    if (record === null) return null;
+    if (
+      record.envelope.kind !== 'cli_write' ||
+      record.envelope.conversation_id !== child.conversation_id
+    )
+      throw permission('submission belongs to another conversation');
+    return decode_value(record.envelope.payload, 'CliWrite');
   }
   /** A command uses its declared credentials and the connected services, and nothing else. */
   private async command_run_request(
