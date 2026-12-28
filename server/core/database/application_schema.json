@@ -226,6 +226,7 @@
     "CREATE UNIQUE INDEX idx_conversation_events_sender_message_id ON conversation_events(conversation_id,json_extract(payload,'$.sender_message_id')) WHERE kind IN ('prompt','prompt_delivery_refused','prompt_discarded') AND (json_extract(payload,'$.sender_message_id') LIKE 'supervisor_delivery_%' OR json_extract(payload,'$.sender_message_id') LIKE 'manager_delivery_%')",
     "CREATE INDEX idx_conversations_automatic_compaction_due ON conversations(latest_agent_activity_at, latest_agent_activity_sequence, automatic_compaction_attempted_through_sequence)",
     "CREATE INDEX idx_conversations_backend_key ON conversations(backend_key)",
+    "CREATE INDEX idx_conversations_machine_program ON conversations(machine_id,backend_key)",
     "CREATE INDEX idx_datasets_project ON datasets(project_id,id)",
     "CREATE INDEX idx_datasets_source ON datasets(source_id,id)",
     "CREATE INDEX idx_managers_project_id ON managers(project_id)",
@@ -394,5 +395,5 @@
     "CREATE TRIGGER ticket_search_update_recap AFTER UPDATE OF recap ON tickets\n        WHEN old.recap IS NOT new.recap BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+1 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+1,new.recap FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END",
     "CREATE TRIGGER ticket_search_update_title AFTER UPDATE OF title ON tickets\n        WHEN old.title IS NOT new.title BEGIN\n        DELETE FROM ticket_search WHERE rowid=(SELECT id*4+0 FROM ticket_search_documents WHERE ticket_id=new.id);\n        INSERT INTO ticket_search(rowid,body) SELECT d.id*4+0,new.title FROM ticket_search_documents d WHERE d.ticket_id=new.id;\n      END"
   ],
-  "alembicRevision": "ts_20270227_working_text"
+  "alembicRevision": "ts_20270228_conversation_machine_index"
 }
