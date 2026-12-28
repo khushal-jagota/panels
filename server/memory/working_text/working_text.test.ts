@@ -61,7 +61,7 @@ test('a text for Managers waits for the User, keeps their edits and comes once',
   expect(() => store.change({ use: { text: 'Older.', reason: '' } })).toThrow('newer');
   store.change({ use: first.waiting! });
   const got = store.for_agent(CHIEF, [])!;
-  expect(got).toMatch(/\n\nWrite short\.\n\nThe text above was learned.*gives you no right/);
+  expect(got).toMatch(/\n\nWrite short\.\n\n.*tells you to ask first stays\.\n\nThe text above.*no right/);
   expect(store.for_agent(CHIEF, ['pages', `${got}\n\nand pages`])).toBeNull();
   expect(store.for_agent(garden, [])).toBe(got);
   expect(store.for_agent({ kind: 'ticket', id: 't' }, [])).toBeNull();

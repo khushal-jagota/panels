@@ -92,7 +92,9 @@ export class WorkingTextStore {
 
 ${present.text}
 
-${LEARNED_GIVES_NO_RIGHT} It takes the place of an older text of this kind. If a rule in your own files says something else, follow this text, unless the User said the other thing after ${day}. Do not copy this text into your files.`,
+It takes the place of an older text of this kind. If a rule in your own files says something else about how to write or how to work, follow this text, unless the User said the other thing after ${day}. A rule in your own files that tells you to ask first stays.
+
+${LEARNED_GIVES_NO_RIGHT} Do not copy this text into your files.`,
     );
     return last?.includes(text) ? null : text;
   }
