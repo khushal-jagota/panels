@@ -56,7 +56,7 @@ const NOW = Date.parse('2026-12-25T12:00:00Z');
 const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
 
 /** The state that launchd or systemd keeps, changed only by the commands of the real code. */
-function fixture(system: System) {
+function fixture(system: System, future_home = false) {
   const account = realpathSync(mkdtempSync(join(tmpdir(), 'hc-')));
   onTestFinished(() => rmSync(account, { recursive: true, force: true }));
   const login = join(
@@ -151,7 +151,13 @@ function fixture(system: System) {
   };
   const usual = join(
     account,
-    system === 'darwin' ? 'Library/Application Support/PanelsHome' : '.local/share/panels-home',
+    future_home
+      ? system === 'darwin'
+        ? 'Library/Application Support/RegularStaff'
+        : '.local/share/regular-staff-home'
+      : system === 'darwin'
+        ? 'Library/Application Support/PanelsHome'
+        : '.local/share/panels-home',
   );
   const file = (path: string, content: string) => {
     mkdirSync(dirname(path), { recursive: true });
@@ -351,9 +357,9 @@ const attempt = (state: string, seconds_ago: number, steps = {}) =>
 async function setup_goes_on(): Promise<void> {
   const command_link = (f: ReturnType<typeof fixture>) => join(f.account, '.local/bin/panels');
   /** The first `whole` start files are there, and the next one has only its first bytes. */
-  const lost = async (whole: number) => {
-    const f = fixture('linux');
-    await f.home(f.usual, 'com.panels.home', USUAL_PORT, true);
+  const lost = async (whole: number, future = false) => {
+    const f = fixture('linux', future);
+    await f.home(f.usual, future ? 'com.regularstaff.home' : 'com.panels.home', USUAL_PORT, true);
     const all = f.snapshot();
     const units = files_in(f.login);
     f.running.clear();
@@ -372,7 +378,7 @@ async function setup_goes_on(): Promise<void> {
   };
   const { count } = await lost(0);
   for (const whole of [0, count - 1, count]) {
-    const { f, finished } = await lost(whole);
+    const { f, finished } = await lost(whole, whole === count - 1);
     assert.equal((await f.ask('finish_setup')).answer, 'on');
     finished();
   }

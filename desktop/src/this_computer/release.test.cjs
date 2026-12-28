@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const { findRelease, releaseAtFixedAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/release.js'));
+const { releaseAssetNumber, findRelease, releaseAtFixedAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/release.js'));
 const { homeRoot, installFolderPathTooLong } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/mac.js'));
 
 const shared = JSON.parse(readFileSync(join(__dirname, '../../../server/environments/release/testing/published_releases.json'), 'utf8'));
@@ -20,8 +20,13 @@ function built({ number, published_at, release = {}, publication = {} }) {
   return { release: changed({ ...base, published_at }, release), publication: changed(proof, publication) };
 }
 
-for (const item of shared.cases) {
-  test(`the app answers the shared case: ${item.name}`, async () => {
+test('the app answers each shared release and redirect case', async () => {
+  for (const { url, result } of shared.asset_redirects) {
+    const verify = () => releaseAssetNumber(new URL(url));
+    if (result === 'refused') assert.throws(verify, /another repository/);
+    else assert.equal(verify(), result === 'verified');
+  }
+  for (const item of shared.cases) {
     const releases = item.releases.map(built);
     const listed = [...Array(item.padding ?? 0).fill({ tag_name: 'desktop-v1.0.0' }), ...releases.map(({ release }) => release)];
     const read = async (path) => {
@@ -33,13 +38,13 @@ for (const item of shared.cases) {
       if (!(name in item.answers)) continue;
       const answer = await findRelease(read, wanted, item.revision)
         .then((found) => found.assetId, (error) => error.message.includes('failed its safety check') ? 'refused' : 'none');
-      assert.equal(answer, item.answers[name], name);
+      assert.equal(answer, item.answers[name], `${item.name}: ${name}`);
     }
-  });
-}
+  }
+});
 
-for (const item of shared.fixed_address_cases) {
-  test(`the app answers the shared case at the fixed address: ${item.name}`, () => {
+test('the app answers each shared case at the fixed address', () => {
+  for (const item of shared.fixed_address_cases) {
     const file = isObject(item.file) ? JSON.stringify(built(item.file).publication) : item.file;
     for (const [name, wanted] of [['linux_home', 'linux_home'], ['linux_executor', 'linux_executor'], ['darwin_home', 'mac_home'], ['darwin_executor', 'mac']]) {
       let answer;
@@ -47,10 +52,10 @@ for (const item of shared.fixed_address_cases) {
         assert.match(error.message, /failed its safety check/);
         answer = 'refused';
       }
-      assert.equal(answer, item.answers[name], name);
+      assert.equal(answer, item.answers[name], `${item.name}: ${name}`);
     }
-  });
-}
+  }
+});
 
 // A folder whose socket path passes 103 bytes failed only after a ten-minute install. It must refuse first.
 test('an install folder too long for the server socket refuses before the download', () => {

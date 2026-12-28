@@ -54,7 +54,7 @@ import {
 import { look_at_work, type HomeWorkOptions, type HomeWorkPart } from './home_work.ts';
 import { HomeRefusal as Refusal, refusal_words } from './refusal_words.ts';
 import { ServicesDidNotAnswer } from './service_answer.ts';
-import { home_job_file, unit_directory } from './service_definition.ts';
+import { home_job_file, linux_machine_root, unit_directory } from './service_definition.ts';
 import { complete_linux_home } from './linux.ts';
 import { home_command_wrapper } from './logic/home.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
@@ -325,7 +325,7 @@ function joined_machine_roots(host: HomeInstallHost): string[] {
   for (const name of every_form(INSTALLED_NAMES.linux_joined_machine_service)) {
     const path = join(unit_directory(host.account_home), name);
     if (!existsSync(path)) continue;
-    const root = /^Environment="PLAN_EXECUTOR_ROOT=(.+)"$/m.exec(readFileSync(path, 'utf8'))?.[1];
+    const root = linux_machine_root(readFileSync(path, 'utf8'), host.account_home);
     if (root) roots.push(root);
   }
   return roots;

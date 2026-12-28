@@ -64,6 +64,7 @@ function fixture(t, system = 'darwin') {
   const sha = 'a'.repeat(40);
   const workflow = '.github/workflows/publish-typescript-release.yml';
   const release = {
+    html_url: `https://github.com/khushal-jagota/panels/releases/tag/server-${sha}-123-1`,
     tag_name: `server-${sha}-123-1`, target_commitish: sha, draft: false, prerelease: false,
     published_at: '2026-01-01T00:00:00Z',
     assets: [{ id: 7, name: 'publication.json' }, { id: 42, name: 'mac-home.zip', size: readFileSync(zip).length }, { id: 43, name: 'app.zip' }, { id: 44, name: 'mac.zip' }],
@@ -85,6 +86,10 @@ function fixture(t, system = 'darwin') {
   const requested = [];
   const fixed = 'https://github.com/khushal-jagota/panels/releases/download/';
   const fixedAnswers = {};
+  const moved = fixed.replace('khushal-jagota/panels', 'example-owner/example-app');
+  const assets = 'https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/';
+  const redirects = {};
+  const redirect = location => new Response(null, { status: 302, headers: { location } });
   let answer = null;
   const views = [];
   let store = 'https://store.example/mac-home.zip';
@@ -99,7 +104,9 @@ function fixture(t, system = 'darwin') {
     fetch: async (url, init) => {
       requested.push(url);
       if (answer) return typeof answer === 'function' ? answer() : answer;
-      if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)]?.(init) ?? new Response('', { status: 404 });
+      if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)] ? redirect(url.replace(fixed, moved)) : new Response('', { status: 404 });
+      if (url.startsWith(moved)) return redirect(redirects[url.slice(moved.length)] ?? url.replace(moved, assets));
+      if (url.startsWith(assets)) return fixedAnswers[url.slice(assets.length)](init);
       if (url.includes('releases?')) return Response.json([release]);
       if (url.endsWith('assets/7')) return Response.json(publication);
       if (url.endsWith('assets/42') || url.endsWith('assets/44')) return new Response(null, { status: 302, headers: { location: store } });
@@ -113,7 +120,7 @@ function fixture(t, system = 'darwin') {
     requests: () => requested.length,
     requested,
     /** What GitHub gives at the fixed addresses, by the path after `releases/download/`. */
-    fixedAnswers,
+    fixedAnswers, redirects, assets,
     publication,
     zip: () => new Response(readFileSync(zip)),
     githubAnswers: (response) => { answer = response; },
@@ -301,8 +308,15 @@ test('setup opens the server that is active in any folder, or offers the address
     assert.equal((await start()).address,'http://127.0.0.1:48123');
     mkdirSync(join(old,'data'),{recursive:true});
     writeFileSync(join(old,'data/planner.db'),'');
+    // The old folder stays when the home moves back under the new name.
+    mac.servers[first] = moved;
+    assert.equal((await start()).address, 'http://127.0.0.1:48123');
+    mac.servers['http://127.0.0.1:48123'] = undefined;
+    assert.equal((await start()).address, 'https://new.example');
+    mac.servers[first] = undefined;
     const problem = (await start()).problem;
     assert(problem.includes(old) && problem.includes(root));
+    mac.servers['http://127.0.0.1:48123'] = 'here';
   }
   assert.equal(mac.requests(), 0);
 });
@@ -418,7 +432,20 @@ test('setup needs no release list, and asks it only when GitHub gives nothing at
   mac.fixedAnswers[file] = () => Response.json(mac.publication);
   mac.fixedAnswers[packageFile] = mac.zip;
   assert.equal((await mac.setup.start()).phase, 'done');
-  assert.deepEqual(asked(), ['github.com', 'github.com']);
+  const path = ['github.com', 'github.com', 'release-assets.githubusercontent.com'];
+  assert.deepEqual(asked(), [...path, ...path]);
+  for (const address of [file, packageFile]) {
+    mac.redirects[address] = 'https://github.com/example-owner/example-app/releases/download/other/tag';
+    assert.match((await mac.setup.start()).problem, /different release file/);
+    assert(!asked().includes('api.github.com'));
+    mac.redirects[address] = mac.assets.replace('1820', '18201') + 'file';
+    assert.match((await mac.setup.start()).problem, /another repository/);
+    assert(!asked().includes('api.github.com'));
+    mac.redirects[address] = mac.assets.replace('github-production-release-asset', 'other') + 'file';
+    assert.equal((await mac.setup.start()).phase, 'done');
+    assert(asked().includes('api.github.com'));
+    delete mac.redirects[address];
+  }
 
   for (const refuse of [() => new Response('', { status: 429 }), () => { throw new TypeError('fetch failed'); }]) {
     mac.fixedAnswers[packageFile] = refuse;

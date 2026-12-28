@@ -1,5 +1,5 @@
-import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
 /** One new Linux installation owns its unit until a fresh accepted lease or rollback. */
+import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
 import { lstat, mkdir, mkdtemp, open, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';

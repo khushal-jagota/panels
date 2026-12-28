@@ -46,6 +46,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 import zipfile
 from collections.abc import Callable
 from datetime import datetime
@@ -391,6 +392,18 @@ def every_form(key: str) -> list[str]:
     return [name["newest"], *name["earlier"]]
 
 
+def moved_away(root: Path) -> bool:
+    # Only the home's own report can rule it out. An older install may have no report.
+    try:
+        listed = ask_home(root, {"command": "list"})
+    except HomeDidNotAnswer:
+        return False
+    return bool(listed) and any(
+        home["root"] == str(root.resolve()) and home["state"] == "moved"
+        for home in listed["homes"]
+    )
+
+
 def check_other_names(args: argparse.Namespace, target: str) -> None:
     mac = target == "darwin"
     if args.command == "join":
@@ -423,8 +436,11 @@ def check_other_names(args: argparse.Namespace, target: str) -> None:
             candidates.append((path, args.service if path == args.root else service))
     homes = [(path, label) for path, label in candidates if (path / "data/planner.db").is_file()]
     if len(homes) > 1:
-        places = " and ".join(str(path) for path, _ in homes)
-        raise ValueError(f"Regular Staff found homes in {places}. Open the address of the home you want.")
+        remaining = [(path, label) for path, label in homes if not moved_away(path)]
+        if len(remaining) != 1:
+            places = " and ".join(str(path) for path, _ in homes)
+            raise ValueError(f"Regular Staff found homes in {places}. Check which home to use before trying again.")
+        homes = remaining
     for path, service in homes or candidates:
         if path != args.root:
             if not homes:
@@ -432,9 +448,9 @@ def check_other_names(args: argparse.Namespace, target: str) -> None:
             refuse_existing(path, service, args.port, target)
     if not homes and args.root in defaults and len(defaults) > 1:
         directory = Path.home() / ("Library/LaunchAgents" if mac else ".config/systemd/user")
-        for service in services:
+        for path, service in zip(defaults, services, strict=True):
             definition = directory / (service + (".plist" if mac else ".service"))
-            if service != args.service and os.path.lexists(definition):
+            if path != args.root and os.path.lexists(definition):
                 raise ValueError(f"Setup found {definition}. Check the existing home before trying again.")
 
 
@@ -552,7 +568,9 @@ def preflight(args: argparse.Namespace, target: str) -> None:
 
 REPOSITORY = "khushal-jagota/panels"
 # GitHub keeps the repository ID through a rename.
-REPOSITORY_API = "https://api.github.com/repositories/1308911820"
+REPOSITORY_ID = "1308911820"
+REPOSITORY_API = f"https://api.github.com/repositories/{REPOSITORY_ID}"
+REPOSITORY_NAME = r"[a-zA-Z0-9-]+/(?!\.{1,2}(?:/|$))[a-zA-Z0-9_.-]+"
 # Release files have fixed addresses here, which need no API. The publisher keeps the files that
 # start an install in INSTALLATION_FILES: server/environments/release/installation_files.ts.
 RELEASE_FILES = f"https://github.com/{REPOSITORY}/releases/download"
@@ -632,8 +650,24 @@ class DownloadLimit(NotGiven):
 DOWNLOAD_LIMIT_STATUS = 75
 
 
+def _release_asset_number(address: str) -> bool:
+    # GitHub puts the owning repository ID in the asset URL. This path format is not guaranteed.
+    url = urlsplit(address)
+    if url.scheme != "https" or url.netloc != "release-assets.githubusercontent.com":
+        return False
+    match = re.match(r"/github-production-release-asset/([0-9]+)/", url.path)
+    if not match:
+        return False
+    if match[1] != REPOSITORY_ID:
+        raise ValueError("The release file belongs to another repository.")
+    return True
+
+
 class DownloadRedirect(urllib.request.HTTPRedirectHandler):
-    """Release asset redirects must keep HTTPS."""
+    """Fixed files must reach GitHub's numbered asset host before we read any bytes."""
+
+    verified = False
+    max_redirections = 5
 
     def redirect_request(
         self,
@@ -646,6 +680,20 @@ class DownloadRedirect(urllib.request.HTTPRedirectHandler):
     ) -> urllib.request.Request | None:
         if not newurl.startswith("https://"):
             raise ValueError("The release download redirect must use HTTPS.")
+        if req.full_url.startswith(f"{REPOSITORY_API}/releases?"):
+            raise ValueError("The numbered release list cannot redirect.")
+        numbered = _release_asset_number(newurl)
+        if self.verified:
+            raise NotGiven("Unknown asset redirect")
+        if req.full_url.startswith("https://github.com/"):
+            if numbered:
+                self.verified = True
+            elif newurl.startswith("https://github.com/"):
+                suffix = req.full_url[req.full_url.index("/releases/download/"):]
+                if not re.fullmatch(rf"https://github\.com/{REPOSITORY_NAME}" + re.escape(suffix), newurl):
+                    raise ValueError("GitHub redirected to a different release file.")
+            else:
+                raise NotGiven("Unknown asset address")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -662,7 +710,8 @@ def _get(
 ) -> Any:
     headers = {"Accept": accept, "User-Agent": "panels-install"}
     request = urllib.request.Request(address, headers=headers)
-    opener = urllib.request.build_opener(DownloadRedirect())
+    redirects = DownloadRedirect()
+    opener = urllib.request.build_opener(redirects)
     try:
         response = opener.open(request, timeout=30)
     except urllib.error.HTTPError as error:
@@ -682,6 +731,8 @@ def _get(
             "again."
         ) from error
     with response:
+        if address.startswith(RELEASE_FILES + "/") and not redirects.verified:
+            raise NotGiven("Missing asset address")
         if destination is None:
             return json.load(response)
         with destination.open("xb") as stream:
@@ -738,12 +789,26 @@ def _trusted_receipt(
     sha, run_id, attempt = (source.get(key) for key in ("source_sha", "run_id", "run_attempt"))
     tag = f"server-{sha}-{run_id}-{attempt}"
     named = release or {"tag_name": tag}
+    recorded = source.get("repository")
+    publisher = original.get("publishing_run")
+    current = recorded
+    if release is not None:
+        match = re.fullmatch(
+            rf"https://github\.com/({REPOSITORY_NAME})/releases/tag/{re.escape(tag)}",
+            str(release.get("html_url")),
+        )
+        current = match[1] if match else None
     if (
-        source.get("repository") != REPOSITORY
+        not _matches(recorded, REPOSITORY_NAME)
+        or not current or recorded not in (current, REPOSITORY)
+        or ("publishing_run" in original and (
+            not isinstance(publisher, dict) or publisher.get("repository") != recorded
+            or publisher.get("workflow_ref") != source.get("workflow_ref")
+        ))
         or source.get("event") != "push"
         or source.get("ref") != "refs/heads/main"
         or source.get("workflow_path") != PUBLICATION_WORKFLOW
-        or source.get("workflow_ref") != f"{REPOSITORY}/{PUBLICATION_WORKFLOW}@refs/heads/main"
+        or source.get("workflow_ref") != f"{recorded}/{PUBLICATION_WORKFLOW}@refs/heads/main"
         or not _matches(sha, r"[0-9a-f]{40}")
         or not _matches(run_id, r"[1-9][0-9]*")
         or not _matches(attempt, r"[1-9][0-9]*")

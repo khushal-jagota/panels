@@ -193,9 +193,6 @@ export class ThisMacSetup {
     const address = new URL(this.host.localAddress()).origin;
     const target = installTarget();
     const targets = target.test ? [target] : homeTargets();
-    const found = targets.filter(({ root }) => present(join(root, 'data/planner.db')) || serverNumbers(root).length);
-    if (found.length > 1)
-      throw new Error('Regular Staff found homes in ' + found.map(home => home.root).join(' and ') + '. Open the address of the home you want.');
     const places = [...new Set([address, ...targets.flatMap(installedAddresses)])];
     for (const place of places)
       if (await this.host.answers(place)) return { phase: 'found', address: place };
@@ -207,6 +204,13 @@ export class ThisMacSetup {
       problem ??= moved?.problem ?? null;
     }
     if (problem) throw new Error(problem);
+    const found = targets.flatMap(({ root }) => {
+      const [number] = serverNumbers(root);
+      if (number) return [root + '-' + number];
+      return present(join(root, 'data/planner.db')) ? [root] : [];
+    });
+    if (found.length > 1)
+      throw new Error('Regular Staff found homes in ' + found.join(' and ') + '. Neither answered. Start the home you want, then try again.');
     const otherHomes = serverNumbers(target.root);
     if (targets.some(home => [...serverNumbers(home.root).map(n => '-' + n), ''].some(suffix => system.off(home.service + suffix))))
       return {

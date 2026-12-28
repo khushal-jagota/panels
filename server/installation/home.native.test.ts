@@ -89,7 +89,7 @@ test.skipIf(!admitted)(
     expect(process.arch).toBe(system === 'darwin' ? 'arm64' : 'x64');
     const evidence = process.env.NATIVE_EVIDENCE;
     if (!evidence) throw new Error('Native home proof requires an evidence directory');
-    const base = await realpath(await mkdtemp(join(tmpdir(), 'h-')));
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'h')));
     const account = system === 'linux' ? userInfo().homedir : join(base, 'account');
     const command_link = join(account, HOME_COMMAND);
     await mkdir(join(base, 'account'), { mode: 0o700 });
