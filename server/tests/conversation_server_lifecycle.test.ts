@@ -535,6 +535,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
             stage_snapshot: async () => unavailable(),
             prepare: unavailable,
             launch: async () => unavailable(),
+            has_ended: async () => unavailable(),
           },
           create_machine: (mac_context) => ({
             service: create_machine_update_composition(mac_context).service,

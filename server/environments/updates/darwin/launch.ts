@@ -23,7 +23,7 @@ import {
   ensure_home_login_link,
 } from './jobs.ts';
 import { DARWIN_HOME_COMMAND_SECONDS, DARWIN_HOME_OBSERVATION_SECONDS } from './configuration.ts';
-import { authenticate_loaded_job } from './logic/launchd.ts';
+import { authenticate_loaded_job, loaded_job_ended } from './logic/launchd.ts';
 import type { DarwinHomeIO } from './contracts.ts';
 
 export async function current_darwin_home(
@@ -168,4 +168,22 @@ export async function launch_darwin_installer(
     io.execution,
     DARWIN_HOME_COMMAND_SECONDS,
   );
+}
+export async function darwin_installer_ended(
+  { identity, io }: DarwinHomeService,
+  attempt: string,
+): Promise<boolean> {
+  const job = await io.command(
+    [
+      '/bin/launchctl',
+      'print',
+      `${identity.domain}/${identity.label}.update-${installer_attempt_id(attempt)}`,
+    ],
+    io.execution,
+    DARWIN_HOME_OBSERVATION_SECONDS,
+    true,
+  );
+  return job.code === 0
+    ? loaded_job_ended(job.stdout)
+    : job.stderr.includes('Could not find service');
 }
