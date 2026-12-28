@@ -45,7 +45,7 @@ jobs:
         run: echo "PREVIOUS_LINUX_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version-file: .node-version
       - name: Prepare Linux native tools
         if: inputs.system == 'linux'
         run: |

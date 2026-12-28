@@ -49,7 +49,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: github.event_name == 'pull_request'
         with:
-          node-version: '26'
+          node-version-file: .node-version
       - name: Count tests before qualification
         if: github.event_name == 'pull_request'
         run: |
@@ -78,7 +78,7 @@ jobs:
           git rev-parse origin/main "$GITHUB_SHA" > server/environments/updates/installer/testing/release_history.txt
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version-file: .node-version
       - name: Upgrade used homes through startup and rollback
         run: |
           scripts/dev npm --prefix server ci
@@ -108,9 +108,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '26'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Prepare native tools and the admission host Node
         run: |
           set -euo pipefail
@@ -182,9 +181,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '26'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Prepare native tools and the admission host Node
         run: |
           set -euo pipefail
@@ -247,9 +245,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '26'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Prepare native Mac build prerequisites
         run: brew install icu4c pkgconf
       - name: Install the launcher build's dependencies without the signing secrets
@@ -488,7 +485,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version-file: .node-version
       - run: npm ci --prefix server --omit=dev
       - name: Download the exact qualified Mac runtime before opening the keychain
         env:
@@ -565,7 +562,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version-file: .node-version
       - name: Install receipt validation tools
         run: npm ci --prefix server
       - name: Bind the selected ZIPs to GitHub and the signed launcher proof
@@ -614,7 +611,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version-file: .node-version
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.receipt.outputs.release_tag }}

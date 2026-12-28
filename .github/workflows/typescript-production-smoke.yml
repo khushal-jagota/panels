@@ -22,9 +22,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '26'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Build and smoke the production server with a private populated fixture
         shell: bash
         run: |
