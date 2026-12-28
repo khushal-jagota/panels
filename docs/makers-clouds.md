@@ -15,6 +15,7 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 ## What is different for a person
 
 - The chat shows what the Worker says at the end of each cloud turn, and each command as a step. The work inside the cloud does not show.
+- If a turn changed nothing, the Worker is asked one time to use its commands or to say that it has nothing to do.
 - The Worker can ask a question only at the end of a turn. A message to a working Worker waits until its requests are done.
 - Model and effort stay as they are at the start. Restart the Worker to change them.
 - The Worker starts from the default branch of the project. If the Ticket has a starting branch, the Worker gets it first.
@@ -30,6 +31,8 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 **A start** is a short hello with no work. If nobody knows if a start made a task, the program tries one more time. A task that got lost has no work, and the program listens only to the task in its record.
 
 **Messages** have a number. If the answer was lost, for example in a restart, the program sends the same message again with its number, and the Worker gives its answer again. An answer is saved before its first request runs. After a restart, the saved answer counts, and no second one. While a turn runs, Codex refuses a message, and the program tries again each 10 seconds.
+
+**A turn that changed nothing** gets one more message, `NOTHING_CHANGED` in `rules.ts`: a Worker can write its answer only in the chat, where no message goes out, or stop because it finds no `panels` program. The record keeps what the turn changed and that the message was made, so a restart does not send it two times.
 
 **Requests** come from one table, in `requests/table.ts`. The program splits the line itself and uses no shell. A `panels` command has the rights of its Ticket. Each write has an ID, so the home does it one time (see [Executor](executor.md)). A write has a result only after its receipt ended. Until then, the program asks the machine code again each 5 seconds, also after a restart. If the receipt is uncertain, the result is "not known". A Stop ends that wait and the running `panels` command. A request of a stopped turn, or of an earlier Stage, does not run. The next message tells the Worker what ran, what did not run, and what is not known.
 

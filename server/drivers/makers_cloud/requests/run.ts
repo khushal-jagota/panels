@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 import { is_record } from '../../../core/records.ts';
 import type { IpcResponse } from '../../../executor/wire.generated.ts';
-import type { SavedRequest, TaskRecord } from '../record/index.ts';
+import { NEW_TURN, type SavedRequest, type TaskRecord } from '../record/index.ts';
 import { create_code } from './code.ts';
 import { check_paths, put_file, read_text_file, RESULT_BYTES } from './files.ts';
-import { split_command, type Request } from './read.ts';
+import { split_command, type Outcome, type Request } from './read.ts';
 import { check_command, OWN_COMMANDS, type Checked } from './table.ts';
 
 export interface Ran {
@@ -100,7 +100,11 @@ export function create_requests(options: RequestsOptions) {
   const code = create_code(options);
   const words_of = ({ stdout, stderr }: Ran) => `${stdout}\n${stderr}`.trim();
 
-  async function own(name: string, { words, options: given }: Checked, text: string) {
+  async function own(
+    name: string,
+    { words, options: given }: Checked,
+    text: string,
+  ): Promise<Outcome> {
     switch (name) {
       case 'file get': {
         const link = words[0]!;
@@ -161,13 +165,14 @@ export function create_requests(options: RequestsOptions) {
   async function write(
     prepared: () => Promise<Write | string>,
     { write_id, began, signal }: { write_id: string; began: boolean; signal: AbortSignal },
-  ): Promise<string> {
+  ): Promise<Outcome> {
     let ran: Ran | null = null;
     for (let ask = began; ; ask = true) {
       if (ask) {
         const kept = await ask_kept(write_id);
         const told = ran && ran.code !== null && ran.code !== UNCONFIRMED ? words_of(ran) : null;
-        if (kept.state === 'ended') return kept.refused ? (told ?? kept.words) : kept.words;
+        if (kept.state === 'ended')
+          return kept.refused ? (told ?? kept.words) : { did: kept.words };
         if (kept.state === 'waits') {
           ran = null;
           await options.wait(ASK_AGAIN_MS, signal);
@@ -181,7 +186,7 @@ export function create_requests(options: RequestsOptions) {
       const { args, input } = ready;
       const environment = { PANELS_WRITE_ID: write_id };
       ran = await run('panels', args, { input, environment, signal });
-      if (ran.code === 0) return words_of(ran);
+      if (ran.code === 0) return { did: words_of(ran) };
       signal.throwIfAborted();
       if (ran.code === null || ran.code === UNCONFIRMED) await options.wait(ASK_AGAIN_MS, signal);
     }
@@ -192,6 +197,17 @@ export function create_requests(options: RequestsOptions) {
   };
   const save = (place: number, request: SavedRequest) =>
     record.save_open({ requests: { ...record.facts.open!.requests, [place]: request } });
+  /** The result, and that this turn changed something, in one step. */
+  const save_end = (place: number, write_id: string, outcome: Outcome): string => {
+    const done = typeof outcome !== 'string';
+    const result = done ? outcome.did : outcome;
+    const { open, turn = NEW_TURN } = record.facts;
+    record.save({
+      ...(done ? { turn: { ...turn, changed: true } } : {}),
+      open: { ...open!, requests: { ...open!.requests, [place]: { write_id, result } } },
+    });
+    return result;
+  };
   const forget = (write_id: string) =>
     options.ask_machine('forget_answer', write_id).catch(() => null);
 
@@ -211,23 +227,22 @@ export function create_requests(options: RequestsOptions) {
     if (!saved) save(place, { write_id });
     const text = request.text ?? '';
     const checked = check(request);
-    let result: string;
-    if (typeof checked === 'string') result = `Refused: ${checked}`;
+    let outcome: Outcome;
+    if (typeof checked === 'string') outcome = `Refused: ${checked}`;
     else if (checked.command.write) {
       const prepared = () => prepare(checked, text, stage).catch(failed);
-      result = await write(prepared, { write_id, began: saved !== undefined, signal });
-      save(place, { write_id, result });
+      outcome = await write(prepared, { write_id, began: saved !== undefined, signal });
+      const result = save_end(place, write_id, outcome);
       await forget(write_id);
       return result;
     } else if (Object.hasOwn(OWN_COMMANDS, checked.name))
-      result = await own(checked.name, checked, text).catch(failed);
+      outcome = await own(checked.name, checked, text).catch(failed);
     else {
       const ran = await run('panels', [...checked.name.split(' '), ...checked.given], { signal });
       if (ran.code !== 0) signal.throwIfAborted();
-      result = words_of(ran);
+      outcome = words_of(ran);
     }
-    save(place, { write_id, result });
-    return result;
+    return save_end(place, write_id, outcome);
   }
   /** The end of a request that does not run any more, as text for the Worker. */
   async function end_of(request: Request, place: number): Promise<string> {

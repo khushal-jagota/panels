@@ -20,6 +20,7 @@ const ask = (number: number, ...commands: string[]) =>
   }) +
   '\n```';
 
+const NOTHING_CHANGED = /^\[Regular Staff \d+\]\nThis turn changed nothing/;
 const unconfirmed = (publication: 'unknown' | 'queued'): Partial<IpcResponse> => ({
   unconfirmed: { request_id: '', submission_id: '', publication },
 });
@@ -65,12 +66,14 @@ function world(answers: Record<number, string>) {
       state.on_read(number);
       if (state.failed) return { state: 'failed', words: state.failed };
       if (state.lost.delete(number)) return { state: 'lost' };
-      const answer = answers[number];
+      const reminded = reminders().some(([reminder]) => reminder === number);
+      const answer = answers[number] ?? (reminded ? 'No work left.' : undefined);
       return answer === undefined ? { state: 'working' } : { state: 'ended', answer };
     },
     look_again_ms: () => 30_000,
     async stop() {},
   };
+  const reminders = () => state.sent.filter(([, text]) => NOTHING_CHANGED.test(text));
   /** Each call is a new program with the saved record. */
   const open = () => {
     const record = open_record(root);
@@ -104,12 +107,19 @@ function world(answers: Record<number, string>) {
       async wait(ms, signal) {
         signal.throwIfAborted();
         state.now += ms;
+        if (state.now > 24 * 3_600_000) throw new Error('No answer came for a day.');
       },
     });
   };
   const signal = new AbortController().signal;
   const chat = { text: (words: string) => void state.chat.push(words), step: () => () => {} };
-  return { state, open, turn: (words: string) => open().turn(words, chat, signal), chat };
+  return {
+    state,
+    open,
+    turn: (words: string) => open().turn(words, chat, signal),
+    chat,
+    reminders,
+  };
 }
 
 test('a turn runs the requests, sends their results and ends with an answer', async () => {
@@ -121,6 +131,23 @@ test('a turn runs the requests, sends their results and ends with an answer', as
   );
   expect(state.sent[1]![1]).toBe('[Regular Staff 2]\n[1.1] recap\ndid recap');
   expect(state.chat).toEqual(['The count is 4.']);
+
+  // Only a request that changed something keeps the turn from the one reminder.
+  const silent = world({
+    1: ask(1, 'ticket show', 'no command'),
+    2: 'It is 4.',
+    3: 'No work left.',
+  });
+  await silent.turn('How many?');
+  expect(silent.state.sent.map(([, text]) => NOTHING_CHANGED.test(text))).toEqual([
+    false,
+    false,
+    true,
+  ]);
+  expect(silent.state.chat).toEqual(['It is 4.', 'No work left.']);
+  const file = world({ 1: ask(1, 'file put count.md'), 2: 'Saved.' });
+  await file.turn('Count.');
+  expect(file.state.sent).toHaveLength(2);
 });
 
 // Risk: the machine code stops in a turn, and a request runs twice or its result is lost.
@@ -145,6 +172,16 @@ test('a new program goes on where the last one stopped', async () => {
   expect(state.sent.at(-1)![1]).toBe(
     '[Regular Staff 2]\n[1.1] recap\ndid recap\n\n[1.2] send-message --owner\ndid send-message\n\nYour last turn was cut off.',
   );
+
+  const silent = world({ 1: 'It is 4.', 2: 'Nothing.', 3: 'Nothing.' });
+  silent.state.on_read = (number) => {
+    if (number === 2) throw new Error('stopped');
+  };
+  await expect(silent.turn('How many?')).rejects.toThrow('stopped');
+  silent.state.on_read = () => {};
+  await silent.turn('Your last turn was cut off.');
+  expect(silent.state.sent.map(([number]) => number)).toEqual([1, 2, 3]);
+  expect(silent.reminders()).toHaveLength(1);
 });
 
 // Risk: an old request changes what a person decided since, or the Worker asks again for what ran.
@@ -171,7 +208,7 @@ test('after a stop or at another Stage, nothing more runs and the Worker hears w
     const second = change === 'stage' ? /This is done[^]*sent/ : /It is not known/;
     await turn('Go on.');
     expect(state.writes).toEqual(['recap', 'send-message']);
-    const told = state.sent.at(-1)![1].split(/\n\n(?=\[1\.)/);
+    const told = state.sent[1]![1].split(/\n\n(?=\[1\.)/);
     expect(told[0]).toMatch(/\[1\.1] recap\nThis is done\. Its result:\ndid recap$/);
     expect(told[1]).toMatch(second);
     expect(told[2]).toBe('[1.3] ticket create\nThis did not run.\n\nGo on.');
@@ -189,13 +226,28 @@ test('after a stop or at another Stage, nothing more runs and the Worker hears w
     await expect(worker.turn('Count.', chat, abort.signal)).rejects.toThrow();
     state[when] = () => {};
     await turn('Go on.');
-    expect(state.sent).toHaveLength(2);
+    // The stopped turn gets no reminder. The new one changed nothing either, so it gets its own.
+    expect(state.sent.map(([, text]) => NOTHING_CHANGED.test(text))).toEqual([false, false, true]);
     expect(state.sent[1]![1]).toMatch(
       when === 'on_read'
         ? /stopped[^]*\[1\.1] recap\nThis did not run\.\n\nGo on\.$/
         : /did recap\n\nThe User stopped the turn here\.\n\nGo on\.$/,
     );
   }
+  // The stop comes while the reminder is made. It is never sent, also not in the next turn.
+  const silent = world({ 1: 'It is 4.', 2: 'Nothing.', 3: ask(3, 'recap'), 4: 'Good.' });
+  const stopping = silent.open();
+  const cut = new AbortController();
+  silent.state.on_ticket = () => {
+    if (!silent.state.sent.length) return;
+    cut.abort();
+    void stopping.stop();
+  };
+  await expect(stopping.turn('How many?', silent.chat, cut.signal)).rejects.toThrow();
+  silent.state.on_ticket = () => {};
+  await silent.turn('Go on.');
+  expect(silent.reminders()).toEqual([]);
+  expect(silent.state.sent[1]![1]).toBe('[Regular Staff 3]\nGo on.');
   // The new words still wait for a write of the turn before.
   const { state, open, turn, chat } = world({ 1: ask(1, 'recap'), 2: 'Good.' });
   state.on_write = () => {
@@ -211,7 +263,7 @@ test('after a stop or at another Stage, nothing more runs and the Worker hears w
   };
   await expect(worker.turn('Paint it red.', chat, abort.signal)).rejects.toThrow();
   await turn('Go on.');
-  expect(state.sent.at(-1)![1]).toMatch(
+  expect(state.sent[1]![1]).toMatch(
     /It is not known if this ran[^]*Paint it red\.\n\nThe User stopped the turn here\.\n\nGo on\.$/,
   );
 });
@@ -239,9 +291,9 @@ test('a lost answer brings the same message again, with the same number', async 
   const { state, turn } = world({ 1: 'The count is 4.' });
   state.lost.add(1);
   await turn('Count.');
-  expect(state.sent.map(([number]) => number)).toEqual([1, 1]);
+  expect(state.sent.map(([number]) => number)).toEqual([1, 1, 2]);
   expect(state.sent[1]![1]).toMatch(/^\[Regular Staff 1, sent again\]\n[^]*\nCount\.\n/);
-  expect(state.chat).toEqual(['The count is 4.']);
+  expect(state.chat).toEqual(['The count is 4.', 'No work left.']);
 
   const limit = world({ 1: 'The count is 4.', 2: 'It is red.' });
   limit.state.failed = 'No plan left.';
@@ -249,9 +301,18 @@ test('a lost answer brings the same message again, with the same number', async 
   limit.state.failed = '';
   limit.state.lost.add(1);
   await limit.turn('Paint it red.');
-  expect(limit.state.sent.map(([number]) => number)).toEqual([1, 1, 2]);
+  expect(limit.state.sent.map(([number]) => number)).toEqual([1, 1, 2, 3]);
   expect(limit.state.sent[2]![1]).toBe('[Regular Staff 2]\nPaint it red.');
-  expect(limit.state.chat).toEqual(['The count is 4.', 'It is red.']);
+  expect(limit.state.chat).toEqual(['The count is 4.', 'It is red.', 'No work left.']);
+  // A refused reminder ends its turn, and the next turn does not send it again.
+  const refused = world({ 1: 'It is 4.', 3: ask(3, 'recap'), 4: 'Good.' });
+  refused.state.on_read = (number) => {
+    refused.state.failed = number === 2 ? 'No plan left.' : '';
+  };
+  await expect(refused.turn('How many?')).rejects.toThrow('No plan left.');
+  await refused.turn('Go on.');
+  expect(refused.state.sent.map(([number]) => number)).toEqual([1, 2, 3, 4]);
+  expect(refused.state.sent[2]![1]).toBe('[Regular Staff 3]\nGo on.');
 });
 
 // Risk: two programs send to one task after a restart.
@@ -276,5 +337,5 @@ test('three wrong forms in a row end the turn', async () => {
   await expect(cut.turn('Count.')).rejects.toThrow('cut');
   cut.state.on_ticket = () => {};
   await cut.turn('Go on.');
-  expect(cut.state.sent.at(-1)![1]).toMatch(/wrong form, so nothing ran[^]*Go on\.$/);
+  expect(cut.state.sent[1]![1]).toMatch(/wrong form, so nothing ran[^]*Go on\.$/);
 });

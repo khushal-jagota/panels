@@ -38,6 +38,10 @@ ${[...list(PANELS_COMMANDS), ...list(OWN_COMMANDS)].join('\n')}
 Files go as text, at most 200 KB for all results of one message. To show a file in a proposal, save it with file put and name it as artifacts/NAME.
 ${code_rules(code)}${rules ? `\n${rules}` : ''}`;
 
+/** The Worker thinks that its answer reaches someone, or that a missing program ends its work. */
+export const NOTHING_CHANGED =
+  'This turn changed nothing, and the User and your Manager get no message from your answer. If you must answer them or do work, use the `panels` block. The `panels` program is not on your computer. If you truly have nothing to do, say so in one short sentence.';
+
 /** Long instructions stand between the rules and the first answer. */
 export const FIRST_MESSAGE_END =
   'If you need a command of Regular Staff, end your answer with the `panels` block from the top of this message. Only the home can run these commands.';
