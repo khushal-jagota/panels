@@ -2,12 +2,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createDatabaseFromSeed, applySchemaSteps } from '../index.ts';
 import { application_schema_seed } from '../admission.ts';
+import { FULL_SCHEMA_TIMEOUT_MS } from './testing/steps.ts';
 import { SCHEMA_STEPS } from './contracts.ts';
 import { PYTHON_BASELINE_SEED } from './baseline.ts';
 import { manager_ids_step } from './ts_20261218_manager_ids.ts';
+
+vi.setConfig({ testTimeout: FULL_SCHEMA_TIMEOUT_MS });
 
 it('rekeys canonical Manager references and preserves conversation custody and replay input', () => {
   const root = mkdtempSync(join(tmpdir(), 'manager-ids-'));

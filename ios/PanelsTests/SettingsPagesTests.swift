@@ -7,13 +7,13 @@ final class SettingsPagesTests: XCTestCase {
     func testSchedulesReadTheServersFormatInTheirOwnTimeZone() throws {
         let json = #"""
         [{"manager":"The Boss","manager_id":"chief","schedules":[
-          {"name":"Week plan","kind":"wake","timing":{"zone":"America/New_York","times":["08:30"],"repeat":{"weekly":["monday","friday"]}},"next_at":1783341000,"last_at":1782995400,"result":"sent","reason":null},
+          {"name":"Week plan","kind":"wake","timing":{"zone":"America/New_York","times":["08:30"],"repeat":{"weekly":["monday","friday"]}},"next_at":14406121800,"last_at":1782995400,"result":"sent","reason":null},
           {"name":"One check","kind":"ticket","timing":{"zone":"Europe/London","times":["09:00"],"repeat":{"once":"2026-07-04"}},"next_at":null,"last_at":1783152000,"result":"failed","reason":"The Manager is archived."},
-          {"name":"New","kind":"ticket","timing":{"zone":"UTC","times":["07:00","19:00"],"repeat":{"daily":true}},"next_at":1783148400,"last_at":null,"result":null,"reason":null}]}]
+          {"name":"New","kind":"ticket","timing":{"zone":"UTC","times":["07:00","19:00"],"repeat":{"daily":true}},"manager_state":"archived","next_at":1783148400,"last_at":null,"result":null,"reason":null}]}]
         """#
         let rows = try XCTUnwrap(APIClient.decoder().decode([ScheduleGroup].self, from: Data(json.utf8)).first).schedules
-        XCTAssertEqual(rows.map(\.line), ["Mondays and Fridays at 08:30, New York. Note sent", "2026-07-04 at 09:00, London", "Daily at 07:00 and 19:00, UTC. No runs yet"])
-        XCTAssertEqual(rows.map(\.details), ["Next on Mon, Jul 6 at 08:30. Last run on Jul 2 at 08:30.", "No further runs. Last run on Jul 4 at 09:00. The Manager is archived.", "Next on Sat, Jul 4 at 07:00."])
+        XCTAssertEqual(rows.map(\.line), ["Mondays and Fridays at 08:30, New York. Note sent", "2026-07-04 at 09:00, London", "Daily at 07:00 and 19:00, UTC. The Manager is archived. Restore it to resume schedules."])
+        XCTAssertEqual(rows.map(\.details), ["Next on Mon, Jul 6 at 08:30. Last run on Jul 2 at 08:30.", "No further runs. Last run on Jul 4 at 09:00. The Manager is archived.", ""])
         XCTAssertTrue(rows.allSatisfy { $0.change == nil })
         XCTAssertEqual(rows.map(\.failed), [false, true, false])
 

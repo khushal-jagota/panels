@@ -72,7 +72,7 @@ The clock records each result and the next time together. After downtime it take
 
 An edit applies after the latest due run. A time change keeps a waiting note. If the note changes before delivery, the run shows as skipped.
 
-A settled or archived Manager skips its runs and any wake that still awaits delivery. On return, each repeat resumes at its next normal time. A missed one-time run shows its scheduled time and the reason for the skip. Delete removes its schedules. Existing Tickets follow their own rules.
+The schedule list and details show when a Manager must be unsettled or restored. A settled or archived Manager skips its runs and any wake that still awaits delivery. On return, each repeat resumes at its next normal time. A missed one-time run shows its scheduled time and the reason for the skip. Delete removes its schedules. Existing Tickets follow their own rules.
 
 ## The page and its headline
 
