@@ -25,8 +25,8 @@ export async function build_mac_home(
   const host_node = await realpath(process.execPath);
   await macho_arm64(host_node, true);
   const version = await node_version(dirname(dirname(host_node)));
-  if (!version.startsWith('22.') || version !== process.versions.node)
-    throw new Error('Mac home packaging requires matching host Node 22.18+ headers and executable');
+  if (version !== process.versions.node)
+    throw new Error('Mac home packaging requires matching host Node 26 headers and executable');
   const source = await realpath(expand_path(options.source_root));
   const output_input = expand_path(options.output_directory);
   try {

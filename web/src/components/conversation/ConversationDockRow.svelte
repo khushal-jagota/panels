@@ -1,7 +1,7 @@
 <script lang="ts">
   import { IDLE } from "../../../../server/tickets/logic/status_presentation";
   import type { Snippet } from "svelte";
-  import { FIRST_COPY, waitingWords, type DockStatus } from "../../lib/conversation/dockPresentation";
+  import { FIRST_COPY, WAITING_FOR_CHECKS, waitingWords, type DockStatus } from "../../lib/conversation/dockPresentation";
   import type { ConversationLens } from "../../lib/conversation/lens";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
   import SystemLine from "./SystemLine.svelte";
@@ -16,8 +16,8 @@
     onToggle: () => void;
   } = $props();
 
-  const LABELS = { "first-copy": FIRST_COPY, "setting-up": "Setting up", "running-command": "Running command", working: "Working", idle: IDLE, offline: "Machine offline" } as const;
-  let live = $derived(status.kind === "setting-up" || status.kind === "first-copy" || status.kind === "running-command" || status.kind === "working" || (status.kind === "cloud" && status.line.since_ms !== null));
+  const LABELS = { "first-copy": FIRST_COPY, "setting-up": "Setting up", "running-command": "Running command", working: "Working", "waiting-for-checks": WAITING_FOR_CHECKS, idle: IDLE, offline: "Machine offline" } as const;
+  let live = $derived(status.kind === "setting-up" || status.kind === "first-copy" || status.kind === "running-command" || status.kind === "working" || status.kind === "waiting-for-checks" || (status.kind === "cloud" && status.line.since_ms !== null));
   /**
    * A press on the closed dock also reaches the dock, which opens first, so this row must ignore
    * that click.
@@ -56,7 +56,7 @@
       <svg class="c2-rest-control-arrow" viewBox="0 0 16 16" aria-hidden="true" data-conversation-open-arrow><path d="m4 10 4-4 4 4" /></svg>
     </button>
   </div>
-  {#if !opened && status.kind === "working" && status.failure}
+  {#if !opened && (status.kind === "working" || status.kind === "waiting-for-checks") && status.failure}
     <SystemLine mark="failure" role="alert">{status.failure}</SystemLine>
   {/if}
   {#if !opened && !askBelow && preview}<span class="c2-rest-preview" data-conversation-unread-preview>{preview}</span>{/if}

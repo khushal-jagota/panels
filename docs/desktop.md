@@ -2,6 +2,31 @@
 
 The Regular Staff app runs on the Mac. It uses Electron to show the screens from one Regular Staff server. It can also set up that server on the same Mac, with no terminal. launchd then runs the server, not the app.
 
+## Linux packages for desktop testing
+
+Build on x86_64 Ubuntu 24.04 with the repository build tools, ImageMagick, rpm and dpkg. From the repository root, use a fresh output folder.
+
+```sh
+npm ci --prefix web
+npm ci --prefix desktop
+npm --prefix web run build
+node desktop/scripts/build_linux.mjs 0.0.1 desktop/dist/linux
+```
+
+The command takes the app version and output directory. It makes one Electron app with the web screens and puts the same files in an unsigned DEB and RPM. The manual **Check Linux desktop packages** job compares their contents and checks the menu file and Git dependencies. It publishes nothing. Keep Linux builds and desktop checks parallel to and independent of Mac and home releases.
+
+The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require Git, unzip, tar, xdg-utils for browser links and libnotify for notifications. The RPM keeps Electron’s libraries private. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app updates the home independently. These packages have no Linux app updater.
+
+On first launch, setup checks for an existing home and starts the Linux download in the user cache. The app reads the port from the systemd user unit and checks numbered homes after a move. For a disabled home, the app links to the install command. It starts the existing home even if the app installed it. Setup checks the target and revision of the unpacked runtime before it starts a program. A new home uses the same installer and user services as the command. New machine packages supply Node. Only a legacy machine package without Node needs a system installation of Node.js 22.18 or later in the 22.x series.
+
+Remote setup checks the system Tailscale command. The app uses the same SSH setup and server script on both systems. On Linux the last window closes the app and ends desktop alerts. The home keeps running.
+
+**For every new Fedora version**, double click the unsigned RPM in Downloads on a fresh Workstation desktop. Complete installation in Software, authenticate, find the helmet in the app menu and open the window. Save pictures. If Fedora refuses, report the exact prompt to the Manager immediately. A terminal install cannot prove this path.
+
+Repeat the desktop check on supported Ubuntu, Debian and Mint versions. Check the renderer’s user namespace, no-new-privileges bit and seccomp filter. On Ubuntu check that the AppArmor profile loads and disappears on removal. Start without Git, upgrade over a previous package, remove with an isolated home running, and reinstall. Verify Git is present and the same home process still answers.
+
+For step 11, check whether adding AppStream metadata replaces the generic installer icon and “Unknown publisher” with the helmet and publisher name. The installed menu already shows the helmet.
+
 ## What it is made of
 
 The app has two sides and a bridge between them.
@@ -57,7 +82,7 @@ The native side does what the install command does, with no terminal and no Pyth
 
 1. If a server already answers at the local address, it offers to connect to that server instead.
 2. It stops when the install folder already exists, when a numbered folder such as `PanelsHome-2` holds a server that moved back to this Mac, when the folder's path is too long for the server's socket, and when this macOS account already runs machine code for another home. Two machine codes in one account would both claim the agents' account skill links. On a Mac older than macOS 15, the card **This Mac** is off and says why, and the app does not ask if agents work on this Mac. A home on a server works there.
-3. It finds the newest trusted home release on GitHub that has a package for this Mac, and downloads `mac-home.zip`. `src/this_computer/release.ts` repeats the server's [release checks](deployment.md#which-release-is-trusted), because the desktop build cannot import the server. It reads a file at a [fixed address](deployment.md#which-release-is-trusted) first, and GitHub's release list only when GitHub gives nothing there. GitHub limits the list requests of one internet address in an hour. If the list stops at that limit, setup, the install script and the server setup all say to try again in an hour.
+3. It finds the newest trusted home release on GitHub that has a package for this Mac, and downloads `mac-home.zip`. `src/this_computer/release.ts` repeats the server's [release checks](deployment.md#which-release-is-trusted), because the desktop build cannot import the server. It reads a file at a [fixed address](deployment.md#which-release-is-trusted) first, and uses GitHub's release list if a file is missing or the redirect format is unknown. GitHub limits the list requests of one internet address in an hour. If the list stops at that limit, setup, the install script and the server setup all say to try again in an hour.
    Before the download, it checks the free disk space. An install needs the 1 GiB that the installer always keeps free, and about 11 times the size of the download.
 
    After 8 seconds without data, setup says that there is no connection. After 15 seconds it asks the release's own address for the rest of the file, and tries again every few seconds. The address that GitHub forwards to can expire, so setup does not use it again. A server that sends the whole file starts the download again. An answer 429 or 5xx counts as a lost connection while the download continues. After 5 minutes without data, setup stops. The time that the Mac sleeps does not count. The checksum of the whole file decides in each case.

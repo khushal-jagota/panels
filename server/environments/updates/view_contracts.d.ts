@@ -27,7 +27,7 @@ export interface UpdateInterruption {
   agents: readonly string[];
   machine_ids: readonly string[];
 }
-export type ServerUpdateStep = 'backup' | 'pausing' | 'restarting';
+export type ServerUpdateStep = 'backup' | 'starting' | 'pausing' | 'restarting';
 export interface UpdateAttemptView {
   attempt_id: string;
   from_sha: string;

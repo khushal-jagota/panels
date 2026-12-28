@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { computer } from "../desktop/computer";
   /** Add iPhone, over the app: one code that the iPhone's own Camera scans. The code is a link to
    *  regularstaff.com/connect with this home's Tailscale address after `#`. With the app installed,
    *  the link opens the app, which connects. Without it, the page sends the person to the app, and
@@ -106,12 +107,12 @@
         {/snippet}
       </OfficeStep>
     {:else if view.kind === "added"}
-      <OfficeStep name="iphone-added" title="Your iPhone is connected." lead={view.onThisMac ? "It works at home and away, while this Mac is awake." : "It works at home and away."}>
+      <OfficeStep name="iphone-added" title="Your iPhone is connected." lead={view.onThisMac ? `It works at home and away, while this ${computer} is awake.` : "It works at home and away."}>
         <OfficeLine state="done">{view.name}</OfficeLine>
         {#snippet buttons()}<button type="button" class="button button--primary" onclick={close}>Done</button>{/snippet}
       </OfficeStep>
     {:else if view.kind === "share"}
-      <OfficeStep name="iphone-share" title={TITLE} lead="Your iPhone reaches this Mac through Tailscale. Regular Staff sets it up for you, and restarts once.">
+      <OfficeStep name="iphone-share" title={TITLE} lead={`Your iPhone reaches this ${computer} through Tailscale. Regular Staff sets it up for you, and restarts once.`}>
         {#if view.refused}<p class="office-problem" role="alert">The app is busy with an update or a change of server. Try again when it is done.</p>{/if}
         {#snippet buttons()}
           <button type="button" class="button button--primary" onclick={() => void share()}>Continue</button>

@@ -665,7 +665,7 @@
     </div>
 </section>
 
-<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} beside={hoverBeside} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
+<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} beside={hoverBeside} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onDismiss={dismissHover} onHeadlineOpen={dismissHover} />
 <style>
   .phone-scrim { display:none; }
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }

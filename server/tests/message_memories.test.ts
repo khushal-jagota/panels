@@ -52,6 +52,7 @@ test('the memory goes beside a prompt and a steer, as a row from Panels', async 
     moment: 'start',
     turns: [{ by: 'user', text: 'Red buttons\nAsk before.' }],
     brought: [],
+    brought_today: [],
     asks_first: true,
   });
   expect(await received()).toMatch(/More Guide.*Regular Staff:.*PAGES ONE/);

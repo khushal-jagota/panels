@@ -1,3 +1,4 @@
+import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -40,7 +41,6 @@ import type { MemorySearch } from './search/search.ts';
 import { days_after, first_night, is_time_zone, local_time, night_is_due } from './night.ts';
 import { problem_words } from './problem_words.ts';
 
-const AGENT_LIMIT_SECONDS = 1800;
 const CHECK_SECONDS = 60;
 const LONGEST_DOWNLOAD_WAIT_SECONDS = 60 * 60;
 const READ_SECONDS = 15 * 60;
@@ -62,6 +62,12 @@ export interface MemoryServiceOptions {
   agents_work(): boolean;
   /** The User can let one Ticket work without the memory. */
   works_without(caller: Principal): boolean;
+  /** How the User wants this agent to work with them. Null when it needs nothing new. */
+  working_text(
+    caller: Principal,
+    conversation_id: string,
+    still_has: readonly string[],
+  ): string | null;
   /** As the search of Panels decides it, for a Ticket, a Manager or The Boss with this ID. */
   reads_conversations_of(caller: Principal, id: string): boolean;
   /** For the card in Review. */
@@ -261,7 +267,15 @@ export class MemoryService {
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
     this.#admit(caller);
     if (name === 'get_raw_data') this.#admit_original(caller, input);
-    return this.#options.brain.use(name, input);
+    const answer = await this.#options.brain.use(name, input);
+    if (
+      !answer.is_error &&
+      name === 'get_page' &&
+      is_record(input) &&
+      /^(taste|how-we-work|in-projects|lessons)\//.test(String(input.slug))
+    )
+      return { ...answer, notices: [...answer.notices, LEARNED_GIVES_NO_RIGHT] };
+    return answer;
   }
   /**
    * What an agent gets without a search. Null when there is nothing, and a problem is nothing.
@@ -269,24 +283,42 @@ export class MemoryService {
    * costs a message nothing.
    */
   async bring(
-    read: () => { readonly caller: Principal; readonly talk: Talk } | null,
+    read: () => {
+      readonly caller: Principal;
+      readonly talk: Talk;
+      readonly still_has: readonly string[];
+    } | null,
   ): Promise<BroughtPages | null> {
-    if (this.#options.brain.activity !== 'on') return null;
     const choices = this.#choices;
     if (!choices?.enabled || !(choices.brings_at_start || choices.brings_with_messages))
       return null;
+    // A slow or broken GBrain does not hold back the text about how to work with the User.
+    // The User can change it or turn the memory off during the lookup, so it is read after that.
+    let working_text = (): string | null => null;
+    const with_text = (found: BroughtPages | null): BroughtPages | null => {
+      const text = working_text();
+      if (text === null) return found;
+      return found ? { ...found, text: `${text}\n\n${found.text}` } : { pages: 0, text };
+    };
     try {
       const asks = read();
       if (asks === null) return null;
-      const { caller, talk } = asks;
+      const { caller, talk, still_has } = asks;
       if (this.#options.works_without(caller)) return null;
+      working_text = () => {
+        const now = this.#choices;
+        return now?.enabled && now.brings_at_start
+          ? this.#options.working_text(caller, talk.conversation_id, still_has)
+          : null;
+      };
+      if (this.#options.brain.activity !== 'on') return with_text(null);
       const opens = talk.moment !== 'message' && choices.brings_at_start;
-      if (!opens && !choices.brings_with_messages) return null;
+      if (!opens && !choices.brings_with_messages) return with_text(null);
       const limit = AbortSignal.timeout(opens ? START_LIMIT_MS : MESSAGE_LIMIT_MS);
-      return await this.#options.brain.bring(talk, opens, limit);
+      return with_text(await this.#options.brain.bring(talk, opens, limit));
     } catch (error) {
       console.error(`The memory brought no pages for a message: ${String(error)}`);
-      return null;
+      return with_text(null);
     }
   }
   /** GBrain's own record, and the agents that work for the memory. */
@@ -312,6 +344,9 @@ export class MemoryService {
 
   // For the learning, the only part of Panels that works in the memory by itself.
 
+  get enabled(): boolean {
+    return this.#choices?.enabled === true;
+  }
   /** What the person chose, while GBrain and the two models can work. Null otherwise. */
   get ready(): (Pick<MemoryChoices, 'only_my_taste' | 'time_zone'> & { on_since: number }) | null {
     const choices = this.#choices;
@@ -329,18 +364,12 @@ export class MemoryService {
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
   }
-  keep_file(slug: string, name: string, bytes: Uint8Array): Promise<void> {
-    return this.#options.brain.keep_file(slug, name, bytes);
-  }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
   }
   async run_agent(work: Omit<AgentWork, 'signal'>): Promise<AgentAnswer> {
     const { agents, agent_tokens } = this.#options;
-    const signal = AbortSignal.any([
-      this.#working.signal,
-      AbortSignal.timeout(AGENT_LIMIT_SECONDS * 1000),
-    ]);
+    const signal = this.#working.signal;
     const answer = await agents.run(model_choices(this.#choices!), { ...work, signal });
     agent_tokens.add(answer.input_tokens + answer.output_tokens, this.#now);
     return answer;

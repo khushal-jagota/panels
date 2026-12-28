@@ -23,6 +23,7 @@ import {
   owner_message_preview,
   event_has_rest_text,
 } from './logic/rest.ts';
+import { conversations_waiting_for_checks } from '../../github/check_waits/waiting.ts';
 import { conversation_activity } from '../activity.ts';
 import type { ConversationAttention, OpenQuestion } from '../contracts.ts';
 import { shown_of_each_kind } from '../publication/questions.ts';
@@ -287,6 +288,7 @@ export function read_status(
             : undefined,
         )
       : undefined;
+  const waiting_for_checks = conversations_waiting_for_checks(sql, [conversation_id]).size > 0;
   const [revision, activity_at, waiting_messages_revision] = live.status;
   return {
     runtime_epoch: live.runtime_epoch,
@@ -320,6 +322,7 @@ export function read_status(
                 [conversation_id],
               ) !== undefined,
             live_background_task: background_tasks.length > 0,
+            waiting_for_checks,
             last_turn_failed: failed,
           }),
     diagnostics_expired: diagnostics_expired(sql, conversation_id),
@@ -327,6 +330,7 @@ export function read_status(
     turn_running: running,
     stopped_without_ending: stopped,
     background_tasks,
+    waiting_for_checks,
     pending_permission: permission,
     pending_user_input: user_input,
     plan: plan_reference,

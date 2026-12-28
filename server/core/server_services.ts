@@ -82,6 +82,8 @@ import { AttachmentUploadService } from '../conversation/attachment_uploads/serv
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { create_memory_routes } from '../memory/routes.ts';
 import type { Memory } from '../memory/memory.ts';
+import { create_wrapped_routes } from '../wrapped/routes.ts';
+import { WrappedMonths } from '../wrapped/service.ts';
 import { MemorySources } from '../memory_sources/index.ts';
 import { create_memory_source_routes } from '../memory_sources/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
@@ -167,6 +169,9 @@ export class ServerServices {
     'memory',
     (value, stop) => value.close(stop),
     (value) => value.settled(),
+  );
+  readonly wrapped = this.resources.service<WrappedMonths>('wrapped months', (value) =>
+    value.close(),
   );
   readonly uploads = this.resources.service<AttachmentUploadService>(
     'attachment transfers',
@@ -303,8 +308,12 @@ export class ServerServices {
     const publication = new SignalPublicationCoordinator({
       database,
       require_runtime_ownership: this.requireOwnership,
-      published: (tx, conversation_id, attention, before) =>
-        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention, before),
+      published: (tx, conversation_id, attention, before) => {
+        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention, before);
+        // A wait for checks starts and ends without an event, and an open conversation shows it.
+        if (before && before.activity !== attention.activity)
+          areas.getRuntime().live_tail.publish_status_changed(conversation_id);
+      },
     });
     this.publication = publication;
     areas.bindPublication(publication);
@@ -450,8 +459,17 @@ export class ServerServices {
     );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
-    const memory = options.createMemory?.({ ...context, core, backends: backendServices });
+    const with_agents = { ...context, core, backends: backendServices };
+    const memory = options.createMemory?.(with_agents);
     this.memory.own(memory);
+    const find_writer = options.createWrappedWriter?.(with_agents);
+    if (find_writer)
+      this.wrapped.own(
+        new WrappedMonths({
+          ...{ database, readers: this.readers, find_writer },
+          now: () => clock.nowUnix(),
+        }),
+      );
     this.assert_startup_open();
     if (core)
       areas.bindRuntimeFacts(async (conversation_id) => ({
@@ -643,6 +661,9 @@ export class ServerServices {
         },
         ...(this.memory.value
           ? [{ prefix: '/api', routes: create_memory_routes(this.memory.value) }]
+          : []),
+        ...(this.wrapped.value
+          ? [{ prefix: '/api', routes: create_wrapped_routes(this.wrapped.value) }]
           : []),
         ...(this.memory_sources.value
           ? [{ prefix: '/api', routes: create_memory_source_routes(this.memory_sources.value) }]

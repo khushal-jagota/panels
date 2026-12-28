@@ -514,7 +514,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
         (CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS + CLAUDE_CANCEL_SETTLEMENT_TIMEOUT_SECONDS) * 1000,
       );
       if (!settled.completed) {
-        const why = 'claude did not settle the timer run that Panels stopped';
+        const why = 'Claude did not settle the timer run that Regular Staff stopped';
         this.break_wire(why);
         throw new B.PromptWriteFailed(why);
       }

@@ -70,12 +70,14 @@ export const claude_manifest: DriverManifest = {
     runs_own_script: true,
     tells_progress: true,
   },
+  reports_compaction: true,
   memory: {
     small_model_family: 'haiku',
     middle_model_family: 'sonnet',
     works_without_other_tools: true,
     small_model_takes_facts: true,
     one_question_arguments: ['--no-session-persistence'],
+    tokens_beside_question: 6_700,
   },
   status_recipe: {
     executable_name: 'claude',

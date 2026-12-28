@@ -782,7 +782,8 @@ function tell_of_outcome(
     tell_the_sender_it_failed(tx, before, state, reason, now);
     if (before.sender_kind === 'owner') {
       // The page is open again, and only the message can still say what it answered.
-      const page = state === 'refused' ? page_answered_by(tx, message_id) : null;
+      const kept = before.outcome === null ? null : JSON.parse(before.outcome).answers_page;
+      const page = state === 'refused' ? (page_answered_by(tx, message_id) ?? kept) : null;
       if (page)
         tx.run(
           "UPDATE messages SET outcome=json_set(outcome,'$.answers_page',json(?)) WHERE message_order=?",

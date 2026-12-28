@@ -209,6 +209,36 @@ export async function check_subagents(
   await ok(worker.request('POST', `/subagents/${fifth.subagent_id}/message`, { text: 'Go on.' }));
   await soon(async () => expect(await running()).toHaveLength(1));
 
+  // Risk: the card stands in the chat of the agent that asked, and says for ever that the result
+  // waits. The result goes to the sub-agent, after its turn or after a restart.
+  world.stop_steering();
+  const queued_result = async () => {
+    const { card_id } = await ok(
+      fifth.agent.request('POST', '/connections/sign-in-requests', {
+        service: 'github',
+        reason: 'To read an issue.',
+      }),
+    );
+    const route = `/connections/cards/${card_id}/answer`;
+    await ok(world.owner.request('POST', route, { answer: 'decline' }));
+    const status = () => cards(world).find((shown) => shown.card_id === card_id)?.delivery?.status;
+    expect(status()).toBe('queued');
+    return status;
+  };
+  const live = await queued_result();
+  await report(fifth.conversation_id, 'It waits.');
+  await soon(() => expect(live()).toBe('started'));
+  const over_a_restart = await queued_result();
+  await world.restart();
+  await soon(() => expect(over_a_restart()).toBe('started'));
+  expect(
+    world
+      .services()
+      .database.read((sql) =>
+        sql.all('SELECT payload FROM conversation_events WHERE payload LIKE \'%"uncertain"%\''),
+      ),
+  ).toEqual([]);
+
   // A restart of the home loses it here, and the agent that asked hears of it.
   await world.restart();
   await heard('Fifth', 'was lost');

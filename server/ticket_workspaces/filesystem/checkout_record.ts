@@ -27,13 +27,14 @@ export function checkout_record_path(root: string): string {
 
 export function record_checkout(root: string, checkout: TicketHeads): void {
   const marker = JSON.parse(readFileSync(join(root, OWNERSHIP_FILE), 'utf8')) as WorkspaceMarker;
-  const { ticket_id, machine_id, recovered_published_revision } = marker;
+  const { ticket_id, machine_id, recovered_published_revision, recovered_move_id } = marker;
   mkdirSync(join(root, LOGS_DIRECTORY), { recursive: true });
   write_json_sync(checkout_record_path(root), {
     ticket_id,
     machine_id,
     recovered_published_revision,
     recovered_published_branch: marker.recovered_published_branch ?? marker.branch ?? undefined,
+    recovered_move_id,
     branch: checkout.branch,
     revision: checkout.revision,
     further: Object.fromEntries(

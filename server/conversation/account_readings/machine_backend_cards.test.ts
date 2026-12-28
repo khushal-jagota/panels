@@ -1700,7 +1700,10 @@ test('a joined machine answers its recorded usage through the backend relay into
   });
   const machine_scan = vi.fn(async () => summary('mac-1') as never);
   let admitted: BackendRequest | undefined;
-  let wait_seconds: number | null | undefined;
+  let connected = true;
+  let disconnects = false;
+  // A first read of large transcripts outlasts one wait. Its late answer must still arrive.
+  let unanswered_waits = 2;
   const relay = new HomeBackendControlRelay(
     {
       async put_backend_request(request) {
@@ -1714,8 +1717,9 @@ test('a joined machine answers its recorded usage through the backend relay into
           backend_request: admitted,
         };
       },
-      async wait_result(_id, seconds) {
-        wait_seconds = seconds;
+      async wait_result() {
+        if (disconnects) connected = false;
+        if (disconnects || unanswered_waits-- > 0) return null;
         return {
           command_id: 'usage',
           child_outcome: null,
@@ -1728,7 +1732,7 @@ test('a joined machine answers its recorded usage through the backend relay into
       withdraw_waiting: vi.fn(async () => false),
     },
     {
-      is_present: () => peer.is_present(),
+      is_present: () => connected && peer.is_present(),
       supports_backend_controls: (operation) => peer.supports_backend_controls(operation),
       takes_accounts: () => peer.takes_accounts(),
     },
@@ -1811,8 +1815,6 @@ test('a joined machine answers its recorded usage through the backend relay into
         .body.summary.sources.map((source: any) => source.fingerprint.hostId)
         .sort(),
     ).toEqual(['mac-1', 'vps-1']);
-    // A first scan builds the machine's cache, so it waits longer than other controls.
-    expect(wait_seconds).toBe(110);
     expect(machine_scan).toHaveBeenCalledWith({
       sinceDay: '2026-11-20',
       untilDay: '2026-11-26',
@@ -1822,6 +1824,10 @@ test('a joined machine answers its recorded usage through the backend relay into
     // Reads after a signal scan nothing.
     expect(home_scan).toHaveBeenCalledTimes(2);
     expect(machine_scan).toHaveBeenCalledTimes(1);
+    // A machine that disconnects ends the wait, and the page names it.
+    disconnects = true;
+    await ask('refresh');
+    expect(mac(await app.inject({ url: body_url })).notice).toContain('did not answer');
     // The installed iPhone app reads the home's own totals here, in their old shape.
     const home = await app.inject({ url: `/api/conversation/usage/summary${window}` });
     expect(home.json()).toEqual(summary('vps-1'));

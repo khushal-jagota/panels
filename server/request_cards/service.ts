@@ -81,12 +81,16 @@ export class RequestCardOperations<
   }
 
   /** Each start and each end of a pause sends the messages that a stop or that pause held back. */
-  start_deliveries(): void {
+  start_deliveries(first: () => Promise<void> = async () => {}): void {
     const { database, core } = this.runtime;
     core.write_admission.on_open(() => {
-      void this.shield_operation(() =>
-        this.dispatch_each(database.read((sql) => this.cards.unsent(sql))),
-      ).catch((error: unknown) => console.error('saved request card results were not sent', error));
+      void this.shield_operation(async () => {
+        // It sends its own messages, so the look at the unsent ones comes after it.
+        await first().catch((error: unknown) => console.error('cards were not closed', error));
+        await this.dispatch_each(database.read((sql) => this.cards.unsent(sql)));
+      }).catch((error: unknown) =>
+        console.error('saved request card results were not sent', error),
+      );
     });
   }
   /** One failure does not keep the other agents from their message. */

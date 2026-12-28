@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { notifications } from "../../desktop/computer";
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
@@ -21,7 +22,7 @@
   let subscriptionId = $state<string | null>(null);
 
   const deviceDescription: Record<Exclude<DeviceState, "checking">, string> = {
-    desktop: "This Mac gets the notifications chosen below while the Regular Staff app runs, also with its window closed. macOS Settings control banners and sounds.",
+    desktop: notifications,
     enabled: "Gets the notifications chosen below while Regular Staff is closed.",
     working: "Asking this browser for permission…",
     blocked: "Notifications are blocked in this browser’s settings.",

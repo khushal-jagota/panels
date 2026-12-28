@@ -3,6 +3,7 @@
  * update.
  */
 import { expect, test } from 'vitest';
+import { can_repeat_retry, late_installer_start } from '../../release/testing/installed_retry.ts';
 import { installed_update_labels } from '../../release/testing/installed_update_labels.ts';
 import { update_card } from './card.ts';
 import type { MachineUpdateState, UpdateCardFacts } from '../view_contracts.d.ts';
@@ -181,9 +182,40 @@ test('only an offer warns about the devices its limits leave behind', () => {
   expect(at('updating', { ...offer, client_versions: old_phone }).warnings).toEqual([]);
 });
 
-test('keeps old card fields readable and only promises restoration after the previous version is available', () => {
+test('keeps old card fields readable and only promises restoration after the previous version is available', async () => {
   const failed = { ...attempt, state: 'failed' as const, detail: 'Health check failed' };
   const running = { attempt: failed, app_sha: failed.from_sha, writes_admitted: true };
+  // The installed upgrade check must not turn a broken rollback into a pass.
+  const late = 'The installer did not start. The previous version kept running.';
+  expect(late_installer_start('darwin', late)).toBe(true);
+  expect(late_installer_start('linux', late)).toBe(false);
+  expect(late_installer_start('darwin', failed.detail)).toBe(false);
+  const retry = {
+    ...facts,
+    ...running,
+    allowed_actions: ['retry'] as const,
+    attempt: { ...failed, detail: late },
+  };
+  const repeat = (presses: number, ready: boolean, change: Partial<UpdateCardFacts> = {}) =>
+    can_repeat_retry(
+      presses,
+      retry.attempt,
+      failed.from_sha,
+      failed.to_sha,
+      { ...retry, ...change },
+      async () => ready,
+    );
+  expect(await repeat(1, true)).toBe(true);
+  expect(await repeat(2, true)).toBe(true);
+  expect(await repeat(3, true)).toBe(false);
+  expect(await repeat(1, false)).toBe(false);
+  expect(await repeat(1, true, { attempt: failed })).toBe(false);
+  expect(await repeat(1, true, { attempt: { ...retry.attempt, rollback_failed: true } })).toBe(
+    false,
+  );
+  expect(await repeat(1, true, { app_sha: failed.to_sha })).toBe(false);
+  expect(await repeat(1, true, { writes_admitted: false })).toBe(false);
+  expect(await repeat(1, true, { allowed_actions: [] })).toBe(false);
   const restored = at('failed', running);
   expect(restored.experience?.failure).toEqual({
     detail: 'Health check failed',

@@ -28,7 +28,8 @@
   const SMALLEST = 0.8;
   /** The page gets the titles of all cards, so it must not load anything that can carry them away. */
   const POLICY = "default-src data: blob: 'unsafe-inline' 'unsafe-eval'";
-  const INSIDE = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>@layer panels{html,body{height:100%;overflow:hidden}body{display:block}:root{--clear-top:44px}[data-panels=figure]{display:inline-block;min-width:2ch;white-space:nowrap}}html[data-measured],html[data-measured] body{height:auto!important}</style><script>${inside}<\/script>`;
+  /* Without `break-inside`, WebKit measures with the heights that the rows had before their last change. */
+  const INSIDE = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>@layer panels{html,body{height:100%;overflow:hidden}body{display:block}:root{--clear-top:44px}[data-panels=figure]{display:inline-block;min-width:2ch;white-space:nowrap}}html[data-measured],html[data-measured] body{height:auto!important}html[data-measured] body>*{break-inside:avoid!important}</style><script>${inside}<\/script>`;
   type Box = { line: number; left: number; top: number; width: number; height: number; color: string; fontFamily: string; fontSize: string };
 
   /** Both return buttons stand where a person can press them. */
@@ -45,9 +46,21 @@
     if (Math.abs(measured.window - window) > 2) return;
     needed = charts.length && !messageWent ? Math.max(needed, measured.height) : measured.height;
   }
+  /** At the smallest scale, a longer text scrolls in this height and leaves the page above it whole. */
+  let longest = $state<number | null>(null);
   /** A long message can make the page too tall. The page must not go while somebody writes. */
-  const writes = $derived(!!box && box.height > box.line + 1);
-  $effect(() => { void width; const now = height; untrack(() => { needed = 0; fit(now); }); });
+  const writes = $derived(longest !== null || (!!box && box.height > box.line + 1));
+  let messagePlace = $state<HTMLDivElement>();
+  function keepPageWhole(): void {
+    const text = messagePlace?.querySelector("textarea[data-review-reply]");
+    if (!text || !box) return;
+    if (longest !== null && text.scrollHeight <= text.clientHeight) { longest = null; return; }
+    // An answer to an earlier height of the message would take the same room twice.
+    if (scale > SMALLEST || !writes || Math.abs(box.height * scale - written) > 2) return;
+    const over = (measured.height - measured.window) * scale;
+    if (over > 1) longest = Math.max(text.clientHeight - over, parseFloat(getComputedStyle(text).lineHeight));
+  }
+  $effect(() => { void width; const now = height; untrack(() => { needed = 0; longest = null; fit(now); }); });
   const fits = $derived(needed > height && height ? height / needed : 1);
   const scale = $derived(writes ? Math.max(fits, SMALLEST) : fits);
   $effect(() => { if (scale < SMALLEST) onstop("is too tall for this window", false); });
@@ -95,6 +108,7 @@
       places = chartPlaces(data.charts, charts.map(({ id }) => id), width / scale);
       hasFont = data.fonts > 0;
       fit(height / scale, messageWent);
+      if (Math.abs(measured.window - height / scale) <= 2) keepPageWhole();
       answer ??= say;
     } else if (data?.panels === "missing" && Array.isArray(data.names)) {
       if (data.names.length) onstop(`does not show ${data.names.join(" and ")}`, false);
@@ -107,7 +121,7 @@
   <SealedFrame id={file} title="Final page of Review" read={() => filedHtml(file)} isClosed={() => isClosedPage(file)} inside={INSIDE} {scale} {onact} {onsay} onstop={(why) => onstop(why, true)} />
   {#if charts.length}<ReviewPageCharts {charts} {places} {scale} windowSize={`${width} ${height}`} {onsize} onnumbers={() => { numbers = true; }} />{/if}
   {#if box}
-    <div class="message" style:left={`${box.left * scale}px`} style:bottom={`${height - (box.top + box.height) * scale}px`} style:width={`${box.width * scale}px`} style:min-height={`${box.height * scale}px`}
+    <div bind:this={messagePlace} class="message" class:scrolls={longest !== null} style:--longest={`${longest}px`} style:left={`${box.left * scale}px`} style:bottom={`${height - (box.top + box.height) * scale}px`} style:width={`${box.width * scale}px`} style:min-height={`${box.height * scale}px`}
       style:--box-line={`${box.line * scale}px`} style:--box-ink={box.color} style:--box-font={box.fontFamily} style:--box-size={box.fontSize}><div bind:clientHeight={written}>{@render messageBox()}</div></div>
   {/if}
 </div>
@@ -128,5 +142,6 @@
   .message :global(.chat-box) { justify-content:center; min-height:min(var(--box-line), 56px); background:transparent !important; border-color:transparent !important; box-shadow:none !important; }
   .message :global(:is(.chat-box, textarea, .button, .choice)) { color:var(--box-ink) !important; }
   .message :global(textarea) { font-family:var(--box-font) !important; font-size:var(--box-size) !important; }
+  .message.scrolls :global(textarea[data-review-reply]) { max-height:var(--longest); overflow-y:auto !important; }
   .message :global(textarea::placeholder) { color:color-mix(in srgb, var(--box-ink) 62%, transparent) !important; }
 </style>

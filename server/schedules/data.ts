@@ -5,7 +5,7 @@ import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { withdraw_schedule_wake } from '../needs/data.ts';
-import { details, type ScheduleRow } from './rows.ts';
+import { details, schedule_view, type ScheduleRow } from './rows.ts';
 import { run_due } from './clock.ts';
 import { skip_pending_wake } from './lifecycle.ts';
 import { timing, occurrences } from './logic/timing.ts';
@@ -13,7 +13,7 @@ import { save_ticket } from './tickets.ts';
 
 export function find(sql: ReadSql, actor: Principal, name: string) {
   return sql.get<ScheduleRow>(
-    'SELECT * FROM manager_schedules WHERE actor_kind=? AND actor_id=? AND name=?',
+    schedule_view + ' WHERE s.actor_kind=? AND s.actor_id=? AND s.name=?',
     [actor.kind, actor.id, name],
   );
 }

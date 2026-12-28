@@ -42,6 +42,42 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.arrivals, [late.id])
     }
 
+    /// A second form can disappear or reuse another message's draft, even at the same file path.
+    @MainActor func testReviewFormsBelongOnlyToTheirWaitingMessage() throws {
+        let store = AppStore(baseURL: URL(string: "https://panels.test")!)
+        let session = ReviewSession()
+        let messages = (1...3).map { sequence in
+            var item = ticketMessage
+            item.cardIdentity = "message:a-conversation:\(sequence)"
+            item.latestOwnerMessageSequence = sequence
+            return item
+        }
+        func update(_ items: [ReviewItem]) {
+            session.update(review: ReviewResponse(items: items), store: store, savedWork: ReviewSavedWork(), connected: true)
+        }
+        update(messages)
+        session.startPass(.new)
+        func answers(_ item: ReviewItem, _ file: AnswersGo.File = .artifact(.ticket("a"))) -> AnswersScope? {
+            AnswersGo(.reviewMessage(itemID: item.id), file: file, session: session, store: store)?.scope
+        }
+        let scopes = try messages.map { try XCTUnwrap(answers($0)) }
+        XCTAssertEqual(Set(scopes).count, 3)
+        let second = messages[1]
+        XCTAssertNil(answers(second, .artifact(.ticket("other"))))
+        func attachment(_ path: String) -> AnswersGo.File {
+            .attachment(ConversationFileLink(store.baseURL.appending(path: "api/conversation/conversations/" + path),
+                                             baseURL: store.baseURL, label: "Form"))
+        }
+        XCTAssertNil(answers(second, attachment("other/files/page_2_0")))
+        XCTAssertNil(answers(second, attachment("a-conversation/files/page_1_0")))
+        XCTAssertEqual(answers(second, attachment("a-conversation/files/page_2_0")), scopes[1])
+        update([messages[2], messages[0]])
+        XCTAssertNil(answers(second))
+        XCTAssertEqual(answers(messages[2]), scopes[2])
+        session.showSummary()
+        XCTAssertNil(answers(messages[2]))
+    }
+
     func testSwipeBelongsToTheStripOrToOneWebTouch() throws {
         let rect = CGRect(x: 20, y: 80, width: 300, height: 60)
         let inside = CGPoint(x: 30, y: 90)

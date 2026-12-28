@@ -889,7 +889,7 @@ Download the app, press **Set up**, and say what you want done. Your agents star
 
 [Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
 
-The app downloads about 260 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
+The app downloads about 150 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
 
 It runs on every Mac with an Apple chip (M1 or later) and macOS 15 or newer. The file is called Panels.
 
@@ -2706,7 +2706,7 @@ Tailscale links them, with the same account on both. If your home is a Mac, turn
 
 **A Linux server.** One command links it. This also works for a Mac.
 
-1. Have a current Linux, for example Ubuntu 24.04, Debian 13 or Fedora 44, on an Intel or AMD processor, with Python 3.11.8 or newer, `curl` and Node 22 (22.18.0 or newer). A Mac needs a newer Python than its own, and no Node.
+1. Have a current Linux, for example Ubuntu 24.04, Debian 13 or Fedora 44, on an Intel or AMD processor, with Python 3.11.8 or newer and `curl`. A Mac needs a newer Python than its own. Both packages include Node.
 2. On the new machine, sign in to Tailscale with the same account as the home.
 3. On the home, open Settings, Machines, choose **Add a machine**, and give it a name.
 4. On the new machine, run the command that you get, in the account that will run the agents. Do not use `sudo`. Paste the credential when it asks. The credential is shown only once.
@@ -4652,6 +4652,7 @@ What you can do now, with the newest first.
 
 - **It learns what you like.** What you liked in one piece of work reaches the next Worker. See Self-improving staff.
 - **It notices when something happens.** A small script watches your mail or your shop, uses no tokens to look, and starts the work. See Scripts that watch for you.
+- **Pause a schedule with a switch.** Each one has its own in Settings, and **Edit** changes the time. See Schedules.
 - **Another agent can check the work.** Let Codex review what Claude made. See Reviewers.
 - **A failed test gets repaired.** The Worker repairs it, and the test runs again. See Tests that run and get repaired.
 - **One Worker can change several repositories.** See One job across several repositories.

@@ -68,9 +68,9 @@ If a decision belongs to the User, say what happens today, what the choices are,
           id: 'plan',
           kind: 'text',
           label: 'What changes',
-          max_characters: 1300,
+          max_characters: 1000,
           guidance:
-            'At most about 180 words. The big things that will change, in plain language, and each decision that you need, with your pick. Say here what is not certain yet.',
+            'At most about 140 words. The big things that will change, in plain language, and each decision that you need, with your pick. Say here what is not certain yet.',
         },
         {
           id: 'more',

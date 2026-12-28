@@ -73,6 +73,8 @@ export interface DriverManifest {
     /** Release-root paths that no package holds, because the app never loads them. */
     readonly pruned_paths?: readonly string[];
   };
+  /** It says when it shortened a conversation. Without this, nobody knows what it still has. */
+  readonly reports_compaction?: true;
   /** What the memory of Panels knows about this agent. Absent: the person chooses the models. */
   readonly memory?: {
     /** Words in the names of the models. The newest model with the word is the default. */
@@ -90,6 +92,11 @@ export interface DriverManifest {
      * out of the sessions of the person.
      */
     readonly one_question_arguments?: readonly string[];
+    /**
+     * What one question costs beside its own text: the instructions of the agent and a page of
+     * answer. Measured, and shown to the person as “about”.
+     */
+    readonly tokens_beside_question?: number;
   };
   readonly status_recipe: ProbeRecipe;
   /** The kind that this agent takes on a machine without a sign-in of its own. Absent: none. */

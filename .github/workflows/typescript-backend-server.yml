@@ -13,11 +13,13 @@ permissions:
   actions: read
 jobs:
   server:
+    # Branch protection uses the original check name.
+    name: server (${{ matrix.node == '26' && '22' || matrix.node }})
     runs-on: ubuntu-24.04
     strategy:
       # A skipped matrix entry is left pending, so the matrix shrinks instead of skipping entries.
       matrix:
-        node: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch') && '["22"]' || '["22", "24"]') }}
+        node: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch') && '["26"]' || '["26", "24"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -33,11 +35,14 @@ jobs:
         run: node scripts/check-test-limits.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: ${{ matrix.node }}
+          node-version-file: ${{ matrix.node == '26' && '.node-version' || '' }}
+          node-version: ${{ matrix.node != '26' && matrix.node || '' }}
           cache: npm
           cache-dependency-path: |
             server/package-lock.json
             web/package-lock.json
+      - name: Show the server runtime
+        run: node --version
       - name: Match the tested merge and tools
         id: proof
         if: github.event_name == 'push' || github.base_ref == 'staging'
@@ -56,7 +61,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.base_ref != 'main'
         run: node scripts/check-test-inventory.mjs --list server
       - name: Check new native-style violations
-        if: steps.proof.outputs.reuse != 'true' && matrix.node == '22'
+        if: steps.proof.outputs.reuse != 'true' && matrix.node == '26'
         env:
           STYLE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -65,10 +70,10 @@ jobs:
           fi
           node server/tools/native_style.ts "$STYLE_BASE"
       - name: Check driver names stay in their packages
-        if: steps.proof.outputs.reuse != 'true' && matrix.node == '22'
+        if: steps.proof.outputs.reuse != 'true' && matrix.node == '26'
         run: node server/tools/check_driver_names.ts
       - name: Check formatting
-        if: steps.proof.outputs.reuse != 'true' && matrix.node == '22'
+        if: steps.proof.outputs.reuse != 'true' && matrix.node == '26'
         run: scripts/dev npm --prefix server run format:check
       - name: Check types
         if: steps.proof.outputs.reuse != 'true' && (github.event_name != 'pull_request' || github.base_ref != 'staging')
@@ -106,7 +111,7 @@ jobs:
           path: ${{ runner.temp }}/server-proof.txt
           retention-days: 2
       - name: Prepare the disposable native home service manager
-        if: matrix.node == '22' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: matrix.node == '26' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           sudo apt-get update
@@ -117,7 +122,7 @@ jobs:
             DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus" \
             systemctl --user start dbus.service
       - name: Prove first-home installation against native systemd
-        if: matrix.node == '22' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: matrix.node == '26' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           set -euo pipefail
           umask 077
@@ -134,9 +139,9 @@ jobs:
             scripts/dev npm --prefix server run test -- installation/home.native.test.ts \
               --reporter=junit --outputFile "$native_root/evidence/first-home.xml"
       - name: Preserve native home service evidence
-        if: always() && matrix.node == '22' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: always() && matrix.node == '26' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: first-home-native-linux-node-22
+          name: first-home-native-linux-node-26
           path: ${{ runner.temp }}/first-home-native/evidence
           if-no-files-found: warn

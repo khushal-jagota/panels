@@ -43,16 +43,16 @@ test('only a press of a person on a button that an agent drew does its action, o
       actions: [{ name, label, do: { kind: 'create_ticket', ticket } }],
     };
   };
-  const read = (title: string) => ({
+  const read = (title: string, name: string) => ({
     type: 'buttons', id: 'read',
-    actions: [{ name: 'read', label: 'Read…', ask: 'Link', do: { kind: 'create_ticket', ticket: { title, brief: 'Do it.', worker_type: 'coding' } } }],
+    actions: [{ name, label: 'Read…', ask: 'Link', do: { kind: 'create_ticket', ticket: { title, brief: 'Do it.', worker_type: 'coding' } } }],
   });
   const drawn_blocks = [buttons('sweep', 'Sweep', HOSTILE), buttons('fair', 'Fair one', FAIR)];
-  const save_page = async (title: string) => {
+  const save_page = async (title: string, name = 'read') => {
     const { page_revision } = await api.get(server, `/api/managers/${id}/page`);
     await api.patch(server, `/api/managers/${id}/page`, {
       expected_revision: page_revision,
-      page: { kind: 'headroom.page', version: 1, title: 'Ferns', summary: '', blocks: [...drawn_blocks, read(title)] },
+      page: { kind: 'headroom.page', version: 1, title: 'Ferns', summary: '', blocks: [...drawn_blocks, read(title, name)] },
     });
   };
   await save_page('Read {answer}');
@@ -103,6 +103,18 @@ test('only a press of a person on a button that an agent drew does its action, o
   await expect(box).toContainText('This button changed after you opened it.');
   await expect(box.locator('input')).toHaveValue('moss.org');
   await expect(box.getByRole('button')).toHaveCount(0);
+  expect(made()).toHaveLength(1);
+  await page.keyboard.press('Escape');
+
+  // The button gets another name, so the one that the box stands at goes away.
+  await typical.click();
+  await box.locator('input').fill('reed.org');
+  await save_page('Read later: {answer}', 'later');
+  await expect(typical).toHaveCount(0);
+  await expect(box).toBeVisible();
+  await box.getByRole('button', { name: 'Create' }).click();
+  await expect(box).toContainText('Copy your answer');
+  await expect(box.locator('input')).toHaveValue('reed.org');
   expect(made()).toHaveLength(1);
   await page.keyboard.press('Escape');
 

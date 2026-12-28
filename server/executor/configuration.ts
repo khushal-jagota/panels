@@ -47,8 +47,8 @@ export const BACKEND_CONTROL_LIMIT_SECONDS = 60;
 export const PREVIEW_REGISTRATION_LIMIT_SECONDS = 20;
 /** The first request installs and starts the helper on the Mac. */
 export const MAC_SOURCES_LIMIT_SECONDS = 45;
-/** A machine's first transcript scan builds its cache. A page does not wait for it. */
-export const USAGE_SUMMARY_LIMIT_SECONDS = 110;
+/** A usage read has no limit of its own. The home checks this often that its machine is still there. */
+export const USAGE_SUMMARY_PRESENCE_CHECK_SECONDS = 30;
 export const CATALOG_CLEANUP_SECONDS = 2;
 export const MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS = 10;
 

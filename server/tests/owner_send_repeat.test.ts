@@ -525,6 +525,31 @@ test('a repeated first message reaches each owner once and the repeat is answere
       },
     });
     await call('DELETE', `${conversation}/held-prompts/answer-refused`);
+    // Gap: a second tab could send an uncertain answer again after the first tab did.
+    expect((await answer('uncertain', 'Small', 1, 'queue')).status).toBe(200);
+    database.write((tx) =>
+      tx.run(
+        "UPDATE messages SET state='uncertain',outcome=? WHERE message_id='answer-uncertain'",
+        [JSON.stringify({ fate: 'uncertain' })],
+      ),
+    );
+    expect((await answer('again', 'Small', 1, 'queue')).status).toBe(200);
+    const page_of_uncertain = async () =>
+      (await settled(worker.kind, worker.id, 'answer-uncertain')).answers_page;
+    expect(await page_of_uncertain()).toEqual({
+      sequence: message.source_sequence,
+      place: 1,
+      fields: [['Size', ['Small']]],
+    });
+    expect((await answer('second-tab', 'Small', 1)).status).toBe(409);
+    settle_message_without_row(
+      database,
+      conversation_id,
+      'answer-uncertain',
+      new PromptDeliveryRefused({ refusal_reason: 'stopped_before_delivery' }),
+    );
+    expect(await page_of_uncertain()).toMatchObject({ place: 1 });
+    await call('DELETE', `${conversation}/held-prompts/answer-again`);
     // A list can lose a model that still runs, as Claude's did after an account switch. Each
     // owner route must still deliver to an agent on that model.
     for (const owner of owners) {

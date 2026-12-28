@@ -406,6 +406,15 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       code: 'revision_conflict',
       message: expect.stringContaining('This button changed'),
     });
+    const renamed = await app.inject({
+      method: 'POST',
+      url: `${base}/buttons/gone/press`,
+      payload: { press_id: 'gone', answer: 'oak.org', action: { ...read, name: 'gone' } },
+    });
+    expect(renamed.json().error).toMatchObject({
+      code: 'revision_conflict',
+      message: expect.stringContaining('Copy your answer'),
+    });
     // The repeat of a press that worked still gets its answer.
     expect((await press_seen('k', { ...read, label: 'Old' })).json()).toMatchObject({
       done: 'Created',

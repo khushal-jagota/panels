@@ -120,6 +120,15 @@ class HostNode(unittest.TestCase):
                  patch.object(panels_install.platform, "mac_ver", return_value=("15.0", (), "")), \
                  patch.object(Path, "resolve", return_value=Path(limit)) as resolved, \
                  patch.object(panels_install.socket, "socket"):
+                with patch.object(panels_install.platform, "machine", return_value="unsupported"):
+                    with self.assertRaisesRegex(ValueError, "Apple Silicon.*Linux"):
+                        panels_install.host_target()
+                with patch.object(panels_install.shutil, "which", return_value=None):
+                    with self.assertRaisesRegex(ValueError, "needs systemd"):
+                        panels_install.preflight(args, "linux")
+                join_args = argparse.Namespace(command="join", root=home / "new", service="proof", port=18767)
+                panels_install.preflight(join_args, "linux")
+                self.assertFalse(join_args.root.exists())
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
                         panels_install.preflight(args, target)
@@ -157,16 +166,15 @@ class HostNode(unittest.TestCase):
                 resolved.return_value = Path(limit + "x")
                 with self.assertRaisesRegex(ValueError, "too long.*shorter one with --root"):
                     panels_install.preflight(args, "darwin")
-        self.join_takes_node_from_a_system_folder_only()
+        self.join_uses_only_the_packaged_node()
 
-    def join_takes_node_from_a_system_folder_only(self) -> None:
-        import argparse
+    def join_uses_only_the_packaged_node(self) -> None:
         with tempfile.TemporaryDirectory(prefix="panels-join-node-") as temporary:
             # The system resolves /var on a Mac.
             place = Path(temporary).resolve()
-            own, first, second = (place / name for name in ("nvm", "local", "usr"))
+            own, system = place / "nvm", place / "usr"
             def node(folder: Path, answer: str) -> Path:
-                folder.mkdir(exist_ok=True)
+                folder.mkdir(parents=True, exist_ok=True)
                 (folder / "node").write_text(f"#!/bin/sh\n{answer}\n")
                 (folder / "node").chmod(0o755)
                 return folder / "node"
@@ -176,32 +184,31 @@ class HostNode(unittest.TestCase):
             (payload / "manifest.json").write_text(json.dumps({
                 "app_sha": revision,
                 "runtime_contract": {
-                    "version": 2, "system": "linux", "architecture": "x86_64", "node_major": 22,
-                    "minimum_node_version": "22.18.0",
+                    "version": 2, "system": "linux", "architecture": "x86_64", "node_major": 26,
+                    "minimum_node_version": "26.0.0",
                 },
             }))
             (payload / "mac-runtime.json").write_text(json.dumps({
                 "schema_version": 1, "platform": "linux", "architecture": "x86_64",
                 "role": "executor", "application_revision": revision,
             }))
-            args = argparse.Namespace(command="join", root=place / "new", service="proof", port=8767)
-            node(own, "echo v22.21.0")
-            with patch.dict(os.environ, {"PATH": f"{own}:/usr/bin:/bin"}), \
-                 patch.object(panels_install, "SYSTEM_PROGRAM_FOLDERS", f"{first}:{second}", create=True):
-                def refuses(words: str) -> None:
-                    # Before the download, and with nothing made.
-                    with self.assertRaisesRegex(ValueError, words):
-                        panels_install.preflight(args, "linux")
-                    self.assertFalse(args.root.exists())
-                refuses(f"needs Node.js 22, version 22.18 or newer.*{own}/node does not count.*nvm.*Install")
-                node(first, "echo v20.19.2")
-                refuses(f"{first}/node is v20.19.2, which does not fit.*{own}/node does not count")
-                node(second, "exit 1")
-                refuses(f"{first}/node is v20.19.2.*{second}/node does not say its version")
-                node(second, "echo v22.17.9")
-                refuses(f"{second}/node is v22.17.9")
-                system = node(second, "echo v22.18.0")
-                self.assertEqual(panels_install.linux_executor_node(payload, revision), system)
+            node(own, "echo v26.1.0")
+            host = node(system, "echo v26.2.0")
+            packaged = payload / "node/bin"
+            with patch.dict(os.environ, {"PATH": f"{own}:{system}:/usr/bin:/bin"}), \
+                 patch.object(panels_install, "SYSTEM_PROGRAM_FOLDERS", str(system)):
+                with self.assertRaisesRegex(ValueError, "no executable Node"):
+                    panels_install.linux_executor_node(payload, revision)
+                bundled = node(packaged, "echo v22.24.0")
+                with self.assertRaisesRegex(ValueError, "requires Node 26"):
+                    panels_install.linux_executor_node(payload, revision)
+                bundled.unlink()
+                bundled.symlink_to(host)
+                with self.assertRaisesRegex(ValueError, "no executable Node"):
+                    panels_install.linux_executor_node(payload, revision)
+                bundled.unlink()
+                node(packaged, "echo v26.0.0")
+                self.assertEqual(panels_install.linux_executor_node(payload, revision), bundled)
 
 
 class ExistingInstall(unittest.TestCase):
@@ -590,6 +597,7 @@ class PermanentReleaseSource(unittest.TestCase):
             }
         self.release = {
             "tag_name": f"server-{self.sha}-123-2",
+            "html_url": f"https://github.com/{panels_install.REPOSITORY}/releases/tag/server-{self.sha}-123-2",
             "published_at": "2026-12-21T07:55:48Z",
             "target_commitish": self.sha,
             "draft": False,
@@ -668,6 +676,10 @@ class PermanentReleaseSource(unittest.TestCase):
             address = request.full_url
             self.requests.append(address)
             if address in given:
+                redirects = next(h for h in _opener.handlers if isinstance(h, panels_install.DownloadRedirect))
+                moved = address.replace(panels_install.REPOSITORY, "example-owner/example-app")
+                request = redirects.redirect_request(request, None, 301, "Moved", {}, moved)
+                redirects.redirect_request(request, None, 302, "Found", {}, stores.get(address, store))
                 response = io.BytesIO(given[address])
                 response.length = promised.get(address, len(given[address]))
                 return response
@@ -676,6 +688,8 @@ class PermanentReleaseSource(unittest.TestCase):
         package = io.BytesIO()
         with zipfile.ZipFile(package, "w") as zipped:
             zipped.writestr("panels-app.tar.gz", b"archive")
+        stores = {}
+        store = "https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/file"
         proof = json.dumps(self.receipt).encode()
         with patch.object(urllib.request.OpenerDirector, "open", respond):
             for name, revision in [("newest", None), (self.sha, self.sha)]:
@@ -688,6 +702,16 @@ class PermanentReleaseSource(unittest.TestCase):
                     self.assertEqual(receipt["revision"], self.sha)
             self.assertFalse([item for item in self.requests if "api.github.com" in item])
             newest = f"{fixed}/installation-files/newest.json"
+            given = {newest: proof, app: package.getvalue()}
+            for address in (newest, app):
+                for location, problem in [
+                    (store.replace("1820", "18201"), "another repository"),
+                    (store.replace("github-production-release-asset", "other"), "Try again in an hour"),
+                ]:
+                    stores = {address: location}
+                    with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(ValueError, problem):
+                        panels_install.fetch_newest_release("linux", "home", None, Path(temporary))
+            stores.clear()
             for given, message, uses_list in [
                 ({}, "Try again in an hour", True),
                 ({newest: proof}, "Try again in an hour", True),
@@ -707,6 +731,12 @@ class PermanentReleaseSource(unittest.TestCase):
             self.assertFalse([item for item in self.requests if "api.github.com" in item])
 
     def test_a_redirect_to_http_is_refused(self) -> None:
+        url = f"{panels_install.INSTALLATION_FILES}/newest.json"
+        for other in (url.replace("newest", "wrong"), url.replace("installation-files", "other-tag")):
+            with self.assertRaisesRegex(ValueError, "different release file"):
+                panels_install.DownloadRedirect().redirect_request(
+                    urllib.request.Request(url), io.BytesIO(), 302, "Found", {}, other
+                )
         request = urllib.request.Request("https://api.github.com/release")
         with self.assertRaisesRegex(ValueError, "must use HTTPS"):
             panels_install.DownloadRedirect().redirect_request(
@@ -776,6 +806,12 @@ class SharedReleaseCases(unittest.TestCase):
             Path(__file__).parents[1]
             / "server/environments/release/testing/published_releases.json"
         ).read_text())
+        for redirect in shared["asset_redirects"]:
+            if redirect["result"] == "refused":
+                with self.assertRaisesRegex(ValueError, "another repository"):
+                    panels_install._release_asset_number(redirect["url"])
+            else:
+                self.assertEqual(panels_install._release_asset_number(redirect["url"]), redirect["result"] == "verified")
         for case in shared["cases"]:
             listed = [{"tag_name": "desktop-v1.0.0"}] * case.get("padding", 0)
             proofs = {}

@@ -1,6 +1,6 @@
 /**
  * Finds what a message of the User answers, and says it in words of Panels. All that read the User's
- * words get this one text: who wrote which piece, the note, and the second reader.
+ * words get this one text: who wrote which piece, the note, and the filing agent.
  */
 import type { Answered, Line, Speaker } from './contracts.ts';
 import { cut } from './json_question.ts';
