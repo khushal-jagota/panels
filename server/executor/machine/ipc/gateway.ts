@@ -614,11 +614,14 @@ export class AgentGateway {
     };
   }
   private receipt_response(request_id: string, receipt: AcceptanceReceipt): IpcResponse {
-    if (receipt.disposition === 'uncertain')
-      return this.unconfirmed(request_id, receipt.submission_id, 'queued');
-    return receipt.disposition === 'refused'
-      ? { request_id, result: null, error: (receipt.result.error ?? receipt.result) as JsonObject }
-      : { request_id, result: receipt.result, error: null };
+    const { disposition, result } = receipt;
+    // Only this says that the write ended. Another error is about the question.
+    const ended = { request_id, receipt: disposition };
+    if (disposition === 'uncertain')
+      return { ...this.unconfirmed(request_id, receipt.submission_id, 'queued'), ...ended };
+    return disposition === 'refused'
+      ? { ...ended, result: null, error: (result.error ?? result) as JsonObject }
+      : { ...ended, result, error: null };
   }
   stop(options: StopOptions): Promise<void> {
     if (!this.cleanup) {

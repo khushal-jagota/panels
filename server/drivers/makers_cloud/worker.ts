@@ -11,6 +11,7 @@ const LOST_ANSWERS_IN_A_ROW = 5;
 const WAITING_START_MS = 5_000;
 const REMIND_MS = 30 * 60_000;
 const STOPPED = 'The User stopped your last turn.';
+const STOPPED_HERE = 'The User stopped the turn here.';
 const NOTHING_RAN = 'None of its open requests ran.';
 
 /** What the chat shows. */
@@ -158,21 +159,12 @@ export function create_worker(options: WorkerOptions) {
     return results_text(number, done);
   }
   /** What became of the requests of an answer that does not go on. */
-  const so_far = ({ number, requests: began }: OpenMessage, asked: readonly Request[]) =>
-    results_text(
-      number,
-      asked.map((request, index) => {
-        const saved = began[index + 1];
-        if (!saved) return { request, result: 'This did not run.' };
-        const unknown =
-          'It is not known if this ran. Look at the state before you ask for it again.';
-        const { result } = saved;
-        return {
-          request,
-          result: result === undefined ? unknown : `This is done. Its result:\n${result}`,
-        };
-      }),
-    );
+  async function ends_of({ number }: OpenMessage, asked: readonly Request[]): Promise<string> {
+    const ends: { request: Request; result: string }[] = [];
+    for (const [index, request] of asked.entries())
+      ends.push({ request, result: await requests.end_of(request, index + 1) });
+    return results_text(number, ends);
+  }
   const waiting = async <T>(chat: Chat, work: () => Promise<T>): Promise<T> => {
     const end = chat.step(`Works in ${maker.label}`);
     try {
@@ -187,6 +179,7 @@ export function create_worker(options: WorkerOptions) {
     const rules = number === 1 ? `${worker_rules(maker, code)}\n\n# Your first message\n` : '';
     record.save({
       last_number: number,
+      waiting_words: '',
       open: {
         ...{ number, text: `${rules}${words}`, stage },
         // A stop during the look at the Ticket came too early to mark this message.
@@ -199,7 +192,7 @@ export function create_worker(options: WorkerOptions) {
     const { open } = record.facts;
     if (!open) return '';
     // It never left, and its words are in no other message.
-    if (!open.sent && open.stopped) return `${open.text}\n\nThe User stopped the turn here.\n\n`;
+    if (!open.sent && open.stopped) return `${open.text}\n\n${STOPPED_HERE}\n\n`;
     const text = await waiting(chat, () => answer(chat, signal));
     const read = read_requests(text, open.number);
     if (read.state !== 'requests') {
@@ -210,15 +203,18 @@ export function create_worker(options: WorkerOptions) {
       return '';
     }
     if (open.stopped)
-      return `${STOPPED} This is how each of its requests ended:\n${so_far(open, read.requests)}\n\n`;
+      return `${STOPPED} This is how each of its requests ended:\n${await ends_of(open, read.requests)}\n\n`;
     const left = read.requests.some((_, index) => open.requests[index + 1]?.result === undefined);
     if (left && (await options.ticket()).stage !== open.stage)
-      return `The Ticket is at another Stage now. This is how each request of your last answer ended:\n${so_far(open, read.requests)}\n\n`;
+      return `The Ticket is at another Stage now. This is how each request of your last answer ended:\n${await ends_of(open, read.requests)}\n\n`;
     return `${await results(open, read.requests, chat, signal)}\n\n`;
   }
   return {
     async turn(prompt: string, chat: Chat, signal: AbortSignal): Promise<void> {
-      await compose((await finish_open(chat, signal)) + prompt, signal);
+      const { waiting_words } = record.facts;
+      const words = waiting_words ? `${waiting_words}\n\n${prompt}` : prompt;
+      record.save({ waiting_words: words });
+      await compose((await finish_open(chat, signal)) + words, signal);
       for (let wrong_forms = 0; ;) {
         const open = record.facts.open!;
         const text = await waiting(chat, () => answer(chat, signal));
@@ -248,8 +244,9 @@ export function create_worker(options: WorkerOptions) {
       }
     },
     async stop(): Promise<void> {
-      const { task } = record.facts;
+      const { task, waiting_words } = record.facts;
       record.save_open({ stopped: true });
+      if (waiting_words) record.save({ waiting_words: `${waiting_words}\n\n${STOPPED_HERE}` });
       if (task && 'id' in task) await maker.stop(task.id);
     },
   };

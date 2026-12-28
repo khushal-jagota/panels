@@ -45,8 +45,13 @@ export function read_requests(answer: string, number: number): Requests {
   return { state: 'requests', requests, rest: last.input.slice(0, last.index).trim() };
 }
 
+/** A longer one can be too long for the system. */
+const COMMAND_CHARACTERS = 8_000;
+
 /** The words of a command line, or what is wrong. No shell reads it, so only quotes have a meaning. */
 export function split_command(line: string): string[] | string {
+  if (line.length > COMMAND_CHARACTERS)
+    return `A command has at most ${COMMAND_CHARACTERS} characters.`;
   if (/\p{Cc}/u.test(line.trim())) return 'A command is one line of plain text.';
   const words: string[] = [];
   const word = /\s*((?:"[^"]*"|'[^']*'|[^\s"'])+)/y;

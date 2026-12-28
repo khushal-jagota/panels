@@ -2,7 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 import { is_record } from '../../../core/records.ts';
-import type { TaskRecord } from '../record/index.ts';
+import type { IpcResponse } from '../../../executor/wire.generated.ts';
+import type { SavedRequest, TaskRecord } from '../record/index.ts';
 import { create_code } from './code.ts';
 import { check_paths, put_file, read_text_file, RESULT_BYTES } from './files.ts';
 import { split_command, type Request } from './read.ts';
@@ -18,13 +19,21 @@ export interface Ran {
 export type RunProgram = (
   program: 'panels' | 'git' | 'gh',
   args: readonly string[],
-  options?: { input?: string; environment?: Readonly<Record<string, string>> },
+  options?: {
+    input?: string;
+    environment?: Readonly<Record<string, string>>;
+    /** Ends the program. */
+    signal?: AbortSignal;
+  },
 ) => Promise<Ran>;
 export interface RequestsOptions {
   readonly record: TaskRecord;
   readonly run: RunProgram;
-  /** Tells the machine code that the answer of this write is saved here. */
-  readonly forget_answer: (write_id: string) => Promise<void>;
+  /** The end of a write that the machine code kept, or that its answer is saved here. */
+  readonly ask_machine: (
+    question: 'retry' | 'forget_answer',
+    write_id: string,
+  ) => Promise<IpcResponse>;
   /** `artifacts/` of the Ticket. */
   readonly artifacts: string;
   readonly checkout: string;
@@ -32,17 +41,28 @@ export interface RequestsOptions {
   readonly folder: string;
   readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
 }
-/** The exit codes of `panels` while the home did not confirm a write, and while nothing took the command. */
+/** The exit code of `panels` while the home did not confirm a write. */
 const UNCONFIRMED = 3;
-const NOT_TAKEN = 2;
 const ASK_AGAIN_MS = 5_000;
-const is_answer = ({ code }: Ran) => code !== null && code !== UNCONFIRMED && code !== NOT_TAKEN;
+const NOT_KNOWN = 'It is not known if this ran. Look at the state before you ask for it again.';
+const DID_NOT_RUN = 'This did not run.';
 
-/** The home and its machine code have no write with this ID. */
-function never_arrived({ code, stdout }: Ran): boolean {
-  if (code !== UNCONFIRMED) return false;
-  const value: unknown = JSON.parse(stdout);
-  return is_record(value) && value.publication === 'unknown';
+type Kept =
+  | { readonly state: 'ended'; readonly refused: boolean; readonly words: string }
+  /** The home and its machine code have no write with this ID. */
+  | { readonly state: 'never_arrived' }
+  | { readonly state: 'waits' };
+/** What the machine code knows of a write. Null: it did not answer. */
+function read_kept(response: IpcResponse | null): Kept {
+  const { receipt, result, error, unconfirmed } = response ?? {};
+  if (receipt === 'uncertain') return { state: 'ended', refused: false, words: NOT_KNOWN };
+  if (receipt)
+    return {
+      state: 'ended',
+      refused: receipt === 'refused',
+      words: typeof error?.message === 'string' ? error.message : JSON.stringify(error ?? result),
+    };
+  return { state: unconfirmed?.publication === 'unknown' ? 'never_arrived' : 'waits' };
 }
 /** All names and texts in a JSON value, one on each line. */
 const texts_in = (value: unknown): string =>
@@ -130,35 +150,54 @@ export function create_requests(options: RequestsOptions) {
     }
     return { args, input: read.input };
   }
-  /** Goes on until the home answers. With one ID, the home does it one time. */
+  async function ask_kept(write_id: string): Promise<Kept> {
+    const ask = async () =>
+      read_kept(await options.ask_machine('retry', write_id).catch(() => null));
+    const kept = await ask();
+    // A connection that breaks looks the same, but only one time.
+    return kept.state === 'never_arrived' ? ask() : kept;
+  }
+  /** Goes on until the write ended. With one ID, the home does it one time. */
   async function write(
-    { args, input }: Write,
+    prepared: () => Promise<Write | string>,
     { write_id, began, signal }: { write_id: string; began: boolean; signal: AbortSignal },
   ): Promise<string> {
-    let ask = began;
     let ran: Ran | null = null;
-    for (;;) {
+    for (let ask = began; ; ask = true) {
       if (ask) {
-        const kept = await run('panels', ['executor', 'retry', write_id, '--json']);
-        if (is_answer(kept)) return words_of(kept);
-        if (!never_arrived(kept)) {
+        const kept = await ask_kept(write_id);
+        const told = ran && ran.code !== null && ran.code !== UNCONFIRMED ? words_of(ran) : null;
+        if (kept.state === 'ended') return kept.refused ? (told ?? kept.words) : kept.words;
+        if (kept.state === 'waits') {
           ran = null;
           await options.wait(ASK_AGAIN_MS, signal);
           continue;
         }
         // `panels` itself refused it, for example for a wrong option.
-        if (ran?.code === NOT_TAKEN) return words_of(ran);
+        if (told !== null) return told;
       }
-      ran = await run('panels', args, { input, environment: { PANELS_WRITE_ID: write_id } });
-      if (is_answer(ran)) return words_of(ran);
-      ask = true;
-      await options.wait(ASK_AGAIN_MS, signal);
+      const ready = await prepared();
+      if (typeof ready === 'string') return ready;
+      const { args, input } = ready;
+      const environment = { PANELS_WRITE_ID: write_id };
+      ran = await run('panels', args, { input, environment, signal });
+      if (ran.code === 0) return words_of(ran);
+      signal.throwIfAborted();
+      if (ran.code === null || ran.code === UNCONFIRMED) await options.wait(ASK_AGAIN_MS, signal);
     }
   }
+  const check = ({ command, text }: Request) => {
+    const line = split_command(command);
+    return typeof line === 'string' ? line : check_command(line, text);
+  };
+  const save = (place: number, request: SavedRequest) =>
+    record.save_open({ requests: { ...record.facts.open!.requests, [place]: request } });
+  const forget = (write_id: string) =>
+    options.ask_machine('forget_answer', write_id).catch(() => null);
 
   /**
    * The result as text for the Worker. A request with a saved result does not run again, and a
-   * write has a result only after the home answered.
+   * write has a result only after it ended.
    */
   async function run_request(
     request: Request,
@@ -169,34 +208,45 @@ export function create_requests(options: RequestsOptions) {
     const saved = record.facts.open?.requests[place];
     if (saved?.result !== undefined) return saved.result;
     const write_id = saved?.write_id ?? randomUUID();
-    const save = (result?: string) =>
-      record.save_open({
-        requests: {
-          ...record.facts.open!.requests,
-          [place]: { write_id, ...(result === undefined ? {} : { result }) },
-        },
-      });
-    if (!saved) save();
-    const run_or_prepare = async (): Promise<Write | string> => {
-      const line = split_command(request.command);
-      const checked = typeof line === 'string' ? line : check_command(line, request.text);
-      if (typeof checked === 'string') return `Refused: ${checked}`;
-      const text = request.text ?? '';
-      if (checked.command.write) return prepare(checked, text, stage);
-      if (Object.hasOwn(OWN_COMMANDS, checked.name)) return own(checked.name, checked, text);
-      return words_of(await run('panels', [...checked.name.split(' '), ...checked.given]));
-    };
-    const ready = await run_or_prepare().catch(failed);
-    if (typeof ready === 'string') {
-      save(ready);
-      return ready;
+    if (!saved) save(place, { write_id });
+    const text = request.text ?? '';
+    const checked = check(request);
+    let result: string;
+    if (typeof checked === 'string') result = `Refused: ${checked}`;
+    else if (checked.command.write) {
+      const prepared = () => prepare(checked, text, stage).catch(failed);
+      result = await write(prepared, { write_id, began: saved !== undefined, signal });
+      save(place, { write_id, result });
+      await forget(write_id);
+      return result;
+    } else if (Object.hasOwn(OWN_COMMANDS, checked.name))
+      result = await own(checked.name, checked, text).catch(failed);
+    else {
+      const ran = await run('panels', [...checked.name.split(' '), ...checked.given], { signal });
+      if (ran.code !== 0) signal.throwIfAborted();
+      result = words_of(ran);
     }
-    const result = await write(ready, { write_id, began: saved !== undefined, signal });
-    save(result);
-    await options.forget_answer(write_id).catch(() => {});
+    save(place, { write_id, result });
     return result;
   }
-  return { run_request };
+  /** The end of a request that does not run any more, as text for the Worker. */
+  async function end_of(request: Request, place: number): Promise<string> {
+    const saved = record.facts.open!.requests[place];
+    if (!saved) return DID_NOT_RUN;
+    let { result } = saved;
+    if (result === undefined) {
+      const checked = check(request);
+      if (typeof checked === 'string' || !checked.command.write) return NOT_KNOWN;
+      const kept = await ask_kept(saved.write_id);
+      if (kept.state === 'waits') return NOT_KNOWN;
+      if (kept.state === 'never_arrived') return DID_NOT_RUN;
+      result = kept.words;
+      save(place, { ...saved, result });
+      await forget(saved.write_id);
+    }
+    return result === NOT_KNOWN ? NOT_KNOWN : `This is done. Its result:\n${result}`;
+  }
+  return { run_request, end_of };
 }
 export type Requests = ReturnType<typeof create_requests>;
 

@@ -39,7 +39,7 @@ const { create_maker } = (await import(pathToFileURL(maker_module).href)) as {
 const empty = join(folder, 'empty');
 mkdirSync(empty, { recursive: true });
 
-const run: RunProgram = (program, args, { input, environment } = {}) =>
+const run: RunProgram = (program, args, { input, environment, signal } = {}) =>
   new Promise((resolve) => {
     const [file, words] =
       program === 'panels' ? [process.execPath, [PANELS, ...args]] : [program, args];
@@ -50,6 +50,7 @@ const run: RunProgram = (program, args, { input, environment } = {}) =>
         cwd: empty,
         env: { ...process.env, ...environment },
         timeout: PROGRAM_TIMEOUT_MS,
+        signal,
         maxBuffer: PROGRAM_OUTPUT_BYTES,
       },
       (error, stdout, stderr) =>
@@ -101,9 +102,7 @@ const worker = create_worker({
     checkout,
     folder,
     wait,
-    async forget_answer(submission_id) {
-      await request('forget_answer', { submission_id });
-    },
+    ask_machine: (question, submission_id) => request(question, { submission_id }),
   }),
   async ticket() {
     const shown = await run('panels', ['ticket', 'show', '--json']);

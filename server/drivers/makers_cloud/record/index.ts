@@ -29,6 +29,8 @@ export interface Facts {
     | { readonly name: string; readonly began_ms: number; readonly tries: number }
     | { readonly id: string };
   readonly last_number: number;
+  /** The words of the User that are in no message yet. */
+  readonly waiting_words?: string;
   /** Until its results are in the next message. */
   readonly open: OpenMessage | null;
 }
