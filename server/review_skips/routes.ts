@@ -1,3 +1,8 @@
+import { CHIEF, PlannerError } from '../core/contracts.ts';
+import { is_record } from '../core/records.ts';
+import { PromptDeliveryRefused, PromptDeliverySuppressed } from '../conversation/contracts.ts';
+import { send_message } from '../message_delivery/service.ts';
+import { ReviewSort } from './reorganize.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { ReviewSkipsResponse } from './contracts.ts';
@@ -15,6 +20,33 @@ const CLAIMS_SKIP_SCHEMA = {
 } as const;
 
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  const sort = new ReviewSort();
+  app.get('/review-skips/reorganize', async () => ({ request: sort.status() }));
+  app.post('/review-skips/reorganize', async (request) => {
+    const identity = services.identity(request);
+    if (identity.principal.kind !== 'owner')
+      throw new PlannerError('validation', 'Only the User can request a new order.');
+    const system = services.conversationSystem;
+    if (!system) throw new PlannerError('validation', 'Conversations are unavailable.');
+    return {
+      request: await sort.start(async (id, prompt) => {
+        const { fate } = await send_message(
+          system,
+          services.database,
+          services.clock,
+          identity,
+          CHIEF,
+          prompt,
+          'steer',
+          {
+            sender_message_id: id,
+            system_message: true,
+          },
+        );
+        return !(fate instanceof PromptDeliveryRefused || fate instanceof PromptDeliverySuppressed);
+      }),
+    };
+  });
   app.get('/review-skips', async (): Promise<ReviewSkipsResponse> => ({
     entries: services.database.read(read_review_skips),
   }));
@@ -40,10 +72,19 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     });
   });
   app.post('/review-skips/order-cards', async (request) => {
+    const body = is_record(request.body) ? request.body : {};
+    const job = body.request_id === undefined ? null : sort.pending(body.request_id);
+    if (body.failed === true) {
+      if (!job) throw new PlannerError('validation', 'Name the Review request.');
+      job.state = 'failed';
+      return { failed: true };
+    }
     const order = parse_review_cards_order(request.body);
-    return services.database.write((tx) => {
+    const result = services.database.write((tx) => {
       order_review_cards(tx, order, Date.now());
       return review_body(tx);
     });
+    if (job) job.state = 'done';
+    return result;
   });
 };

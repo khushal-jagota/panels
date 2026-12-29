@@ -1,4 +1,5 @@
 import type { StaffOwner } from '../avatars/avatars.svelte';
+import type { ReorganizeQueue } from './reorganize.svelte';
 import type { ShortcutId } from '../keyboard/shortcuts';
 import { MEMORY_NAME } from '../memory/memory';
 import type { NavigationReviewItem } from '../types';
@@ -8,7 +9,11 @@ export const REVIEW_PASS_CONTEXT = Symbol('review-pass');
 export type ReviewPassAction = { label: string; phoneLabel?: string; shortcut: ShortcutId; run: () => void; disabled: boolean };
 /** Refresh, while the open queue is out of date. */
 export type ReviewRefreshAction = { run: () => void; busy: boolean; disabled: boolean };
-export type ReviewPassContext = { action: () => ReviewPassAction | null; refresh: () => ReviewRefreshAction | null };
+export type ReviewPassContext = {
+  action: () => ReviewPassAction | null;
+  refresh: () => ReviewRefreshAction | null;
+  reorganize: () => ReorganizeQueue | null;
+};
 
 /** Review's top line place: whose work the shown card is. */
 export const REVIEW_PLACE_CONTEXT = Symbol('review-place');

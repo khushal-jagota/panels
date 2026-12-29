@@ -848,10 +848,20 @@ async function move_review_cards(inv: Invocation): Promise<CommandResult> {
   return emit(data, as_json, `Moved to ${to}. Review now holds ${review_counts(data)}.`);
 }
 async function order_review_cards(inv: Invocation): Promise<CommandResult> {
-  const { cards, oldest_first, as_json } = inv.values;
+  const { cards, oldest_first, as_json, request_id, failed } = inv.values;
+  if (failed) {
+    if (!request_id || cards.length || oldest_first)
+      return fail_validation(inv, 'Use --failed with --request alone.');
+    const result = await send(inv, 'POST', '/api/review-skips/order-cards', {
+      json_body: { request_id, failed },
+    });
+    return emit(result, as_json, 'Review shows that the request failed.');
+  }
   if (Boolean(cards.length) === oldest_first)
     return fail_validation(inv, 'Name at least one card, or use --oldest-first alone.');
-  const data = await send(inv, 'POST', '/api/review-skips/order-cards', { json_body: { cards } });
+  const data = await send(inv, 'POST', '/api/review-skips/order-cards', {
+    json_body: { cards, ...(request_id && { request_id }) },
+  });
   return emit(
     data,
     as_json,

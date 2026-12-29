@@ -51,6 +51,7 @@
   const PAGE_ACTIONS: { id: ShortcutId; name: string }[] = [
     { id: "approve", name: "Approve" }, { id: "sendBack", name: "Send back" }, { id: "skip", name: "Skip" },
     { id: "openTicket", name: "Open task" }, { id: "conversation", name: "Open conversation" }, { id: "lens", name: "Focus or Full" },
+    { id: "reorganize", name: "Reorganize queue" },
     { id: "reviewNew", name: NEW_RETURN_LABEL }, { id: "reviewSkipped", name: SKIPPED_RETURN_LABEL },
   ];
 

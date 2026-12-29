@@ -1,6 +1,6 @@
 export type ShortcutId =
   | "commands" | "review" | "usage" | "settings" | "sidebar" | "focus" | "box" | "sheet"
-  | "conversation" | "lens" | "approve" | "sendBack" | "skip" | "openTicket" | "reviewNew" | "reviewSkipped";
+  | "conversation" | "lens" | "approve" | "sendBack" | "skip" | "openTicket" | "reviewNew" | "reviewSkipped" | "reorganize";
 
 type Shortcut = { keys: readonly string[]; chord: boolean; aria: string };
 
@@ -20,6 +20,7 @@ export const SHORTCUTS: Readonly<Record<ShortcutId, Shortcut>> = {
   skip: { keys: ["S"], chord: false, aria: "S" },
   openTicket: { keys: ["O"], chord: false, aria: "O" },
   reviewNew: { keys: ["N"], chord: false, aria: "N" },
+  reorganize: { keys: [], chord: false, aria: "" },
   reviewSkipped: { keys: ["⇧S"], chord: false, aria: "Shift+S" },
 };
 

@@ -62,6 +62,7 @@
   import { leaveReview, returnToReview, scrollBackTo, withKeptMessages, withoutMessages, type KeptMessages, type ReviewPass } from "../lib/review/returnPlace";
   import { staffOf } from "../lib/reviewPage/facts";
   import type { ReviewSummary } from "../lib/navigation/contracts";
+  import { ReorganizeQueue } from "../lib/review/reorganize.svelte";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
   import { isTextBox, shortcutCaps, type ShortcutId } from "../lib/keyboard/shortcuts";
   import { isPageBox, pageBox } from "../lib/keyboard/pageBox";
@@ -306,7 +307,11 @@
   const reviewSkipped = $derived<ReviewPassAction | null>(finalSummary?.skipped && (showFinal || pass !== 'skipped')
     ? { label: SKIPPED_RETURN_LABEL, shortcut: 'reviewSkipped', run: () => void startPass('skipped'), disabled: passActionDisabled }
     : null);
+  const sort = new ReorganizeQueue(readQueue);
+  onDestroy(() => sort.stop());
+  const canSort = $derived(cards.length > 0 || sort.state === "running");
   setContext(REVIEW_PASS_CONTEXT, {
+    reorganize: () => canSort ? sort : null,
     // Only the way back to the new cards. The skipped cards start from the final page.
     action: () => pass === 'new' ? null : reviewNew,
     refresh: () => outOfDate || refreshing ? { run: () => void refresh(), busy: refreshing, disabled: passActionDisabled || refreshing } : null,
@@ -767,6 +772,7 @@
     window.addEventListener("pointerdown", forgetNote, true);
     window.addEventListener("focusin", forgetNote, true);
     const stops = [
+      registerShortcut({ id: "reorganize", available: () => canSort && !landing && !artifact.shown && sort.state !== "running", run: sort.run }),
       registerShortcut({ id: "reviewNew", available: () => passShortcutAvailable(reviewNew), run: () => reviewNew?.run() }),
       registerShortcut({ id: "reviewSkipped", available: () => passShortcutAvailable(reviewSkipped), run: () => reviewSkipped?.run() }),
       registerShortcut({

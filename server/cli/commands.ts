@@ -1294,6 +1294,13 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description:
           'Ticket IDs, Manager IDs or chief, as panels review --json shows them. New and skipped cards each go first in their own pile. The other cards keep their order.',
       }),
+      option('request_id', '--request <ID>', text, {
+        description: 'Finish a request from Review.',
+      }),
+      option('failed', '--failed', boolean, {
+        default: false,
+        description: 'Report that the requested order could not be saved.',
+      }),
       option('oldest_first', '--oldest-first', boolean, {
         default: false,
         description: 'Remove every place, so that all cards are oldest first again.',

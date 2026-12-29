@@ -123,6 +123,10 @@ The queue read gives the card in its own part, `claims`, and not among the entri
 
 ## The order that The Boss sets
 
+When cards wait, **Reorganize queue** appears below the top line and in the command menu on web and desktop. It asks The Boss to sort both new and skipped cards without sending a reply. The request joins the current turn if the agent accepts it. Otherwise it waits for the next turn. Review keeps the open card and its draft in place.
+
+One request runs per home. The Boss includes its ID with the final order or reports failure. Review confirms the update after it reads the queue again. An unrelated order cannot finish the request. After five minutes without confirmation the request expires. A server restart forgets it. Any moves already made still apply.
+
 The Boss puts cards first with `panels order-review-cards <ID>...`, in the order that he names them. An ID is a Ticket ID, a Manager ID or `chief`. New and skipped cards each go first in their own pile. Cards that already have a place follow the named cards, and all other cards follow oldest first, so a new card goes behind the placed cards. The command changes nothing if one card is not in Review. `--oldest-first` removes every place. `panels review` marks the placed cards.
 
 A page has one place, so everything on it moves together. A place ends when the wait ends: the owner answers, or the agent replaces its proposal. It also ends when the card moves to the other pile. Skip on a card that is already skipped keeps its place. A card that comes back after an answer goes to its place by waiting time.

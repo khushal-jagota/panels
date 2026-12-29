@@ -25,6 +25,7 @@
   // Read Review's context here, before the Stage renders the line outside Review.
   const pass = getContext<ReviewPassContext | undefined>(REVIEW_PASS_CONTEXT);
   const action = $derived(pass?.action() ?? null);
+  const sort = $derived(pass?.reorganize() ?? null);
   const refresh = $derived(pass?.refresh() ?? null);
   const ticket = $derived(card?.item.review_item_type === "page" && card.item.owner_kind === "ticket");
   const openLabel = $derived(ticket ? "Open task" : "Open conversation");
@@ -96,9 +97,20 @@
   <div class="owner" data-review-place><PageLinePlace {...line} /></div>
 </div>
 {#if wideLayout.current}<PageLine {...line} placeOnPage foldControls={!card} bind:width={lineWidth} {controls} />{/if}
+{#if sort}
+  <div class="queue-sort" class:summary={!card}>
+    <Button disabled={sort.state === "running"} aria-busy={sort.state === "running"} onclick={sort.run}>Reorganize queue</Button>
+    <span role="status" class:failed={sort.state === "failed" || sort.state === "unknown"}>
+      {#if sort.state === "running"}Reorganizing…{:else if sort.state === "done"}Queue updated{:else if sort.state === "failed"}Sort failed{:else if sort.state === "unknown"}Order unconfirmed{/if}
+    </span>
+  </div>
+{/if}
 {#if error ?? archiveError}<ErrorLine error={error ?? archiveError} />{:else if cleanupNote}<p role="status" data-worker-cleanup-result>{cleanupNote}</p>{/if}
 
 <style>
+  .queue-sort { display:flex; align-items:center; gap:var(--space-3); margin-bottom:var(--space-3); color:var(--tone-secondary); font-size:var(--type-small); }
+  .queue-sort.summary { padding-inline:var(--page-gutter); }
+  .queue-sort .failed { color:var(--accent-error); }
   .review-actions, .fixed, .optional, .refresh { display:flex; align-items:center; flex:none; }
   .fixed { gap:var(--space-1); }
   .refresh:has(:global(button)) { padding-right:var(--space-1); }
