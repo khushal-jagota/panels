@@ -58,22 +58,26 @@ It selects the newest [trusted release](../../docs/deployment.md#which-release-i
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
 If the home in that root is off, or a part of it is, the command turns it on again and changes nothing else.
-It also refuses if a numbered folder next to the root, such as `PanelsHome-2`, holds a server that moved back to this machine.
+It also refuses if a numbered folder next to the root, such as `RegularStaff-2`, holds a server that moved back to this machine.
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
-If the path exceeds that limit, choose a shorter `--root`.
+On a Mac, if the default path is too long, the installer tries `~/Library/Application Support/PanelsHome` with the new service name. If neither path fits, choose a shorter `--root`.
 It starts only the new server and machine code.
 It checks the exact release health and an accepted machine connection before it reports its address. On a computer with a desktop, it then opens that address in the browser.
 It writes a small command to `~/.local/bin/panels` that runs the installed app. If a command is already there, it stays, and the installer names this home's own command, `app/bin/panels` in the installation root.
 
-The Mac default root is `~/Library/Application Support/PanelsHome`. The service name is `com.panels.home`.
-Linux uses `~/.local/share/panels-home` and the user service `com.panels.home.service`.
+The Mac default root is `~/Library/Application Support/RegularStaff`. The service name is `com.regularstaff.home`.
+Linux uses `~/.local/share/regular-staff-home` and the user service `com.regularstaff.home.service`.
+
+Earlier homes keep `~/Library/Application Support/PanelsHome` on Mac or `~/.local/share/panels-home` on Linux. They keep `com.panels.home` as the service label and `panels` as the server account if setup created it.
+In the examples below, use the actual folder and service label of your home, including any number after a move. On a Mac, check both values in `data/mac-home-installation.json` inside the home. The folder alone does not tell you the label.
+
 Both hosts schedule the backup at 02:30 each day, maintenance at 03:15 each day, and the stall watchdog every 30 seconds.
-Linux uses a user service and timer for each job, for example `com.panels.home.backup.service` and `com.panels.home.backup.timer`.
+Linux uses a user service and timer for each job, for example `com.regularstaff.home.backup.service` and `com.regularstaff.home.backup.timer`.
 The server service and its separate machine service restart 5 seconds after an exit. Each gets 90 seconds to stop.
 Each update writes the home's service files again from the new release and keeps their environment.
-On Linux, put your own settings in a drop-in file, for example `com.panels.home.service.d/local.conf`.
+On Linux, put your own settings in a drop-in file, for example `com.regularstaff.home.service.d/local.conf`.
 Apple Silicon registers the server and machine jobs for this installation and future logins.
-The machine job uses the server label plus `.machine`, for example `com.panels.home.machine`.
+The machine job uses the server label plus `.machine`, for example `com.regularstaff.home.machine`.
 Linux adds `.service` to that label.
 The machine state stays under `machine/data` in the installation root.
 Its runtime snapshot stays under `machine/runtime`, separate from the server app and data.
@@ -112,7 +116,7 @@ curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/pan
 ```
 
 The server must have glibc 2.39 and Python 3.11.8 or newer, for example Debian 13 or Ubuntu 24.04.
-A server without `apt-get`, such as Fedora, must also have `git` and cron already. The script makes a `panels` user with lingering and installs the home as that
+A server without `apt-get`, such as Fedora, must also have `git` and cron already. The script makes a `regularstaff` user with lingering and installs the home as that
 user. If that user cannot run `git`, the script installs it from the distribution's own packages.
 It installs Tailscale with Tailscale's own script and runs `tailscale up`. Open the sign-in
 address that it prints, and sign in as the owner.
@@ -207,7 +211,7 @@ Configure owner access before you start Serve. Until the settings take effect, t
    ```
 
    Set the allowed login to the exact Tailscale login for the owner.
-4. Restart the home. On Linux, run `systemctl --user restart com.panels.home.service` with your home service name. On Mac, use the stop and start steps below.
+4. Restart the home. On Linux, run `systemctl --user restart com.regularstaff.home.service` with your home service name. On Mac, use the stop and start steps below.
 5. Check that the owner-only endpoint below answers `agent_forbidden` on loopback. The empty request cannot create a machine.
 
    ```sh
@@ -252,7 +256,7 @@ The machine asks the new address who answers there. It saves the address only fo
 
 The line fits a standard installation. For another one:
 
-- **Linux:** the program is `bin/panels` in the folder that `PLAN_APP_ROOT` names in `~/.config/systemd/user/panels-executor-typescript.service`. If `PLAN_EXECUTOR_ROOT` in that file is not `~/.local/share/panels/executor-typescript/data`, set the same variable before you run the line.
+- **Linux:** the program is `bin/panels` in the folder that `PLAN_APP_ROOT` names in `~/.config/systemd/user/regular-staff-machine.service`. If `PLAN_EXECUTOR_ROOT` in that file is not `~/.local/share/regular-staff-machine/data`, set the same variable before you run the line. Earlier joins use `panels-executor-typescript.service` and `~/.local/share/panels/executor-typescript/data`.
 - **Mac:** the program is `~/Deployments/PanelsExecutorTypeScript/bin/panels`.
 
 ## Regular Staff for iPhone
@@ -268,7 +272,11 @@ Off means that no part of the home runs, no agent of its machine code runs, and 
 There is no button yet. The home's own program reads one request and prints one answer, each as one line of JSON:
 
 ```sh
-cd "$HOME/Library/Application Support/PanelsHome"   # Linux: ~/.local/share/panels-home
+# Substitute your installed folder if it differs.
+case "$(uname -s)" in
+  Darwin) cd "$HOME/Library/Application Support/RegularStaff" ;;
+  Linux) cd "$HOME/.local/share/regular-staff-home" ;;
+esac
 echo '{"command":"list"}' | app/node/bin/node app/server/installation/home_control_main.ts
 echo "{\"command\":\"turn_off\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
 echo "{\"command\":\"turn_on\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
@@ -300,12 +308,12 @@ A new home shows one row, "Regular Staff", in System Settings, General, Login It
 
 ## Look at the work, and remove the home
 
-The same program looks at the work on this computer, and removes a home. There is no button yet.
+Run the first two commands from the home folder. Use the last command only to finish an interrupted removal. Replace the Linux example path with the original home folder and use the control program from a working home or a newer package.
 
 ```sh
 echo "{\"command\":\"look_at_work\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
 echo "{\"command\":\"remove\",\"root\":\"$PWD\"}" | app/node/bin/node app/server/installation/home_control_main.ts
-echo "{\"command\":\"finish_removal\",\"root\":\"$HOME/.local/share/panels-home\"}" | <program of the home, or of a newer package>
+echo "{\"command\":\"finish_removal\",\"root\":\"$HOME/.local/share/regular-staff-home\"}" | <program of the home, or of a newer package>
 ```
 
 **Look** changes nothing. It prints one line `work_part` as soon as each count is ready, and then one line `work` with all of them. The counts are `open_tickets`, `running_agents`, `other_machines` and `folders`. A part has a `count`, or `failed` with the reason. Never read `failed` as zero. With many folders this can take minutes. Ctrl-C stops it. `folders` counts code that is not on its remote and files in folders without Git. It does not count the notes of Managers and The Boss.
@@ -338,11 +346,11 @@ echo "{\"command\":\"finish_removal\",\"root\":\"$HOME/.local/share/panels-home\
 
 ## Stop, restart, and backup
 
-Set the installation's root and label. These are the defaults:
+Set the root and label for the home you want to stop. These examples use the Mac defaults. Check both values in the installation record first.
 
 ```sh
-export PANELS_ROOT="$HOME/Library/Application Support/PanelsHome"
-export PANELS_LABEL=com.panels.home
+export PANELS_ROOT="$HOME/Library/Application Support/RegularStaff"
+export PANELS_LABEL=com.regularstaff.home
 ```
 
 Before stop, record the server and machine process identities.
