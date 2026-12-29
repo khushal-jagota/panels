@@ -38,7 +38,9 @@
   let answer = $state("");
   const action = $derived(open.action);
   const direct = $derived(open.sure && action.ask === undefined && action.confirm === undefined && !(open.trigger instanceof Element));
-  const status = $derived(direct && (open.state === "runs" || open.state === "done"));
+  const message = $derived(action.do.kind === "send_message");
+  const status = $derived((direct && open.state === "runs") || ((direct || message) && open.state === "done"));
+  const mark = $derived(status && message);
   const go = $derived(action.box_button ?? (action.do.kind === "create_ticket" ? "Create" : "Send"));
   const shown = $derived(open.closed ? visible : (text: string) => text);
   const sends = $derived(open.closed ? sentLines(action, answer.trim()) : []);
@@ -74,12 +76,12 @@
 
 <svelte:window {onpointerdown} />
 
-<div class="popover-panel box" class:status role={status ? "status" : "dialog"} aria-label={status ? undefined : action.label} tabindex="-1" popover="manual" data-action-box={open.state} bind:this={panel}
-  in:popoverIn out:popoverOut {@attach floatingPanel(place, "bottom-start", placed)}>
+<div class="box" class:popover-panel={!mark} class:mark class:status role={status ? "status" : "dialog"} aria-label={status ? undefined : action.label} tabindex="-1" popover="manual" data-action-box={open.state} bind:this={panel}
+  in:popoverIn out:popoverOut {@attach floatingPanel(place, mark ? "right" : "bottom-start", placed)}>
   {#if status && open.state === "runs"}
-    <p class="working"><span class="runs" aria-hidden="true"></span>{action.do.kind === "send_message" ? "Sending…" : "Creating…"}</p>
+    <p class="working"><span class="runs" aria-hidden="true"></span><span class:spoken={mark}>{message ? "Sending…" : "Creating…"}</span></p>
   {:else if open.state === "done"}
-    <p class="done" role={status ? undefined : "status"}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg><span>{open.answer.done}: {open.answer.what}</span></p>
+    <p class="done" role={status ? undefined : "status"}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg><span class:spoken={mark}>{open.answer.done}{#if !message}: {open.answer.what}{/if}</span></p>
   {:else}
     <form onsubmit={submit}>
       {#if open.state === "failed"}
@@ -108,6 +110,10 @@
   .box.status { width:280px; height:56px; padding:0; }
   .status p { box-sizing:border-box; min-height:100%; align-items:center; padding:8px 14px; }
   .status svg { margin:0; }
+  .box.mark { width:18px; height:18px; overflow:hidden; background:transparent; box-shadow:none; pointer-events:none; }
+  .mark p { justify-content:center; padding:0; }
+  .mark svg { width:18px; height:18px; }
+  .spoken { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   .working, .done { display:flex; gap:6px; }
   .working .runs { position:relative; width:14px; height:14px; }
   .done { color:var(--accent-done); }

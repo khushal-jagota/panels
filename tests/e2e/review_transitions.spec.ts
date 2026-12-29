@@ -120,12 +120,15 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   const server = signalServer;
   await waitingMessages(server, 1);
   const manager = await api.post(server, '/api/managers', { title: 'Ferns', project_id: (await api.post(server, '/api/projects', { name: 'Garden' })).id });
-  const save = (html: string, charts: object[] = []) => {
+  const save = (html: string, charts: object[] = [], actions: object[] = []) => {
     const file = join(server.root, 'final.html');
     writeFileSync(file, html);
-    return cli(server, ['review-page', 'save'], { actor: 'chief', stdin: JSON.stringify({ page: { file, message_to: ['chief', manager.id], charts } }) });
+    return cli(server, ['review-page', 'save'], { actor: 'chief', stdin: JSON.stringify({ page: { file, message_to: ['chief', manager.id], charts, actions } }) });
   };
-  await save(MADE_PAGE);
+  const text = 'Reorganise the queue and put the items that need a decision today first.';
+  await save(MADE_PAGE + '<button data-panels="queue">Reorganise queue</button>', [], [
+    { name: 'queue', label: 'Reorganise queue', do: { kind: 'send_message', text } },
+  ]);
   const context = await newContext();
   const page = await openPage(context, server, '#/review', '[data-review-page-state="shown"]');
   page.setDefaultTimeout(WAIT_MS);
@@ -133,6 +136,13 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   await expect(made.locator('h1')).toHaveText('1 new');
   await expect(made.locator('#cards')).toHaveText('Ticket 1');
   await expect(made.getByText('Review skipped')).toBeDisabled();
+
+  await page.route('**/buttons/queue/press', (route) => route.fulfill({ json: { done: 'Sent', what: text, opens_chat: true } }), { times: 1 });
+  await made.getByText('Reorganise queue').click();
+  const mark = page.locator('[data-action-box="done"]');
+  await expect(mark).toHaveText('Sent');
+  await expect(mark.locator('svg')).toBeVisible();
+  await expect(mark).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
   await page.getByLabel('Message to: The Boss').click();
   await page.getByRole('menuitemradio', { name: 'Ferns' }).click();
