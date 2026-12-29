@@ -85,8 +85,8 @@ sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
 <ol>
 <li>Make sure that you have your copy, and that the old server is off.</li>
 <li>In Tailscale, remove the old server.</li>
-<li>Give the new server the same name as the old one. The address then stays the same.</li>
-<li>If the old server showed <code>panels</code> in <code>/home</code>, run these two commands on the new server. The setup then uses the same names again. If it showed <code>regularstaff</code>, go on with step 5.</li>
+<li>Take a new server that has no Regular Staff yet, and give it the same name as the old one. The address then stays the same.</li>
+<li>If the old server showed <code>panels</code> in <code>/home</code>, run these two commands on the new server before you install. The setup then uses the same names again. If it showed <code>regularstaff</code>, go on with step 5.</li>
 </ol>
 <pre><code class="language-sh">sudo useradd --create-home --shell /bin/bash panels
 sudo -u panels mkdir -p /home/panels/.local/share/panels-home
