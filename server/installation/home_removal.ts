@@ -3,6 +3,8 @@
  * that, each new try goes on to the end. Outside the folder, only what the list names is deleted,
  * and only while it still is what the list says.
  */
+import { home_command_wrapper } from './logic/home.ts';
+import { STAFF_COMMAND, owns_panels } from './commands.ts';
 import { createHash } from 'node:crypto';
 import {
   closeSync,
@@ -13,7 +15,7 @@ import {
   readdirSync,
   readFileSync,
 } from 'node:fs';
-import { access, lstat, readFile, readlink, rename, rmdir } from 'node:fs/promises';
+import { access, lstat, readFile, readlink, rename, rmdir, stat } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -48,7 +50,6 @@ import type { HomeInstallHost, HomePlace, HomeServiceControl, LeftThing } from '
 import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { home_paths } from './home_work.ts';
 import { remove_leftovers } from './leftovers.ts';
-import { home_command_wrapper } from './logic/home.ts';
 import { every_form, INSTALLED_NAMES } from './names.ts';
 import { HomeRefusal, refusal_words } from './refusal_words.ts';
 
@@ -317,11 +318,19 @@ async function find_outside(
   for (const what of starts.unsure)
     left.push({ what, reason: 'Not sure. It has a name of this home, but no proof is in it.' });
 
-  for (const name of every_form(INSTALLED_NAMES.command)) {
+  for (const name of [...every_form(INSTALLED_NAMES.command), STAFF_COMMAND]) {
     const path = join(account_home, name);
     if (!present(path)) continue;
+    const entry = lstatSync(path);
+    const link = entry.isSymbolicLink();
+    if (!(link ? await stat(path).catch(() => null) : entry)?.isFile()) continue;
     const text = await readFile(path, 'utf8').catch(() => '');
-    if (lstatSync(path).isFile() && text === home_command_wrapper(root))
+    if (
+      !link &&
+      (name === STAFF_COMMAND
+        ? text === home_command_wrapper(root, 'staff')
+        : owns_panels(account_home, root, text))
+    )
       files.push({ path, proof: await proof_of(path) });
     else if (text.includes(root + '/'))
       left.push({ what: path, reason: 'A person changed this command, so it stays.' });

@@ -14,6 +14,7 @@ import { socket_path_excess } from '../../../core/http/private_socket.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
 import { is_record } from '../../../core/records.ts';
 import { probe_loopback_port } from '../../../core/http/loopback_port.ts';
+import { add_staff } from '../../../installation/commands.ts';
 import { HOME_COMMAND } from '../../../installation/configuration.ts';
 import { home_command_wrapper } from '../../../installation/logic/home.ts';
 import {
@@ -239,11 +240,9 @@ export async function require_free_port(port: number): Promise<void> {
   }
   throw new ServerMoveFailure(`Port ${port} is busy on this machine. Use a port that is free.`);
 }
-export interface PanelsCommand {
-  readonly path: string;
-  /** This program wrote the command, so the move can point it at the new server. */
-  readonly ours: boolean;
-}
+export type PanelsCommand =
+  | { readonly path: string; readonly ours: true; readonly old_root: string }
+  | { readonly path: string; readonly ours: false };
 /**
  * The `panels` command of this account, when it opens a server that moved away from here. Null when
  * there is none, or when it opens something else.
@@ -264,8 +263,8 @@ export async function old_server_command(
   const old_roots = (await server_roots(options)).filter(
     (old) => old !== root && moved_away(old, options.server_id),
   );
-  if ((await lstat(path)).isFile() && old_roots.some((old) => text === home_command_wrapper(old)))
-    return { path, ours: true };
+  const old_root = old_roots.find((old) => text === home_command_wrapper(old));
+  if (old_root && (await lstat(path)).isFile()) return { path, ours: true, old_root };
   // A script that a person wrote can name the account folder with a variable.
   const spelled = text.replace(/\$\{HOME\}|\$HOME\b/g, () => options.home);
   return old_roots.some((old) => path_is_within(old, target) || spelled.includes(old + '/'))
@@ -274,10 +273,24 @@ export async function old_server_command(
 }
 /** The command of an old server opens the new one from now on. */
 export async function point_command_at(command: PanelsCommand, root: string): Promise<void> {
-  const temporary = `${command.path}.${randomUUID()}`;
+  if (!command.ours) return;
+  const previous = command.old_root;
+  await replace_command(command.path, home_command_wrapper(root));
+  const staff = join(dirname(command.path), 'staff');
+  const current = lstatSync(staff, { throwIfNoEntry: false });
+  const next = home_command_wrapper(root, 'staff');
+  if (
+    current?.isFile() &&
+    (await readFile(staff, 'utf8')) === home_command_wrapper(previous, 'staff')
+  )
+    await replace_command(staff, next);
+  else add_staff(staff, next);
+}
+async function replace_command(path: string, text: string) {
+  const temporary = `${path}.${randomUUID()}`;
   try {
-    await writeFile(temporary, home_command_wrapper(root), { flag: 'wx', mode: 0o755 });
-    await rename(temporary, command.path);
+    await writeFile(temporary, text, { flag: 'wx', mode: 0o755, flush: true });
+    await rename(temporary, path);
   } finally {
     await rm(temporary, { force: true });
   }

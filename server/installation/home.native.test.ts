@@ -28,6 +28,8 @@ import { create_linux_home_service } from './linux.ts';
 import { crash_restart_jobs } from './testing/home_fixture.ts';
 import { create_darwin_home_service } from './darwin.ts';
 import { initialize_candidate_home_database } from './database.ts';
+import { home_command_wrapper } from './logic/home.ts';
+import { STAFF_COMMAND } from './commands.ts';
 import { HOME_COMMAND } from './configuration.ts';
 import type { HomeInstallDependencies, HomeServicePlan, HomeCommand } from './contracts.ts';
 import { ChildProcesses, OneShotChildren } from '../lifecycle/owned_processes.ts';
@@ -92,6 +94,7 @@ test.skipIf(!admitted)(
     const base = await realpath(await mkdtemp(join(tmpdir(), 'h')));
     const account = system === 'linux' ? userInfo().homedir : join(base, 'account');
     const command_link = join(account, HOME_COMMAND);
+    const staff_link = join(account, STAFF_COMMAND);
     await mkdir(join(base, 'account'), { mode: 0o700 });
     const incompatible_node_log = join(base, 'unexpected-host-node');
     if (system === 'darwin') {
@@ -218,6 +221,7 @@ test.skipIf(!admitted)(
             ...(plan?.files ?? []),
             ...(plan?.links ?? []),
             { path: command_link },
+            ...(installed ? [{ path: staff_link }] : []),
           ]) {
             if (retained.has(file.path)) continue;
             const stat = await lstat(file.path);
@@ -392,6 +396,8 @@ test.skipIf(!admitted)(
           if (fault === 'none') {
             expect(await install_home(request, deps)).toBe(`http://127.0.0.1:${request.port}`);
             installed = true;
+            expect(await readFile(staff_link, 'utf8')).toBe(home_command_wrapper(root, 'staff'));
+            await capture();
             record.install_seconds = (performance.now() - started) / 1000;
             if (system === 'darwin') {
               const identity = JSON.parse(
@@ -554,7 +560,8 @@ test.skipIf(!admitted)(
             // Failed copied-update proofs deliberately retain files for diagnosis.
             // Their original failure must survive this finalizer.
             if (!retain_resources)
-              await expect(lstat(command_link)).rejects.toMatchObject({ code: 'ENOENT' });
+              for (const command of [command_link, staff_link])
+                await expect(lstat(command)).rejects.toMatchObject({ code: 'ENOENT' });
             expect(await readFile(sentinel, 'utf8')).toBe('unrelated sentinel');
             clean = true;
             record.cleanup_verified = !retain_resources;

@@ -524,6 +524,7 @@ export class MachineHostService {
       },
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
+      staff_command: bindings.staff_command,
       mac_sources: this.mac_sources !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||

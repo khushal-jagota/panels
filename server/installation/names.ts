@@ -28,6 +28,7 @@ export const INSTALLED_NAMES = {
   },
   home_service: { newest: 'com.panels.home', future: 'com.regularstaff.home', earlier: [] },
   command: { newest: '.local/bin/panels', earlier: [] },
+  staff_command: { newest: '.local/bin/staff', earlier: [] },
   linux_home_update_service_prefix: { newest: 'panels-home-update-', earlier: [] },
   machine_update_job_prefix: { newest: 'panels-machine-update-', earlier: [] },
   mac_joined_machine_data_folder: {
