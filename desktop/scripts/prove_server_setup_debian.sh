@@ -105,10 +105,23 @@ backup_step() {
   on_server sh -ec 'NAME=panels FOLDER=/home/panels/.local/share/panels-home SERVICE=com.panels.home
 '"$1"
 }
-backup_step '
+# A person with sudo makes the copy, over an older one that everybody can read.
+on_server sh -euc '
+  useradd --create-home person
+  useradd --create-home other
+  chmod 755 /home/person
+  echo "person ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/person
+  runuser -u person -- touch /home/person/regular-staff.tar
+  runuser -u other -- cat /home/person/regular-staff.tar'
+docker exec --user person --workdir /home/person "$server" sh -ec 'NAME=panels FOLDER=/home/panels/.local/share/panels-home SERVICE=com.panels.home
 sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
+sudo install -m 600 -o "$(id -un)" /dev/null regular-staff.tar
 sudo tar -C $FOLDER -cf regular-staff.tar .
 sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service'
+test "$(on_server stat -c '%a %U' /home/person/regular-staff.tar)" = '600 person'
+docker exec --user person "$server" tar -tf /home/person/regular-staff.tar ./data/planner.db
+if docker exec --user other "$server" cat /home/person/regular-staff.tar >/dev/null; then exit 1; fi
+echo 'Only the person who made the copy can open it.'
 
 server=restored
 start_server
@@ -116,7 +129,7 @@ on_server sudo useradd --create-home --shell /bin/bash panels
 on_server sudo -u panels mkdir -p /home/panels/.local/share/panels-home
 set_up
 only_earlier_names
-docker cp earlier:/regular-staff.tar - | docker cp - restored:/
+docker cp earlier:/home/person/regular-staff.tar - | docker cp - restored:/
 backup_step '
 sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
 sudo mv $FOLDER $FOLDER.new
