@@ -158,16 +158,16 @@ test('a home with the old repository name saved finds and downloads a new releas
   payload.source_run.repository = RELEASE_REPOSITORY;
   payload.source_run.workflow_ref = `${RELEASE_REPOSITORY}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main`;
   const release_link = `https://github.com/${RELEASE_REPOSITORY}/releases/tag/${release_entry().tag_name}`;
-  const { provider, root, calls } = await setup(
-    { repository: 'khushal-jagota/headroom' },
-    payload,
-    [[{ ...release_entry(), html_url: release_link }]],
-  );
-  const release = await provider.available();
-  expect(release?.artifact_id).toBe(21);
-  await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'));
-  expect(await readFile(join(root, 'asset.zip'), 'utf8')).toBe('zip');
-  expect(calls.every((path) => path.startsWith('/repositories/1308911820/'))).toBe(true);
+  for (const repository of ['khushal-jagota/headroom', 'khushal-jagota/panels']) {
+    const { provider, root, calls } = await setup({ repository }, payload, [
+      [{ ...release_entry(), html_url: release_link }],
+    ]);
+    const release = await provider.available();
+    expect(release?.artifact_id).toBe(21);
+    await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'));
+    expect(await readFile(join(root, 'asset.zip'), 'utf8')).toBe('zip');
+    expect(calls.every((path) => path.startsWith('/repositories/1308911820/'))).toBe(true);
+  }
 });
 test('a Darwin home selects its own archive and retains the joined Mac archive from its pinned publication', async () => {
   const base = publication();

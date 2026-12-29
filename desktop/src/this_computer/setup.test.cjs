@@ -65,15 +65,15 @@ function fixture(t, system = 'darwin') {
   const sha = 'a'.repeat(40);
   const workflow = '.github/workflows/publish-typescript-release.yml';
   const release = {
-    html_url: `https://github.com/khushal-jagota/panels/releases/tag/server-${sha}-123-1`,
+    html_url: `https://github.com/regularstaff/regular-staff/releases/tag/server-${sha}-123-1`,
     tag_name: `server-${sha}-123-1`, target_commitish: sha, draft: false, prerelease: false,
     published_at: '2026-01-01T00:00:00Z',
     assets: [{ id: 7, name: 'publication.json' }, { id: 42, name: 'mac-home.zip', size: readFileSync(zip).length }, { id: 43, name: 'app.zip' }, { id: 44, name: 'mac.zip' }],
   };
   const publication = {
     source_run: {
-      repository: 'khushal-jagota/panels', event: 'push', ref: 'refs/heads/main', workflow_path: workflow,
-      workflow_ref: `khushal-jagota/panels/${workflow}@refs/heads/main`, source_sha: sha, run_id: '123', run_attempt: '1',
+      repository: 'regularstaff/regular-staff', event: 'push', ref: 'refs/heads/main', workflow_path: workflow,
+      workflow_ref: `regularstaff/regular-staff/${workflow}@refs/heads/main`, source_sha: sha, run_id: '123', run_attempt: '1',
     },
     publication_run_id: 123, artifact_source: 'github-release', artifact_id: 43, archive_sha256: 'c'.repeat(64),
     manifest: { app_sha: sha }, expires_at: null,
@@ -85,9 +85,9 @@ function fixture(t, system = 'darwin') {
   };
   publication.mac = { artifact_source: 'github-release', artifact_id: 44, archive_sha256: publication.mac_home.archive_sha256 };
   const requested = [];
-  const fixed = 'https://github.com/khushal-jagota/panels/releases/download/';
+  const fixed = 'https://github.com/regularstaff/regular-staff/releases/download/';
   const fixedAnswers = {};
-  const moved = fixed.replace('khushal-jagota/panels', 'example-owner/example-app');
+  const moved = fixed.replace('regularstaff/regular-staff', 'example-owner/example-app');
   const assets = 'https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/';
   const redirects = {};
   const redirect = location => new Response(null, { status: 302, headers: { location } });

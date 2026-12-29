@@ -4,7 +4,12 @@
  * the cases that all of them must answer alike.
  */
 import { is_record } from '../../core/records.ts';
-import { RELEASE_REPOSITORY, TRUSTED_RELEASE_WORKFLOW, UntrustedRelease } from './source.ts';
+import {
+  PREVIOUS_RELEASE_REPOSITORY,
+  RELEASE_REPOSITORY,
+  TRUSTED_RELEASE_WORKFLOW,
+  UntrustedRelease,
+} from './source.ts';
 
 type Json = Record<string, unknown>;
 export interface ReleasePackage {
@@ -86,19 +91,12 @@ function require_trusted_identity(release: Json, payload: Json, repository: stri
   const manifest = is_record(payload.manifest) ? payload.manifest : {};
   const { source_sha: sha, run_id, run_attempt, repository: recorded } = source;
   const publisher = payload.publishing_run;
-  // Old receipts keep the name at publication. Only the numbered list can establish a current name.
-  const current =
-    repository === RELEASE_REPOSITORY
-      ? typeof release.html_url === 'string' &&
-        /^https:\/\/github\.com\/([a-zA-Z0-9-]+\/(?!\.{1,2}(?:\/|$))[\w.-]+)\/releases\/tag\//.exec(
-          release.html_url,
-        )?.[1]
-      : repository;
+  const official = repository === RELEASE_REPOSITORY;
   if (
-    !current ||
-    (repository === RELEASE_REPOSITORY &&
-      release.html_url !== `https://github.com/${current}/releases/tag/${release.tag_name}`) ||
-    (recorded !== current && recorded !== repository) ||
+    (official &&
+      release.html_url !==
+        `https://github.com/${RELEASE_REPOSITORY}/releases/tag/${release.tag_name}`) ||
+    (recorded !== repository && !(official && recorded === PREVIOUS_RELEASE_REPOSITORY)) ||
     (publisher !== undefined &&
       (!is_record(publisher) ||
         publisher.repository !== recorded ||

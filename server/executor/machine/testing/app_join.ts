@@ -38,7 +38,7 @@ interface AppQuestion {
   homeToJoin(open: OpenQuestion): unknown;
 }
 
-const RELEASE_FILES = 'https://github.com/khushal-jagota/panels/releases/download/';
+const RELEASE_FILES = 'https://github.com/regularstaff/regular-staff/releases/download/';
 const MACHINE_NAME = 'Hosted Mac that the app joins';
 
 /** GitHub's answers at the fixed addresses, for one package that this run built. */
@@ -55,11 +55,11 @@ export async function release_answers(archive: string, folder: string, revision:
     expires_at: null,
     manifest: { app_sha: revision },
     source_run: {
-      repository: 'khushal-jagota/panels',
+      repository: 'regularstaff/regular-staff',
       event: 'push',
       ref: 'refs/heads/main',
       workflow_path: workflow,
-      workflow_ref: `khushal-jagota/panels/${workflow}@refs/heads/main`,
+      workflow_ref: `regularstaff/regular-staff/${workflow}@refs/heads/main`,
       source_sha: revision,
       run_id: '1',
       run_attempt: '1',

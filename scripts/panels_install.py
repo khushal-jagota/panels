@@ -11,7 +11,7 @@ import sys
 import tarfile
 
 PROTECTION_SCRIPT = (
-    "https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh"
+    "https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_keep_running.sh"
 )
 
 # The Python that comes with macOS is 3.9. Refuse before an import that needs 3.11.
@@ -566,7 +566,8 @@ def preflight(args: argparse.Namespace, target: str) -> None:
 # The only part of this script that knows where releases come from: the official
 # public GitHub Releases. The rest of the script uses fetch_newest_release().
 
-REPOSITORY = "khushal-jagota/panels"
+REPOSITORY = "regularstaff/regular-staff"
+PREVIOUS_REPOSITORY = "khushal-jagota/panels"
 # GitHub keeps the repository ID through a rename.
 REPOSITORY_ID = "1308911820"
 REPOSITORY_API = f"https://api.github.com/repositories/{REPOSITORY_ID}"
@@ -791,16 +792,9 @@ def _trusted_receipt(
     named = release or {"tag_name": tag}
     recorded = source.get("repository")
     publisher = original.get("publishing_run")
-    current = recorded
-    if release is not None:
-        match = re.fullmatch(
-            rf"https://github\.com/({REPOSITORY_NAME})/releases/tag/{re.escape(tag)}",
-            str(release.get("html_url")),
-        )
-        current = match[1] if match else None
     if (
-        not _matches(recorded, REPOSITORY_NAME)
-        or not current or recorded not in (current, REPOSITORY)
+        recorded not in (REPOSITORY, PREVIOUS_REPOSITORY)
+        or (release is not None and release.get("html_url") != f"https://github.com/{REPOSITORY}/releases/tag/{tag}")
         or ("publishing_run" in original and (
             not isinstance(publisher, dict) or publisher.get("repository") != recorded
             or publisher.get("workflow_ref") != source.get("workflow_ref")

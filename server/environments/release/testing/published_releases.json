@@ -20,7 +20,7 @@
   ],
   "release": {
     "tag_name": "server-@sha-@n9-1",
-    "html_url": "https://github.com/khushal-jagota/panels/releases/tag/server-@sha-@n9-1",
+    "html_url": "https://github.com/regularstaff/regular-staff/releases/tag/server-@sha-@n9-1",
     "target_commitish": "@sha",
     "draft": false,
     "prerelease": false,
@@ -127,7 +127,32 @@
   },
   "cases": [
     {
-      "name": "the numbered list gives another name",
+      "name": "a publication under the new name",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "source_run": {
+              "repository": "regularstaff/regular-staff",
+              "workflow_ref": "regularstaff/regular-staff/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            },
+            "publishing_run": {
+              "repository": "regularstaff/regular-staff",
+              "workflow_ref": "regularstaff/regular-staff/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "a third name even when the link and both records agree",
       "releases": [
         {
           "number": 1,
@@ -148,10 +173,10 @@
         }
       ],
       "answers": {
-        "linux_home": 11,
-        "darwin_home": 12,
-        "darwin_executor": 13,
-        "linux_executor": 14
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
       }
     },
     {
@@ -159,10 +184,7 @@
       "releases": [
         {
           "number": 1,
-          "published_at": "2026-12-20T00:00:00Z",
-          "release": {
-            "html_url": "https://github.com/example-owner/example-app/releases/tag/server-1111111111111111111111111111111111111111-19-1"
-          }
+          "published_at": "2026-12-20T00:00:00Z"
         }
       ],
       "answers": {
@@ -178,13 +200,10 @@
         {
           "number": 1,
           "published_at": "2026-12-20T00:00:00Z",
-          "release": {
-            "html_url": "https://github.com/example-owner/example-app/releases/tag/server-1111111111111111111111111111111111111111-19-1"
-          },
           "publication": {
             "publishing_run": {
-              "repository": "example-owner/example-app",
-              "workflow_ref": "example-owner/example-app/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+              "repository": "regularstaff/regular-staff",
+              "workflow_ref": "regularstaff/regular-staff/.github/workflows/publish-typescript-release.yml@refs/heads/main"
             }
           }
         }
@@ -748,7 +767,7 @@
   ],
   "fixed_address_cases": [
     {
-      "name": "the file under a second name gives the same packages",
+      "name": "a fixed file with a third repository name",
       "file": {
         "number": 1,
         "publication": {
@@ -759,6 +778,28 @@
           "publishing_run": {
             "repository": "example-owner/example-app",
             "workflow_ref": "example-owner/example-app/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+          }
+        }
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
+      "name": "a fixed file under the new name",
+      "file": {
+        "number": 1,
+        "publication": {
+          "source_run": {
+            "repository": "regularstaff/regular-staff",
+            "workflow_ref": "regularstaff/regular-staff/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+          },
+          "publishing_run": {
+            "repository": "regularstaff/regular-staff",
+            "workflow_ref": "regularstaff/regular-staff/.github/workflows/publish-typescript-release.yml@refs/heads/main"
           }
         }
       },

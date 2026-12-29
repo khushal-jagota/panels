@@ -62,7 +62,7 @@
   // The guide ships offline. Its other pages open from the public repository.
   const guide = (installation.match(/### 4\. Reach the home[\s\S]*?(?=\n### 5\.)/)?.[0] ?? "")
     .replace(/\]\((\.\.[^)]*)\)/g, (_, relative: string) =>
-      `](${new URL(relative, "https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md").href})`);
+      `](${new URL(relative, "https://github.com/regularstaff/regular-staff/blob/main/ops/mac-home/installation.md").href})`);
 
   onMount(async () => {
     stopWatching = desktopBridge().onServerSetup!(follow);
