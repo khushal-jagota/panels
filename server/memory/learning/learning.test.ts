@@ -81,7 +81,7 @@ function learning_with(
   /** What the next readings say in place of the writers. */
   const other_answers: unknown[] = [];
   const database: Database = fixture();
-  const wider = new Set<number>();
+  const wider = new Map<number, string>();
   const pages = new Map<string, string>();
   const deleted = new Map<string, string>();
   const heldPages = new Set<string>();
@@ -97,6 +97,7 @@ function learning_with(
   const page = (slug: string) => pages.get(slug);
   let enabled = true;
   const missing_links: string[] = [];
+  let only_my_taste = false;
   const memory = {
     import_limit: START - DAY,
     settled: async () => {},
@@ -104,7 +105,7 @@ function learning_with(
       return enabled;
     },
     get ready() {
-      return { only_my_taste: false, time_zone: 'UTC', on_since: START - DAY };
+      return { only_my_taste, time_zone: 'UTC', on_since: START - DAY };
     },
     get went_back_to() {
       return went_back_to;
@@ -191,7 +192,9 @@ function learning_with(
       if (work.text.startsWith('Below is a list of things')) {
         const things = [...work.text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
           n: Number(n),
-          general: wider.has(Number(n)) ? { kind: 'panels', wants: 'Keep the last filter.' } : null,
+          general: wider.has(Number(n))
+            ? { kind: wider.get(Number(n)), wants: 'Keep the last filter.' }
+            : null,
         }));
         return { text: JSON.stringify({ things }), input_tokens: 1, output_tokens: 1 };
       }
@@ -251,6 +254,9 @@ function learning_with(
     memory,
     wider,
     missing_links,
+    use_only_my_taste: () => {
+      only_my_taste = true;
+    },
     set_enabled: (choice: boolean) => {
       enabled = choice;
     },
@@ -1105,6 +1111,8 @@ test('a filing retries only unfinished points and checks every quotation', async
   await filing_without_a_project();
   await close();
   await filing_with_a_wider_reading();
+  await close();
+  await filing_named_craft_cases();
 });
 
 // Risk: the suggested kind hides a product or a refusal looks like a deliberate omission.
@@ -1187,6 +1195,8 @@ async function filing_with_a_wider_reading() {
   const second = 'Keep the last filter on the tide board.';
   const local = 'in-projects/other/filter';
   const named = 'in-projects/harbor/filter';
+  const permission = 'For this chart only, skip the second draft.';
+  const chart = 'in-projects/harbor/chart';
   const replies: string[] = [];
   const item = learning_with(async ({ use, text }) => {
     if (!use)
@@ -1194,6 +1204,7 @@ async function filing_with_a_wider_reading() {
         things: [
           { ...point(first), kind: 'panels' },
           { ...point(second), kind: 'project', project: 'Harbor' },
+          { ...point(permission), kind: 'craft', project: 'Harbor' },
         ],
       };
     const put = async (slug: string, words: string) => {
@@ -1206,20 +1217,22 @@ async function filing_with_a_wider_reading() {
     await put(local, second);
     await put(local, first);
     await put(named, second);
+    await put(chart, permission);
     return (
       JSON.stringify({
         things: [
           { thing: 1, did: 'made', pages: [local] },
           { thing: 2, did: 'made', pages: [named] },
           { thing: 3, did: 'left out', reason: 'duplicate' },
+          { thing: 4, did: 'made', pages: [chart] },
         ],
       }) + '\nDONE'
     );
   });
-  item.wider.add(1).add(2);
+  item.wider.set(1, 'panels').set(2, 'craft').set(3, 'panels');
   const id = add_invented_ticket(
     item.database,
-    ticket({ talk: [first, second].map((text) => ({ by: 'user', text })) }),
+    ticket({ talk: [first, second, permission].map((text) => ({ by: 'user', text })) }),
   );
   item.database.write((tx) => {
     tx.run(
@@ -1228,12 +1241,137 @@ async function filing_with_a_wider_reading() {
     tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [id]);
   });
   await item.work_after();
-  expect(item.asked.find((one) => one.use)?.text.match(/Width: general\./g)).toHaveLength(2);
+  expect(item.asked.find((one) => one.use)?.text.match(/Width: general\./g)).toHaveLength(3);
+  expect(item.asked.find((one) => one.use)?.text).toContain('Kind: craft\n');
   expect(replies).toEqual(['Use in-projects/harbor/ for this remark.']);
+  expect(item.pages.get(chart)).toContain(permission);
   expect(item.pages.get(local)).toContain(first);
   expect(item.pages.get(named)).toContain(second);
   expect(item.state(id)).toEqual({ state: 'done', attempts: 0 });
 }
+
+// Risk: the project name or a project write blocks a lesson from another workflow.
+test('craft can reach its stage before or after a project page', async () => {
+  const project = 'in-projects/other/';
+  const stage = 'lessons/coding/what-changes/';
+  const cases = [
+    ['craft', 'Use examples in plans.', 'plans', [project, stage]],
+    ['craft', 'Give each plan a goal.', 'goals', [stage, project]],
+    ['craft', 'Name the risks in plans.', 'risks', [stage]],
+    ['taste', 'Use blue here.', 'color', [stage, project]],
+    ['panels', 'Ask first here.', 'review', [stage, project]],
+    ['project', 'Keep the tide chart.', 'chart', [stage, project]],
+  ] as const;
+  const failures: string[] = [];
+  const item = learning_with(async ({ use, text }) => {
+    if (!use)
+      return {
+        things: cases.map(([kind, words]) => ({ ...point(words), kind, project: 'Other' })),
+      };
+    const things = [];
+    for (const [index, [kind, words, name, folders]] of cases.entries()) {
+      const pages = [];
+      for (const folder of folders) {
+        const slug = folder + name;
+        const result = await use('put_page', {
+          slug,
+          content: lesson('Plans.', remark(NOTE_LINK.exec(text)![0], words)),
+        });
+        if (result.is_error) failures.push(kind + ': ' + result.text);
+        else pages.push(slug);
+      }
+      things.push({ thing: index + 1, did: 'made', pages });
+    }
+    return JSON.stringify({ things }) + '\nDONE';
+  });
+  const id = add_invented_ticket(
+    item.database,
+    ticket({
+      own_workflow: { label: 'Garden', stages: {} },
+      talk: cases.map(([, text]) => ({ by: 'user', text })),
+    }),
+  );
+  await item.work_after();
+  expect(failures).toEqual(
+    ['taste', 'panels', 'project'].map((kind) => kind + ': This remark needs a project page.'),
+  );
+  expect(item.state(id)).toMatchObject({ state: 'done' });
+});
+
+// Risk: the second reading loses the project of a craft remark or closes its general route.
+async function filing_named_craft_cases() {
+  const cases = [
+    ['craft', 'Keep the goal visible in each plan.', 'lessons/coding/what-changes/goal'],
+    ['panels', 'Ask about the goal before writing.', 'how-we-work/goal'],
+    ['taste', 'Use a short title for the goal.', 'taste/goal'],
+  ] as const;
+  const errors: string[] = [];
+  const item = learning_with(async ({ use, text }) => {
+    if (!use)
+      return {
+        things: cases.map(([, words]) => ({ ...point(words), kind: 'craft', project: 'Harbor' })),
+      };
+    const things = [];
+    for (const [index, [kind, words, general]] of cases.entries()) {
+      const right = 'in-projects/harbor/' + kind;
+      for (const slug of [right, 'in-projects/other/' + kind, general]) {
+        const result = await use('put_page', {
+          slug,
+          content: lesson('Goals.', remark(NOTE_LINK.exec(text)![0], words)),
+        });
+        if (result.is_error) errors.push(result.text);
+      }
+      things.push({ thing: index + 1, did: 'made', pages: [right, general] });
+    }
+    return JSON.stringify({ things }) + '\nDONE';
+  });
+  cases.forEach(([kind], index) => item.wider.set(index + 1, kind));
+  const id = add_invented_ticket(
+    item.database,
+    ticket({ talk: cases.map(([, text]) => ({ by: 'user', text })) }),
+  );
+  item.database.write((tx) => {
+    tx.run(
+      "INSERT INTO projects(id,name,created_at,updated_at) VALUES('project_harbor','Harbor',0,0)",
+    );
+    tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [id]);
+  });
+  await item.work_after();
+  expect(errors).toEqual(cases.map(() => 'Use in-projects/harbor/ for this remark.'));
+  for (const [kind, words, general] of cases) {
+    expect(item.pages.has('in-projects/other/' + kind)).toBe(false);
+    expect(item.pages.get('in-projects/harbor/' + kind)).toContain(words);
+    expect(item.pages.get(general)).toContain(words);
+  }
+  expect(item.state(id)).toMatchObject({ state: 'done' });
+}
+
+// Risk: a craft point waits forever for a lesson folder that is unavailable.
+test('Only my taste gives craft a general destination and keeps lessons closed', async () => {
+  const words = 'Keep headings short in reports.';
+  const slug = 'taste/headings';
+  const errors: string[] = [];
+  const item = learning_with(async ({ use, text }) => {
+    if (!use) return { things: [{ ...point(words), kind: 'craft' }] };
+    for (const path of ['lessons/coding/what-changes/headings', slug]) {
+      const result = await use('put_page', {
+        slug: path,
+        content: lesson('Headings.', remark(NOTE_LINK.exec(text)![0], words)),
+      });
+      if (result.is_error) errors.push(result.text);
+    }
+    return JSON.stringify({ things: [{ thing: 1, did: 'made', pages: [slug] }] }) + '\nDONE';
+  });
+  item.use_only_my_taste();
+  const id = add_invented_ticket(item.database, ticket({ talk: [{ by: 'user', text: words }] }));
+  await item.work_after();
+  const question = item.asked.find((one) => one.use)!.text;
+  expect(question).toContain('For craft, use a taste page or a page on how we work');
+  expect(question).not.toContain('use the listed lesson folder');
+  expect(errors).toEqual(['This folder is not available.']);
+  expect(item.pages.get(slug)).toContain(words);
+  expect(item.state(id)).toMatchObject({ state: 'done' });
+});
 
 // Risk: a private value survives in a raw copy or a slow reading stops other work.
 test('private readings finish before authorship and hold only the unfinished item', async () => {
@@ -1295,7 +1433,9 @@ test('private readings finish before authorship and hold only the unfinished ite
   const both = await cleaned(lines, 'Private heading', async (size, text) => {
     if (size === 'small')
       return JSON.stringify({
-        private: text.includes('on medication') ? [{ about: 'state', words: 'on medication' }] : [],
+        private: text.includes('on medication')
+          ? [{ about: 'episode', words: 'on medication' }]
+          : [],
       });
     seen.push(text);
     return '{"private":[2]}';
@@ -1437,7 +1577,7 @@ test('private readings finish before authorship and hold only the unfinished ite
     ({ text }) => {
       if (!text.includes('Unclear answer')) return { private: [] };
       calls++;
-      return { private: [calls % 2 ? { about: 'body' } : { about: 'unknown', words: 'other' }] };
+      return { private: [calls % 2 ? { about: 'body' } : { about: 'unknown', words: '  ' }] };
     },
   );
   const held = add_invented_ticket(
@@ -1844,6 +1984,11 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       JSON.stringify(both),
     ]),
   );
+  const elsewhere = 'lessons/coding/what-changes/outline';
+  pages.set(
+    elsewhere,
+    '---\ntype: lesson\nin_guidance_since: 1\nlast_said: {date: 2026-03-01}\n---\n\nOutline the work.\n',
+  );
   const shiny = quiet.replace('Quiet', 'Shiny');
   for (let n = 0; n < 81; n++) pages.set('taste/page-' + n, lesson('Page ' + n));
   pages.set('how-we-work/communication', lesson('Keep answers short.'));
@@ -1866,6 +2011,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(last_question()).toContain(
     `## taste/colors\n### Remarks\n${quiet}\n${shiny}\n\n### Summary\n---\ntype: lesson\ntitle: "Alerts"\n---\n\nBright colors.\n${link}`,
   );
+  expect(pages.get(elsewhere)).toContain('state: "no version"');
   expect(pages.get('lessons/coding/what-changes/flow')).toContain(
     '\nstate: "not in the guidance yet"\n---\n\nShow the flow.',
   );
