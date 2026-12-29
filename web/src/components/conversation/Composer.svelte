@@ -40,6 +40,7 @@
     beforeAttachments: givenBefore,
     addHidden = false,
     onFiles,
+    onFilesRefused,
     onRemoveAttachment,
     onRetryAttachment,
     voice,
@@ -80,6 +81,8 @@
     beforeAttachments?: Snippet;
     addHidden?: boolean;
     onFiles: (files: File[]) => void;
+    /** The person tried to add files while `attachmentsDisabled` holds. */
+    onFilesRefused?: () => void;
     onRemoveAttachment: (attachment: ComposerAttachment) => void;
     onRetryAttachment: (upload: PendingAttachment) => void;
     voice?: {
@@ -423,7 +426,7 @@
   style:min-height={held !== null ? `${held.box}px` : undefined}
   role="group"
   aria-label={label ?? "Composer"}
-  use:attachmentSurface={{ disabled: disabled || attachmentsDisabled || addHidden, onFiles, onDragChange: (active) => dragging = active }}
+  use:attachmentSurface={{ disabled: disabled || attachmentsDisabled || addHidden, onFiles, onRefused: disabled ? undefined : onFilesRefused, onDragChange: (active) => dragging = active }}
   onmousedown={keepTheFieldFocused}
   onclick={focusTheFieldFromTheBox}
   {...boxAttributes}

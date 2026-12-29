@@ -309,8 +309,6 @@
                     inputAttributes={{ "data-review-ask-own-words": question.question_id }} />
                 </div>
                 {/if}
-              {:else}
-                <p class="ask-note" data-composer-attachment-unavailable>This question only accepts the listed choices. Answer with a listed choice, then attach files in a message.</p>
               {/if}
             </div>
           {/each}

@@ -205,6 +205,8 @@ describe("the question panel", () => {
     expect(body).not.toContain("data-user-input-continue");
     expect(body).not.toContain("is-focused");
     expect(count(body, "data-conversation-ask-stop")).toBe(1);
+    // Risk: a line about files looks like an error to a person who attached none.
+    expect(body).not.toContain("data-composer-attachment-unavailable");
   });
 });
 

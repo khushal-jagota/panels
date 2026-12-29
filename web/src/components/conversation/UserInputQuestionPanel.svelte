@@ -34,6 +34,7 @@
     busy = false,
     answerAvailable = true,
     note = null,
+    filesTried = false,
     framed = true,
     replyStrip,
     onStop,
@@ -57,6 +58,8 @@
     busy?: boolean;
     answerAvailable?: boolean;
     note?: string | null;
+    /** The person tried to add a file while this question shows. */
+    filesTried?: boolean;
     framed?: boolean;
     replyStrip?: Snippet;
     onStop?: () => void;
@@ -375,8 +378,8 @@
           send={{ label: "Send answer", ready: canContinue, sending: submitting, disabled: !canContinue || locked || !answerAvailable, onclick: () => { captureCurrent(); void continueOrSubmit(); } }} />
       </div>
       {/if}
-    {:else if !question.allow_other}
-      <p class="note" data-composer-attachment-unavailable>This question only accepts the listed choices. Answer with a listed choice, then attach files in a message.</p>
+    {:else if !question.allow_other && filesTried}
+      <p class="note" role="alert" data-composer-attachment-unavailable>This question only accepts the listed choices. Answer with a listed choice, then attach files in a message.</p>
     {/if}
 
     {#if filesNote}<p class="note" role="alert" data-user-input-files-refused>{filesNote}</p>{/if}
