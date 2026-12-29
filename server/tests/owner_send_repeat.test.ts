@@ -486,6 +486,38 @@ test('a repeated first message reaches each owner once and the repeat is answere
           },
         }),
       );
+    const answers_pages = [0, 1].map((place) => ({
+      sequence: message.source_sequence,
+      place,
+      fields: [['Size', ['Small']]],
+    }));
+    const both = (id: string) =>
+      call(
+        'POST',
+        worker.base + '/send',
+        JSON.stringify({
+          conversation_id,
+          content: [{ piece: 'text', text: 'Both small' }],
+          sender_label: 'You',
+          mode: 'queue',
+          sender_message_id: id,
+          answers_pages,
+        }),
+      );
+    expect((await both('pair')).status).toBe(200);
+    settle_message_without_row(
+      database,
+      conversation_id,
+      'pair',
+      new PromptDeliveryRefused({ refusal_reason: 'stopped_before_delivery' }),
+    );
+    expect(await settled(worker.kind, worker.id, 'pair')).toMatchObject({
+      outcome: 'refused',
+      answers_pages,
+    });
+    await call('DELETE', conversation + '/held-prompts/pair');
+    expect((await both('pair-again')).status).toBe(200);
+    await call('DELETE', conversation + '/held-prompts/pair-again');
     const answers = await Promise.all([answer('laptop', 'Small'), answer('phone', 'Large')]);
     expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
     const [taken, refused] = answers[0].status === 200 ? ['laptop', 'phone'] : ['phone', 'laptop'];
@@ -499,6 +531,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect((await call('GET', `${conversation}/view`)).body.status.answered_pages).toEqual([
       `${message.source_sequence}:0`,
     ]);
+    expect((await both('pair-late')).status).toBe(409);
     expect((await answer('no-page', 'Small', 7)).status).toBe(400);
     // A message that the User withdraws gives its page back.
     expect((await answer('withdrawn', 'Small', 1, 'queue')).status).toBe(200);
