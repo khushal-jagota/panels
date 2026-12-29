@@ -1111,6 +1111,8 @@ test('a filing retries only unfinished points and checks every quotation', async
   await filing_without_a_project();
   await close();
   await filing_with_a_wider_reading();
+  await close();
+  await filing_named_craft_cases();
 });
 
 // Risk: the suggested kind hides a product or a refusal looks like a deliberate omission.
@@ -1297,48 +1299,52 @@ test('craft can reach its stage before or after a project page', async () => {
 });
 
 // Risk: the second reading loses the project of a craft remark or closes its general route.
-test.each(['craft', 'panels', 'taste'])(
-  'a craft case stays with its named project after a %s reading',
-  async (kind) => {
-    const words = 'Keep the goal visible in each plan.';
-    const wrong = 'in-projects/other/goal';
-    const right = 'in-projects/harbor/goal';
-    const general =
-      kind === 'craft'
-        ? 'lessons/coding/what-changes/goal'
-        : kind === 'panels'
-          ? 'how-we-work/goal'
-          : 'taste/goal';
-    const errors: string[] = [];
-    const item = learning_with(async ({ use, text }) => {
-      if (!use) return { things: [{ ...point(words), kind: 'craft', project: 'Harbor' }] };
-      for (const slug of [right, wrong, general]) {
+async function filing_named_craft_cases() {
+  const cases = [
+    ['craft', 'Keep the goal visible in each plan.', 'lessons/coding/what-changes/goal'],
+    ['panels', 'Ask about the goal before writing.', 'how-we-work/goal'],
+    ['taste', 'Use a short title for the goal.', 'taste/goal'],
+  ] as const;
+  const errors: string[] = [];
+  const item = learning_with(async ({ use, text }) => {
+    if (!use)
+      return {
+        things: cases.map(([, words]) => ({ ...point(words), kind: 'craft', project: 'Harbor' })),
+      };
+    const things = [];
+    for (const [index, [kind, words, general]] of cases.entries()) {
+      const right = 'in-projects/harbor/' + kind;
+      for (const slug of [right, 'in-projects/other/' + kind, general]) {
         const result = await use('put_page', {
           slug,
           content: lesson('Goals.', remark(NOTE_LINK.exec(text)![0], words)),
         });
         if (result.is_error) errors.push(result.text);
       }
-      return (
-        JSON.stringify({ things: [{ thing: 1, did: 'made', pages: [right, general] }] }) + '\nDONE'
-      );
-    });
-    item.wider.set(1, kind);
-    const id = add_invented_ticket(item.database, ticket({ talk: [{ by: 'user', text: words }] }));
-    item.database.write((tx) => {
-      tx.run(
-        "INSERT INTO projects(id,name,created_at,updated_at) VALUES('project_harbor','Harbor',0,0)",
-      );
-      tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [id]);
-    });
-    await item.work_after();
-    expect(errors).toEqual(['Use in-projects/harbor/ for this remark.']);
-    expect(item.pages.has(wrong)).toBe(false);
-    expect(item.pages.get(right)).toContain(words);
+      things.push({ thing: index + 1, did: 'made', pages: [right, general] });
+    }
+    return JSON.stringify({ things }) + '\nDONE';
+  });
+  cases.forEach(([kind], index) => item.wider.set(index + 1, kind));
+  const id = add_invented_ticket(
+    item.database,
+    ticket({ talk: cases.map(([, text]) => ({ by: 'user', text })) }),
+  );
+  item.database.write((tx) => {
+    tx.run(
+      "INSERT INTO projects(id,name,created_at,updated_at) VALUES('project_harbor','Harbor',0,0)",
+    );
+    tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [id]);
+  });
+  await item.work_after();
+  expect(errors).toEqual(cases.map(() => 'Use in-projects/harbor/ for this remark.'));
+  for (const [kind, words, general] of cases) {
+    expect(item.pages.has('in-projects/other/' + kind)).toBe(false);
+    expect(item.pages.get('in-projects/harbor/' + kind)).toContain(words);
     expect(item.pages.get(general)).toContain(words);
-    expect(item.state(id)).toMatchObject({ state: 'done' });
-  },
-);
+  }
+  expect(item.state(id)).toMatchObject({ state: 'done' });
+}
 
 // Risk: a craft point waits forever for a lesson folder that is unavailable.
 test('Only my taste gives craft a general destination and keeps lessons closed', async () => {
