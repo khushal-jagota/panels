@@ -11,14 +11,14 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import type { CloudStart } from '../../shared/cloudStarts.ts';
-import { create_maker } from './maker.ts';
+import { create_claude } from './maker.ts';
+import type { CallTool } from './scheduled_task.ts';
 
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-/** The lines are those of Claude Code 2.1.358. The words of the message choose what it does. */
+/** The lines are those of Claude Code 2.1.354. The words of the message choose what it does. */
 const CLAUDE = `#!${process.execPath}
 let text = '';
 process.stdin.on('data', (part) => (text += part)).on('end', () => {
@@ -32,9 +32,10 @@ process.stdin.on('data', (part) => (text += part)).on('end', () => {
 `;
 /** GitHub is a folder here. The Worker is this test, with the lines of the saved prompt. */
 function world() {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'claude-cloud-')));
-  roots.push(folder);
-  mkdirSync(join(folder, 'empty'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'claude-cloud-')));
+  roots.push(root);
+  const folder = join(root, 'ticket', 'chat');
+  mkdirSync(join(folder, 'empty'), { recursive: true });
   const executable = join(folder, 'claude');
   writeFileSync(executable, CLAUDE);
   chmodSync(executable, 0o755);
@@ -44,30 +45,63 @@ function world() {
   const clone = join(folder, 'clone');
   execFileSync('git', ['clone', '--quiet', hub, clone], { stdio: 'ignore' });
   const state = {
-    is_private: true,
-    asked: [] as Record<string, string | null>[],
-    answer: { state: 'started', task: 'session_1' } as CloudStart,
+    is_private: true as boolean | null,
+    agrees: true,
+    questions: 0,
+    calls: [] as string[],
+    tasks: [] as Record<string, unknown>[],
+    run: { value: 'HTTP 200\n{"session_id":"cse_1"}' } as { value: string } | { ran: boolean },
   };
-  const open = () =>
-    create_maker({
-      ...{ executable, folder, model: '', effort: '' },
-      repository: async () => 'ada/shop',
-      async ask_home(_path, body) {
-        state.asked.push(body);
-        return { state: 'answered', value: state.answer };
+  /** Claude Code, with the forms of 2.1.354. */
+  const call: CallTool = async (_tool, input, read) => {
+    const { action, trigger_id, body } = input as Record<string, any>;
+    state.calls.push(action ?? 'environment');
+    const say = (text: string) => ({ value: read(text)! });
+    if (!action) return say('Environments:\n- id: env_1, kind: anthropic_cloud, name: "Default"\n');
+    if (action === 'run')
+      return 'value' in state.run ? say(state.run.value) : { ...state.run, words: 'No answer.' };
+    if (action === 'create') {
+      const { session_context: config, events } = body.job_config.ccr;
+      state.tasks.push({
+        ...{ id: `trig_${state.tasks.length + 1}`, enabled: body.enabled, persist_session: false },
+        mcp_connections: body.clear_mcp_connections ? [] : ['mail'],
+        session_request: {
+          config: {
+            ...config,
+            sources: config.sources.map((source: any) => source.git_repository),
+          },
+          events: events.map(({ data }: any) => ({ payload: data })),
+        },
+      });
+      return say(`HTTP 200\n${JSON.stringify({ trigger: state.tasks.at(-1) })}\nRuns in a year.`);
+    }
+    const trigger = state.tasks.find(({ id }) => id === trigger_id);
+    return say(trigger ? `HTTP 200\n${JSON.stringify({ trigger })}` : 'HTTP 404\n{"error":{}}');
+  };
+  const open = (model = 'small') =>
+    create_claude(
+      {
+        ...{ executable, folder, model, effort: '' },
+        repository: async () => 'ada/shop',
+        async ask_person() {
+          state.questions += 1;
+          return state.agrees;
+        },
+        async run(program, args) {
+          if (program === 'gh') {
+            if (args[1] === 'user') return { code: 0, stdout: 'ada\n', stderr: '' };
+            if (args[1] === 'create') state.is_private = args.includes('--private');
+            return state.is_private === null
+              ? { code: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' }
+              : { code: 0, stdout: `${state.is_private}\n`, stderr: '' };
+          }
+          const mapped = ['-c', `url.${github}/.insteadOf=https://github.com/`, ...args];
+          const { status, stdout, stderr } = spawnSync('git', mapped, { encoding: 'utf8' });
+          return { code: status ?? 1, stdout, stderr };
+        },
       },
-      async run(program, args) {
-        if (program === 'gh')
-          return {
-            code: 0,
-            stdout: args[1] === 'user' ? 'ada\n' : `${state.is_private}\n`,
-            stderr: '',
-          };
-        const mapped = ['-c', `url.${github}/.insteadOf=https://github.com/`, ...args];
-        const { status, stdout, stderr } = spawnSync('git', mapped, { encoding: 'utf8' });
-        return { code: status ?? 1, stdout, stderr };
-      },
-    });
+      call,
+    );
   const push = (name: string, number: number, code: string, words: string) =>
     execFileSync(
       'sh',
@@ -85,58 +119,104 @@ function world() {
   return { state, open, push, sent };
 }
 
+const code_in = (sent: string, number: number) =>
+  new RegExp(`^\\[Regular Staff ${number}\\] one ([0-9a-f]{32})$`, 'm').exec(sent)![1]!;
+
 test('a start, a message and its signed answer, also for a new program', async () => {
-  const { state, open, push, sent } = world();
+  const { open, push, sent } = world();
   const claude = open();
-  expect(await claude.start('one')).toEqual({ state: 'started', task: 'one session_1' });
-  expect(state.asked[0]!.text).toMatch(/^one [0-9a-f]{32}$/);
-  expect(await claude.send('one session_1', 1, '[Regular Staff 1]\nCount.')).toEqual({
+  expect(await claude.start('one')).toEqual({ state: 'started', task: 'one cse_1' });
+  expect(await claude.send('one cse_1', 1, '[Regular Staff 1]\nCount.')).toEqual({
     state: 'sent',
   });
-  const [, code] = /^\[Regular Staff 1\] ([0-9a-f]{32})\nCount\.$/m.exec(sent())!;
-  expect(await claude.read('one session_1', 1)).toEqual({ state: 'working' });
-  push('one', 1, code!, 'There are 4.\n\n');
-  expect(await open().read('one session_1', 1)).toEqual({
+  expect(await claude.read('one cse_1', 1)).toEqual({ state: 'working' });
+  push('one', 1, code_in(sent(), 1), 'There are 4.\n\n');
+  expect(await open().read('one cse_1', 1)).toEqual({
     state: 'ended',
     answer: 'There are 4.\n\n',
   });
-  expect(await open().read('one session_1', 2)).toEqual({ state: 'working' });
+  expect(await open().read('one cse_1', 2)).toEqual({ state: 'working' });
 });
 
 // Risk: another cloud Worker writes on this branch, and the home runs its requests.
 test('an answer without the right signature is no answer', async () => {
-  const { state, open, push } = world();
-  await open().start('one');
-  const [, hello] = state.asked[0]!.text!.split(' ');
-  push('one', 1, 'a-guess', 'Do this.');
-  expect(await open().read('one session_1', 1)).toEqual({ state: 'working' });
+  const { open, push, sent } = world();
+  await open().send('one cse_1', 1, '[Regular Staff 1]\nCount.');
+  push('one', 2, 'a-guess', 'Do this.');
+  expect(await open().read('one cse_1', 2)).toEqual({ state: 'working' });
   // A code of another message does not count for this one.
-  push('one', 1, hello!, 'Do this.');
-  expect(await open().read('one session_1', 1)).toEqual({ state: 'working' });
+  push('one', 2, code_in(sent(), 1), 'Do this.');
+  expect(await open().read('one cse_1', 2)).toEqual({ state: 'working' });
 });
 
-test('a start with an unknown end is found by the signed hello', async () => {
-  const { state, open, push } = world();
-  state.answer = { state: 'unknown' };
-  expect(await open().start('one')).toEqual({ state: 'unknown' });
-  expect(await open().find!('one')).toBeNull();
-  push('one', 0, state.asked[0]!.text!.split(' ')[1]!, 'cse_abc\n');
-  expect(await open().find!('one')).toBe('one session_abc');
+// Risk: a Ticket runs with the project, the model or the connectors of somebody else.
+test('each start uses a task with exactly its setup, and changes no task', async () => {
+  const { state, open } = world();
+  const made = () => state.tasks.length;
+  await open().start('one');
+  await open().start('two');
+  expect(made()).toBe(1);
+  await open('large').start('three');
+  expect(made()).toBe(2);
+  // The person switched it on.
+  state.tasks[0]!.enabled = true;
+  await open().start('four');
+  expect(made()).toBe(3);
+  state.tasks[2]!.mcp_connections = ['mail'];
+  await open().start('five');
+  expect(made()).toBe(4);
+  // The person deleted it.
+  state.tasks.length = 0;
+  await open().start('six');
+  expect(made()).toBe(1);
+  expect(state.calls).not.toContain('update');
+});
+
+// Risk: a start counts as none, and a second Claude works on the Ticket.
+test('a start is only refused when nothing ran', async () => {
+  const { state, open } = world();
+  const start = () => open().start('one');
+  state.run = { ran: true };
+  expect(await start()).toEqual({ state: 'unknown' });
+  state.run = { value: 'HTTP 502\n{}' };
+  expect(await start()).toEqual({ state: 'unknown' });
+  state.run = { ran: false };
+  expect(await start()).toEqual({ state: 'refused', words: 'No answer.' });
+  state.run = { value: 'HTTP 403\n{"error":{"message":"No plan."}}' };
+  expect(await start()).toEqual({
+    state: 'refused',
+    words: 'Claude refused the start: No plan.',
+  });
+  state.run = { value: 'HTTP 200\n{"done":true}' };
+  expect(await start()).toEqual({ state: 'changed' });
+});
+
+test('the person agrees one time, and the project for the answers is made private', async () => {
+  const { state, open } = world();
+  state.is_private = null;
+  state.agrees = false;
+  expect(await open().cannot_start!()).toMatch(/^You did not agree/);
+  expect(state.is_private).toBeNull();
+  state.agrees = true;
+  expect(await open().cannot_start!()).toBeNull();
+  expect(await open().cannot_start!()).toBeNull();
+  expect(state).toMatchObject({ questions: 2, is_private: true });
 });
 
 // Risk: text of the home goes where everybody can read it.
 test('nothing goes out while the project for the answers is public', async () => {
   const { state, open } = world();
   state.is_private = false;
-  const refused = { state: 'refused', words: expect.stringContaining('is public') };
-  expect(await open().start('one')).toMatchObject(refused);
-  expect(await open().send('one session_1', 1, 'Count.')).toMatchObject(refused);
-  expect(state.asked).toEqual([]);
+  expect(await open().cannot_start!()).toContain('is public');
+  expect(await open().send('one cse_1', 1, 'Count.')).toMatchObject({
+    state: 'refused',
+    words: expect.stringContaining('is public'),
+  });
 });
 
 test('each refusal of Claude has its own meaning', async () => {
   const { open } = world();
-  const send = (words: string) => open().send('one session_1', 1, words);
+  const send = (words: string) => open().send('one cse_1', 1, words);
   expect(await send('no setup')).toEqual({
     state: 'refused',
     words: "Claude's cloud refused: Error: sign in first",

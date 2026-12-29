@@ -116,6 +116,7 @@ function world(answers: Record<number, string>) {
   const chat = { text: (words: string) => void state.chat.push(words), step: () => () => {} };
   return {
     state,
+    maker,
     open,
     turn: (words: string) => open().turn(words, chat, signal),
     chat,
@@ -341,17 +342,21 @@ test('three wrong forms in a row end the turn', async () => {
   expect(cut.state.sent[1]![1]).toMatch(/wrong form, so nothing ran[^]*Go on\.$/);
 });
 
-// Risk: a start that waits for a person counts as an unknown start, or fills the chat.
-test('a start that waits goes on by itself, and a very late answer is asked for one time', async () => {
+// Risk: a start that a person did not allow counts as an unknown start.
+test('without the yes of a person nothing starts, and a very late answer is asked for one time', async () => {
   const answers: Record<number, string> = {};
-  const { state, turn } = world(answers);
-  let waits = 3;
-  state.start = () =>
-    (waits -= 1) ? { state: 'waits', words: 'A key is missing.' } : { state: 'started', task: 't' };
+  const { state, maker, turn } = world(answers);
+  let reason: string | null = 'You did not agree.';
+  maker.cannot_start = async () => reason;
+  await expect(turn('Count.')).rejects.toThrow('You did not agree.');
+  await expect(turn('Again.')).rejects.toThrow('You did not agree.');
+  await expect(turn('Again.')).rejects.toThrow('You did not agree.');
+  expect(state.starts).toEqual([]);
+  reason = null;
   state.on_read = () => {
-    if (state.now > 60 * 60_000) answers[1] = 'Good.';
+    if (state.now > 60 * 60_000) for (const number of [1, 2, 3, 4]) answers[number] = 'Good.';
   };
-  await turn('Count.');
-  expect(state.starts).toHaveLength(3);
-  expect(state.chat).toEqual(['A key is missing.', 'No answer yet.', 'Good.', 'No work left.']);
+  await turn('Go on.');
+  expect(state.starts).toHaveLength(1);
+  expect(state.chat).toContain('No answer yet.');
 });

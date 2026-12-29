@@ -2265,16 +2265,6 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { months: 0 },
     };
   },
-  ts_20270227_cloud_start_keys() {
-    // No release before this one starts a cloud task, so no Project has a key for it.
-    return {
-      read: (sql) =>
-        sql.get(
-          'SELECT (SELECT count(*) FROM cloud_start_keys) AS keys,(SELECT count(*) FROM cloud_start_key_requests) AS requests',
-        ),
-      expected: { keys: 0, requests: 0 },
-    };
-  },
   ts_20270225_finished_messages(tx) {
     // The messages that the User read before the update stay read, and no other one becomes read.
     tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,owner_read_through_sequence,created_at)

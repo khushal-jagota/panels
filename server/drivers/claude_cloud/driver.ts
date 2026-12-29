@@ -34,7 +34,7 @@ export const claude_cloud_driver: AgentDriver<null> = {
     accounts: 'one',
     launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE'],
     cli_floor: {
-      minimum_version: '2.1.358',
+      minimum_version: '2.1.354',
       feature: 'messages to a cloud session from a program',
       version_pattern: /^(\d+\.\d+\.\d+\S*) \(Claude Code\)$/m,
     },
@@ -53,18 +53,6 @@ export const claude_cloud_driver: AgentDriver<null> = {
   capabilities: { ...ACP_CHILD_CAPABILITIES, sessions: { supportsModelSwitchInSession: false } },
   config: NO_DRIVER_CONFIG,
   plan_selection_transition: fixed_selection_transition,
-  cloud_start: {
-    key: {
-      provider: 'Claude',
-      use: "Claude's cloud needs a scheduled task for this project.",
-      fields: ['address', 'token'],
-      help: 'Make one scheduled task for this project on the website of Claude. The guide has each step. The answers go through your private project panels-answers. Each cloud Worker can read the answers of all your cloud Workers there.',
-      help_url: GUIDE,
-    },
-    async start(key, text, fetch) {
-      return await (await import('./start.ts')).start_scheduled_task(key, text, fetch);
-    },
-  },
   async create(input, host) {
     return (await import('./runtime.ts')).create_instance(input, host);
   },

@@ -6,9 +6,7 @@ export type Start =
   | { readonly state: 'refused'; readonly words: string }
   /** The maker can have made a task, and we do not know its ID. */
   | { readonly state: 'unknown' }
-  | { readonly state: 'changed' }
-  /** Nothing went out. The same start can go later. The chat shows the words one time. */
-  | { readonly state: 'waits'; readonly words?: string };
+  | { readonly state: 'changed' };
 export type Sent =
   | { readonly state: 'sent' }
   | { readonly state: 'refused'; readonly words: string }
@@ -32,6 +30,8 @@ export interface Maker {
   readonly label: string;
   /** What a Worker must know only in this cloud. */
   readonly rules?: string;
+  /** Looks at what a start needs, before anything goes out. Gives the reason for no start, or null. */
+  cannot_start?(): Promise<string | null>;
   /** Starts one task that does no work yet. Each call that works makes a new task. */
   start(name: string): Promise<Start>;
   /** The task of a start with an unknown end, or null while nothing shows it. Absent: no way to look. */
@@ -47,16 +47,13 @@ export interface Maker {
   /** Asks the maker to stop the turn. Some makers have no such way. */
   stop(task: string): Promise<void>;
 }
-/** Goes to the home one time. `no_answer`: the home can have done it. */
-export type AskHome = (
-  path: string,
-  body: Readonly<Record<string, string | null>>,
-) => Promise<
-  | { readonly state: 'answered'; readonly value: unknown }
-  | { readonly state: 'refused'; readonly words: string }
-  | { readonly state: 'not_sent' }
-  | { readonly state: 'no_answer' }
->;
+/** A yes or a no that only a person can give. */
+export interface PersonQuestion {
+  readonly title: string;
+  readonly text: string;
+  readonly yes: string;
+  readonly no: string;
+}
 /** The identity of the Ticket is only for `panels`, and not for the program of a maker. */
 export const maker_environment = () =>
   Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PLAN_')));
@@ -66,7 +63,8 @@ export interface MakerOptions {
   /** The private folder of the conversation. */
   readonly folder: string;
   readonly run: RunProgram;
-  readonly ask_home: AskHome;
+  /** Waits for the person in the chat. Without an answer, for example after a Stop, it is a no. */
+  readonly ask_person: (question: PersonQuestion) => Promise<boolean>;
   /** The project of the Ticket on GitHub as `owner/name`. */
   readonly repository: () => Promise<string | null>;
   readonly model: string;

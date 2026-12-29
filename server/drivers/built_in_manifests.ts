@@ -5,12 +5,7 @@ import type { BackendInstanceId } from './core/identity.ts';
 
 export type BuiltInDriverFacts = Pick<
   AnyAgentDriver,
-  | 'driver_kind'
-  | 'manifest'
-  | 'client'
-  | 'cloud_start'
-  | 'readable_tool_call_detail'
-  | 'recorded_subagent_launches'
+  'driver_kind' | 'manifest' | 'client' | 'readable_tool_call_detail' | 'recorded_subagent_launches'
 >;
 export const BUILT_IN_MANIFESTS: readonly BuiltInDriverFacts[] = BUILT_IN_DRIVERS;
 export const KNOWN_BACKEND_INSTANCE_IDS: readonly BackendInstanceId[] = BUILT_IN_MANIFESTS.map(

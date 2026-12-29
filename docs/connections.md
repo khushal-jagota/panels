@@ -162,7 +162,7 @@ The command of a [command stage](worker-steps.md#command-stages) can use `panels
 
 ## Saved keys
 
-A key is a bearer token, a named header, basic authentication or a set of named values. Its name is descriptive and reusable, such as `Panels_posthog_production`. No Project owns it. The one exception is the key that starts [Claude's cloud](makers-clouds.md): its Project keeps the ID of the key, so a new name changes nothing. Agents see names, never values. A script that asks for the name gets the value on the home, and a saved key never asks for permission. This keeps a key out of the text of a script. It is not a sandbox, because the running script receives the value.
+A key is a bearer token, a named header, basic authentication or a set of named values. Its name is descriptive and reusable, such as `Panels_posthog_production`. No Project owns it. Agents see names, never values. A script that asks for the name gets the value on the home, and a saved key never asks for permission. This keeps a key out of the text of a script. It is not a sandbox, because the running script receives the value.
 
 An agent asks with `panels credential request`, and a card appears in its chat. The User or The Boss can save the value. Anyone above the requesting work can decline. The request does not stop the agent, and it learns the result through an ordinary prompt. A saved value does not prove that the service accepts it. The User can also replace one value of a key and keep the others.
 

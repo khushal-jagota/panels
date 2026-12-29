@@ -47,12 +47,6 @@ export class SavedKeys implements CredentialResolver {
       return saved && data.read_secret(sql, saved, this.vault);
     });
   }
-  /** Null if it needs its value again. */
-  value_of(id: string): CredentialSecret | null {
-    return this.database.read((sql) =>
-      data.read_secret(sql, data.read_metadata(sql, id), this.vault),
-    );
-  }
   /** Like `get`, but says in words why there is no value. */
   resolve(reference: CredentialReference): ResolvedCredential {
     return this.database.read((sql) => {

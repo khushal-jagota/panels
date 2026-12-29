@@ -8,7 +8,6 @@ import { next_step } from './step.ts';
 
 const WRONG_FORMS_IN_A_ROW = 3;
 const LOST_ANSWERS_IN_A_ROW = 5;
-const WAITING_START_MS = 5_000;
 const REMIND_MS = 30 * 60_000;
 const STOPPED = 'The User stopped your last turn.';
 const STOPPED_HERE = 'The User stopped the turn here.';
@@ -48,7 +47,7 @@ export function create_worker(options: WorkerOptions) {
     );
 
   async function start(chat: Chat, signal: AbortSignal): Promise<string> {
-    for (let told = false; ;) {
+    for (;;) {
       signal.throwIfAborted();
       const { task } = record.facts;
       if (task && 'id' in task) return task.id;
@@ -65,6 +64,9 @@ export function create_worker(options: WorkerOptions) {
         else await wait(maker.look_again_ms(now_ms() - task!.began_ms), signal);
         continue;
       }
+      const reason = await maker.cannot_start?.();
+      signal.throwIfAborted();
+      if (reason) throw new TurnFailed(reason);
       const name = options.new_name();
       const tries = (task?.tries ?? 0) + 1;
       record.save({ task: { name, began_ms: now_ms(), tries } });
@@ -79,12 +81,7 @@ export function create_worker(options: WorkerOptions) {
       } else {
         record.save({ task: null });
         if (started.state === 'refused') throw new TurnFailed(started.words);
-        if (started.state === 'changed') throw changed();
-        if (started.words && !told) {
-          chat.text(started.words);
-          told = true;
-        }
-        await wait(WAITING_START_MS, signal);
+        throw changed();
       }
     }
   }

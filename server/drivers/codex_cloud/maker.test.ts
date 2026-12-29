@@ -46,7 +46,7 @@ function maker() {
   return create_maker({
     ...{ executable, folder, model: 'small', effort: 'low' },
     run: async () => ({ code: 0, stdout: '', stderr: '' }),
-    ask_home: async () => ({ state: 'not_sent' }),
+    ask_person: async () => false,
     repository: async () => null,
   });
 }

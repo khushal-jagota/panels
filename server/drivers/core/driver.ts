@@ -4,7 +4,6 @@ import type { OwnedOneShotChildren, StopOptions } from '../../lifecycle/contract
 import type { SmallAgentCall } from '../../small_agent/contracts.ts';
 import type { BackendCapabilities } from './capabilities.ts';
 import type { DriverClientDefinition } from './client.ts';
-import type { HomeCloudStart } from './cloud_start.ts';
 import type { ExecutorDriver } from './executor.ts';
 import type { DriverHost } from './host.ts';
 import type { BackendInstanceId, DriverKind } from './identity.ts';
@@ -33,8 +32,6 @@ export interface AgentDriver<Config> {
     signal: AbortSignal,
   ): Promise<DriverInstance>;
   executor(machine_id?: string): Promise<ExecutorDriver | null>;
-  /** Only for a cloud task that the home itself must start. */
-  readonly cloud_start?: HomeCloudStart;
   readable_tool_call_detail?(detail: string): string | null;
   readonly recorded_subagent_launches?:
     | { readonly kind: 'completed_tool'; readonly titles: readonly string[] }
