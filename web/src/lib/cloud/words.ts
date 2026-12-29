@@ -1,6 +1,7 @@
 import type { CloudComputerRow, CloudProblem, CloudView } from "../../../../server/shared/cloud";
 import type { KeptWorkView } from "../../../../server/machines/contracts";
 import type { DriverPresentation } from "../drivers/contracts";
+import type { MachineStatus } from "../ticketMachines";
 import type { AgentSignIn } from "./setupSteps";
 import { backendLabel, driverFor } from "../drivers/presentation";
 
@@ -39,6 +40,23 @@ export function cloudStatusLine(cloud: CloudView | null | undefined): CloudStatu
     case "stopped": return still("Stopped");
     default: return null;
   }
+}
+
+/** The health of the machine arrives in a read of its own, which can be older than the cloud view. */
+export function healthIsBehind(cloud: CloudView | null | undefined, health: Pick<MachineStatus, "presence" | "last_contact_at_ms"> | undefined): boolean {
+  if (cloud?.state !== "working" || health?.presence === "present") return false;
+  // These two can also be newer than the view, and then the page must say so.
+  return (health?.presence !== "not_heard_from" && health?.presence !== "refused") || (health.last_contact_at_ms ?? 0) < cloud.since_ms;
+}
+/** Goes on with "Starting" or "Waking" until the health of the same machine is as new as the cloud view. */
+export function cloudLineReader(): (machineId: string | undefined, cloud: CloudView | null | undefined, behind: boolean) => CloudStatusLine | null {
+  let running: { machineId: string | undefined; line: CloudStatusLine } | null = null;
+  return (machineId, cloud, behind) => {
+    if (behind) return running?.machineId === machineId ? running!.line : null;
+    const line = cloudStatusLine(cloud);
+    running = line?.since_ms == null ? null : { machineId, line };
+    return line;
+  };
 }
 
 /** Who has the computer, as a person calls it in a sentence. */
