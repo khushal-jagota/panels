@@ -71,8 +71,8 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
   // The saved view is for display only. It never becomes `current`, so no admission rule compares against it.
   if(options.saved){knowledge.accept(options.saved);state={...state,publication:options.saved,effective:knowledge.loseRuntime()};}
   function emit(){for(const listener of listeners)listener(state);}
-  function publication(value:ViewSnapshot):NavigationPublication {
-    return Object.freeze({publicationId:++publicationSequence,admissionToken:`view:${state.generation}:${publicationSequence}`,continuity:value.coverage,cursor:null,mode:value.mode,authority:value.authority,records:Object.freeze(value.content.records),view:Object.freeze({id:value.view_id,scopeGeneration:value.scope_generation,contentVersion:value.content_version,orderingGeneration:value.ordering_generation,windows:Object.freeze(value.content.windows),counts:Object.freeze(value.content.counts),workingTickets:Object.freeze(value.content.working_tickets)})});
+  function publication(value:ViewSnapshot,sequence=++publicationSequence):NavigationPublication {
+    return Object.freeze({publicationId:sequence,admissionToken:`view:${state.generation}:${sequence}`,continuity:value.coverage,cursor:null,mode:value.mode,authority:value.authority,records:Object.freeze(value.content.records),view:Object.freeze({id:value.view_id,scopeGeneration:value.scope_generation,contentVersion:value.content_version,orderingGeneration:value.ordering_generation,windows:Object.freeze(value.content.windows),counts:Object.freeze(value.content.counts),workingTickets:Object.freeze(value.content.working_tickets)})});
   }
   function rememberAuthority(authority:CurrentAuthority) {
     if(lastAuthority && lastAuthority.delivery_session_id!==authority.delivery_session_id) {
@@ -265,11 +265,28 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     request=next;
     if(started&&!demandScheduled){demandScheduled=true;queueMicrotask(()=>{demandScheduled=false;if(!disposed)void replaceScope().catch(()=>undefined);});}
   }
+  // Keep one page read separate from the live stream. Only the page that opens uses these rows.
+  let ahead:ViewSnapshot|undefined;
+  let aheadRead:AbortController|undefined;
+  async function readAhead(windows:ViewWindowRequest[]) {
+    aheadRead?.abort();
+    ahead=undefined;
+    const read=aheadRead=new AbortController();
+    const rows=windows.map(window=>({...window}));
+    allocateRows(rows,VIEW_ROW_BUDGET);
+    const value=await transport.snapshot({...defaultViewRequest(request.locale),windows:rows},read.signal);
+    if(!read.signal.aborted)ahead=value;
+  }
+  function aheadView() {
+    if(!ahead || !current || !state.effective?.runtimeCurrent || !sameAuthority(ahead.authority,current.authority)
+      || !sameDomain(ahead.coverage,current.coverage) || compareRevision(ahead.coverage.revision,current.coverage.revision)<0)return;
+    return createNavigationKnowledge().accept(publication(ahead,0));
+  }
   return {
     start(){if(started||disposed)return Promise.resolve();started=true;return startStream();},
     recover:()=>replaceScope(),setDemand,
     prioritizeWindow(window:ViewWindowRequest|undefined){if(!window)return;const identity=windowIdentity(window);if(priorityWindow!==identity){priorityWindow=identity;refreshDemand();}},
-    getRequest:()=>request,
+    getRequest:()=>request,readAhead,aheadView,
     /** The row budget gives this window fewer rows than the screen asked for. */
     isCut(window:ViewWindowRequest):boolean {
       const identity=windowIdentity(window);
@@ -279,6 +296,6 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     getState:()=>state,
     subscribe(listener:(state:ScopedNavigationOwnerState)=>void){listeners.add(listener);listener(state);return()=>{listeners.delete(listener);};},
     invalidateDurableFact(conversationId:string,fact:DurableFact,boundary:number){const effective=knowledge.invalidateDurableFact(conversationId,fact,boundary);state={...state,effective};emit();},
-    dispose(){if(disposed)return;disposed=true;scopeOperation=undefined;cancelPending();dropSentScopes();controller.abort();closeStream?.();clearTimeout(reconnect);knowledge.clear();state={...state,effective:undefined,publication:undefined,connection:'disposed',health:null};emit();listeners.clear();demands.clear();retiredSessions.clear();current=undefined;},
+    dispose(){if(disposed)return;disposed=true;aheadRead?.abort();scopeOperation=undefined;cancelPending();dropSentScopes();controller.abort();closeStream?.();clearTimeout(reconnect);knowledge.clear();state={...state,effective:undefined,publication:undefined,connection:'disposed',health:null};emit();listeners.clear();demands.clear();retiredSessions.clear();current=undefined;},
   };
 }

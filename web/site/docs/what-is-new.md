@@ -3,6 +3,13 @@ description: The newest things that you can do with Regular Staff.
 ---
 What you can do now, with the newest first.
 
+## 30 December 2026
+
+- **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See [[Claude's cloud and Codex Cloud]].
+- **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See [[Answer with a press]].
+- **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See [[Talk to an agent]].
+- **See what is new after each update.** A card at the bottom left opens **What has changed**. See [[Install it]].
+
 ## 27 December 2026
 
 ### Your accounts, your computers

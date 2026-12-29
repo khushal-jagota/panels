@@ -684,6 +684,37 @@ test('a machine reports work and saves files for its own Tickets only', async ()
     await expect(registry.work_move_source(ORIGINAL_MAC_MACHINE_ID, source)).rejects.toThrow(
       'home is away',
     );
+    // Risk: the files of the last move never arrived, so what this machine has is from an earlier stay.
+    const older = { published_branch: 'review', published_revision: 'b'.repeat(40) };
+    answers.mockResolvedValue({
+      work_move_result: {
+        proof: { ...older, further: [{ name: 'new-here', ...older }] },
+        error: null,
+      },
+    } as never);
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO projects(id,name,created_at,updated_at) VALUES('project_moved','Moved',0,0)",
+      ),
+    );
+    const know = (awaits: number, revision: string | null) =>
+      database.write((tx) =>
+        tx.run(
+          "UPDATE tickets SET project_id='project_moved',files_await_machine=?,move_id=?,published_revision=? WHERE id=?",
+          [awaits, 'move-1', revision, own.id],
+        ),
+      );
+    const answered = () => registry.work_move_source(ORIGINAL_MAC_MACHINE_ID, source);
+    know(1, 'a'.repeat(40));
+    expect(await answered()).toMatchObject({
+      ...proof,
+      further: [{ name: 'new-here', ...older }],
+    });
+    know(1, null);
+    expect(await answered()).toMatchObject(older);
+    know(0, 'a'.repeat(40));
+    expect(await answered()).toMatchObject(older);
+    database.write((tx) => tx.run('UPDATE tickets SET project_id=NULL WHERE id=?', [own.id]));
     answers.mockRestore();
     // Back on this machine, a removal names the version that this machine sent. The newer stays.
     expect((await request('DELETE', own.id, 'artifacts/report.txt')).statusCode).toBe(204);

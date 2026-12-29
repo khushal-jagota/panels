@@ -144,7 +144,9 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   queue('Settle');
   expect(settle(CHIEF, true)).toBe(true);
   expect.soft(pending()).toHaveLength(0);
-  expect(db.read(settings)).toEqual([]);
+  const settledSchedule = expect.objectContaining({ name: 'Water', manager_state: 'settled' });
+  expect(db.read((sql) => list_schedules(sql, holder))).toContainEqual(settledSchedule);
+  expect(db.read(settings)[0]?.schedules).toContainEqual(settledSchedule);
   db.write((tx) =>
     set_manager_settled(tx, garden, {
       settled: false,
@@ -249,7 +251,9 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     ]);
   });
 
-  expect(db.read(settings)).toEqual([]);
+  const archivedSchedule = expect.objectContaining({ name: 'Daily', manager_state: 'archived' });
+  expect(db.read((sql) => list_schedules(sql, holder))).toContainEqual(archivedSchedule);
+  expect(db.read(settings)[0]?.schedules).toContainEqual(archivedSchedule);
   db.write((tx) => restore_manager(tx, garden, { principal: OWNER, now: due + 86400 }));
   skipped('Water', 'The Manager was settled.');
   skipped('Weed', 'The Manager was archived.');

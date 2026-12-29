@@ -37,6 +37,10 @@ describe("a question asked in the composer's place", () => {
     expect(body).toMatch(/<button[^>]*class="chat-send[^"]*chat-ask-send[^"]*"[^>]*data-conversation-send[^>]*disabled/);
     expect(body).not.toContain("data-conversation-stop");
     expect(body).not.toContain(">Stop turn<");
+    expect(body).toContain('placeholder="Or write a reply"');
+    const listed = render(ComposerWithQueryClient, { props: { ...base, running: true, userInput: { requestId: "q-2", questions: [userInput.questions[1]] } } }).body;
+    expect(listed).toContain('placeholder="Choose an answer above"');
+    expect(listed).not.toContain("only accepts the listed choices");
   });
 });
 

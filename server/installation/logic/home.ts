@@ -77,7 +77,11 @@ export function validate_home_host(
     throw new Error('Use a valid launchd label');
 }
 /** A wrapper, not a link: the app's own bin/panels finds its app from its own path. */
-export function home_command_wrapper(root_path: string): string {
+export function home_command_wrapper(
+  root_path: string,
+  command: 'panels' | 'staff' = 'panels',
+): string {
   // It names the app folder, so it follows each update that swaps that folder.
-  return `#!/bin/sh\nexec ${shell_quote(join(root_path, 'app/bin/panels'))} "$@"\n`;
+  const name = command === 'staff' ? 'export PLAN_COMMAND_NAME=staff\n' : '';
+  return `#!/bin/sh\n${name}exec ${shell_quote(join(root_path, 'app/bin/panels'))} "$@"\n`;
 }

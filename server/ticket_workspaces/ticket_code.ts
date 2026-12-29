@@ -18,6 +18,7 @@ import {
   read_ticket_code,
   read_ticket_repositories,
 } from '../tickets/data/repositories.ts';
+import { added_repository_notice } from './contracts.ts';
 import { main_repository_name, read_ticket_workspace_repository } from './repository.ts';
 
 const READ_LIMIT_SECONDS = 60;
@@ -110,14 +111,7 @@ export class TicketCodeService {
     states.set(name, { state: 'getting' });
     let answer: TicketCodeResult | null = null;
     try {
-      answer = await this.ask(
-        ticket_id,
-        'prepare',
-        PREPARE_LIMIT_SECONDS,
-        notice
-          ? `The repository ${name} is now part of this Ticket. Its checkout is in the folder ${name}/, beside worktree/. If you change it, open a pull request there too.`
-          : undefined,
-      );
+      answer = await this.ask(ticket_id, 'prepare', PREPARE_LIMIT_SECONDS, { name, notice });
     } catch (error) {
       console.warn(`Cannot get ${name} for ${ticket_id}`, error);
     }
@@ -198,7 +192,7 @@ export class TicketCodeService {
     ticket_id: string,
     operation: TicketCodeRequest['operation'],
     limit_seconds: number,
-    notice?: string,
+    added?: { readonly name: string; readonly notice: boolean },
   ): Promise<TicketCodeResult | null> {
     if (!this.registry) return null;
     const { machine_id, repository } = this.database.read((sql) => {
@@ -207,14 +201,25 @@ export class TicketCodeService {
         ticket.project_id === null
           ? undefined
           : main_repository_name(readProject(sql, ticket.project_id));
+      const repository = read_ticket_workspace_repository(sql, ticket_id);
       return {
         machine_id: ticket.machine_id,
-        repository: { ...read_ticket_workspace_repository(sql, ticket_id), name },
+        repository: {
+          ...repository,
+          name,
+          // Each one has its own request, because only that one knows whether the Worker must hear.
+          ...(added && { further: repository.further?.filter((item) => item.name === added.name) }),
+        },
       };
     });
     return this.registry.ask_ticket_code(
       machine_id,
-      { ticket_id, operation, repository, ...(notice === undefined ? {} : { notice }) },
+      {
+        ticket_id,
+        operation,
+        repository,
+        ...(added?.notice ? { notice: added_repository_notice(added.name) } : {}),
+      },
       limit_seconds,
     );
   }

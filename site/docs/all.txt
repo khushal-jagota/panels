@@ -49,6 +49,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Your other devices (https://regularstaff.com/docs/your-other-devices): Open your Regular Staff from your phone or another computer.
 - More machines (https://regularstaff.com/docs/more-machines): Link your computers together, and your agents work across all of them.
 - Cloud computers (https://regularstaff.com/docs/cloud-computers): Say "run this in the cloud", and the task gets a computer of its own.
+- Claude's cloud and Codex Cloud (https://regularstaff.com/docs/claudes-cloud-and-codex-cloud): A Worker can use the computers of Anthropic or OpenAI, with the plan that you have.
 - Schedules (https://regularstaff.com/docs/schedules): Ask one time, say when, and the job starts without you.
 - Scripts that watch for you (https://regularstaff.com/docs/scripts-that-watch-for-you): Say one time what you wait for, and the work starts soon after it happens.
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
@@ -354,7 +355,7 @@ A new account starts on **Ask before changes**. The agent reads your mail withou
 | **Always allow everything in Gmail** | Nothing asks for this account any more. |
 | **No** | The email does not go out. |
 
-GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**.
+GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**. A Worker in Claude's cloud or Codex Cloud pushes by itself with both choices.
 
 ## Choose how much asks
 
@@ -887,7 +888,7 @@ Address: https://regularstaff.com/docs/install-it
 
 Download the app, press **Set up**, and say what you want done. Your agents start working.
 
-[Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
+[Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg)
 
 The app downloads about 150 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
 
@@ -913,7 +914,7 @@ Choose a new server with a current Linux, for example Ubuntu 24.04 or Debian 13,
 From Windows, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
 
 ```sh
-curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
 ```
 
 It prints a sign-in address. Open it and sign in to Tailscale, or make a free account. At the end, the command prints the address of your Regular Staff. Open that address on a device that uses the same Tailscale account. See Your other devices.
@@ -921,6 +922,8 @@ It prints a sign-in address. Open it and sign in to Tailscale, or make a free ac
 ## Updates
 
 When there is a new version, the app tells you. The Regular Staff that runs your agents changes only when you press **Update**, and work goes on after it.
+
+After an update, a card at the bottom left says **What has changed**. Press it to see what is new. You find the same page later in **Settings**, **Devices**.
 
 ---
 
@@ -1018,7 +1021,7 @@ You can also step in yourself. Talk to an agent says how to write to a Worker wh
 
 Address: https://regularstaff.com/docs/tickets
 
-A Ticket holds one job, so that you do not have to hold it in your head: what you asked for, what was made and what was decided. One Worker does it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a Worker. Open a Worker, and you see its Ticket and your chat with the agent.
+A Ticket holds one job, so that you do not have to hold it in your head: what you asked for, what was made and what was decided. One Worker does it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a **task**. Open a Worker, and you see its Ticket and your chat with the agent.
 
 ## Why a chat is not enough
 
@@ -1053,9 +1056,9 @@ Your own jobs can have other stages, and you choose who decides each one. Review
 
 ## Pause, delete and keep
 
-- **Pause.** On the Worker, choose **Move to backlog**. No new step starts until you press **Resume**. A step that already runs goes on.
+- **Pause.** On the Worker, choose **Save for later**. No new step starts until you press **Resume**. A step that already runs goes on.
 - **Wait.** Ask The Boss or the Manager to make this Ticket wait for another one. The Ticket then shows **Blocked by**, and leaves the sidebar until the other one is done.
-- **Delete.** **Delete Worker…** removes the Ticket, its results and its files for good. Code that is already merged stays.
+- **Delete.** **Delete task…** removes the Ticket, its results and its files for good. Code that is already merged stays.
 - **Keep your files.** After Done, you can still read the Brief and the results. The files that the Worker made are removed seven days later, so save the ones that you want.
 
 ---
@@ -1100,11 +1103,11 @@ Ship a change to your code shows this from the first message to the merged chang
 
 The stages fit the job. Between Brief and Consequences, a Debugger has Problem Understanding, Root Cause and Proposed Fix, so that the cause is found before a fix is proposed.
 
-## Paired stages
+## Stages that you do together
 
-Some stages are **Paired**. Here the Worker talks with you before it writes the result. It asks, you answer, and you go on until you both know enough. This helps when you do not know yet what you want.
+Some stages say **With you**. Here the Worker talks with you before it writes the result. It asks, you answer, and you go on until you both know enough. This helps when you do not know yet what you want.
 
-A Paired stage needs your answers, also when it is set to No review.
+Such a stage needs your answers, also when it is set to No review.
 
 ## A step that a program does
 
@@ -1112,7 +1115,7 @@ A stage can also run a command, such as your tests. If a test fails, the Worker 
 
 ## See and change the stages
 
-Open a Worker to see its stages, one in each row, with the result and the Reviewer.
+Open a Worker to see its stages, one in each row, with the result and who reviews it.
 
 To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Task types.
 
@@ -1271,7 +1274,7 @@ The Manager can set this for the Workers that run now and for new ones. Without 
 
 You can also set it yourself. For all new Workers of one type, open Settings, Task types. For one Worker:
 
-- **On the page of the Worker.** Each stage shows its Reviewer. Select it and choose another one. This changes that stage only. If a result already waits for you, you can hand it to the Manager, with a note.
+- **On the page of the Worker.** Each stage shows who reviews it, such as **Your review** or **No review**. Select it and choose another one. This changes that stage only. If a result already waits for you, you can hand it to the Manager, with a note.
 - **When you approve.** If a later stage has a Reviewer, **Approve** asks where you want to see the work next. You choose a stage and its Reviewer. The stages before that one then go on without a review, also the ones that the Manager was going to check.
 
 ## What a Reviewer does not change
@@ -1279,7 +1282,7 @@ You can also set it yourself. For all new Workers of one type, open Settings, Ta
 A Reviewer only decides who checks a finished stage.
 
 - An agent can still ask you a question, or ask for your permission before it does something.
-- A Paired stage is a conversation between you and the Worker. It needs you, also when it is set to No review.
+- A stage that says **With you** is a conversation between you and the Worker. It needs you, also when it is set to No review.
 - What an agent can do is a separate choice. See Permissions.
 
 ---
@@ -1338,8 +1341,8 @@ If a piece of work waits for other work to finish, its results and messages wait
 
 Two other things can need you without a card. The sidebar marks both:
 
-- **Errored.** A Worker failed. Open it, read why, and restart it.
-- **Paired.** You and the agent work through this stage together, in its chat. Open the Worker and answer there.
+- **Stuck.** A Worker failed. Open it, read why, and restart it.
+- **With you.** You and the agent work through this stage together, in its chat. Open the Worker and answer there.
 
 ## Where you see it
 
@@ -1453,6 +1456,8 @@ The answer comes back as a message in the same chat, and also in Review. So you 
 
 At first the chat is in **Focus**, which keeps to what you and the agent say to each other and leaves out most of the work. To see each step, choose **Full**.
 
+When an agent starts a Worker for you, the chat shows the line **Task created** with its name. Press it, and you are with that Worker.
+
 You can also write to a Worker that is done. You find it under **Done** on its Manager's page. You can ask it, for example, why it built something in that way. Its answer stays in its chat and does not come to Review.
 
 ## To say yes, use the button
@@ -1523,13 +1528,15 @@ This works with The Boss, each Manager and each Worker. It works for all that is
 
 ## Fill in what only you know
 
-The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, next to the three posters. You choose a poster, fill in the fields and press **Send answers**.
+The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, between its words. You fill in the fields and press **Send** under them.
 
-Your answers stand next to that button before they go, so you see what the agent will get. If you close the chat halfway, they are still there when you open it again on the same device.
+Something larger, such as the three posters with a field for the text of each one, gets its own space in the chat, and a button that opens it on the full screen. Its answers go with your reply: the reply box shows one tile for each page, in the chat, in Review and under an open page. Press a tile to see all its answers. Remove it to leave that page out. You can add words and files, and then press **Send**. The tiles appear in your message.
+
+If an agent asks you first before it acts, as you can choose in Permissions, a short form uses the reply box too, so you see its answers before they go. If you close the chat halfway, your answers are still there when you open it again on the same device.
 
 ## Try it first
 
-What an agent puts in the chat can also move and react. Ask for a slider for the size of the price, and the price on the poster grows while you move it. When it looks right, press **Send answers**, and the agent gets the size that you chose.
+What an agent puts in the chat can also move and react. Ask for a slider for the size of the price, and the price on the poster grows while you move it. When it looks right, press **Send**, and the agent gets the size that you chose.
 
 > Let me try the size of the price on the poster myself.
 
@@ -1550,7 +1557,7 @@ On your computer, each set of choices in a chat takes one answer, and then shows
 
 ## On your iPhone
 
-In the iPhone app, the choices in a chat stand behind a link. Press the link, choose your poster, and press **Send answers**. So you can choose it on the train, and the work goes on.
+In the iPhone app, the choices in a chat stand behind a link. Press the link, choose your poster, and send it. So you can choose it on the train, and the work goes on.
 
 ---
 
@@ -1795,7 +1802,7 @@ What you must decide comes to Review. For the rest, open the Manager. Its page s
 Archive the Manager. It stops, and moves from the sidebar to Archived, in Settings.
 
 - Its chat, its page, its files and its finished work stay readable.
-- Work that is not finished, also work in the backlog, moves to The Boss or to another Manager that you choose. It goes on there.
+- Work that is not finished, also work that you saved for later, moves to The Boss or to another Manager that you choose. It goes on there.
 
 You can restore the Manager later, with the same chat. The work that moved stays where it went.
 
@@ -1897,9 +1904,9 @@ What needs your answer comes to Review:
 
 Two things do not come to Review. The sidebar marks both.
 
-The first is a **Paired** stage, which you and the Worker go through together. Open the Worker and answer in its chat.
+The first is a stage that says **With you**, which you and the Worker go through together. Open the Worker and answer in its chat.
 
-The second is a Worker that fails. It shows **Errored**. Open it and read what went wrong. If it names something that you can fix, fix that first. Then press **Restart and retry**. The Worker starts again on the same job.
+The second is a Worker that fails. It shows **Stuck**. Open it and read what went wrong. If it names something that you can fix, fix that first. Then press **Restart and retry**. The Worker starts again on the same job.
 
 You can also look at any time, just because you want to. Open the Worker to read its results and its conversation. You can write to it while it works. Talk to an agent says how.
 
@@ -2179,7 +2186,7 @@ The Manager starts a Planner. This is a Worker that splits large work. Before it
 - Who can remove a member, and what happens to the things that this person made?
 - Does the team pay one price, or one for each person?
 
-It talks these through with you, a few at a time, and brings each one with the answer that it recommends. Say yes, correct it, or ask why. The sidebar shows the Worker as **Paired** while it works with you like this.
+It talks these through with you, a few at a time, and brings each one with the answer that it recommends. Say yes, correct it, or ask why. The sidebar shows **With you** on the Worker while it works with you like this.
 
 ## 4. Read the list of parts
 
@@ -2400,7 +2407,7 @@ If something is wrong, press **Send back**. Say what you saw and what you want t
 
 The easy way is to tell The Boss or the Manager, in your own words: "Always ask me before you change stored data."
 
-You can also change one piece of work yourself. Open its Worker and choose the **Reviewer** next to a stage that is not finished. **You** is you, and with **No review** the work goes on by itself.
+You can also change one piece of work yourself. Open its Worker and select the words next to a stage that is not finished, such as **Your review**. With **No review** the work goes on by itself.
 
 With fewer cards to read, you have room for more work. Run many Workers at once shows how to use it.
 
@@ -2553,7 +2560,7 @@ You can get a notification when one of these starts to need you:
 - a message that an agent wrote to you, and at once if it is urgent,
 - a question, or a request for your permission,
 - a result that is yours to review,
-- a Paired stage, which you work through together with the Worker,
+- a stage that you work through together with the Worker,
 - an agent that failed.
 
 It names what needs you. A message also shows its first words, and your phone or computer settings can hide that preview. Select the notification to open the right place.
@@ -2590,7 +2597,7 @@ The Mac app tells you while it runs, and there is nothing to turn on. You can cl
 
 A notification marks the moment that something starts to need you. It does not come again as a reminder. If an agent writes twice before you read the chat, you hear about the first message only. An urgent message always tells you.
 
-So when you come back, open Review. Your messages, questions and results wait there, also the ones that you heard nothing about. A Worker that failed shows **Errored** in the sidebar.
+So when you come back, open Review. Your messages, questions and results wait there, also the ones that you heard nothing about. A Worker that failed shows **Stuck** in the sidebar.
 
 ## Hear only what you want
 
@@ -2602,15 +2609,15 @@ This is the change that helps most, because it takes decisions away from you, an
 
 ### Then, switch off what you do not need
 
-In Settings, **Notifications**, each kind has its own switch. Workers, Managers and The Boss have separate switches. So you can, for example, hear about a message from The Boss and not about a message from a Worker.
+In Settings, **Notifications**, each kind has its own switch. Tasks, Managers and The Boss have separate switches. A task is the work of one Worker. So you can, for example, hear about a message from The Boss and not about a message from a Worker.
 
-| Switch | It tells you about | Workers | Managers and The Boss |
+| Switch | It tells you about | Tasks | Managers and The Boss |
 | --- | --- | --- | --- |
 | **Message** | A message for you | Yes | Yes |
-| **Needs User answer** | A question or a permission request | Yes | Yes |
-| **Needs User review** | A result for you to review | Yes | No |
-| **Paired** | A stage that you work through together | Yes | No |
-| **Error** | A failure | Yes | Yes |
+| **Needs your answer** | A question or a permission request | Yes | Yes |
+| **Needs your review** | A result for you to review | Yes | No |
+| **With you** | A stage that you work through together | Yes | No |
+| **Stuck** | A failure | Yes | Yes |
 
 All switches are on at the start. **Urgent messages** has a switch of its own: something breaks or is lost while it waits for you. It works also when **Message** is off, so you can turn off the rest and still hear what cannot wait. Two more, **Stalled work** and **Backup failed**, warn you about Regular Staff itself.
 
@@ -2782,7 +2789,7 @@ You set up Fly.io and GitHub once. The agent step is once for each kind of agent
 
 Regular Staff makes one computer for each task or Manager that runs in the cloud. It sleeps when there is nothing to do and wakes when you send a message. The computer of a task goes away when the task is done. The computer of a Manager stays, asleep, while the Manager is archived, and goes away when the Manager moves off it or is deleted.
 
-To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see More machines.
+To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see More machines. To use the computers of Anthropic or OpenAI with your plan, see Claude's cloud and Codex Cloud.
 
 ## What is on it
 
@@ -2797,6 +2804,60 @@ Regular Staff does not delete a computer that holds work which is not pushed. On
 ## What you pay
 
 You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. You see and watch what the computers cost at Fly.io. **Usage** in Regular Staff counts your AI plan.
+
+---
+
+# Claude's cloud and Codex Cloud
+
+Address: https://regularstaff.com/docs/claudes-cloud-and-codex-cloud
+
+A Worker can do its job on the computers of Anthropic or OpenAI, with the Claude or ChatGPT plan that you have. You rent nothing, and your own computer stays free for you.
+
+For example, you tell The Boss: "Make the signup page load faster. Run this task in Codex Cloud." The work comes back to you in the same way as all other work, with the same stages and the same Reviewers.
+
+## Start a task there
+
+Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. You can also choose **Claude's cloud** or **Codex Cloud** in the list of agents, for one type of Worker. AI accounts shows where. Both are only for Workers, and not for The Boss or Managers.
+
+## What you need
+
+Your code is on GitHub, and GitHub is connected in Regular Staff. Projects and code shows how. Then, for the one that you use:
+
+| | Claude's cloud | Codex Cloud |
+| --- | --- | --- |
+| Your plan | Claude | ChatGPT |
+| On the computer that runs the task | Claude Code 2.1.354 or newer, signed in | Codex 0.180.0 or newer, signed in with ChatGPT |
+| Access to your code | Connect GitHub to Claude, on claude.ai/code | Install the [ChatGPT Codex Connector](https://github.com/apps/chatgpt-codex-connector/installations/select_target) on GitHub, for your account and your projects |
+
+If you have several ChatGPT accounts in Regular Staff, Codex Cloud uses the first one.
+
+## The first time with Claude
+
+The chat of the task asks you one time: "May Regular Staff start Claude in the cloud with your account?" Press **Yes, start Claude in the cloud**. Your yes counts for all later tasks on that computer.
+
+Regular Staff then makes two things for you:
+
+- **In your Claude account, a scheduled task** for each project and model. It is switched off and never starts by itself. Regular Staff uses it to start the Worker.
+- **On your GitHub account, the private project `regular-staff-answers`.** The answers of your Workers come back through it. Keep it private, because Regular Staff sends nothing while it is public. If you let Claude see only some of your projects, add this one too.
+
+## What a Worker can do there
+
+- **It pushes its code by itself.** A Worker in Claude's cloud or Codex Cloud can push to GitHub without a question, also if you set GitHub to **Ask before changes** in Connections.
+- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`. If the answers of one project must stay apart, run that project somewhere else, for example on your own computer.
+
+## How it feels different
+
+- **You see the answer, and not each step.** The chat shows what the Worker says at the end of its turn, and what it asks Regular Staff to do.
+- **Your message waits for the end of the turn.** The Worker reads it then.
+- **Stop works a little differently with Claude.** Regular Staff does nothing more that this turn asks for. Claude goes on to the end of its turn, and can still push its code in that time.
+- **It works with text and code.** For work with pictures or other files, use your own computer or a cloud computer.
+- **The model stays the same.** To change it, restart the Worker.
+
+If you close your laptop, the Worker goes on with its turn. What it asks for and the next turn wait until your laptop is open again. For work all night, put your whole staff in the cloud: Does my computer have to stay on?
+
+## Or a computer of its own
+
+A cloud computer is a whole computer for one task or Manager. You pay for it at Fly.io, it runs other agents too, and it works with all kinds of files. Claude's cloud and Codex Cloud need only your plan.
 
 ---
 
@@ -2848,7 +2909,7 @@ For a different job or different weekdays, tell the Manager or The Boss that set
 
 In the example, the Worker fixes the broken links and shows you the changes in Review. When you trust the work, tell the Manager: "Check the link fixes yourself, and tell me only if something is strange." Then the job runs each Monday, and you do nothing.
 
-A direct Worker start needs the last Worker to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
+A direct Worker start needs the last Worker to be finished. If a card from last Monday still waits for you, or you saved that work for later, the schedule skips this Monday and says why.
 
 ## When you do not know the time
 
@@ -3181,6 +3242,8 @@ The modes have the names that the program itself gives them. Each one says in a 
 
 Claude Code and Codex start in the mode that goes ahead, so you are asked about a plan, a design or a result, and not about each command. In another mode, the question waits for you in Review, and the work goes on after your answer.
 
+A Worker in Claude's cloud or Codex Cloud works on the computers of its maker, so these modes do not count there, and it pushes its code without a question.
+
 When a program asks you first, this goes with it:
 
 - A new or changed command asks once.
@@ -3318,7 +3381,7 @@ Two things come back in their own way: push your code to GitHub, and sign in to 
 
 You see a **Backup failed** notification, or work that was there is gone or does not open.
 
-**Change nothing, and ask first.** Do not move, delete or replace any file in the Regular Staff folder. Write to us on the [support page](https://github.com/khushal-jagota/panels/issues) and say what you see. The page is public, so leave out private things and do not attach your files.
+**Change nothing, and ask first.** Do not move, delete or replace any file in the Regular Staff folder. Write to us on the [support page](https://github.com/regularstaff/regular-staff/issues) and say what you see. The page is public, so leave out private things and do not attach your files.
 
 Going back to a copy is a repair, not an undo. The record returns to the time of the copy, and you lose what you and your agents wrote in it after that. Regular Staff must be stopped while this happens.
 
@@ -3326,46 +3389,69 @@ Going back to a copy is a repair, not an undo. The record returns to the time of
 
 The nightly copies are next to your work, on the same computer. A copy of the whole Regular Staff folder, somewhere else, lets you go on if that computer is lost.
 
-- On a Mac, the folder is `~/Library/Application Support/PanelsHome`. Include it in your usual backup, for example Time Machine.
-- In the cloud, on a server that you set up as in Install it, the folder is `/home/panels/.local/share/panels-home`. These commands stop Regular Staff, put the folder into one file, and start it again. Your agents do not work while it is stopped.
+- On a Mac, the folder is `RegularStaff` in `~/Library/Application Support`. If you do not see it there, it is called `PanelsHome`. Include it in your usual backup, for example Time Machine.
+- In the cloud, on a server that you set up as in Install it, a few commands put the folder into one file.
+
+First tell the server which names your Regular Staff uses. Run `ls /home` there. If it shows `regularstaff`, run this line:
 
 ```sh
-sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
-sudo tar -C /home/panels/.local/share/panels-home -cf regular-staff.tar .
-sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
+NAME=regularstaff FOLDER=/home/regularstaff/.local/share/regular-staff-home SERVICE=com.regularstaff.home
+```
+
+If it shows `panels`, you set up the server with an earlier version, and it keeps its names. Run this line:
+
+```sh
+NAME=panels FOLDER=/home/panels/.local/share/panels-home SERVICE=com.panels.home
+```
+
+Then, in the same window, run these commands. They stop Regular Staff, make the file `regular-staff.tar`, and start Regular Staff again. Only your account on the server can open the file. Your agents do not work while it is stopped.
+
+```sh
+sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
+sudo install -m 600 -o "$(id -un)" /dev/null regular-staff.tar
+sudo tar -C $FOLDER -cf regular-staff.tar .
+sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
 ```
 
 Keep the copy as safe as the computer itself, because it holds your keys and sign-ins. Your code is not in it, so push your code to GitHub or another place. Regular Staff removes the files of a Ticket seven days after it ends, so save the ones that you want to keep.
 
 ## Move to a new server
 
-These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are for Linux.
+These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. The copy goes back under the same names that it had on the old server. These steps are for Linux.
 
 1. Make sure that you have your copy, and that the old server is off.
 2. In Tailscale, remove the old server.
-3. Give the new server the same name as the old one, and install Regular Staff. The address then stays the same.
-4. Copy `regular-staff.tar` to the new server.
-5. Put your folder in the place of the new one:
+3. Take a new server that has no Regular Staff yet, and give it the same name as the old one. The address then stays the same.
+4. If the old server showed `panels` in `/home`, run these two commands on the new server before you install. The setup then uses the same names again. If it showed `regularstaff`, go on with step 5.
 
 ```sh
-sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
-sudo mv /home/panels/.local/share/panels-home /home/panels/.local/share/panels-home.new
-sudo mkdir -m 700 /home/panels/.local/share/panels-home
-sudo tar -C /home/panels/.local/share/panels-home -xpf regular-staff.tar
-sudo chown -R panels:panels /home/panels/.local/share/panels-home
-sudo systemctl --user -M panels@ daemon-reload
-sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
+sudo useradd --create-home --shell /bin/bash panels
+sudo -u panels mkdir -p /home/panels/.local/share/panels-home
+```
+
+5. Install Regular Staff on the new server.
+6. Copy `regular-staff.tar` to the new server.
+7. On the new server, run the line with your names from [the part above](#keep-a-copy-for-a-new-computer). Then, in the same window, put your folder in the place of the new one:
+
+```sh
+sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
+sudo mv $FOLDER $FOLDER.new
+sudo mkdir -m 700 $FOLDER
+sudo tar -C $FOLDER -xpf regular-staff.tar
+sudo chown -R $NAME:$NAME $FOLDER
+sudo systemctl --user -M $NAME@ daemon-reload
+sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
 ```
 
 After a minute, open your address. Your joined machines connect by themselves.
 
 ### If the new server has another name
 
-The setup prints a new address. Put it in Regular Staff before you open it:
+The setup prints a new address. Put it in Regular Staff before you open it, in the same window as before:
 
-1. Run `sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service`.
-2. Open `/home/panels/.local/share/panels-home/data/config.yaml` as root, for example with `sudo nano`. Change the address after `trusted_ingress_canonical_origin` to the new one, and save.
-3. Run `sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service`.
+1. Run `sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service`.
+2. Run `sudo nano $FOLDER/data/config.yaml`. Change the address after `trusted_ingress_canonical_origin` to the new one, and save.
+3. Run `sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service`.
 4. In Settings, open **Machines**. For each joined machine, copy the line that it shows and run it on that machine.
 
 ---
@@ -3408,7 +3494,7 @@ All your agents use your account: The Boss, your Managers and your Workers. They
 
 Your work is safe and waits for you. The agent stops and says that the limit was reached, and when it resets if your AI company says so.
 
-A Worker that stopped this way shows an error and waits for you. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same Ticket and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
+A Worker that stopped this way shows **Stuck** and waits for you. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same Ticket and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
 
 If you cannot wait, choose another model that still has room in the chat with The Boss or a Manager. They can restart the Worker on it for you.
 
@@ -3428,7 +3514,7 @@ It tells you how much more work you can give out. For another agent, look at the
 
 - **Use a second AI company.** Claude and Codex each have their own limits, so your staff can use both. AI accounts shows how.
 - **Give simple work a smaller model.** In Settings, you choose the model for The Boss, for Managers and for each type of Worker. A lower reasoning effort, how long the model thinks, uses less too. For Managers and Workers, the choice applies to new ones.
-- **Put the important work first.** If a limit is near, open a Worker that can wait and choose **Move to backlog**. Bring it back after the reset.
+- **Put the important work first.** If a limit is near, open a Worker that can wait and choose **Save for later**. Bring it back after the reset.
 - **Read the plan of a big job.** One sentence from you there shapes all the work that follows. Choose what to review and Write a good Brief help.
 
 ---
@@ -3451,7 +3537,7 @@ Your Mac can work too. Say yes when the app asks "Should agents work on this Mac
 
 ## A cloud computer for one task
 
-One task can have a computer of its own in the cloud. Say: "Run this task in the cloud." Regular Staff makes the computer, and it goes away when the task is done. If you close your laptop, it goes on for a time with the step that is running, and the next step starts when your laptop is open again. See Cloud computers.
+One task can have a computer of its own in the cloud. Say: "Run this task in the cloud." Regular Staff makes the computer, and it goes away when the task is done. If you close your laptop, it goes on for a time with the step that is running, and the next step starts when your laptop is open again. See Cloud computers. With a Claude or ChatGPT plan, a task can also use the computers of Anthropic or OpenAI. See Claude's cloud and Codex Cloud.
 
 ## On your Mac
 
@@ -3534,7 +3620,7 @@ The terms of your plan still apply: [Anthropic's](https://www.anthropic.com/lega
 
 **See what is left.** Open Settings, Usage, Limits. It shows each account that your agents use, and how much it has left. Press Refresh for new figures.
 
-**If you reach a limit,** the agent stops and says so, often with the time when the limit resets. After that time, send it a message. On a Worker that shows **Errored**, press **Restart and retry**. You can also choose another model.
+**If you reach a limit,** the agent stops and says so, often with the time when the limit resets. After that time, send it a message. On a Worker that shows **Stuck**, press **Restart and retry**. You can also choose another model.
 
 For other agents and for API keys, see AI accounts.
 
@@ -3612,9 +3698,9 @@ A long command that the agent runs in the background can go on after the agent s
 
 **If it went the wrong way,** tell it what to do instead. On a computer, you can do both in one step: while the agent works, write your correction, choose **Send now** and send it. On iPhone, press the stop button first, then write. Talk to an agent explains the other ways to send a message.
 
-**If you want the work later,** stop the Worker first. Then open its ••• menu and choose **Move to backlog**. Regular Staff starts no next step for it until you choose **Resume**. The backlog alone does not stop work that already runs.
+**If you want the work later,** stop the Worker first. Then open its ••• menu and choose **Save for later**. Regular Staff starts no next step for it until you choose **Resume**. This alone does not stop work that already runs.
 
-**If you do not want the work at all,** choose **Delete Worker…** in the same menu. It stops the Worker and removes its files and any work that it did not push. You cannot undo this. Tickets says more about both.
+**If you do not want the work at all,** choose **Delete task…** in the same menu. It stops the Worker and removes its files and any work that it did not push. You cannot undo this. Tickets says more about both.
 
 ---
 
@@ -3632,7 +3718,7 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 
 - **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. Permissions shows how to choose what it can reach.
 - **See each change before it goes in.** Tell The Boss: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
-- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**.
+- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**. Workers in Claude's cloud or Codex Cloud push without that question, so give such a project to a Worker on your own computer.
 
 When you add the Coding package, its Manager asks what must always wait for you. That is a good time to say all this.
 
@@ -4570,7 +4656,7 @@ Your work is safe. The request, the results and your decisions stay saved on the
 
 Find what you see below. If an agent finished and the result is wrong, send it back in Review.
 
-## A Worker says Errored
+## A Worker says Stuck
 
 Something stopped this Worker. Open it and click the red line. It usually says why.
 
@@ -4601,14 +4687,14 @@ If you reached a usage limit, you can wait, or choose another model in the box w
 
 ## Nothing moves
 
-Nothing is red, and nothing happens. Often the work is waiting. Point at the Worker in the sidebar, and a small card says where it stands. A Worker that is blocked or backlogged is not in the sidebar. You find it on the page of its Manager.
+Nothing is red, and nothing happens. Often the work is waiting. Point at the Worker in the sidebar, and a small card says where it stands. A Worker that is blocked or saved for later is not in the sidebar. You find it on the page of its Manager.
 
 | It says | What it means | What to do |
 | --- | --- | --- |
-| Needs User review | It waits for you. | Open Review. |
+| Needs your review | It waits for you. | Open Review. |
 | Needs Manager review | It waits for a Manager. | Wait, or ask the Manager. |
 | Blocked | It waits for another Ticket. | Look at that one. |
-| Backlogged | Somebody paused it. | Open its menu and choose **Resume**. |
+| For later | Somebody paused it. | Open its menu and choose **Resume**. |
 | Waiting for a computer, by its name | That computer is away. | Wake it, and check that it is online. |
 | Idle | The Worker is at rest. | Write to it and ask what it needs. |
 
@@ -4627,7 +4713,7 @@ If only your device lost the connection, your agents go on working.
 
 Tell The Boss what you see. It can look at the work and restart a Worker that stopped.
 
-If The Boss cannot answer either, [write to us on GitHub](https://github.com/khushal-jagota/panels/issues). Say what you did, what you saw and what you expected. That page is public, so leave out names, code and keys, also in pictures.
+If The Boss cannot answer either, [write to us on GitHub](https://github.com/regularstaff/regular-staff/issues). Say what you did, what you saw and what you expected. That page is public, so leave out names, code and keys, also in pictures.
 
 ---
 
@@ -4636,6 +4722,13 @@ If The Boss cannot answer either, [write to us on GitHub](https://github.com/khu
 Address: https://regularstaff.com/docs/what-is-new
 
 What you can do now, with the newest first.
+
+## 30 December 2026
+
+- **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See Claude's cloud and Codex Cloud.
+- **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See Answer with a press.
+- **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See Talk to an agent.
+- **See what is new after each update.** A card at the bottom left opens **What has changed**. See Install it.
 
 ## 27 December 2026
 
@@ -4707,8 +4800,8 @@ Find your word here. The words are in groups, and the first group has the things
 
 ## Two names, one thing
 
-- **Worker** and **Ticket.** The Ticket is the job, and the Worker is the agent that does it, so the app shows both as a Worker. See Tickets.
-- **User** and you. On a screen, User means you, as in **Needs User review**. See Review.
+- **Worker** and **Ticket.** The Ticket is the job, and the Worker is the agent that does it, so the app shows both as one **task**. It calls your agents **staff**. See Tickets.
+- **User** and you. When your agents write to each other, they call you the User. See Review.
 - **Proposal** and result. A proposal is the result that a Worker hands in at the end of a stage. See Stages.
 - **Backend** and agent. A backend is the AI agent that does the thinking, such as Claude Code or Codex. See AI accounts.
 - **Chief** and The Boss. The commands that agents run call The Boss "chief". See The Boss.
@@ -4735,11 +4828,11 @@ These words tell you who must act.
 
 You:
 
-- **Needs User review.** A result waits for your yes. See Review.
-- **Needs User answer.** The agent asked you a question. See Review.
-- **Needs User permission.** The agent wants your yes before it does something. See Permissions.
-- **Paired.** This stage is a conversation, and the Worker needs your part in it. See Stages.
-- **Errored.** The Worker failed. See When something goes wrong.
+- **Needs your review.** A result waits for your yes. See Review.
+- **Needs your answer.** The agent asked you a question. See Review.
+- **Needs your permission.** The agent wants your yes before it does something. See Permissions.
+- **With you.** This stage is a conversation, and the Worker needs your part in it. See Stages.
+- **Stuck.** The Worker failed. See When something goes wrong.
 
 A Manager or The Boss:
 
@@ -4749,7 +4842,7 @@ Not you, for now:
 
 - **Working**, **Setting up** or **Running command.** The Worker is busy. See Workers.
 - **Blocked.** It waits for another Ticket. See Tickets.
-- **Backlogged.** It is paused until somebody presses **Resume**. See Tickets.
+- **For later.** It is paused until somebody presses **Resume**. See Tickets.
 - **Idle.** The Worker is at rest. If you expected more from it, see When something goes wrong.
 
 ## What you set up
@@ -4761,4 +4854,4 @@ Not you, for now:
 - **Script.** A small program of an agent that looks at a connected account on a timer. See Scripts that watch for you.
 - **Machine.** A computer that your agents work on. See More machines.
 - **Home.** Where your Regular Staff lives and your work is kept: your Mac, or your server in the cloud. See Does my computer have to stay on?
-- **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See Install it and Cloud computers.
+- **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See Install it and Cloud computers. **Claude's cloud** and **Codex Cloud** are the computers of Anthropic and OpenAI. See Claude's cloud and Codex Cloud.

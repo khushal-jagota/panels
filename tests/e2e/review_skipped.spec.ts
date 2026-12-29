@@ -192,11 +192,12 @@ async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: 
   await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 0)));
 }
 
-test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ signalServer, newContext }) => {
+test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ serverFactory, newContext }) => {
   // Each message is a card of its own, and one that arrives meanwhile goes below. The bar under a file
   // and each card act only on their own message. Only a real browser on a real server runs the cards, the file bar
   // and the live queue read together.
-  const server = signalServer;
+  // Live arrivals need a clock that advances with the browser.
+  const server = await serverFactory({ host: 'test_host', fakeNow: '' });
   const [ticket] = await waitingMessages(server, 1);
   const conversation = 'skipped-1';
   const folder = join(server.root, 'files', 'tickets', ticket, 'artifacts');
@@ -286,20 +287,28 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await page.locator('a[href="#/review"]').first().click();
   await expect(page.locator(FRONT).getByText('Unseen question four?')).toBeVisible();
   await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
+  await expect(cards.locator('[data-review-new-message]')).toHaveCount(0);
   await page.locator(`${TOP_LINE} [data-page-actions]`).click();
   await page.locator('[data-page-action="mark-all-read"]').click();
   await expect(final).toHaveText('All clear. Nothing to review.');
 
   // Risk: the answers of one message end the other one too, or its card says that another device ended it.
-  const form = (name: string) => `${name}?\n\n<div><form data-answers><label><input type="checkbox" name="${name}" value="Yes">Yes</label><label><input type="checkbox" name="${name} later" value="Yes">Later</label></form></div>`;
+  // The answers of large HTML go with the reply box. A small form has its own Send.
+  const form = (name: string, height = 0) => `${name}?\n\n<div style="min-height:${height}px"><form data-answers><label><input type="checkbox" name="${name}" value="Yes">Yes</label><label><input type="checkbox" name="${name} later" value="Yes">Later</label></form></div>`;
   await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Ferns'));
-  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Mosses'));
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Mosses', 400));
   await startReviewNew(page);
   await expect(cards).toHaveCount(2);
   const mosses = cards.filter({ hasText: 'Mosses?' }), ferns = cards.filter({ hasText: 'Ferns?' });
   await mosses.frameLocator('iframe').getByLabel('Yes').check();
-  await mosses.getByRole('button', { name: 'Send answers' }).click();
-  await expect(mosses.locator('[data-review-ended]')).toContainText('You answered this.');
+  await expect(mosses.locator('[data-composer] [data-answers-tile]')).toContainText('Mosses');
+  await expect(ferns.locator('[data-answers-tile]')).toHaveCount(0);
+  await mosses.getByRole('button', { name: 'Remove answers' }).click();
+  await expect(mosses.locator('[data-review-send]')).toBeDisabled();
+  await mosses.frameLocator('iframe').getByLabel('Later').check();
+  await expect(mosses.locator('[data-answers-tile]')).toContainText('Mosses later');
+  await mosses.locator('[data-review-send]').click();
+  await expect(mosses).toHaveCount(0);
   await captureSuccess(page, 'review-answered-message.png');
   await expect(ferns.locator('[data-review-ended]')).toHaveCount(0);
   await expect(ferns.locator('[data-review-reply]')).toBeVisible();
@@ -307,7 +316,11 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await startReviewNew(page);
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText('Ferns?');
-  await cards.locator('[data-review-mark-read]').click();
+  await ferns.frameLocator('iframe').getByLabel('Yes').check();
+  await expect(ferns.locator('[data-answers-tile]')).toHaveCount(0);
+  await ferns.locator('[data-chat-page]').getByRole('button', { name: 'Send' }).click();
+  await expect(ferns.locator('[data-review-ended]')).toContainText('You answered this.');
+  await ferns.locator('[data-review-leave-ended]').click();
   await expect(final).toHaveText('All clear. Nothing to review.');
 
   // Finished elsewhere, the card does not come back: by a reply from another device that still waits

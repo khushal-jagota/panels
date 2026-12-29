@@ -64,6 +64,6 @@
   form { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
   h2 { font-size: var(--type-row); font-weight: var(--weight-title); color: var(--tone-strong); margin: 0; }
   p { color: var(--tone-secondary); margin: 0; }
-  .warning { color: var(--accent-attention); }
+  .warning { overflow-wrap: anywhere; color: var(--accent-attention); }
   footer { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 </style>

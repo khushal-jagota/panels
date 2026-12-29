@@ -361,13 +361,20 @@ export class Permissions {
   /** It counts for every chat that waits for this sign-in. False if the card waits for no sign-in. */
   private async decline_sign_in(card_id: string): Promise<boolean> {
     const { cards, database } = this.runtime;
-    const declined = database.read((sql) =>
-      pending_sign_ins(sql).find((card) => card.card_id === card_id),
-    );
+    const waiting = database.read((sql) => pending_sign_ins(sql));
+    const declined = waiting.find((card) => card.card_id === card_id);
     if (!declined) return false;
+    // A chat can ask while the answers go out, and the person did not see that request.
+    const seen = new Set(
+      waiting
+        .filter(
+          ({ service, known_account_id }) =>
+            service === declined.service && known_account_id === declined.known_account_id,
+        )
+        .map((card) => card.card_id),
+    );
     await cards.end_sign_ins(
-      (card) =>
-        card.service === declined.service && card.known_account_id === declined.known_account_id,
+      (card) => seen.has(card.card_id),
       DECLINED,
       (body) => (body.state = 'declined'),
     );

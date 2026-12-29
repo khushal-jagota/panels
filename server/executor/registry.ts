@@ -1,4 +1,6 @@
+import type { WireValue } from './contracts.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
+import { awaited_ticket_files } from '../tickets/data/index.ts';
 import type { WorkMoveOwner, WorkMoveSource } from '../work_moves/contracts.ts';
 import { begin_home_move } from '../work_moves/home_moves.ts';
 import type { HomeMove } from '../work_moves/home_moves.ts';
@@ -67,6 +69,22 @@ declare module 'fastify' {
 
 export type HomeExecutorRegistryOptions = Omit<HomeExecutorOptions, 'machine_id'>;
 
+/** What the home knows of each repository is newer than a checkout from an earlier stay. */
+function without_older_work(
+  { checkout_note, ...answer }: WorkMoveSource,
+  { published_revision, further }: WireValue<'WorkspaceRepository'>,
+): WorkMoveSource {
+  const known = new Set(
+    further?.flatMap((item) => (item.published_revision == null ? [] : [item.name])),
+  );
+  return {
+    ...answer,
+    ...(published_revision == null
+      ? checkout_note !== undefined && { checkout_note }
+      : { published_branch: null, published_revision: null }),
+    ...(answer.further && { further: answer.further.filter(({ name }) => !known.has(name)) }),
+  };
+}
 export class HomeExecutorRegistry {
   readonly db_path: string;
   private readonly database: Database;
@@ -182,12 +200,17 @@ export class HomeExecutorRegistry {
         owner_kind: owner.kind,
         owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
       });
-    const repository = this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
-    const source = await this.ask_work_move_source(machine_id, {
+    const { repository, never_worked_there } = this.database.read((sql) => ({
+      repository: read_ticket_workspace_repository(sql, owner.id),
+      never_worked_there: awaited_ticket_files(sql, owner.id) !== null,
+    }));
+    const answer = await this.ask_work_move_source(machine_id, {
       owner_kind: 'ticket',
       owner_id: owner.id,
       repository,
     });
+    // Without the files of the last move, its checkout is from an earlier stay.
+    const source = never_worked_there ? without_older_work(answer, repository) : answer;
     // This names files for a person. It never decides about the move.
     const files_unsent = await this.get(machine_id)!
       .unsent_ticket_files(owner.id)

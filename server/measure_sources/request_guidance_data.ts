@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../cli/command_name.ts';
 export const CREATE = JSON.parse(`{
   "schema": {
     "$defs": {
@@ -66,9 +67,9 @@ export const CREATE = JSON.parse(`{
     }
   },
   "notes": [
-    "Replace placeholder IDs with existing records. Send this flat object to panels measure-source create on stdin. account is source metadata, not a credential.",
+    "Replace placeholder IDs with existing records. Send this flat object to ${CLI_COMMAND} measure-source create on stdin. account is source metadata, not a credential.",
     "responsible uses kind and id (not manager_id). The Boss uses {kind: chief, id: chief}; a Manager or Ticket uses its existing ID. Responsibility and Project authorization are checked by the existing writer.",
-    "Creation stores configuration only. Script submission, credentials, collection scheduling and runs are separate operations. Before writing a source script, read panels measure-source runtime --json, then panels measure-source schema script --json and panels measure-source schema run --json."
+    "Creation stores configuration only. Script submission, credentials, collection scheduling and runs are separate operations. Before writing a source script, read ${CLI_COMMAND} measure-source runtime --json, then ${CLI_COMMAND} measure-source schema script --json and ${CLI_COMMAND} measure-source schema run --json."
   ]
 }`) as Record<string, any>;
 
@@ -101,10 +102,8 @@ export const SCRIPT_DATA = JSON.parse(`{
 }`) as Record<string, any>;
 
 export const SCRIPT_NOTES = {
-  submission:
-    'Read the source first. Replace expected_revision with its current source_revision; send the object to panels measure-source submit-script SOURCE_ID on stdin. The text is nonempty top-level Python, saved immediately as a new active script revision.',
-  runtime:
-    "Before authoring or adapting the example, read panels measure-source runtime --json for request(url, credential_ref=None, method='GET', json_body=None, headers=None), context declarations, dated output helpers and coverage. Printing JSON is not output.",
+  submission: `Read the source first. Replace expected_revision with its current source_revision; send the object to ${CLI_COMMAND} measure-source submit-script SOURCE_ID on stdin. The text is nonempty top-level Python, saved immediately as a new active script revision.`,
+  runtime: `Before authoring or adapting the example, read ${CLI_COMMAND} measure-source runtime --json for request(url, credential_ref=None, method='GET', json_body=None, headers=None), context declarations, dated output helpers and coverage. Printing JSON is not output.`,
   requirements:
     'The scalar example requires an existing owned taken measure, a matching named credential and a real provider URL. It intentionally asserts no complete-period coverage. Run it with a test request before collecting retained values.',
 };
@@ -186,12 +185,10 @@ export const RUN_DATA = JSON.parse(`{
 }`) as Record<string, any>;
 
 export const RUN_NOTES = {
-  submission:
-    'Read the source first. Replace expected_script_revision with active_script.revision, not source_revision. Send the object to panels measure-source request-run SOURCE_ID on stdin, then inspect its run ID with panels measure-source run-show RUN_ID --json.',
+  submission: `Read the source first. Replace expected_script_revision with active_script.revision, not source_revision. Send the object to ${CLI_COMMAND} measure-source request-run SOURCE_ID on stdin, then inspect its run ID with ${CLI_COMMAND} measure-source run-show RUN_ID --json.`,
   history:
     "history may be omitted or null; both default to None. A supplied object requires first_date and last_date as inclusive ISO calendar dates, with first_date not after last_date. The script receives context['history']; the runtime does not fetch or fill history automatically. Replace example dates with the desired date window.",
-  execution:
-    'test returns candidates without publishing observations or collection health. collection atomically publishes the accepted supplied dates. Both modes execute the stored script and may request its named credentials. Read panels measure-source runtime --json for script helpers, context, output declarations and coverage facts.',
+  execution: `test returns candidates without publishing observations or collection health. collection atomically publishes the accepted supplied dates. Both modes execute the stored script and may request its named credentials. Read ${CLI_COMMAND} measure-source runtime --json for script helpers, context, output declarations and coverage facts.`,
 };
 
 export const RUN: Record<string, any> = { ...RUN_DATA, notes: Object.values(RUN_NOTES) };

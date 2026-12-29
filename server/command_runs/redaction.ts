@@ -39,8 +39,9 @@ export class RunSecrets {
     return Math.max(0, ...this.values.map(({ bytes }) => started(text, bytes)));
   }
   /**
-   * Every byte range of `text` that is part of a value, merged, so overlapping or nested values
-   * are masked whole. With `partial_tail`, the end of `text` that starts a value is masked too.
+   * Every byte range of `text` that is part of a value. Overlapping or nested values merge, so
+   * they are masked whole. Values that only touch stay apart, as they do in two chunks. With
+   * `partial_tail`, the end of `text` that starts a value is masked too.
    */
   masked(text: Buffer, partial_tail: boolean): Masked[] {
     const found: Masked[] = [];
@@ -54,7 +55,7 @@ export class RunSecrets {
     const merged: Masked[] = [];
     for (const range of found) {
       const last = merged.at(-1);
-      if (last !== undefined && range.start <= last.end) last.end = Math.max(last.end, range.end);
+      if (last !== undefined && range.start < last.end) last.end = Math.max(last.end, range.end);
       else merged.push({ ...range });
     }
     return merged;

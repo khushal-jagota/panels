@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../cli/command_name.ts';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -180,7 +181,7 @@ export async function environment_restore(
             `(${error instanceof Error ? error.message : String(error)}). ` +
             'Machines and apps can refuse this home. ' +
             'If they do, stop this home and every other copy of it, then run ' +
-            '`panels environment take-over-machines`.\n';
+            `\`${CLI_COMMAND} environment take-over-machines\`.\n`;
         }
       },
     });

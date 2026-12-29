@@ -31,6 +31,10 @@
 .wrapped .leave{position:absolute;z-index:21;top:14px;right:14px;width:36px;height:36px}
 .wrapped button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .wrapped svg{display:block}
+.wrapped .found{display:inline-block}
+.wrapped .ask .x{top:50px}
+.wrapped .ask h1{font-size:48.7px;line-height:1.06}
+.wrapped .ask p{position:absolute;top:180px;font-size:16.7px;line-height:1.36;font-weight:600;color:var(--hi);text-wrap:wrap}
 .wrapped .hits .x{bottom:80px;display:flex;flex-direction:column}
 .wrapped .hits .n{margin-top:.5em}
 .wrapped .hits ol{list-style:none;padding:0;flex:1;display:grid;grid-template-rows:1.4fr 1fr 1fr 1fr 1fr;gap:9px;margin-top:20px;min-height:0;position:relative;z-index:4}
@@ -46,8 +50,10 @@
 .wrapped .q{position:absolute;z-index:2;inset:62px 12px 76px;display:grid;gap:7px;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;grid-template-rows:repeat(var(--rows),1fr) 1.5fr}
 .wrapped .q>div{position:relative;border-radius:12px;padding:12px 14px;overflow:hidden;background-color:var(--b);color:var(--f);background-blend-mode:overlay;box-shadow:0 2px 6px #0005;display:flex;flex-direction:column;justify-content:flex-end}
 .wrapped .q>div::after{content:"";position:absolute;inset:5px;border:1.4px dashed currentColor;opacity:.4;border-radius:8px;pointer-events:none}
-.wrapped .q b{display:block;font-size:clamp(19px,min(5.8cqw,3.6cqh),40px);line-height:1.04}
-.wrapped .q small{font-size:clamp(12.5px,min(3.4cqw,2cqh),16px);line-height:1.22;font-weight:600;margin-top:3px;max-width:56%}
+.wrapped .q b{display:block;font-size:calc(clamp(19px,min(5.8cqw,3.6cqh),40px)*var(--fit,1)*var(--value,1));line-height:1.04;max-width:var(--room,none)}
+.wrapped .q .whole b{white-space:nowrap}
+.wrapped .q .breaks>*{overflow-wrap:anywhere}
+.wrapped .q small{font-size:calc(clamp(12.5px,min(3.4cqw,2cqh),16px)*var(--fit,1));line-height:1.22;font-weight:600;margin-top:3px;max-width:min(62%,var(--room,56%))}
 .wrapped .q .you{grid-column:1/-1}
 .wrapped .q .you b{max-width:64%;text-wrap:balance}
 .wrapped .name{position:absolute;z-index:2;left:24px;top:15px;font:400 28px/1.2 WrappedSerif}

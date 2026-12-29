@@ -103,6 +103,12 @@ export class UserInputOption {
   }
 }
 
+/**
+ * A question with this ID takes an answer only from the User. An agent above the Ticket can answer
+ * each other question. Machine code and saved events carry the ID already, so they need no new field.
+ */
+export const ONLY_THE_USER_QUESTION = 'only_the_user';
+
 export class UserInputQuestion {
   readonly question_id: string;
   readonly header: string;

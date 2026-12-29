@@ -40,6 +40,7 @@ export class GatewayOutbox {
     ticket_id: string | null,
     /** A command that an agent waits for must not run late. */
     runs_late = false,
+    keep_answer = false,
   ): Promise<QueuedEnvelope> {
     const existing = this.store.lookup(submission_id);
     if (existing !== null) return row_envelope(this.store.sender_id, existing);
@@ -47,6 +48,7 @@ export class GatewayOutbox {
       JSON.stringify({
         payload: as_object(write, 'CliWrite'),
         ...(write.operation === 'cli.request' && !runs_late ? { relayed_at_ms: Date.now() } : {}),
+        ...(keep_answer ? { keep_answer } : {}),
       }),
     );
     const row = this.store.append(
@@ -69,6 +71,9 @@ export class GatewayOutbox {
     return row === null
       ? null
       : { envelope: row_envelope(this.store.sender_id, row), receipt: row_receipt(row) };
+  }
+  forget_answer(submission_id: string): void {
+    this.store.forget_answers({ submission_id });
   }
   /** The HTTP sender calls this only from OutboxStore.acknowledge's committed callback. */
   notify_confirmed(receipt: AcceptanceReceipt): void {

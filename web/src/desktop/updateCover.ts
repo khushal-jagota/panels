@@ -23,6 +23,13 @@ export function desktopUpdateCover(native: DesktopUpdateView | undefined, error:
       return { phase: "done", ...(words.done ?? { title: "Updated.", lead: "Opening Regular Staff." }),
         detail: version ? `Version ${version}` : null };
     case "check_issue":
+      if (native.status?.state === "not_checked" || (native.status?.state === "check_unavailable" && !native.status.detail)) {
+        return {
+          phase: "failed", title: native.retry ? "Regular Staff cannot check for updates right now." : "The home could not check for updates.",
+          lead: "Your work is safe.", detail: "Regular Staff will check again automatically.",
+          retry: native.retry ? words.failed.retry : undefined, continue: words.failed.continue,
+        };
+      }
       return {
         phase: native.status?.state === "updating" && !native.retry ? "settled" : "failed",
         title: "Check for Updates", lead: native.detail,
@@ -31,7 +38,7 @@ export function desktopUpdateCover(native: DesktopUpdateView | undefined, error:
     case "failed":
       return {
         phase: "failed", title: native.mac ? `The ${updateApp} did not update` : words.failed.title,
-        lead: native.restored ? words.failed.restored : native.status?.attempt?.state === "failed" ? words.failed.not_restored ?? "" : "",
+        lead: native.restored ? "Your work is safe. You can keep working in the previous version." : native.status?.attempt?.state === "failed" ? words.failed.not_restored ?? "" : "",
         detail: native.detail, retry: native.retry ? words.failed.retry : undefined, continue: words.failed.continue,
       };
     case "unavailable":

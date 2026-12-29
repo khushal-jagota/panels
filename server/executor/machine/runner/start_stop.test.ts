@@ -23,10 +23,13 @@ import {
 } from '../../../conversation/backends/contracts.ts';
 import { git } from '../../../ticket_workspaces/filesystem/shared.ts';
 import { cleanup_local_workspaces } from '../../../ticket_workspaces/filesystem.ts';
-import { RETENTION_SECONDS } from '../../../ticket_workspaces/contracts.ts';
+import {
+  added_repository_notice,
+  RETENTION_SECONDS,
+} from '../../../ticket_workspaces/contracts.ts';
 import { failure_reason } from './logic/failure_reason.ts';
 import { Deferred } from '../../../core/deferred.ts';
-import { ChildProcess } from 'node:child_process';
+import { ChildProcess, type SpawnOptions } from 'node:child_process';
 import { BackendLaunchGuard } from './backend_launch_guard.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import {
@@ -45,6 +48,7 @@ import { dispatch_command } from './commands.ts';
 import { MachineChildState } from './state.ts';
 import { MachineNativeChildren } from './start_stop.ts';
 import { localize_start } from './localization.ts';
+import { answer_ticket_code } from './ticket_code.ts';
 import { agent_home_text } from '../../../agent_homes/agent_home.ts';
 import type { ChildCommand, StartRun } from '../../wire.generated.ts';
 import { worker_ticket_id } from '../../../worker_supervision/logic/worker_launch.ts';
@@ -516,6 +520,8 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       child_id: 'child',
       conversation_id: 'conversation',
     };
+    let gate: string | null = null;
+    const switches: { locked: boolean }[] = [];
     const options = {
       ...native_fixture_options({
         paths,
@@ -532,7 +538,13 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       workspace_git: {
         children: {
           signal: new AbortController().signal,
-          spawn: children.spawn.bind(children),
+          spawn: ((command: string, args: string[], spawn_options: SpawnOptions) => {
+            if (gate === null || !args.includes('switch'))
+              return children.spawn(command, args, spawn_options);
+            switches.push({ locked: options.workspace_lock.locked });
+            const held = 'while [ ! -e "$0" ]; do sleep 0.02; done; exec "$@"';
+            return children.spawn('sh', ['-c', held, gate, command, ...args], spawn_options);
+          }) as typeof children.spawn,
           seal: children.seal.bind(children),
           settled: children.settled.bind(children),
         },
@@ -740,6 +752,74 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       { notice_text: 'Repository one.' },
       { notice_text: 'Repository two.' },
     ]);
+    // Risk: a Reviewer that starts during an add downloads it again inside the lock that every start
+    // needs, and the running Worker never hears of the repository.
+    const before_adds = events.splice(0);
+    const further: { name: string; repository_url: string; default_branch: string }[] = [];
+    const added = (name: string) =>
+      answer_ticket_code(
+        {
+          ticket_id,
+          operation: 'prepare',
+          repository: { ...managed_start.workspace_repository!, further },
+          notice: added_repository_notice(name),
+        },
+        new AbortController().signal,
+        {
+          ticket_folders: paths.ticket_folders,
+          workspace_lock: options.workspace_lock,
+          workspace: { git_execution: options.workspace_git },
+          tell_worker: (id, words) => owner.tell_worker(id, words),
+        },
+      );
+    const review = async (conversation_id: string) => {
+      const reviewer = { ...reference, child_id: conversation_id, conversation_id };
+      const materials = managed_start.resolved_start.role_materials!;
+      await owner.start(
+        reviewer,
+        {
+          ...managed_start,
+          workspace_repository: { ...managed_start.workspace_repository!, further: [...further] },
+          resolved_start: {
+            ...managed_start.resolved_start,
+            conversation_id,
+            role_materials: {
+              ...materials,
+              identity_environment_variables: [
+                ...materials.identity_environment_variables!,
+                ['PLAN_ACTOR', 'reviewer'],
+              ],
+            },
+          },
+        },
+        () => {},
+      );
+      await owner.stop_child(reviewer, () => {});
+      owner.retire(reviewer);
+    };
+    for (const first of ['add', 'review'] as const) {
+      const name = `during-${first}`;
+      further.push({ name, repository_url: remote, default_branch: 'main' });
+      gate = join(root, `gate-${name}`);
+      switches.length = 0;
+      const begin = { add: () => added(name), review: () => review(name) };
+      const one = begin[first]();
+      await vi.waitFor(() => expect(switches).toHaveLength(1), 5_000);
+      const other = begin[first === 'add' ? 'review' : 'add']();
+      // Long enough for a second download to begin. It would wait at the gate too.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      writeFileSync(gate, '');
+      const results = await Promise.all([one, other]);
+      gate = null;
+      expect(results[first === 'add' ? 0 : 1]).toMatchObject({ error: null });
+      expect(switches).toEqual([{ locked: false }]);
+      expect(await readFile(join(ticket_home, name, 'README.md'), 'utf8')).toBe('hello\n');
+      expect(await saved()).toBe(added_repository_notice(name));
+      await send('write_prompt', name);
+      expect(heard.at(-1)).toBe(`${added_repository_notice(name)}\n\n${name}`);
+      await vi.waitFor(async () => expect(await saved()).toBeNull());
+    }
+    events.splice(0, events.length, ...before_adds);
     const cloned = child.localized_start;
     expect(events).toEqual(
       process.platform === 'linux'

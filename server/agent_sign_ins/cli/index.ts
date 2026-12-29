@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../../cli/command_name.ts';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit as emit_text, send } from '../../cli/http.ts';
 import { read_text } from '../../cli/input.ts';
@@ -25,7 +26,7 @@ export async function run_agent_sign_in_command(inv: Invocation): Promise<Comman
       return emit_text(
         answer,
         as_json,
-        `Open this link and sign in. If the last page does not open, copy its address and give it to: panels agent-sign-in finish ${backend}\n${answer.address}`,
+        `Open this link and sign in. If the last page does not open, copy its address and give it to: ${CLI_COMMAND} agent-sign-in finish ${backend}\n${answer.address}`,
       );
     }
     case 'finish': {

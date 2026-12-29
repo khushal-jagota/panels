@@ -2,11 +2,11 @@ import type { Avatar } from "../../server/managers/logic/avatar";
 import type { AvatarMotion } from "../src/lib/avatars/motion";
 import { felt_face } from "./felt_face";
 
-interface Story { away(): void }
+interface Story { away(): void; /** How many seconds the page that shows now needs. */ needs(): number }
 /** `site/performance-review/player.js` gives this. The same player is in the package that a person downloads. */
 declare global { interface Window { play_review?: (host: HTMLElement, story: unknown) => Promise<Story> } }
 
-const PAGE_MS = 5200, LONG_PAGE_MS = 6800, ANSWER_MS = 2600, EMPTY_WALL = 510, ADDRESS = "https://regularstaff.com/review";
+const ANSWER_MS = 2600, EMPTY_WALL = 510, ADDRESS = "https://regularstaff.com/review";
 const phone = matchMedia("(max-width:700px)"), stacked = matchMedia("(max-width:1100px)"), calm = matchMedia("(prefers-reduced-motion: reduce)");
 const stages = [...document.querySelectorAll<HTMLElement>(".stage")];
 
@@ -30,11 +30,10 @@ let story: Story | undefined, playing: HTMLElement | undefined, touched = false,
 function turn_later(): void {
   clearTimeout(timer);
   if (touched || calm.matches) return;
-  const long = playing?.querySelector(".hits[aria-hidden=false],.end[aria-hidden=false]");
   timer = window.setTimeout(() => {
     if (in_view && !document.hidden) playing?.querySelector<HTMLElement>("[data-next]")?.click();
     turn_later();
-  }, long ? LONG_PAGE_MS : PAGE_MS);
+  }, story!.needs() * 1000);
 }
 const text = fetch("./performance-review/story.json").then((answer) => answer.json());
 async function play(): Promise<void> {

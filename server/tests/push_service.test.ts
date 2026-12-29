@@ -32,6 +32,7 @@ import { failed_reply_tag } from '../notifications/logic/failed_reply.ts';
 import { live_activity_payload } from '../notifications/payload.ts';
 import { is_possible_generation } from '../notifications/logic/live_activity.ts';
 import { ServiceSender } from '../notifications/service_sender.ts';
+import { free_loopback_port } from '../testing/free_port.ts';
 import { open_alert } from '../notifications/testing/open_alert.ts';
 
 const DAY = 24 * 3600 * 1000;
@@ -764,6 +765,12 @@ test('health tells apart the database, the sender, the key and Apple', async () 
 
 test('the front starts the sender from its text, and again for a new version or after a stop', async () => {
   let child: ChildProcess | undefined;
+  // The start is not asynchronous, so the ports are chosen before it.
+  const ports = [
+    await free_loopback_port(),
+    await free_loopback_port(),
+    await free_loopback_port(),
+  ];
   let port = 0;
   let starts = 0;
   const requests: string[] = [];
@@ -773,8 +780,7 @@ test('the front starts the sender from its text, and again for a new version or 
       return child !== undefined;
     },
     start({ entrypoint, env }: { entrypoint: string[]; env: Record<string, string> }) {
-      starts++;
-      port = 20_000 + Math.floor(Math.random() * 20_000);
+      port = ports[starts++]!;
       const [text] = entrypoint.slice(-1);
       const command = [...entrypoint.slice(1, -1), text.replace('serve(8080,', `serve(${port},`)];
       child = spawn(process.execPath, command, { env, stdio: 'ignore' });

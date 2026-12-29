@@ -23,6 +23,8 @@ The modes have the names that the program itself gives them. Each one says in a 
 
 Claude Code and Codex start in the mode that goes ahead, so you are asked about a plan, a design or a result, and not about each command. In another mode, the question waits for you in [[Review]], and the work goes on after your answer.
 
+A Worker in [[Claude's cloud and Codex Cloud|Claude's cloud or Codex Cloud]] works on the computers of its maker, so these modes do not count there, and it pushes its code without a question.
+
 When a program asks you first, this goes with it:
 
 - A new or changed command asks once.

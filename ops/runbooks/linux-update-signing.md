@@ -6,10 +6,10 @@ The app must verify the exact bytes of the Linux update list before trusting the
 
 After the User agrees, replace both occurrences of COMMIT with the same full reviewed Git commit ID. Check that the script at that link matches the reviewed file. Use only before the app contains keys.
 
-> Open [the reviewed setup file](https://github.com/khushal-jagota/panels/blob/COMMIT/scripts/linux-keys). The same commit appears in the command. In Terminal on the Mac, run this once and send the two public lines.
+> Open [the reviewed setup file](https://github.com/regularstaff/regular-staff/blob/COMMIT/scripts/linux-keys). The same commit appears in the command. In Terminal on the Mac, run this once and send the two public lines.
 >
 > ```sh
-> (s=$(curl -fsS https://raw.githubusercontent.com/khushal-jagota/panels/COMMIT/scripts/linux-keys) && /bin/sh -c "$s")
+> (s=$(curl -fsS https://raw.githubusercontent.com/regularstaff/regular-staff/COMMIT/scripts/linux-keys) && /bin/sh -c "$s")
 > ```
 
 The User runs setup in person. Agents must never run it with real keys. Allow about two minutes. Check for Passwords, the standard Regular Staff machine installation or Node 22+, and GitHub CLI access to manage environments and secrets. Keep the spare in a personal Passwords entry. Do not send private keys or sign-in details.
@@ -26,7 +26,7 @@ If the signing key is lost, run `sh scripts/linux-keys --reserve` in the trusted
 
 ## Release job requirements
 
-Use an isolated hosted job for a push to `refs/heads/main` in `khushal-jagota/panels`. Use the trusted commit and its archive. Name the environment `linux-update-signing` with exactly one deployment branch rule for `main` and no tags. Do not run pull request code or manual inputs. Protect all workflows on main that can name this environment.
+Use an isolated hosted job for a push to `refs/heads/main` in `regularstaff/regular-staff`. Use the trusted commit and its archive. Name the environment `linux-update-signing` with exactly one deployment branch rule for `main` and no tags. Do not run pull request code or manual inputs. Protect all workflows on main that can name this environment.
 
 Give only the signing step access to `LINUX_UPDATE_SIGNING_KEY`. With shell tracing off, pipe the base64 PKCS#8 value from that step’s environment to the standard input of `node scripts/sign-linux-update.mjs latest-linux.yml`. Save standard output as `latest-linux.yml.sig` (64 raw bytes). Never put the secret in arguments, output, artifacts or files.
 

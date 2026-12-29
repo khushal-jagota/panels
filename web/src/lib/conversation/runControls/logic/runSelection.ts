@@ -191,12 +191,18 @@ export function applyComposerRunSelectionIntent(
 /** v8 (8): the empty composer's one placeholder. */
 export const COMPOSER_PLACEHOLDER = "Write a message";
 export const ASK_REPLY_PLACEHOLDER = "Or write a reply";
+export const LISTED_ANSWERS_PLACEHOLDER = "Choose an answer above";
 
-export function composerPlaceholderFor(askWaiting: ComposerRunControlsInput["askWaiting"]): string {
+export function composerPlaceholderFor(
+  askWaiting: ComposerRunControlsInput["askWaiting"],
+  listedAnswersOnly = false
+): string {
   // v8 (8): one placeholder everywhere, in the pane and the dock: "Write a message". Under an
   // ask, the composer line is the place for an own answer, or for a message the turn will
   // read once it goes on. (The caller's role-named base is no longer shown.)
   // v15 (7): every ask (a question or a permission) says the same thing: "Or write a reply".
+  // A question with only listed choices takes no words, so its box does not ask for them.
+  if (listedAnswersOnly) return LISTED_ANSWERS_PLACEHOLDER;
   if (askWaiting !== null) return ASK_REPLY_PLACEHOLDER;
   return COMPOSER_PLACEHOLDER;
 }

@@ -198,7 +198,7 @@ export class KeptMessagePages {
     };
     // The earlier copy stays, but only a file that can still come is worth a new try.
     if (before && copy.missing + copy.too_large >= before.missing + before.too_large)
-      return { ...before, missing: copy.missing };
+      return { ...before, missing: copy.missing, too_large: copy.too_large };
     // Another agent can have written the file, and it can change after this copy.
     if ('address' in page)
       this.#database.write((tx) => {

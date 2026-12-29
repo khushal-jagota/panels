@@ -14,13 +14,14 @@
   import ReviewPageCharts from "./ReviewPageCharts.svelte";
   import "../proposalCard/card.css";
 
-  let { file, charts, facts, onact, onstop, message: messageBox }: {
+  let { file, charts, facts, onact, onstop, recipient, message: messageBox }: {
     file: string;
     charts: readonly ChartBlock[];
     facts: ReviewPageFacts;
     onact: (press: FrameAct, trigger: VirtualElement) => void;
     /** Why the page cannot show. `fits` is false when a larger window can help. */
     onstop: (why: string, fits: boolean) => void;
+    recipient: Snippet;
     message: Snippet;
   } = $props();
 
@@ -29,8 +30,11 @@
   /** The page gets the titles of all cards, so it must not load anything that can carry them away. */
   const POLICY = "default-src data: blob: 'unsafe-inline' 'unsafe-eval'";
   /* Without `break-inside`, WebKit measures with the heights that the rows had before their last change. */
-  const INSIDE = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>@layer panels{html,body{height:100%;overflow:hidden}body{display:block}:root{--clear-top:44px}[data-panels=figure]{display:inline-block;min-width:2ch;white-space:nowrap}}html[data-measured],html[data-measured] body{height:auto!important}html[data-measured] body>*{break-inside:avoid!important}</style><script>${inside}<\/script>`;
-  type Box = { line: number; left: number; top: number; width: number; height: number; color: string; fontFamily: string; fontSize: string };
+  const INSIDE = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>@layer panels{[data-panels=message] {
+    opacity:0!important; pointer-events:none!important; padding:0!important; border:0!important;
+    height:var(--message-height, 0px)!important; min-height:var(--message-height, 0px)!important; max-height:none!important;
+  }html,body{height:100%;overflow:hidden}body{display:block}:root{--clear-top:44px}[data-panels=figure]{display:inline-block;min-width:2ch;white-space:nowrap}}html[data-measured],html[data-measured] body{height:auto!important}html[data-measured] body>*{break-inside:avoid!important}</style><script>${inside}<\/script>`;
+  type Box = { left: number; top: number; width: number; height: number };
 
   /** Both return buttons stand where a person can press them. */
   let checked = $state(false);
@@ -49,8 +53,9 @@
   /** At the smallest scale, a longer text scrolls in this height and leaves the page above it whole. */
   let longest = $state<number | null>(null);
   /** A long message can make the page too tall. The page must not go while somebody writes. */
-  const writes = $derived(longest !== null || (!!box && box.height > box.line + 1));
   let messagePlace = $state<HTMLDivElement>();
+  let written = $state(0);
+  const writes = $derived(longest !== null || (written > 0 && !!messagePlace?.querySelector('[data-composer-shape="grown"]')));
   function keepPageWhole(): void {
     const text = messagePlace?.querySelector("textarea[data-review-reply]");
     if (!text || !box) return;
@@ -66,9 +71,15 @@
   $effect(() => { if (scale < SMALLEST) onstop("is too tall for this window", false); });
 
   let answer = $state.raw<((message: object) => void) | null>(null);
-  $effect(() => answer?.({ panels: "facts", facts: $state.snapshot(facts) }));
-  let written = $state(0);
-  $effect(() => { if (written) answer?.({ panels: "message", height: written / scale }); });
+  let sent = new Map<string, string>();
+  $effect(() => {
+    if (!answer) return;
+    const staff = facts.staff.map(({ face, ...one }) => sent.get(one.id) === face ? one : { ...one, face });
+    answer({ panels: "facts", facts: $state.snapshot({ ...facts, staff }) });
+    sent = new Map(facts.staff.map(({ id, face }) => [id, face]));
+  });
+  let recipientHeight = $state(0);
+  $effect(() => { if (written) answer?.({ panels: "message", height: written / scale, above: recipientHeight / scale, grown: writes }); });
 
   let places = $state.raw<ChartPlace[]>([]);
   let sizes = $state.raw<Record<string, ChartSize>>({});
@@ -109,7 +120,11 @@
       hasFont = data.fonts > 0;
       fit(height / scale, messageWent);
       if (Math.abs(measured.window - height / scale) <= 2) keepPageWhole();
-      answer ??= say;
+      // A new document in the same frame has no portraits, even when the facts have not changed.
+      if (data.first) {
+        sent.clear();
+        answer = (message) => say(message);
+      }
     } else if (data?.panels === "missing" && Array.isArray(data.names)) {
       if (data.names.length) onstop(`does not show ${data.names.join(" and ")}`, false);
       else checked = true;
@@ -121,8 +136,10 @@
   <SealedFrame id={file} title="Final page of Review" read={() => filedHtml(file)} isClosed={() => isClosedPage(file)} inside={INSIDE} {scale} {onact} {onsay} onstop={(why) => onstop(why, true)} />
   {#if charts.length}<ReviewPageCharts {charts} {places} {scale} windowSize={`${width} ${height}`} {onsize} onnumbers={() => { numbers = true; }} />{/if}
   {#if box}
-    <div bind:this={messagePlace} class="message" class:scrolls={longest !== null} style:--longest={`${longest}px`} style:left={`${box.left * scale}px`} style:bottom={`${height - (box.top + box.height) * scale}px`} style:width={`${box.width * scale}px`} style:min-height={`${box.height * scale}px`}
-      style:--box-line={`${box.line * scale}px`} style:--box-ink={box.color} style:--box-font={box.fontFamily} style:--box-size={box.fontSize}><div bind:clientHeight={written}>{@render messageBox()}</div></div>
+    <div data-review-page-message bind:this={messagePlace} class="message" class:scrolls={longest !== null} style:--longest={`${longest}px`} style:left={`${box.left * scale}px`} style:bottom={`${height - (box.top + box.height) * scale}px`} style:width={`${box.width * scale}px`}>
+      <div class="recipient" bind:clientHeight={recipientHeight}>{@render recipient()}</div>
+      <div bind:clientHeight={written}>{@render messageBox()}</div>
+    </div>
   {/if}
 </div>
 
@@ -131,6 +148,8 @@
   .review-page { position:absolute; z-index:2; inset:0; overflow:hidden; background:var(--surface-1); }
   /* A browser slows a frame that nobody can see, and the page would then wait for itself. */
   .waits { opacity:.001; }
+  .recipient { position:absolute; bottom:100%; width:100%; display:flex; justify-content:flex-end; }
+  .recipient :global(.choice) { margin-bottom:var(--space-1); }
   /* It grows upward, because the bottom of the page is often under the box. */
   .message { position:absolute; display:flex; flex-direction:column; justify-content:flex-end; }
   /* What Panels says about a message stands above the box, so that the text stays on its place. */
@@ -139,9 +158,5 @@
   .message :global(.review-chief-error) { padding:0; }
   .message :global(:is(.review-chief-error, .review-reply-note, .review-sent-line)) { margin:0 0 var(--space-3); border-radius:var(--radius-md); background:var(--surface-1); }
   .message :global(:is(.review-reply-note, .review-sent-line)) { padding:var(--space-2) var(--space-3); }
-  .message :global(.chat-box) { justify-content:center; min-height:min(var(--box-line), 56px); background:transparent !important; border-color:transparent !important; box-shadow:none !important; }
-  .message :global(:is(.chat-box, textarea, .button, .choice)) { color:var(--box-ink) !important; }
-  .message :global(textarea) { font-family:var(--box-font) !important; font-size:var(--box-size) !important; }
   .message.scrolls :global(textarea[data-review-reply]) { max-height:var(--longest); overflow-y:auto !important; }
-  .message :global(textarea::placeholder) { color:color-mix(in srgb, var(--box-ink) 62%, transparent) !important; }
 </style>

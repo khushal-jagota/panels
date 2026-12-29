@@ -21,7 +21,14 @@ export function pagePicture(section: Element, look: Look, over: boolean, { addre
     const text = node.nodeValue!, parent = node.parentElement!, own = getComputedStyle(parent); if (!text.trim()) continue;
     let clear = 1; for (let el: Element | null = parent; el && el !== section; el = el.parentElement) clear *= Number(getComputedStyle(el).opacity);
     p.save(); p.globalAlpha = clear; p.font = `${own.fontWeight} ${own.fontSize} ${own.fontFamily}`; p.fillStyle = own.color; p.textBaseline = "alphabetic"; p.textAlign = "left"; if ("letterSpacing" in p) p.letterSpacing = own.letterSpacing === "normal" ? "0px" : own.letterSpacing;
-    for (const word of text.matchAll(/\S+/g)) { range.setStart(node, word.index); range.setEnd(node, word.index + word[0].length); const at = range.getClientRects()[0], size = p.measureText(word[0]); if (at) p.fillText(word[0], at.x - base.x, at.y - base.y + (at.height - size.fontBoundingBoxAscent - size.fontBoundingBoxDescent) / 2 + size.fontBoundingBoxAscent); }
+    const place = (from: number, to: number) => { range.setStart(node, from); range.setEnd(node, to); return range.getClientRects(); };
+    const put = (from: number, to: number) => { const at = place(from, to)[0], part = text.slice(from, to), size = p.measureText(part); if (at) p.fillText(part, at.x - base.x, at.y - base.y + (at.height - size.fontBoundingBoxAscent - size.fontBoundingBoxDescent) / 2 + size.fontBoundingBoxAscent); };
+    for (const { index, 0: word } of text.matchAll(/\S+/g)) {
+      const end = index + word.length; let from = index;
+      // A long word can stand on two lines, so each line of it is drawn alone.
+      if (place(index, end).length > 1) for (let i = index + 1; i < end; i++) if (place(i, i + 1)[0]?.y > place(from, from + 1)[0]?.y + 2) { put(from, i); from = i; }
+      put(from, end);
+    }
     p.restore();
   }
   if (over) scene();

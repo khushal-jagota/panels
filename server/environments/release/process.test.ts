@@ -9,7 +9,7 @@ import { expect, test, vi } from 'vitest';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { run_release_command } from './process.ts';
 import { extract_git_export } from './archive.ts';
-import { build_exported_app } from './build.ts';
+import { build_exported_app, check_packaged_node } from './build.ts';
 import type { AppManifest } from './contracts.ts';
 
 const cleanup = vi.hoisted(() => ({ after: undefined as ((path: unknown) => void) | undefined }));
@@ -154,6 +154,12 @@ test('builder isolates npm configuration and retains its deadline through final 
   const source = join(root, 'source'),
     candidate = join(root, 'candidate');
   try {
+    // Matching the major alone lets two builders ship different patch versions.
+    const node = join(candidate, 'node/bin/node');
+    await mkdir(dirname(node), { recursive: true });
+    await writeFile(node, '#!/bin/sh\necho v26.0.0\n', { mode: 0o755 });
+    await expect(check_packaged_node(candidate, execution)).rejects.toThrow('but contains v26.0.0');
+    await rm(candidate, { recursive: true });
     await mkdir(join(source, 'server/cli'), { recursive: true });
     await writeFile(
       join(source, 'server/cli/main.ts'),

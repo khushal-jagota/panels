@@ -96,6 +96,23 @@ struct ReviewSummary: Equatable, Sendable {
     }
 }
 
+/// The queue can change behind a conversation or while the phone shows a saved list.
+struct ReviewVisit {
+    let started = Date()
+    private var waiting: Set<String>?
+
+    mutating func confirm(_ review: ReviewResponse, on page: [ReviewItem]) {
+        guard waiting == nil, let first = page.first else { return }
+        // The shell can publish the confirmed queue before it updates the page.
+        let current = review.items.lazy.filter { $0.historyKey == first.historyKey }
+        waiting = Set(page.map(\.id)).union(current.map(\.id))
+    }
+
+    func arrived(_ item: ReviewItem) -> Bool {
+        waiting?.contains(item.id) == false
+    }
+}
+
 /// Only the User leaves the card on screen. When the server drops it, it stays with its decision
 /// off and a notice says what happened. A proposal that the live view still shows with the owner
 /// keeps its decision until that view answers.
@@ -103,7 +120,6 @@ struct ReviewQueue: Equatable, Sendable {
     private(set) var summary = true
     private(set) var page: [ReviewItem] = []
     private(set) var notices: [String: ReviewNotice] = [:]
-    private(set) var arrivals: Set<String> = []
     var pinned: ReviewItem? { page.first }
     var notice: ReviewNotice? { pinned.flatMap { notices[$0.id] } }
     private(set) var leaving: ReviewItem?
@@ -225,12 +241,10 @@ struct ReviewQueue: Equatable, Sendable {
         if page.isEmpty {
             let first = returned.first.flatMap { fresh[$0] } ?? waiting(cards).first
             guard let first else { showSummary(); return }
-            arrivals = []
             page = cards.filter { $0.historyKey == first.historyKey && !skipped.contains($0.id) }
         } else {
             let ids = Set(page.map(\.id))
             let added = cards.filter { $0.historyKey == previous && !ids.contains($0.id) && !skipped.contains($0.id) }
-            arrivals.formUnion(added.map(\.id))
             page += added
         }
         let open = Set(page.map(\.id))
@@ -246,7 +260,6 @@ struct ReviewQueue: Equatable, Sendable {
     mutating func dismiss(_ item: ReviewItem) {
         page.removeAll { $0.id == item.id }
         notices[item.id] = nil
-        arrivals.remove(item.id)
     }
 
     mutating func openNewVersion(_ item: ReviewItem) {
@@ -263,7 +276,7 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     mutating func showSummary() {
-        summary = true; page = []; notices = [:]; arrivals = []; leaving = nil
+        summary = true; page = []; notices = [:]; leaving = nil
         returned = []; readBeforeRefusal = nil
     }
 
@@ -309,7 +322,7 @@ struct ReviewQueue: Equatable, Sendable {
         pass = next
         let groups = Dictionary(grouping: cards, by: \.historyKey)
         passSkippedIDs = next == .skipped ? Set(groups.values.filter { $0.allSatisfy(isSkipped) }.flatMap { $0.map(\.id) }) : []
-        page = []; notices = [:]; arrivals = []; leaving = nil
+        page = []; notices = [:]; leaving = nil
         returned = []; readBeforeRefusal = nil
     }
 }

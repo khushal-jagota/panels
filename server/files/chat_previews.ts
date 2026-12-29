@@ -40,6 +40,22 @@ export async function preview_missing(reply: FastifyReply): Promise<void> {
     .send();
 }
 
+// Only still pictures can replace an original in a design. A PNG animation announces
+// itself before the first image data. Extended WebP puts its animation flag in VP8X.
+async function still_picture(input: FileHandle, mime: string): Promise<boolean> {
+  // If the metadata alone exceeds the read limit, keep the original.
+  const header = Buffer.alloc(mime === 'image/png' ? 64 * 1024 : 21);
+  const { bytesRead } = await input.read(header, 0, header.length, 0);
+  if (mime === 'image/webp')
+    return bytesRead === 21 && (header.toString('ascii', 12, 16) !== 'VP8X' || !(header[20]! & 2));
+  for (let at = 8; at + 8 <= bytesRead; at += 12 + header.readUInt32BE(at)) {
+    const chunk = header.toString('ascii', at + 4, at + 8);
+    if (chunk === 'acTL') return false;
+    if (chunk === 'IDAT') return true;
+  }
+  return false;
+}
+
 /** The cache is shared, so the caller must authorize the original on every read. */
 export class ChatPreviews {
   private readonly cache = new Map<string, Entry>();
@@ -64,6 +80,10 @@ export class ChatPreviews {
     path: string,
     mime: string,
   ): Promise<void> {
+    const card =
+      (mime === 'image/png' || mime === 'image/webp') &&
+      (request.query as { card?: string }).card === '1';
+    if (card) key = 'card/' + key;
     const format = FORMATS.get(mime);
     if (!format) {
       this.cache.delete(key);
@@ -83,7 +103,7 @@ export class ChatPreviews {
         return;
       }
       const abandoned = new AbortController();
-      const preview = this.generate(path, current, mime, format, abandoned.signal);
+      const preview = this.generate(path, current, mime, format, abandoned.signal, card);
       entry = { version: current, preview, readers: 0, abandoned };
     }
     this.cache.set(key, entry);
@@ -134,6 +154,7 @@ export class ChatPreviews {
     mime: string,
     format: string,
     abandoned: AbortSignal,
+    card: boolean,
   ): Promise<Preview | null> {
     if (this.running < PARALLEL_JOBS) this.running++;
     else if (!(await this.turn(abandoned))) return null;
@@ -146,7 +167,8 @@ export class ChatPreviews {
       try {
         const info = await input.stat({ bigint: true });
         if (abandoned.aborted || !info.isFile() || file_version(info) !== current) return null;
-        return await this.render(input, mime, format, abandoned);
+        if (card && !(await still_picture(input, mime))) return null;
+        return await this.render(input, mime, format, abandoned, card);
       } finally {
         await input.close();
       }
@@ -177,10 +199,11 @@ export class ChatPreviews {
     mime: string,
     format: string,
     abandoned: AbortSignal,
+    card: boolean,
   ): Promise<Preview | null> {
     // Inherit only the authorized file descriptor, so the demuxer can only read that local file.
     const inputPath = process.platform === 'linux' ? '/proc/self/fd/3' : '/dev/fd/3';
-    const png = mime === 'image/png';
+    const png = card || mime === 'image/png';
     const child = this.children.spawn(
       'ffmpeg',
       [
@@ -205,11 +228,15 @@ export class ChatPreviews {
         '-frames:v',
         '1',
         '-vf',
-        "scale=w='min(640,iw)':h='min(640,ih)':force_original_aspect_ratio=decrease",
+        // Match two pixels per point at the standard card heights (pictureSize.ts).
+        card
+          ? "scale=w='min(640,iw)':h='min(if(lt(iw,ih),480,320),ih)':force_original_aspect_ratio=decrease:flags=lanczos"
+          : "scale=w='min(640,iw)':h='min(640,ih)':force_original_aspect_ratio=decrease",
         '-threads',
         '1',
         '-c:v',
         png ? 'png' : 'mjpeg',
+        ...(card ? ['-pix_fmt', 'rgba', '-pred', 'sub'] : []),
         '-q:v',
         '5',
         '-f',

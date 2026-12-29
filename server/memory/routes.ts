@@ -1,3 +1,4 @@
+import { Transfers } from './transfers.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -99,6 +100,7 @@ export function create_memory_routes({
   front: memory,
   learning,
   working_text,
+  past,
 }: Memory): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     const caller = (request: FastifyRequest) => services.identity(request).principal;
@@ -110,8 +112,27 @@ export function create_memory_routes({
           principal_kind: kind,
         });
     };
-    const view = async () => ({ ...(await memory.view()), learning: learning.view() });
+    const view = async () => ({
+      ...(await memory.view()),
+      learning: learning.view(),
+      past: past?.view(),
+    });
     app.get('/memory', view);
+    app.get('/memory/past-work/:id', async (request) =>
+      past!.report(caller(request), (request.params as { id: string }).id),
+    );
+    const transfers = new Transfers();
+    app.post('/memory/past-work', async (request) => {
+      const actor = caller(request);
+      const input = transfers.receive(actor, request.body);
+      return input ? past!.preview(actor, input) : { received: true };
+    });
+    app.post('/memory/past-work/:id/:action', async (request) => {
+      only_the_user(request);
+      const { id, action } = request.params as { id: string; action: string };
+      past!.decide(caller(request), id, action);
+      return view();
+    });
     app.get('/memory/tokens', async () => ({ tokens: await memory.tokens() }));
     app.put('/memory', { schema: { body: CHOICES_SCHEMA } }, async (request) => {
       only_the_user(request);

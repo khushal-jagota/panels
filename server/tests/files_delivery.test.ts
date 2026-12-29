@@ -322,6 +322,12 @@ test('a chat preview follows the published file version and remains private', as
     expect(first.headers['x-panels-chat-preview']).toBe('ready');
     expect(first.rawPayload.readUInt32BE(16)).toBe(640);
     expect(first.rawPayload.readUInt32BE(20)).toBe(320);
+    // A card cannot use a poster from the chat cache in place of an animation.
+    const card = preview + '?card=1';
+    const copy = await app.inject(card);
+    expect(copy.headers['content-type']).toBe('image/png');
+    expect(copy.rawPayload[25]).toBe(6); // RGBA
+    expect((await app.inject(card)).headers.etag).toBe(copy.headers.etag);
     expect((await app.inject(original)).rawPayload).toEqual(before);
 
     const validators = { 'if-none-match': String(first.headers.etag) };
@@ -339,6 +345,26 @@ test('a chat preview follows the published file version and remains private', as
     const second = await app.inject({ url: preview, headers: validators });
     expect(second.statusCode).toBe(200);
     expect(second.rawPayload.equals(first.rawPayload)).toBe(false);
+
+    const animation = spawnSync('ffmpeg', [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc=s=32x32',
+      '-frames:v',
+      '2',
+      '-threads',
+      '1',
+      '-f',
+      'apng',
+      'pipe:1',
+    ]);
+    expect(animation.status, animation.stderr.toString()).toBe(0);
+    writeFileSync(image, animation.stdout);
+    expect((await app.inject(card)).statusCode).toBe(415);
+    expect((await app.inject(original)).rawPayload).toEqual(animation.stdout);
 
     const unreadable = Buffer.from('An invalid PNG remains downloadable.');
     writeFileSync(image, unreadable);

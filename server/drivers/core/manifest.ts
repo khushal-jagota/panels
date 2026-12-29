@@ -98,11 +98,6 @@ export interface DriverManifest {
      */
     readonly tokens_beside_question?: number;
   };
-  /**
-   * Each token count of this agent is the total of its session so far. Absent: a count holds only
-   * its own turn.
-   */
-  readonly token_counts_are_totals?: true;
   readonly status_recipe: ProbeRecipe;
   /** The kind that this agent takes on a machine without a sign-in of its own. Absent: none. */
   readonly home_sign_in?: HomeSignInKind;

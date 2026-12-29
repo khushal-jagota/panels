@@ -14,7 +14,14 @@ The home fills in the values and saves the finished page in `wrapped_months`. Th
 
 ## Add or change a fact
 
-A fact is one function in `server/wrapped/facts/`. It gets the record of the month and returns a `Fact`, or null if there is too little behind it. Add its call to the list in `month_facts`. The recipe, the check and the last page take it from there. A fact names one of the scenes that exist, so it needs a change in the web app only if it needs a new picture. Finished pages do not change.
+The facts about how the person and the agents talk are rules in `server/wrapped/logic/picks.ts`. The performance review on the website uses the same file, so a rule knows only a list of messages. `server/wrapped/facts/talk.ts` gives it the messages of the home. All chats count in which the person wrote in the month. An agent speaks with a message to the User. In a turn without one, its last words are the answer.
+
+- **Your own phrase** and the character compare the person with 2,066 strangers. `server/wrapped/logic/strangers.ts` holds only counts from WildChat-1M, and no message.
+- **The project that waited** also reads the eleven months before.
+- **When you say no** needs a reader. The agent gets up to 100 pairs, each a “no” and the start of the answer, and names the answers that held on to their view. A pair that the list of private words stops stays out, so the page does not say “the last”. If the answer of the agent cannot be read, the fact is not there.
+- **The character** comes from the three strongest habits, and chance picks one. It stays the same for one person and month. It has a place on each page, and so has “you are right” from six times on.
+
+Each other fact is one function in `server/wrapped/facts/`. It gets the record of the month and returns a `Fact`, or null if there is too little behind it. Add its call to the list in `month_facts`. The recipe, the check and the last page take it from there. A fact names one of the scenes that exist, so it needs a change in the web app only if it needs a new picture. Finished pages do not change.
 
 Count only from the database of the home. The session logs of an agent are not a source, because Claude Code deletes them after 30 days by default.
 
@@ -31,9 +38,7 @@ A fact stays true when its title is private: the page then says “one job”. N
 
 **A shared picture or video shows no name of a Manager or a Project, and no title.** The app shows them. `server/wrapped/logic/names.ts` finds a name in any case, and also one word of it, such as “Acme” of “Acme Bakery”. The judge says which words of the names are plain words, and those stay. The type of person can hold no name and no title, because Settings shows it without the player. The finished page keeps each one in `names` beside the words for a shared copy, such as “one job”, and the player puts those in. The lines that the User wrote stand in both.
 
-A shift, and the number at work at the same moment, leave out the time in which an agent waited for an answer of the User. A wait of one minute or less does not count as a stop.
-
-Some agents report the total of their session with each step, so the reading of a month is the difference between two totals (`token_counts_are_totals` in the manifest of a driver). The count holds each machine of the home. It leaves out sub-agents that a program starts by itself.
+The number at work at the same moment leaves out the time in which an agent waited for an answer of the User. A wait of one minute or less does not count as a stop.
 
 ## Which months
 
@@ -47,9 +52,9 @@ The Boss's own agent and model write the page. If that agent is signed out or ca
 
 `web/src/lib/wrapped/player.ts` plays a page. It knows nothing about the home. It takes the finished page and the two pictures, so another page can use it with its own words and colors. `scenes.ts` draws the scenes, and `looks.ts` gives each month its own colors, extras and parcel. The fonts are Abril Fatface and Figtree.
 
-`cast.ts` chooses who is on the page. The characters are those of the Managers, and guests join in a home with fewer than five. Chance gives the order and the guests. The home saves the `seed` with the page, so a page keeps its cast.
+`cast.ts` chooses who is on the page. The character of the person stands in front. The others are those of the Managers, and guests join in a home with fewer than five. Chance gives the order and the guests. The home saves the `seed` with the page, so a page keeps its cast.
 
-Share gives one screen as a picture (`picture.ts`) or the whole page as a video (`film.ts`). The video opens with a present, and the staff jump out of it. The browser makes both, and nobody gets them until the User sends them. A browser that cannot make H.264 says so. The first and the last screen say that a viewer can get one without Regular Staff. The words and the address are `INVITE` in `pictures.ts`.
+Share gives one screen as a picture (`picture.ts`) or the whole page as a video (`film.ts`). The video opens with a present, and the staff jump out of it. Each page stands still for about two seconds after all of it has come, and longer if it has much to read (`seconds_for` in `player.ts`). The last page asks the viewer what their own agents would call them. On the page where a light finds one of the staff, the name comes only after the light has stopped. The browser makes both, and nobody gets them until the User sends them. A browser that cannot make H.264 says so. The first and the last screen say that a viewer can get one without Regular Staff. The words and the address are `INVITE` in `pictures.ts`.
 
 ## The iPhone app
 

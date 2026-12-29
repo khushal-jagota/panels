@@ -84,11 +84,11 @@ it("shows schedule results, the empty list and a read error with retry", () => {
   };
   const rows = page([{ manager_id: "garden", manager: "Garden", schedules: [{
     name: "Water beds", kind: "wake", timing: { zone: "UTC", times: ["08:00"], repeat: { daily: true } },
-    next_at: 86400, last_at: 0, result: "failed", reason: "Machine unavailable."
+    manager_state: "archived", next_at: 86400, last_at: 0, result: "failed", reason: "Machine unavailable."
   }] }]);
   expect(rows).toContain("Garden");
   expect(rows).toContain("Water beds");
-  expect(rows).toContain("Daily at 08:00, UTC");
+  expect(rows).toContain("Daily at 08:00, UTC. The Manager is archived. Restore it to resume schedules.");
   expect(rows).toContain("Failed");
   expect(rows).toContain('aria-label="Details for Water beds"');
   const manager = { manager_id: "garden", manager: "Garden" };

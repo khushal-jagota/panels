@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
-import { INSTALLED_NAMES } from './names.ts';
+import { every_form, INSTALLED_NAMES } from './names.ts';
 import type { InstalledName } from './names.ts';
 
 const script = (name: string) =>
@@ -31,10 +31,6 @@ test('each copy of the installed names is equal to the names file', async () => 
   );
   assert.equal(desktop.productName, INSTALLED_NAMES.linux_app_title.newest);
   const setup = script('panels_server_setup.sh');
-  assert.equal(
-    /^HOME_SERVICE=(.*)\.service$/m.exec(setup)?.[1],
-    INSTALLED_NAMES.home_service.newest,
-  );
   const keep_running = script('panels_keep_running.sh');
   assert.equal(
     /^ *file="\$folder\/(.*)"$/m.exec(keep_running)?.[1],
@@ -44,7 +40,12 @@ test('each copy of the installed names is equal to the names file', async () => 
     /^ *comeback="\/etc\/cron\.d\/(.*)\$uid"$/m.exec(keep_running)?.[1],
     INSTALLED_NAMES.linux_comeback_file_prefix.newest,
   );
-  const folders = [...setup.matchAll(/"\$(?:home_dir|folder)\/(\.local\/share\/[^"]*)"/g)];
-  assert.equal(folders.length, 2);
-  for (const [, folder] of folders) assert.equal(folder, INSTALLED_NAMES.linux_home_folder.newest);
+  for (const [index, prefix] of ['HOME', 'EARLIER'].entries()) {
+    for (const [key, value] of Object.entries({
+      USER: every_form(INSTALLED_NAMES.server_account)[index],
+      SERVICE: every_form(INSTALLED_NAMES.home_service)[index] + '.service',
+      FOLDER: every_form(INSTALLED_NAMES.linux_home_folder)[index],
+    }))
+      assert(setup.split('\n').includes(prefix + '_' + key + '=' + value));
+  }
 });
