@@ -278,7 +278,7 @@ The answers of a page stand in one tile, as large as the picture of an attached 
 - **The full answers.** A press opens the dark full view of a picture, with the title **Your answers**. It lists each answer in full, under the name of its part and in the order of the card. That includes answers from a page that is folded or out of sight. The list changes with the page.
 - **Hidden characters.** The tile and the list show them as codes.
 
-On the iPhone, the same tile and full view use the fields that the app sends. The iPhone app still has **Send answers** beside the tile under a page in chat or an open file.
+On iPhone, chat, Review and the open page use the same reply field. Each tile shows the fields that go to the agent. A reply to one live page uses `answers_page`. For several pages it uses `answers_pages`. The reply also carries the answers as text, so an older home can deliver them all.
 
 ## Pictures and films
 

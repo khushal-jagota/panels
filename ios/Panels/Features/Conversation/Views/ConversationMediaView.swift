@@ -99,7 +99,8 @@ private struct SealedAttachment: View {
     @Environment(ReviewSession.self) private var reviewSession: ReviewSession?
     @State private var browser = ArtifactBrowser()
     @State private var reloads = 0
-    @State private var answersPage: String?
+    @Environment(\.pageReply) private var pageReply
+    @State private var hasForm = false
     @State private var missesPage = false
     @State private var linkToOpen: URL?
     private var answersGo: AnswersGo? {
@@ -108,12 +109,12 @@ private struct SealedAttachment: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ArtifactWebView(url: url, baseURL: store.baseURL, browser: browser, reloadSignal: reloads, failed: { _ in }, arriving: { answersPage = nil }, textReady: {}, ready: {},
+            ArtifactWebView(url: url, baseURL: store.baseURL, browser: browser, reloadSignal: reloads, failed: { _ in }, arriving: { hasForm = false }, textReady: {}, ready: {},
                             reload: { reloads += 1 }, navigated: { _ in }, openExternal: { UIApplication.shared.open($0) }, edgeSwipe: {},
                             pageFailed: { _ in failed() }, processEnded: failed,
                             heard: { message, page in
                                 guard let answersGo else { return nil }
-                                answersPage = page.path
+                                hasForm = true
                                 return KeptAnswers.shared.hear(message, in: answersGo.scope, page: page.path, name: name)
                             }, needsSeal: true, pressed: { link in
                                 switch SealedPage.panelsPage(of: link, home: store.baseURL) {
@@ -124,9 +125,7 @@ private struct SealedAttachment: View {
                             }, asksToOpen: { linkToOpen = $0 })
                 .missingPage($missesPage)
                 .asksToOpen($linkToOpen) { UIApplication.shared.open($0) }
-            if let answersPage, case .agent(let owner, let scope)? = answersGo {
-                AnswersBar(scope: scope, page: answersPage, owner: owner)
-            }
+            if hasForm, case .agent? = answersGo { pageReply }
         }
     }
 }
