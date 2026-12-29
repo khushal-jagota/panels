@@ -116,10 +116,17 @@ test('each allowed command is one command that writes no file, Claude Code runs 
   }
 
   // Claude Code takes them outside its sandbox and runs no others without a question.
-  const { permissions, sandbox } = asks_first_settings(true, '/home/agent');
+  const fallback = asks_first_settings(true, '/home/agent');
+  expect(fallback.sandbox!.excludedCommands).toEqual(
+    ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`),
+  );
+  expect(fallback.permissions!.allow).toEqual(
+    fallback.sandbox!.excludedCommands!.map((rule) => `Bash(${rule})`),
+  );
+  const { permissions, sandbox } = asks_first_settings(true, '/home/agent', true);
   expect(sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
   expect(sandbox!.excludedCommands).toEqual(
-    ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`),
+    ALLOWED_PANELS_COMMANDS.flatMap((command) => [`panels ${command}:*`, `staff ${command}:*`]),
   );
   expect(permissions!.allow).toEqual(sandbox!.excludedCommands!.map((rule) => `Bash(${rule})`));
   // Without a sandbox nothing may say yes to a command by itself.

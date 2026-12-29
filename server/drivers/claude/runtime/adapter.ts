@@ -99,6 +99,7 @@ import type { ClaudeAccess } from './access.ts';
 
 export interface ClaudeAgentSdkChildLaunch {
   claude_executable: string;
+  staff_command?: boolean;
   environment_overrides?: readonly (readonly [string, string])[];
   home_sign_in?: HomeSignInOnMachine;
 }
@@ -266,6 +267,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     return {
       asks_first,
       mode,
+      staff_command: this.launch.staff_command,
       has_sandbox: (await missing_sandbox_tools(this.one_shot_children, environment)) === null,
     };
   }
@@ -318,7 +320,11 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
         ? {
             settings: {
               ...(key_settings.settings as Settings | undefined),
-              ...asks_first_settings(access.has_sandbox, start.workspace_folder),
+              ...asks_first_settings(
+                access.has_sandbox,
+                start.workspace_folder,
+                access.staff_command,
+              ),
             },
           }
         : key_settings),

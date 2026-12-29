@@ -805,6 +805,7 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
     mkdirSync(join(root, 'data/files/tickets/t_22222222'));
     f.file(join(f.account, '.pw/t_11111111-0a1b2c/x'), '');
     f.file(join(f.account, '.local/bin/panels'), home_command_wrapper(root));
+    f.file(join(f.account, '.local/bin/staff'), home_command_wrapper(root, 'staff'));
     symlinkSync(join(root, 'machine/data/skills/a'), join(skills, 'own'));
     symlinkSync(project, join(root, 'data/link-out'));
     f.file(join(root, 'app/program'), '');
@@ -897,11 +898,30 @@ test('a removal that stops at any step leaves the home whole or goes on to the e
     );
     // What went before the home came back is not in the answer.
     const left = new Set(done.left.map(({ what }) => what));
-    for (const kept of ['.local/bin/panels', '.claude/skills/own', '.pw/t_11111111-0a1b2c'])
+    for (const kept of [
+      '.local/bin/panels',
+      '.local/bin/staff',
+      '.claude/skills/own',
+      '.pw/t_11111111-0a1b2c',
+    ])
       assert(at > 0 || left.has(join(f.account, kept)), `${where}: ${kept} is not named`);
     assert.equal((await f.ask('finish_removal')).answer, 'refused');
     return true;
   };
+  // The account owns the link even when the target contains our exact wrapper.
+  {
+    const { f, root } = await prepare('linux');
+    const link = join(f.account, '.local/bin/panels');
+    const target = join(f.account, 'my-command');
+    f.file(target, home_command_wrapper(root));
+    rmSync(link);
+    symlinkSync(target, link);
+    const done = await f.ask('remove');
+    assert(done.answer === 'removed');
+    assert(done.left.some(({ what }) => what === link));
+    assert.equal(readlinkSync(link), target);
+    assert.equal(readFileSync(target, 'utf8'), home_command_wrapper(root));
+  }
   const at_each_step = async (try_at: (at: number) => Promise<boolean>, least: number) => {
     for (let reached = 0, at = 0; ; at += 8) {
       const tries = await Promise.all([...Array(8).keys()].map((step) => try_at(at + step)));

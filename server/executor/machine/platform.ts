@@ -386,6 +386,14 @@ function rename_relative_arguments(
     native_path_argument(target),
   ] as const;
 }
+/** Publish a complete command without overwriting an existing name. */
+export function link_relative(parent: number, source: string, target: string): void {
+  const args = rename_relative_arguments(parent, source, parent, target);
+  const linkat = native(
+    'int linkat(int oldfd, const char *oldpath, int newfd, const char *newpath, int flags)',
+  );
+  checked('linkat', () => linkat(...args, 0));
+}
 export function rename_relative(
   source_parent: number,
   source: string,

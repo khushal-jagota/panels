@@ -456,6 +456,7 @@ export type LeaseRequest = {
   recorded_usage?: boolean;
   removes_itself?: boolean;
   simulator_public_key?: string;
+  staff_command?: boolean;
   starts_reviewers?: boolean;
   starts_subagents?: boolean;
   ticket_code?: boolean;

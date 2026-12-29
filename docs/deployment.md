@@ -43,6 +43,10 @@ All four packages (the home and the machine code, for Linux and the Mac) get the
 
 The build of the home and of the Linux machine code also bundles the `panels` command into one file, `server/cli/bundled_command.mjs`, so that a short command starts fast. `bin/panels` starts it only if its digest matches. If the file is missing, damaged or from another build, the command runs from its source. `serve`, `restart`, `stalls`, `environment` and `executor` always run from the source.
 
+Each package has both `bin/panels` and `bin/staff`. The latter runs its neighbor and asks for help under the name `staff`. A machine puts its runtime commands before account tools and reports `staff_command` on its lease only after it finds the executable pair. A joined Mac also has both commands in its manual console folder.
+
+A home adds `~/.local/bin/staff` only when it owns the shared `panels` command. Both run the selected app through `app/bin/panels`. If the installer restores an older app, both names still work and the old app shows its original help. A later update can reuse the same files. Setup and updates leave a different `staff` command alone.
+
 The host supplies the system libraries in the release's runtime contract, media tools such as `ffprobe`, and credentials. Credentials, data and logs stay outside the release, so replacing the app does not replace them. A home without `ffprobe` still takes pictures and videos, without their size, and the message box says how to install it. Conversations use owner-maintained agent CLIs that an app update does not change ([Conversations](conversations.md)).
 
 The release holds no agent. An older release carried Claude Code and Codex, and [the update keeps those copies](conversations.md#agents-from-an-older-release).
