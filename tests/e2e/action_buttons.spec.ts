@@ -158,6 +158,9 @@ test('only a press of a person on a button that an agent drew does its action, o
   const more = frame.contentFrame().getByText('See more');
   await expect(more).toBeVisible();
   const height = () => card.locator('[data-approval-block]').evaluate((node: HTMLElement) => node.offsetHeight);
+  // The section animates to the frame's height after See more is already visible.
+  await expect.poll(() => more.evaluate(() => innerHeight === Math.ceil(document.body.getBoundingClientRect().height))).toBe(true);
+  await expect.poll(() => card.locator('[data-approval-block] > .page-fold').evaluate(node => node.getAnimations().length)).toBe(0);
   const closed = await height();
   await more.click();
   await expect.poll(height).toBeGreaterThan(closed);
