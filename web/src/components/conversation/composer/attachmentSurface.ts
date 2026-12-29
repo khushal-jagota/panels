@@ -1,6 +1,8 @@
 export interface ComposerAttachmentSurfaceOptions {
   disabled: boolean;
   onFiles: (files: File[]) => void;
+  /** Files came while the surface is disabled. A drag tells it on entry, because no drop follows. */
+  onRefused?: () => void;
   onDragChange?: (dragging: boolean) => void;
 }
 
@@ -29,7 +31,7 @@ export function attachmentSurface(node: HTMLElement, initial: ComposerAttachment
     if (!hasFiles(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (options.disabled) return;
+    if (options.disabled) { options.onRefused?.(); return; }
     depth += 1;
     setDragging(true);
   }
@@ -63,7 +65,8 @@ export function attachmentSurface(node: HTMLElement, initial: ComposerAttachment
     if (files.length === 0) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!options.disabled) options.onFiles(files);
+    if (options.disabled) options.onRefused?.();
+    else options.onFiles(files);
   }
 
   node.addEventListener("dragenter", enter);

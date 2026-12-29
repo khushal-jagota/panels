@@ -146,6 +146,16 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   });
   await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
   await expect(input).toHaveValue(followUp);
+  // The line about files shows only after the person tries to add one, and nothing is added.
+  const refused = page.locator('[data-composer-attachment-unavailable]');
+  await expect(refused).toHaveCount(0);
+  await input.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['late'], 'late.txt', { type: 'text/plain' }));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(refused).toBeVisible();
+  await ready();
   const answered = page.waitForResponse(
     (response) => response.url().endsWith('/user-input-answers') && response.request().method() === 'POST',
   );
