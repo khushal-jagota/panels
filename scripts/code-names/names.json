@@ -23,7 +23,11 @@
       "RESERVED_PANELS_PORT": "RESERVED_REGULAR_STAFF_PORT",
       "RETIRED_PANELS_SKILL_NAMES": "RETIRED_REGULAR_STAFF_SKILL_NAMES",
       "sends_panels_message": "sends_regular_staff_message",
-      "sentByPanels": "sentByRegularStaff"
+      "sentByPanels": "sentByRegularStaff",
+      "ALLOWED_PANELS_COMMANDS": "ALLOWED_STAFF_COMMANDS",
+      "PANELS": "LEGACY_ONLY",
+      "home_panels_selected": "home_legacy_command_selected",
+      "owns_panels": "owns_legacy_command"
     },
     "iphone": {
       "PanelsApp": "RegularStaffApp",
@@ -75,7 +79,9 @@
     "panelsUpdateFeed",
     "PanelsResumesMachineUpdates",
     "PANELS_SERVER_URL",
-    "testOnlyAClosedPanelsChartFenceWithAValidSpecBecomesAChart"
+    "testOnlyAClosedPanelsChartFenceWithAValidSpecBecomesAChart",
+    "panelsPicture",
+    "panels_command"
   ],
   "folders_that_stay": [
     "web/site/",
