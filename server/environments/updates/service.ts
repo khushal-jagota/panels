@@ -68,6 +68,7 @@ import type {
   UpdateStatus,
 } from './contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
+import { RELEASE_PAGE_SEEN } from './release_page.ts';
 import { UntrustedRelease } from '../release/source.ts';
 import { UpdateProviderUnavailable } from './contracts.ts';
 
@@ -539,6 +540,12 @@ export class UpdateService {
       detail,
       deadline_at,
     };
+  }
+  release_page_seen(attempt_id: string): void {
+    this.attempts.change(attempt_id, states('done'), (current) => ({
+      ...current,
+      extra: { ...current.extra, [RELEASE_PAGE_SEEN]: true },
+    }));
   }
   /** A cloud computer updates when it wakes. A person sees it only when that failed. */
   private shown(machines: readonly MachineUpdateState[]): MachineUpdateState[] {
