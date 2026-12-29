@@ -596,7 +596,8 @@ export class Learning {
       return {
         point,
         words: quotations(point),
-        project: kind?.[1] === 'project' || !!name,
+        craft: kind?.[1] === 'craft',
+        project: kind?.[1] === 'project' || (kind?.[1] !== 'craft' && !!name),
         folder: (match || current)?.folder,
       };
     });

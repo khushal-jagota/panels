@@ -81,7 +81,7 @@ function learning_with(
   /** What the next readings say in place of the writers. */
   const other_answers: unknown[] = [];
   const database: Database = fixture();
-  const wider = new Set<number>();
+  const wider = new Map<number, string>();
   const pages = new Map<string, string>();
   const deleted = new Map<string, string>();
   const heldPages = new Set<string>();
@@ -191,7 +191,9 @@ function learning_with(
       if (work.text.startsWith('Below is a list of things')) {
         const things = [...work.text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
           n: Number(n),
-          general: wider.has(Number(n)) ? { kind: 'panels', wants: 'Keep the last filter.' } : null,
+          general: wider.has(Number(n))
+            ? { kind: wider.get(Number(n)), wants: 'Keep the last filter.' }
+            : null,
         }));
         return { text: JSON.stringify({ things }), input_tokens: 1, output_tokens: 1 };
       }
@@ -1187,6 +1189,8 @@ async function filing_with_a_wider_reading() {
   const second = 'Keep the last filter on the tide board.';
   const local = 'in-projects/other/filter';
   const named = 'in-projects/harbor/filter';
+  const permission = 'For this chart only, skip the second draft.';
+  const chart = 'in-projects/harbor/chart';
   const replies: string[] = [];
   const item = learning_with(async ({ use, text }) => {
     if (!use)
@@ -1194,6 +1198,7 @@ async function filing_with_a_wider_reading() {
         things: [
           { ...point(first), kind: 'panels' },
           { ...point(second), kind: 'project', project: 'Harbor' },
+          { ...point(permission), kind: 'craft', project: 'Harbor' },
         ],
       };
     const put = async (slug: string, words: string) => {
@@ -1206,20 +1211,22 @@ async function filing_with_a_wider_reading() {
     await put(local, second);
     await put(local, first);
     await put(named, second);
+    await put(chart, permission);
     return (
       JSON.stringify({
         things: [
           { thing: 1, did: 'made', pages: [local] },
           { thing: 2, did: 'made', pages: [named] },
           { thing: 3, did: 'left out', reason: 'duplicate' },
+          { thing: 4, did: 'made', pages: [chart] },
         ],
       }) + '\nDONE'
     );
   });
-  item.wider.add(1).add(2);
+  item.wider.set(1, 'panels').set(2, 'craft');
   const id = add_invented_ticket(
     item.database,
-    ticket({ talk: [first, second].map((text) => ({ by: 'user', text })) }),
+    ticket({ talk: [first, second, permission].map((text) => ({ by: 'user', text })) }),
   );
   item.database.write((tx) => {
     tx.run(
@@ -1229,11 +1236,61 @@ async function filing_with_a_wider_reading() {
   });
   await item.work_after();
   expect(item.asked.find((one) => one.use)?.text.match(/Width: general\./g)).toHaveLength(2);
+  expect(item.asked.find((one) => one.use)?.text).toContain('Kind: craft\n');
   expect(replies).toEqual(['Use in-projects/harbor/ for this remark.']);
+  expect(item.pages.get(chart)).toContain(permission);
   expect(item.pages.get(local)).toContain(first);
   expect(item.pages.get(named)).toContain(second);
   expect(item.state(id)).toEqual({ state: 'done', attempts: 0 });
 }
+
+// Risk: the project name or a project write blocks a lesson from another workflow.
+test('craft can reach its stage before or after a project page', async () => {
+  const project = 'in-projects/other/';
+  const stage = 'lessons/coding/what-changes/';
+  const cases = [
+    ['craft', 'Use examples in plans.', 'plans', [project, stage]],
+    ['craft', 'Give each plan a goal.', 'goals', [stage, project]],
+    ['craft', 'Name the risks in plans.', 'risks', [stage]],
+    ['taste', 'Use blue here.', 'color', [stage, project]],
+    ['panels', 'Ask first here.', 'review', [stage, project]],
+    ['project', 'Keep the tide chart.', 'chart', [stage, project]],
+  ] as const;
+  const failures: string[] = [];
+  const item = learning_with(async ({ use, text }) => {
+    if (!use)
+      return {
+        things: cases.map(([kind, words]) => ({ ...point(words), kind, project: 'Other' })),
+      };
+    const things = [];
+    for (const [index, [kind, words, name, folders]] of cases.entries()) {
+      const pages = [];
+      for (const folder of folders) {
+        const slug = folder + name;
+        const result = await use('put_page', {
+          slug,
+          content: lesson('Plans.', remark(NOTE_LINK.exec(text)![0], words)),
+        });
+        if (result.is_error) failures.push(kind + ': ' + result.text);
+        else pages.push(slug);
+      }
+      things.push({ thing: index + 1, did: 'made', pages });
+    }
+    return JSON.stringify({ things }) + '\nDONE';
+  });
+  const id = add_invented_ticket(
+    item.database,
+    ticket({
+      own_workflow: { label: 'Garden', stages: {} },
+      talk: cases.map(([, text]) => ({ by: 'user', text })),
+    }),
+  );
+  await item.work_after();
+  expect(failures).toEqual(
+    ['taste', 'panels', 'project'].map((kind) => kind + ': This remark needs a project page.'),
+  );
+  expect(item.state(id)).toMatchObject({ state: 'done' });
+});
 
 // Risk: a private value survives in a raw copy or a slow reading stops other work.
 test('private readings finish before authorship and hold only the unfinished item', async () => {
@@ -1295,7 +1352,9 @@ test('private readings finish before authorship and hold only the unfinished ite
   const both = await cleaned(lines, 'Private heading', async (size, text) => {
     if (size === 'small')
       return JSON.stringify({
-        private: text.includes('on medication') ? [{ about: 'state', words: 'on medication' }] : [],
+        private: text.includes('on medication')
+          ? [{ about: 'episode', words: 'on medication' }]
+          : [],
       });
     seen.push(text);
     return '{"private":[2]}';
@@ -1437,7 +1496,7 @@ test('private readings finish before authorship and hold only the unfinished ite
     ({ text }) => {
       if (!text.includes('Unclear answer')) return { private: [] };
       calls++;
-      return { private: [calls % 2 ? { about: 'body' } : { about: 'unknown', words: 'other' }] };
+      return { private: [calls % 2 ? { about: 'body' } : { about: 'unknown', words: '  ' }] };
     },
   );
   const held = add_invented_ticket(
