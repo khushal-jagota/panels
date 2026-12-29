@@ -387,6 +387,8 @@ Check `logs/backup.stderr.log` and `logs/backup.stdout.log`, then inspect the sn
 The snapshot contains the database, Worker settings, and managed skills. It excludes uploads, Ticket files, and provider homes.
 Retain a separate copy of those files when you need them. Database restore does not restore provider authentication.
 
+Restore a backup of an earlier home under the same account name and in the same folder that it used before.
+
 ## Jobs, sleep, and logs
 
 Logs live in `$PANELS_ROOT/logs/`. Mac cleanup truncates oversized live logs in place because launchd retains their open descriptors.
