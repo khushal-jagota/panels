@@ -19,7 +19,7 @@ struct WorkerTypeStageView: View {
                 WorkerTypeStageForm(editor: editor, record: record, stage: stageID.flatMap(record.stage))
             } else { Color.clear }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).panelsScreen()
+        .frame(maxWidth: .infinity, maxHeight: .infinity).regularStaffScreen()
         .modifier(WorkerTypeReading(workerType: workerType))
         // The stage went away, here or at the home.
         .onChange(of: shown, initial: true) { _, record in
@@ -45,28 +45,28 @@ struct WorkerTypeStageForm: View {
             VStack(alignment: .leading, spacing: 22) {
                 head
                 if stage?.isDone == true {
-                    Text("The work ends here.").font(.subheadline).foregroundStyle(PanelsTheme.faint)
+                    Text("The work ends here.").font(.subheadline).foregroundStyle(RegularStaffTheme.faint)
                 } else {
                     if let command = stage?.raw["command"], stage?.isCommand == true { commandPart(command) }
                     guidance
                     if let stage { WorkerTypeQuestions(editor: editor, stage: stage, begins: nameIfNew) }
                 }
-            }.padding(.horizontal, PanelsTheme.Space.lg).padding(.bottom, 64)
+            }.padding(.horizontal, RegularStaffTheme.Space.lg).padding(.bottom, 64)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(PanelsTheme.surface)
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: problems)
+        .background(RegularStaffTheme.surface)
+        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: problems)
         .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(name).font(.headline.weight(.medium)).lineLimit(1).opacity(titleIsVisible ? 0 : 1)
-                    .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: titleIsVisible).accessibilityHidden(titleIsVisible)
+                    .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: titleIsVisible).accessibilityHidden(titleIsVisible)
             }
             if let stage, stage.canMove, !isUnnamed {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Remove", systemImage: "trash", role: .destructive) { editor.remove(stage.id) }
-                    } label: { BarIcon("More", systemImage: "ellipsis") }.tint(PanelsTheme.text).accessibilityLabel("More")
+                    } label: { BarIcon("More", systemImage: "ellipsis") }.tint(RegularStaffTheme.text).accessibilityLabel("More")
                 }
             }
         }
@@ -93,14 +93,14 @@ struct WorkerTypeStageForm: View {
             Group {
                 if let stage {
                     TextField("Stage name", text: Binding(get: { stage.name }, set: { write($0, of: stage.id) }), axis: .vertical)
-                        .focused($isNaming).submitLabel(.done).tint(PanelsTheme.accent)
+                        .focused($isNaming).submitLabel(.done).tint(RegularStaffTheme.accent)
                         .accessibilityLabel("Stage name").accessibilityIdentifier("worker-type-stage-name")
                         .padding(.bottom, 2)
-                        .overlay(alignment: .bottom) { if isNaming { Rectangle().fill(PanelsTheme.border).frame(height: 1) } }
+                        .overlay(alignment: .bottom) { if isNaming { Rectangle().fill(RegularStaffTheme.border).frame(height: 1) } }
                         .onChange(of: isNaming) { _, isNaming in if !isNaming { named(stage.id) } }
                 } else { Text(name).accessibilityAddTraits(.isHeader) }
             }
-            .font(.largeTitle.weight(.semibold)).foregroundStyle(PanelsTheme.strong)
+            .font(.largeTitle.weight(.semibold)).foregroundStyle(RegularStaffTheme.strong)
             .onScrollVisibilityChange(threshold: 0.2) { titleIsVisible = $0 }
             if let stage, !stage.isDone { ownership(stage) }
             if let stage { WorkerTypeTextProblem(editor: editor, part: .stage(stage.id)) }
@@ -120,7 +120,7 @@ struct WorkerTypeStageForm: View {
                 } label: { Text(words).frame(minHeight: 44).contentShape(Rectangle()) }
                     .accessibilityLabel("Stage ownership: " + words).accessibilityIdentifier("worker-type-ownership")
             }
-        }.font(.subheadline).foregroundStyle(PanelsTheme.muted)
+        }.font(.subheadline).foregroundStyle(RegularStaffTheme.muted)
     }
 
     private func choose(_ ownership: String, _ id: String) {
@@ -162,17 +162,17 @@ struct WorkerTypeStageForm: View {
                 isEditingGuidance = isEditing
                 if isEditing { nameIfNew() } else { editor.commit(part) }
             }
-            .background(PanelsTheme.well, in: .rect(cornerRadius: PanelsTheme.wellRadius))
-            .overlay { if isEditingGuidance { RoundedRectangle(cornerRadius: PanelsTheme.wellRadius).strokeBorder(PanelsTheme.border) } }
-            WorkerTypeTextProblem(editor: editor, part: part).padding(.horizontal, PanelsTheme.Space.lg)
+            .background(RegularStaffTheme.well, in: .rect(cornerRadius: RegularStaffTheme.wellRadius))
+            .overlay { if isEditingGuidance { RoundedRectangle(cornerRadius: RegularStaffTheme.wellRadius).strokeBorder(RegularStaffTheme.border) } }
+            WorkerTypeTextProblem(editor: editor, part: part).padding(.horizontal, RegularStaffTheme.Space.lg)
         }
     }
 
     private func commandPart(_ command: PageJSON) -> some View {
         WorkerTypePartFrame(title: "Command") {
-            Text(command["text"].text).font(.callout.monospaced()).foregroundStyle(PanelsTheme.muted).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
-                .background(PanelsTheme.well, in: .rect(cornerRadius: PanelsTheme.wellRadius))
+            Text(command["text"].text).font(.callout.monospaced()).foregroundStyle(RegularStaffTheme.muted).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(RegularStaffTheme.Space.lg)
+                .background(RegularStaffTheme.well, in: .rect(cornerRadius: RegularStaffTheme.wellRadius))
         }
     }
 }
@@ -183,7 +183,7 @@ struct WorkerTypePartFrame<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(title).font(.footnote.weight(.medium)).foregroundStyle(PanelsTheme.faint).padding(.leading, PanelsTheme.Space.lg).accessibilityAddTraits(.isHeader)
+            Text(title).font(.footnote.weight(.medium)).foregroundStyle(RegularStaffTheme.faint).padding(.leading, RegularStaffTheme.Space.lg).accessibilityAddTraits(.isHeader)
             content
         }
     }
@@ -211,20 +211,20 @@ struct WorkerTypeQuestions: View {
             VStack(spacing: 0) {
                 ForEach($rows) { $row in
                     if row.isRemoved { removedRow(row) } else { questionRow($row) }
-                    Rectangle().fill(PanelsTheme.border).frame(height: 1).padding(.leading, 38).padding(.trailing, PanelsTheme.Space.lg)
+                    Rectangle().fill(RegularStaffTheme.border).frame(height: 1).padding(.leading, 38).padding(.trailing, RegularStaffTheme.Space.lg)
                 }
-                HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
-                    FirstLine { Image(systemName: "plus").font(.footnote).foregroundStyle(PanelsTheme.faint) }.frame(minWidth: 12).accessibilityHidden(true)
+                HStack(alignment: .top, spacing: RegularStaffTheme.Space.md) {
+                    FirstLine { Image(systemName: "plus").font(.footnote).foregroundStyle(RegularStaffTheme.faint) }.frame(minWidth: 12).accessibilityHidden(true)
                     TextField("Add a question", text: Binding(get: { next }, set: { text in
                         next = text
                         if text.contains(where: \.isNewline) { ask() }
-                    }), prompt: Text("Add a question").foregroundStyle(PanelsTheme.faint), axis: .vertical)
+                    }), prompt: Text("Add a question").foregroundStyle(RegularStaffTheme.faint), axis: .vertical)
                         .focused($focus, equals: .next).submitLabel(.next).accessibilityIdentifier("worker-type-add-question")
                 }.modifier(QuestionSpace()).onTapGesture { focus = .next }
             }
-            .panelsScaledFont(size: 16).foregroundStyle(PanelsTheme.text).tint(PanelsTheme.accent)
-            .background(PanelsTheme.raised, in: .rect(cornerRadius: PanelsTheme.wellRadius))
-            WorkerTypeTextProblem(editor: editor, part: part).padding(.horizontal, PanelsTheme.Space.lg)
+            .regularStaffScaledFont(size: 16).foregroundStyle(RegularStaffTheme.text).tint(RegularStaffTheme.accent)
+            .background(RegularStaffTheme.raised, in: .rect(cornerRadius: RegularStaffTheme.wellRadius))
+            WorkerTypeTextProblem(editor: editor, part: part).padding(.horizontal, RegularStaffTheme.Space.lg)
         }
         .onChange(of: stage.questions, initial: true) { _, questions in
             // The record has no spaces around a question. New rows would take the keyboard away.
@@ -241,20 +241,20 @@ struct WorkerTypeQuestions: View {
 
     private func questionRow(_ row: Binding<Row>) -> some View {
         let id = row.wrappedValue.id, number = (rows.filter { !$0.isRemoved }.firstIndex { $0.id == id } ?? 0) + 1, isHere = focus == .question(id)
-        return HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
-            FirstLine { Text("\(number)").font(.footnote.monospacedDigit()).foregroundStyle(PanelsTheme.faint).fixedSize() }.frame(minWidth: 12).accessibilityHidden(true)
+        return HStack(alignment: .top, spacing: RegularStaffTheme.Space.md) {
+            FirstLine { Text("\(number)").font(.footnote.monospacedDigit()).foregroundStyle(RegularStaffTheme.faint).fixedSize() }.frame(minWidth: 12).accessibilityHidden(true)
             TextField("Question", text: Binding(get: { row.wrappedValue.text }, set: { write($0, id) }), axis: .vertical)
                 .focused($focus, equals: .question(id)).submitLabel(.next).accessibilityLabel("Review question \(number)")
-            FirstLine { Button { remove(id) } label: { Image(systemName: "xmark").font(.footnote).foregroundStyle(PanelsTheme.muted).frame(width: 44, height: 44) }.buttonStyle(.plain) }
+            FirstLine { Button { remove(id) } label: { Image(systemName: "xmark").font(.footnote).foregroundStyle(RegularStaffTheme.muted).frame(width: 44, height: 44) }.buttonStyle(.plain) }
                 .frame(width: 20)
                 .opacity(isHere ? 1 : 0).allowsHitTesting(isHere).accessibilityLabel("Remove question \(number)")
-                .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: isHere)
+                .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: isHere)
         }.modifier(QuestionSpace())
     }
 
     private func removedRow(_ row: Row) -> some View {
-        HStack(spacing: PanelsTheme.Space.md) {
-            Text("Question removed").foregroundStyle(PanelsTheme.faint).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 24)
+        HStack(spacing: RegularStaffTheme.Space.md) {
+            Text("Question removed").foregroundStyle(RegularStaffTheme.faint).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 24)
             Button("Undo") { Haptics.play(.tap); put(row.id, back: true) }.buttonStyle(.plain).padding(.vertical, -10).frame(minHeight: 44).padding(.vertical, -10)
         }.modifier(QuestionSpace()).transition(.opacity)
     }
@@ -276,7 +276,7 @@ struct WorkerTypeQuestions: View {
         let new = next.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         next = ""
         guard !new.isEmpty else { return }
-        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { rows += new.map { Row(text: $0) } }
+        withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { rows += new.map { Row(text: $0) } }
         save()
     }
 
@@ -286,7 +286,7 @@ struct WorkerTypeQuestions: View {
         case .next: ask()
         case .question(let id):
             if let row = rows.first(where: { $0.id == id }), !row.isRemoved, row.text.allSatisfy(\.isWhitespace) {
-                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { rows.removeAll { $0.id == id } }
+                withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { rows.removeAll { $0.id == id } }
             }
             save()
         case nil: break
@@ -298,13 +298,13 @@ struct WorkerTypeQuestions: View {
         put(id, back: false)
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(WorkerTypeEditor.undoSeconds))
-            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { rows.removeAll { $0.id == id && $0.isRemoved } }
+            withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { rows.removeAll { $0.id == id && $0.isRemoved } }
         }
     }
 
     private func put(_ id: UUID, back: Bool) {
         guard let at = rows.firstIndex(where: { $0.id == id }) else { return }
-        withAnimation(reduceMotion ? nil : PanelsTiming.state.animation) { rows[at].isRemoved = !back }
+        withAnimation(reduceMotion ? nil : RegularStaffTiming.state.animation) { rows[at].isRemoved = !back }
         save()
     }
 
@@ -322,6 +322,6 @@ private struct FirstLine<Content: View>: View {
 
 private struct QuestionSpace: ViewModifier {
     func body(content: Content) -> some View {
-        content.padding(.horizontal, PanelsTheme.Space.lg).padding(.vertical, 14).frame(minHeight: 52).contentShape(Rectangle())
+        content.padding(.horizontal, RegularStaffTheme.Space.lg).padding(.vertical, 14).frame(minHeight: 52).contentShape(Rectangle())
     }
 }

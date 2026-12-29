@@ -19,9 +19,9 @@ struct ReviewAskCard: View {
             } else if item.unknownCard != nil || decision.foundNoAsk {
                 if let words = item.unknownCard?.words {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(words.title).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
-                        if let line = words.line { Text(line).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.secondary) }
-                        Text(ConnectionCard.elsewhere).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                        Text(words.title).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(RegularStaffTheme.Web.strong)
+                        if let line = words.line { Text(line).font(ConversationTypography.body).foregroundStyle(RegularStaffTheme.Web.secondary) }
+                        Text(ConnectionCard.elsewhere).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
                     }.fixedSize(horizontal: false, vertical: true)
                 }
                 // Large credential requests can exceed the Review queue's inline body limit.
@@ -95,7 +95,7 @@ struct AgentAskForm: View {
     @State private var declining: ReviewAskState.UserInput?
     /// The choice whose sign shows its menu.
     @State private var openSign: String?
-    @ScaledMetric(relativeTo: .body) private var codeSize = PanelsTheme.Item.codeSize
+    @ScaledMetric(relativeTo: .body) private var codeSize = RegularStaffTheme.Item.codeSize
     let current: () -> Bool
     let reload: () async -> Void
     let resolved: () -> Void
@@ -107,8 +107,8 @@ struct AgentAskForm: View {
             if decision.state?.waiting == true {
                 if review {
                     Text(decision.permission == nil ? UserAttentionLabel.answer : decision.permission?.connection?.card?.type == "sign_in" ? decision.permission!.title : UserAttentionLabel.permission)
-                        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold)
-                        .foregroundStyle(PanelsTheme.Web.secondary)
+                        .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize, weight: .semibold)
+                        .foregroundStyle(RegularStaffTheme.Web.secondary)
                 }
 
                 if !review, decision.saved || decision.unconfirmed, let answer = decision.foldedAnswer(banner: store.serverConnection.banner) {
@@ -147,13 +147,13 @@ struct AgentAskForm: View {
             } else if decision.error == nil {
                 // While the connection is down the banner gives the reason, and the request reads again on return.
                 if decision.readLost, store.followsChanges {
-                    Text("This request did not load.").foregroundStyle(PanelsTheme.Web.secondary)
+                    Text("This request did not load.").foregroundStyle(RegularStaffTheme.Web.secondary)
                     Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
                 } else { ProgressView("Loading request") }
             }
             if let note = decision.error {
-                InlineProse(note).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
-                    .foregroundStyle(PanelsTheme.Web.error)
+                InlineProse(note).textSelection(.enabled).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize)
+                    .foregroundStyle(RegularStaffTheme.Web.error)
                     .cardError(note)
                 if !decision.loaded {
                     Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
@@ -165,15 +165,15 @@ struct AgentAskForm: View {
         .padding(.vertical, review ? 0 : 8)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         // The question fades while its card folds. Without this it draws over the Working line.
-        .clipShape(RoundedRectangle(cornerRadius: review ? 0 : PanelsTheme.Web.cardRadius, style: .continuous))
-        .background { if !review { Color.clear.panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius) } }
+        .clipShape(RoundedRectangle(cornerRadius: review ? 0 : RegularStaffTheme.Web.cardRadius, style: .continuous))
+        .background { if !review { Color.clear.regularStaffCard(RegularStaffTheme.Web.cardFill, radius: RegularStaffTheme.Web.cardRadius) } }
         .padding(.horizontal, review ? 0 : ConversationLayout.cardInset)
         .padding(.bottom, review ? 0 : 6)
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
             decision.refreshOperation()
         }
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: decision.saved)
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: decision.undelivered)
+        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: decision.saved)
+        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: decision.undelivered)
         // A refusal that is there as the question opens stays silent.
         .onChange(of: decision.operation?.refused) { old, refused in
             if current(), old == false, refused == true { Haptics.play(.error) }
@@ -185,7 +185,7 @@ struct AgentAskForm: View {
     /// The answered question in one line: "Rye. Answered.".
     private func folded(_ answer: String) -> some View {
         HStack(spacing: 8) {
-            Text(answer).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.strong).lineLimit(2)
+            Text(answer).font(ConversationTypography.body).foregroundStyle(RegularStaffTheme.Web.strong).lineLimit(2)
                 .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                 .accessibilityIdentifier("ask.answered")
             if decision.unconfirmed { sign("folded") }
@@ -233,7 +233,7 @@ struct AgentAskForm: View {
     @ViewBuilder private func filesNote(_ question: ReviewAskState.Question) -> some View {
         if decision.filesRefused(for: question) {
             Text("This question takes words only. Remove the attached files to answer it.")
-                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
+                .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("ask.files.refused")
         }
@@ -265,18 +265,18 @@ struct AgentAskForm: View {
 
     @ViewBuilder private func permissionView(_ permission: ReviewAskState.Permission) -> some View {
         requestText {
-            InlineProse(permission.title).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+            InlineProse(permission.title).textSelection(.enabled).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(RegularStaffTheme.Web.strong)
                 .fixedSize(horizontal: false, vertical: true)
             if let note = CommandNote.of(permission.detail) {
                 (Text("Regular Staff: ").fontWeight(.semibold) + Text(note))
-                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.strong)
+                    .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.strong)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let detail = permission.detail, !detail.isEmpty { codeBox(detail) }
         }
         if permission.options.isEmpty {
             Text("No answers are available. Stop the turn to cancel this request.")
-                .foregroundStyle(PanelsTheme.Web.secondary)
+                .foregroundStyle(RegularStaffTheme.Web.secondary)
             if review, let owner = decision.owner, let id = decision.conversationID {
                 Button("Open conversation") { openRoute(.conversation(owner: owner, id: id)) }
                     .buttonStyle(ReviewButtonStyle())
@@ -306,7 +306,7 @@ struct AgentAskForm: View {
         Text(text).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
+            .background(RegularStaffTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
             .accessibilityIdentifier("review.ask.detail")
     }
 
@@ -321,15 +321,15 @@ struct AgentAskForm: View {
         if card.type == "sign_in" {
             HStack(spacing: 10) {
                 ConnectionIcon(service: card.service, name: card.serviceName)
-                Text(card.serviceName).font(ConversationTypography.body.weight(.semibold)).foregroundStyle(PanelsTheme.Web.strong)
+                Text(card.serviceName).font(ConversationTypography.body.weight(.semibold)).foregroundStyle(RegularStaffTheme.Web.strong)
             }
             if let account = card.accountName {
-                Text(account).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                Text(account).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
             }
-            if let reason = card.reason, !reason.isEmpty { InlineProse(reason).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.secondary) }
+            if let reason = card.reason, !reason.isEmpty { InlineProse(reason).font(ConversationTypography.body).foregroundStyle(RegularStaffTheme.Web.secondary) }
             if !alsoWaiting.isEmpty {
                 Text(alsoWaiting.formatted(.list(type: .and)) + (alsoWaiting.count == 1 ? " also waits for this." : " also wait for this."))
-                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                    .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
             }
             ReviewButtonRow {
                 answers(permission)
@@ -343,17 +343,17 @@ struct AgentAskForm: View {
         } else {
             // The card itself scrolls at these sizes. A second scroll in it would hide who gets the request.
             requestText(whole: typeSize.isAccessibilitySize) {
-                Text(permission.title).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+                Text(permission.title).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(RegularStaffTheme.Web.strong)
                     .fixedSize(horizontal: false, vertical: true)
                 if let line = permission.detail {
-                    Text(line).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                    Text(line).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if card.type == "action" { connectionData(card, permission.connection?.words) }
                 if let text = card.text {
                     codeBox(HiddenCharacters.visible(text))
                     if let note = permission.connection?.words?.detail {
-                        Text(note).font(ConversationTypography.body).foregroundStyle(PanelsTheme.Web.secondary)
+                        Text(note).font(ConversationTypography.body).foregroundStyle(RegularStaffTheme.Web.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -361,7 +361,7 @@ struct AgentAskForm: View {
             if let text = card.text, !review, !typeSize.isAccessibilitySize, textHeight > textLimit + 1 {
                 let lines = text.trimmingCharacters(in: .newlines).components(separatedBy: "\n").count
                 Text("\(lines > 1 ? "\(lines) lines." : "One long line.") Scroll to read all of it.")
-                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.strong)
+                    .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.strong)
             }
             VStack(spacing: 6) { answers(permission) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { optionsMeasured?($0) }
@@ -378,29 +378,29 @@ struct AgentAskForm: View {
             ConnectionIcon(service: card.service, name: card.serviceName, size: 16)
             VStack(alignment: .leading, spacing: 1) {
                 Text(words?.about ?? "The request")
-                    .fontWeight(.medium).foregroundStyle(PanelsTheme.Item.label).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .fontWeight(.medium).foregroundStyle(RegularStaffTheme.Item.label).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 // A bcc is at the end, so nothing is cut.
-                if let recipients = words?.recipients { Text(recipients).foregroundStyle(PanelsTheme.Item.system).fixedSize(horizontal: false, vertical: true) }
+                if let recipients = words?.recipients { Text(recipients).foregroundStyle(RegularStaffTheme.Item.system).fixedSize(horizontal: false, vertical: true) }
             }.multilineTextAlignment(.leading)
             Spacer(minLength: 0)
             if opens {
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(PanelsTheme.Item.system)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(RegularStaffTheme.Item.system)
                     .rotationEffect(.degrees(showsData ? 90 : 0))
             }
         }
-        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, relativeTo: .footnote)
+        .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize, relativeTo: .footnote)
         .frame(minHeight: 44).contentShape(Rectangle())
         if opens {
-            Button { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { showsData.toggle() } } label: { row }
+            Button { withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { showsData.toggle() } } label: { row }
                 .buttonStyle(.plain).accessibilityValue(showsData ? "Expanded" : "Collapsed").accessibilityIdentifier("review.ask.data")
         } else { row }
         if !fields.isEmpty, isWhole || showsData {
             ConnectionRequestFields(fields) {
                 Text($0).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
-                    .foregroundStyle(PanelsTheme.Item.quiet).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(RegularStaffTheme.Item.quiet).fixedSize(horizontal: false, vertical: true)
             }
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
+                .background(RegularStaffTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityElement(children: .contain).accessibilityIdentifier("review.ask.detail")
         }
     }
@@ -411,9 +411,9 @@ struct AgentAskForm: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 if let header = question.header, !header.isEmpty {
-                    InlineProse(header).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                    InlineProse(header).textSelection(.enabled).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
                 }
-                InlineProse(question.question).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+                InlineProse(question.question).textSelection(.enabled).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(RegularStaffTheme.Web.strong)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 4)
             }
@@ -425,12 +425,12 @@ struct AgentAskForm: View {
                     Button { Haptics.play(.selection); decision.toggle(option.label, in: question) } label: {
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: question.multiSelect ? (chosen ? "checkmark.square.fill" : "square") : (chosen ? "largecircle.fill.circle" : "circle"))
-                                .foregroundStyle(chosen ? PanelsTheme.accent : PanelsTheme.Web.tertiary)
+                                .foregroundStyle(chosen ? RegularStaffTheme.accent : RegularStaffTheme.Web.tertiary)
                                 .padding(.top, 1)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(InlineMarkdown.label(option.label)).font(ConversationTypography.body.weight(.semibold)).foregroundStyle(PanelsTheme.Web.strong)
+                                Text(InlineMarkdown.label(option.label)).font(ConversationTypography.body.weight(.semibold)).foregroundStyle(RegularStaffTheme.Web.strong)
                                 if let description = option.description, !description.isEmpty {
-                                    Text(InlineMarkdown.label(description)).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
+                                    Text(InlineMarkdown.label(description)).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.secondary)
                                 }
                             }
                             Spacer(minLength: 0)
@@ -438,8 +438,8 @@ struct AgentAskForm: View {
                         .multilineTextAlignment(.leading)
                         .padding(.leading, 13).padding(.trailing, signed ? 46 : 13).padding(.vertical, 11)
                         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                        .background(refused ? .clear : chosen ? PanelsTheme.chosenAnswer : PanelsTheme.Web.answer, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(chosen ? PanelsTheme.chosenAnswerEdge : Color.clear, lineWidth: 1))
+                        .background(refused ? .clear : chosen ? RegularStaffTheme.chosenAnswer : RegularStaffTheme.Web.answer, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(chosen ? RegularStaffTheme.chosenAnswerEdge : Color.clear, lineWidth: 1))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -468,7 +468,7 @@ struct AgentAskForm: View {
                 filesNote(question)
             } else if review {
                 Text(question.multiSelect ? "Choose one or more listed answers." : "Choose one listed answer.")
-                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
+                    .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.secondary)
             }
         }
     }

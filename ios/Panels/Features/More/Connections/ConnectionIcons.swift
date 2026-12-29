@@ -78,8 +78,8 @@ struct ConnectionIcon: View {
             if let icon = store.connectionCatalog.icon(service, scheme) {
                 Image(uiImage: icon).resizable().interpolation(.high)
             } else {
-                Text(name.prefix(1).uppercased()).font(.system(size: side * 0.55, weight: .bold)).foregroundStyle(PanelsTheme.muted)
-                    .frame(width: side, height: side).background(PanelsTheme.Item.control)
+                Text(name.prefix(1).uppercased()).font(.system(size: side * 0.55, weight: .bold)).foregroundStyle(RegularStaffTheme.muted)
+                    .frame(width: side, height: side).background(RegularStaffTheme.Item.control)
             }
         }
         .frame(width: side, height: side)

@@ -96,10 +96,10 @@ private struct CardFold: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { isOpen.toggle() } } label: {
+            Button { withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { isOpen.toggle() } } label: {
                 HStack(spacing: 6) {
-                    Text(title).panelsScaledFont(size: 15, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong).multilineTextAlignment(.leading)
-                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(PanelsTheme.Web.tertiary).rotationEffect(.degrees(isOpen ? 180 : 0))
+                    Text(title).regularStaffScaledFont(size: 15, weight: .semibold).foregroundStyle(RegularStaffTheme.Web.strong).multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(RegularStaffTheme.Web.tertiary).rotationEffect(.degrees(isOpen ? 180 : 0))
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain).padding(.vertical, -12).accessibilityValue(isOpen ? "Expanded" : "Collapsed")

@@ -46,7 +46,7 @@ struct TicketActionsSheet: View {
                     Text(loadError)
                     ScreenRetryButton(retry: refresh)
                 }
-                if let cleanup { Text(cleanup).textSelection(.enabled).foregroundStyle(cleanupFailed ? PanelsTheme.error : PanelsTheme.muted).accessibilityIdentifier("ticket-cleanup-result") }
+                if let cleanup { Text(cleanup).textSelection(.enabled).foregroundStyle(cleanupFailed ? RegularStaffTheme.error : RegularStaffTheme.muted).accessibilityIdentifier("ticket-cleanup-result") }
             }
             Section {
                 Button(role: .destructive) {
@@ -59,8 +59,8 @@ struct TicketActionsSheet: View {
                         Label(PageAction.delete.title, systemImage: PageAction.delete.systemImage)
                     }
                 }
-                .tint(PanelsTheme.error)
-                .foregroundStyle(PanelsTheme.error)
+                .tint(RegularStaffTheme.error)
+                .foregroundStyle(RegularStaffTheme.error)
                 .disabled(state.disabled(.maintenance))
                 .accessibilityIdentifier("ticket-action-delete")
             }
@@ -109,7 +109,7 @@ struct TicketActionsSheet: View {
     }
 
     private func value(_ text: String) -> some View {
-        Text(text).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.middle)
+        Text(text).foregroundStyle(RegularStaffTheme.muted).lineLimit(1).truncationMode(.middle)
     }
 
     /// The check can take a minute, so it does not hold the sheet as the other actions do.

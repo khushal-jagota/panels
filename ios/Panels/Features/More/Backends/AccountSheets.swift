@@ -62,7 +62,7 @@ struct AddAccountSheet: View {
 }
 
 private struct AccountNameTaken: View {
-    var body: some View { Text("Another account has this name.").foregroundStyle(PanelsTheme.error).accessibilityIdentifier("account.name-taken") }
+    var body: some View { Text("Another account has this name.").foregroundStyle(RegularStaffTheme.error).accessibilityIdentifier("account.name-taken") }
 }
 
 /// What the removal does, and the new default when a person must choose it.
@@ -80,16 +80,16 @@ struct RemoveAccountSheet: View {
 
     var body: some View {
         SheetForm(title: "Remove \(account.name)?", confirmTitle: "Remove", canConfirm: use != nil && (use?.needsChoice != true || newDefault != nil),
-                  confirmColor: PanelsTheme.error, action: action, confirm: remove) {
+                  confirmColor: RegularStaffTheme.error, action: action, confirm: remove) {
             if let use {
                 Section {
                     if let stops = use.stops {
-                        (Text(stops.bold).fontWeight(.semibold) + Text(" " + stops.names)).foregroundStyle(PanelsTheme.text)
+                        (Text(stops.bold).fontWeight(.semibold) + Text(" " + stops.names)).foregroundStyle(RegularStaffTheme.text)
                     }
                     ForEach(use.lines, id: \.self) { Text($0) }
                     if use.newDefaultChoices.count == 1 { Text("\(use.newDefaultChoices[0].name) becomes the default.") }
                 }
-                .foregroundStyle(PanelsTheme.muted).textSelection(.enabled)
+                .foregroundStyle(RegularStaffTheme.muted).textSelection(.enabled)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
                 if use.needsChoice {
                     Section {
@@ -130,16 +130,16 @@ struct RemovalNoticeRow: View {
     @State private var error: String?
 
     var body: some View {
-        HStack(spacing: PanelsTheme.Space.md) {
+        HStack(spacing: RegularStaffTheme.Space.md) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(store.backendLabel(notice.program)).foregroundStyle(PanelsTheme.text)
-                    + Text(" " + notice.accountName).foregroundStyle(PanelsTheme.muted)
-                MoreSelectableText(notice.text, style: .footnote, color: PanelsTheme.muted)
-                if let error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
+                Text(store.backendLabel(notice.program)).foregroundStyle(RegularStaffTheme.text)
+                    + Text(" " + notice.accountName).foregroundStyle(RegularStaffTheme.muted)
+                MoreSelectableText(notice.text, style: .footnote, color: RegularStaffTheme.muted)
+                if let error { MoreSelectableText(error, style: .footnote, color: RegularStaffTheme.error) }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Button("Close") { close() }.buttonStyle(.borderless).foregroundStyle(PanelsTheme.text).disabled(busy)
+            Button("Close") { close() }.buttonStyle(.borderless).foregroundStyle(RegularStaffTheme.text).disabled(busy)
                 .accessibilityLabel("Close the notice about \(notice.accountName)").accessibilityIdentifier("account.notice-close")
-        }.padding(.vertical, PanelsTheme.Space.xs)
+        }.padding(.vertical, RegularStaffTheme.Space.xs)
     }
 
     private func close() {

@@ -19,22 +19,22 @@ struct AgentProgramsSection: View {
                         ForEach(rest) { AgentProgramRow(program: $0, editor: editor) }
                     } label: {
                         SettingsRow("Not installed") {
-                            Text(rest.count == 1 ? "1 program" : "\(rest.count) programs").font(.subheadline).foregroundStyle(PanelsTheme.muted)
+                            Text(rest.count == 1 ? "1 program" : "\(rest.count) programs").font(.subheadline).foregroundStyle(RegularStaffTheme.muted)
                         }
                     }.accessibilityIdentifier("settings-programs-not-installed")
                 }
             } header: { SettingsHeading("Agent programs") } footer: {
                 Text(isDangerous ? "Dangerous mode is on. Regular Staff says yes to each question of these programs. Their modes do not change."
                      : "Each program has its own modes. A mode that asks stops mistakes. It is not a wall.")
-                    .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
-            }.listRowBackground(PanelsTheme.raised)
+                    .font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
+            }.listRowBackground(RegularStaffTheme.raised)
         } else if let failure = resource.failure {
             let isOldHome = failure.status == 404
             Section {
                 Text(isOldHome ? HomeNeed.message + "." : "Could not read the agent programs.")
-                    .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                    .font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 if !isOldHome { Button("Try again") { Task { await resource.refreshNow() } } }
-            } header: { SettingsHeading("Agent programs") }.listRowBackground(PanelsTheme.raised)
+            } header: { SettingsHeading("Agent programs") }.listRowBackground(RegularStaffTheme.raised)
         }
     }
 }
@@ -47,32 +47,32 @@ private struct AgentProgramRow: View {
     @State private var copied: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-            let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.xs))
-                : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.md))
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+            let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: RegularStaffTheme.Space.xs))
+                : AnyLayout(HStackLayout(spacing: RegularStaffTheme.Space.md))
             line {
-                HStack(spacing: PanelsTheme.Space.md) {
+                HStack(spacing: RegularStaffTheme.Space.md) {
                     ConversationBackendMark(backend: program.program).accessibilityHidden(true).frame(width: 24)
-                    Text(program.label).foregroundStyle(PanelsTheme.text)
+                    Text(program.label).foregroundStyle(RegularStaffTheme.text)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                if program.modes.isEmpty { Text("No modes").font(.subheadline).foregroundStyle(PanelsTheme.muted) } else { menu }
+                if program.modes.isEmpty { Text("No modes").font(.subheadline).foregroundStyle(RegularStaffTheme.muted) } else { menu }
             }
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
                 if let detail = program.detail { Text(detail) }
                 ForEach(program.sandboxNotes, id: \.computer) { missing in
                     Text(missing.words(for: program.label))
                     if let command = missing.installCommand {
                         Button(copied == command ? "Copied" : "Copy install command") { copy(command) }
-                            .buttonStyle(.borderless).foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 32)
+                            .buttonStyle(.borderless).foregroundStyle(RegularStaffTheme.Item.action).frame(minHeight: 32)
                     }
                 }
                 if let note = editor.notes[program.program] { Text(note).accessibilityIdentifier("settings-program-note.\(program.program)") }
-                if let error = editor.errors[program.program] { Text(error).foregroundStyle(PanelsTheme.error) }
+                if let error = editor.errors[program.program] { Text(error).foregroundStyle(RegularStaffTheme.error) }
             }
-            .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted).fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, typeSize.isAccessibilitySize ? 0 : 24 + PanelsTheme.Space.md)
+            .font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted).fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, typeSize.isAccessibilitySize ? 0 : 24 + RegularStaffTheme.Space.md)
         }
-        .padding(.vertical, PanelsTheme.Space.xs)
+        .padding(.vertical, RegularStaffTheme.Space.xs)
         .accessibilityElement(children: .contain).accessibilityIdentifier("settings-program.\(program.program)")
     }
 
@@ -85,11 +85,11 @@ private struct AgentProgramRow: View {
                 }
             }
         } label: {
-            HStack(spacing: PanelsTheme.Space.xs) {
+            HStack(spacing: RegularStaffTheme.Space.xs) {
                 Text(program.chosen?.label ?? "Another mode").multilineTextAlignment(.trailing)
-                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(PanelsTheme.faint)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(RegularStaffTheme.faint)
             }
-            .font(.subheadline).foregroundStyle(PanelsTheme.muted).frame(minHeight: 44).contentShape(Rectangle())
+            .font(.subheadline).foregroundStyle(RegularStaffTheme.muted).frame(minHeight: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("\(program.label) mode").accessibilityValue(program.chosen?.label ?? "Another mode")
         .accessibilityIdentifier("settings-program-mode.\(program.program)")

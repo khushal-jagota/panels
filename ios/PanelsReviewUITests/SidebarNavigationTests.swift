@@ -5,7 +5,7 @@ final class SidebarNavigationTests: XCTestCase {
     /// retained behind Chief.
     @MainActor func testReviewSelectionClearsRetainedArtifactPath() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         _ = try await URLSession.shared.data(from: URL(string: base + "/proof/review-owner/ticket-split")!)
         let app = XCUIApplication()
@@ -62,7 +62,7 @@ final class SidebarNavigationTests: XCTestCase {
 
     @MainActor func testDestinationsBackSwipeAndOneComposer() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/workspace-fixture")!)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)

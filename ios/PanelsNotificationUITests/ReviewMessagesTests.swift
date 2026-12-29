@@ -4,11 +4,11 @@ final class ReviewMessagesTests: XCTestCase {
     @MainActor func testSplitCardsSkipAndReturn() async throws {
         // Its writes change the fixture, so it runs alone on a fresh stub. The runner sets the
         // split gate when this method is selected alone; a shared run fails here, never skips.
-        guard ProcessInfo.processInfo.environment["PANELS_REVIEW_SPLIT"] == "1" else {
-            return XCTFail("Run alone: PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn")
+        guard ProcessInfo.processInfo.environment["REGULAR_STAFF_REVIEW_SPLIT"] == "1" else {
+            return XCTFail("Run alone: REGULAR_STAFF_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn")
         }
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         _ = try await URLSession.shared.data(from: URL(string: base + "/proof/review-owner/ticket-split")!)
         let app = XCUIApplication()
@@ -108,7 +108,7 @@ final class ReviewMessagesTests: XCTestCase {
 
     @MainActor func testUnreadReplyRefusalQueueAndHistoricalNavigation() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-stub", base]

@@ -17,8 +17,8 @@ struct ChiefView: View {
     @State private var moveOpen = false
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xl) {
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
                     AgentPageTitle(title: chief?.label ?? store.chief?.label ?? RoleName.boss, owner: .chief)
                     AgentRecap(recap: chief?.recap ?? store.chief?.recap ?? "", requestedAt: chief?.recapRequestedAt ?? store.chief?.recapRequestedAt)
                         .modifier(RecapMenu(target: Principal(kind: "chief", id: "chief"), refresh: load))
@@ -26,7 +26,7 @@ struct ChiefView: View {
                     WorkMoveLine(owner: mover) { moveOpen = true }
                 }
                 if settled { AfterSidebarClose { HolderContent(holder: .chief, editOwner: editOwner) } }
-            }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.xl)
+            }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, RegularStaffTheme.Space.xl)
                 .besideWidth(frame?.beside == true).pagePlaceContent()
         }
         .modifier(KeepsPagePlace())
@@ -38,14 +38,14 @@ struct ChiefView: View {
                 }
             }
         }
-        .panelsScreen()
+        .regularStaffScreen()
         .modifier(WorkMoveHost(owner: mover, currentMachineID: store.chief?.machineId, isPresented: $moveOpen))
         .conversationNavigation(owner: .chief, conversationID: nil, refreshError: error, retry: { await load() })
         .resourceDemand(resource)
         .holderFirstReads(firstReads)
         .reload(onChangeOf: store.chiefStamp()) { await resource.revalidate() }
         .navigationDemand("chief", windows: [NavigationScope.children(of: .chief)])
-        .panelsRefreshable { await load() }
+        .regularStaffRefreshable { await load() }
         .screenLoadState(RoleName.boss, hasContent: settled, error: error) { await load() }
         .accessibilityIdentifier("chief-screen")
     }
@@ -117,7 +117,7 @@ struct HolderTickets: View {
     private var error: String? { activeHandles.compactMap(\.error).first ?? allHandles.compactMap(\.error).first }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             ForEach(WorkerGroup.active) { group in activeSection(group) }
             WorkerDisclosure(group: .backlogged, count: backlogged?.page.matchCount ?? 0, unreadCount: store.withLiveMarks(backlogged?.tickets ?? []).filter { $0.conversationSignal?.messageForOwner == true }.count) {
                 WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(backlogged?.tickets ?? [])), refresh: refresh)
@@ -152,7 +152,7 @@ struct HolderTickets: View {
             HStack {
                 Text("Load more")
                 if loadingMore { RingSpinner(size: .compact).accessibilityHidden(true) }
-            }.font(PanelsTheme.TypeScale.small).frame(minHeight: 44).frame(maxWidth: .infinity)
+            }.font(RegularStaffTheme.TypeScale.small).frame(minHeight: 44).frame(maxWidth: .infinity)
         }.disabled(loadingMore)
             .accessibilityValue(loadingMore ? "Loading more tasks" : "")
     }

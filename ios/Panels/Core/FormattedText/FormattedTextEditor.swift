@@ -302,16 +302,16 @@ final class FormattedTextView: UITextView {
         // A person types "--flag" and quotes for a command. They stay as typed.
         smartDashesType = .no
         smartQuotesType = .no
-        textContainerInset = .init(top: 14, left: PanelsTheme.Space.lg, bottom: 14, right: PanelsTheme.Space.lg)
-        tintColor = UIColor(PanelsTheme.accent)
+        textContainerInset = .init(top: 14, left: RegularStaffTheme.Space.lg, bottom: 14, right: RegularStaffTheme.Space.lg)
+        tintColor = UIColor(RegularStaffTheme.accent)
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         placeholder.numberOfLines = 0
-        placeholder.textColor = UIColor(PanelsTheme.faint)
+        placeholder.textColor = UIColor(RegularStaffTheme.faint)
         placeholder.isAccessibilityElement = false
         addSubview(placeholder)
         let bar = UIToolbar(frame: .init(x: 0, y: 0, width: 320, height: 46))
         bar.items = [bold, list, .flexibleSpace(), .init(systemItem: .done, primaryAction: .init { [weak self] _ in self?.resignFirstResponder() })]
-        bar.tintColor = UIColor(PanelsTheme.text)
+        bar.tintColor = UIColor(RegularStaffTheme.text)
         bar.sizeToFit()
         inputAccessoryView = bar
         textDragInteraction?.isEnabled = false
@@ -337,7 +337,7 @@ final class FormattedTextView: UITextView {
         placeholder.frame = .init(origin: .init(x: inset.left, y: inset.top), size: placeholder.sizeThatFits(.init(width: width, height: .greatestFiniteMagnitude)))
         while markers.count < rows.count {
             let marker = UILabel()
-            marker.textColor = UIColor(PanelsTheme.faint)
+            marker.textColor = UIColor(RegularStaffTheme.faint)
             marker.textAlignment = .right
             marker.isAccessibilityElement = false
             addSubview(marker); markers.append(marker)
@@ -374,7 +374,7 @@ final class FormattedTextView: UITextView {
         space.firstLineHeadIndent = space.headIndent
         var out: [NSAttributedString.Key: Any] = [
             .font: font, .paragraphStyle: space,
-            .foregroundColor: UIColor(marks.bold || block?.kind == .heading ? PanelsTheme.text : PanelsTheme.muted),
+            .foregroundColor: UIColor(marks.bold || block?.kind == .heading ? RegularStaffTheme.text : RegularStaffTheme.muted),
         ]
         if marks.link != nil { out.merge(TextLink.attributes) { _, link in link } }
         if marks.strike { out[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }

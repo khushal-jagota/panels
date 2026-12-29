@@ -6,14 +6,14 @@ struct ConnectionKeyStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .panelsScaledFont(size: 13, relativeTo: .footnote, weight: .semibold)
+            .regularStaffScaledFont(size: 13, relativeTo: .footnote, weight: .semibold)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1).fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
-            .foregroundStyle(PanelsTheme.text)
+            .foregroundStyle(RegularStaffTheme.text)
             .padding(.horizontal, 11).frame(minHeight: 30)
-            .background(PanelsTheme.Item.control, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+            .background(RegularStaffTheme.Item.control, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.md))
             .opacity(!isEnabled ? 0.38 : configuration.isPressed ? 0.7 : 1)
             .contentShape(Rectangle().inset(by: -7))
-            .animation(PanelsTiming.state.animation, value: configuration.isPressed)
+            .animation(RegularStaffTiming.state.animation, value: configuration.isPressed)
     }
 }
 
@@ -25,15 +25,15 @@ struct ConnectionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .panelsScaledFont(size: 15, relativeTo: .subheadline, weight: .semibold).multilineTextAlignment(.center)
-            .foregroundStyle(color ?? (kind == .primary ? PanelsTheme.ink : PanelsTheme.strong))
-            .padding(.horizontal, PanelsTheme.Space.md).padding(.vertical, PanelsTheme.Space.sm)
+            .regularStaffScaledFont(size: 15, relativeTo: .subheadline, weight: .semibold).multilineTextAlignment(.center)
+            .foregroundStyle(color ?? (kind == .primary ? RegularStaffTheme.ink : RegularStaffTheme.strong))
+            .padding(.horizontal, RegularStaffTheme.Space.md).padding(.vertical, RegularStaffTheme.Space.sm)
             .frame(maxWidth: .infinity, minHeight: 46)
-            .background(kind == .primary ? PanelsTheme.accent : kind == .plain ? PanelsTheme.Item.control : .clear,
-                        in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
+            .background(kind == .primary ? RegularStaffTheme.accent : kind == .plain ? RegularStaffTheme.Item.control : .clear,
+                        in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg))
             .contentShape(Rectangle())
             .opacity(!isEnabled ? 0.38 : configuration.isPressed ? 0.7 : 1)
-            .animation(PanelsTiming.state.animation, value: configuration.isPressed)
+            .animation(RegularStaffTiming.state.animation, value: configuration.isPressed)
     }
 }
 
@@ -41,8 +41,8 @@ struct SheetCloseButton: View {
     let close: () -> Void
     var body: some View {
         Button(action: close) {
-            Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(PanelsTheme.muted)
-                .frame(width: 30, height: 30).background(PanelsTheme.Item.control, in: Circle())
+            Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(RegularStaffTheme.muted)
+                .frame(width: 30, height: 30).background(RegularStaffTheme.Item.control, in: Circle())
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Close")
     }
@@ -72,9 +72,9 @@ struct ToolChoiceControl: View {
                 let isOn = option == choice
                 Button { if !isOn { Haptics.play(.press); set(option) } } label: {
                     Image(systemName: option.symbol).font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(isOn ? PanelsTheme.strong : PanelsTheme.faint)
+                        .foregroundStyle(isOn ? RegularStaffTheme.strong : RegularStaffTheme.faint)
                         .frame(width: 44, height: 40)
-                        .background(isOn ? PanelsTheme.selectedPart : .clear, in: RoundedRectangle(cornerRadius: 10))
+                        .background(isOn ? RegularStaffTheme.selectedPart : .clear, in: RoundedRectangle(cornerRadius: 10))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -82,8 +82,8 @@ struct ToolChoiceControl: View {
                 .accessibilityIdentifier("connection-choice.\(label).\(option.rawValue)")
             }
         }
-        .padding(2).background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
-        .animation(PanelsTiming.state.animation, value: choice)
+        .padding(2).background(RegularStaffTheme.recessed, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg))
+        .animation(RegularStaffTiming.state.animation, value: choice)
         .fixedSize()
     }
 }
@@ -102,13 +102,13 @@ struct ConnectionPermissionPicker: View {
             ForEach(ConnectionPermission.allCases, id: \.self) { option in
                 let isOn = option == permission
                 Button { if !isOn { Haptics.play(.press); set(option) } } label: {
-                    Text(option.label).panelsScaledFont(size: 13, relativeTo: .footnote, weight: isOn ? .semibold : .regular)
+                    Text(option.label).regularStaffScaledFont(size: 13, relativeTo: .footnote, weight: isOn ? .semibold : .regular)
                         .lineLimit(1).minimumScaleFactor(0.85)
-                        .foregroundStyle(isOn ? PanelsTheme.strong : PanelsTheme.muted)
+                        .foregroundStyle(isOn ? RegularStaffTheme.strong : RegularStaffTheme.muted)
                         .frame(maxWidth: .infinity, minHeight: 40)
                         .background {
                             if isOn {
-                                RoundedRectangle(cornerRadius: 9).fill(PanelsTheme.selectedPart)
+                                RoundedRectangle(cornerRadius: 9).fill(RegularStaffTheme.selectedPart)
                                     .matchedGeometryEffect(id: "chosen", in: highlight)
                             }
                         }
@@ -119,8 +119,8 @@ struct ConnectionPermissionPicker: View {
                 .accessibilityIdentifier("connection-permission.\(option.rawValue)")
             }
         }
-        .padding(3).background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: permission)
+        .padding(3).background(RegularStaffTheme.recessed, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg))
+        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: permission)
         .accessibilityElement(children: .contain).accessibilityLabel("Permissions")
     }
 
@@ -150,17 +150,17 @@ struct ConnectionRemoveButton: View {
     var onRemoved: () -> Void = {}
     @State private var armed = false
     var body: some View {
-        VStack(spacing: PanelsTheme.Space.xs) {
+        VStack(spacing: RegularStaffTheme.Space.xs) {
             Button {
                 guard armed else { armed = true; Haptics.play(.press); return }
                 action.start(remove, onSuccess: onRemoved)
             } label: {
-                Text(armed ? question : title).multilineTextAlignment(.center).foregroundStyle(PanelsTheme.error).frame(maxWidth: .infinity).contentTransition(.opacity)
+                Text(armed ? question : title).multilineTextAlignment(.center).foregroundStyle(RegularStaffTheme.error).frame(maxWidth: .infinity).contentTransition(.opacity)
             }
             .disabled(action.busy)
-            .animation(PanelsTiming.state.animation, value: armed)
+            .animation(RegularStaffTiming.state.animation, value: armed)
             .accessibilityIdentifier("connection-remove")
-            if let error = action.error { Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+            if let error = action.error { Text(error).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
         }
     }
 }
@@ -175,7 +175,7 @@ struct ConnectionsDangerousModeRow: View {
     var body: some View {
         let mode = store.resources.handle(ConnectionResources.dangerousMode)
         if let value = mode.value {
-            SettingsSwitchRow(title: Self.title, description: Self.warning, titleColor: PanelsTheme.error, tint: PanelsTheme.error,
+            SettingsSwitchRow(title: Self.title, description: Self.warning, titleColor: RegularStaffTheme.error, tint: RegularStaffTheme.error,
                               isOn: value.enabled, failure: editor.error, isSaving: editor.isSaving, identifier: "settings-connections-dangerous-mode") { enabled in
                 Task { await editor.save(enabled: enabled, using: store.client, resources: store.resources) }
             } retry: { await editor.retry(using: store.client, resources: store.resources) }

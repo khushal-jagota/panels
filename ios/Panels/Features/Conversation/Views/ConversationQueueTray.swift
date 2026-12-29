@@ -35,7 +35,7 @@ struct ConversationQueueTray: View {
     }
 
     private var divider: Color {
-        Color(dark: .white.opacity(0.07), light: PanelsTheme.lift.opacity(0.09)) // --cv-line
+        Color(dark: .white.opacity(0.07), light: RegularStaffTheme.lift.opacity(0.09)) // --cv-line
     }
 
     var body: some View {
@@ -43,17 +43,17 @@ struct ConversationQueueTray: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14)
         VStack(spacing: 0) {
             if let reason = model.machineWaitingReason {
-                Text(reason).conversationMetadata().foregroundStyle(PanelsTheme.muted)
+                Text(reason).conversationMetadata().foregroundStyle(RegularStaffTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14).padding(.vertical, 6)
             }
             rows(prompts)
         }
-        .background(PanelsTheme.Web.answer)
+        .background(RegularStaffTheme.Web.answer)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(PanelsTheme.border).padding(.bottom, -1).clipped())
+        .overlay(shape.strokeBorder(RegularStaffTheme.border).padding(.bottom, -1).clipped())
         .padding(.horizontal, (card ? ConversationLayout.cardInset : ConversationLayout.restingInset(barAtSide: barAtSide)) + 12)
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
+        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: card)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(prompts.count == 1 ? "1 queued message" : "\(prompts.count) queued messages")
     }
@@ -125,9 +125,9 @@ struct ConversationQueueTray: View {
                 Button {
                     openID = open ? nil : prompt.heldPromptId
                 } label: {
-                    let sender = prompt.queueSender.map { Text("\($0): ").foregroundColor(PanelsTheme.faint) } ?? Text("")
+                    let sender = prompt.queueSender.map { Text("\($0): ").foregroundColor(RegularStaffTheme.faint) } ?? Text("")
                     Text("\(sender)\(prompt.queueLabel)")
-                        .font(ConversationTypography.body).foregroundStyle(PanelsTheme.text)
+                        .font(ConversationTypography.body).foregroundStyle(RegularStaffTheme.text)
                         .multilineTextAlignment(.leading).lineLimit(open ? nil : 1)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, open ? 12 : 0)
@@ -160,7 +160,7 @@ struct ConversationQueueTray: View {
             }
             Button { change(prompt, .discard) } label: {
                 Image(systemName: "xmark").font(.system(size: 13))
-                    .foregroundStyle(PanelsTheme.Item.quiet).frame(width: 44, height: rowHeight)
+                    .foregroundStyle(RegularStaffTheme.Item.quiet).frame(width: 44, height: rowHeight)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Remove from the queue")
@@ -182,7 +182,7 @@ struct ConversationQueueTray: View {
     }
 
     private func switchWords(_ words: String) -> some View {
-        Text(words).conversationMetadata().foregroundStyle(PanelsTheme.muted)
+        Text(words).conversationMetadata().foregroundStyle(RegularStaffTheme.muted)
     }
 
     private func lineButton(_ title: String, _ action: ConversationQueueChange, _ prompt: Prompt) -> some View {
@@ -190,9 +190,9 @@ struct ConversationQueueTray: View {
         return Button { change(prompt, action) } label: {
             Text(title)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(enabled ? PanelsTheme.text : PanelsTheme.faint)
+                .foregroundStyle(enabled ? RegularStaffTheme.text : RegularStaffTheme.faint)
                 .padding(.horizontal, 14).frame(height: 30)
-                .background(PanelsTheme.Item.control, in: Capsule())
+                .background(RegularStaffTheme.Item.control, in: Capsule())
                 .frame(height: 44)
                 .contentShape(Rectangle())
         }

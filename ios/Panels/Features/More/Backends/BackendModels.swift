@@ -90,7 +90,7 @@ enum BackendWords {
     }
 
     static func readTime(_ value: String, now: Date) -> String {
-        PanelsUpdateStatus.timestamp(value).map { AgeText.moment($0, now: now) } ?? value
+        RegularStaffUpdateStatus.timestamp(value).map { AgeText.moment($0, now: now) } ?? value
     }
 
     static func logins(_ machines: [(name: String, available: Bool, card: BackendCard?)], several: Bool = false) -> String? {

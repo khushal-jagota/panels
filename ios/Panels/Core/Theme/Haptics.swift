@@ -1,7 +1,7 @@
 import UIKit
 
 /// The app's haptic scale. Each case names a moment, and the scale owns how that moment
-/// feels, the way `PanelsTheme.TypeScale` owns text. Quiet to strong:
+/// feels, the way `RegularStaffTheme.TypeScale` owns text. Quiet to strong:
 ///
 /// - `selection`: a value changes within a set (segmented control, option row, check row,
 ///   tab, the inspected point of a chart).

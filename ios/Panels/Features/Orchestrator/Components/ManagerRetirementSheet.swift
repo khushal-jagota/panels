@@ -29,7 +29,7 @@ struct ManagerRetirementQuestion: View {
             // A pushed page brings its own white in light. The sheet stays as it was under the menu.
             .containerBackground(.clear, for: .navigation)
             .modifier(ServerConnectionBannerInset())
-            .panelsNavigationTitle("Delete Manager").navigationBarTitleDisplayMode(.inline)
+            .regularStaffNavigationTitle("Delete Manager").navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(model.busy || closes)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -88,7 +88,7 @@ struct ManagerRetirementQuestion: View {
 
     @ViewBuilder private func question(_ facts: ManagerRetirementFacts) -> some View {
         if let refusal = model.refusal {
-            Section { Text(InlineMarkdown.label(refusal)).textSelection(.enabled).foregroundStyle(PanelsTheme.error).accessibilityIdentifier("sheet-error") }
+            Section { Text(InlineMarkdown.label(refusal)).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error).accessibilityIdentifier("sheet-error") }
         }
         note(ManagerRetirementWords.question(facts), ManagerRetirementWords.explanation)
         if facts.total > 0 {
@@ -103,9 +103,9 @@ struct ManagerRetirementQuestion: View {
         Section {
             Button { run(model.submit) } label: {
                 if model.busy {
-                    HStack(spacing: PanelsTheme.Space.md) { RingSpinner(size: .small); Text(model.progress) }.foregroundStyle(PanelsTheme.text)
+                    HStack(spacing: RegularStaffTheme.Space.md) { RingSpinner(size: .small); Text(model.progress) }.foregroundStyle(RegularStaffTheme.text)
                 } else {
-                    Label(model.confirmTitle, systemImage: "trash").foregroundStyle(PanelsTheme.error)
+                    Label(model.confirmTitle, systemImage: "trash").foregroundStyle(RegularStaffTheme.error)
                 }
             }.accessibilityIdentifier("manager-retirement-confirm")
         }
@@ -113,10 +113,10 @@ struct ManagerRetirementQuestion: View {
 
     @ViewBuilder private func fate(_ facts: ManagerRetirementFacts) -> some View {
         if model.deletesTickets {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
                 Text(ManagerRetirementWords.ticketsGone(facts))
                 if let unblocks = ManagerRetirementWords.unblocks(facts) { Text(unblocks) }
-            }.foregroundStyle(PanelsTheme.PageKit.attention).transition(.opacity)
+            }.foregroundStyle(RegularStaffTheme.PageKit.attention).transition(.opacity)
         } else if facts.open > 0 {
             Text(ManagerRetirementWords.workersGoOn).transition(.opacity)
         }
@@ -124,29 +124,29 @@ struct ManagerRetirementQuestion: View {
 
     private func note(_ title: String, _ detail: String?) -> some View {
         Section {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text(title).font(.headline).foregroundStyle(PanelsTheme.strong)
-                if let detail { Text(detail).font(.subheadline).foregroundStyle(PanelsTheme.muted) }
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+                Text(title).font(.headline).foregroundStyle(RegularStaffTheme.strong)
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(RegularStaffTheme.muted) }
             }.textSelection(.enabled).accessibilityElement(children: .combine)
         }
     }
 
     private func holderRow(_ label: String, _ facts: ManagerRetirementFacts, selected: Bool) -> some View {
-        HStack(spacing: PanelsTheme.Space.md) {
+        HStack(spacing: RegularStaffTheme.Space.md) {
             Button { choose { model.deletesTickets = false } } label: { Text(label).frame(minHeight: 32).contentShape(Rectangle()) }
                 .buttonStyle(.borderless).foregroundStyle(.primary).accessibilityAddTraits(selected ? .isSelected : [])
             Spacer(minLength: 0)
             Picker("Who takes the tasks", selection: Binding(get: { model.holder }, set: { holder in choose { model.move(to: holder) } })) {
                 Text(RoleName.boss).tag("chief")
                 ForEach(facts.others) { Text(InlineMarkdown.label($0.title)).tag($0.id) }
-            }.pickerStyle(.menu).labelsHidden().tint(PanelsTheme.muted).accessibilityIdentifier("manager-retirement-holder")
-            Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent).opacity(selected ? 1 : 0).accessibilityHidden(true)
+            }.pickerStyle(.menu).labelsHidden().tint(RegularStaffTheme.muted).accessibilityIdentifier("manager-retirement-holder")
+            Image(systemName: "checkmark").foregroundStyle(RegularStaffTheme.accent).opacity(selected ? 1 : 0).accessibilityHidden(true)
         }
     }
 
     private func choose(_ change: () -> Void) {
         Haptics.play(.selection)
-        withAnimation((reduceMotion ? PanelsTiming.state : .move).animation, change)
+        withAnimation((reduceMotion ? RegularStaffTiming.state : .move).animation, change)
     }
 
     private func run(_ work: @escaping @MainActor () async -> Void) {

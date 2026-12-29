@@ -1,13 +1,13 @@
 import SwiftUI
 
 struct PageMotionValue {
-    private let timing: PanelsTiming
+    private let timing: RegularStaffTiming
     private(set) var target: Double
     private var origin: Double
     private var start = 0.0
     private(set) var resting = true
 
-    init(_ value: Double, timing: PanelsTiming = .move) {
+    init(_ value: Double, timing: RegularStaffTiming = .move) {
         self.timing = timing
         target = value
         origin = value
@@ -81,11 +81,11 @@ struct PageFold<Content: View>: View {
             if open {
                 var instant = Transaction(); instant.disablesAnimations = true
                 withTransaction(instant) { present = true }
-                withAnimation(PanelsTiming.move.animation) { fraction = 1 }
-                withAnimation(PanelsTiming.state.animation) { visible = true }
+                withAnimation(RegularStaffTiming.move.animation) { fraction = 1 }
+                withAnimation(RegularStaffTiming.state.animation) { visible = true }
             } else {
-                withAnimation(PanelsTiming.state.animation) { visible = false }
-                withAnimation(PanelsTiming.move.animation, completionCriteria: .removed) { fraction = 0 } completion: {
+                withAnimation(RegularStaffTiming.state.animation) { visible = false }
+                withAnimation(RegularStaffTiming.move.animation, completionCriteria: .removed) { fraction = 0 } completion: {
                     if fraction == 0 { present = false }
                 }
             }

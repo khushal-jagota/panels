@@ -160,7 +160,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(words("claude"), "Signed in as ana@home.example on Mac 1")
         XCTAssertEqual(words("acc_w"), "Signed in as ana@work.example on Mac 1")
         XCTAssertEqual(words("acc_new"), "Not signed in")
-        let now = try XCTUnwrap(PanelsUpdateStatus.timestamp("2026-12-25T07:00:00Z"))
+        let now = try XCTUnwrap(RegularStaffUpdateStatus.timestamp("2026-12-25T07:00:00Z"))
         XCTAssertEqual(card.accounts?.first?.cachedUsage?.leftText(now: now), "19% left")
         // A limit that nobody used yet has no reset time.
         let unused = try APIClient.decoder().decode(TicketBackend.Account.Usage.self, from: Data(#"{"windows":[{"used_percent":0,"remaining_percent":100,"resets_at":null}]}"#.utf8))

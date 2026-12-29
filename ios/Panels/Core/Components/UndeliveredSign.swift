@@ -20,9 +20,9 @@ struct UndeliveredSign: View {
             if let action = sign.action { run(action) } else { open = true }
         } label: {
             Image(systemName: sign.icon).font(.system(size: iconSize, weight: .medium))
-                .foregroundStyle(sign.failure ? PanelsTheme.Item.failure : PanelsTheme.Item.quiet)
+                .foregroundStyle(sign.failure ? RegularStaffTheme.Item.failure : RegularStaffTheme.Item.quiet)
                 .frame(width: side, height: side)
-                .background(PanelsTheme.Focus.bubble, in: Circle())
+                .background(RegularStaffTheme.Focus.bubble, in: Circle())
                 .contentShape(Rectangle().inset(by: min(0, (side - 44) / 2)))
         }
         .buttonStyle(.plain)
@@ -60,16 +60,16 @@ private struct UndeliveredMenu: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(InlineMarkdown.label(undelivered.head))
-                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
-                .foregroundStyle(PanelsTheme.Item.quiet)
+                .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize)
+                .foregroundStyle(RegularStaffTheme.Item.quiet)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 4)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16).padding(.vertical, 12)
             ForEach(actions, id: \.self) { action in
                 Divider()
                 Button(role: action == .dismiss ? .destructive : nil) { choose(action) } label: {
-                    Text(action.title).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize)
-                        .foregroundStyle(action == .dismiss ? PanelsTheme.Item.failure : PanelsTheme.strong)
+                    Text(action.title).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.readingSize)
+                        .foregroundStyle(action == .dismiss ? RegularStaffTheme.Item.failure : RegularStaffTheme.strong)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .padding(.horizontal, 16)
                         .contentShape(Rectangle())
@@ -118,7 +118,7 @@ struct UndeliveredMark: ViewModifier {
                 // With no width, the sign and its gap stand outside the left edge of the message.
                 .frame(width: 0, alignment: .trailing)
             }
-            .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: undelivered)
+            .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: undelivered)
     }
 }
 
@@ -131,8 +131,8 @@ struct UnconfirmedBubble: View {
     var body: some View {
         FocusBubble(own: true) {
             Text(InlineMarkdown.label(message.text)).lineLimit(2)
-                .panelsScaledFont(size: PanelsTheme.TypeScale.readingSize)
-                .foregroundStyle(PanelsTheme.Focus.bubbleOwnInk)
+                .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.readingSize)
+                .foregroundStyle(RegularStaffTheme.Focus.bubbleOwnInk)
         }
         .modifier(UndeliveredMark(undelivered: message.undelivered, message: message.text, open: $open) { action in
             if action == .copyMessage { UIPasteboard.general.string = message.text; Haptics.play(.success) } else { run(action) }

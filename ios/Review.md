@@ -337,9 +337,9 @@ Simulator.
   transcribing only while its request is in flight.
 
 Simulator checks reuse the offline stub (`ios/scripts/test-offline-simulator.py`) on
-an already booted lane under its lock; `PANELS_OFFLINE_DEVICE` names the lane's UDID.
+an already booted lane under its lock; `REGULAR_STAFF_OFFLINE_DEVICE` names the lane's UDID.
 Run `ReviewFinalPageTests/testFirstTapApprovalFeedback` with `--review` and
-`PANELS_APPROVAL_FEEDBACK=1` to hold the approval draft read, commit, dismissal and
+`REGULAR_STAFF_APPROVAL_FEEDBACK=1` to hold the approval draft read, commit, dismissal and
 server receipt independently while checking the real controls.
 The permanent `ReviewMessagesTests/testSplitCardsSkipAndReturn` proves what model
 tests cannot: on the real SwiftUI host the app opens on the summary, the proposal and
@@ -347,23 +347,23 @@ its messages share one page, Skip covers the page, the top bar offers
 `Review skipped (1)`, Review new leaves the skipped card out, an artifact opened from a card docks its reply with the card's draft and
 returns to it, and Review skipped restores the whole page. Approve leaves both messages. Mark all read finishes them. The same journey checks Sidebar Review from an open card,
 and from Chief with a card retained. Its writes change the fixture, so it runs alone on a fresh
-stub: `PANELS_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn` or
-`PANELS_REVIEW_SPLIT=1` selects it and turns on its fixture. A run that shares a stub with another method fails it instead of skipping it.
+stub: `REGULAR_STAFF_OFFLINE_TEST=ReviewMessagesTests/testSplitCardsSkipAndReturn` or
+`REGULAR_STAFF_REVIEW_SPLIT=1` selects it and turns on its fixture. A run that shares a stub with another method fails it instead of skipping it.
 The runner's default Review messages run selects only the unread-reply method.
 `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` reaches
 Review through the Sidebar, replies through a refusal and follows the
 conversation route. `ReviewQueueScreensTests/testCardsNeverReadActOffline` runs alone
-with `PANELS_REVIEW_QUEUE=1` and `--review`. The stub fails every card's conversation
+with `REGULAR_STAFF_REVIEW_QUEUE=1` and `--review`. The stub fails every card's conversation
 read, then drops every connection and adds a message. Mark read, a question and a
 permission are each saved from the window and land once on reconnect, and Mark read
 stops before the added message.
 
 The one-off walk `ReviewMessagesTests/testFirstTapReplyWhileUnreadRefreshWaits`
-runs with `PANELS_REVIEW_MESSAGES=1` and `--review`. It returns to the message card
+runs with `REGULAR_STAFF_REVIEW_MESSAGES=1` and `--review`. It returns to the message card
 under a held read, taps Send once, and checks that the card leaves and the fixture
 gets one reply before the read resumes.
 
-Use `PANELS_REVIEW_QUEUE=1` on the offline fixture for a one-off review of
+Use `REGULAR_STAFF_REVIEW_QUEUE=1` on the offline fixture for a one-off review of
 card kinds and summary states. Model tests cover the queue and summary rules.
 Simulator evidence does not establish physical-device haptic feel, frame rate,
 the microphone or a live transcription provider.

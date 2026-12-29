@@ -1,10 +1,10 @@
 import SwiftUI
 
 struct FocusWidth: Layout {
-    var fraction = PanelsTheme.Focus.width
+    var fraction = RegularStaffTheme.Focus.width
 
     /// A live page is made for the width of a screen, so its bubble takes the whole row.
-    static func fraction(_ source: String) -> CGFloat { MessagePageLink.isIn(source) ? 1 : PanelsTheme.Focus.width }
+    static func fraction(_ source: String) -> CGFloat { MessagePageLink.isIn(source) ? 1 : RegularStaffTheme.Focus.width }
 
     private func limited(_ proposal: ProposedViewSize) -> ProposedViewSize {
         ProposedViewSize(width: proposal.width.map { $0 * fraction }, height: nil)
@@ -50,7 +50,7 @@ private struct FocusReveal: Shape {
         if progress == 1 && !rounded { return Path(rect) }
         let width = min(rect.width, start.width + (rect.width - start.width) * progress)
         let height = min(rect.height, start.height + (rect.height - start.height) * progress)
-        return RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular)
+        return RoundedRectangle(cornerRadius: RegularStaffTheme.Focus.radius, style: .circular)
             .path(in: CGRect(x: rect.minX, y: rect.maxY - height, width: width, height: height))
     }
 }
@@ -62,25 +62,25 @@ struct FocusBubble<Content: View>: View {
     var own = false
     var refused = false
     var clock = false
-    var fraction = PanelsTheme.Focus.width
+    var fraction = RegularStaffTheme.Focus.width
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: PanelsTheme.Focus.radius, style: .circular)
+        let shape = RoundedRectangle(cornerRadius: RegularStaffTheme.Focus.radius, style: .circular)
         FocusWidth(fraction: fraction) {
             content()
                 .opacity(progress)
-                .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 9)
-                .background(own ? PanelsTheme.Focus.bubbleOwn : PanelsTheme.Focus.bubble, in: shape)
+                .padding(.horizontal, RegularStaffTheme.Focus.bubbleInset).padding(.vertical, 9)
+                .background(own ? RegularStaffTheme.Focus.bubbleOwn : RegularStaffTheme.Focus.bubble, in: shape)
                 .overlay {
-                    if refused { shape.strokeBorder(PanelsTheme.Focus.failureOutline, lineWidth: 1.5) }
+                    if refused { shape.strokeBorder(RegularStaffTheme.Focus.failureOutline, lineWidth: 1.5) }
                 }
                 .clipShape(FocusReveal(start: start, progress: progress))
                 // Outside the clip, which would cut the shadow off.
                 .background {
                     if !own {
                         FocusReveal(start: start, progress: progress, rounded: true)
-                            .fill(PanelsTheme.Focus.bubble).focusBubbleShadow()
+                            .fill(RegularStaffTheme.Focus.bubble).focusBubbleShadow()
                     }
                 }
                 // The stack already accounts for the new height. Keep the
@@ -100,7 +100,7 @@ struct FocusBubble<Content: View>: View {
             progress = 0
         }
         .task(id: start) {
-            if progress == 0 { withAnimation(PanelsTiming.move.animation) { progress = 1 } }
+            if progress == 0 { withAnimation(RegularStaffTiming.move.animation) { progress = 1 } }
         }
     }
 }
@@ -108,8 +108,8 @@ struct FocusBubble<Content: View>: View {
 extension View {
     /// The edge of an agent bubble in light mode. Dark mode has none.
     func focusBubbleShadow(_ shown: Bool = true) -> some View {
-        shadow(color: shown ? PanelsTheme.Focus.shadowNear : .clear, radius: 1.5, y: 1)
-            .shadow(color: shown ? PanelsTheme.Focus.shadowFar : .clear, radius: 7, y: 4)
+        shadow(color: shown ? RegularStaffTheme.Focus.shadowNear : .clear, radius: 1.5, y: 1)
+            .shadow(color: shown ? RegularStaffTheme.Focus.shadowFar : .clear, radius: 7, y: 4)
     }
 }
 

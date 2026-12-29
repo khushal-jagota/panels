@@ -63,7 +63,7 @@ import SwiftUI
     private(set) var workspaceView: ViewSnapshot?
     var workspaceHidden: [String: Int] = [:]
     private var chiefResource: ResourceHandle<ChiefDetail> { resources.handle(ChiefResources.settings) }
-    var updateResource: ResourceHandle<PanelsUpdateStatus> { resources.handle(UpdateResources.status) }
+    var updateResource: ResourceHandle<RegularStaffUpdateStatus> { resources.handle(UpdateResources.status) }
     var agentsAskFirst: ResourceHandle<AgentsAskFirst> { resources.handle(AgentsAskFirst.resource) }
     var joinedMachines: [MachineCatalog.Machine] { machines.filter { $0.isHome != true } }
     var healthResources: [ResourceHandle<ExecutorHealth>] {
@@ -122,7 +122,7 @@ import SwiftUI
         guard followsChanges, let crews else { return }
         lastWorkingCrews = crews
     }
-    var updateStatus: PanelsUpdateStatus? { updateResource.value }
+    var updateStatus: RegularStaffUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
     var updateConnected: Bool {
         // Update status is unversioned, so a blocked phone uses that answer while the socket is
