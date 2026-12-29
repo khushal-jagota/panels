@@ -236,12 +236,12 @@ async function gate_cases(): Promise<void> {
     );
     assert.deepEqual(Object.keys(env).sort(), [
       'HOME',
-      'REGULAR_STAFF_FIXTURE_HOST',
-      'REGULAR_STAFF_FIXTURE_PORT',
-      'REGULAR_STAFF_PROBE_SENTINEL',
       'PATH',
       'PLAN_WORKER_PROCESS_ROOT',
       'PWD',
+      'REGULAR_STAFF_FIXTURE_HOST',
+      'REGULAR_STAFF_FIXTURE_PORT',
+      'REGULAR_STAFF_PROBE_SENTINEL',
     ]);
     assert.equal(env.PATH, '/usr/bin', 'a forbidden override must not win');
     assert.equal(
