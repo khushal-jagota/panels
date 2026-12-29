@@ -6,11 +6,11 @@ struct RingSpinner: View {
         var diameter: CGFloat {
             switch self {
             case .ticket: 10
-            case .item: PanelsTheme.Item.ring
+            case .item: RegularStaffTheme.Item.ring
             case .focus: 13
-            case .compact: PanelsTheme.Spinner.compact
-            case .small: PanelsTheme.Spinner.small
-            case .regular: PanelsTheme.Spinner.regular
+            case .compact: RegularStaffTheme.Spinner.compact
+            case .small: RegularStaffTheme.Spinner.small
+            case .regular: RegularStaffTheme.Spinner.regular
             }
         }
     }
@@ -21,7 +21,7 @@ struct RingSpinner: View {
     let still: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(_ label: String? = nil, size: Size = .regular, color: Color = PanelsTheme.accent, still: Bool = false) {
+    init(_ label: String? = nil, size: Size = .regular, color: Color = RegularStaffTheme.accent, still: Bool = false) {
         self.label = label
         self.size = size
         self.color = color
@@ -29,10 +29,10 @@ struct RingSpinner: View {
     }
 
     var body: some View {
-        VStack(spacing: PanelsTheme.Space.sm) {
+        VStack(spacing: RegularStaffTheme.Space.sm) {
             RingSpinnerRepresentable(ticket: size == .ticket, focus: size == .focus, color: color, reduceMotion: reduceMotion || still)
                 .frame(width: size.diameter, height: size.diameter)
-            if let label { Text(label).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
+            if let label { Text(label).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label ?? "Loading")
@@ -66,7 +66,7 @@ final class RingSpinnerUIView: UIView {
         isUserInteractionEnabled = false
         for shape in [track, arc] {
             shape.fillColor = UIColor.clear.cgColor
-            shape.lineWidth = ticket ? 1.5 : PanelsTheme.Spinner.stroke
+            shape.lineWidth = ticket ? 1.5 : RegularStaffTheme.Spinner.stroke
             layer.addSublayer(shape)
         }
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: RingSpinnerUIView, _) in
@@ -91,10 +91,10 @@ final class RingSpinnerUIView: UIView {
     private func updateColors() {
         let color = tintColor.resolvedColor(with: traitCollection)
         if focus {
-            track.strokeColor = UIColor(PanelsTheme.Focus.spinnerTrack).resolvedColor(with: traitCollection).cgColor
+            track.strokeColor = UIColor(RegularStaffTheme.Focus.spinnerTrack).resolvedColor(with: traitCollection).cgColor
         } else {
-            track.strokeColor = ticket ? UIColor(PanelsTheme.Web.border).resolvedColor(with: traitCollection).cgColor
-                : color.withAlphaComponent(PanelsTheme.Spinner.trackOpacity).cgColor
+            track.strokeColor = ticket ? UIColor(RegularStaffTheme.Web.border).resolvedColor(with: traitCollection).cgColor
+                : color.withAlphaComponent(RegularStaffTheme.Spinner.trackOpacity).cgColor
         }
         arc.strokeColor = color.cgColor
     }
@@ -106,7 +106,7 @@ final class RingSpinnerUIView: UIView {
             let spin = CABasicAnimation(keyPath: "transform.rotation.z")
             spin.fromValue = 0
             spin.toValue = Double.pi * 2
-            spin.duration = PanelsTheme.Motion.loopSpin
+            spin.duration = RegularStaffTheme.Motion.loopSpin
             spin.repeatCount = .infinity
             spin.timingFunction = CAMediaTimingFunction(name: .linear)
             spin.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: spin.duration)

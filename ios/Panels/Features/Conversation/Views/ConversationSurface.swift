@@ -19,7 +19,7 @@ struct ConversationTopFade: View {
     /// its depth, as in iMessage. Under the bar the first row rests below the fade.
     let scrolledFromTop: CGFloat
     /// The colour of the page behind the thread.
-    var ground = PanelsTheme.surface
+    var ground = RegularStaffTheme.surface
     /// From the screen's top to the thread's top, while the thread starts under the bar.
     @State private var measuredAbove: CGFloat = 0
 
@@ -224,16 +224,16 @@ struct ConversationSurface: View {
 
     private func conversation(in page: CGSize) -> some View {
         VStack(spacing: 0) {
-            if !isPage, !beside { PanelsTheme.border.frame(height: 1).ignoresSafeArea(.container, edges: barAtSide ? .trailing : []) }
+            if !isPage, !beside { RegularStaffTheme.border.frame(height: 1).ignoresSafeArea(.container, edges: barAtSide ? .trailing : []) }
             header
             if showsMachineLines {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
                     if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth(model.presentedMachineId)) {
-                        PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: typeSize.uiFont(.footnote), color: UIColor(PanelsTheme.muted))
-                        PanelsSelectableText(store.executorHealth(model.presentedMachineId)?.contactSentence ?? "Last contact: unknown.", font: typeSize.uiFont(.footnote), color: UIColor(PanelsTheme.muted))
+                        RegularStaffSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: typeSize.uiFont(.footnote), color: UIColor(RegularStaffTheme.muted))
+                        RegularStaffSelectableText(store.executorHealth(model.presentedMachineId)?.contactSentence ?? "Last contact: unknown.", font: typeSize.uiFont(.footnote), color: UIColor(RegularStaffTheme.muted))
                     }
-                }.font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                }.font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { machineLinesHeight = $0 }
             }
@@ -248,7 +248,7 @@ struct ConversationSurface: View {
             }
             if readOnly {
                 Text("Historical conversation, read only").textSelection(.enabled).font(ConversationTypography.body)
-                    .foregroundStyle(PanelsTheme.faint).padding()
+                    .foregroundStyle(RegularStaffTheme.faint).padding()
             } else if let archived {
                 ArchivedManagerLine(managerID: archived.managerID, archivedAt: archived.at, withManager: owner != .manager(archived.managerID)).transition(.opacity)
             } else {
@@ -259,7 +259,7 @@ struct ConversationSurface: View {
                     .transition(.opacity)
             }
         }
-        .animation((reduceMotion ? PanelsTiming.state : .move).animation, value: archived != nil)
+        .animation((reduceMotion ? RegularStaffTiming.state : .move).animation, value: archived != nil)
         .onChange(of: archived != nil) { _, isArchived in
             guard isArchived else { return }
             // The words so far go into the draft, which comes back after Restore.
@@ -272,9 +272,9 @@ struct ConversationSurface: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .besideWidth(beside)
-        .background((beside ? PanelsTheme.Web.surface : isPage ? PanelsTheme.surface : PanelsTheme.dock).ignoresSafeArea(edges: isPage ? .all : barAtSide ? [.bottom, .trailing] : .bottom))
-        .foregroundStyle(PanelsTheme.text)
-        .tint(PanelsTheme.accent)
+        .background((beside ? RegularStaffTheme.Web.surface : isPage ? RegularStaffTheme.surface : RegularStaffTheme.dock).ignoresSafeArea(edges: isPage ? .all : barAtSide ? [.bottom, .trailing] : .bottom))
+        .foregroundStyle(RegularStaffTheme.text)
+        .tint(RegularStaffTheme.accent)
     }
 
     /// The docked line that opens the full conversation. The full page has no header row.
@@ -294,19 +294,19 @@ struct ConversationSurface: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if let undelivered {
                             Image(systemName: undelivered.unconfirmed ? "questionmark.circle.fill" : "exclamationmark.circle.fill")
-                                .foregroundStyle(undelivered.unconfirmed ? PanelsTheme.Item.quiet : .red)
+                                .foregroundStyle(undelivered.unconfirmed ? RegularStaffTheme.Item.quiet : .red)
                         }
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             if model.hasUnread { Text("New ").transition(.opacity) }
                             if beside {
                                 (Text(chatOpen ? "Close " : "Open ") + Text(Image(systemName: chatOpen ? "chevron.down" : "chevron.up")))
-                                    .panelsScaledFont(size: 13, weight: .medium)
+                                    .regularStaffScaledFont(size: 13, weight: .medium)
                             } else {
                                 Text(Image(systemName: "chevron.right")).fontWeight(.semibold)
                             }
                         }
-                        .foregroundStyle(model.hasUnread ? PanelsTheme.accent : beside ? PanelsTheme.muted : PanelsTheme.faint)
-                        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: model.hasUnread)
+                        .foregroundStyle(model.hasUnread ? RegularStaffTheme.accent : beside ? RegularStaffTheme.muted : RegularStaffTheme.faint)
+                        .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: model.hasUnread)
                     }
                     .font(ConversationTypography.body)
                     .frame(minHeight: ConversationLayout.lineHeight)
@@ -320,7 +320,7 @@ struct ConversationSurface: View {
                     .filter { !$0.isEmpty }.joined(separator: ". "))
                 .accessibilityIdentifier("conversation-line")
             }
-            .foregroundStyle(PanelsTheme.faint)
+            .foregroundStyle(RegularStaffTheme.faint)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("conversation-header")
         }

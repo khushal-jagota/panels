@@ -145,7 +145,7 @@ enum ConversationItemPresentation {
         ConversationItemLine(mark: .icon(.panels), label: "Task brief", preview: oneLine(brief))
     }
 
-    static func panelsMessage(memoryPages: Int?) -> ConversationItemLine {
+    static func regularStaffMessage(memoryPages: Int?) -> ConversationItemLine {
         let label = memoryPages.map { $0 == 0 ? "The memory added how to work with you" : "The memory added \($0) \($0 == 1 ? "page" : "pages")" } ?? "Regular Staff system"
         return ConversationItemLine(mark: .icon(.panels), label: label)
     }

@@ -30,7 +30,7 @@ struct PageManualValue: View {
             .accessibilityIdentifier("page-manual-value-" + block.id)
             .overlay(alignment: .trailing) {
                 if block["manual"]["model"].text == "individual_readings", !PageChartPresentation.suffix(block).isEmpty {
-                    Text(PageChartPresentation.suffix(block)).textSelection(.enabled).font(.system(size: 20)).foregroundStyle(PanelsTheme.PageKit.faint).fixedSize()
+                    Text(PageChartPresentation.suffix(block)).textSelection(.enabled).font(.system(size: 20)).foregroundStyle(RegularStaffTheme.PageKit.faint).fixedSize()
                         .alignmentGuide(.trailing) { $0[.leading] }.offset(y: size * 0.12)
                 }
             }
@@ -74,10 +74,10 @@ struct PageManualChart: View {
         VStack(alignment: .leading, spacing: 0) {
             if supporting {
                 Button {
-                    withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { var next = preference; next.expanded.toggle(); session.remember(block.id, next) }
+                    withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { var next = preference; next.expanded.toggle(); session.remember(block.id, next) }
                 } label: {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack { title; Spacer(); Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0)).animation(reduceMotion ? nil : PanelsTiming.state.animation, value: preference.expanded) }
+                        HStack { title; Spacer(); Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0)).animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: preference.expanded) }
                         PageManualCounter(block: block, value: current, size: 28, unit: true).allowsHitTesting(false)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).systemCopyText((block["title"].string ?? "Reading") + "\n" + PageChartPresentation.format(block, current)).accessibilityValue(preference.expanded ? "Expanded" : "Collapsed")
@@ -96,7 +96,7 @@ struct PageManualChart: View {
             if editor.cumulative {
                 PageManualGauge(block: block, editor: editor, current: current, target: target, preview: preview)
                 HStack(spacing: 12) {
-                    Text(completion).textSelection(.enabled).font(.system(size: PanelsTheme.TypeScale.smallestSize)).foregroundStyle(PageManualBars.textToneColor(block, current, target))
+                    Text(completion).textSelection(.enabled).font(.system(size: RegularStaffTheme.TypeScale.smallestSize)).foregroundStyle(PageManualBars.textToneColor(block, current, target))
                     Spacer(minLength: 0)
                     increments
                 }.frame(minHeight: 40)
@@ -130,7 +130,7 @@ struct PageManualChart: View {
         return PageChartPresentation.number(current - target, decimals: 20, trim: true) + " beyond target"
     }
     @ViewBuilder private var title: some View {
-        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).panelsScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
+        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).regularStaffScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? RegularStaffTheme.PageKit.faint : RegularStaffTheme.strong)
         if supporting { label } else { label.textSelection(.enabled) }
     }
     @ViewBuilder private var increments: some View {
@@ -156,10 +156,10 @@ private struct PageAddButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 15)).monospacedDigit()
-            .foregroundStyle(primary ? PanelsTheme.ink : PanelsTheme.text)
+            .foregroundStyle(primary ? RegularStaffTheme.ink : RegularStaffTheme.text)
             .padding(8).frame(minWidth: 40, minHeight: 40)
-            .background(primary ? PanelsTheme.strong : PanelsTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PanelsTheme.border))
+            .background(primary ? RegularStaffTheme.strong : RegularStaffTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(RegularStaffTheme.border))
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .opacity(enabled ? 1 : 0.35)
             .transaction { $0.animation = nil }
@@ -172,7 +172,7 @@ struct PageManualFailure: View {
         Group {
             if let error = editor.error {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
+                    Text(error).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error)
                     HStack {
                         if editor.pending != nil, !editor.conflicted { Button("Retry save") { retry() } }
                         else if editor.pending == nil { Button("Retry") { Task { await editor.refresh() } } }
@@ -224,18 +224,18 @@ struct PageManualBars: View {
     }
     static func textToneColor(_ block: PageJSON, _ value: Double?, _ target: Double?) -> Color {
         switch PageChartPresentation.tone(block, headline: .init(value: value, target: target)) {
-        case "good": PanelsTheme.success
-        case "attention": PanelsTheme.PageKit.attention
-        case "bad": PanelsTheme.error
-        default: PanelsTheme.accent
+        case "good": RegularStaffTheme.success
+        case "attention": RegularStaffTheme.PageKit.attention
+        case "bad": RegularStaffTheme.error
+        default: RegularStaffTheme.accent
         }
     }
     static func toneColor(_ block: PageJSON, _ value: Double?, _ target: Double?) -> Color {
         switch PageChartPresentation.tone(block, headline: .init(value: value, target: target)) {
-        case "good": PanelsTheme.PageKit.chartGood
-        case "attention": PanelsTheme.PageKit.chartAttention
-        case "bad": PanelsTheme.PageKit.chartBad
-        default: PanelsTheme.PageKit.chartPrimary
+        case "good": RegularStaffTheme.PageKit.chartGood
+        case "attention": RegularStaffTheme.PageKit.chartAttention
+        case "bad": RegularStaffTheme.PageKit.chartBad
+        default: RegularStaffTheme.PageKit.chartPrimary
         }
     }
     var body: some View {
@@ -268,8 +268,8 @@ struct PageManualBars: View {
         return Canvas { context, _ in
             for (_, value, label, dashed) in lines {
                 let at = y(value, plot: plot) + 8
-                context.stroke(Path { $0.move(to: .init(x: 0, y: at)); $0.addLine(to: .init(x: width, y: at)) }, with: .color(dashed ? PanelsTheme.faint : PanelsTheme.border), style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 3] : []))
-                context.draw(Text(InlineMarkdown.label(label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint), at: CGPoint(x: width + 8, y: at), anchor: .leading)
+                context.stroke(Path { $0.move(to: .init(x: 0, y: at)); $0.addLine(to: .init(x: width, y: at)) }, with: .color(dashed ? RegularStaffTheme.faint : RegularStaffTheme.border), style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 3] : []))
+                context.draw(Text(InlineMarkdown.label(label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(RegularStaffTheme.faint), at: CGPoint(x: width + 8, y: at), anchor: .leading)
             }
         }.frame(height: plot + 16).offset(y: -8).allowsHitTesting(false)
             .overlay(alignment: .trailing) { Color.clear.frame(width: 32).contentShape(Rectangle()).systemCopyText(lines.map { $0.2 }.filter { !$0.isEmpty }.joined(separator: "\n")) }
@@ -286,20 +286,20 @@ struct PageManualBars: View {
                     Color.clear
                     Group {
                         if value == nil {
-                            Path { $0.move(to: .zero); $0.addLine(to: .init(x: 1000, y: 0)) }.stroke(PanelsTheme.faint, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1).clipped()
+                            Path { $0.move(to: .zero); $0.addLine(to: .init(x: 1000, y: 0)) }.stroke(RegularStaffTheme.faint, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1).clipped()
                         } else {
                             UnevenRoundedRectangle(topLeadingRadius: 6, topTrailingRadius: 6).fill(Self.toneColor(block, value, datum.values["target"]))
                         }
                     }
                     .frame(maxWidth: 32).frame(height: height)
                     .opacity(1)
-                    .overlay { if picked { UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 6).stroke(PanelsTheme.text, lineWidth: 2).padding(-4) } }
+                    .overlay { if picked { UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 6).stroke(RegularStaffTheme.text, lineWidth: 2).padding(-4) } }
                     .offset(y: -(min(0, value ?? 0) - minimum) / span * plot)
-                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: value)
-                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: span)
+                    .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: value)
+                    .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: span)
                 }.frame(height: plot).padding(.horizontal, 4)
                 Text(datum.id == today ? "Today" : PagePresentation.date(datum.id).split(separator: " ").last.map(String.init) ?? datum.label)
-                    .font(.system(size: 11)).foregroundStyle(picked ? PanelsTheme.strong : PanelsTheme.faint).frame(height: 24)
+                    .font(.system(size: 11)).foregroundStyle(picked ? RegularStaffTheme.strong : RegularStaffTheme.faint).frame(height: 24)
             }.contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel("\(PagePresentation.date(datum.id)), \(value.map { PageChartPresentation.format(block, $0) + " " + title.lowercased() } ?? "no reading")")
@@ -308,22 +308,22 @@ struct PageManualBars: View {
     private func inspection(_ datum: PageChartDatum) -> some View {
         let value = datum.values["actual"], target = datum.values["target"]
         return VStack(alignment: .leading, spacing: 4) {
-            Text(Self.dayMonth(datum.id)).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PanelsTheme.text).padding(.bottom, 2)
+            Text(Self.dayMonth(datum.id)).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(RegularStaffTheme.text).padding(.bottom, 2)
             row(title, value.map { PageChartPresentation.format(block, $0) } ?? "No reading", Self.toneColor(block, value, target), dashed: false)
-            if let target { row("Target", PageChartPresentation.format(block, target), PanelsTheme.faint, dashed: true) }
+            if let target { row("Target", PageChartPresentation.format(block, target), RegularStaffTheme.faint, dashed: true) }
         }
         .padding(.vertical, 10).padding(.horizontal, 12)
-        .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(PanelsTheme.border))
-        .shadow(color: PanelsTheme.chartShadow, radius: 10, y: 8)
+        .background(RegularStaffTheme.raised, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(RegularStaffTheme.border))
+        .shadow(color: RegularStaffTheme.chartShadow, radius: 10, y: 8)
         .fixedSize()
     }
     private func row(_ label: String, _ value: String, _ color: Color, dashed: Bool) -> some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 2.5).opacity(dashed ? 0.8 : 1)
-            Text(InlineMarkdown.label(label)).textSelection(.enabled).foregroundStyle(PanelsTheme.text).lineLimit(1)
+            Text(InlineMarkdown.label(label)).textSelection(.enabled).foregroundStyle(RegularStaffTheme.text).lineLimit(1)
             Spacer(minLength: 8)
-            Text(value).textSelection(.enabled).fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit()
+            Text(value).textSelection(.enabled).fontWeight(.medium).foregroundStyle(RegularStaffTheme.strong).monospacedDigit()
         }.font(.system(size: 13))
     }
 }
@@ -349,14 +349,14 @@ private struct PageManualGauge: View {
                 PageGaugeArcShape().trim(from: 0, to: max(0, min(1, fraction)))
                     .stroke(PageManualBars.toneColor(block, current, target), style: StrokeStyle(lineWidth: 9 * scale, lineCap: .round))
                     .opacity(current == nil || target == nil || fraction <= 0 ? 0 : 1)
-                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: fraction)
-                    .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: PageChartPresentation.tone(block, headline: .init(value: current, target: target)))
+                    .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: fraction)
+                    .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: PageChartPresentation.tone(block, headline: .init(value: current, target: target)))
                 VStack(spacing: 4) {
                     Group {
                         if preview { PageManualCounter(block: block, value: current, size: 40) }
                         else { PageManualValue(editor: editor, block: block) }
                     }.frame(maxWidth: geometry.size.width * 0.65)
-                    if let target { Text("of " + PageChartPresentation.number(target, decimals: 20, trim: true)).textSelection(.enabled).font(.system(size: 13)).foregroundStyle(PanelsTheme.faint) }
+                    if let target { Text("of " + PageChartPresentation.number(target, decimals: 20, trim: true)).textSelection(.enabled).font(.system(size: 13)).foregroundStyle(RegularStaffTheme.faint) }
                 }.frame(width: geometry.size.width, height: geometry.size.width)
             }
         }

@@ -92,7 +92,8 @@ export function machineTicketActivityLabel(health: MachineStatus | undefined, ti
   const presence = health?.presence;
   if (presence === "refused") return health?.refusal ? `${name} ${health.refusal.reason}` : null;
   if (presence !== "not_heard_from" && presence !== "never") return null;
-  if (ticket.conversation_signal?.working) return `Paused: ${name} is away`;
+  // Nothing works on a machine that never connected, so this health is older than the signal.
+  if (ticket.conversation_signal?.working) return presence === "never" ? null : `Paused: ${name} is away`;
   return ticket.group === "agent" ? `Waiting for ${name}` : null;
 }
 export function machineVersionDescription(identity: ExecutorIdentity): string {

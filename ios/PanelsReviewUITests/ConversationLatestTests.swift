@@ -4,9 +4,9 @@ import Vision
 final class ConversationLatestTests: XCTestCase {
     @MainActor func testLatestAgainstStreamingStub() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_CONVERSATION_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
-        let baseline = ProcessInfo.processInfo.environment["PANELS_LATEST_BASELINE"] == "1"
+        let baseline = ProcessInfo.processInfo.environment["REGULAR_STAFF_LATEST_BASELINE"] == "1"
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-smoke", "--conversation-stub", base, "--connection-test-hooks"]
         app.launch()

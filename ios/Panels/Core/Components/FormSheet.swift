@@ -52,7 +52,7 @@ struct SheetForm<Content: View>: View {
     var hasUnsavedChanges = false
     var showsError = true
     var isFullHeight = false
-    var confirmColor = PanelsTheme.text
+    var confirmColor = RegularStaffTheme.text
     @State private var confirmDiscard = false
     let action: SheetAction
     var confirm: () -> Void = {}
@@ -64,7 +64,7 @@ struct SheetForm<Content: View>: View {
         NavigationStack {
             Form {
                 if showsError, let error = action.error {
-                    Section { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error).accessibilityIdentifier("sheet-error") }
+                    Section { Text(error).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error).accessibilityIdentifier("sheet-error") }
                 }
                 content
             }
@@ -72,7 +72,7 @@ struct SheetForm<Content: View>: View {
             .disabled(action.busy)
             .navigationDestination(isPresented: page?.shown ?? .constant(false)) { page?.content() }
             .modifier(ServerConnectionBannerInset())
-            .panelsNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .regularStaffNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(cancelTitle) {
@@ -89,7 +89,7 @@ struct SheetForm<Content: View>: View {
                     if action.busy { ProgressView().accessibilityIdentifier("sheet-progress") }
                     else if let confirmTitle {
                         // The app's text color would hide that the button is off.
-                        Button(confirmTitle, action: confirm).foregroundStyle(canConfirm ? confirmColor : PanelsTheme.faint)
+                        Button(confirmTitle, action: confirm).foregroundStyle(canConfirm ? confirmColor : RegularStaffTheme.faint)
                             .disabled(!canConfirm).accessibilityIdentifier("sheet-confirm")
                     }
                 }
@@ -115,7 +115,7 @@ struct CheckRow: View {
                 if let face, !typeSize.isAccessibilitySize {
                     HStack(spacing: 0) {
                         ReviewerFaceView(avatar: face, size: StageHeaderFit.sheetFaceSize)
-                            .padding(.trailing, PanelsTheme.Space.sm)
+                            .padding(.trailing, RegularStaffTheme.Space.sm)
                             .padding(.vertical, -2)
                         Text(InlineMarkdown.label(label))
                     }
@@ -123,9 +123,9 @@ struct CheckRow: View {
                     Text(InlineMarkdown.label(label))
                 }
                 Spacer()
-                if let detail { Text(detail).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
+                if let detail { Text(detail).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted) }
                 if busy { ProgressView() }
-                else if selected { Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent) }
+                else if selected { Image(systemName: "checkmark").foregroundStyle(RegularStaffTheme.accent) }
             }.contentShape(Rectangle())
         }.foregroundStyle(.primary)
             .accessibilityAddTraits(selected ? .isSelected : []).systemCopyText(InlineMarkdown.label(label))

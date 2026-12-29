@@ -3,8 +3,8 @@ import XCTest
 final class UpdateFlowTests: XCTestCase {
     @MainActor func testUpdateCardAndTargetedRetry() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
-        let control = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_REACHABILITY_CONTROL_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_OFFLINE_STUB_URL"])
+        let control = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_REACHABILITY_CONTROL_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         XCTAssertEqual(URL(string: control)?.host, "127.0.0.1")
         let app = XCUIApplication()

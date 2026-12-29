@@ -4,7 +4,7 @@ import XCTest
 @testable import Panels
 
 @MainActor final class UpdateTests: XCTestCase {
-    private func status(_ changes: [String: Any] = [:]) throws -> PanelsUpdateStatus {
+    private func status(_ changes: [String: Any] = [:]) throws -> RegularStaffUpdateStatus {
         var value: [String: Any] = [
             "state": "available", "allowed_actions": ["update", "retry"], "app_sha": "running-sha",
             "available": ["app_sha": "offered-sha"],
@@ -15,7 +15,7 @@ import XCTest
             "client_versions": [["kind": "ios", "device_id": "phone", "build": 1]]
         ]
         value.merge(changes) { _, new in new }
-        return try APIClient.decoder().decode(PanelsUpdateStatus.self, from: JSONSerialization.data(withJSONObject: value))
+        return try APIClient.decoder().decode(RegularStaffUpdateStatus.self, from: JSONSerialization.data(withJSONObject: value))
     }
     private var api: APIClient {
         let config = URLSessionConfiguration.ephemeral

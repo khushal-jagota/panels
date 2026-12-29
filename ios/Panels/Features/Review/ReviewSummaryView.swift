@@ -18,12 +18,12 @@ struct ReviewSummaryView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(unavailableReason == nil ? summary.headline : "Unavailable.").textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .bold)
-                        .foregroundStyle(PanelsTheme.Web.strong)
+                    Text(unavailableReason == nil ? summary.headline : "Unavailable.").textSelection(.enabled).regularStaffScaledFont(size: 31, relativeTo: .largeTitle, weight: .bold)
+                        .foregroundStyle(RegularStaffTheme.Web.strong)
                         .accessibilityIdentifier("review.summary.headline")
                     if let detail = unavailableReason ?? summary.detail {
-                        Text(detail).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .semibold)
-                            .foregroundStyle(PanelsTheme.Web.heroMuted).padding(.top, 2)
+                        Text(detail).textSelection(.enabled).regularStaffScaledFont(size: 31, relativeTo: .largeTitle, weight: .semibold)
+                            .foregroundStyle(RegularStaffTheme.Web.heroMuted).padding(.top, 2)
                             .accessibilityIdentifier("review.summary.detail")
                     }
                     if unavailableReason == nil && !summary.passes.isEmpty {
@@ -41,7 +41,7 @@ struct ReviewSummaryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 // One optical baseline for every state, a little above the centre.
-                .padding(.top, max(PanelsTheme.Space.xl, geometry.size.height * 0.3))
+                .padding(.top, max(RegularStaffTheme.Space.xl, geometry.size.height * 0.3))
                 .frame(minHeight: geometry.size.height, alignment: .top)
                 .accessibilityElement(children: .contain)
             }
@@ -60,10 +60,10 @@ struct ReviewSummaryView: View {
                             .accessibilityIdentifier("review.summary.working")
                     }
                 }
-                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).monospacedDigit().foregroundStyle(PanelsTheme.Web.tertiary)
+                .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).monospacedDigit().foregroundStyle(RegularStaffTheme.Web.tertiary)
                 .padding(.horizontal, 20).padding(.bottom, 12)
             }
-            .panelsRefreshable { await store.pull() }
+            .regularStaffRefreshable { await store.pull() }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ReviewDock { ReviewChiefMessage(isActive: isActive) }
@@ -83,12 +83,12 @@ extension ReviewSummaryView {
 struct ReviewQuietButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .panelsScaledFont(size: 15.5, weight: .semibold)
+            .regularStaffScaledFont(size: 15.5, weight: .semibold)
             .tracking(-0.2)
-            .foregroundStyle(PanelsTheme.strong)
+            .foregroundStyle(RegularStaffTheme.strong)
             .padding(.horizontal, 22)
             .frame(minHeight: ReviewStyle.actionHeight)
-            .background(configuration.isPressed ? PanelsTheme.Web.inputHover : PanelsTheme.Web.quietButton, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
+            .background(configuration.isPressed ? RegularStaffTheme.Web.inputHover : RegularStaffTheme.Web.quietButton, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }
 }

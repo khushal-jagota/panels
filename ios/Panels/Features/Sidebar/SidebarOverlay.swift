@@ -22,7 +22,7 @@ import UIKit
         let from: Double
         let to: Double
         var start: CFTimeInterval?
-        var timing: PanelsTiming { kind == .slide ? .move : .state }
+        var timing: RegularStaffTiming { kind == .slide ? .move : .state }
     }
 
     func progress(width: CGFloat) -> CGFloat { width > 0 ? min(1, offset / width) : 0 }
@@ -201,14 +201,14 @@ import UIKit
         // This layer's shadow matches the live SwiftUI panel, whose shadow radius is twice a
         // layer's.
         let traits = window.rootViewController?.traitCollection ?? window.traitCollection
-        panel.layer.shadowColor = UIColor(PanelsTheme.Web.sidebarShadow).resolvedColor(with: traits).cgColor
+        panel.layer.shadowColor = UIColor(RegularStaffTheme.Web.sidebarShadow).resolvedColor(with: traits).cgColor
         panel.layer.shadowOpacity = Float(dim)
         panel.layer.shadowRadius = 10.5
         panel.layer.shadowOffset = CGSize(width: 18, height: 0)
         panel.accessibilityElementsHidden = true
         window.addSubview(panel)
         close.views.append(panel)
-        let slide = PanelsTiming.move.animator()
+        let slide = RegularStaffTiming.move.animator()
         slide.addAnimations { panel.frame.origin.x = -visible }
         // A UIKit animator's completion also runs when its slide is interrupted, at a position
         // other than the end.
@@ -223,12 +223,12 @@ import UIKit
         // The shade is not committed with the slide, or the page darkens twice. Its colour fades,
         // not its alpha, so it keeps blocking a second tap.
         let shade = UIView(frame: window.bounds)
-        let scrim = UIColor(PanelsTheme.Web.sidebarShade).resolvedColor(with: traits)
+        let scrim = UIColor(RegularStaffTheme.Web.sidebarShade).resolvedColor(with: traits)
         shade.backgroundColor = scrim.withAlphaComponent(scrim.cgColor.alpha * dim)
         shade.accessibilityElementsHidden = true
         window.insertSubview(shade, belowSubview: panel)
         close.views.append(shade)
-        let fade = PanelsTiming.move.animator()
+        let fade = RegularStaffTiming.move.animator()
         fade.addAnimations { shade.backgroundColor = scrim.withAlphaComponent(0) }
         fade.startAnimation()
         close.animators.append(fade)
@@ -391,7 +391,7 @@ struct SidebarOverlay: View {
     var body: some View {
         let shown = presentation.progress(width: width)
         ZStack(alignment: .leading) {
-            PanelsTheme.Web.sidebarShade.opacity(shown).ignoresSafeArea()
+            RegularStaffTheme.Web.sidebarShade.opacity(shown).ignoresSafeArea()
                 .onTapGesture { close() }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Close sidebar")
@@ -399,8 +399,8 @@ struct SidebarOverlay: View {
                         opening: presentation.offset < width, select: select, openSettings: openSettings,
                         openConnections: openConnections)
                 .frame(width: width)
-                .background(PanelsTheme.Web.ground.ignoresSafeArea())
-                .shadow(color: PanelsTheme.Web.sidebarShadow.opacity(shown), radius: 21, x: 18)
+                .background(RegularStaffTheme.Web.ground.ignoresSafeArea())
+                .shadow(color: RegularStaffTheme.Web.sidebarShadow.opacity(shown), radius: 21, x: 18)
                 .offset(x: presentation.offset - width)
         }
         .opacity(presentation.opacity)

@@ -120,7 +120,7 @@ final class SidebarMotionTests: XCTestCase {
         sidebar.hide(reduceMotion: false)
         let late = opened + 2
         sidebar.step(late, frame: frame)
-        XCTAssertEqual(sidebar.offset, width * (1 - PanelsTiming.move.progress(at: frame)), accuracy: 0.01,
+        XCTAssertEqual(sidebar.offset, width * (1 - RegularStaffTiming.move.progress(at: frame)), accuracy: 0.01,
                        "A late first frame must show exactly one frame of travel")
         sidebar.step(late + 0.075, frame: frame)
         XCTAssertGreaterThan(sidebar.offset, 0, "The close ended before its duration")

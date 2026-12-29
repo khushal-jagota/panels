@@ -10,6 +10,7 @@ import { receive_message_attachment } from '../message_delivery/message_attachme
 import { reply_over_http } from '../github/relay/home.ts';
 import type { HomeGitHubAccess } from '../github/access.ts';
 import {
+  COMMIT_AUTHOR_PATH,
   GITHUB_RELAY_PATH,
   GITHUB_REQUEST_HEADER,
   read_request,
@@ -99,7 +100,7 @@ export interface ExecutorHttpServices {
   readonly registry: HomeExecutorRegistry | null;
   readonly previews?: PreparedPreviewRoutes;
   readonly uploads?: AttachmentUploadService;
-  readonly github?: Pick<HomeGitHubAccess, 'serve'>;
+  readonly github?: Pick<HomeGitHubAccess, 'serve' | 'commit_author'>;
   readonly copies?: Pick<ConnectionCopies, 'take' | 'log_done'>;
 }
 function header_map(request: IncomingMessage): Map<string, string[]> {
@@ -817,6 +818,13 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
     );
     if (services.github !== undefined) {
       const github = services.github;
+      app.get(
+        COMMIT_AUTHOR_PATH,
+        work(async (request, reply) => {
+          const { endpoint } = await current_for(request);
+          return reply.send({ author: await github.commit_author(endpoint.machine_id) });
+        }),
+      );
       app.post(
         GITHUB_RELAY_PATH,
         { config: { uncompressed: true } },

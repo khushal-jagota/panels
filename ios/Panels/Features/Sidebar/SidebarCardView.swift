@@ -21,13 +21,13 @@ struct SidebarCardSlot: View {
                 // card would also take the list's room on the smallest iPhone.
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 if !card.canClose, card.action != nil, let error = store.updateActions.error {
-                    Text(error).font(.footnote).foregroundStyle(PanelsTheme.error)
+                    Text(error).font(.footnote).foregroundStyle(RegularStaffTheme.error)
                 }
             }
         }
-        .padding(.bottom, card == nil ? 0 : PanelsTheme.Web.Rail.gap)
+        .padding(.bottom, card == nil ? 0 : RegularStaffTheme.Web.Rail.gap)
         .clipped()
-        .animation(reduceMotion ? nil : (card == nil ? PanelsTiming.state : PanelsTiming.move).animation, value: card)
+        .animation(reduceMotion ? nil : (card == nil ? RegularStaffTiming.state : RegularStaffTiming.move).animation, value: card)
     }
 
     private func dismiss(_ card: SidebarCard) -> some View {
@@ -35,8 +35,8 @@ struct SidebarCardSlot: View {
         return Button { store.sidebarCards.dismiss() } label: {
             Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
                 .frame(width: 26, height: 26)
-                .background(slim ? PanelsTheme.lift.opacity(0.09) : PanelsTheme.Web.SidebarCards.lightInk.opacity(0.85), in: Circle())
-                .foregroundStyle(slim ? PanelsTheme.Web.secondary : PanelsTheme.Web.SidebarCards.dayInk)
+                .background(slim ? RegularStaffTheme.lift.opacity(0.09) : RegularStaffTheme.Web.SidebarCards.lightInk.opacity(0.85), in: Circle())
+                .foregroundStyle(slim ? RegularStaffTheme.Web.secondary : RegularStaffTheme.Web.SidebarCards.dayInk)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -66,7 +66,7 @@ struct SidebarCardSlot: View {
 
 /// One card: a felt scene with its words on the empty wall, or a slim card with a tile.
 struct SidebarCardView: View {
-    private typealias Look = PanelsTheme.Web.SidebarCards
+    private typealias Look = RegularStaffTheme.Web.SidebarCards
     let card: SidebarCard
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -79,7 +79,7 @@ struct SidebarCardView: View {
     /// Larger text makes the card taller, so most words sit above the scene and can run wider.
     private var words: CGFloat { typeSize.isAccessibilitySize ? 176 : Look.words }
     private var night: Bool { card.kind == .problem }
-    private var ink: Color { slim ? PanelsTheme.strong : night ? Look.lightInk : Look.dayInk }
+    private var ink: Color { slim ? RegularStaffTheme.strong : night ? Look.lightInk : Look.dayInk }
 
     var body: some View {
         Group {
@@ -106,7 +106,7 @@ struct SidebarCardView: View {
         .padding(.vertical, 8).padding(.leading, card.picture == nil ? 14 : 8)
         .padding(.trailing, card.isStep ? 36 : 8)
         .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-        .background(PanelsTheme.Web.rail)
+        .background(RegularStaffTheme.Web.rail)
         .foregroundStyle(ink)
     }
 
@@ -151,7 +151,7 @@ struct SidebarCardView: View {
         if let line = card.line {
             Text(line).font(.system(size: lineSize - (slim ? 1 : 0)))
                 .lineLimit(typeSize.isAccessibilitySize ? 5 : 3).minimumScaleFactor(0.8)
-                .foregroundStyle(slim ? PanelsTheme.Web.secondary : night ? Look.nightSoftInk : Look.daySoftInk)
+                .foregroundStyle(slim ? RegularStaffTheme.Web.secondary : night ? Look.nightSoftInk : Look.daySoftInk)
         }
     }
 
@@ -166,7 +166,7 @@ struct SidebarCardView: View {
             case .running(let progress):
                 HStack(spacing: 6) {
                     if reduceMotion { Image(systemName: "hourglass") }
-                    else { ProgressView().controlSize(.small).tint(slim ? PanelsTheme.Web.secondary : ink) }
+                    else { ProgressView().controlSize(.small).tint(slim ? RegularStaffTheme.Web.secondary : ink) }
                     Text(progress).lineLimit(2)
                 }
                 .frame(maxWidth: slim ? nil : words, alignment: .leading)
@@ -180,12 +180,12 @@ struct SidebarCardView: View {
                     .padding(.horizontal, slim ? 0 : 13).padding(.vertical, slim ? 0 : 6)
                     .frame(minHeight: slim ? 0 : 28)
                     .background(slim ? Color.clear : card.kind == .problem ? Look.problem : Look.dayInk, in: Capsule())
-                    .foregroundStyle(slim ? PanelsTheme.Web.secondary : card.kind == .problem ? Look.problemInk : Look.lightInk)
+                    .foregroundStyle(slim ? RegularStaffTheme.Web.secondary : card.kind == .problem ? Look.problemInk : Look.lightInk)
                 }
             }
         }
         .font(.system(size: lineSize - (slim ? 0.5 : 0), weight: slim ? .semibold : .medium))
-        .foregroundStyle(slim ? PanelsTheme.Web.secondary : ink)
+        .foregroundStyle(slim ? RegularStaffTheme.Web.secondary : ink)
         .minimumScaleFactor(0.75)
     }
 
@@ -230,7 +230,7 @@ private struct SidebarCardScene: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let width = min(proxy.size.width, PanelsTheme.Web.SidebarCards.sceneWidth)
+            let width = min(proxy.size.width, RegularStaffTheme.Web.SidebarCards.sceneWidth)
             let height = max(width * 2 / 3, cardHeight)
             let left: Color = shift > 0 || proxy.size.width > width ? .clear : .black
             let top: Color = proxy.size.height > height ? .clear : .black

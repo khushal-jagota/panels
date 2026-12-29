@@ -2,7 +2,7 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-@main struct PanelsLiveActivityBundle: WidgetBundle {
+@main struct RegularStaffLiveActivityBundle: WidgetBundle {
     var body: some Widget { ReviewLiveActivity() }
 }
 

@@ -223,6 +223,7 @@ export class MachineHostService {
       executable_path: (name) => adapters.executable_path(name),
       one_shot_children: this.one_shot_children,
     });
+    const is_cloud_computer = existsSync(stay_awake_command_path(configuration.paths.root));
     this.github_access = new MachineGitHubAccess({
       folder: join(configuration.paths.run, 'github'),
       home: expand_executor_path('~', adapters.environment),
@@ -231,6 +232,9 @@ export class MachineHostService {
         this.catalog.github_used();
         return this.github_door.send(request, body, reply, signal);
       },
+      ...(is_cloud_computer && {
+        commit_author: () => this.client.commit_author(this.controller.signal),
+      }),
     });
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
     let warming: { url: string; done: Promise<void> } | undefined;
@@ -472,7 +476,6 @@ export class MachineHostService {
       saved_folders: configuration.paths.server_folders,
       child_processes: this.child_processes,
     });
-    const is_cloud_computer = existsSync(stay_awake_command_path(configuration.paths.root));
     this.stay_awake = new StayAwake({
       root: configuration.paths.root,
       child_processes: this.child_processes,

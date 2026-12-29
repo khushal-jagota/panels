@@ -32,15 +32,15 @@ struct MemorySetup: View {
                 Group {
                     if memory.view != nil { Text("This installation cannot set this up now.").foregroundStyle(MemorySetupLook.soft) }
                     else { ReadPlaceholder(label: "Loading…", error: memory.page.error) { await memory.refresh() } }
-                }.padding(PanelsTheme.Space.xl)
+                }.padding(RegularStaffTheme.Space.xl)
             }
         }
-        .foregroundStyle(PanelsTheme.text)
+        .foregroundStyle(RegularStaffTheme.text)
         .overlay(alignment: .topTrailing) {
             Button { dismiss() } label: {
                 Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(MemorySetupLook.ink)
                     .frame(width: 44, height: 44).background(MemorySetupLook.card.opacity(0.6), in: Circle())
-            }.buttonStyle(.plain).padding(.trailing, PanelsTheme.Space.md).padding(.top, PanelsTheme.Space.xs)
+            }.buttonStyle(.plain).padding(.trailing, RegularStaffTheme.Space.md).padding(.top, RegularStaffTheme.Space.xs)
                 .accessibilityLabel("Close").accessibilityIdentifier("memory-setup.close")
         }
         .resourceDemand(memory.page)
@@ -102,17 +102,17 @@ struct MemorySetup: View {
         }
         .id(shownID(shown))
         .transition(reduceMotion ? .opacity : .asymmetric(insertion: .offset(x: 24).combined(with: .opacity), removal: .opacity))
-        .animation(PanelsTiming.move.animation, value: shown)
+        .animation(RegularStaffTiming.move.animation, value: shown)
     }
     private func shownID(_ shown: Shown) -> String { "\(shown)" }
 
     private func page(_ title: String, _ lead: String, @ViewBuilder content: () -> some View, @ViewBuilder buttons: () -> some View) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).panelsScaledFont(size: 30, relativeTo: .largeTitle, weight: .semibold).tracking(-0.6).foregroundStyle(MemorySetupLook.ink)
+                Text(title).regularStaffScaledFont(size: 30, relativeTo: .largeTitle, weight: .semibold).tracking(-0.6).foregroundStyle(MemorySetupLook.ink)
                     .padding(.trailing, 44).accessibilityAddTraits(.isHeader)
-                Text(lead).panelsScaledFont(size: 16, relativeTo: .callout).foregroundStyle(MemorySetupLook.soft).lineSpacing(2)
-                    .padding(.top, PanelsTheme.Space.sm).padding(.bottom, 20)
+                Text(lead).regularStaffScaledFont(size: 16, relativeTo: .callout).foregroundStyle(MemorySetupLook.soft).lineSpacing(2)
+                    .padding(.top, RegularStaffTheme.Space.sm).padding(.bottom, 20)
                 content()
             }
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
@@ -120,7 +120,7 @@ struct MemorySetup: View {
         }
         .scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: PanelsTheme.Space.sm) {
+            VStack(spacing: RegularStaffTheme.Space.sm) {
                 if let problem {
                     Text(problem).font(.subheadline).foregroundStyle(MemorySetupLook.error).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("memory-setup.problem")
@@ -135,9 +135,9 @@ struct MemorySetup: View {
     private func button(_ title: String, isMain: Bool = true, isBusy: Bool = false, isOff: Bool = false, _ press: @escaping () -> Void) -> some View {
         Button { Haptics.play(.press); press() } label: {
             HStack(spacing: 9) { if isBusy { RingSpinner(size: .compact, color: MemorySetupLook.buttonInk) }; Text(title).multilineTextAlignment(.center) }
-                .panelsScaledFont(size: 17, relativeTo: .body, weight: .semibold)
+                .regularStaffScaledFont(size: 17, relativeTo: .body, weight: .semibold)
                 .foregroundStyle(isMain ? MemorySetupLook.buttonInk : MemorySetupLook.secondInk)
-                .padding(.horizontal, PanelsTheme.Space.md).frame(maxWidth: .infinity, minHeight: 50)
+                .padding(.horizontal, RegularStaffTheme.Space.md).frame(maxWidth: .infinity, minHeight: 50)
                 .background(isMain ? MemorySetupLook.button : MemorySetupLook.second, in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain).disabled(saving || isBusy || isOff).opacity(isOff ? 0.4 : 1)
@@ -158,7 +158,7 @@ struct MemorySetup: View {
                     Text("\(agent.label) is not signed in on the home machine.")
                     Button("Sign in") { openSignIn(agent) }.buttonStyle(.plain).underline().frame(minHeight: 44).contentShape(Rectangle())
                         .accessibilityLabel("Sign in to \(agent.label)")
-                }.font(.subheadline).foregroundStyle(MemorySetupLook.error).padding(.top, PanelsTheme.Space.md)
+                }.font(.subheadline).foregroundStyle(MemorySetupLook.error).padding(.top, RegularStaffTheme.Space.md)
             }
         } buttons: {
             // The agents of the two models stand in the choices from here on. A later new agent does not change them.
@@ -171,7 +171,7 @@ struct MemorySetup: View {
     private var search: some View {
         let typed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         return page("Help your staff find things.", "Your staff searches its memory by exact words. With a key from one of these services, it also finds things that mean the same. With Voyage, the first 200 million tokens are free.") {
-            MemorySearchServices(service: $service, fill: MemorySetupLook.card, ring: MemorySetupLook.ink).padding(.bottom, PanelsTheme.Space.md)
+            MemorySearchServices(service: $service, fill: MemorySetupLook.card, ring: MemorySetupLook.ink).padding(.bottom, RegularStaffTheme.Space.md)
             MemorySetupCard { MemoryKeySteps(service: service, key: $key) }
         } buttons: {
             button(typed.isEmpty ? "Skip" : saving ? "Checking" : "Continue", isMain: !typed.isEmpty, isBusy: saving && !typed.isEmpty) {
@@ -258,12 +258,12 @@ private struct MemorySetupCard<Content: View>: View {
         VStack(spacing: 0) {
             Group(subviews: content) { rows in
                 ForEach(rows) { row in
-                    if row.id != rows.first?.id { Divider().overlay(PanelsTheme.border) }
-                    row.padding(.vertical, PanelsTheme.Space.xs).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    if row.id != rows.first?.id { Divider().overlay(RegularStaffTheme.border) }
+                    row.padding(.vertical, RegularStaffTheme.Space.xs).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 }
             }
         }
-        .padding(.horizontal, PanelsTheme.Space.lg).padding(.vertical, PanelsTheme.Space.xs)
+        .padding(.horizontal, RegularStaffTheme.Space.lg).padding(.vertical, RegularStaffTheme.Space.xs)
         .background(MemorySetupLook.card, in: RoundedRectangle(cornerRadius: 22))
     }
 }
@@ -294,8 +294,8 @@ private struct MemorySetupScene: View {
             .offset(x: 8, y: -28)
         }
         .clipped().allowsHitTesting(false).accessibilityHidden(true)
-        .animation(reduceMotion ? nil : PanelsTiming.colour.animation, value: scene)
-        .animation(reduceMotion ? nil : PanelsTiming.colour.animation, value: isLit)
+        .animation(reduceMotion ? nil : RegularStaffTiming.colour.animation, value: scene)
+        .animation(reduceMotion ? nil : RegularStaffTiming.colour.animation, value: isLit)
         .ignoresSafeArea(.keyboard)
     }
     @ViewBuilder private func picture(_ name: String) -> some View {
@@ -319,14 +319,14 @@ private struct MemoryLearnCards: View {
     private func card(_ taste: Bool, _ symbols: [String], _ title: String, _ line: String) -> some View {
         let isOn = taste == onlyTaste
         return Button { Haptics.play(.selection); if !isOn { choose(taste) } } label: {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                HStack(spacing: 7) { ForEach(symbols, id: \.self) { Image(systemName: $0) } }.font(.system(size: 22, weight: .light)).foregroundStyle(PanelsTheme.muted)
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+                HStack(spacing: 7) { ForEach(symbols, id: \.self) { Image(systemName: $0) } }.font(.system(size: 22, weight: .light)).foregroundStyle(RegularStaffTheme.muted)
                     .accessibilityHidden(true)
-                Spacer(minLength: PanelsTheme.Space.lg)
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(PanelsTheme.strong)
-                Text(line).font(.subheadline).foregroundStyle(PanelsTheme.muted)
+                Spacer(minLength: RegularStaffTheme.Space.lg)
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(RegularStaffTheme.strong)
+                Text(line).font(.subheadline).foregroundStyle(RegularStaffTheme.muted)
             }
-            .multilineTextAlignment(.leading).padding(PanelsTheme.Space.lg)
+            .multilineTextAlignment(.leading).padding(RegularStaffTheme.Space.lg)
             .frame(maxWidth: .infinity, minHeight: 172, maxHeight: .infinity, alignment: .topLeading)
             .background(MemorySetupLook.card, in: RoundedRectangle(cornerRadius: 18))
             .overlay { if isOn { RoundedRectangle(cornerRadius: 18).strokeBorder(MemorySetupLook.ink, lineWidth: 2) } }
@@ -347,15 +347,15 @@ private struct MemoryKeySteps: View {
         }
         numbered(2, service.payment.title, service.payment.line) {}
         numbered(3, "Open API keys, and create a key") {}
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             numbered(4, "Paste the key here") {}
             ConnectField(label: "\(service.name) key", text: $key, secret: true, pastes: true).accessibilityIdentifier("memory-setup.key")
-        }.padding(.bottom, PanelsTheme.Space.sm)
+        }.padding(.bottom, RegularStaffTheme.Space.sm)
     }
     private func numbered(_ number: Int, _ title: String, _ line: String? = nil, @ViewBuilder ending: () -> some View) -> some View {
         SettingsRow(title: title, detail: line, lead: {
-            Text("\(number)").font(.caption.weight(.semibold)).foregroundStyle(PanelsTheme.text).frame(minWidth: 22, minHeight: 22)
-                .background(PanelsTheme.Item.control, in: Circle())
+            Text("\(number)").font(.caption.weight(.semibold)).foregroundStyle(RegularStaffTheme.text).frame(minWidth: 22, minHeight: 22)
+                .background(RegularStaffTheme.Item.control, in: Circle())
         }, ending: ending)
     }
 }

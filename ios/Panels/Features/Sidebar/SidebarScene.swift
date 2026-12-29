@@ -12,14 +12,14 @@ struct SidebarScene: View {
     var body: some View {
         let image = ScenePictures.shared.picture(place)?.image
         ZStack {
-            PanelsTheme.Web.rail
+            RegularStaffTheme.Web.rail
             if let image {
                 Image(decorative: image, scale: 1).resizable().transition(.opacity)
             } else {
                 ground.transition(.opacity)
             }
         }
-        .animation(still ? nil : PanelsTiming.state.animation, value: image != nil)
+        .animation(still ? nil : RegularStaffTiming.state.animation, value: image != nil)
         .task(id: print) {
             guard let print, print.width > 0, print.height > 0 else { return }
             await ScenePictures.shared.draw(print, for: place)

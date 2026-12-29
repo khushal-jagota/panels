@@ -4,7 +4,7 @@ import XCTest
 final class NotificationDeliveryTests: XCTestCase {
     @MainActor func testDeliveryRepliesAndPreferences() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_PUSH_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_PUSH_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-stub", base]

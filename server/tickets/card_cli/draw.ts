@@ -58,13 +58,13 @@ async function serve(preview: WebPreview, read: ReadCardFile, route: Route): Pro
   });
 }
 
-async function shoot(page: Page, file: string): Promise<number> {
+async function shoot(page: Page, file: string, measure_live_pages = false): Promise<number> {
   await page.goto(PREVIEW_ORIGIN);
   // The words are drawn. Each piece of HTML has said its height, or the card has removed it. Each picture is there.
   await page.waitForFunction(
     () =>
       document.querySelector('[data-proposal-card]') &&
-      !document.querySelector('[data-markdown-rendering]') &&
+      !document.querySelector('[data-markdown-rendering], [data-live-page] [data-html-loading]') &&
       [...document.querySelectorAll<HTMLElement>('.sp-frame')].every(
         (frame) => frame.style.height,
       ) &&
@@ -74,24 +74,25 @@ async function shoot(page: Page, file: string): Promise<number> {
   );
   await page.waitForTimeout(600);
   const height = () => page.evaluate(() => document.querySelector('#app')!.scrollHeight);
-  const first_height = await height();
+  const first_height = measure_live_pages ? null : await height();
   // An image cannot be pressed, so it shows tall HTML whole.
   for (const more of await page.locator('.sp-more').all()) await more.click();
   await page.waitForTimeout(100);
+  const expanded_height = await height();
   await page.setViewportSize({
     width: page.viewportSize()!.width,
-    height: Math.min(MAX_HEIGHT, Math.max(120, await height())),
+    height: Math.min(MAX_HEIGHT, Math.max(120, expanded_height)),
   });
   await page.waitForTimeout(300);
   await page.screenshot({ path: file });
-  return first_height;
+  return first_height ?? expanded_height;
 }
 
 /** Returns the images, and how many phone screens the card takes. */
 export async function draw_card(
   invocation: Invocation,
   drawn: CardToDraw,
-  o: { read: ReadCardFile; themes: readonly Theme[]; name: string },
+  o: { read: ReadCardFile; themes: readonly Theme[]; name: string; measure_live_pages?: boolean },
 ): Promise<{ files: string[]; phone_screens: number }> {
   const preview = await open_web_preview(invocation);
   const files: string[] = [];
@@ -115,7 +116,7 @@ export async function draw_card(
         }, drawn);
         const parts = [o.name, size.name, ...(o.themes.length > 1 ? [theme] : [])];
         const file = join(preview.out, basename(`${parts.join('-')}.png`));
-        const height = await shoot(await context.newPage(), file);
+        const height = await shoot(await context.newPage(), file, o.measure_live_pages);
         if (size.mobile) phone_screens = height / size.height;
         files.push(file);
         await context.close();

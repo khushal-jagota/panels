@@ -13,7 +13,9 @@ npm --prefix web run build
 node desktop/scripts/build_linux.mjs 0.0.1 desktop/dist/linux
 ```
 
-The command takes the app version and output directory. It makes one Electron app with the web screens and puts the same files in an unsigned DEB and RPM. The manual **Check Linux desktop packages** job compares their contents and checks the menu file and Git dependencies. It publishes nothing. Keep Linux builds and desktop checks parallel to and independent of Mac and home releases.
+The command takes the app version, output directory and an optional minimum package version. It builds one Electron app with the web screens. It checks Node mode and `process.execve` in the packaged executable. It puts the same files in an unsigned DEB, RPM and `regular-staff.tar.gz`. The manual **Check Linux desktop packages** job compares all three and checks the menu file and Git dependencies. It publishes nothing. Keep Linux builds and desktop checks parallel to and independent of Mac and home releases.
+
+The build also writes `latest-linux.yml`. See [Linux update signatures](../ops/runbooks/linux-update-signing.md) for signing and verification. Both package formats use the same archive. The archive contains only ordinary files and directories under `./`. The reader verifies the download as it arrives, then reads it back and verifies the bytes that it lists and unpacks into a new directory. This build does not enable Linux updates.
 
 The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require Git, unzip, tar, xdg-utils for browser links and libnotify for notifications. The RPM keeps Electron’s libraries private. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app updates the home independently. These packages have no Linux app updater.
 
@@ -217,6 +219,8 @@ A link to a Ticket, a Manager or The Boss shows the sidebar's own preview, with 
 It opens after a short rest on the link, and the next link follows faster. A press, a key, a scroll or a move away closes it. The pointer can enter only the previews with buttons: a sound, a Ticket, a Manager and The Boss. A press there, outside the buttons, opens the link. The web app has the same previews. Touch alone does not open them. A chat's "Worker created" line shows the Ticket's workspace card. `web/src/lib/linkPreview/` holds the words and the reads, and `web/src/lib/linkHover.svelte.ts` follows the pointer.
 
 ## App updates
+
+The desktop update controller owns the timing of checks, downloads, installation and restarts. It asks a package updater for a separate source for each offer check so that a check cannot replace the release an active download uses. On the Mac, the package updater verifies the ZIP and prepares the native installer. The controller requests a restart only after that handoff succeeds.
 
 Older versions look for `Panels.app` inside the update ZIP, so the ZIP keeps that name. The updater restarts the app at the old path. The app then renames itself to `Regular Staff.app` and reopens before it shows a window. The product name in `desktop/package.json` sets the new folder name, the Mac display name and the helper names. The app keeps its identifier and the `Panels` data folder, so the server address and saved screens stay in place.
 

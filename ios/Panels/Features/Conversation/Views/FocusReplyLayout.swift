@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 extension EnvironmentValues {
-    @Entry var focusDocuments: [String: PanelsMarkdownMemo.Styled] = [:]
+    @Entry var focusDocuments: [String: RegularStaffMarkdownMemo.Styled] = [:]
 }
 
 /// Keep measurements across lazy row removal, and do not replace displayed rows with a
@@ -15,15 +15,15 @@ struct FocusReplyLayouts {
         let width: CGFloat
         let scale: CGFloat
 
-        var textWidth: CGFloat { textWidth(PanelsTheme.Focus.width) }
+        var textWidth: CGFloat { textWidth(RegularStaffTheme.Focus.width) }
         func textWidth(_ fraction: CGFloat) -> CGFloat {
-            floor((width - 2 * PanelsTheme.Focus.threadInset) * fraction - 2 * PanelsTheme.Focus.bubbleInset)
+            floor((width - 2 * RegularStaffTheme.Focus.threadInset) * fraction - 2 * RegularStaffTheme.Focus.bubbleInset)
         }
     }
 
     private var request: Request?
     var measuredFor: Request? { request }
-    private(set) var documents: [String: PanelsMarkdownMemo.Styled] = [:]
+    private(set) var documents: [String: RegularStaffMarkdownMemo.Styled] = [:]
     var previous = ConversationThreadLayout(rows: [], lens: .focus)
 
     func display(_ current: ConversationThreadLayout, for next: Request) -> ConversationThreadLayout {
@@ -63,12 +63,12 @@ struct FocusReplyLayouts {
     /// the first one here, on the main thread, before any background measurement.
     @MainActor private static let textKitReady: Void = { _ = NSLayoutManager() }()
 
-    private nonisolated static func measure(_ sources: Set<String>, for request: Request) async -> [String: PanelsMarkdownMemo.Styled] {
-        var result: [String: PanelsMarkdownMemo.Styled] = [:]
+    private nonisolated static func measure(_ sources: Set<String>, for request: Request) async -> [String: RegularStaffMarkdownMemo.Styled] {
+        var result: [String: RegularStaffMarkdownMemo.Styled] = [:]
         for source in sources {
             if Task.isCancelled { break }
-            var document = PanelsMarkdownMemo().document(source: source, baseURL: request.baseURL,
-                                                        codeSize: PanelsMarkdownTextSize.conversation.code * request.scale, focus: .agent, livePages: true)
+            var document = RegularStaffMarkdownMemo().document(source: source, baseURL: request.baseURL,
+                                                        codeSize: RegularStaffMarkdownTextSize.conversation.code * request.scale, focus: .agent, livePages: true)
             document.measure(width: request.textWidth(FocusWidth.fraction(source)), scale: request.scale)
             result[source] = document
         }
@@ -76,13 +76,13 @@ struct FocusReplyLayouts {
     }
 }
 
-private extension PanelsMarkdownMemo.Styled {
+private extension RegularStaffMarkdownMemo.Styled {
     mutating func measure(width: CGFloat, scale: CGFloat) {
         var display: [ArtifactMarkdownBlock] = []
         var index = 0
-        let size = PanelsMarkdownTextSize.conversation
+        let size = RegularStaffMarkdownTextSize.conversation
         let font = UIFont.systemFont(ofSize: size.paragraph * scale)
-        let lineSpacing = PanelsTheme.Focus.lineSpacing * scale
+        let lineSpacing = RegularStaffTheme.Focus.lineSpacing * scale
         let color = UIColor(FocusMarkdown.agent.ink)
         while index < blocks.count {
             let block = blocks[index]
@@ -95,7 +95,7 @@ private extension PanelsMarkdownMemo.Styled {
             }
             if let rows = tables[block.id] {
                 measuredTables[block.id] = rows.enumerated().map { row, cells in
-                    let face = UIFont.systemFont(ofSize: PanelsTheme.Item.tableSize * scale, weight: row == 0 ? .semibold : .regular)
+                    let face = UIFont.systemFont(ofSize: RegularStaffTheme.Item.tableSize * scale, weight: row == 0 ? .semibold : .regular)
                     return cells.map { PreparedSelectableText(line: $0, font: face, color: color) }
                 }
                 continue
@@ -105,24 +105,24 @@ private extension PanelsMarkdownMemo.Styled {
             if case .heading(let level) = block.kind {
                 face = .systemFont(ofSize: size.heading * scale, weight: level == 2 || level == 3 ? .semibold : .bold)
             }
-            let text = NSMutableAttributedString(attributedString: PanelsSelectableText.nativeText(
+            let text = NSMutableAttributedString(attributedString: RegularStaffSelectableText.nativeText(
                 first, font: face, color: color, lineSpacing: lineSpacing))
             // Bound the amount of text a new native view must draw. Keep
             // headings separate for the VoiceOver rotor and preserve list marks.
             while block.kind == .paragraph || block.kind == .list,
-                  text.length < PanelsTheme.Focus.proseLength, index < blocks.count {
+                  text.length < RegularStaffTheme.Focus.proseLength, index < blocks.count {
                 let next = blocks[index]
                 guard next.kind == .paragraph || next.kind == .list, let part = inline[next.id] else { break }
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.lineSpacing = lineSpacing
-                paragraph.paragraphSpacing = PanelsTheme.Focus.paragraphGap
+                paragraph.paragraphSpacing = RegularStaffTheme.Focus.paragraphGap
                 text.append(NSAttributedString(string: "\n", attributes: [.font: font]))
                 text.addAttribute(.paragraphStyle, value: paragraph, range: (text.string as NSString).paragraphRange(
                     for: NSRange(location: text.length - 1, length: 1)))
-                text.append(PanelsSelectableText.nativeText(part, font: font, color: color, lineSpacing: lineSpacing))
+                text.append(RegularStaffSelectableText.nativeText(part, font: font, color: color, lineSpacing: lineSpacing))
                 index += 1
             }
-            let inset = block.kind == .quote ? 2 + PanelsTheme.Space.md : 0
+            let inset = block.kind == .quote ? 2 + RegularStaffTheme.Space.md : 0
             measured[block.id] = PreparedSelectableText(text, width: max(1, width - inset))
         }
         blocks = display
@@ -157,7 +157,7 @@ struct FocusTextSlice: View {
         // Bring native text in half a screen before the adjacent picture, so text layout and
         // preview work do not land in the same update.
         FocusSlice(selected: selected, margin: 1.5) {
-            PanelsSelectableText(prepared: layout) { selected = $0 }
+            RegularStaffSelectableText(prepared: layout) { selected = $0 }
         }
         .frame(width: layout.size.width, height: layout.size.height)
     }

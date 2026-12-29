@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ConversationItemIcon: View {
     let mark: ConversationItemMark
-    var size: CGFloat = PanelsTheme.Item.slot
+    var size: CGFloat = RegularStaffTheme.Item.slot
 
     @ViewBuilder var body: some View {
         if case .service(let id, let name) = mark { ConnectionIcon(service: id, name: name, size: size) } else { drawn }
@@ -81,11 +81,11 @@ extension ConversationItemIconName {
 
 struct ConversationItemRing: View {
     var turning = true
-    var color: Color = PanelsTheme.Item.ringHead
+    var color: Color = RegularStaffTheme.Item.ringHead
 
     var body: some View {
         RingSpinner(size: .item, color: color, still: !turning)
-            .frame(width: PanelsTheme.Item.slot, height: PanelsTheme.Item.slot)
+            .frame(width: RegularStaffTheme.Item.slot, height: RegularStaffTheme.Item.slot)
             .accessibilityHidden(true)
     }
 }

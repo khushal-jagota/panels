@@ -35,7 +35,7 @@ struct WorkMoveEverythingLine: View {
     var body: some View {
         if let move = WorkMoveEverythingLookup(store: store, machineID: machineID).move, move.active || move.attention > 0 {
             Button(action: open) {
-                HStack(spacing: PanelsTheme.Space.sm) {
+                HStack(spacing: RegularStaffTheme.Space.sm) {
                     if move.active {
                         RingSpinner(size: .compact)
                         Text("Moving everything (\(move.count))").monospacedDigit()
@@ -45,8 +45,8 @@ struct WorkMoveEverythingLine: View {
                     }
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }
-            .buttonStyle(.borderless).font(PanelsTheme.TypeScale.small)
-            .foregroundStyle(move.active ? PanelsTheme.muted : PanelsTheme.error)
+            .buttonStyle(.borderless).font(RegularStaffTheme.TypeScale.small)
+            .foregroundStyle(move.active ? RegularStaffTheme.muted : RegularStaffTheme.error)
             .accessibilityIdentifier("work-move-everything-line")
         }
     }
@@ -82,11 +82,11 @@ struct WorkMoveEverythingSheet: View {
         Section(quiet: "From") { Label("Other machines", systemImage: "server.rack") }
         Section {
             Label(machine.name, systemImage: TicketMachine.symbol(icon: machine.icon))
-        } header: { PanelsSectionTitle("To") } footer: {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        } header: { RegularStaffSectionTitle("To") } footer: {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
                 Text("Unfinished tasks, active Managers and the Boss start new conversations from their records. Push work before the move.")
                 if lookup.resource.value == nil, let error = lookup.resource.error {
-                    Text(error).foregroundStyle(PanelsTheme.error)
+                    Text(error).foregroundStyle(RegularStaffTheme.error)
                     Text("Progress is unavailable. Reopen this sheet to check it again.")
                 }
             }.textSelection(.enabled)
@@ -97,12 +97,12 @@ struct WorkMoveEverythingSheet: View {
         Section {
             TimelineView(.animation(minimumInterval: 0.1, paused: !move.active)) { time in
                 let now = time.date.timeIntervalSince1970 * 1000
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
                     ForEach(Array(move.operation.items.enumerated()), id: \.offset) { index, item in
                         self.item(item, of: move, active: index == move.activeIndex, now: now)
                     }
                 }
-            }.padding(.vertical, PanelsTheme.Space.xs)
+            }.padding(.vertical, RegularStaffTheme.Space.xs)
         } header: { if move.active { Text(move.count) } } footer: {
             if !move.active, move.attention > 0 {
                 Text("Nothing was lost. Fix each problem, then try that move again or choose “New conversation” on it.")
@@ -113,25 +113,25 @@ struct WorkMoveEverythingSheet: View {
     private func item(_ item: WorkMoveOperation.Item, of move: WorkMoveEverything, active: Bool, now: Double) -> some View {
         let progress = move.progress(item)
         let step = active ? progress?.steps(now: now).first { $0.state == .active } : nil
-        return HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.md) {
+        return HStack(alignment: .firstTextBaseline, spacing: RegularStaffTheme.Space.md) {
             Group {
                 if active { RingSpinner(size: .compact) }
-                else if item.result?.error != nil { Image(systemName: "xmark").foregroundStyle(PanelsTheme.error) }
-                else if item.result != nil { Image(systemName: "checkmark").foregroundStyle(PanelsTheme.success) }
-                else { Image(systemName: "circle").foregroundStyle(PanelsTheme.faint) }
+                else if item.result?.error != nil { Image(systemName: "xmark").foregroundStyle(RegularStaffTheme.error) }
+                else if item.result != nil { Image(systemName: "checkmark").foregroundStyle(RegularStaffTheme.success) }
+                else { Image(systemName: "circle").foregroundStyle(RegularStaffTheme.faint) }
             }.frame(width: 20).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(InlineMarkdown.label(item.title ?? "")).foregroundStyle(active || item.result != nil ? PanelsTheme.text : PanelsTheme.faint)
+                Text(InlineMarkdown.label(item.title ?? "")).foregroundStyle(active || item.result != nil ? RegularStaffTheme.text : RegularStaffTheme.faint)
                 Group {
-                    if active { Text(step.map { WorkMoveProgress.label(step: $0.id, destination: machine.name) } ?? "Starting").foregroundStyle(PanelsTheme.muted) }
+                    if active { Text(step.map { WorkMoveProgress.label(step: $0.id, destination: machine.name) } ?? "Starting").foregroundStyle(RegularStaffTheme.muted) }
                     if let error = item.result?.error {
-                        Text((item.result?.moved == true ? "Moved, but not started. " : "Not moved. ") + error).foregroundStyle(PanelsTheme.error).textSelection(.enabled)
+                        Text((item.result?.moved == true ? "Moved, but not started. " : "Not moved. ") + error).foregroundStyle(RegularStaffTheme.error).textSelection(.enabled)
                     }
-                }.font(PanelsTheme.TypeScale.small)
+                }.font(RegularStaffTheme.TypeScale.small)
             }
-            Spacer(minLength: PanelsTheme.Space.sm)
+            Spacer(minLength: RegularStaffTheme.Space.sm)
             if let progress, active || item.result != nil {
-                Text(WorkMoveProgress.duration(progress.totalMs(now: now))).monospacedDigit().foregroundStyle(PanelsTheme.muted)
+                Text(WorkMoveProgress.duration(progress.totalMs(now: now))).monospacedDigit().foregroundStyle(RegularStaffTheme.muted)
             }
         }.accessibilityElement(children: .combine)
     }

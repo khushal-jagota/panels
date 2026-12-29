@@ -484,7 +484,7 @@ import XCTest
         thread.rows.sends += 1
         var ends: [CGFloat] = []
         for _ in 0..<45 {
-            thread.rows.composer = 110 - 47 * PanelsTiming.move.progress(at: CACurrentMediaTime() - start)
+            thread.rows.composer = 110 - 47 * RegularStaffTiming.move.progress(at: CACurrentMediaTime() - start)
             try await Task.sleep(for: .milliseconds(16))
             ends.append(thread.top("sent", presented: true) + 64 - thread.visibleBottom)
         }
@@ -509,7 +509,7 @@ import XCTest
         let below = try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: 21, section: 0)))
         let cells = try [19, 20].map { try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: $0, section: 0))) }
         for step in 0...12 {
-            clock.timeOffset = start + PanelsTiming.move.duration * Double(step) / 12.5
+            clock.timeOffset = start + RegularStaffTiming.move.duration * Double(step) / 12.5
             CATransaction.flush()
             let edge = try XCTUnwrap(below.layer.presentation()).frame.minY
             for cell in cells {

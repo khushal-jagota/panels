@@ -116,7 +116,7 @@ struct ConversationNavigation: ViewModifier {
                         .transition(still ? .identity : .modifier(active: OpensUp(shown: 0), identity: OpensUp(shown: 1)))
                 }
             }
-            .animation(still ? nil : PanelsTiming.move.animation, value: chatShown)
+            .animation(still ? nil : RegularStaffTiming.move.animation, value: chatShown)
             .onChange(of: chatOpen, initial: true) { _, open in if open { chatAt = frame?.openChatAt } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if pageVisible {
@@ -175,16 +175,16 @@ private struct ConversationInPage: View {
                 .padding(.horizontal, AgentPageLayout.gutter).besideWidth(true)
             if TicketMachine.isExternal(model.machineLocale) {
                 TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
-                    .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                    .font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter).besideWidth(true)
             }
             ConversationThread(model: model, owner: owner, readOnly: archived, active: visible && scenePhase == .active && !store.contentCovered,
                                scrolledFromTop: $scrolledFromTop)
                 .besideWidth(true)
-                .overlay(alignment: .top) { ConversationTopFade(underBar: false, scrolledFromTop: scrolledFromTop, ground: PanelsTheme.Web.surface) }
+                .overlay(alignment: .top) { ConversationTopFade(underBar: false, scrolledFromTop: scrolledFromTop, ground: RegularStaffTheme.Web.surface) }
         }
-        .background(PanelsTheme.Web.surface.ignoresSafeArea())
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { ConversationActions(owner: owner, model: model, archived: archived).tint(PanelsTheme.Web.text) } }
+        .background(RegularStaffTheme.Web.surface.ignoresSafeArea())
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { ConversationActions(owner: owner, model: model, archived: archived).tint(RegularStaffTheme.Web.text) } }
         .accessibilityElement(children: .contain).accessibilityIdentifier("conversation-in-page")
     }
 
@@ -216,13 +216,13 @@ private struct ConversationPlaceLine: View {
             }
             Spacer(minLength: 0)
         }
-        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+        .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
         .frame(minHeight: 34)
     }
 
     private func face(_ owner: AvatarOwner) -> some View { FeltAvatarView(owner: owner, size: 20, role: .still) }
     private func name(_ text: String) -> some View {
-        Text(InlineMarkdown.label(text)).fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.strong).lineLimit(1).truncationMode(.tail)
+        Text(InlineMarkdown.label(text)).fontWeight(.semibold).foregroundStyle(RegularStaffTheme.Web.strong).lineLimit(1).truncationMode(.tail)
     }
 }
 
@@ -254,7 +254,7 @@ private struct ConversationActions: View {
         } label: {
             BarIcon("Conversation actions", systemImage: "ellipsis")
         }
-        .tint(PanelsTheme.text)
+        .tint(RegularStaffTheme.text)
         .accessibilityLabel("Conversation actions")
         .accessibilityIdentifier("conversation-actions")
         .accessibilityValue(model.lens.rawValue.capitalized)

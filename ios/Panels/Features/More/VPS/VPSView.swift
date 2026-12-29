@@ -22,7 +22,7 @@ struct VPSView: View {
                 if let sample = latest.sample {
                     ForEach(VPSInstrument.all(sample)) { instrument in
                         Section { VPSInstrumentCard(instrument: instrument, trends: trends, error: trendError) { await loadTrends() } }
-                            .listRowBackground(PanelsTheme.raised)
+                            .listRowBackground(RegularStaffTheme.raised)
                     }
                     services(sample)
                     processRows
@@ -35,8 +35,8 @@ struct VPSView: View {
                 }
             } else { ReadPlaceholder(label: "Reading the machine…", error: error) { await load() } }
         }
-        .listSectionSpacing(PanelsTheme.Space.md)
-        .panelsNavigationTitle("Diagnostics").panelsScreen()
+        .listSectionSpacing(RegularStaffTheme.Space.md)
+        .regularStaffNavigationTitle("Diagnostics").regularStaffScreen()
         .task(id: "\(store.baseURL):\(scenePhase == .active)") {
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
@@ -52,25 +52,25 @@ struct VPSView: View {
             }
         }
         .onChange(of: window) { _, _ in trends = nil; trendError = nil; Haptics.play(.selection) }
-        .panelsRefreshable { await load(); await loadTrends() }
+        .regularStaffRefreshable { await load(); await loadTrends() }
     }
 
     private func heading(_ latest: VPSLatest) -> some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             Picker("Period", selection: $window) { ForEach(VPSWindow.allCases, id: \.self) { Text($0.rawValue) } }.accessibleSegmentedPicker()
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
                 TimelineView(.periodic(from: .now, by: 5)) { context in
                     let feed = VPSPresentation.freshness(latest, now: context.date, failed: failed)
-                    HStack(spacing: PanelsTheme.Space.sm) {
+                    HStack(spacing: RegularStaffTheme.Space.sm) {
                         Image(systemName: feed.stale ? "clock" : "circle.fill").font(feed.stale ? .footnote : .system(size: 6))
-                            .foregroundStyle(feed.stale ? PanelsTheme.PageKit.attention : PanelsTheme.success).accessibilityHidden(true)
-                        MoreSelectableText(feed.text, style: .footnote, color: feed.stale ? PanelsTheme.PageKit.attention : PanelsTheme.muted, monospacedDigits: true)
+                            .foregroundStyle(feed.stale ? RegularStaffTheme.PageKit.attention : RegularStaffTheme.success).accessibilityHidden(true)
+                        MoreSelectableText(feed.text, style: .footnote, color: feed.stale ? RegularStaffTheme.PageKit.attention : RegularStaffTheme.muted, monospacedDigits: true)
                     }
                 }
-                if let sample = latest.sample { MoreSelectableText(VPSPresentation.machine(sample), style: .footnote, color: PanelsTheme.muted) }
+                if let sample = latest.sample { MoreSelectableText(VPSPresentation.machine(sample), style: .footnote, color: RegularStaffTheme.muted) }
             }
-            .padding(.horizontal, PanelsTheme.Space.lg)
-        }.padding(.bottom, PanelsTheme.Space.sm)
+            .padding(.horizontal, RegularStaffTheme.Space.lg)
+        }.padding(.bottom, RegularStaffTheme.Space.sm)
     }
 
     private func services(_ sample: VPSSample) -> some View {
@@ -83,37 +83,37 @@ struct VPSView: View {
                 workload(service.name, detail: "\(service.state ?? "Unknown"), \(service.processCount) \(service.processCount == 1 ? "process" : "processes"), \(cpu) CPU, waiting \(waiting)",
                          values: [VPSPresentation.bytes(memory)], share: total > 0 ? (memory ?? 0) / total : 0)
             }
-            if sample.services.isEmpty { MoreSelectableText("No service readings", color: PanelsTheme.muted).listRowBackground(PanelsTheme.raised) }
+            if sample.services.isEmpty { MoreSelectableText("No service readings", color: RegularStaffTheme.muted).listRowBackground(RegularStaffTheme.raised) }
         } header: { SettingsHeading("Services by share of the machine’s memory") }
     }
 
     private var processRows: some View {
         let busiest = groups.compactMap(\.cpu).max() ?? 0
         return Section {
-            if groups.isEmpty, let processError { RowLoadError(message: processError) { await loadProcesses() }.listRowBackground(PanelsTheme.raised) }
+            if groups.isEmpty, let processError { RowLoadError(message: processError) { await loadProcesses() }.listRowBackground(RegularStaffTheme.raised) }
             ForEach(groups.prefix(shownGroups)) { group in
                 workload(group.name + (group.count > 1 ? "  ×\(group.count)" : ""), detail: group.partial ? "Some readings are missing" : nil,
                          values: [group.cpu.map { VPSPresentation.percent($0.rounded()) + " CPU" } ?? "—", VPSPresentation.bytes(group.memory)],
                          share: busiest > 0 ? (group.cpu ?? 0) / busiest : 0)
             }
             if groups.count > shownGroups {
-                Button("Load more processes") { shownGroups += Self.page }.listRowBackground(PanelsTheme.raised)
+                Button("Load more processes") { shownGroups += Self.page }.listRowBackground(RegularStaffTheme.raised)
             }
         } header: { SettingsHeading("\(processes.map { "\($0.total) \($0.total == 1 ? "process" : "processes")" } ?? "Processes") by share of the machine") }
     }
 
     private func workload(_ name: String, detail: String?, values: [String], share: Double) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.md) {
+        HStack(alignment: .firstTextBaseline, spacing: RegularStaffTheme.Space.md) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).foregroundStyle(PanelsTheme.text).lineLimit(2)
-                if let detail { Text(detail).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
+                Text(name).foregroundStyle(RegularStaffTheme.text).lineLimit(2)
+                if let detail { Text(detail).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted) }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(Array(values.enumerated()), id: \.offset) { Text($1).font(.subheadline).monospacedDigit().foregroundStyle(PanelsTheme.muted).fixedSize() }
+            ForEach(Array(values.enumerated()), id: \.offset) { Text($1).font(.subheadline).monospacedDigit().foregroundStyle(RegularStaffTheme.muted).fixedSize() }
         }
         .accessibilityElement(children: .combine)
         .systemCopyText(([name] + values + [detail].compactMap { $0 }).joined(separator: ", "))
-        .listRowBackground(PanelsTheme.raised.overlay(alignment: .leading) {
-            GeometryReader { row in PanelsTheme.text.opacity(0.06).frame(width: row.size.width * min(1, max(0, share))) }
+        .listRowBackground(RegularStaffTheme.raised.overlay(alignment: .leading) {
+            GeometryReader { row in RegularStaffTheme.text.opacity(0.06).frame(width: row.size.width * min(1, max(0, share))) }
         })
     }
 
@@ -160,9 +160,9 @@ private struct VPSInstrumentCard: View {
 
     private var tone: Color {
         switch instrument.severity {
-        case .normal: PanelsTheme.muted
-        case .raised: PanelsTheme.PageKit.attention
-        case .wrong: PanelsTheme.error
+        case .normal: RegularStaffTheme.muted
+        case .raised: RegularStaffTheme.PageKit.attention
+        case .wrong: RegularStaffTheme.error
         }
     }
     private var words: String {
@@ -170,18 +170,18 @@ private struct VPSInstrumentCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(instrument.kind.rawValue).foregroundStyle(PanelsTheme.muted)
+                    Text(instrument.kind.rawValue).foregroundStyle(RegularStaffTheme.muted)
                     Spacer()
                     if let warning = instrument.warning { Text(warning).foregroundStyle(tone) }
-                }.font(PanelsTheme.TypeScale.small)
-                if instrument.value == nil { Text(instrument.text).foregroundStyle(PanelsTheme.muted) } else {
-                    (Text(instrument.text).font(.title.weight(.semibold)).foregroundStyle(PanelsTheme.strong)
-                        + Text(instrument.unit.isEmpty ? "" : " " + instrument.unit).foregroundStyle(PanelsTheme.muted)).monospacedDigit()
+                }.font(RegularStaffTheme.TypeScale.small)
+                if instrument.value == nil { Text(instrument.text).foregroundStyle(RegularStaffTheme.muted) } else {
+                    (Text(instrument.text).font(.title.weight(.semibold)).foregroundStyle(RegularStaffTheme.strong)
+                        + Text(instrument.unit.isEmpty ? "" : " " + instrument.unit).foregroundStyle(RegularStaffTheme.muted)).monospacedDigit()
                 }
-                Text(words).font(PanelsTheme.TypeScale.small).monospacedDigit().foregroundStyle(PanelsTheme.muted)
+                Text(words).font(RegularStaffTheme.TypeScale.small).monospacedDigit().foregroundStyle(RegularStaffTheme.muted)
             }
             .accessibilityElement(children: .combine)
             .systemCopyText([instrument.kind.rawValue, instrument.text + " " + instrument.unit, words].joined(separator: "\n"))
@@ -191,20 +191,20 @@ private struct VPSInstrumentCard: View {
                 else if trends == nil, let error, instrument.kind == .cpu { RowLoadError(message: error, retry: retry) }
                 else { Color.clear }
             }.frame(minHeight: 84)
-        }.padding(.vertical, PanelsTheme.Space.xs)
+        }.padding(.vertical, RegularStaffTheme.Space.xs)
     }
 
     @ViewBuilder private func chart(_ trend: VPSTrend, in trends: VPSTrends) -> some View {
         if trend.primary.isEmpty && trend.secondary.isEmpty {
-            Text("No samples in this period").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).frame(maxWidth: .infinity, minHeight: 84)
+            Text("No samples in this period").font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint).frame(maxWidth: .infinity, minHeight: 84)
         } else {
             let top = instrument.top(trend)
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                HStack(spacing: PanelsTheme.Space.sm) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+                HStack(spacing: RegularStaffTheme.Space.sm) {
                     ZStack {
                         VStack(spacing: 0) { grid; Spacer(); grid; Spacer(); grid }
                         VPSTrendShape(pieces: trend.primary, top: top, filled: true).fill(tone.opacity(0.08))
-                        VPSTrendShape(pieces: trend.secondary, top: top).stroke(PanelsTheme.faint, style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round, dash: [4, 3]))
+                        VPSTrendShape(pieces: trend.secondary, top: top).stroke(RegularStaffTheme.faint, style: .init(lineWidth: 1.5, lineCap: .round, lineJoin: .round, dash: [4, 3]))
                         VPSTrendShape(pieces: trend.primary, top: top).stroke(tone, style: .init(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     }.frame(height: 64)
                     VStack(alignment: .trailing) {
@@ -216,11 +216,11 @@ private struct VPSInstrumentCard: View {
                     if !trend.secondary.isEmpty { Text(instrument.kind == .io ? "Read is the broken line" : "Out is the broken line"); Spacer() }
                     Text(time(trends.end, in: trends))
                 }
-            }.font(.caption2).monospacedDigit().foregroundStyle(PanelsTheme.faint).accessibilityHidden(true)
+            }.font(.caption2).monospacedDigit().foregroundStyle(RegularStaffTheme.faint).accessibilityHidden(true)
         }
     }
 
-    private var grid: some View { Rectangle().fill(PanelsTheme.text.opacity(0.08)).frame(height: 1) }
+    private var grid: some View { Rectangle().fill(RegularStaffTheme.text.opacity(0.08)).frame(height: 1) }
 
     private func time(_ at: Double, in trends: VPSTrends) -> String {
         let date = Date(timeIntervalSince1970: at)

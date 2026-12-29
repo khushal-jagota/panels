@@ -26,7 +26,7 @@ struct ArtifactListView: View {
 
     }
     private var searchContent: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             if fileCount > 12 {
                 TextField("Find a file", text: $search).textFieldStyle(.roundedBorder)
             }
@@ -34,7 +34,7 @@ struct ArtifactListView: View {
         }
     }
     private var list: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             ForEach(entries.filter { $0.directory != nil }) { folder in
                 ArtifactFolderSection(owner: owner, folder: folder, search: search, refreshVersion: refreshVersion, open: { openRoute(.artifact($0, dock: .conversation(owner.conversationOwner))) })
             }
@@ -42,7 +42,7 @@ struct ArtifactListView: View {
             fileSection(entries.filter { $0.key.hasPrefix("linked:") }, title: "From Fields")
             if let error { LoadErrorView(message: error) { await load(); refreshVersion += 1 } }
             if !hasLoaded && isLoading { RingSpinner("Loading files…") }
-            if hasLoaded && entries.isEmpty { Text("No files yet.").textSelection(.enabled).foregroundStyle(PanelsTheme.faint) }
+            if hasLoaded && entries.isEmpty { Text("No files yet.").textSelection(.enabled).foregroundStyle(RegularStaffTheme.faint) }
             if hasLoaded && nextOffset < total {
                 Button { Task { await load(more: true) } } label: {
                     HStack { Text("More files"); Spacer(); if isLoading { RingSpinner() } }
@@ -52,8 +52,8 @@ struct ArtifactListView: View {
     }
     @ViewBuilder private func fileSection(_ files: [ArtifactEntry], title: String) -> some View {
         if !files.isEmpty {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text(title).textSelection(.enabled).font(.caption2).foregroundStyle(PanelsTheme.faint)
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+                Text(title).textSelection(.enabled).font(.caption2).foregroundStyle(RegularStaffTheme.faint)
                 ForEach(files.filter { search.isEmpty || $0.label.localizedCaseInsensitiveContains(search) }) { entry in
                 ArtifactFileRow(owner: owner, entry: entry, open: { openRoute(.artifact($0, dock: .conversation(owner.conversationOwner))) })
             } }
@@ -106,8 +106,8 @@ private struct ArtifactFolderSection: View {
         return expanded ? entries : Array(entries.prefix(5))
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-            Text(folder.label.prefix(1).uppercased() + folder.label.dropFirst()).textSelection(.enabled).font(.caption2).foregroundStyle(PanelsTheme.faint)
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+            Text(folder.label.prefix(1).uppercased() + folder.label.dropFirst()).textSelection(.enabled).font(.caption2).foregroundStyle(RegularStaffTheme.faint)
             ForEach(visible) { entry in
                 if let directory = entry.directory {
                     DisclosureGroup {
@@ -122,7 +122,7 @@ private struct ArtifactFolderSection: View {
             if loading && entries.isEmpty { RingSpinner("Loading folder…").listRowBackground(Color.clear) }
             if search.isEmpty && total > visible.count {
                 Button("\(total - visible.count) more") {
-                    withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded = true }
+                    withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { expanded = true }
                     if entries.count < total { Task { await load(more: true) } }
                 }.disabled(loading).listRowBackground(Color.clear)
                     .accessibilityLabel("Show \(total - visible.count) more files in \(folder.label)")

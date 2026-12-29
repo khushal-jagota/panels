@@ -43,6 +43,9 @@ export const INSTALLED_NAMES = {
   },
   /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
   mac_app_identifier: { newest: 'com.khushaljagota.panels.desktop', earlier: [] },
+  linux_app_archive: { newest: 'regular-staff.tar.gz', earlier: [] },
+  linux_app_list: { newest: 'latest-linux.yml', earlier: [] },
+  linux_app_list_signature: { newest: 'latest-linux.yml.sig', earlier: [] },
   /** The package, executable, icon, desktop entry and AppArmor profile share this name. */
   linux_app: { newest: 'regular-staff', earlier: [] },
   linux_app_title: { newest: 'Regular Staff', earlier: [] },
