@@ -338,7 +338,10 @@ async function sandbox_cases(): Promise<void> {
           assert.notEqual(checks.synthetic_v6, 'ETIMEDOUT');
           if (role === 'agent') {
             const names = node.env_names as string[];
-            assert.ok(names.includes('REGULAR_STAFF_PROBE_SENTINEL'), 'the synthetic input must arrive');
+            assert.ok(
+              names.includes('REGULAR_STAFF_PROBE_SENTINEL'),
+              'the synthetic input must arrive',
+            );
             for (const forbidden of ['SECRET_TOKEN', 'CODEX_CONFIG', 'HTTPS_PROXY'])
               assert.ok(!names.includes(forbidden), `${forbidden} must not reach the agent`);
             assert.ok(
