@@ -7,7 +7,7 @@ For example, you tell [[The Boss]]: "Make the signup page load faster. Run this 
 
 ## Start a task there
 
-Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. **Claude's cloud** and **Codex Cloud** also stand in the list of agents, where you [[AI accounts|choose who uses which model]].
+Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. You can also choose **Claude's cloud** or **Codex Cloud** in the list of agents, for one type of Worker. [[AI accounts]] shows where. Both are for Workers. The Boss and your [[Managers]] stay on your own computer or server.
 
 ## What you need
 
@@ -17,7 +17,7 @@ Your code is on GitHub, and GitHub is connected in Regular Staff. [[Projects and
 | --- | --- | --- |
 | Your plan | Claude | ChatGPT |
 | On the computer that runs the task | Claude Code 2.1.354 or newer, signed in | Codex 0.180.0 or newer, signed in with ChatGPT |
-| Access to your code | Connect GitHub to Claude, on claude.ai/code | Connect GitHub to ChatGPT |
+| Access to your code | Connect GitHub to Claude, on claude.ai/code | Install the [ChatGPT Codex Connector](https://github.com/apps/chatgpt-codex-connector/installations/select_target) on GitHub, for your account and your projects |
 
 If you have several ChatGPT accounts in Regular Staff, Codex Cloud uses the first one.
 
@@ -39,7 +39,7 @@ Regular Staff then makes two things for you:
 
 - **You see the answer, and not each step.** The chat shows what the Worker says at the end of its turn, and what it asks Regular Staff to do.
 - **Your message waits for the end of the turn.** The Worker reads it then.
-- **Stop works a little differently with Claude.** Claude goes on to the end of its turn, and Regular Staff does nothing more that this turn asks for.
+- **Stop works a little differently with Claude.** Regular Staff does nothing more that this turn asks for. Claude goes on to the end of its turn, and can still push its code in that time.
 - **It works with text and code.** For work with pictures or other files, use your own computer or a [[Cloud computers|cloud computer]].
 - **The model stays the same.** To change it, restart the Worker.
 
