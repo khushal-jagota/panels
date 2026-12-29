@@ -37,3 +37,5 @@ It prints a sign-in address. Open it and sign in to Tailscale, or make a free ac
 ## Updates
 
 When there is a new version, the app tells you. The Regular Staff that runs your agents changes only when you press **Update**, and work goes on after it.
+
+After an update, a card at the bottom left says **What has changed**. Press it to see what is new. You find the same page later in **Settings**, **Devices**.
