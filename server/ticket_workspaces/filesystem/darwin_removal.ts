@@ -12,7 +12,7 @@ import {
   unlink_relative,
 } from '../../executor/machine/platform.ts';
 
-type Identity = { dev: number; ino: number };
+type Identity = { dev: number; ino: number; mode?: number };
 
 function check_identity(descriptor: number, expected?: Identity): void {
   if (!expected) return;
@@ -49,8 +49,15 @@ export async function remove_darwin_workspace(
       const entry = stat_darwin_entry(parent, name);
       if (entry.dev !== device)
         throw new Error('Workspace removal cannot cross a filesystem boundary');
-      if ((entry.mode & constants.S_IFMT) !== constants.S_IFDIR) {
-        if (expected) throw new Error('Workspace directory changed before removal');
+      const kind = entry.mode & constants.S_IFMT;
+      if (expected) {
+        // A saved directory identity has no mode. An entry stat also identifies its kind.
+        const expected_kind =
+          expected.mode === undefined ? constants.S_IFDIR : expected.mode & constants.S_IFMT;
+        if (entry.dev !== expected.dev || entry.ino !== expected.ino || expected_kind !== kind)
+          throw new Error('Workspace directory changed before removal');
+      }
+      if (kind !== constants.S_IFDIR) {
         unlink_relative(parent, name);
         return;
       }

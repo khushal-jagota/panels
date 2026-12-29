@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -17,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, test, vi } from 'vitest';
+import * as workspace from '../ticket_workspaces/filesystem/safety.ts';
 import { createApp } from '../app.ts';
 import { RealClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
@@ -91,7 +93,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 function folder(): string {
-  const root = mkdtempSync(join(tmpdir(), 'rm-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'rm-')));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -587,13 +589,37 @@ exit 1
   // Unsaved work in the login folder stays too, without the login.
   const work_folder = join(login, 'projects/unsaved');
   sign_in();
+  const outside = join(home, 'outside.txt');
+  writeFileSync(outside, 'keep');
+  symlinkSync(outside, join(login, 'link'));
   git(repository, 'worktree', 'add', '--detach', work_folder, 'origin/HEAD');
   writeFileSync(join(work_folder, 'idea.txt'), 'only here');
   claude(0);
+  const retry: RemovalState = {};
+  const original = workspace.remove_anchored;
+  let entries = 0;
+  const interruption = vi
+    .spyOn(workspace, 'remove_anchored')
+    .mockImplementation(async (path, ...args) => {
+      if (dirname(path) === login && ++entries === 2) throw new Error('Removal interrupted');
+      await original(path, ...args);
+    });
+  try {
+    expect(await remove(retry)).toBe('kept');
+    expect(readdirSync(login)).toHaveLength(2);
+    expect(database.read(removed_machines_with_work)).toMatchObject([
+      { erase_error: 'Removal interrupted' },
+    ]);
+  } finally {
+    interruption.mockRestore();
+  }
+  retry.added_accounts = { ...retry.added_accounts!, next_try: 0 };
   for (const look of ['first', 'after a restart, without the program']) {
     if (look !== 'first') rmSync(join(programs, 'claude'));
-    expect(await remove(), look).toBe('kept');
+    expect(await remove(look === 'first' ? retry : {}), look).toBe('kept');
     expect(readdirSync(login), look).toEqual(['projects']);
+    expect(readFileSync(outside, 'utf8')).toBe('keep');
+    expect(readFileSync(join(work_folder, 'idea.txt'), 'utf8')).toBe('only here');
     expect(database.read(removed_machines_with_work), look).toMatchObject([
       { count: 2, erase_error: null },
     ]);
