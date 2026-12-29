@@ -28,7 +28,7 @@ struct SealedPage: Sendable {
         var scheme: String { isDark ? "dark" : "light" }
         func css(wholePage: Bool = false) -> String {
             let names = colors.sorted { $0.key < $1.key }.map { "--\($0.key):\($0.value);" }.joined()
-            return "@layer panels{:root{\(wholePage ? "" : "color-scheme:\(scheme)!important;")--panels-knob:\(isDark ? "var(--strong)" : "#fff");\(names)}}"
+            return "@layer panels{:root{\(wholePage ? "" : "color-scheme:\(scheme)!important;")--regular-staff-knob:\(isDark ? "var(--strong)" : "#fff");\(names)}}"
         }
     }
 

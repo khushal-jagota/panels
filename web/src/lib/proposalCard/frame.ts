@@ -26,7 +26,7 @@ export function frameThemeCss(theme: "light" | "dark", wholePage = false, root: 
     ...(wholePage ? [] : PART_TOKENS.map((token) => [token, token] as const))];
   const colours = given.map(([name, token]) => `${name}:${page.getPropertyValue(token).trim()};`);
   const knob = theme === "light" ? "#fff" : "var(--strong)";
-  return `@layer panels{:root{${wholePage ? "" : `color-scheme:${theme}!important;`}--panels-knob:${knob};${colours.join("")}}}`;
+  return `@layer panels{:root{${wholePage ? "" : `color-scheme:${theme}!important;`}--regular-staff-knob:${knob};${colours.join("")}}}`;
 }
 
 /** A page with its own document keeps the look that its writer saw when it opened alone. */
