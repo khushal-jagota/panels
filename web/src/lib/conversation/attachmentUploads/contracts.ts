@@ -62,5 +62,5 @@ export type ComposerSendContext = {
   /** The composer state the send came from, so Edit can put it back. */
   attempt?: import("../../../components/conversation/composer/draftTransaction").ComposerSendAttempt;
   /** The page that the message answers. Home takes one answer for each page. */
-  answersPage?: import("../wire").OwnerSendBody["answers_page"];
+  answers?: Pick<import("../wire").OwnerSendBody, "answers_page" | "answers_pages" | "owner_finished_sequences" | "owner_read_through_sequence">;
 };

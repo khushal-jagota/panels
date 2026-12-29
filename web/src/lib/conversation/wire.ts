@@ -595,6 +595,7 @@ export type OwnerSendBody = {
   /** The stage whose proposal the person was editing. */
   proposal_stage?: import("../../../../server/proposal_editor/contracts").ProposalStage;
   /** The live page that this message answers. The home takes one answer for each page. */
+  answers_pages?: NonNullable<OwnerSendBody["answers_page"]>[];
   answers_page?: { sequence: number; place: number; fields: import("../htmlAnswers").AnswerFields };
 } & SenderMintedPromptFields;
 
@@ -647,6 +648,7 @@ export type OwnerSendOutcome = {
   /** Present when only a new conversation can continue. A retry cannot succeed. */
   saved_session_missing?: true;
   /** The page that a refused or uncertain message answers. A retry must name it again. */
+  answers_pages?: OwnerSendBody["answers_pages"];
   answers_page?: OwnerSendBody["answers_page"];
 };
 

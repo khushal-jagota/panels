@@ -73,3 +73,27 @@ export function answersText(pages: readonly PageAnswers[]): string {
 
 /** The note of a decision with the answers under it. */
 export const noteWithAnswers = (note: string, answers: string): string => [note.trim() ? note : "", answers].filter(Boolean).join("\n\n");
+
+/** Recorded messages keep the same plain text the agent saw. Only a complete
+ * answer block at the end of the User's message can stand as a tile. */
+export function sentAnswers(text: string): { words: string; tiles: GoingAnswers[] } {
+  const tiles: GoingAnswers[] = [];
+  if (!text.includes("Answers")) return { words:text, tiles };
+  const blocks = text.split("\n\n");
+  while (blocks.length) {
+    const [heading, ...lines] = blocks[blocks.length - 1].split("\n");
+    const title = /^Answers(?: in “(.*)”)?:$/.exec(heading);
+    if (!title || !lines.length) break;
+    const answers: GoingAnswers["answers"] = [];
+    for (const line of lines) {
+      const field = /^- (.*?): (.*)$/.exec(line);
+      if (field) answers.push({ name: field[1], words: field[2] });
+      else if (line.startsWith("  ") && answers.length) answers[answers.length - 1].words += "\n" + line.slice(2);
+      else return { words:blocks.join("\n\n"), tiles };
+    }
+    if (!answers.length) break;
+    tiles.unshift({title:title[1] ?? "", answers});
+    blocks.pop();
+  }
+  return {words:blocks.join("\n\n"), tiles};
+}
