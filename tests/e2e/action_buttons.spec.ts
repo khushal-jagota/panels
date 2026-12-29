@@ -82,10 +82,17 @@ test('only a press of a person on a button that an agent drew does its action, o
   await fair!.locator('#go').dblclick();
   await expect(box).toHaveRole('status');
   await expect(box).toHaveText('Creating…');
-  const place = await box.boundingBox();
+  // The new Worker can move the page. Measure the status against the frame that holds the button.
+  const frameHandle = await fair!.owner().elementHandle();
+  const placement = () => box.evaluate((panel, anchor) => {
+    const { x, y, width, height } = panel.getBoundingClientRect();
+    const origin = anchor.getBoundingClientRect();
+    return { x: x - origin.x, y: y - origin.y, width, height };
+  }, frameHandle);
+  const place = await placement();
   reply.resolve();
   await expect(box).toContainText('Created: Ticket of fair');
-  expect(await box.boundingBox()).toEqual(place);
+  await expect.poll(placement).toEqual(place);
   await expect(page.locator('[data-manager-workspace]').getByText('Ticket of fair').first()).toBeVisible();
   expect(presses).toHaveLength(1);
 
