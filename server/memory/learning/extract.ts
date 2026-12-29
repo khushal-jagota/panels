@@ -242,6 +242,7 @@ function shown(thing: Thing, found: Work, pieces: Pieces, time_zone: string, res
     const said = found.said[message]!;
     const where = [
       said.about,
+      found.worker_type && `Worker type ${found.worker_type}`,
       said.stage && stage_name(said.stage),
       said.model && `model ${said.model}`,
       local_time(new Date(said.at * 1000), time_zone).date,

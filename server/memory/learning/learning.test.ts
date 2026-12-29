@@ -1978,6 +1978,11 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       JSON.stringify(both),
     ]),
   );
+  const elsewhere = 'lessons/coding/what-changes/outline';
+  pages.set(
+    elsewhere,
+    '---\ntype: lesson\nin_guidance_since: 1\nlast_said: {date: 2026-03-01}\n---\n\nOutline the work.\n',
+  );
   const shiny = quiet.replace('Quiet', 'Shiny');
   for (let n = 0; n < 81; n++) pages.set('taste/page-' + n, lesson('Page ' + n));
   pages.set('how-we-work/communication', lesson('Keep answers short.'));
@@ -2000,6 +2005,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(last_question()).toContain(
     `## taste/colors\n### Remarks\n${quiet}\n${shiny}\n\n### Summary\n---\ntype: lesson\ntitle: "Alerts"\n---\n\nBright colors.\n${link}`,
   );
+  expect(pages.get(elsewhere)).toContain('state: "no version"');
   expect(pages.get('lessons/coding/what-changes/flow')).toContain(
     '\nstate: "not in the guidance yet"\n---\n\nShow the flow.',
   );
