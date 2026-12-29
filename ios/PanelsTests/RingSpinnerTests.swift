@@ -9,7 +9,7 @@ final class RingSpinnerTests: XCTestCase {
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         let ring = RingSpinnerUIView(frame: CGRect(x: 20, y: 20, width: 14, height: 14))
-        ring.tintColor = UIColor(PanelsTheme.faint)
+        ring.tintColor = UIColor(RegularStaffTheme.faint)
         window.rootViewController!.view.addSubview(ring)
         ring.layoutIfNeeded()
         let spin = try XCTUnwrap(ring.layer.animation(forKey: "panels-ring-spin") as? CABasicAnimation)
@@ -36,7 +36,7 @@ final class RingSpinnerTests: XCTestCase {
                 ConversationSignalMark(signal: ConversationSignal(activity: .working, messageForOwner: true))
                 Text("Pull to refresh").frame(height: 900)
             }
-        }.panelsRefreshable {
+        }.regularStaffRefreshable {
             refreshed.fulfill()
         }
         let host = UIHostingController(rootView: content)

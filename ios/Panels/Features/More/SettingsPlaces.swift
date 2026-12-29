@@ -10,11 +10,11 @@ struct SettingsPlaces: View {
         Section {
             serverRow
             updatesRow
-        }.listRowBackground(PanelsTheme.raised)
+        }.listRowBackground(RegularStaffTheme.raised)
         Section {
             place("Appearance", symbol: "circle.lefthalf.filled", route: .settingsPage(.appearance))
             place("Notifications", symbol: "bell", route: .settingsPage(.notifications))
-        }.listRowBackground(PanelsTheme.raised)
+        }.listRowBackground(RegularStaffTheme.raised)
         Section {
             place("Managers and staff", symbol: "person", route: .settingsPage(.staff))
             place("Task types", symbol: "square.3.layers.3d", route: .settingsPage(.workerTypes))
@@ -23,7 +23,7 @@ struct SettingsPlaces: View {
             if store.memory.isShown {
                 place(MemoryWords.name, symbol: "chart.line.uptrend.xyaxis", route: .settingsPage(.memory))
             }
-        }.listRowBackground(PanelsTheme.raised)
+        }.listRowBackground(RegularStaffTheme.raised)
         Section {
             place("Connections", symbol: "powerplug", route: .settingsPage(.connections))
             place("Usage", symbol: "chart.bar", route: .usage)
@@ -31,7 +31,7 @@ struct SettingsPlaces: View {
             place("Machines", symbol: "desktopcomputer", route: .settingsPage(.machines))
             place("Backends", symbol: "terminal", route: .settingsPage(.backends))
             place("Diagnostics", symbol: "waveform.path.ecg", route: .vps)
-        }.listRowBackground(PanelsTheme.raised)
+        }.listRowBackground(RegularStaffTheme.raised)
     }
 
     /// What this home runs and where it is. A tap opens the address form; a long press copies
@@ -48,7 +48,7 @@ struct SettingsPlaces: View {
             SettingsRow("Regular Staff server", symbol: "server.rack", detail: "\(state), \(host)") { SettingsChevron() }
                 .contentShape(Rectangle())
         }
-        .foregroundStyle(PanelsTheme.text)
+        .foregroundStyle(RegularStaffTheme.text)
         .systemCopyText(store.baseURL.absoluteString)
         .accessibilityIdentifier("settings.deployment")
         .sheet(isPresented: $showingServer) {
@@ -63,8 +63,8 @@ struct SettingsPlaces: View {
         return SettingsLink(route: .updates, copies: ["Updates", detail].compactMap { $0 }.joined(separator: ", ")) {
             SettingsRow("Updates", symbol: "arrow.clockwise") {
                 if let detail {
-                    Text(detail).font(PanelsTheme.TypeScale.small)
-                        .foregroundStyle(status?.settingsNeedsAttention == true ? PanelsTheme.error : PanelsTheme.faint)
+                    Text(detail).font(RegularStaffTheme.TypeScale.small)
+                        .foregroundStyle(status?.settingsNeedsAttention == true ? RegularStaffTheme.error : RegularStaffTheme.faint)
                 }
             }
         }
@@ -87,7 +87,7 @@ struct MoreSelectableText: View {
     @ScaledMetric private var pointSize: CGFloat
 
     init(_ text: String, style: UIFont.TextStyle = .body, weight: UIFont.Weight = .regular,
-         color: Color = PanelsTheme.text, monospacedDigits: Bool = false, lineLimit: Int? = nil, nativeFont: UIFont? = nil) {
+         color: Color = RegularStaffTheme.text, monospacedDigits: Bool = false, lineLimit: Int? = nil, nativeFont: UIFont? = nil) {
         self.text = text; self.weight = weight; self.color = color
         self.monospacedDigits = monospacedDigits; self.lineLimit = lineLimit; self.nativeFont = nativeFont
         let size: CGFloat
@@ -106,7 +106,7 @@ struct MoreSelectableText: View {
         let font = nativeFont ?? (monospacedDigits
             ? UIFont.monospacedDigitSystemFont(ofSize: pointSize, weight: weight)
             : UIFont.systemFont(ofSize: pointSize, weight: weight))
-        PanelsSelectableText(text, font: font, color: UIColor(color), lineLimit: lineLimit)
+        RegularStaffSelectableText(text, font: font, color: UIColor(color), lineLimit: lineLimit)
             .alignmentGuide(.firstTextBaseline) { _ in font.ascender }
     }
 }
@@ -123,7 +123,7 @@ struct MoreSelectableValue: View {
 
     var body: some View {
         LabeledContent {
-            MoreSelectableText(value, color: PanelsTheme.quietLabel, monospacedDigits: monospacedDigits)
+            MoreSelectableText(value, color: RegularStaffTheme.quietLabel, monospacedDigits: monospacedDigits)
         } label: {
             MoreSelectableText(title, monospacedDigits: monospacedDigits)
         }
@@ -140,6 +140,6 @@ struct MoreUnavailableText: View {
     var body: some View {
         let defaults = UIContentUnavailableConfiguration.empty()
         let properties = secondary ? defaults.secondaryTextProperties : defaults.textProperties
-        MoreSelectableText(text, color: secondary ? Color(dark: Color(uiColor: properties.color), light: PanelsTheme.quietLabel) : Color(uiColor: properties.color), nativeFont: properties.font)
+        MoreSelectableText(text, color: secondary ? Color(dark: Color(uiColor: properties.color), light: RegularStaffTheme.quietLabel) : Color(uiColor: properties.color), nativeFont: properties.font)
     }
 }

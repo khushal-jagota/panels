@@ -11,7 +11,7 @@ struct SchedulesView: View {
             if let scheduled = schedules.value, let watched = watches.value {
                 let groups = AutomationGroup.all(scheduled, watched.groups)
                 if groups.isEmpty {
-                    MoreSelectableText("No schedules are set up.", color: PanelsTheme.muted).listRowBackground(Color.clear)
+                    MoreSelectableText("No schedules are set up.", color: RegularStaffTheme.muted).listRowBackground(Color.clear)
                 }
                 ForEach(groups) { group in
                     Section {
@@ -25,11 +25,11 @@ struct SchedulesView: View {
                                         zone: chart.zone, editor: editor)
                         }
                     } header: {
-                        HStack(spacing: PanelsTheme.Space.sm) {
+                        HStack(spacing: RegularStaffTheme.Space.sm) {
                             FeltAvatarView(owner: group.managerId == "chief" ? .chief : .manager(group.managerId), size: 28, role: .still)
                             SettingsHeading(InlineMarkdown.label(group.manager))
                         }
-                    }.listRowBackground(PanelsTheme.raised)
+                    }.listRowBackground(RegularStaffTheme.raised)
                 }
                 if !watched.reads.isEmpty {
                     Section {
@@ -37,13 +37,13 @@ struct SchedulesView: View {
                             SettingsRow(title: reads.name, detail: reads.line) { ConnectionIcon(service: reads.service, name: reads.name) } ending: { EmptyView() }
                                 .systemCopyText(reads.name + "\n" + reads.line)
                         }
-                    } header: { SettingsHeading("Reads by scripts") }.listRowBackground(PanelsTheme.raised)
+                    } header: { SettingsHeading("Reads by scripts") }.listRowBackground(RegularStaffTheme.raised)
                 }
             } else { ReadPlaceholder(label: "Reading schedules…", error: schedules.error ?? watches.error) { await load() } }
         }
-        .panelsNavigationTitle("Schedules").panelsScreen()
+        .regularStaffNavigationTitle("Schedules").regularStaffScreen()
         .resourceDemand(schedules).resourceDemand(watches)
-        .panelsRefreshable { await load() }
+        .regularStaffRefreshable { await load() }
         .id(store.baseURL)
         .onChange(of: store.baseURL) { _, _ in editor.resetError() }
     }
@@ -69,7 +69,7 @@ private struct ScheduleRow: View {
     private var styledDescription: AttributedString {
         var line = AttributedString(description)
         if broken, let word = line.range(of: "Broken", options: .backwards) {
-            line[word].foregroundColor = PanelsTheme.error
+            line[word].foregroundColor = RegularStaffTheme.error
         }
         return line
     }
@@ -88,7 +88,7 @@ private struct ScheduleRow: View {
     @State private var minutes = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             if let change {
                 let key = change.rowID
                 let identifier = change.kind == "script" ? "watch-script-" + change.id : key
@@ -98,10 +98,10 @@ private struct ScheduleRow: View {
                     save(ScheduleChange(kind: change.kind, id: change.id, revision: change.revision, on: next))
                 } retry: { await editor.retry(using: store.client, resources: store.resources) }
             } else {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
                     SettingsRowTitle(title: title, tag: tag)
-                    Text(styledDescription).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
-                    if let problem { Text(problem).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+                    Text(styledDescription).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
+                    if let problem { Text(problem).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
                 }
                 .accessibilityElement(children: .combine)
                 .systemCopyText([title, description, problem].compactMap { $0 }.joined(separator: "\n"))
@@ -111,12 +111,12 @@ private struct ScheduleRow: View {
             } else {
                 if change?.once != nil && !on {
                     Text(change?.kind == "script" ? "If the time has passed, set a new date before turning this on." : "If the time has passed, turning this on skips the run. Edit to set a new date.")
-                        .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                        .font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 }
                 actions
             }
             if expanded {
-                Text(details).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                Text(details).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                     .systemCopyText(details)
             }
         }
@@ -125,8 +125,8 @@ private struct ScheduleRow: View {
 
     private var actions: some View {
         let buttons = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.md))
-            : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.lg))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: RegularStaffTheme.Space.md))
+            : AnyLayout(HStackLayout(spacing: RegularStaffTheme.Space.lg))
         return buttons {
             if !details.isEmpty {
                 Button(expanded ? "Hide" : "Details") { expanded.toggle() }
@@ -145,17 +145,17 @@ private struct ScheduleRow: View {
                 }
                 if let askDelete {
                     Button("Delete…", action: askDelete)
-                        .foregroundStyle(PanelsTheme.error)
+                        .foregroundStyle(RegularStaffTheme.error)
                         .accessibilityIdentifier(identifier + ".delete")
                 }
             } else if let askDelete {
-                Button("Delete…", action: askDelete).foregroundStyle(PanelsTheme.error)
+                Button("Delete…", action: askDelete).foregroundStyle(RegularStaffTheme.error)
             }
         }.buttonStyle(.borderless).disabled(editor.isSaving)
     }
 
     @ViewBuilder private func timing(_ value: ScheduleChange) -> some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             if let once = value.once {
                 DatePicker("Date", selection: picker(once), displayedComponents: .date)
                     .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
@@ -169,16 +169,16 @@ private struct ScheduleRow: View {
                 TextField("Minutes between checks", text: $minutes).keyboardType(.numberPad)
                     .textFieldStyle(.roundedBorder).accessibilityLabel("Minutes between checks")
             }
-            HStack(spacing: PanelsTheme.Space.lg) {
+            HStack(spacing: RegularStaffTheme.Space.lg) {
                 Button("Save") {
                     var updated = value
                     if updated.times == nil { updated.everyMinutes = Int(minutes) }
                     save(updated)
                 }.disabled(value.times == nil && (Int(minutes) ?? 0) < 1)
-                Button("Cancel") { draft = nil; editor.resetError() }.foregroundStyle(PanelsTheme.muted)
+                Button("Cancel") { draft = nil; editor.resetError() }.foregroundStyle(RegularStaffTheme.muted)
             }.buttonStyle(.borderless)
             if let error = editor.failure(value.rowID) {
-                Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error)
+                Text(error).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error)
             }
         }.disabled(editor.isSaving)
     }
@@ -226,14 +226,14 @@ private struct ScriptRow: View {
 
     private var confirmation: some View {
         let buttons = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.md))
-            : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.lg))
-        return VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: RegularStaffTheme.Space.md))
+            : AnyLayout(HStackLayout(spacing: RegularStaffTheme.Space.lg))
+        return VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             SettingsRowTitle(title: script.name, tag: "Script")
-            Text(Self.question).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+            Text(Self.question).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
             buttons {
                 Button("Cancel") { asking = false; deletion = SheetAction() }
-                    .foregroundStyle(PanelsTheme.muted)
+                    .foregroundStyle(RegularStaffTheme.muted)
                     .accessibilityIdentifier(identifier + ".cancel")
                 Button(deletion.busy ? "Deleting…" : "Delete script") {
                     deletion.start {
@@ -241,11 +241,11 @@ private struct ScriptRow: View {
                         await store.resources.handle(WatchResources.all).refreshNow()
                     } onSuccess: {}
                 }
-                .foregroundStyle(PanelsTheme.error)
+                .foregroundStyle(RegularStaffTheme.error)
                 .accessibilityIdentifier(identifier + ".delete-confirm")
             }
             .buttonStyle(.borderless).disabled(deletion.busy)
-            if let error = deletion.error { Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+            if let error = deletion.error { Text(error).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

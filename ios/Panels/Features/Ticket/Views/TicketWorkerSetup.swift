@@ -54,7 +54,7 @@ struct TicketWorkerSetup: View {
             }
             ModelListNotes(card: selected)
             if selected?.selectable == false, let reason = selected?.readiness?.reason {
-                Text(reason).font(.footnote).foregroundStyle(PanelsTheme.faint)
+                Text(reason).font(.footnote).foregroundStyle(RegularStaffTheme.faint)
             }
             if selected != nil, selected?.selectable == true || !choice.rows(in: selected).isEmpty {
                 Picker("Model", selection: $choice.model) {
@@ -81,7 +81,7 @@ struct TicketWorkerSetup: View {
                     }
                 }.disabled(selected?.selectable == false)
             }
-            if let shownError = read.error(catalog) { Text(shownError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
+            if let shownError = read.error(catalog) { Text(shownError).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error) }
         }
         .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $choice, saved: ticket.employeeBackend) { _ in saved })
     }

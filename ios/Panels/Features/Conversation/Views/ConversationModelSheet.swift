@@ -50,7 +50,7 @@ struct ConversationBackendMark: View {
         }
     }
     private func initials(_ text: String) -> some View {
-        RoundedRectangle(cornerRadius: PanelsTheme.Radius.sm).fill(PanelsTheme.recessed)
+        RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.sm).fill(RegularStaffTheme.recessed)
             .overlay(Text(text).font(.caption2).lineLimit(1).minimumScaleFactor(0.5))
     }
 }
@@ -134,7 +134,7 @@ struct ConversationModelSheet: View {
                                     locked: locked, unlockedProgram: canSaveNext ? model.backendKey : nil, needsAccount: lostAccount, note: nextNote,
                                     useTitle: savesNext ? "Save for the next conversation" : nil,
                                     canUse: !action.busy && (!locked || savesNext || picks.backend == presentRow), saveError: action.error, use: use)
-            }.panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
+            }.regularStaffScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, saved: model.backendKey, start: start))
         }.presentationDragIndicator(.visible)

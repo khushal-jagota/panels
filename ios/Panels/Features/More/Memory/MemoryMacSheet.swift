@@ -42,16 +42,16 @@ struct MemoryMacSheet: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: PanelsTheme.Space.md) { step }
-                .multilineTextAlignment(.center).padding(.horizontal, 20).padding(.top, PanelsTheme.Space.xl).padding(.bottom, PanelsTheme.Space.md)
+            VStack(spacing: RegularStaffTheme.Space.md) { step }
+                .multilineTextAlignment(.center).padding(.horizontal, 20).padding(.top, RegularStaffTheme.Space.xl).padding(.bottom, RegularStaffTheme.Space.md)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         // With large text a step is longer than the sheet. The next one starts at its top.
         .id("\(follows) \(opened) \(chosen?.state.kind ?? "")")
         .scrollBounceBehavior(.basedOnSize)
-        .overlay(alignment: .topTrailing) { SheetCloseButton { dismiss() }.padding(PanelsTheme.Space.sm) }
+        .overlay(alignment: .topTrailing) { SheetCloseButton { dismiss() }.padding(RegularStaffTheme.Space.sm) }
         .modifier(PaperSheet())
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height + PanelsTheme.Space.lg)])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height + RegularStaffTheme.Space.lg)])
         .presentationDragIndicator(.visible)
         .resourceDemand(store.memory.page)
     }
@@ -73,11 +73,11 @@ struct MemoryMacSheet: View {
                 say("macOS asks next, on \(mac). Its text says “read and update”. Regular Staff only reads. An agent that works on \(mac) can turn updates on.")
             }
             HStack {
-                Text("Mac").foregroundStyle(PanelsTheme.muted)
+                Text("Mac").foregroundStyle(RegularStaffTheme.muted)
                 Spacer()
                 Picker("Mac", selection: Binding(get: { machineID }, set: { picked = $0 })) {
                     ForEach(macs) { Text($0.isAway ? "\($0.name), away" : $0.name).tag($0.machineId) }
-                }.tint(PanelsTheme.text)
+                }.tint(RegularStaffTheme.text)
             }.modifier(ConnectWell())
             if source == .imessage { say("Messages come from one Mac only.") }
             wide("Continue", press: connect)
@@ -90,7 +90,7 @@ struct MemoryMacSheet: View {
             wait("Goes on when the Mac is back.")
         } else if kind == "failed" {
             head("\(source.name) is not connected", mac)
-            Text(chosen?.state.reason ?? "").font(.subheadline).foregroundStyle(PanelsTheme.error).textSelection(.enabled)
+            Text(chosen?.state.reason ?? "").font(.subheadline).foregroundStyle(RegularStaffTheme.error).textSelection(.enabled)
             wide("Try again", press: connect)
         } else if kind == "not_asked" {
             head("Connect Apple Contacts", "macOS asks for it")
@@ -118,23 +118,23 @@ struct MemoryMacSheet: View {
             head("Connect \(source.name)", mac)
             wait("Starting GBrain Helper on the Mac.")
         }
-        if let error = action.error { Text(error).font(.subheadline).foregroundStyle(PanelsTheme.error) }
+        if let error = action.error { Text(error).font(.subheadline).foregroundStyle(RegularStaffTheme.error) }
     }
 
     /// The phone has a System Settings of its own, so the sheet says where the window is.
     private var opensOnTheMac: some View { say("The window opens on \(mac), not on this iPhone.") }
     private func head(_ title: String, _ line: String) -> some View {
-        VStack(spacing: PanelsTheme.Space.xs) {
-            MemoryMacIcon(source: source, size: 48).padding(.bottom, PanelsTheme.Space.sm)
-            Text(title).panelsScaledFont(size: 22, relativeTo: .title2, weight: .semibold).foregroundStyle(PanelsTheme.strong)
-            Text(line).font(.subheadline).foregroundStyle(PanelsTheme.faint)
+        VStack(spacing: RegularStaffTheme.Space.xs) {
+            MemoryMacIcon(source: source, size: 48).padding(.bottom, RegularStaffTheme.Space.sm)
+            Text(title).regularStaffScaledFont(size: 22, relativeTo: .title2, weight: .semibold).foregroundStyle(RegularStaffTheme.strong)
+            Text(line).font(.subheadline).foregroundStyle(RegularStaffTheme.faint)
         }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
     private func say(_ words: String) -> some View {
-        Text(LocalizedStringKey(words)).font(.subheadline).foregroundStyle(PanelsTheme.muted).fixedSize(horizontal: false, vertical: true)
+        Text(LocalizedStringKey(words)).font(.subheadline).foregroundStyle(RegularStaffTheme.muted).fixedSize(horizontal: false, vertical: true)
     }
     private func wait(_ words: String) -> some View {
-        HStack(spacing: PanelsTheme.Space.sm) { RingSpinner(size: .small); Text(words).font(.subheadline).foregroundStyle(PanelsTheme.text) }.frame(minHeight: 30)
+        HStack(spacing: RegularStaffTheme.Space.sm) { RingSpinner(size: .small); Text(words).font(.subheadline).foregroundStyle(RegularStaffTheme.text) }.frame(minHeight: 30)
     }
     private func wide(_ title: String, _ kind: ConnectionButtonStyle.Kind = .primary, press: @escaping () -> Void) -> some View {
         Button(title) { Haptics.play(.press); press() }.buttonStyle(ConnectionButtonStyle(kind: kind)).disabled(action.busy)

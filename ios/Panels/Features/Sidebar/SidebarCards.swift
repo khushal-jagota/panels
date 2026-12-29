@@ -129,7 +129,7 @@ extension SidebarCard {
     }
 }
 
-extension PanelsUpdateStatus {
+extension RegularStaffUpdateStatus {
     /// An observed restart gets the full hold when its cover leaves. On a fresh
     /// launch, only the unexpired part of the server receipt counts.
     func sidebarReceipt(observed: String?, now: Date = .now) -> SidebarCard? {

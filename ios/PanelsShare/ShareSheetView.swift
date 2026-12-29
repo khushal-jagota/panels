@@ -1,6 +1,6 @@
 import SwiftUI
 
-private typealias Palette = PanelsTheme.Web
+private typealias Palette = RegularStaffTheme.Web
 
 enum ShareStyle {
     static let tile = Color(dark: 0x222222, light: Paper.well)
@@ -87,7 +87,7 @@ private struct ShareRecipients: View {
                 destination(InlineMarkdown.label(manager.title), .manager(manager))
             }
         }
-        .panelsCard(Palette.surface2, radius: 12)
+        .regularStaffCard(Palette.surface2, radius: 12)
         .disabled(model.isBusy)
     }
 
@@ -161,7 +161,7 @@ private struct ShareNote: View {
             .padding(12)
             .frame(minHeight: 44)
             .background(Palette.composer, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? Palette.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? Palette.accent.opacity(0.6) : RegularStaffTheme.cardEdge, lineWidth: 1))
     }
 }
 
@@ -189,10 +189,10 @@ private struct ShareSendButton: View {
             Task { await model.send() }
         } label: {
             HStack(spacing: 10) {
-                if model.isBusy { ShareRing(track: PanelsTheme.ink.opacity(0.25), head: PanelsTheme.ink) }
+                if model.isBusy { ShareRing(track: RegularStaffTheme.ink.opacity(0.25), head: RegularStaffTheme.ink) }
                 Text(sendTitle).lineLimit(1)
             }
-            .font(.system(size: 16.5, weight: .semibold)).foregroundStyle(PanelsTheme.ink)
+            .font(.system(size: 16.5, weight: .semibold)).foregroundStyle(RegularStaffTheme.ink)
             .frame(maxWidth: .infinity).frame(height: 54)
             .background(Palette.accent, in: RoundedRectangle(cornerRadius: 12))
             .opacity(model.canSend || model.isBusy ? 1 : 0.5)

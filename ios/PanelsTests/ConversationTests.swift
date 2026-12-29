@@ -2682,7 +2682,7 @@ import os
         var opened: [URL] = []
         let button = UIButton()
         do {
-            let coordinator = PanelsSelectableText.Coordinator()
+            let coordinator = RegularStaffSelectableText.Coordinator()
             coordinator.openURL = { opened.append($0) }
             let open = UIAction(title: "Open Link") { _ in XCTFail("System link action ran") }
             open.accessibilityIdentifier = "dd-open-url"
@@ -2704,7 +2704,7 @@ import os
         var opened: [String] = []
         func row(_ name: String) -> some View {
             let text = InlineMarkdown.render("[Read](/files/chief/artifacts/\(name).png)", baseURL: home)
-            return PanelsSelectableText(text)
+            return RegularStaffSelectableText(text)
                 .environment(\.openURL, OpenURLAction { url in
                     opened.append("\(name):\(url.lastPathComponent)")
                     return .handled
@@ -2721,7 +2721,7 @@ import os
             return view.subviews.lazy.compactMap { textView(in: $0) }.first
         }
         let text = try XCTUnwrap(textView(in: host.view))
-        let coordinator = try XCTUnwrap(text.delegate as? PanelsSelectableText.Coordinator)
+        let coordinator = try XCTUnwrap(text.delegate as? RegularStaffSelectableText.Coordinator)
         let url = try XCTUnwrap(text.attributedText.attribute(.link, at: 0, effectiveRange: nil) as? URL)
         let button = UIButton()
         let action = coordinator.linkAction(for: url, replacing: UIAction { _ in XCTFail("Default action ran") })
@@ -2738,7 +2738,7 @@ import os
 
     func testMessageTextTakesATouchOnAndBesideItsLinkOnly() throws {
         let home = try XCTUnwrap(URL(string: "https://panels.example"))
-        let row = PanelsSelectableText(InlineMarkdown.render("[Map](/files/chief/artifacts/map.png) and the other words", baseURL: home) + AttributedString("\nThe next line"))
+        let row = RegularStaffSelectableText(InlineMarkdown.render("[Map](/files/chief/artifacts/map.png) and the other words", baseURL: home) + AttributedString("\nThe next line"))
             .environment(\.wholeMessageCopy, {})
         let host = UIHostingController(rootView: row)
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
@@ -2778,7 +2778,7 @@ import os
             XCTAssertEqual(slice.text.string, "Read the north pier report and map.\n" + last)
             let link = (slice.text.string as NSString).range(of: "map").location
             let measured = try XCTUnwrap(slice.text.attribute(.font, at: link, effectiveRange: nil) as? UIFont)
-            XCTAssertEqual(measured.pointSize, PanelsMarkdownTextSize.conversation.paragraph * CGFloat(scale), "The size that a reply is drawn at")
+            XCTAssertEqual(measured.pointSize, RegularStaffMarkdownTextSize.conversation.paragraph * CGFloat(scale), "The size that a reply is drawn at")
             let target = try XCTUnwrap(slice.text.attribute(.link, at: link, effectiveRange: nil) as? URL)
             XCTAssertEqual(target.absoluteURL, home.appendingPathComponent("map"))
             let native = UITextView()

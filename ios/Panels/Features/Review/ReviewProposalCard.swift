@@ -56,16 +56,16 @@ struct ReviewProposalCard: View {
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                 } else if let failureNote {
-                    Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
-                    Button("Try again") { Task { await load(.now) } }.panelsScaledFont(size: 13)
+                    Text(failureNote).textSelection(.enabled).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.error)
+                    Button("Try again") { Task { await load(.now) } }.regularStaffScaledFont(size: 13)
                 } else if decision.error == nil {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
                 if notice == nil, decision.proposal == nil, let error = decision.error, refusal?.shown(on: decision.ticket) == nil {
-                    Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
+                    Text(error).textSelection(.enabled).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.error)
                     Button("Try again") {
                         Task { await store.refresh(); await load(.now) }
-                    }.disabled(decision.busy).panelsScaledFont(size: 13)
+                    }.disabled(decision.busy).regularStaffScaledFont(size: 13)
                 }
             }
             .opacity(busyAction != nil ? 0.4 : 1)

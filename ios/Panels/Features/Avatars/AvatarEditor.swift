@@ -17,8 +17,8 @@ struct AvatarTitleTrigger: View {
                     FeltAvatarView(owner: owner, size: 40, role: .head)
                         .overlay(alignment: .bottomTrailing) {
                             Image(systemName: "pencil").font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(PanelsTheme.Web.strong)
-                                .frame(width: 18, height: 18).background(PanelsTheme.Web.selected, in: Circle())
+                                .foregroundStyle(RegularStaffTheme.Web.strong)
+                                .frame(width: 18, height: 18).background(RegularStaffTheme.Web.selected, in: Circle())
                                 .offset(x: 4, y: 2)
                         }
                         .contentShape(Rectangle().inset(by: -4))
@@ -78,30 +78,30 @@ struct AvatarEditorSheet: View {
             }
             // The error stays in view above the buttons, however far the choices scroll.
             if let error = action.error {
-                Text(error).textSelection(.enabled).font(.system(size: PanelsTheme.Web.smallSize))
-                    .foregroundStyle(PanelsTheme.Web.errorText)
+                Text(error).textSelection(.enabled).font(.system(size: RegularStaffTheme.Web.smallSize))
+                    .foregroundStyle(RegularStaffTheme.Web.errorText)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PanelsTheme.Web.errorSurface, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+                    .background(RegularStaffTheme.Web.errorSurface, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.md))
                     .accessibilityIdentifier("avatar-editor-error")
                     .padding(.horizontal, 16).padding(.top, 8)
             }
             HStack(spacing: 8) {
                 Button { cancel() } label: { Text("Cancel").frame(maxWidth: .infinity, minHeight: 44) }
-                    .buttonStyle(.bordered).tint(PanelsTheme.Web.text)
+                    .buttonStyle(.bordered).tint(RegularStaffTheme.Web.text)
                 Button { done() } label: {
                     Group { if action.busy { ProgressView() } else { Text("Done") } }.frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent).tint(PanelsTheme.Web.strong).foregroundStyle(PanelsTheme.Web.surface)
+                .buttonStyle(.borderedProminent).tint(RegularStaffTheme.Web.strong).foregroundStyle(RegularStaffTheme.Web.surface)
                 .accessibilityIdentifier("avatar-editor-done")
             }
-            .font(.system(size: PanelsTheme.Web.bodySize, weight: .semibold))
+            .font(.system(size: RegularStaffTheme.Web.bodySize, weight: .semibold))
             .disabled(action.busy)
             .padding(.horizontal, 16).padding(.bottom, 12).padding(.top, 4)
         }
-        .background(PanelsTheme.Web.raised)
+        .background(RegularStaffTheme.Web.raised)
         .modifier(ServerConnectionBannerInset())
         .presentationDragIndicator(.visible)
-        .presentationBackground(PanelsTheme.Web.raised)
+        .presentationBackground(RegularStaffTheme.Web.raised)
         .interactiveDismissDisabled(action.busy)
         .resourceDemand(resource)
         // The editor starts from what the screen shows; later reads do not move the draft.
@@ -112,7 +112,7 @@ struct AvatarEditorSheet: View {
 
     private var head: some View {
         HStack(spacing: 8) {
-            Text(name).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(PanelsTheme.Web.strong)
+            Text(name).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(RegularStaffTheme.Web.strong)
                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             tool("shuffle", label: "Shuffle avatar", disabled: false) { shuffle() }
             tool("arrow.counterclockwise", label: "Reset avatar", disabled: atDefault) {
@@ -125,7 +125,7 @@ struct AvatarEditorSheet: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 16, weight: .medium)).frame(width: 44, height: 44)
         }
-        .foregroundStyle(disabled ? PanelsTheme.Web.faint : PanelsTheme.Web.secondary)
+        .foregroundStyle(disabled ? RegularStaffTheme.Web.faint : RegularStaffTheme.Web.secondary)
         .disabled(disabled).accessibilityLabel(label)
     }
 
@@ -133,15 +133,15 @@ struct AvatarEditorSheet: View {
     private func swatches(chosen: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Colour").foregroundStyle(PanelsTheme.Web.secondary)
+                Text("Colour").foregroundStyle(RegularStaffTheme.Web.secondary)
                 Spacer()
-                Text(AvatarCatalog.colourLabel(chosen)).foregroundStyle(PanelsTheme.Web.text)
+                Text(AvatarCatalog.colourLabel(chosen)).foregroundStyle(RegularStaffTheme.Web.text)
             }
-            .font(.system(size: PanelsTheme.Web.smallSize, weight: .medium))
+            .font(.system(size: RegularStaffTheme.Web.smallSize, weight: .medium))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
                 ForEach(AvatarCatalog.managerColours, id: \.self) { colour in
                     let selected = colour == chosen
-                    let steps = PanelsTheme.PageKit.avatarColours[AvatarCatalog.colours.firstIndex(of: colour) ?? 0]
+                    let steps = RegularStaffTheme.PageKit.avatarColours[AvatarCatalog.colours.firstIndex(of: colour) ?? 0]
                     Button { if let draft { change(AvatarLook(avatar: draft.avatar, colour: colour)) } } label: {
                         Circle().fill(steps.fill).frame(width: 24, height: 24)
                             .overlay { if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
@@ -162,19 +162,19 @@ struct AvatarEditorSheet: View {
                        look: @escaping (String) -> Avatar) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(label).foregroundStyle(PanelsTheme.Web.secondary)
+                Text(label).foregroundStyle(RegularStaffTheme.Web.secondary)
                 Spacer()
-                Text(AvatarCatalog.label(chosen)).foregroundStyle(PanelsTheme.Web.text)
+                Text(AvatarCatalog.label(chosen)).foregroundStyle(RegularStaffTheme.Web.text)
             }
-            .font(.system(size: PanelsTheme.Web.smallSize, weight: .medium))
+            .font(.system(size: RegularStaffTheme.Web.smallSize, weight: .medium))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
                 ForEach(keys, id: \.self) { key in
                     let selected = key == chosen
                     Button { if let draft { change(AvatarLook(avatar: look(key), colour: draft.colour)) } } label: {
                         FeltImage(look: FeltPainter.Look(look(key), colour: colour), size: Self.tile, role: eyes ? .eyes : .choice)
                             .frame(maxWidth: .infinity, minHeight: eyes ? 40 : 48)
-                            .background(selected ? PanelsTheme.Web.selected : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
-                            .overlay { if selected { RoundedRectangle(cornerRadius: PanelsTheme.Radius.md).strokeBorder(PanelsTheme.Web.border) } }
+                            .background(selected ? RegularStaffTheme.Web.selected : .clear, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.md))
+                            .overlay { if selected { RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.md).strokeBorder(RegularStaffTheme.Web.border) } }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

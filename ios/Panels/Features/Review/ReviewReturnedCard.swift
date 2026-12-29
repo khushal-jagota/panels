@@ -37,8 +37,8 @@ struct ReviewReturnedCard: View {
         ReviewCardFrame {
             VStack(alignment: .leading, spacing: 14) {
                 if let failureNote {
-                    Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
-                    Button("Try again") { Task { await load() } }.panelsScaledFont(size: 13)
+                    Text(failureNote).textSelection(.enabled).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.error)
+                    Button("Try again") { Task { await load() } }.regularStaffScaledFont(size: 13)
                 }
                 if deleted {
                     HStack(alignment: .bottom, spacing: UndeliveredSign.gap) {

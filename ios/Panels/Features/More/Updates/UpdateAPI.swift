@@ -2,19 +2,19 @@ import Foundation
 import Observation
 
 enum UpdateResources {
-    static let status = ResourceRegistration<PanelsUpdateStatus>(key: "/api/updates", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
+    static let status = ResourceRegistration<RegularStaffUpdateStatus>(key: "/api/updates", versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds)
 }
 
-enum PanelsUpdateAction: Sendable {
+enum RegularStaffUpdateAction: Sendable {
     case install
     case retryServer
-    case retryMachine(PanelsUpdateStatus.Machine)
+    case retryMachine(RegularStaffUpdateStatus.Machine)
     case retryMachines
 }
 
 extension APIClient {
     @discardableResult
-    func performUpdate(_ action: PanelsUpdateAction, status: PanelsUpdateStatus) async throws -> PanelsUpdateStatus.Attempt? {
+    func performUpdate(_ action: RegularStaffUpdateAction, status: RegularStaffUpdateStatus) async throws -> RegularStaffUpdateStatus.Attempt? {
         let path: String
         var body: Data?
         let pathCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
@@ -67,7 +67,7 @@ extension APIClient {
     }
 }
 
-private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.Attempt? }
+private struct UpdateActionAnswer: Decodable { let attempt: RegularStaffUpdateStatus.Attempt? }
 
 /// Update actions never enter the message outbox and never repeat themselves.
 @MainActor @Observable final class UpdateActionsState {
@@ -76,7 +76,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
     private var generation = UUID()
     private var startingKey: String?
     private(set) var startingUntil: Date?
-    private var accepted: PanelsUpdateStatus.Attempt?
+    private var accepted: RegularStaffUpdateStatus.Attempt?
     private(set) var observedAttempt: String?
     private var continuedAttempt: String?
 
@@ -90,13 +90,13 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
         observedAttempt = nil
         continuedAttempt = nil
     }
-    private func starting(_ status: PanelsUpdateStatus?) -> Bool {
+    private func starting(_ status: RegularStaffUpdateStatus?) -> Bool {
         guard let status else { return false }
         return startingKey == status.answerKey
     }
-    func busy(_ status: PanelsUpdateStatus?) -> Bool { inFlight || starting(status) }
+    func busy(_ status: RegularStaffUpdateStatus?) -> Bool { inFlight || starting(status) }
 
-    func observe(_ status: PanelsUpdateStatus?, readStartedAt: Date = .distantPast) {
+    func observe(_ status: RegularStaffUpdateStatus?, readStartedAt: Date = .distantPast) {
         guard let status else { return }
         if status.state == "updating" { observedAttempt = status.attempt?.attemptId }
         guard let startingKey else { return }
@@ -117,12 +117,12 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
         await refresh()
     }
 
-    func proceed(_ status: PanelsUpdateStatus?) {
+    func proceed(_ status: RegularStaffUpdateStatus?) {
         continuedAttempt = status?.attempt?.attemptId
         error = nil
     }
 
-    func cover(_ status: PanelsUpdateStatus?, connected: Bool, now: Date = .now) -> PanelsUpdateCover? {
+    func cover(_ status: RegularStaffUpdateStatus?, connected: Bool, now: Date = .now) -> RegularStaffUpdateCover? {
         guard let status, status.writePauseReason != "move" else { return nil }
         let copy = status.copy
         let starting = starting(status)
@@ -141,13 +141,13 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
             observedAttempt != nil && observedAttempt == status.attempt?.attemptId
         let stillPaused = status.writesAdmitted == false && status.attempt?.state != "failed"
         guard starting || status.state == "updating" || stillPaused || recovering else { return nil }
-        if !connected && PanelsUpdateStatus.passedDeadline(status.deadlineAt ?? accepted?.deadlineAt, now: now) {
+        if !connected && RegularStaffUpdateStatus.passedDeadline(status.deadlineAt ?? accepted?.deadlineAt, now: now) {
             return .init(phase: .late, title: copy.late.title, lead: copy.late.lead)
         }
         return .init(phase: .updating, title: copy.updating.title, lead: copy.updating.lead)
     }
 
-    func perform(_ action: PanelsUpdateAction, status: PanelsUpdateStatus, api: APIClient, pressedAt: Date = .now, refresh: @MainActor () async -> Void) async {
+    func perform(_ action: RegularStaffUpdateAction, status: RegularStaffUpdateStatus, api: APIClient, pressedAt: Date = .now, refresh: @MainActor () async -> Void) async {
         guard !busy(status) else { return }
         let operation = generation
         inFlight = true
@@ -184,7 +184,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
     }
 }
 
-private extension PanelsUpdateAction {
+private extension RegularStaffUpdateAction {
     var startsServer: Bool {
         switch self {
         case .install, .retryServer: true
@@ -196,7 +196,7 @@ private extension PanelsUpdateAction {
 /// Update records live outside the database, so foreground reads also use a timer.
 /// The shell owns this task and cancels it when its foreground run ends.
 @MainActor enum UpdateStatusRefresh {
-    static func follow(current: () -> PanelsUpdateStatus?, refresh: () async -> Void,
+    static func follow(current: () -> RegularStaffUpdateStatus?, refresh: () async -> Void,
                        wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async {
         while !Task.isCancelled {
             let status = current()

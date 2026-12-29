@@ -43,20 +43,20 @@ struct SavedAccountLine: View {
     var body: some View {
         Group {
             if let note {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                    Text(note.text).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+                    Text(note.text).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("saved-account-note")
-                    if let error { Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+                    if let error { Text(error).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
                     if note.hasNext {
-                        HStack(spacing: PanelsTheme.Space.sm) {
+                        HStack(spacing: RegularStaffTheme.Space.sm) {
                             Spacer()
                             Button("Undo", action: undo).disabled(busy).accessibilityIdentifier("saved-account-undo")
                             Button("New conversation") { model.asksForNewConversation = true }.buttonStyle(.bordered)
                                 .accessibilityIdentifier("saved-account-new-conversation")
-                        }.font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.text)
+                        }.font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.text)
                     }
                 }
-                .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.sm)
+                .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, RegularStaffTheme.Space.sm)
             }
         }
         .modifier(ManagerDemand(id: managerID))

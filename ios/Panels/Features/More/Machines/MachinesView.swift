@@ -23,13 +23,13 @@ struct MachinesView: View {
             if machinesResource.value != nil {
                 Section {
                     ForEach(store.machines, id: \.machineId, content: row)
-                }.listRowBackground(PanelsTheme.raised)
+                }.listRowBackground(RegularStaffTheme.raised)
             } else { ReadPlaceholder(label: "Reading machines…", error: machinesResource.error) { await machinesResource.refreshNow() } }
         }
-        .panelsNavigationTitle("Machines").panelsScreen()
+        .regularStaffNavigationTitle("Machines").regularStaffScreen()
         .resourceDemand(machinesResource).resourceDemand(serverMoveResource).resourceDemand(workMovesResource).resourceDemand(health)
         .modifier(WorkMoveEverythingWatch())
-        .panelsRefreshable { await load() }
+        .regularStaffRefreshable { await load() }
         .task(id: follows) {
             while follows, (try? await Task.sleep(for: .seconds(3))) != nil { await followOnce() }
         }
@@ -50,19 +50,19 @@ struct MachinesView: View {
             SettingsRowIcon(symbol: TicketMachine.symbol(icon: machine.icon), color: MachineLook.color(machine.color))
         } words: {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) {
-                    Text(machine.name).foregroundStyle(PanelsTheme.text)
-                    if machine.isHome == true { Text("Home").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint) }
+                HStack(alignment: .firstTextBaseline, spacing: RegularStaffTheme.Space.sm) {
+                    Text(machine.name).foregroundStyle(RegularStaffTheme.text)
+                    if machine.isHome == true { Text("Home").font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint) }
                 }
-                (Text(machine.isAway ? "Away" : "Available").foregroundStyle(machine.isAway ? PanelsTheme.PageKit.attention : PanelsTheme.muted)
-                    + Text(", " + machine.workLine).foregroundStyle(PanelsTheme.muted))
-                    .font(PanelsTheme.TypeScale.small)
+                (Text(machine.isAway ? "Away" : "Available").foregroundStyle(machine.isAway ? RegularStaffTheme.PageKit.attention : RegularStaffTheme.muted)
+                    + Text(", " + machine.workLine).foregroundStyle(RegularStaffTheme.muted))
+                    .font(RegularStaffTheme.TypeScale.small)
                 if let line = machine.worksAloneLine {
-                    Text(line).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                    Text(line).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 }
                 ForEach(notices, id: \.text) { notice in
-                    Text(notice.text).font(PanelsTheme.TypeScale.small)
-                        .foregroundStyle(notice.needsAttention ? PanelsTheme.PageKit.attention : PanelsTheme.muted)
+                    Text(notice.text).font(RegularStaffTheme.TypeScale.small)
+                        .foregroundStyle(notice.needsAttention ? RegularStaffTheme.PageKit.attention : RegularStaffTheme.muted)
                 }
             }.systemCopyText(([machine.name, (machine.isAway ? "Away, " : "Available, ") + machine.workLine] + [machine.worksAloneLine].compactMap(\.self) + notices.map(\.text)).joined(separator: "\n"))
         } menu: {
@@ -73,16 +73,16 @@ struct MachinesView: View {
                     MachineEditor(machine: machine) { editing = nil }
                 } else {
                     if let move, move.targetMachineId == machine.machineId {
-                        HStack(spacing: PanelsTheme.Space.sm) {
+                        HStack(spacing: RegularStaffTheme.Space.sm) {
                             if move.active { RingSpinner(size: .compact) }
-                            MoreSelectableText(move.text, style: .footnote, color: move.phase == "failed" ? PanelsTheme.error : PanelsTheme.muted)
+                            MoreSelectableText(move.text, style: .footnote, color: move.phase == "failed" ? RegularStaffTheme.error : RegularStaffTheme.muted)
                         }.accessibilityIdentifier("machines.server-move")
                     }
                     WorkMoveEverythingLine(machineID: machine.machineId) { movingEverything = machine }
                     ForEach(state?.cleanupUncertainties ?? [], id: \.ticketId) { MachineCleanupNotice(machine: machine, cleanup: $0) }
-                    if let notice = state?.legacyCleanupNotice { MoreSelectableText(notice, style: .footnote, color: PanelsTheme.PageKit.attention) }
+                    if let notice = state?.legacyCleanupNotice { MoreSelectableText(notice, style: .footnote, color: RegularStaffTheme.PageKit.attention) }
                 }
-            }.padding(.top, PanelsTheme.Space.sm)
+            }.padding(.top, RegularStaffTheme.Space.sm)
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("machines.row.\(machine.machineId)")
     }
@@ -136,11 +136,11 @@ private struct MachineEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
             field("Name") {
                 TextField("Name", text: $name).focused($nameFocused).submitLabel(.done)
-                    .padding(PanelsTheme.Space.sm).frame(minHeight: 44)
-                    .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 10))
+                    .padding(RegularStaffTheme.Space.sm).frame(minHeight: 44)
+                    .background(RegularStaffTheme.recessed, in: RoundedRectangle(cornerRadius: 10))
                     .accessibilityIdentifier("machines.edit.name")
             }
             field("Icon") {
@@ -152,29 +152,29 @@ private struct MachineEditor: View {
                     HStack {
                         Label(MachineLook.label(icon: icon), systemImage: TicketMachine.symbol(icon: icon))
                         Spacer()
-                        Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(PanelsTheme.faint)
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(RegularStaffTheme.faint)
                     }
-                    .padding(PanelsTheme.Space.sm).frame(minHeight: 44)
-                    .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
-                }.foregroundStyle(PanelsTheme.text).accessibilityLabel("Icon, \(MachineLook.label(icon: icon))")
+                    .padding(RegularStaffTheme.Space.sm).frame(minHeight: 44)
+                    .background(RegularStaffTheme.recessed, in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
+                }.foregroundStyle(RegularStaffTheme.text).accessibilityLabel("Icon, \(MachineLook.label(icon: icon))")
             }
             field("Color") {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 0)], alignment: .leading, spacing: 0) {
                     ForEach(MachineLook.colors, id: \.name) { choice in
                         Button { color = choice.name } label: {
                             Circle().fill(Color(hex: choice.hex)).frame(width: 22, height: 22).padding(4)
-                                .overlay { if color == choice.name { Circle().strokeBorder(PanelsTheme.text, lineWidth: 1.5) } }
+                                .overlay { if color == choice.name { Circle().strokeBorder(RegularStaffTheme.text, lineWidth: 1.5) } }
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .accessibilityLabel(choice.name.capitalized).accessibilityAddTraits(color == choice.name ? .isSelected : [])
                     }
                 }
             }
-            if let error = action.error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
-            HStack(spacing: PanelsTheme.Space.md) {
-                Button(action.busy ? "Saving…" : "Save", action: save).buttonStyle(.borderedProminent).tint(PanelsTheme.strong)
-                    .foregroundStyle(PanelsTheme.surface).disabled(trimmed.isEmpty).accessibilityIdentifier("machines.edit.save")
-                Button("Cancel", action: done).foregroundStyle(PanelsTheme.muted)
+            if let error = action.error { MoreSelectableText(error, style: .footnote, color: RegularStaffTheme.error) }
+            HStack(spacing: RegularStaffTheme.Space.md) {
+                Button(action.busy ? "Saving…" : "Save", action: save).buttonStyle(.borderedProminent).tint(RegularStaffTheme.strong)
+                    .foregroundStyle(RegularStaffTheme.surface).disabled(trimmed.isEmpty).accessibilityIdentifier("machines.edit.save")
+                Button("Cancel", action: done).foregroundStyle(RegularStaffTheme.muted)
             }
         }
         .buttonStyle(.borderless).disabled(action.busy)
@@ -184,8 +184,8 @@ private struct MachineEditor: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func field(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-            Text(title).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted).accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+            Text(title).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted).accessibilityHidden(true)
             content()
         }
     }
@@ -209,10 +209,10 @@ private struct MachineCleanupNotice: View {
         let movedTo = ticket?.machineId.flatMap { id in id == machine.machineId ? nil : store.machines.first { $0.machineId == id }?.name }
         NavigationLink(value: AppRoute.ticket(cleanup.ticketId)) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(movedTo == nil ? "Cleanup not proven" : "An old process may still run on \(machine.name)").foregroundStyle(PanelsTheme.PageKit.attention)
+                Text(movedTo == nil ? "Cleanup not proven" : "An old process may still run on \(machine.name)").foregroundStyle(RegularStaffTheme.PageKit.attention)
                 Text(InlineMarkdown.label(ticket?.title ?? "Affected task") + (movedTo.map { " now runs on \($0). \(machine.name) reports: " } ?? ": ") + cleanup.reason)
-                    .foregroundStyle(PanelsTheme.muted)
-            }.font(PanelsTheme.TypeScale.small)
+                    .foregroundStyle(RegularStaffTheme.muted)
+            }.font(RegularStaffTheme.TypeScale.small)
         }
         .task(id: cleanup.ticketId) { ticket = try? await store.client.ticket(cleanup.ticketId) }
     }
@@ -235,7 +235,7 @@ private struct ServerMoveSheet: View {
             Section {
                 Text("Move the server to \(machine.name)?").font(.headline)
                 Text("The server pauses while it copies its state to \(machine.name). Work on the machines continues. Afterward, this server answers with the new address.")
-                    .foregroundStyle(PanelsTheme.muted)
+                    .foregroundStyle(RegularStaffTheme.muted)
             }
             Section(quiet: "New server address") {
                 TextField("https://panels.example.com", text: $address)
@@ -258,5 +258,5 @@ private struct ServerMoveSheet: View {
 }
 
 extension MachineLook {
-    static func color(_ name: String?) -> Color { colors.first { $0.name == name }.map { Color(hex: $0.hex) } ?? PanelsTheme.faint }
+    static func color(_ name: String?) -> Color { colors.first { $0.name == name }.map { Color(hex: $0.hex) } ?? RegularStaffTheme.faint }
 }

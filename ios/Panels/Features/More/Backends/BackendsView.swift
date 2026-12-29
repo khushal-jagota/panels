@@ -17,7 +17,7 @@ struct BackendsView: View {
                 List { ReadPlaceholder(label: "Reading machines…", error: machinesResource.error) { await machinesResource.refreshNow() } }
             }
         }
-        .panelsNavigationTitle("Backends").panelsScreen()
+        .regularStaffNavigationTitle("Backends").regularStaffScreen()
         .resourceDemand(machinesResource)
     }
 }
@@ -71,15 +71,15 @@ private struct BackendMachineList: View {
         List {
             Section { machineChoice }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             if let error = model.checkError, model.own != nil {
-                MoreSelectableText("Could not refresh backend versions. \(error)", style: .footnote, color: PanelsTheme.error).listRowBackground(Color.clear)
+                MoreSelectableText("Could not refresh backend versions. \(error)", style: .footnote, color: RegularStaffTheme.error).listRowBackground(Color.clear)
             }
             if !notices.isEmpty {
-                Section { ForEach(notices) { RemovalNoticeRow(notice: $0) } }.listRowBackground(PanelsTheme.raised)
+                Section { ForEach(notices) { RemovalNoticeRow(notice: $0) } }.listRowBackground(RegularStaffTheme.raised)
             }
             if model.own == nil {
                 ReadPlaceholder(label: "Reading backends…", error: model.checkError) { await model.refresh() }
             } else {
-                Section { ForEach(rows, content: row) }.listRowBackground(PanelsTheme.raised)
+                Section { ForEach(rows, content: row) }.listRowBackground(RegularStaffTheme.raised)
             }
         }
         .toolbar {
@@ -92,7 +92,7 @@ private struct BackendMachineList: View {
             model.ended = { if $0.outcome != "unknown" { Haptics.play($0.outcome == "failed" ? .error : .success) } }
             await model.open(.live(store.client), others: store.machines.map(\.machineId))
         }
-        .panelsRefreshable { await model.refresh() }
+        .regularStaffRefreshable { await model.refresh() }
         .onDisappear { model.close() }
         .sheet(item: $sheet) { sheet in
             switch sheet {
@@ -117,13 +117,13 @@ private struct BackendMachineList: View {
                 ForEach(store.machines, id: \.machineId) { Label($0.name, systemImage: TicketMachine.symbol(icon: $0.icon)).tag($0.machineId) }
             }
         } label: {
-            HStack(spacing: PanelsTheme.Space.sm) {
+            HStack(spacing: RegularStaffTheme.Space.sm) {
                 Image(systemName: TicketMachine.symbol(icon: machine.icon)).foregroundStyle(MachineLook.color(machine.color))
-                Text(machine.name).foregroundStyle(PanelsTheme.text)
-                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(PanelsTheme.faint)
+                Text(machine.name).foregroundStyle(RegularStaffTheme.text)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(RegularStaffTheme.faint)
             }
-            .padding(.horizontal, PanelsTheme.Space.md).frame(minHeight: 44)
-            .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, RegularStaffTheme.Space.md).frame(minHeight: 44)
+            .background(RegularStaffTheme.raised, in: RoundedRectangle(cornerRadius: 10))
         }
         .disabled(store.machines.count < 2)
         .accessibilityLabel("Machine, \(machine.name)").accessibilityIdentifier("backends.machine")
@@ -170,8 +170,8 @@ private struct BackendMachineList: View {
             ConversationBackendMark(backend: key).accessibilityHidden(true)
         } words: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(backend.label).foregroundStyle(PanelsTheme.text)
-                    + Text(backend.name.map { " " + $0 + (backend.account?.isDefault == true ? ", default" : "") } ?? "").foregroundStyle(PanelsTheme.muted)
+                Text(backend.label).foregroundStyle(RegularStaffTheme.text)
+                    + Text(backend.name.map { " " + $0 + (backend.account?.isDefault == true ? ", default" : "") } ?? "").foregroundStyle(RegularStaffTheme.muted)
                 if first { note(status) }
                 if let models = card?.readiness?.models, let reason = models.reason, card?.refreshFailure == nil, !first || models.loading != true { note(reason) }
                 if first, let lastInstall { note(lastInstall) }
@@ -187,12 +187,12 @@ private struct BackendMachineList: View {
             Group {
                 if first { outcome(backend, result, updating: updating) }
                 buttons(backend, card, result, updating: updating, actions)
-            }.padding(.top, PanelsTheme.Space.sm)
+            }.padding(.top, RegularStaffTheme.Space.sm)
         }
     }
 
-    private func note(_ text: String, color: Color = PanelsTheme.muted) -> some View {
-        Text(text).font(PanelsTheme.TypeScale.small).foregroundStyle(color)
+    private func note(_ text: String, color: Color = RegularStaffTheme.muted) -> some View {
+        Text(text).font(RegularStaffTheme.TypeScale.small).foregroundStyle(color)
     }
 
     @ViewBuilder private func outcome(_ backend: BackendRow, _ result: BackendUpdate?, updating: Bool) -> some View {
@@ -201,16 +201,16 @@ private struct BackendMachineList: View {
                 if result.workers ?? 0 > 0 { note("\(result.detail). New starts wait. Cancel to let them start without the update.") }
             } else if !updating {
                 if result.outcome == "failed" {
-                    MoreSelectableText("\(backend.label) \(own(backend.backend)?.installed == false ? "install" : "update") failed on \(machine.name). \(result.detail)", style: .footnote, color: PanelsTheme.error)
+                    MoreSelectableText("\(backend.label) \(own(backend.backend)?.installed == false ? "install" : "update") failed on \(machine.name). \(result.detail)", style: .footnote, color: RegularStaffTheme.error)
                     if let output = result.outputTail, !output.isEmpty {
                         DisclosureGroup("Update output") {
                             Text(output).font(.footnote.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                        }.font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                        }.font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                     }
                 } else { note(result.detail) }
             }
         }
-        if let error = model.queueErrors[backend.backend] { note(error, color: PanelsTheme.error) }
+        if let error = model.queueErrors[backend.backend] { note(error, color: RegularStaffTheme.error) }
     }
 
     @ViewBuilder private func buttons(_ backend: BackendRow, _ card: BackendCard?, _ result: BackendUpdate?, updating: Bool, _ actions: BackendRowActions) -> some View {
@@ -220,7 +220,7 @@ private struct BackendMachineList: View {
         let signIn = !actions.needSignIn.isEmpty && !(actions.nowhere && updating)
         let updates = backend.isFirst && updating
         if waits || canUpdate || updates || signIn {
-            HStack(spacing: PanelsTheme.Space.sm) {
+            HStack(spacing: RegularStaffTheme.Space.sm) {
                 if waits {
                     Button("Cancel update") { model.cancelUpdate(backend.backend) }.disabled(machine.available == false)
                         .accessibilityLabel("Cancel \(backend.label) update on \(machine.name)")
@@ -235,11 +235,11 @@ private struct BackendMachineList: View {
                     Button(again ? "Try again" : "Sign in") { open(backend, .signIn, ticked: actions.needSignIn) }
                         .accessibilityLabel((again ? "Try again. " : "") + "Sign in to \(backend.fullLabel)").accessibilityIdentifier("backends.sign-in.\(backend.id)")
                 } else if signIn {
-                    Button { open(backend, .signIn, ticked: actions.needSignIn) } label: { Text("Sign in").foregroundStyle(PanelsTheme.surface) }
-                        .buttonStyle(.borderedProminent).tint(PanelsTheme.strong)
+                    Button { open(backend, .signIn, ticked: actions.needSignIn) } label: { Text("Sign in").foregroundStyle(RegularStaffTheme.surface) }
+                        .buttonStyle(.borderedProminent).tint(RegularStaffTheme.strong)
                         .accessibilityLabel("Sign in to \(backend.fullLabel)").accessibilityIdentifier("backends.sign-in.\(backend.id)")
                 }
-            }.buttonStyle(.bordered).foregroundStyle(PanelsTheme.text)
+            }.buttonStyle(.bordered).foregroundStyle(RegularStaffTheme.text)
         }
     }
 
