@@ -1,5 +1,6 @@
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { pathToFileURL } from 'node:url';
+import { remove_anchored } from './filesystem/safety.ts';
 import * as workspace_git from './filesystem/shared.ts';
 import * as child_git from '../environments/ticket_scratch/collect.ts';
 import { inspect_work_move as inspect_every_checkout } from './filesystem/work_move.ts';
@@ -1278,6 +1279,30 @@ test.skipIf(process.platform !== 'darwin')(
     mkdirSync(outside);
     writeFileSync(join(nested, 'original.txt'), 'original');
     writeFileSync(join(outside, 'sentinel.txt'), 'must survive');
+    const file = join(path, 'one.txt');
+    const parent = lstatSync(path);
+    const remove = (identity: { dev: number; ino: number; mode?: number }) =>
+      remove_anchored(file, undefined, identity, parent);
+    mkdirSync(file);
+    const directory = lstatSync(file);
+    renameSync(file, join(path, 'saved-folder'));
+    writeFileSync(file, 'original');
+    await expect(remove(directory)).rejects.toThrow(/changed/);
+    const original = lstatSync(file);
+    await expect(remove({ dev: original.dev, ino: original.ino })).rejects.toThrow(/changed/);
+    await expect(remove({ ...original, dev: original.dev + 1 })).rejects.toThrow(/changed/);
+    renameSync(file, join(path, 'saved.txt'));
+    writeFileSync(file, 'second');
+    await expect(remove(original)).rejects.toThrow(/changed/);
+    expect(readFileSync(file, 'utf8')).toBe('second');
+    await remove(lstatSync(file));
+    expect(existsSync(file)).toBe(false);
+    symlinkSync(join(outside, 'sentinel.txt'), file);
+    await expect(remove(original)).rejects.toThrow(/changed/);
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    await remove(lstatSync(file));
+    expect(readdirSync(path)).not.toContain('one.txt');
+    expect(readFileSync(join(outside, 'sentinel.txt'), 'utf8')).toBe('must survive');
     let injected = false;
     swap.before_native_open = (name) => {
       if (injected || name !== 'nested') return;

@@ -416,7 +416,8 @@ export async function clear_served_files(
   for (const name of names) {
     if (name === LOGS_DIRECTORY) continue;
     const path = join(root, name);
-    await remove_anchored(path, options.signal, await lstat(path), root_identity);
+    const { dev, ino } = await lstat(path);
+    await remove_anchored(path, options.signal, { dev, ino }, root_identity);
   }
   if (!names.includes(LOGS_DIRECTORY))
     await remove_anchored(root, options.signal, root_identity, await lstat(dirname(root)));
