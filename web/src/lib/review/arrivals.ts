@@ -1,4 +1,5 @@
 import type { NavigationReviewProposalItem, ReviewAskItem, ReviewMessageItem, ReviewPart } from "../navigation/contracts";
+import { onDeviceClock } from "../serverClock";
 import type { WebReviewCard } from "./queue";
 
 export interface PagePart {
@@ -17,6 +18,8 @@ export interface PagePart {
 
 /** The open card and all that stands on it. */
 export interface ReviewPage {
+  /** Start of this visible visit in device milliseconds, or null while hidden. */
+  visibleSince: number | null;
   card: WebReviewCard;
   inQueue: boolean;
   /** The parts that came in together are one group. */
@@ -37,40 +40,56 @@ function pagePart(part: ReviewPart, late: boolean): PagePart {
 }
 
 /** What the queue waits for on this card, in the order of the queue. */
-function waitingParts({ item }: WebReviewCard, late: boolean): PagePart[] {
-  return item.review_item_type === "claims" ? [{ id: "claims", origin: "claims", late, ended: false, claims: true }]
-    : item.parts.map((part) => pagePart(part, late));
+function waitingParts({ item }: WebReviewCard, visibleSince: number | null, readStartedAt: number | undefined): PagePart[] {
+  if (item.review_item_type === "claims") return [{ id: "claims", origin: "claims", late: false, ended: false, claims: true }];
+  return item.parts.map((part) => {
+    // The queue records whole seconds. A read already in flight at opening belongs to the opening group.
+    const start = onDeviceClock(part.waiting_since * 1000);
+    const late = visibleSince !== null && (start > visibleSince ||
+      (start + 1000 > visibleSince && readStartedAt !== undefined && readStartedAt >= visibleSince));
+    return pagePart(part, late);
+  });
 }
 
 /** The page after news from the queue: the card, null when the queue no longer holds it, or
  *  undefined when the queue cannot say. The queue adds a part or marks one as ended. Only the owner
  *  takes one away. After that, a page with only ended parts goes too, and this gives null.
  *  A part that ended before it loaded has nothing to read and no button, so it goes by itself. */
-export function withNews(before: ReviewPage | null, news: WebReviewCard | null | undefined, actedOn: (part: PagePart) => boolean, loaded: (part: PagePart) => boolean): ReviewPage | null {
+export function withNews(
+  before: ReviewPage | null, news: WebReviewCard | null | undefined,
+  actedOn: (part: PagePart) => boolean, loaded: (part: PagePart) => boolean,
+  visibleSince: number | null, readStartedAt?: number,
+): ReviewPage | null {
   if (!before && !news) return null;
   const card = news ?? before!.card;
   const inQueue = news === undefined ? before!.inQueue : news !== null;
   const finished = before?.finished ?? new Set<string>();
-  const same = before !== null && card === before.card && inQueue === before.inQueue;
+  const continued = before !== null && visibleSince === before.visibleSince;
+  const same = continued && card === before.card && inQueue === before.inQueue;
   const stood = partsOnPage(before);
-  const waiting = new Map((news === undefined ? stood.filter(({ ended }) => !ended) : news ? waitingParts(news, before !== null) : [])
+  const waiting = new Map((news === undefined ? stood.filter(({ ended }) => !ended) : news ? waitingParts(news, continued ? visibleSince : null, readStartedAt) : [])
     .filter(({ id }) => !finished.has(id)).map((part) => [part.id, part]));
   // The queue can still hold a part for a moment after the owner's act, which is not yet its end.
   const gone = new Set(stood.filter((part) => finished.has(part.id) || (!waiting.has(part.id) && actedOn(part))).map(({ id }) => id));
   const neverLoaded = new Set(stood.filter((part) => !waiting.has(part.id) && !loaded(part)).map(({ id }) => id));
   if (same && !gone.size && !neverLoaded.size) return before;
   const known = new Set(stood.map(({ id }) => id));
-  const groups = [
-    ...(before?.groups ?? []).map((group) => group.filter(({ id }) => !gone.has(id) && !neverLoaded.has(id)).map((part) => {
+  const added = [...waiting.values()].filter(({ id }) => !known.has(id));
+  const groups = (continued ? before.groups : [stood]).map((group) =>
+    group.filter(({ id }) => !gone.has(id) && !neverLoaded.has(id)).map((part) => {
       const now = waiting.get(part.id);
-      return now ? { ...now, late: part.late } : { ...part, ended: true };
-    })),
-    [...waiting.values()].filter(({ id }) => !known.has(id)),
-  ].filter((group) => group.length > 0);
+      const late = continued && part.late;
+      return now ? { ...now, late } : { ...part, late, ended: true };
+    })
+  ).filter((group) => group.length > 0);
+  const waitingAtOpen = added.filter(part => !part.late);
+  if (waitingAtOpen.length) (groups[0] ??= []).push(...waitingAtOpen);
+  const arrivals = added.filter(part => part.late);
+  if (arrivals.length) groups.push(arrivals);
   if (groups.flat().every(({ ended }) => ended) && (gone.size > 0 || !groups.length)) return null;
   const first = Object.fromEntries(groups.flat().flatMap(({ id, message }) => message ? [[message.conversation_id, id]] : []).reverse());
   const sharesDraft = { ...first, ...before?.sharesDraft };
-  return { card, inQueue, groups, finished, sharesDraft };
+  return { visibleSince, card, inQueue, groups, finished, sharesDraft };
 }
 
 export function finishParts(page: ReviewPage, ids: readonly string[]): ReviewPage {

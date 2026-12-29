@@ -30,7 +30,7 @@ const owner = { owner_kind: "ticket" as const, owner_id: "t" };
 /** "v2" is version 2 of the proposal, "?3" is question 3, and "b4" is message 4 of conversation b. */
 function part(name: string): ReviewPart {
   const kind = name[0]!, number = Number(name.slice(1));
-  const each = { id: name, title: "T", waiting_since: 1 };
+  const each = { id: name, title: "T", waiting_since: number };
   if (kind === "v") return { review_item_type: "proposal", ...each, ticket_id: "t", field: "f", proposal_field: "f", proposal_id: number };
   if (kind === "?") return { review_item_type: "ask", ...each, ...owner, conversation_id: "a", ask_kind: "user_input", request_id: name, pending_ask: null, also_waiting: [] };
   return { review_item_type: "message", ...each, ...owner, conversation_id: kind, sequence: number, latest_sequence: number };
@@ -43,12 +43,26 @@ function card(parts: string[]): WebReviewCard {
 }
 const name = ({ id, ended }: PagePart) => id + (ended ? " ended" : "");
 
+it("joins delayed waiting messages and separates only arrivals during this visit", () => {
+  const update = (page: ReviewPage | null, names: string[], openedAt: number) =>
+    withNews(page, card(names), () => false, () => true, openedAt);
+  const first = update(null, ["b1"], 3000);
+  const pending = withNews(first, card(["b1", "b3"]), () => false, () => true, 3000, 2999)!;
+  expect(pending.groups).toHaveLength(1);
+  const mixed = update(first, ["b1", "b2", "b4"], 3000)!;
+  expect(mixed.groups.map(group => group.map(name))).toEqual([["b1", "b2"], ["b4"]]);
+  const back = update(mixed, ["b1", "b2", "b4", "b5"], 6000)!;
+  expect(back.groups.map(group => group.map(name))).toEqual([["b1", "b2", "b4", "b5"]]);
+  expect(back.groups.flat().some(part => part.late)).toBe(false);
+  expect(back.sharesDraft).toEqual(first!.sharesDraft);
+});
+
 // Risk: the page that the owner reads moves or goes, because something changed in the background.
 it("lets the queue only add parts or mark them as ended, and the owner take them away one by one", () => {
   const acted = new Set<string>();
   let page: ReviewPage | null = null;
   const news = (next: string[] | null | undefined) => {
-    page = withNews(page, next ? card(next) : next, ({ id }) => acted.has(id), () => true);
+    page = withNews(page, next ? card(next) : next, ({ id }) => acted.has(id), () => true, 0);
     return page?.groups.map((group) => group.map(name)) ?? null;
   };
   // What came in later stands below, also when the queue names it first.
@@ -56,7 +70,7 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   expect(news(["?1", "v1", "c1", "b1"])).toEqual([["v1", "b1"], ["?1", "c1"]]);
   expect(page!.groups.flat().map(({ late }) => late)).toEqual([false, false, true, true]);
   const reread: ReviewPage = page!;
-  expect(withNews(reread, reread.card, () => false, () => true), "the same news changes nothing").toBe(reread);
+  expect(withNews(reread, reread.card, () => false, () => true, 0), "the same news changes nothing").toBe(reread);
   // Filed again, read elsewhere, and answered elsewhere. A second question does not hide behind the first.
   expect(news(["v2", "c1", "?2", "?3"])).toEqual([["v1 ended", "b1 ended"], ["?1 ended", "c1"], ["v2", "?2", "?3"]]);
   // A queue that cannot say changes nothing, and a card that left the queue keeps all that it showed.
@@ -80,7 +94,7 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   // A proposal that ended before its text loaded has nothing to read and no button, so it goes by itself.
   const loaded = new Set<string>();
   const unread = (before: ReviewPage | null, next: string[] | null) =>
-    withNews(before, next && card(next), () => false, ({ id, proposal }) => !proposal || loaded.has(id));
+    withNews(before, next && card(next), () => false, ({ id, proposal }) => !proposal || loaded.has(id), 0);
   const names = (at: ReviewPage | null) => at?.groups.flat().map(name) ?? null;
   const alone = unread(null, ["v1"]);
   expect(names(alone), "it still waits, so it can still load").toEqual(["v1"]);

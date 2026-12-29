@@ -192,11 +192,12 @@ async function arrivesWhileOpen(page: Page, server: ServerHandle, conversation: 
   await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 0)));
 }
 
-test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ signalServer, newContext }) => {
+test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ serverFactory, newContext }) => {
   // Each message is a card of its own, and one that arrives meanwhile goes below. The bar under a file
   // and each card act only on their own message. Only a real browser on a real server runs the cards, the file bar
   // and the live queue read together.
-  const server = signalServer;
+  // Live arrivals need a clock that advances with the browser.
+  const server = await serverFactory({ host: 'test_host', fakeNow: '' });
   const [ticket] = await waitingMessages(server, 1);
   const conversation = 'skipped-1';
   const folder = join(server.root, 'files', 'tickets', ticket, 'artifacts');
@@ -286,6 +287,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await page.locator('a[href="#/review"]').first().click();
   await expect(page.locator(FRONT).getByText('Unseen question four?')).toBeVisible();
   await expect(page.locator(FRONT).getByText('Unseen question three?')).toBeVisible();
+  await expect(cards.locator('[data-review-new-message]')).toHaveCount(0);
   await page.locator(`${TOP_LINE} [data-page-actions]`).click();
   await page.locator('[data-page-action="mark-all-read"]').click();
   await expect(final).toHaveText('All clear. Nothing to review.');
