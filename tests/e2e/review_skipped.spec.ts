@@ -293,9 +293,10 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await expect(final).toHaveText('All clear. Nothing to review.');
 
   // Risk: the answers of one message end the other one too, or its card says that another device ended it.
-  const form = (name: string) => `${name}?\n\n<div><form data-answers><label><input type="checkbox" name="${name}" value="Yes">Yes</label><label><input type="checkbox" name="${name} later" value="Yes">Later</label></form></div>`;
+  // The answers of large HTML go with the reply box. A small form has its own Send.
+  const form = (name: string, height = 0) => `${name}?\n\n<div style="min-height:${height}px"><form data-answers><label><input type="checkbox" name="${name}" value="Yes">Yes</label><label><input type="checkbox" name="${name} later" value="Yes">Later</label></form></div>`;
   await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Ferns'));
-  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Mosses'));
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Mosses', 400));
   await startReviewNew(page);
   await expect(cards).toHaveCount(2);
   const mosses = cards.filter({ hasText: 'Mosses?' }), ferns = cards.filter({ hasText: 'Ferns?' });
@@ -315,7 +316,11 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await startReviewNew(page);
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText('Ferns?');
-  await cards.locator('[data-review-mark-read]').click();
+  await ferns.frameLocator('iframe').getByLabel('Yes').check();
+  await expect(ferns.locator('[data-answers-tile]')).toHaveCount(0);
+  await ferns.locator('[data-chat-page]').getByRole('button', { name: 'Send' }).click();
+  await expect(ferns.locator('[data-review-ended]')).toContainText('You answered this.');
+  await ferns.locator('[data-review-leave-ended]').click();
   await expect(final).toHaveText('All clear. Nothing to review.');
 
   // Finished elsewhere, the card does not come back: by a reply from another device that still waits
