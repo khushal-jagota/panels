@@ -15,13 +15,13 @@ This works with [[The Boss]], each [[Managers|Manager]] and each Worker. It work
 
 ## Fill in what only you know
 
-The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, next to the three posters. You choose a poster, fill in the fields and press **Send answers**.
+The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, next to the three posters. You choose a poster, fill in the fields and press **Send**.
 
-Your answers stand next to that button before they go, so you see what the agent will get. If you close the chat halfway, they are still there when you open it again on the same device.
+In chat, in [[Review]] and under an open page, the reply box shows one tile for each page. Press a tile to see all its answers. Remove it to leave that page out. You can add words and files to the same reply. After you send it, the tiles appear in your message. If you close the chat halfway, they are still there when you open it again on the same device.
 
 ## Try it first
 
-What an agent puts in the chat can also move and react. Ask for a slider for the size of the price, and the price on the poster grows while you move it. When it looks right, press **Send answers**, and the agent gets the size that you chose.
+What an agent puts in the chat can also move and react. Ask for a slider for the size of the price, and the price on the poster grows while you move it. When it looks right, press **Send**, and the agent gets the size that you chose.
 
 > Let me try the size of the price on the poster myself.
 
