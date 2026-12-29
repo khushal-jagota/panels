@@ -56,6 +56,12 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   );
   expect(created.repository_url).toBe('https://github.com/khushal-jagota/panels.git');
   expect(created.default_branch).toBe('staging');
+  for (const name of ['headroom', 'panels']) {
+    const repository_url = `https://github.com/khushal-jagota/${name}.git`;
+    database.write((tx) => updateProject(tx, created.id, { repository_url }, now));
+    const saved = database.read((sql) => readProject(sql, created.id));
+    expect(saved.repository_url).toBe(repository_url);
+  }
 
   const cleared = database.write((tx) =>
     updateProject(tx, created.id, { repository_url: null }, now + 1),

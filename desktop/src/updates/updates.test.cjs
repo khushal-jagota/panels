@@ -1172,11 +1172,14 @@ test('a saved server retry survives quit before dispatch and never repeats after
   store.save(savedRun());
   const failed = { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'failed', deadline_at: null };
   const replacement = { ...failed, attempt_id: 'replacement', state: 'done' };
-  let current = { app_sha: 'old', writes_admitted: true, allowed_actions: ['retry'], attempt: failed };
+  let current = { app_sha: 'old', writes_admitted: true, allowed_actions: [], attempt: failed };
   let retries = 0, installs = 0, paused = false;
+  let nextPoll;
+  async function poll() { nextPoll(); await settle(); }
   const launch = () => {
     const run = testRun({
       address: () => home, store, changed: () => {},
+      delay: () => new Promise(resolve => { nextPoll = resolve; }),
       server: () => ({
         status: async () => paused ? new Promise(() => {}) : current,
         install: async () => { installs++; },
@@ -1197,10 +1200,27 @@ test('a saved server retry survives quit before dispatch and never repeats after
   let run = launch();
   await settle();
   assert.equal(run.view().phase, 'failed');
+  assert.equal(run.view().retry, false);
+  current = { ...current, allowed_actions: ['retry'] };
+  await poll();
+  assert.equal(run.view().retry, true);
+  current = { ...current, writes_admitted: false };
+  await run.retry();
+  await settle();
+  assert.equal(run.view().retry, false);
+  assert.equal(retries, 0, 'permission changed between display and click');
+  current = { ...current, writes_admitted: true, attempt: { ...failed, attempt_id: 'another' } };
+  await poll();
+  assert.equal(run.view().retry, false);
+  current = { ...current, attempt: failed };
+  await poll();
+  assert.equal(run.view().retry, true);
+  assert.equal(retries, 0);
   run.stop();
   run = launch();
   await settle();
   assert.equal(retries, 0, 'a saved failure alone does not authorize retry');
+  assert.equal(run.view().retry, true);
   paused = true;
   await run.retry();
   run.stop();
@@ -1229,7 +1249,7 @@ test('one lost answer after a server retry keeps the update running', async t =>
   const polls = [];
   const run = testRun({
     address: () => home, store, changed: () => {},
-    delay: () => new Promise(resolve => polls.push(resolve)),
+    delay: signal => new Promise(() => polls.push(signal)),
     server: () => ({
       status: async () => {
         if (away) throw new UpdateConnectionError('away');
@@ -1245,7 +1265,7 @@ test('one lost answer after a server retry keeps the update running', async t =>
   await settle();
   assert.equal(retries, 1);
   assert.equal(run.view().phase, 'running');
-  assert.equal(polls.length, 1);
+  assert.equal(polls.filter(signal => !signal.aborted).length, 1);
   run.stop();
 });
 
@@ -1618,7 +1638,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
   const Module = require('node:module');
   const feedPath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/feed.js');
   const originalLoad = Module._load;
-  let repository = 'khushal-jagota/panels';
+  let repository = 'regularstaff/regular-staff';
   Module._load = function(request, parent, ...rest) {
     if (parent?.filename === feedPath) {
       if (request === 'electron') return {
@@ -1635,7 +1655,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
   };
   try {
     const { updateFeed } = require(feedPath);
-    assert.equal(await updateFeed(), 'https://github.com/khushal-jagota/panels/releases/download/desktop-v1.2.3/');
+    assert.equal(await updateFeed(), 'https://github.com/regularstaff/regular-staff/releases/download/desktop-v1.2.3/');
     repository = 'example-owner/example-app';
     assert.equal(await updateFeed(), 'https://github.com/example-owner/example-app/releases/download/desktop-v1.2.3/');
     for (repository of ['other/path/extra', 'someone/panels?tag=', 'someone/..'])

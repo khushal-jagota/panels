@@ -7,8 +7,8 @@ files:
   - package.json
 publish:
   - provider: github
-    owner: khushal-jagota
-    repo: panels
+    owner: regularstaff
+    repo: regular-staff
 mac:
   # macOS draws the asset catalog icon named in CFBundleIconName; icon.icns is actool's fallback.
   icon: resources/icon.icns

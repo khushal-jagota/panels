@@ -4,7 +4,8 @@
 // release.test.cjs runs the cases that the server and scripts/panels_install.py also run.
 import { words } from './system';
 
-export const REPOSITORY = 'khushal-jagota/panels';
+export const REPOSITORY = 'regularstaff/regular-staff';
+const PREVIOUS_REPOSITORY = 'khushal-jagota/panels';
 /** Only use links from the list fetched by repository ID. */
 export function releaseRepository(link: unknown, tag: string): string | undefined {
   const name = typeof link === 'string' && /^https:\/\/github\.com\/([a-zA-Z0-9-]+\/(?!\.{1,2}(?:\/|$))[\w.-]+)\/releases\/tag\//.exec(link)?.[1];
@@ -98,7 +99,7 @@ function trustedRelease(listed: Json | null, publication: unknown, wanted: Setup
   const current = listed ? releaseRepository(listed.html_url, tag) : recorded;
   if (
     !text(recorded, /^[a-zA-Z0-9-]+\/(?!\.{1,2}(?:\/|$))[\w.-]+$/)
-    || !current || (recorded !== current && recorded !== REPOSITORY)
+    || !current || (recorded !== current && recorded !== REPOSITORY && recorded !== PREVIOUS_REPOSITORY)
     || (publisher !== undefined && (!isObject(publisher) || publisher.repository !== recorded || publisher.workflow_ref !== source.workflow_ref))
     || source.event !== 'push'
     || source.ref !== 'refs/heads/main'

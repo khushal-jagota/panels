@@ -22,6 +22,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent' as const,
   })),
   {
+    path: 'server/drivers/claude_cloud/',
+    driver_kind: 'claude',
+    reason: "Claude's cloud runs the program of Claude with its sign-in and its state.",
+    until: 'Permanent',
+  },
+  {
     path: 'server/drivers/codex_cloud/',
     driver_kind: 'codex',
     reason: 'Codex Cloud runs the program of Codex with its sign-in, its models and its state.',
@@ -172,6 +178,12 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
   })),
 ];
 export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [
+  {
+    path: 'server/drivers/claude_cloud/',
+    driver_kind: 'claude',
+    reason: "Claude's cloud runs the program of Claude with its sign-in and its state.",
+    until: 'Permanent',
+  },
   {
     path: 'server/drivers/codex_cloud/',
     driver_kind: 'codex',

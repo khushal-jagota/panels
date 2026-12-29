@@ -32,7 +32,7 @@ if mac:
     assert sys.platform == "darwin" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     evidence = Path(os.environ["RUNNER_TEMP"]) / "terminal.txt"
 
-repo = "repos/khushal-jagota/panels"
+repo = "repos/regularstaff/regular-staff"
 settings = repo + "/environments/linux-update-signing"
 secret = "LINUX_UPDATE_SIGNING_KEY"
 pins = Path("desktop/src/updates/linux_public_keys.json")
@@ -63,7 +63,7 @@ def fake(args, data):
             board = ""
         return ""
     if args[1] == "secret":
-        assert args[2:] == ["set", secret, "--repo", "github.com/khushal-jagota/panels",
+        assert args[2:] == ["set", secret, "--repo", "github.com/regularstaff/regular-staff",
                             "--env", "linux-update-signing"]
         assert scratch["rules"] == [{"name": "main", "type": "branch"}]
         assert len(base64.b64decode(data)) == 48

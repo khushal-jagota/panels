@@ -277,12 +277,12 @@ export function native_wire_fixtures(): WireTypes {
       vendor_session_cursor: 'cursor',
       workspace_home_relative: 'unit22',
       workspace_repository: {
-        repository_url: 'https://github.com/khushal-jagota/panels.git',
+        repository_url: 'https://github.com/regularstaff/regular-staff.git',
         default_branch: 'staging',
       },
     },
     WorkspaceRepository: {
-      repository_url: 'https://github.com/khushal-jagota/panels.git',
+      repository_url: 'https://github.com/regularstaff/regular-staff.git',
       default_branch: 'staging',
     },
     WritePrompt: prompt,

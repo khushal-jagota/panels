@@ -167,7 +167,7 @@ A driver manifest must say `accounts: 'several'` or `accounts: 'one'`. `several`
 
 ### Folders of conversations
 
-A driver can ask for a private folder for one conversation, with `make_chat_folder` (`login_folders/chat_folders.ts`). Only Hermes Agent uses it. For the first account, the folder is `<executor root>/agent-chats/<program>/<owner>/<conversation>`. For an added account, it is `regular-staff-chats/<owner>/<conversation>` in the login folder, so it goes with the account. The owner is the ID of the Ticket or the Manager, or `chief`. Only the machine account can open these folders, and a link in the path is refused.
+A driver can ask for a private folder for one conversation, with `make_chat_folder` (`login_folders/chat_folders.ts`). Hermes Agent and the clouds of the makers use it. For the first account, the folder is `<executor root>/agent-chats/<program>/<owner>/<conversation>`. For an added account, it is `regular-staff-chats/<owner>/<conversation>` in the login folder, so it goes with the account. The owner is the ID of the Ticket or the Manager, or `chief`. Only the machine account can open these folders, and a link in the path is refused.
 
 Once a minute, the machine asks home which owners are deleted (`runner/deleted_chat_folders.ts`). It asks again before each removal, waits until the conversation does not run, ends the process that the program left there, and deletes the folder. A link inside it goes without its target. A sign-out also ends these processes first. On the first account, it leaves the process of the person alone.
 

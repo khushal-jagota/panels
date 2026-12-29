@@ -15,9 +15,11 @@ This works with [[The Boss]], each [[Managers|Manager]] and each Worker. It work
 
 ## Fill in what only you know
 
-The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, next to the three posters. You choose a poster, fill in the fields and press **Send**.
+The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, between its words. You fill in the fields and press **Send** under them.
 
-In chat, in [[Review]] and under an open page, the reply box shows one tile for each page. Press a tile to see all its answers. Remove it to leave that page out. You can add words and files to the same reply. After you send it, the tiles appear in your message. If you close the chat halfway, they are still there when you open it again on the same device.
+Something larger, such as the three posters with a field for the text of each one, gets its own space in the chat, and a button that opens it on the full screen. Its answers go with your reply: the reply box shows one tile for each page, in the chat, in [[Review]] and under an open page. Press a tile to see all its answers. Remove it to leave that page out. You can add words and files, and then press **Send**. The tiles appear in your message.
+
+If an agent asks you first before it acts, as you can choose in [[Permissions]], a short form uses the reply box too, so you see its answers before they go. If you close the chat halfway, your answers are still there when you open it again on the same device.
 
 ## Try it first
 

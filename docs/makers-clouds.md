@@ -4,9 +4,24 @@ A Ticket can run on the computers of the company that makes its agent, with the 
 
 The Ticket, its checkout and its files stay on the home or on the machine of the Ticket. Only the agent works in the cloud. The cloud opens no connection to the home. Each answer of the Worker can end with a list of requests. The machine runs them, and sends the results back as the next message.
 
+## Claude's cloud
+
+Choose **Claude's cloud** as the agent of a Ticket, or `"employee_backend": "claude_cloud"` in `staff ticket create`. It needs:
+
+- Claude Code 2.1.354 or later on the machine of the Ticket, signed in with a Claude plan.
+- A Project with a repository on GitHub, and its GitHub account in Regular Staff.
+- Access of Claude to GitHub, from claude.ai/code. If you use the Claude GitHub App for chosen projects only, give it access to the project and to `regular-staff-answers`.
+
+Before the first start on a machine, the Ticket asks you if Regular Staff may start Claude in the cloud with your account. Your yes counts for all later Tickets on that machine. After a no, nothing starts, and the next message asks again. Only you can answer it in the chat: Dangerous mode and other agents cannot. To take your yes back, ask The Boss to delete the file `agent-chats/claude_cloud/agreed` in the executor folder of that machine.
+
+After your yes, Regular Staff makes two things by itself:
+
+- In your Claude account, one scheduled task for each project and model. It is switched off, has no connectors, and never starts by itself. You can delete it on claude.ai/code/routines. The next start makes a new one.
+- On your GitHub account, the private project `regular-staff-answers`. **Each cloud Worker can read the answers of all your cloud Workers there.** Use Claude's cloud only for projects where that is acceptable. If you make this project public, nothing goes out any more.
+
 ## Codex Cloud
 
-Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_cloud"` in `panels ticket create`. It needs three things:
+Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_cloud"` in `staff ticket create`. It needs three things:
 
 - Codex 0.180.0 or later on the machine of the Ticket, signed in with ChatGPT. Codex Cloud has no sign-in of its own, and it always uses the first account of Codex.
 - The connection of ChatGPT to GitHub, with access to the project. A private project works without a saved environment. Without a project on GitHub, the Worker has no code. It can still use each command of Regular Staff, also `file put`.
@@ -18,20 +33,28 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 - If a turn changed nothing, the Worker is asked one time to use its commands or to say that it has nothing to do.
 - Small models miss steps more often there, for example they answer you only in the folded words of the chat.
 - The Worker can ask a question only at the end of a turn. A message to a working Worker waits until its requests are done.
-- Model and effort stay as they are at the start. Restart the Worker to change them.
+- Model and effort stay as they are at the start. Restart the Worker to change them. With Claude, you choose only the model.
+- Stop with Claude stops the effects and not the work. The open requests do not run, but Claude works until its turn ends. The next message waits for that.
+- An answer of Claude can take up to 3 minutes more to arrive in a turn of more than 10 minutes. After each 30 minutes, the chat shows the link to the session, and the program asks for the answer. It takes a late answer.
 - The Worker starts from the default branch of the project. If the Ticket has a starting branch, the Worker gets it first.
 - Files go as text, at most 200 KB for all results of one message. Pictures and other files do not go in or out.
 - The Worker can push with the link between the maker and GitHub. Regular Staff does not ask there, because it does not see that push.
 
 ## How it works
 
-`server/drivers/makers_cloud/` holds what all makers share. The machine starts its `program.ts` in place of an agent, one for each conversation, and speaks ACP to it. A driver such as `server/drivers/codex_cloud/` adds a `maker.ts`, which starts a task, sends a message, reads its answer and stops a turn.
+`server/drivers/makers_cloud/` holds what all makers share. The machine starts its `program.ts` in place of an agent, one for each conversation, and speaks ACP to it. The drivers `claude_cloud` and `codex_cloud` each add a `maker.ts`, which starts a task, sends a message, reads its answer and stops a turn.
 
 **The record.** The private folder of the conversation has the ID of the task, the open message, its answer and the result of each request. The program saves it before and after each effect. New words of the User are saved first, so they also stay after a Stop. The newest program holds the record. An older one cannot save, so it cannot send.
 
 **A start** is a short hello with no work. If nobody knows if a start made a task, the program tries one more time. A task that got lost has no work, and the program listens only to the task in its record.
 
-**Messages** have a number. If the answer was lost, for example in a restart, the program sends the same message again with its number, and the Worker gives its answer again. An answer is saved before its first request runs. After a restart, the saved answer counts, and no second one. While a turn runs, Codex refuses a message, and the program tries again each 10 seconds.
+**The start of Claude** goes through `RemoteTrigger`, a tool of Claude Code, because only Claude Code can use the sign-in for this (`claude_cloud/scheduled_task.ts`). A small model makes the call. Claude Code asks for an approval, and the program says yes only to its own exact call, one time. It reads the result of the tool, and never the words of the model. The ID of the cloud environment comes from the text of the skill `/schedule`.
+
+The program never changes a scheduled task, so two Tickets cannot change the project or the model of each other. The machine keeps the ID of each task, because Claude Code shows only the first page of the list. Before each start, the program reads the task again. If a person changed it or deleted it, the program makes a new one and leaves the other alone. Two first starts at the same moment can make two equal tasks, which does no harm.
+
+**The answers of Claude** come through `regular-staff-answers`, because Claude has no way for a program to read a session. Each task has its branch `claude/NAME`, and each answer is a new file there. The first line of each message has this name and the code of the message. A push from Claude can go to each branch of that project, so the Worker signs each answer with a code that only its message has (HMAC). An answer without the right signature is no answer. Before the start and before each message, the program asks GitHub if the project is private. If not, it sends nothing.
+
+**Messages** have a number. If the answer was lost, for example in a restart, the program sends the same message again with its number, and the Worker gives its answer again. An answer is saved before its first request runs. After a restart, the saved answer counts, and no second one. Claude takes messages in order. While a turn runs, Codex refuses a message, and the program tries again each 10 seconds.
 
 **A turn that changed nothing** gets one more message, `NOTHING_CHANGED` in `rules.ts`: a Worker can write its answer only in the chat, where no message goes out, or stop because it finds no `panels` program. The record keeps what the turn changed and that the message was made, so a restart does not send it two times.
 

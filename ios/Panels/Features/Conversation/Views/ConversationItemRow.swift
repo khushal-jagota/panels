@@ -7,15 +7,10 @@ struct ConversationItemRow<Details: View>: View {
     var nested = false
     @Binding var open: Bool
     var copyText: (() -> String)? = nil
-    enum Action { case disclose, link(AppRoute), label }
-    var action: Action = .disclose
     @ViewBuilder var details: () -> Details
     @State private var drawn = false
     @State private var copied = false
-    @ScaledMetric(relativeTo: .footnote) private var rowHeight = PanelsTheme.Item.rowHeight
-    @ScaledMetric(relativeTo: .footnote) private var nestedHeight = PanelsTheme.Item.nestedRowHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let radius = nested ? PanelsTheme.Item.innerRadius : PanelsTheme.Item.radius
@@ -53,42 +48,54 @@ struct ConversationItemRow<Details: View>: View {
         .onChange(of: open) { _, value in if value { drawn = true } }
     }
 
-    @Environment(\.openRoute) private var openRoute
-    @Environment(\.screenTextEntry) private var textEntry
-
-    @ViewBuilder private var row: some View {
-        switch action {
-        case .label:
-            sentence(stacked: dynamicTypeSize.isAccessibilitySize)
-        case .link(let destination):
-            Button {
-                if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(destination) } }
-                else { openRoute(destination) }
-            } label: { sentence(stacked: dynamicTypeSize.isAccessibilitySize) }
-            .buttonStyle(ConversationItemPressStyle(holds: false))
-            .accessibilityElement(children: .ignore).accessibilityLabel(spoken)
-            .accessibilityAddTraits(.isLink)
-        case .disclose:
-            disclosure
-        }
-    }
-
-    private var disclosure: some View {
+    private var row: some View {
         Button {
             drawn = true
             withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { open.toggle() }
-        } label: { sentence(stacked: dynamicTypeSize.isAccessibilitySize) }
+        } label: {
+            ConversationItemSentence(line: line, turning: turning, nested: nested)
+                .padding(.trailing, open && copyText != nil ? 32 : 0)
+        }
         .buttonStyle(ConversationItemPressStyle())
-        .accessibilityElement(children: .ignore).accessibilityLabel(spoken)
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityHint(open ? "Closes the details" : "Opens the details")
     }
+
+    private func copyButton(_ text: @escaping () -> String) -> some View {
+        Button {
+            UIPasteboard.general.string = text()
+            copied = true
+            Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
+        } label: {
+            ConversationItemIcon(mark: .icon(copied ? .check : .copy)).foregroundStyle(PanelsTheme.Item.quiet)
+                .frame(width: 32, height: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(copied ? "Copied" : "Copy")
+        .accessibilityIdentifier("conversation-item-copy")
+    }
+}
+
+extension ConversationItemRow where Details == ConversationItemWords<PanelsSelectableTextWrapper> {
+    init(line: ConversationItemLine, open: Binding<Bool>) {
+        self.init(line: line, open: open) { ConversationItemWords(line.words) }
+    }
+}
+
+private struct ConversationItemSentence: View {
+    let line: ConversationItemLine
+    var turning = true
+    var nested = false
+    @ScaledMetric(relativeTo: .footnote) private var rowHeight = PanelsTheme.Item.rowHeight
+    @ScaledMetric(relativeTo: .footnote) private var nestedHeight = PanelsTheme.Item.nestedRowHeight
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var spoken: String {
         [line.status == .running ? "Running" : nil, line.displayLabel, line.displayPreview, line.ended].compactMap { $0 }.joined(separator: ", ")
     }
 
-    private func sentence(stacked: Bool) -> some View {
+    var body: some View {
+        let stacked = dynamicTypeSize.isAccessibilitySize
         HStack(alignment: stacked ? .top : .center, spacing: 8) {
             Group {
                 switch line.status {
@@ -124,23 +131,9 @@ struct ConversationItemRow<Details: View>: View {
             Spacer(minLength: 0)
         }
         .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote)
-        .padding(.trailing, open && copyText != nil ? 32 : 0)
         .frame(minHeight: nested ? nestedHeight : rowHeight)
         .contentShape(Rectangle().inset(by: nested ? -8 : -6))
-    }
-
-    private func copyButton(_ text: @escaping () -> String) -> some View {
-        Button {
-            UIPasteboard.general.string = text()
-            copied = true
-            Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
-        } label: {
-            ConversationItemIcon(mark: .icon(copied ? .check : .copy)).foregroundStyle(PanelsTheme.Item.quiet)
-                .frame(width: 32, height: 32).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(copied ? "Copied" : "Copy")
-        .accessibilityIdentifier("conversation-item-copy")
+        .accessibilityElement(children: .ignore).accessibilityLabel(spoken)
     }
 
     private struct PreviewFont: ViewModifier {
@@ -152,28 +145,25 @@ struct ConversationItemRow<Details: View>: View {
     }
 }
 
-extension ConversationItemRow where Details == ConversationItemWords<PanelsSelectableTextWrapper> {
-    init(line: ConversationItemLine, open: Binding<Bool>) {
-        self.init(line: line, open: open) { ConversationItemWords(line.words) }
-    }
-}
-
 struct ConversationItemLink: View {
-    let title: String
-    let route: AppRoute
+    let line: ConversationItemLine
+    let route: AppRoute?
     @Environment(\.openRoute) private var openRoute
     @Environment(\.screenTextEntry) private var textEntry
 
     var body: some View {
-        Button {
-            if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(route) } }
-            else { openRoute(route) }
-        } label: {
-            Text(title).multilineTextAlignment(.leading).padding(.leading, 24).frame(minHeight: 44)
+        if let route {
+            Button {
+                if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(route) } }
+                else { openRoute(route) }
+            } label: {
+                ConversationItemSentence(line: line)
+            }
+            .buttonStyle(ConversationItemPressStyle(holds: false))
+            .accessibilityAddTraits(.isLink)
+        } else {
+            ConversationItemSentence(line: line)
         }
-        .buttonStyle(ConversationItemPressStyle(holds: false))
-        .foregroundStyle(PanelsTheme.Item.action)
-        .accessibilityAddTraits(.isLink)
     }
 }
 

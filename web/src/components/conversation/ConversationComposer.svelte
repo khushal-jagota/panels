@@ -320,6 +320,10 @@
   let questionUploadBusy = $derived(userInput !== null && questionTakesOwnAnswer && pendingUploads.some((attachment) => attachment.phase !== "ready"));
   let questionForbidsAttachments = $derived(userInput !== null && !questionTakesOwnAnswer);
 
+  /** The question under which the person tried to add a file that it cannot take. */
+  let filesRefusedBy = $state<string | null>(null);
+  let shownQuestion = $derived(userInput === null ? null : `${userInput.requestId}:${activeQuestionId}`);
+
   function listedAnswersOnly(questions: readonly UserInputQuestion[], questionId: string | null): boolean {
     return questions.find(each => each.question_id === questionId)?.allow_other === false;
   }
@@ -418,7 +422,8 @@
     askWaiting
   });
   let runControlsView = $derived(resolveComposerRunControls(runControlsInput));
-  let shownPlaceholder = $derived(composerPlaceholderFor(askWaiting));
+  let shownPlaceholder = $derived(composerPlaceholderFor(askWaiting, userInput !== null
+    && listedAnswersOnly(userInput.questions, activeQuestionId ?? userInput.questions[0]?.question_id ?? null)));
   $effect(() => {
     const selection = runControlsView.carriedRunSelection;
     if (onPreviewRunSelection) untrack(() => onPreviewRunSelection?.(selection));
@@ -990,6 +995,7 @@
       attachmentsDisabled={questionForbidsAttachments}
       addHidden={questionForbidsAttachments}
       onFiles={(chosen) => void intakeFiles(chosen)}
+      onFilesRefused={() => { filesRefusedBy = shownQuestion; }}
       onRemoveAttachment={removeUpload}
       onRetryAttachment={(upload) => void transfers.start(upload)}
       {voice}
@@ -1030,6 +1036,7 @@
             uploadDestination={uploadDestination ?? { kind: "conversation", id: conversationId ?? "", expected_conversation_id: conversationId }}
             answerAvailable={userInputAvailable}
             note={userInputNote}
+            filesTried={filesRefusedBy !== null && filesRefusedBy === shownQuestion}
             onSubmit={(answers) => onSubmitUserInput?.(answers)}
           />
         {:else if takenOver && ask}

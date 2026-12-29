@@ -110,7 +110,7 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
 /** It presses its own button all the time. */
 const MADE_PAGE = `<h1><b data-panels-text="new"></b> new</h1><p id="cards"></p>
 <button data-panels="review-new">Review new</button><button data-panels="review-skipped">Review skipped</button>
-<div data-panels="message" style="height:48px"></div>
+<div data-panels="message" style="min-height:84px;background:orange;color:purple;font:24px serif"></div>
 <script>
   addEventListener('review', ({ detail }) => {
     cards.textContent = detail.cards.map(({ title, skipped }) => title + (skipped ? ', skipped' : '')).join();
@@ -140,6 +140,18 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   await expect(made.locator('h1')).toHaveText('1 new');
   await expect(made.locator('#cards')).toHaveText('Ticket 1');
   await expect(made.getByText('Review skipped')).toBeDisabled();
+
+  // A saved page can set the width, but the box must still look like the standard one.
+  const composerStyle = (parent: string) => page.locator(`${parent} [data-composer]`).evaluate(box => {
+    const { height, backgroundColor, borderColor } = getComputedStyle(box);
+    const { font, color } = getComputedStyle(box.querySelector('textarea')!);
+    return { height, backgroundColor, borderColor, font, color };
+  });
+  const switchPage = page.locator('[data-review-page-switch]');
+  await switchPage.click();
+  const standard = await composerStyle('[data-review-empty]');
+  await switchPage.click();
+  await expect.poll(() => composerStyle('[data-review-page-message]')).toEqual(standard);
 
   // A change of name must keep the picture in the sealed page. A change of look must replace it.
   const cards = made.locator('#cards');

@@ -3,7 +3,7 @@
  * takes no second answer, and it stays open for every screen and alert until its answer is accepted.
  */
 import { randomUUID } from 'node:crypto';
-import type { Principal } from '../../core/contracts.ts';
+import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { PermissionAnswerWriteFailed, UserInputAnswerWriteFailed } from '../backends/contracts.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
@@ -14,7 +14,8 @@ import {
   PermissionAnsweredEventPayload,
   UserInputAnsweredEventPayload,
 } from '../events.ts';
-import type { AutomaticAnswer, UserInputAnswer } from '../events.ts';
+import { ONLY_THE_USER_QUESTION } from '../events.ts';
+import type { AutomaticAnswer, UserInputAnswer, UserInputQuestion } from '../events.ts';
 import { without } from '../logic/backend_events.ts';
 import { ordered_user_input_answers } from '../logic/user_input.ts';
 import { dangerous_mode_option_id } from '../logic/dangerous_mode.ts';
@@ -446,6 +447,18 @@ export function answer_user_input(
     ),
   );
 }
+function refuse_other_than_user(
+  questions: readonly UserInputQuestion[],
+  caller: Principal | null,
+): void {
+  if (
+    caller?.kind !== 'owner' &&
+    questions.some(({ question_id }) => question_id === ONLY_THE_USER_QUESTION)
+  )
+    throw new PlannerError('agent_forbidden', 'Only the User can answer this question', {
+      principal_kind: caller?.kind,
+    });
+}
 function user_input_selector(
   request_id: string,
   answers: readonly UserInputAnswer[],
@@ -455,6 +468,7 @@ function user_input_selector(
   return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
     const questions = running.pending_user_input_questions.get(request_id);
     if (!questions) return null;
+    refuse_other_than_user(questions, answered_by);
     const ordered = ordered_user_input_answers(questions, answers);
     if (!ordered) return null;
     const provider_id = running.user_input_provider_ids.get(request_id)!;
@@ -492,15 +506,21 @@ export function decline_user_input(
   state: ConversationState,
   request_id: string,
   operation_id: string | null = null,
+  declined_by: Principal | null = null,
 ): Promise<AnswerFate> {
   return answer_once(host, state, operation_id, user_input_decline_content(request_id), () =>
-    answer_request(host, state, user_input_decline_selector(request_id, operation_id)),
+    answer_request(host, state, user_input_decline_selector(request_id, operation_id, declined_by)),
   );
 }
-function user_input_decline_selector(request_id: string, operation_id: string | null) {
+function user_input_decline_selector(
+  request_id: string,
+  operation_id: string | null,
+  declined_by: Principal | null,
+) {
   return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
     const questions = running.pending_user_input_questions.get(request_id);
     if (!questions) return null;
+    refuse_other_than_user(questions, declined_by);
     // Only a live question that opted in may be declined. A forged decline on a request that
     // did not opt in is refused here, which leaves the question answerable.
     if (!running.pending_user_input_can_decline.has(request_id)) return null;

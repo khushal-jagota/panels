@@ -44,7 +44,7 @@
   addEventListener("message", ({ source, data }) => {
     if (source !== parent) return;
     if (data?.panels === "theme") ask();
-    if (data?.panels === "message") grow(data.height, data.above);
+    if (data?.panels === "message") grow(data);
     if (data?.panels === "chart") {
       sizes.set(data.id, data);
       ask();
@@ -82,23 +82,19 @@
     return height;
   }
 
-  /** The place of the message box before it grew for a longer text. */
-  let line = 0;
-  let grown = false;
   let originalMargin;
-  function grow(height, above) {
+  let grown = false;
+  function grow({ height, above, grown: expanded }) {
+    grown = expanded;
     const [box] = named("message");
     if (!box) return;
-    // Reserve room outside the painted box so only the draft grows its background.
+    // The recipient sits above the composer.
     if (above || originalMargin !== undefined) {
       originalMargin ??= box.style.marginTop;
       box.style.marginTop = originalMargin;
       if (above) box.style.marginTop = `${parseFloat(getComputedStyle(box).marginTop) + above}px`;
     }
-    const more = height > line + 1;
-    if (more) box.style.setProperty("min-height", `${height}px`, "important");
-    else if (grown) box.style.removeProperty("min-height");
-    grown = more;
+    box.style.setProperty("--message-height", `${height}px`);
     ask();
   }
   let asked = false;
@@ -112,9 +108,7 @@
       let message = null;
       if (box) {
         const { left, top, width, height } = box.getBoundingClientRect();
-        const { color, fontFamily, fontSize } = getComputedStyle(box);
-        if (!grown) line = height;
-        message = { line, left, top, width, height, color, fontFamily, fontSize };
+        message = { left, top, width, height };
       }
       const all = places();
       // One place moves the next, so all of them get their size before the first is read.

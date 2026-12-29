@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import type { IpcResponse } from '../../executor/wire.generated.ts';
-import type { Maker, Sent, Start } from './contracts.ts';
+import type { Maker, Reminded, Sent, Start } from './contracts.ts';
 import { open_record } from './record/index.ts';
 import { create_requests } from './requests/run.ts';
 import { create_worker } from './worker.ts';
@@ -32,10 +32,10 @@ function world(answers: Record<number, string>) {
     now: 0,
     stage: 'needs_count',
     starts: [] as string[],
-    found: null as string | null,
     sent: [] as [number, string][],
     writes: [] as string[],
     chat: [] as string[],
+    reminded: { state: 'reminded', words: 'No answer yet.' } as Reminded,
     start: (): Start => ({ state: 'started', task: 'task' }),
     send: (): Sent => ({ state: 'sent' }),
     /** Runs before each read. */
@@ -57,7 +57,6 @@ function world(answers: Record<number, string>) {
       state.starts.push(name);
       return state.start();
     },
-    find: async () => state.found,
     async send(_task, number, text) {
       state.sent.push([number, text]);
       return state.send();
@@ -71,6 +70,7 @@ function world(answers: Record<number, string>) {
       return answer === undefined ? { state: 'working' } : { state: 'ended', answer };
     },
     look_again_ms: () => 30_000,
+    remind: async () => state.reminded,
     async stop() {},
   };
   const reminders = () => state.sent.filter(([, text]) => NOTHING_CHANGED.test(text));
@@ -115,6 +115,7 @@ function world(answers: Record<number, string>) {
   const chat = { text: (words: string) => void state.chat.push(words), step: () => () => {} };
   return {
     state,
+    maker,
     open,
     turn: (words: string) => open().turn(words, chat, signal),
     chat,
@@ -269,20 +270,11 @@ test('after a stop or at another Stage, nothing more runs and the Worker hears w
 });
 
 // Risk: an unknown start makes a second task that works beside the first one.
-test('an unknown start is looked for, tried one more time, and then fails in words', async () => {
-  const found = world({ 1: 'Good.' });
-  found.state.start = () => {
-    found.state.found = 'late-task';
-    return { state: 'unknown' };
-  };
-  await found.turn('Count.');
-  expect(found.state.starts).toEqual(['name-1']);
-
+test('an unknown start is tried one more time, and then fails in words', async () => {
   const lost = world({});
   lost.state.start = () => ({ state: 'unknown' });
   await expect(lost.turn('Count.')).rejects.toThrow('did not say if a task started, two times');
   expect(lost.state.starts).toEqual(['name-1', 'name-2']);
-  expect(lost.state.now).toBeGreaterThanOrEqual(20 * 60_000);
   expect(lost.state.sent).toEqual([]);
 });
 
@@ -297,7 +289,7 @@ test('a lost answer brings the same message again, with the same number', async 
 
   const limit = world({ 1: 'The count is 4.', 2: 'It is red.' });
   limit.state.failed = 'No plan left.';
-  await expect(limit.turn('Count.')).rejects.toThrow('The cloud refused: No plan left.');
+  await expect(limit.turn('Count.')).rejects.toThrow('No plan left.');
   limit.state.failed = '';
   limit.state.lost.add(1);
   await limit.turn('Paint it red.');
@@ -338,4 +330,49 @@ test('three wrong forms in a row end the turn', async () => {
   cut.state.on_ticket = () => {};
   await cut.turn('Go on.');
   expect(cut.state.sent[1]![1]).toMatch(/wrong form, so nothing ran[^]*Go on\.$/);
+});
+
+// Risk: a start that a person did not allow counts as an unknown start.
+test('without the yes of a person nothing starts, and a very late answer is asked for', async () => {
+  const answers: Record<number, string> = {};
+  const { state, maker, turn } = world(answers);
+  let reason: string | null = 'You did not agree.';
+  maker.cannot_start = async () => reason;
+  await expect(turn('Count.')).rejects.toThrow('You did not agree.');
+  await expect(turn('Again.')).rejects.toThrow('You did not agree.');
+  await expect(turn('Again.')).rejects.toThrow('You did not agree.');
+  expect(state.starts).toEqual([]);
+  reason = null;
+  state.on_read = () => {
+    if (state.now > 60 * 60_000) for (const number of [1, 2, 3, 4]) answers[number] = 'Good.';
+  };
+  await turn('Go on.');
+  expect(state.starts).toHaveLength(1);
+  expect(state.chat).toContain('No answer yet.');
+});
+
+// Risk: the Ticket waits without end for a session that is dead.
+test('a dead task ends the turn, and the next message does not wait for it', async () => {
+  const { state, turn } = world({});
+  state.on_read = () => {
+    if (state.now > 31 * 60_000) state.reminded = { state: 'gone' };
+  };
+  await expect(turn('Count.')).rejects.toThrow('is gone. Restart the Worker.');
+  const ended = state.now;
+  state.send = () => ({ state: 'gone' });
+  await expect(turn('Go on.')).rejects.toThrow('is gone.');
+  expect(state.now).toBe(ended);
+
+  // A Stop, and then a restart: the first look at the old answer already asks.
+  const stopped = world({});
+  const stop = new AbortController();
+  stopped.state.on_read = () => stop.abort();
+  const worker = stopped.open();
+  await expect(worker.turn('Count.', stopped.chat, stop.signal)).rejects.toThrow();
+  await worker.stop();
+  stopped.state.on_read = () => {};
+  stopped.state.reminded = { state: 'refused', words: 'The project is public.' };
+  const before = stopped.state.now;
+  await expect(stopped.turn('Go on.')).rejects.toThrow('The project is public.');
+  expect(stopped.state.now).toBe(before);
 });

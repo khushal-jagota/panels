@@ -11,7 +11,7 @@ export const codex_cloud_driver: AgentDriver<null> = {
     account_name: 'ChatGPT',
     installed_by_person: {
       how: 'It uses Codex. Install Codex on {machine} and sign in there.',
-      page: 'https://github.com/khushal-jagota/panels/blob/main/docs/makers-clouds.md',
+      page: 'https://github.com/regularstaff/regular-staff/blob/main/docs/makers-clouds.md',
     },
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#9db7e8',

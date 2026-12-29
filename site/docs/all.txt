@@ -49,6 +49,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Your other devices (https://regularstaff.com/docs/your-other-devices): Open your Regular Staff from your phone or another computer.
 - More machines (https://regularstaff.com/docs/more-machines): Link your computers together, and your agents work across all of them.
 - Cloud computers (https://regularstaff.com/docs/cloud-computers): Say "run this in the cloud", and the task gets a computer of its own.
+- Claude's cloud and Codex Cloud (https://regularstaff.com/docs/claudes-cloud-and-codex-cloud): A Worker can use the computers of Anthropic or OpenAI, with the plan that you have.
 - Schedules (https://regularstaff.com/docs/schedules): Ask one time, say when, and the job starts without you.
 - Scripts that watch for you (https://regularstaff.com/docs/scripts-that-watch-for-you): Say one time what you wait for, and the work starts soon after it happens.
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
@@ -354,7 +355,7 @@ A new account starts on **Ask before changes**. The agent reads your mail withou
 | **Always allow everything in Gmail** | Nothing asks for this account any more. |
 | **No** | The email does not go out. |
 
-GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**.
+GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**. A Worker in Claude's cloud or Codex Cloud pushes by itself with both choices.
 
 ## Choose how much asks
 
@@ -887,7 +888,7 @@ Address: https://regularstaff.com/docs/install-it
 
 Download the app, press **Set up**, and say what you want done. Your agents start working.
 
-[Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
+[Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg)
 
 The app downloads about 150 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
 
@@ -913,7 +914,7 @@ Choose a new server with a current Linux, for example Ubuntu 24.04 or Debian 13,
 From Windows, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
 
 ```sh
-curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
 ```
 
 It prints a sign-in address. Open it and sign in to Tailscale, or make a free account. At the end, the command prints the address of your Regular Staff. Open that address on a device that uses the same Tailscale account. See Your other devices.
@@ -921,6 +922,8 @@ It prints a sign-in address. Open it and sign in to Tailscale, or make a free ac
 ## Updates
 
 When there is a new version, the app tells you. The Regular Staff that runs your agents changes only when you press **Update**, and work goes on after it.
+
+After an update, a card at the bottom left says **What has changed**. Press it to see what is new. You find the same page later in **Settings**, **Devices**.
 
 ---
 
@@ -1453,6 +1456,8 @@ The answer comes back as a message in the same chat, and also in Review. So you 
 
 At first the chat is in **Focus**, which keeps to what you and the agent say to each other and leaves out most of the work. To see each step, choose **Full**.
 
+When an agent starts a Worker for you, the chat shows the line **Task created** with its name. Press it, and you are with that Worker.
+
 You can also write to a Worker that is done. You find it under **Done** on its Manager's page. You can ask it, for example, why it built something in that way. Its answer stays in its chat and does not come to Review.
 
 ## To say yes, use the button
@@ -1523,9 +1528,11 @@ This works with The Boss, each Manager and each Worker. It works for all that is
 
 ## Fill in what only you know
 
-The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, next to the three posters. You choose a poster, fill in the fields and press **Send**.
+The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, between its words. You fill in the fields and press **Send** under them.
 
-In chat, in Review and under an open page, the reply box shows one tile for each page. Press a tile to see all its answers. Remove it to leave that page out. You can add words and files to the same reply. After you send it, the tiles appear in your message. If you close the chat halfway, they are still there when you open it again on the same device.
+Something larger, such as the three posters with a field for the text of each one, gets its own space in the chat, and a button that opens it on the full screen. Its answers go with your reply: the reply box shows one tile for each page, in the chat, in Review and under an open page. Press a tile to see all its answers. Remove it to leave that page out. You can add words and files, and then press **Send**. The tiles appear in your message.
+
+If an agent asks you first before it acts, as you can choose in Permissions, a short form uses the reply box too, so you see its answers before they go. If you close the chat halfway, your answers are still there when you open it again on the same device.
 
 ## Try it first
 
@@ -2782,7 +2789,7 @@ You set up Fly.io and GitHub once. The agent step is once for each kind of agent
 
 Regular Staff makes one computer for each task or Manager that runs in the cloud. It sleeps when there is nothing to do and wakes when you send a message. The computer of a task goes away when the task is done. The computer of a Manager stays, asleep, while the Manager is archived, and goes away when the Manager moves off it or is deleted.
 
-To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see More machines.
+To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see More machines. To use the computers of Anthropic or OpenAI with your plan, see Claude's cloud and Codex Cloud.
 
 ## What is on it
 
@@ -2797,6 +2804,60 @@ Regular Staff does not delete a computer that holds work which is not pushed. On
 ## What you pay
 
 You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. You see and watch what the computers cost at Fly.io. **Usage** in Regular Staff counts your AI plan.
+
+---
+
+# Claude's cloud and Codex Cloud
+
+Address: https://regularstaff.com/docs/claudes-cloud-and-codex-cloud
+
+A Worker can do its job on the computers of Anthropic or OpenAI, with the Claude or ChatGPT plan that you have. You rent nothing, and your own computer stays free for you.
+
+For example, you tell The Boss: "Make the signup page load faster. Run this task in Codex Cloud." The work comes back to you in the same way as all other work, with the same stages and the same Reviewers.
+
+## Start a task there
+
+Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. You can also choose **Claude's cloud** or **Codex Cloud** in the list of agents, for one type of Worker. AI accounts shows where. Both are only for Workers, and not for The Boss or Managers.
+
+## What you need
+
+Your code is on GitHub, and GitHub is connected in Regular Staff. Projects and code shows how. Then, for the one that you use:
+
+| | Claude's cloud | Codex Cloud |
+| --- | --- | --- |
+| Your plan | Claude | ChatGPT |
+| On the computer that runs the task | Claude Code 2.1.354 or newer, signed in | Codex 0.180.0 or newer, signed in with ChatGPT |
+| Access to your code | Connect GitHub to Claude, on claude.ai/code | Install the [ChatGPT Codex Connector](https://github.com/apps/chatgpt-codex-connector/installations/select_target) on GitHub, for your account and your projects |
+
+If you have several ChatGPT accounts in Regular Staff, Codex Cloud uses the first one.
+
+## The first time with Claude
+
+The chat of the task asks you one time: "May Regular Staff start Claude in the cloud with your account?" Press **Yes, start Claude in the cloud**. Your yes counts for all later tasks on that computer.
+
+Regular Staff then makes two things for you:
+
+- **In your Claude account, a scheduled task** for each project and model. It is switched off and never starts by itself. Regular Staff uses it to start the Worker.
+- **On your GitHub account, the private project `regular-staff-answers`.** The answers of your Workers come back through it. Keep it private, because Regular Staff sends nothing while it is public. If you let Claude see only some of your projects, add this one too.
+
+## What a Worker can do there
+
+- **It pushes its code by itself.** A Worker in Claude's cloud or Codex Cloud can push to GitHub without a question, also if you set GitHub to **Ask before changes** in Connections.
+- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`. If the answers of one project must stay apart, run that project somewhere else, for example on your own computer.
+
+## How it feels different
+
+- **You see the answer, and not each step.** The chat shows what the Worker says at the end of its turn, and what it asks Regular Staff to do.
+- **Your message waits for the end of the turn.** The Worker reads it then.
+- **Stop works a little differently with Claude.** Regular Staff does nothing more that this turn asks for. Claude goes on to the end of its turn, and can still push its code in that time.
+- **It works with text and code.** For work with pictures or other files, use your own computer or a cloud computer.
+- **The model stays the same.** To change it, restart the Worker.
+
+If you close your laptop, the Worker goes on with its turn. What it asks for and the next turn wait until your laptop is open again. For work all night, put your whole staff in the cloud: Does my computer have to stay on?
+
+## Or a computer of its own
+
+A cloud computer is a whole computer for one task or Manager. You pay for it at Fly.io, it runs other agents too, and it works with all kinds of files. Claude's cloud and Codex Cloud need only your plan.
 
 ---
 
@@ -3181,6 +3242,8 @@ The modes have the names that the program itself gives them. Each one says in a 
 
 Claude Code and Codex start in the mode that goes ahead, so you are asked about a plan, a design or a result, and not about each command. In another mode, the question waits for you in Review, and the work goes on after your answer.
 
+A Worker in Claude's cloud or Codex Cloud works on the computers of its maker, so these modes do not count there, and it pushes its code without a question.
+
 When a program asks you first, this goes with it:
 
 - A new or changed command asks once.
@@ -3318,7 +3381,7 @@ Two things come back in their own way: push your code to GitHub, and sign in to 
 
 You see a **Backup failed** notification, or work that was there is gone or does not open.
 
-**Change nothing, and ask first.** Do not move, delete or replace any file in the Regular Staff folder. Write to us on the [support page](https://github.com/khushal-jagota/panels/issues) and say what you see. The page is public, so leave out private things and do not attach your files.
+**Change nothing, and ask first.** Do not move, delete or replace any file in the Regular Staff folder. Write to us on the [support page](https://github.com/regularstaff/regular-staff/issues) and say what you see. The page is public, so leave out private things and do not attach your files.
 
 Going back to a copy is a repair, not an undo. The record returns to the time of the copy, and you lose what you and your agents wrote in it after that. Regular Staff must be stopped while this happens.
 
@@ -3474,7 +3537,7 @@ Your Mac can work too. Say yes when the app asks "Should agents work on this Mac
 
 ## A cloud computer for one task
 
-One task can have a computer of its own in the cloud. Say: "Run this task in the cloud." Regular Staff makes the computer, and it goes away when the task is done. If you close your laptop, it goes on for a time with the step that is running, and the next step starts when your laptop is open again. See Cloud computers.
+One task can have a computer of its own in the cloud. Say: "Run this task in the cloud." Regular Staff makes the computer, and it goes away when the task is done. If you close your laptop, it goes on for a time with the step that is running, and the next step starts when your laptop is open again. See Cloud computers. With a Claude or ChatGPT plan, a task can also use the computers of Anthropic or OpenAI. See Claude's cloud and Codex Cloud.
 
 ## On your Mac
 
@@ -3655,7 +3718,7 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 
 - **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. Permissions shows how to choose what it can reach.
 - **See each change before it goes in.** Tell The Boss: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
-- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**.
+- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**. Workers in Claude's cloud or Codex Cloud push without that question, so give such a project to a Worker on your own computer.
 
 When you add the Coding package, its Manager asks what must always wait for you. That is a good time to say all this.
 
@@ -4650,7 +4713,7 @@ If only your device lost the connection, your agents go on working.
 
 Tell The Boss what you see. It can look at the work and restart a Worker that stopped.
 
-If The Boss cannot answer either, [write to us on GitHub](https://github.com/khushal-jagota/panels/issues). Say what you did, what you saw and what you expected. That page is public, so leave out names, code and keys, also in pictures.
+If The Boss cannot answer either, [write to us on GitHub](https://github.com/regularstaff/regular-staff/issues). Say what you did, what you saw and what you expected. That page is public, so leave out names, code and keys, also in pictures.
 
 ---
 
@@ -4659,6 +4722,13 @@ If The Boss cannot answer either, [write to us on GitHub](https://github.com/khu
 Address: https://regularstaff.com/docs/what-is-new
 
 What you can do now, with the newest first.
+
+## 30 December 2026
+
+- **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See Claude's cloud and Codex Cloud.
+- **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See Answer with a press.
+- **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See Talk to an agent.
+- **See what is new after each update.** A card at the bottom left opens **What has changed**. See Install it.
 
 ## 27 December 2026
 
@@ -4784,4 +4854,4 @@ Not you, for now:
 - **Script.** A small program of an agent that looks at a connected account on a timer. See Scripts that watch for you.
 - **Machine.** A computer that your agents work on. See More machines.
 - **Home.** Where your Regular Staff lives and your work is kept: your Mac, or your server in the cloud. See Does my computer have to stay on?
-- **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See Install it and Cloud computers.
+- **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See Install it and Cloud computers. **Claude's cloud** and **Codex Cloud** are the computers of Anthropic and OpenAI. See Claude's cloud and Codex Cloud.
