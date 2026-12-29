@@ -2,9 +2,9 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
 
-const { routeLink, userJustActed, USER_ACTION_WINDOW_MS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'link_routing.js'));
+const { routeLink, userJustActed, USER_ACTION_WINDOW_MS } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'link_routing.js'));
 
-const { pageMayUse } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'page_permissions.js'));
+const { pageMayUse } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'page_permissions.js'));
 
 const clicked = { serverAddress: 'https://panels.test', screensUrl: 'panels://app/', userJustActed: true };
 const scripted = { ...clicked, userJustActed: false };

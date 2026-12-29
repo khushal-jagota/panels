@@ -63,7 +63,7 @@ test('test_video_upload_early_send_and_native_range_playback', async ({
     await page.waitForTimeout(50);
   }
   expect(heldTransfers.length).toBe(1);
-  const evidence = process.env.PANELS_UI_PROOF_DIR ?? testInfo.outputPath('video-upload');
+  const evidence = process.env.REGULAR_STAFF_UI_PROOF_DIR ?? testInfo.outputPath('video-upload');
   mkdirSync(evidence, { recursive: true });
   await page.screenshot({ path: join(evidence, 'video-early-send-pending.png'), fullPage: true });
   const transferResponse = page.waitForResponse(

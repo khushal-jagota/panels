@@ -253,7 +253,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   const ticketSelector = `section[data-screen="ticket"][data-ticket-id="${ticketId}"]`;
   const context = await newContext();
   const page = await openPage(context, server, `#/workspace/${ticketId}`, ticketSelector);
-  const evidence = process.env.PANELS_TICKET_EVIDENCE_DIR || undefined;
+  const evidence = process.env.REGULAR_STAFF_TICKET_EVIDENCE_DIR || undefined;
   await openTicketField(page, 'what_changes');
   await page.evaluate(() => {
     (window as unknown as TestWindow).__artifactInPlaceMarker = 'kept';
@@ -526,7 +526,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
     ),
   ).toBe(true);
 
-  const evidence = process.env.PANELS_TICKET_EVIDENCE_DIR;
+  const evidence = process.env.REGULAR_STAFF_TICKET_EVIDENCE_DIR;
   if (evidence) {
     mkdirSync(evidence, { recursive: true });
     await page.screenshot({ path: join(evidence, 'proposal-artifact-after-transfer.png'), fullPage: true });

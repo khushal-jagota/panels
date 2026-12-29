@@ -1,7 +1,7 @@
-// Shared read-only harness. Blocks every non-GET request and logs it, unless PANELS_ALLOW_WRITES=1 on a 127.0.0.1 server.
+// Shared read-only harness. Blocks every non-GET request and logs it, unless REGULAR_STAFF_ALLOW_WRITES=1 on a 127.0.0.1 server.
 // Headless only: Playwright's headless shell, never a visible window. Install with `npm ci` in this folder.
-// PANELS_PLAYWRIGHT=<folder of an installed playwright> uses that copy and its browser, for a machine that already has one.
-const { chromium } = require(process.env.PANELS_PLAYWRIGHT || 'playwright');
+// REGULAR_STAFF_PLAYWRIGHT=<folder of an installed playwright> uses that copy and its browser, for a machine that already has one.
+const { chromium } = require(process.env.REGULAR_STAFF_PLAYWRIGHT || 'playwright');
 const { BASE, allowWrites, file } = require('./config.cjs');
 async function open({ profile, viewport = { width: 1440, height: 900 } } = {}) {
   const args = [];

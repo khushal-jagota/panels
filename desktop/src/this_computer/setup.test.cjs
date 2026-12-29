@@ -11,15 +11,15 @@ const { join } = require('node:path');
 
 // These fixtures describe a Mac even on the Linux test runner.
 Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
-const { ThisMacQuestion } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/question.js'));
-const { canJoinHome, removeSetupLeftovers, ThisMacSetup } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/setup.js'));
+const { ThisMacQuestion } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/question.js'));
+const { canJoinHome, removeSetupLeftovers, ThisMacSetup } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/setup.js'));
 const MARK = 'installation-unfinished.json';
 
 /** The installer stand-in records its request and answers as the test asks. */
 const INSTALLER = `
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const request = JSON.parse(readFileSync(0, 'utf8'));
-const folder = process.env.PANELS_TEST_SETUP_FOLDER;
+const folder = process.env.REGULAR_STAFF_TEST_SETUP_FOLDER;
 writeFileSync(folder + '/folder-names-installer', String(existsSync('installer-' + process.pid)));
 writeFileSync(folder + '/request.json', JSON.stringify(request));
 console.log('Starting Regular Staff.');
@@ -50,8 +50,8 @@ function fixture(t, system = 'darwin') {
 
   const root = join(folder, 'PanelsHome');
   const changed = {
-    PANELS_THIS_MAC_TEST_ROOT: root, PANELS_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
-    PANELS_TEST_SETUP_FOLDER: folder, SHELL: '',
+    REGULAR_STAFF_THIS_MAC_TEST_ROOT: root, REGULAR_STAFF_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
+    REGULAR_STAFF_TEST_SETUP_FOLDER: folder, SHELL: '',
   };
   const before = Object.fromEntries(Object.keys(changed).map((name) => [name, process.env[name]]));
   Object.assign(process.env, changed);
@@ -154,7 +154,7 @@ test('setup hands the checked release to its installer, and shows what the insta
   mac.githubAnswers(new Response('', { status: 403 }));
   assert.match((await mac.setup.start()).problem, /\(403\)/);
   // An installed app can download a newer runtime. Only a legacy join takes a host Node.
-  const { linux } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/linux.js'));
+  const { linux } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/linux.js'));
   const payload = join(mac.folder, 'payload');
   const bundled = join(payload, 'node/bin/node');
   const fs = require('node:fs');
@@ -278,8 +278,8 @@ test('setup opens the server that is active in any folder, or offers the address
   assert(existsSync(join(mac.root, 'data/planner.db')));
 
   // The Linux install command leaves the unit when the home is off.
-  const { linux } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/linux.js'));
-  const current = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/system.js'));
+  const { linux } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/linux.js'));
+  const current = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/system.js'));
   const units = join(mac.folder, '.config/systemd/user');
   mkdirSync(units, { recursive: true });
   const service = 'com.panels.test.setup.service';
@@ -292,9 +292,9 @@ test('setup opens the server that is active in any folder, or offers the address
   assert.equal(mac.setup.view().homeOff, true);
   mac.servers['http://127.0.0.1:48123'] = 'here';
   assert.equal((await start()).address, 'http://127.0.0.1:48123');
-  delete process.env.PANELS_THIS_MAC_TEST_ROOT;
-  delete process.env.PANELS_THIS_MAC_TEST_SERVICE;
-  for (const system of [linux, require(join(process.env.PANELS_DESKTOP_TEST_BUILD,'this_computer/mac.js')).mac]) {
+  delete process.env.REGULAR_STAFF_THIS_MAC_TEST_ROOT;
+  delete process.env.REGULAR_STAFF_THIS_MAC_TEST_SERVICE;
+  for (const system of [linux, require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD,'this_computer/mac.js')).mac]) {
     const isMac = system !== linux;
     const directory = join(mac.folder,isMac ? 'Library/Application Support' : '.local/share');
     const root = join(directory,isMac ? 'RegularStaff' : 'regular-staff-home');
