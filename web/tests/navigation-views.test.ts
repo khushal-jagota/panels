@@ -107,13 +107,20 @@ describe('bounded navigation owner',()=>{
       expect(owner.getState()).toMatchObject({connection:'subscribed',health:null,effective:{runtimeCurrent:true}});
     } finally {owner.dispose();}
   });
-  it('advances a checkpoint without selector work and publishes changed content',async()=>{
+  it('discards stale page reads at a checkpoint without notifying selectors and publishes changed content',async()=>{
     const {owner,connections}=fixture();let notifications=0;const stop=owner.subscribe(()=>notifications++);
     try{
       const started=owner.start();const source=connections[0];const initial=snapshot(source.request);source.send(initial);await started;
+      const live=owner.getState();
+      await owner.readAhead([ticketsCardWindow({kind:'manager',id:'garden'},'assigned',4,true)]);
+      expect(owner.aheadView()?.runtimeCurrent).toBe(true);
+      expect(owner.getState()).toBe(live);
+      expect(owner.getRequest()).toBe(source.request);
+      expect(connections).toHaveLength(1);
       const before=notifications;
       const checkpoint={...initial,event:'checkpoint' as const,previous_coverage:initial.coverage,coverage:{...continuity,revision:'1'}};
       source.send(checkpoint);
+      expect(owner.aheadView()).toBeUndefined();
       expect(notifications).toBe(before);expect(owner.getState().publication!.continuity.revision).toBe('1');
       source.send({...checkpoint,event:'patch',previous_coverage:checkpoint.coverage,coverage:{...continuity,revision:'2'},content_version:'two',previous_content_version:'one',upserts:[{kind:'project',id:'p',value:{name:'two'}}],evictions:[],windows:[],counts:initial.content.counts,working_tickets:[]});
       expect(owner.getState().publication!.continuity.revision).toBe('2');
