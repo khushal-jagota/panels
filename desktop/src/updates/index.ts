@@ -9,17 +9,24 @@ import { BLOCKED_RETRY_MS, CHECK_INTERVAL_MS, NO_WINDOW_DELAY_MS, QUIT_CHECK_LIM
 import type { ShellUpdates, VerifiedDesktopUpdate } from './contracts';
 import { windowlessInstall } from './lifecycle';
 import { removeOldDownloads } from './old_downloads';
-import { DesktopReleaseSource, prepareNativeInstall } from './package';
+import { DesktopReleaseSource, prepareNativeInstall, type PackageUpdater } from './package';
 
 export const SETUP_RUNNING = 'Setup is still running. Try the update again when it ends.';
+
+const macPackage: PackageUpdater = {
+  source: () => new DesktopReleaseSource(),
+  install: prepareNativeInstall,
+  restart: () => autoUpdater.quitAndInstall(),
+};
 
 export function startShellUpdates(
   serverAddress: () => string | null,
   runActive: () => boolean,
   confirmationOpen: () => boolean,
   setupRunning: () => boolean,
+  packages: PackageUpdater = macPackage,
 ): ShellUpdates {
-  const source = new DesktopReleaseSource();
+  const source = packages.source();
   let verified: VerifiedDesktopUpdate | null = null;
   let offered = false;
   let issue: Error | null = null;
@@ -142,13 +149,13 @@ export function startShellUpdates(
         // Another handoff first deletes the copy that macOS holds, so use that copy again.
         if (staged !== candidate.version) {
           staged = null;
-          await prepareNativeInstall(candidate);
+          await packages.install(candidate);
           staged = candidate.version;
           console.info(`Desktop update: macOS staged ${candidate.version}`);
         }
         if (windowOpened()) return false;
         quittingForInstall = true;
-        if (relaunch) autoUpdater.quitAndInstall();
+        if (relaunch) packages.restart();
         else app.quit();
         return true;
       } catch (error) {
@@ -227,7 +234,7 @@ export function startShellUpdates(
     // replace the provider state used by its download.
     checkForOffer: async signal => {
       const report = reporter();
-      try { return (await new DesktopReleaseSource().latest(signal)) !== null; }
+      try { return (await packages.source().latest(signal)) !== null; }
       catch (error) {
         if (!stopped) reportCheck(error, report);
         logError(error);
