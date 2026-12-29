@@ -328,19 +328,20 @@ export function filing_instructions(structure: ProposalStructure): string {
 }
 
 /** What the Worker reads on a stage where it designs the card itself. */
-export const CARD_INSTRUCTIONS = `**Design this proposal for its task. Do not file plain text out of habit.** First settle what the reader decides here and what they must see for that. Then read \`panels structure schema --for proposal\`. It says how to draw the card and how to file it with \`panels ticket propose --card\`. Draw the card that shows it fastest:
+export const CARD_INSTRUCTIONS = `**Write this proposal so that the User understands it in one read, from top to bottom.** They did not see your work. Tell it as you would tell a colleague who was not in the room, in full sentences and in this order:
 
-- **Options:** side by side, your pick marked, a button for each.
-- **A plan or a change:** before and after, drawn.
-- **A cause:** the steps from the cause to what the person saw, as a small picture.
-- **A build:** the thing itself first, live or as a film or picture, large enough to judge.
-- **Findings:** the few that matter, with the picture or number that proves them. Fold the rest.
+1. What this is about: what they asked for or what is wrong today, and why it matters to them.
+2. What you propose or found. Say what a thing is before you use its name.
+3. What gets worse, each open fault, and what you did not check.
+4. What you need from them, and what happens if they approve.
 
-In plain text, pictures stand together below the words. If a picture must stand beside its words, draw a card.
+First read what the User said last. Ask only what they left open.
 
-Look at it with \`panels structure preview\`, also on the phone, and correct it. Only a proposal of one to three sentences stays plain text.
+**Keep the whole card under three phone screens.** All that they see counts, also pictures, lists and samples. Show only what they must see to decide, and put the rest in a fold. To make it shorter, say fewer things. Do not clip your sentences.
 
-The reader must see at once what this is and what they decide, and be done in about a minute. Use fewer words than plain text needs. No big blocks of text, no part that says nothing, nothing fixed while the page scrolls. Keep every open fault and doubt, and add no new claim or question.`;
+A picture, a live page or a table comes directly after the sentence that introduces it, never before it or beside it. In plain text, Regular Staff moves all pictures below the last word. So if a picture belongs between your words, draw a card: \`panels structure schema --for proposal\` says how to draw it and how to file it with \`panels ticket propose --card\`. \`panels structure preview\` shows it, also on the phone, and counts the phone screens.
+
+Before you file, read it once as the User. Correct each word or picture that comes before you explained it. Keep every open fault and doubt, and add no new claim or question.`;
 
 /** What the agent reads when Panels still has its last text. */
 export function change_instructions(structure: ProposalStructure, field: string): string {

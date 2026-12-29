@@ -237,8 +237,8 @@ test('a07_closeout_routing', () => {
     ).model_text;
   };
   expect(step(null)).toContain('Regular Staff accepts the proposal automatically.');
-  // A design costs the Worker a minute, so only a review by the User asks for one.
-  const asks = 'Design this proposal for its task';
+  // Without an explicit design, the prompt depends on the Reviewer and the stage parts.
+  const asks = 'Write this proposal so that the User understands it in one read';
   const structure = [{ id: 'words', kind: 'text', label: 'Words', guidance: 'All.' }];
   expect(step(OWNER)).toContain(asks);
   expect(step(null)).not.toContain(asks);
