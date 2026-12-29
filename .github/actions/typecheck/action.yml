@@ -1,6 +1,9 @@
 name: Check merged sources
 description: Check test limits, inventory and types on the merged tree.
 inputs:
+  base:
+    description: Verified staging parent of the tested merge
+    required: false
   approved-head:
     description: Revision approved for a test limit increase
     required: false
@@ -9,7 +12,7 @@ runs:
   steps:
     - name: Check approval for test limits
       env:
-        PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PANELS_BASE_SHA: ${{ inputs.base || github.event.pull_request.base.sha }}
         PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         PANELS_TEST_CEILING_APPROVED_HEAD: ${{ inputs.approved-head }}
       shell: bash
@@ -23,7 +26,7 @@ runs:
     - name: Record merged source
       env:
         PANELS_MERGED_SHA: ${{ github.sha }}
-        PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PANELS_BASE_SHA: ${{ inputs.base || github.event.pull_request.base.sha }}
         PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       shell: bash
       run: |
@@ -31,7 +34,7 @@ runs:
         test "$checked_sha" = "$PANELS_MERGED_SHA"
         printf 'Merged revision: %s\n' "$checked_sha"
         printf 'Merged tree: %s\n' "$(git rev-parse 'HEAD^{tree}')"
-        printf 'Event base revision: %s\n' "$PANELS_BASE_SHA"
+        printf 'Comparison base revision: %s\n' "$PANELS_BASE_SHA"
         printf 'Event head revision: %s\n' "$PANELS_HEAD_SHA"
     - name: Install dependencies
       shell: bash

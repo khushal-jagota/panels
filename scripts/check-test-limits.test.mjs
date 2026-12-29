@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -31,12 +31,12 @@ test('only an unchanged staging release inherits test limit approval', t => {
   const pin = commit(raised, start, topic);
   git('update-ref', 'refs/remotes/origin/staging', commit(raised, pin));
 
-  function check(head, contents, target, approval = '') {
-    git('update-ref', 'HEAD', commit(contents, base, head));
+  function check(head, contents, target, approval = '', comparison = base, parent = base) {
+    git('update-ref', 'HEAD', commit(contents, parent, head));
     const result = spawnSync(process.execPath, [fileURLToPath(new URL('./check-test-limits.mjs', import.meta.url))], {
       cwd, encoding: 'utf8',
       env: { ...process.env, GITHUB_BASE_REF: target, PANELS_HEAD_SHA: head,
-        PANELS_BASE_SHA: base, PANELS_TEST_CEILING_APPROVED_HEAD: approval },
+        PANELS_BASE_SHA: comparison, PANELS_TEST_CEILING_APPROVED_HEAD: approval },
     });
     if (result.status !== 0) assert.match(result.stderr, /need separate Chief approval/);
     return result.status;
@@ -47,6 +47,22 @@ test('only an unchanged staging release inherits test limit approval', t => {
   assert.equal(check(commit(raised, topic, base), raised, 'main'), 1);
   assert.equal(check(release, raised, 'staging', topic), 1);
   assert.equal(check(release, raised, 'staging', release), 0);
+  // The event still names the old staging limit after a separately approved increase.
+  function select(parent) {
+    git('update-ref', 'HEAD', commit(raised, parent, base));
+    const output = join(cwd, 'selection');
+    writeFileSync(output, '');
+    execFileSync(process.execPath, [fileURLToPath(new URL('./select-checks.mjs', import.meta.url))], {
+      cwd, env: { ...process.env, BASE_SHA: start, HEAD_SHA: base, GITHUB_RUN_ATTEMPT: '1',
+        GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(cwd, 'summary') },
+    });
+    return readFileSync(output, 'utf8').match(/^base=(.+)$/m)?.[1];
+  }
+  assert.equal(select(topic), undefined);
+  const comparison = select(pin);
+  assert.equal(comparison, pin);
+  assert.equal(check(base, raised, 'staging', '', comparison, pin), 0);
   const changed = tree(3);
+  assert.equal(check(base, changed, 'staging', '', comparison, pin), 1);
   assert.equal(check(commit(changed, pin, base), changed, 'main'), 1);
 });
