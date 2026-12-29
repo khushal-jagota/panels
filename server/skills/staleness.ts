@@ -43,7 +43,7 @@ export function ticket_create_examples(text: string): Record<string, unknown>[] 
     while (body.length && !body.at(-1)!.trim()) body.pop();
     if (body.length < 3) continue;
     const command =
-      /^panels[ \t]+ticket[ \t]+create[ \t]+--input-json[ \t]+-[ \t]+<<(['"])([A-Za-z_][A-Za-z_0-9]*)\1[ \t]*$/.exec(
+      /^(?:panels|staff)[ \t]+ticket[ \t]+create[ \t]+--input-json[ \t]+-[ \t]+<<(['"])([A-Za-z_][A-Za-z_0-9]*)\1[ \t]*$/.exec(
         body[0],
       );
     if (!command || body.at(-1) !== command[2] || body.slice(1, -1).includes(command[2])) continue;
@@ -119,14 +119,14 @@ export function stale_references(sql: ReadSql): StaleReference[] {
   };
   for (const [name, source] of Object.entries(read_all_skill_sources(sql))) {
     examples(name, source);
-    for (const match of source.matchAll(/`panels ([^`]{0,200}?)`/gs)) {
+    for (const match of source.matchAll(/`(panels|staff) ([^`]{0,200}?)`/gs)) {
       const words: string[] = [];
-      for (const word of match[1].split(/\s+/).filter(Boolean)) {
+      for (const word of match[2].split(/\s+/).filter(Boolean)) {
         if (/^[-<[.(…]/.test(word)) break;
         words.push(word);
       }
       if (words.length && !command_resolves(words, commands))
-        add(name, 'command', `panels ${words.join(' ')}`);
+        add(name, 'command', `${match[1]} ${words.join(' ')}`);
     }
     if (name !== 'probe-worker') {
       for (const match of source.matchAll(/needs(?:\\_|_)([a-z](?:[a-z]|\\_|_)*)/g)) {

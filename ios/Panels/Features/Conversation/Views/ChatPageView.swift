@@ -34,8 +34,8 @@ struct ChatPageView: View {
             SealedHTMLView(frame: frame, title: title, answersName: page.link.name, holds: .page, isFull: $isFull, isHere: isHere,
                            read: { _ in try await store.client.messagePage(page.link) }) { EmptyView() }
                 .environment(\.answersScope, owner == nil ? nil : page.scope)
-            if let owner, frame.answersKind == .form || page.pressWaits {
-                AnswersBar(scope: page.scope, page: page.link.address, owner: owner, chatPage: page)
+            if page.answered != nil {
+                Label("Sent", systemImage: "checkmark").panelsScaledFont(size: 13)
             } else if let error = page.error {
                 Text(error).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
             }
@@ -44,12 +44,14 @@ struct ChatPageView: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("chat-page")
         .onChange(of: page.answered, initial: true) { _, answered in frame.lockedAnswers = answered }
         .task(id: "\(page.isSaved)|\(store.connectionSession)") { await page.readSaved(store.client) }
+        .onChange(of: owner, initial: true) { _, owner in
+            if case .reviewMessage = dock { page.inReview = true }
+            page.answersTo = owner.map { ($0, store.client) }
+        }
+        .onChange(of: owner != nil && frame.answersKind == .form, initial: true) { _, active in page.offerForm(active) }
         .onAppear {
             page.views.removeAll { $0 == me }
             page.views.append(me)
-            // Review sends only from the app's Send answers button.
-            if case .reviewMessage = dock { page.answersTo = nil }
-            else { page.answersTo = owner.map { ($0, store.client) } }
             look()
         }
         .onDisappear {

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { INSTALLED_NAMES } from '../installation_names';
+import { every_form, INSTALLED_NAMES } from '../installation_names';
 import type { System } from './system';
 
 /** A home in its usual place, as `scripts/panels_install.py` makes it. */
@@ -13,7 +13,7 @@ export const linux: System = {
   homePackage: 'linux_home',
   machinePackage: 'linux_executor',
   joinEntry: 'server/environments/linux_executor/join_main.ts',
-  joinPaths: () => [machineRoot(), unit(INSTALLED_NAMES.linux_joined_machine_service.newest)],
+  joinPaths: () => [...every_form(INSTALLED_NAMES.linux_joined_machine_folder).map(machineRoot), ...every_form(INSTALLED_NAMES.linux_joined_machine_service).map(unit)],
   hasMachine: () => linux.joinPaths().some(existsSync),
   joinOptions: ({ node, payload }) => ({
     root: machineRoot(), isolated_providers: false,
@@ -46,7 +46,7 @@ export const linux: System = {
     const nearby = (folder: string, prefix: string) => existsSync(folder) && readdirSync(folder).some(name => name.startsWith(prefix));
     try {
       return nearby(dirname(root), basename(root)) || nearby(dirname(root), INSTALLED_NAMES.installer_hidden_folder_prefix.newest)
-        || nearby(unit(''), linux.service) || linux.hasMachine() || existsSync(join(homedir(), INSTALLED_NAMES.command.newest));
+        || every_form(INSTALLED_NAMES.home_service).some(name => nearby(unit(''), name)) || linux.hasMachine() || existsSync(join(homedir(), INSTALLED_NAMES.command.newest));
     } catch { return true; }
   },
   runtime(payload, revision, machine) {
@@ -95,7 +95,7 @@ export const linux: System = {
 };
 
 const unit = (name: string) => join(homedir(), '.config/systemd/user', name);
-function machineRoot(): string {
+function machineRoot(folder: string = INSTALLED_NAMES.linux_joined_machine_folder.newest): string {
   const data = process.env.XDG_DATA_HOME;
-  return join(data && isAbsolute(data) ? data : join(homedir(), '.local/share'), INSTALLED_NAMES.linux_joined_machine_folder.newest);
+  return join(data && isAbsolute(data) ? data : join(homedir(), '.local/share'), folder);
 }

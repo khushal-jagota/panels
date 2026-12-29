@@ -1,3 +1,6 @@
+import { read_presence } from '../executor/home_presence_store.ts';
+import { conversation_machine_id } from '../machines/conversation_machine.ts';
+import { skill_text } from './agent_text.ts';
 import { is_new_skill_name } from './new_name.ts';
 import { realpathSync, rmSync } from 'node:fs';
 import { is_record } from '../core/records.ts';
@@ -25,13 +28,29 @@ import {
 import { with_skill_publication_lock, atomic_replace_text } from './files.ts';
 export { parse_skill, normalize_skill_patch } from './logic.ts';
 export { with_skill_publication_lock } from './files.ts';
-export function read_skill(sql: ReadSql, name: string): ManagedSkill {
-  return parse_skill(read_skill_source(sql, name), name);
+// The settings editor reads the saved bytes. Only agent reads get the machine's wording.
+export function read_skill_view(
+  sql: ReadSql,
+  { conversationId, name }: { conversationId: string | null; name?: string },
+) {
+  const machine = conversationId && conversation_machine_id(sql, conversationId);
+  const lease = machine ? read_presence(sql, machine)?.lease : null;
+  const staff = conversationId
+    ? lease?.staff_command === true && !lease.admission_stopped
+    : undefined;
+  return name === undefined ? read_skills_home(sql, staff) : read_skill(sql, name, staff);
 }
-export function read_skills_home(sql: ReadSql): { skills: ManagedSkill[] } {
+export function read_skill(sql: ReadSql, name: string, staff?: boolean): ManagedSkill {
+  const source = read_skill_source(sql, name);
+  return parse_skill(staff === undefined ? source : skill_text(name, source, staff), name);
+}
+export function read_skills_home(sql: ReadSql, staff?: boolean): { skills: ManagedSkill[] } {
   return {
     skills: read_skill_source_rows(sql).map(({ skill_name, source_text }) =>
-      parse_skill(source_text, skill_name),
+      parse_skill(
+        staff === undefined ? source_text : skill_text(skill_name, source_text, staff),
+        skill_name,
+      ),
     ),
   };
 }

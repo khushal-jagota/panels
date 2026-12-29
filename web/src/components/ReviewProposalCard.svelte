@@ -1,7 +1,7 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
-  import SkeletonRegion from "./SkeletonRegion.svelte";
+  import LoadingShape from "./LoadingShape.svelte";
   /** One waiting proposal, as a card.
    *
    * This is the ask itself — the Ticket's title, its recap,
@@ -229,8 +229,9 @@
   {/if}
 {/snippet}
 
-<SkeletonRegion shape="block" loading={waitingForDetail} loadingText="Loading approval...">
-{#if readError}
+{#if waitingForDetail}
+  <div class="approval-loading" role="status" aria-busy="true" aria-label="Loading approval"><LoadingShape /></div>
+{:else if readError}
   <div>
     <ErrorLine error={readError} />
     {#if title !== null}<div class="quiet-line">{linkLabels(title)}</div>{/if}
@@ -324,7 +325,6 @@
   {/if}
 {/if}
 
-</SkeletonRegion>
 <!-- While the approval loads or is being refreshed, the queue's own actions (Skip, Open ticket)
      stay at hand at the right: they never wait on the proposal. -->
 {#if !readError && !cardDetail && (!healthyDetail || (!manifestMissingWorkerType && isStale(healthyDetail)))}
@@ -334,6 +334,7 @@
 {/if}
 
 <style>
+  .approval-loading { height:160px; }
   /* An error state's actions about the queue sit at the right, like every button row. */
   .review-card-actions { display:flex; align-items:center; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-3); }
 </style>

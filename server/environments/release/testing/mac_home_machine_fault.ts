@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFile, realpath } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
@@ -10,7 +11,12 @@ import type { DarwinHomeJob } from '../../updates/darwin/contracts.ts';
 import { accepted_lease } from '../../linux_executor/logic/lease.ts';
 
 const execute = promisify(execFile);
-export async function published_mac_home_fault(base: string, service: string, predecessor: string) {
+export async function published_mac_home_fault(
+  base: string,
+  root: string,
+  service: string,
+  predecessor: string,
+) {
   // This shipped coordinator requires a live candidate supervisor to roll back.
   // Later releases exercise the same failed-start case as Linux.
   if (process.platform !== 'darwin') return null;
@@ -27,8 +33,8 @@ export async function published_mac_home_fault(base: string, service: string, pr
   assert.equal(inputs.predecessor.sha, predecessor);
   assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
   assert.ok((await realpath(base)).startsWith((await realpath(process.env.RUNNER_TEMP!)) + sep));
-  assert.equal(service, 'com.panels.first-install-proof');
-  const root = join(base, 'installed');
+  assert.equal(service, 'com.panels.home');
+  assert.equal(root, join(homedir(), 'Library/Application Support/PanelsHome'));
   const machine = join(root, 'machine');
   const state = join(machine, 'data');
   const identity = join(state, 'identity.json');

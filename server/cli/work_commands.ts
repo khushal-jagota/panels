@@ -1,3 +1,5 @@
+import { CLI_COMMAND } from './command_name.ts';
+import { skill_text } from '../skills/agent_text.ts';
 import { resolve } from 'node:path';
 import { CHIEF_LABEL, reviewerLabel } from '../shared/identity.ts';
 import { agentReviewerChoice } from '../shared/agentReviewer.ts';
@@ -263,7 +265,7 @@ function emit_record(
     if (review_questions.length) projection.review_questions = review_questions;
   } catch (error) {
     const no_route = (requested ?? []).includes('rejection')
-      ? 'Revision feedback arrives in the Worker prompt. No panels command reads it.'
+      ? `Revision feedback arrives in the Worker prompt. No ${CLI_COMMAND} command reads it.`
       : undefined;
     return fail_validation(inv, (error as Error).message, { no_route });
   }
@@ -408,11 +410,20 @@ async function ticket_parts(
     );
   }
   const workflow = data.workflow;
+  const guide = (text: string) =>
+    skill_text(workflow.specialist_skill, text, CLI_COMMAND === 'staff');
   parts.set(
     'workflow',
     part(
       worker_view && workflow.stages
-        ? { ...workflow, stages: workflow.stages.map(worker_stage) }
+        ? {
+            ...workflow,
+            guidance: workflow.guidance && guide(workflow.guidance),
+            stages: workflow.stages.map((stage: Parameters<typeof worker_stage>[0]) => ({
+              ...worker_stage(stage),
+              instructions: stage.instructions && guide(stage.instructions),
+            })),
+          }
         : workflow,
     ),
   );
@@ -487,7 +498,7 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
   if (has(data, 'decision'))
     human.decision = decision_line(
       data.decision,
-      `panels ticket show ${named ? `${named} ` : ''}--decision`,
+      `${CLI_COMMAND} ticket show ${named ? `${named} ` : ''}--decision`,
     );
   if (inv.values.decision)
     return emit_record(
@@ -558,11 +569,11 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     detail.workflow.stages.find((candidate: Body) => candidate.id === stage)?.gating_field ?? null;
   if (field === null)
     fail_validation(inv, `ticket in ${scalar(stage)} has nothing to approve`, {
-      no_route: 'No panels approval call is available for this Ticket.',
+      no_route: `No ${CLI_COMMAND} approval call is available for this Ticket.`,
     });
   if (detail.pending_proposal === null || detail.pending_proposal.field !== field)
     fail_validation(inv, `no pending ${scalar(field)} proposal`, {
-      no_route: 'No panels approval call is available until a proposal exists.',
+      no_route: `No ${CLI_COMMAND} approval call is available until a proposal exists.`,
     });
   const proposal_id = v.proposal_id ?? detail.pending_proposal.proposal_id;
   if (scalar(proposal_id) !== scalar(detail.pending_proposal.proposal_id))
@@ -601,7 +612,7 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     v.as_json,
     `${scalar(tid)} approved ${scalar(field)}` +
       (own_note
-        ? `. The Ticket is Done. No agent receives your note. It stays in the Ticket: panels ticket show ${scalar(tid)} --decision`
+        ? `. The Ticket is Done. No agent receives your note. It stays in the Ticket: ${CLI_COMMAND} ticket show ${scalar(tid)} --decision`
         : ''),
   );
 }
@@ -765,7 +776,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
   const requested = record_parts(inv, positional);
   if (requested?.includes('page'))
     fail_validation(inv, 'page is not a part of manager show', {
-      recovery: 'panels page show --manager MANAGER_ID',
+      recovery: `${CLI_COMMAND} page show --manager MANAGER_ID`,
     });
   const data = await send(inv, 'GET', '/api/managers', { params: { detail: 'full', id } });
   require_current_server(inv, has(data, 'ticket_needs'));
@@ -791,8 +802,8 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
       ? account_id
       : await account_name(inv, account_id);
   Object.assign(header, {
-    page_read: `panels page show --manager ${id}`,
-    page_edit: `panels page edit --manager ${id}`,
+    page_read: `${CLI_COMMAND} page show --manager ${id}`,
+    page_edit: `${CLI_COMMAND} page edit --manager ${id}`,
   });
   header.tickets = need_counts_display(response_field(inv, data, 'ticket_needs'));
   const parts: RecordParts = new Map([['recap', part(data.recap)]]);
@@ -863,14 +874,16 @@ async function order_review_cards(inv: Invocation): Promise<CommandResult> {
   return emit(
     data,
     as_json,
-    oldest_first ? 'Review is oldest first again.' : 'Order saved. Run panels review to see it.',
+    oldest_first
+      ? 'Review is oldest first again.'
+      : `Order saved. Run ${CLI_COMMAND} review to see it.`,
   );
 }
 async function recap(inv: Invocation): Promise<CommandResult> {
   const self = caller(inv);
   if (self === null)
     return fail_validation(inv, 'recap needs an agent identity (PLAN_ACTOR and its id)', {
-      no_route: 'No panels call writes a recap without an agent identity.',
+      no_route: `No ${CLI_COMMAND} call writes a recap without an agent identity.`,
     });
   const text = await read_text(inv, { inline: 'message', label: 'recap' });
   const json_body = { recap: text };
@@ -1722,10 +1735,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         if (['refused', 'uncertain', 'failed'].includes(fate)) {
           const reason = startup.refusal_reason || startup.error;
           if (reason) human += ` ${scalar(reason)}`;
-          human += `\nThe manager is saved. Inspect: panels manager show ${scalar(data.id)}`;
+          human += `\nThe manager is saved. Inspect: ${CLI_COMMAND} manager show ${scalar(data.id)}`;
           human += ['uncertain', 'failed'].includes(fate)
             ? '\nCheck its conversation before any resend. Do not create it again.'
-            : `\nRetry on this manager: panels send-message --manager ${scalar(data.id)} --message "Start now."`;
+            : `\nRetry on this manager: ${CLI_COMMAND} send-message --manager ${scalar(data.id)} --message "Start now."`;
         }
       }
       return emit(data, as_json, human);
@@ -1767,7 +1780,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         as_json,
         v.account == null
           ? `${scalar(v.manager_id)} launch settings saved. They apply to the next message and do not interrupt a running turn.`
-          : `${scalar(v.manager_id)} launch settings saved. A present conversation stays on its account. To continue on "${v.account}": panels manager reset ${scalar(v.manager_id)}`,
+          : `${scalar(v.manager_id)} launch settings saved. A present conversation stays on its account. To continue on "${v.account}": ${CLI_COMMAND} manager reset ${scalar(v.manager_id)}`,
       );
     }
     case 'manager list':

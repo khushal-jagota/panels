@@ -56,13 +56,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             : page_actions(read_page(sql, item_id ?? CHIEF_ID).page),
         );
         const action = actions.find((one) => one.name === name);
-        if (!action) throw new PlannerError('not_found', 'This button is no longer on the page.');
-        // An app from before this check does not send the action.
-        if (seen !== undefined && !isDeepStrictEqual(plain(seen), plain(action)))
+        // An app from before this check does not send the action. A button with a new name is gone.
+        if (seen !== undefined && (!action || !isDeepStrictEqual(plain(seen), plain(action))))
           throw new PlannerError(
             'revision_conflict',
             `This button changed after you opened it. ${answer.trim() ? 'Copy your answer, close' : 'Close'} this box and press the button again.`,
           );
+        if (!action) throw new PlannerError('not_found', 'This button is no longer on the page.');
         const manager_id = item_id ?? ('to' in action ? action.to : undefined);
         const holder: Holder =
           manager_id === undefined

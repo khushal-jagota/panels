@@ -162,8 +162,12 @@ it('keeps an unread draft file and a refused reply, and brings both back when th
       composer.text = words;
       await flushDrafts();
       expect(await list(draftPrefix(late))).toHaveLength(1);
+      // The last keys are still on their way to the disk at the press.
+      for (let key = 0; key < 50; key++) composer.text = words + ' '.repeat(key % 2);
+      composer.text = words;
       void composer.send(3);
       await vi.waitFor(() => expect(ledgerFor(owner).messages).toHaveLength(index + 1));
+      await flushDrafts();
       expect(await list(draftPrefix(late)), words).toEqual([]);
     }
     window.dispatchEvent(new Event('pagehide'));

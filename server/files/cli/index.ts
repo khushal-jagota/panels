@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../../cli/command_name.ts';
 /** `panels file get`: copy a served file, with the files that its page needs, to this machine. */
 import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -248,7 +249,7 @@ function ask_for_copy(inv: Invocation): string {
     : manager
       ? `--manager ${manager}`
       : '--ticket or --manager with your ID';
-  return `Ask the agent that named the file, or your supervisor, to attach it: panels send-message ${recipient} --file PATH`;
+  return `Ask the agent that named the file, or your supervisor, to attach it: ${CLI_COMMAND} send-message ${recipient} --file PATH`;
 }
 function refuse(inv: Invocation, what: string, help: string): never {
   return fail_validation(inv, what, { no_route: help, detail: { help } });

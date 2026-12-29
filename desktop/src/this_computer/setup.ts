@@ -10,7 +10,7 @@ import { connect } from 'node:net';
 import { homedir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { ThisMacSetupView } from '../bridge';
-import { INSTALLED_NAMES } from '../installation_names';
+import { every_form, INSTALLED_NAMES } from '../installation_names';
 import { macIsTooOld, present } from './mac';
 import { NotGiven, processRuns, ReleasePackage, removeLeftovers } from './package';
 import { installerEnvironment, REFUSAL, ReleaseRun } from './release_run';
@@ -31,10 +31,16 @@ export interface HomeToJoin {
   grant(): Promise<{ home_url: string; machine_id: string; credential: string }>;
 }
 
+function homeTargets() {
+  const folders = system.homePackage === 'mac_home' ? INSTALLED_NAMES.mac_home_folder : INSTALLED_NAMES.linux_home_folder;
+  const services = every_form(INSTALLED_NAMES.home_service);
+  return every_form(folders).map((folder, i) => ({ root: join(homedir(), folder), service: services[i]! }));
+}
+
 /** Whether this Mac can work for a home elsewhere: its macOS is new enough, and the account has no home and no machine code. */
 export function canJoinHome(): boolean {
   return system.supported()
-    && ![...system.joinPaths(), system.root].some(present) && serverNumbers(system.root).length === 0;
+    && !system.joinPaths().some(present) && homeTargets().every(({ root }) => !present(root) && serverNumbers(root).length === 0);
 }
 
 /** True only when the system says that nothing listens there. No answer in time is not that. */
@@ -129,7 +135,7 @@ export class ThisMacSetup {
     if (this.tooLateForEarly) return;
     const { root } = installTarget();
     if (!system.supported() || system.pathProblem(root)
-      || system.canHold(root) || !await nothingListens(this.host.localAddress())) return;
+      || system.canHold(root) || homeTargets().some(home => home.root !== root && system.canHold(home.root)) || !await nothingListens(this.host.localAddress())) return;
     // The person can choose during the check.
     if (this.tooLateForEarly) return;
     this.tooLateForEarly = true;
@@ -186,7 +192,8 @@ export class ThisMacSetup {
     this.removalOffered = false;
     const address = new URL(this.host.localAddress()).origin;
     const target = installTarget();
-    const places = [address, ...installedAddresses(target).filter((installed) => installed !== address)];
+    const targets = target.test ? [target] : homeTargets();
+    const places = [...new Set([address, ...targets.flatMap(installedAddresses)])];
     for (const place of places)
       if (await this.host.answers(place)) return { phase: 'found', address: place };
     // After a move back and forth, an older one can name an address that is off by now.
@@ -197,12 +204,24 @@ export class ThisMacSetup {
       problem ??= moved?.problem ?? null;
     }
     if (problem) throw new Error(problem);
+    const found = targets.flatMap(({ root }) => {
+      const [number] = serverNumbers(root);
+      if (number) return [root + '-' + number];
+      return present(join(root, 'data/planner.db')) ? [root] : [];
+    });
+    if (found.length > 1)
+      throw new Error('Regular Staff found homes in ' + found.join(' and ') + '. Neither answered. Start the home you want, then try again.');
     const otherHomes = serverNumbers(target.root);
-    if ([...otherHomes.map(n => '-' + n), ''].some(suffix => system.off(target.service + suffix)))
+    if (targets.some(home => [...serverNumbers(home.root).map(n => '-' + n), ''].some(suffix => system.off(home.service + suffix))))
       return {
         phase: 'failed', homeOff: true,
         problem: 'Regular Staff is off on this computer. Open the install command below. Copy it into Terminal and press Enter. It starts your existing home. Then choose Try again.',
       };
+    for (const home of targets) {
+      if (home.root === target.root) continue;
+      if (present(home.root) || serverNumbers(home.root).length)
+        throw new Error('Setup found ' + home.root + '. Check that folder for an existing home before trying again.');
+    }
     system.check();
     // Two machine codes in one account would both claim the agents' account skill links.
     if (!target.test && system.hasMachine())
@@ -245,7 +264,10 @@ export class ThisMacSetup {
         revision: unpacked.release.revision,
         // The installer checks the folder again, and keeps one that holds work.
         ...(unfinished && { remove_unfinished: true }),
-      }, unpacked, environment, (detail) => this.set({ detail }));
+      }, unpacked, environment, (detail) => {
+        if (detail.startsWith('Regular Staff cannot add staff at ')) this.set({ detail, kept_command_note: detail });
+        else this.set({ detail });
+      });
       return { phase: 'done', address };
     });
   }
@@ -301,7 +323,11 @@ function serverNumbers(root: string): number[] {
 function installedAddresses(target: { root: string; service: string }): string[] {
   const addresses: string[] = [];
   for (const suffix of [...serverNumbers(target.root).map((number) => `-${number}`), '']) {
-    const port = system.port(`${target.service}${suffix}`, `${basename(target.root)}${suffix}`);
+    // A long Mac account name can pair the earlier folder with the new service.
+    const folder = basename(target.root) + suffix;
+    const port = system.port(target.service + suffix, folder)
+      ?? (system.homePackage === 'mac_home' && target.service !== system.service
+        ? system.port(system.service + suffix, folder) : null);
     if (port) addresses.push(`http://127.0.0.1:${port}`);
   }
   return addresses;

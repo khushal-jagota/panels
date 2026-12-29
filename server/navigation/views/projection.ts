@@ -121,13 +121,13 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Fr
 function listed_as_settled(value: Fact): boolean {
   return !!value.settled && value.archived_at == null;
 }
-function listed_as_done(
+function listed_group(
   metadata: Pick<ProjectionMetadata, 'parent_kind' | 'parent_id'>,
   rows: ReadonlyMap<string, Membership>,
-): boolean {
+) {
   const parent: Key = [String(metadata.parent_kind), String(metadata.parent_id)];
-  const section = sectionKey('children', parent, 'all', 'done');
-  return [...rows.values()].some((row) => row.section_key === section);
+  const sections = new Set([...rows.values()].map((row) => row.section_key));
+  return GROUPS.find((group) => sections.has(sectionKey('children', parent, group)));
 }
 function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): Membership[] {
   const [kind, id] = key;
@@ -495,7 +495,7 @@ export function updateProjection(
       old?.working &&
       fresh?.kind === 'ticket' &&
       (old.parent_id !== fresh.parent_id ||
-        listed_as_done(old, oldMembers) !== listed_as_done(fresh, newMembers))
+        listed_group(old, oldMembers) !== listed_group(fresh, newMembers))
     )
       globalsChanged = true;
     if (fresh)

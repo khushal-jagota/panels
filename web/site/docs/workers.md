@@ -31,8 +31,8 @@ What needs your answer comes to [[Review]]:
 
 Two things do not come to Review. The sidebar marks both.
 
-The first is a **Paired** stage, which you and the Worker go through together. Open the Worker and answer in its chat.
+The first is a stage that says **With you**, which you and the Worker go through together. Open the Worker and answer in its chat.
 
-The second is a Worker that fails. It shows **Errored**. Open it and read what went wrong. If it names something that you can fix, fix that first. Then press **Restart and retry**. The Worker starts again on the same job.
+The second is a Worker that fails. It shows **Stuck**. Open it and read what went wrong. If it names something that you can fix, fix that first. Then press **Restart and retry**. The Worker starts again on the same job.
 
 You can also look at any time, just because you want to. Open the Worker to read its results and its conversation. You can write to it while it works. [[Talk to an agent]] says how.

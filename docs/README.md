@@ -19,6 +19,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Managers and Chief](managers.md): shared direction and child Tickets.
 - [Needs and the mover](needs.md): follow-ups and the loop that runs them.
 - [Review](review.md): everything that waits on the owner.
+- [What has changed](what-has-changed.md): the page that each release brings.
 - [Sidebar cards](sidebar-cards.md): notices and setup steps in the web sidebar.
 - [Measures](measures.md): dated numbers, their sources and datasets.
 - [Historical attention](attention.md): where the owner was involved between two dates.

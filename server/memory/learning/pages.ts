@@ -61,7 +61,18 @@ export class LearnedPages {
     };
     return { ...page, content: page.content.replace(FENCE, '$2') };
   }
-  async filed_before(note: string): Promise<boolean> {
+  async originals(slug: string) {
+    const rows = await this.#ask('get_raw_data', { slug });
+    if (!Array.isArray(rows)) throw Error('Missing saved talks');
+    return rows;
+  }
+  async filed_before(note: string) {
+    return (await this.backlinks(note)).some((slug) =>
+      GUIDING_FOLDERS.some((prefix) => slug.startsWith(prefix)),
+    );
+  }
+  async backlinks(note: string): Promise<string[]> {
+    const found: string[] = [];
     let cursor: string | undefined;
     do {
       const rows = await this.#ask('get_backlinks', {
@@ -72,14 +83,13 @@ export class LearnedPages {
       if (!Array.isArray(rows)) throw new Error('Missing links to the note');
       for (const row of rows) {
         const slug = is_record(row) ? row.from_slug : null;
-        if (typeof slug === 'string' && GUIDING_FOLDERS.some((prefix) => slug.startsWith(prefix)))
-          return true;
+        if (typeof slug === 'string') found.push(slug);
       }
       const last = rows.at(-1);
       cursor =
         is_record(last) && typeof last.next_cursor === 'string' ? last.next_cursor : undefined;
     } while (cursor);
-    return false;
+    return found;
   }
   /** The newest first, without the copies that the weekly join keeps. */
   async list(type: PageType, folder: string, changed_after?: number): Promise<string[]> {

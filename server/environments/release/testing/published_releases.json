@@ -1,7 +1,26 @@
 {
   "about": "Fictional releases. The server, scripts/panels_install.py and the Mac app must give the same answer to each case. '@sha' is the release number 40 times. '@run' is its run ID, as text. '@nX' is the release number and then the digit X: as a whole value it is a number. An answer is the ID of the chosen package, 'none' or 'refused'. A list entry's 'release' and 'publication' change only the named fields. 'padding' puts that many desktop releases first, 100 on a page. 'fixed_address_cases' are for a first install in the script and the Mac app: 'file' is the publication that GitHub gives at the fixed address, null when it gives none, or a text that is no publication. The answer 'list' means that the install asks the release list.",
+  "asset_redirects": [
+    {
+      "url": "https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/../123/file",
+      "result": "refused"
+    },
+    {
+      "url": "https://release-assets.githubusercontent.com/github-production-release-asset/13089118201/file",
+      "result": "refused"
+    },
+    {
+      "url": "https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/file",
+      "result": "verified"
+    },
+    {
+      "url": "https://release-assets.githubusercontent.com/other/1308911820/file",
+      "result": "unknown"
+    }
+  ],
   "release": {
     "tag_name": "server-@sha-@n9-1",
+    "html_url": "https://github.com/khushal-jagota/panels/releases/tag/server-@sha-@n9-1",
     "target_commitish": "@sha",
     "draft": false,
     "prerelease": false,
@@ -107,6 +126,76 @@
     }
   },
   "cases": [
+    {
+      "name": "the numbered list gives another name",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "release": {
+            "html_url": "https://github.com/example-owner/example-app/releases/tag/server-1111111111111111111111111111111111111111-19-1"
+          },
+          "publication": {
+            "source_run": {
+              "repository": "example-owner/example-app",
+              "workflow_ref": "example-owner/example-app/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            },
+            "publishing_run": {
+              "repository": "example-owner/example-app",
+              "workflow_ref": "example-owner/example-app/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "an earlier publication from the numbered list",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "release": {
+            "html_url": "https://github.com/example-owner/example-app/releases/tag/server-1111111111111111111111111111111111111111-19-1"
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "the publishing run disagrees with the source",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "release": {
+            "html_url": "https://github.com/example-owner/example-app/releases/tag/server-1111111111111111111111111111111111111111-19-1"
+          },
+          "publication": {
+            "publishing_run": {
+              "repository": "example-owner/example-app",
+              "workflow_ref": "example-owner/example-app/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            }
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
     {
       "name": "no release exists",
       "releases": [],
@@ -658,6 +747,28 @@
     }
   ],
   "fixed_address_cases": [
+    {
+      "name": "the file under a second name gives the same packages",
+      "file": {
+        "number": 1,
+        "publication": {
+          "source_run": {
+            "repository": "example-owner/example-app",
+            "workflow_ref": "example-owner/example-app/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+          },
+          "publishing_run": {
+            "repository": "example-owner/example-app",
+            "workflow_ref": "example-owner/example-app/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+          }
+        }
+      },
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
     {
       "name": "the file names a package for each system",
       "file": {

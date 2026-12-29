@@ -109,7 +109,7 @@
       {:else if href}
         <img class="media-viewer-media" class:unseen={progress !== "shown"} src={href} alt={item.label} onload={pictureShown} onerror={failed} />
       {/if}
-      <FileWait name={item.label} load={`${item.href}\n${attempt}`} waiting={progress === "waiting"} failed={progress === "failed"} cover={false} onAgain={() => { attempt += 1; }}
+      <FileWait shape={item.kind} name={item.label} load={`${item.href}\n${attempt}`} waiting={progress === "waiting"} failed={progress === "failed"} cover={false} onAgain={() => { attempt += 1; }}
         reason="It was moved or deleted, this browser cannot open it, or the connection was lost." />
       {/if}
     </div>

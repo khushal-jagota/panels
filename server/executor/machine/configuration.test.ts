@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { executor_paths } from './configuration.ts';
-import { python_executor_root } from './platform.ts';
+import { mac_installation_paths, python_executor_root } from './platform.ts';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -13,6 +13,14 @@ afterEach(() => {
 test('physical Python-root aliases refuse through absent tails without folding distinct paths', () => {
   const home = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'mac-root-alias-')));
   roots.push(home);
+  const current = mac_installation_paths(home);
+  expect(current.state).toBe(join(home, 'Library/Application Support/RegularStaffMachine'));
+  expect(current.job).toBe('com.regularstaff.machine');
+  const previous = join(home, 'Library/Application Support/Panels/executor-typescript');
+  expect(mac_installation_paths(home, previous)).toMatchObject({
+    state: previous,
+    job: 'com.panels.executor.typescript',
+  });
   const legacy = python_executor_root(home),
     alias = join(dirname(legacy), 'EXECUTOR');
   fs.mkdirSync(legacy, { recursive: true });
@@ -46,13 +54,17 @@ test.skipIf(process.platform !== 'linux')(
   () => {
     const home = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'linux-root-')));
     roots.push(home);
-    const fallback = join(home, '.local/share/panels/executor-typescript/data');
+    const fallback = join(home, '.local/share/regular-staff-machine/data');
     expect(executor_paths({ HOME: home }).root).toBe(fallback);
     expect(executor_paths({ HOME: home, XDG_DATA_HOME: '' }).root).toBe(fallback);
     const xdg = join(home, 'data');
     expect(executor_paths({ HOME: home, XDG_DATA_HOME: xdg }).root).toBe(
-      join(xdg, 'panels/executor-typescript/data'),
+      join(xdg, 'regular-staff-machine/data'),
     );
+    const previous = join(home, '.local/share/panels/executor-typescript/data');
+    fs.mkdirSync(previous, { recursive: true });
+    fs.writeFileSync(join(previous, 'machine-credential.json'), '{}');
+    expect(executor_paths({ HOME: home }).root).toBe(previous);
     const explicit = join(home, 'private-executor');
     expect(
       executor_paths({ HOME: home, XDG_DATA_HOME: xdg, PLAN_EXECUTOR_ROOT: explicit }).root,

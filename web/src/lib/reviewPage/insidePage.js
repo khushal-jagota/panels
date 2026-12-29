@@ -40,10 +40,11 @@
     const [name, value] = figure ? ["width", `${size.width}px`] : ["min-height", `${size.height}px`];
     if (place.style.getPropertyValue(name) !== value) place.style.setProperty(name, value, "important");
   }
+  let faces = new Map();
   addEventListener("message", ({ source, data }) => {
     if (source !== parent) return;
     if (data?.panels === "theme") ask();
-    if (data?.panels === "message") grow(data.height);
+    if (data?.panels === "message") grow(data.height, data.above);
     if (data?.panels === "chart") {
       sizes.set(data.id, data);
       ask();
@@ -51,7 +52,10 @@
       check();
     }
     if (data?.panels !== "facts") return;
-    const { facts } = data;
+    // Only changed pictures cross the frame. The page always gets the full staff list.
+    const staff = data.facts.staff.map(one => ({ ...one, face: one.face ?? faces.get(one.id) ?? "" }));
+    const facts = { ...data.facts, staff };
+    faces = new Map(facts.staff.map(({ id, face }) => [id, face]));
     for (const name of ["new", "skipped", "total", "working"]) text(name, facts[name]);
     for (const one of named("review-new")) one.disabled = !facts.new;
     for (const one of named("review-skipped")) one.disabled = !facts.skipped;
@@ -81,9 +85,16 @@
   /** The place of the message box before it grew for a longer text. */
   let line = 0;
   let grown = false;
-  function grow(height) {
+  let originalMargin;
+  function grow(height, above) {
     const [box] = named("message");
     if (!box) return;
+    // Reserve room outside the painted box so only the draft grows its background.
+    if (above || originalMargin !== undefined) {
+      originalMargin ??= box.style.marginTop;
+      box.style.marginTop = originalMargin;
+      if (above) box.style.marginTop = `${parseFloat(getComputedStyle(box).marginTop) + above}px`;
+    }
     const more = height > line + 1;
     if (more) box.style.setProperty("min-height", `${height}px`, "important");
     else if (grown) box.style.removeProperty("min-height");
@@ -118,8 +129,8 @@
       const layout = { panels: "layout", window: innerHeight, height: needed(), message, charts, fonts: document.fonts.size };
       const now = JSON.stringify(layout);
       if (now === last) return;
+      send({ ...layout, first: !last });
       last = now;
-      send(layout);
     });
   }
   addEventListener("DOMContentLoaded", () => {

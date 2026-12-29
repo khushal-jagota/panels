@@ -165,15 +165,30 @@ it('stores the install decision before opening writes', async () => {
   const root = mkdtempSync(join(tmpdir(), 'panels-installer-terminal-'));
   const original = InstallationRecord.prototype.record;
   try {
-    for (const outcome of ['success', 'rollback', 'rollback_failed']) {
+    const homes = [
+      ['panels-home', 'regular-staff-home', 'com.panels.home.service'],
+      ['regular-staff-home', 'panels-home', 'com.regularstaff.home.service'],
+    ] as const;
+    const outcomes = ['success', 'rollback', 'rollback_failed'];
+    for (const [folder, sibling, service, outcome] of homes.flatMap((home) =>
+      outcomes.map((result) => [...home, result] as const),
+    )) {
       const rollback = outcome !== 'success';
-      const current = join(root, outcome);
+      const current = join(root, folder, outcome, folder);
+      const other = join(root, folder, outcome, sibling);
+      mkdirSync(other, { recursive: true });
+      writeFileSync(join(other, 'keep'), 'personal');
       const data = join(current, 'records');
       const from = 'a'.repeat(40),
         to = 'b'.repeat(40);
       mkdirSync(data, { recursive: true });
+      writeFileSync(join(data, 'keep'), 'saved work');
       mkdirSync(join(current, 'app'));
       mkdirSync(join(current, '.app-next-' + to));
+      writeFileSync(
+        join(current, '.app-next-' + to, 'manifest.json'),
+        JSON.stringify({ app_sha: to }),
+      );
       writeFileSync(join(current, 'app/manifest.json'), JSON.stringify({ app_sha: from }));
       pin_existing(current, from);
       writeFileSync(
@@ -205,7 +220,7 @@ it('stores the install decision before opening writes', async () => {
             backup_directory: data,
             attempt_id: 'terminal',
             node_executable: process.execPath,
-            service_unit: 'never-start.service',
+            service_unit: service,
             health_url: 'http://127.0.0.1:0',
             health_timeout_seconds: 1,
           },
@@ -234,6 +249,12 @@ it('stores the install decision before opening writes', async () => {
           new AbortController().signal,
         );
         assert.equal(code, rollback ? 1 : 0);
+        assert.equal(readFileSync(join(data, 'keep'), 'utf8'), 'saved work');
+        assert.equal(readFileSync(join(other, 'keep'), 'utf8'), 'personal');
+        assert.equal(
+          JSON.parse(readFileSync(join(current, 'app/manifest.json'), 'utf8')).app_sha,
+          rollback ? from : to,
+        );
         assert.deepEqual(writes, [rollback ? 'failed' : 'done']);
         assert.equal(healthy_recorded, outcome !== 'rollback_failed');
         assert.equal(existsSync(barrier.path!), outcome === 'rollback_failed');

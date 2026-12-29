@@ -10,6 +10,7 @@
   import { settingsHref } from "../../lib/settings/address";
   import { deviceText } from "../../lib/settings/statusText";
   import { errorMessage } from "../../lib/ui";
+  import { RELEASE_PAGE_HREF } from "../../lib/updates/releasePage.svelte";
   import { onDeviceClock } from "../../lib/serverClock";
   import type { DeviceView } from "../../../../server/devices/contracts";
   import MachineSymbol from "../machines/MachineSymbol.svelte";
@@ -19,11 +20,12 @@
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
 
-  /* Devices: the home, which is not removable, then each app that reached it. A row shows the
+  /* Devices: the home, which is not removable, with the page of its release, then each app that reached it. A row shows the
      name, kind and last use, and opens the device page: its facts, then the Remove row, which
      always says what Remove does and asks once more in its buttons. The removed app erases itself when it next reaches the home. */
   let { detail = null }: { detail?: string | null } = $props();
   const devices = createQuery(() => queries.devices());
+  const updates = createQuery(() => queries.updates());
   let confirming = $state(false);
   let removing = $state(false);
   let error = $state<unknown>(null);
@@ -71,6 +73,9 @@
           <SettingsRow label={devices.data.home.name} description="Your Regular Staff lives here" rowId="devices:home">
             {#snippet lead()}<MachineSymbol icon={devices.data.home.icon} />{/snippet}
           </SettingsRow>
+          {#if updates.data?.release_page}
+            <SettingsRow label="What has changed" description={updates.data.release_page.release} href={RELEASE_PAGE_HREF} rowId="devices:what-has-changed" />
+          {/if}
         </SettingsSection>
         {#if devices.data.devices.length > 0 || removedName}
         <SettingsSection title="Devices">

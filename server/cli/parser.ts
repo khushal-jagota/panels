@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from './command_name.ts';
 import { CommanderError, InvalidArgumentError } from 'commander';
 import type { CommandDefinition } from './contracts.ts';
 import { CliArgument, CliCommand, CliOption } from './declarations.ts';
@@ -102,16 +103,24 @@ export function parse(
   return selected;
   function help_for(command: CliCommand, commander_help: string): string {
     const role = role_of(environment);
-    return command === root && role ? role_card(root, role) : commander_help;
+    const help = command === root && role ? role_card(root, role) : commander_help;
+    return environment.PLAN_COMMAND_NAME === 'staff'
+      ? help.replace(/(?<![\w./-])panels(?=\s|$)/g, 'staff')
+      : help;
   }
 }
 function unknown_command(group: CliCommand, commander_message: string) {
   const word = group.args[0];
   const removed = removed_command([...group.path, ...group.args]);
   if (removed)
-    return human_error(group, `${['panels', removed.path].join(' ')} is no longer a command.`, 2, {
-      no_route: removed.lines.join('\n'),
-    });
+    return human_error(
+      group,
+      `${[CLI_COMMAND, removed.path].join(' ')} is no longer a command.`,
+      2,
+      {
+        no_route: removed.lines.join('\n'),
+      },
+    );
   const suggestion = /\(Did you mean (?:one of )?([^,?]+)[,?]/.exec(commander_message)?.[1];
   const names = group.commands
     .filter((child) => !(child as CliCommand & { _hidden?: boolean })._hidden)

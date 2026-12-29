@@ -279,6 +279,7 @@ private struct ReviewPageScreen<Bar: View>: View {
     @State private var busyAction: String?
     @Environment(AppStore.self) private var store
     @State private var motion = ReviewCardMotion()
+    @State private var visit = ReviewVisit()
 
     private var locked: Bool {
         busyAction != nil || motion.leaving || session.page.contains { card in
@@ -303,6 +304,14 @@ private struct ReviewPageScreen<Bar: View>: View {
                     .id(item.id)
             }
         }
+        .task(id: isActive) {
+            visit = ReviewVisit()
+            guard isActive else { return }
+            await store.reviewQueueResource.revalidate()
+            if !Task.isCancelled { confirmVisit() }
+        }
+        .onChange(of: store.reviewQueueResource.entry.publication) { _, _ in confirmVisit() }
+        .onChange(of: store.reviewQueueResource.isStale) { _, stale in if !stale { confirmVisit() } }
         .task(id: "\(isActive):\(store.connectionSession):\(session.page.filter(\.isMessage).map(\.id))") {
             guard isActive else { return }
             let messages = session.page.filter {
@@ -315,6 +324,12 @@ private struct ReviewPageScreen<Bar: View>: View {
         }
     }
 
+    private func confirmVisit() {
+        guard isActive, store.reviewQueueResource.confirmed(since: visit.started),
+              let review = store.review else { return }
+        visit.confirm(review, on: session.page)
+    }
+
     private func skipFromBar() { skip(nil) }
 
     @ViewBuilder private func card(_ item: ReviewItem) -> some View {
@@ -322,7 +337,7 @@ private struct ReviewPageScreen<Bar: View>: View {
         case "message":
             let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
             ReviewMessageCard(item: item, isActive: isActive, decision: decision,
-                              refusal: session.refusalNotes[item.id], arrived: session.queue.arrivals.contains(item.id),
+                              refusal: session.refusalNotes[item.id], arrived: isActive && visit.arrived(item),
                               onResolve: { coverage, afterExit in resolve(item, afterExit, coverage: coverage) })
                 // A refused reply can return in the same update that completed its send.
                 .id(ObjectIdentifier(decision))

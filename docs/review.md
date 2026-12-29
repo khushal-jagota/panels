@@ -50,7 +50,7 @@ HTML in a proposal can scroll and take the focus, but only in itself until a per
 
 The top of every page holds a title and the recap below it, once, above all its cards (`ReviewTicketCard.svelte` for a Ticket, `ReviewPersonCard.svelte` for a Manager or The Boss). A Ticket shows its own title. A Manager or The Boss shows its name, although the top line names it too, so that every page starts in the same way. A page without a recap shows only the title. The queue read carries the recap. A recap that an agent writes in the background shows only after the owner acts on the card, because another line would move the buttons (`web/src/components/ReviewHead.svelte`).
 
-A page opens with its cards in the order in which they came. Everything that arrives while the page is on screen goes below, so nothing that the owner reads or types moves. That includes a new version of a proposal. A message that arrives has the heading **New message**. The order holds until the owner leaves the page for another one, also after an open file or a visit to another page. The keys pressed on the page act on the top card only: they send its reply if it is a message, and they approve only if it is a proposal. In a note or a reply they act on that box. A part that arrives behind an open file gets no controls under the file.
+Each time a Review card opens or the window becomes visible again, everything already waiting forms one group in arrival order. This includes items that a delayed queue update reveals. While the card is open and the window is visible, each new arrival goes below what the User reads or types. That includes a new version of a proposal. Only messages that arrive during this visit have the heading **New message**. The order holds until the owner leaves the page for another one, also after an open file or a visit to another page. The keys pressed on the page act on the top card only: they send its reply if it is a message, and they approve only if it is a proposal. In a note or a reply they act on that box. A part that arrives behind an open file gets no controls under the file.
 
 Decisions, replies, read marks and answers use the same commands as their own pages. Each finishes only its own card. If a page shows two or more unread messages, its three dots have **Mark all read**, which finishes the messages that the page showed and nothing else. Skip covers every card that the page showed, but not one that came in behind an open file.
 
@@ -131,7 +131,7 @@ The server keeps the places in `review_places` and sends the queue in this order
 
 ## What the iPhone app gets
 
-The iPhone reads the heading and ordered `cards` of each entry. If a waiting entry lacks `cards`, Review says “Update the home to use Review on this iPhone.” It ignores unknown card kinds. Each message and request has its own identity. The phone finishes an individual message with `finished_sequences` and a zero `through_sequence`. Every reply carries `owner_finished_sequences`. If an older message waits, `owner_read_through_sequence` is zero. The home finishes the message when it accepts the reply.
+The iPhone reads the heading and ordered `cards` of each entry. Each time the User opens or returns to a page, Review groups waiting messages together. Only messages that arrive while the page is visible in the foreground get the extra space and the heading “New message”. If a waiting entry lacks `cards`, Review says “Update the home to use Review on this iPhone.” It ignores unknown card kinds. Each message and request has its own identity. The phone finishes an individual message with `finished_sequences` and a zero `through_sequence`. Every reply carries `owner_finished_sequences`. If an older message waits, `owner_read_through_sequence` is zero. The home finishes the message when it accepts the reply.
 
 The server still sends the old fields (`proposal`, `messages`, `message` and `ask`) for installed builds that split pages. The Lock Screen keeps those counts.
 
@@ -143,7 +143,7 @@ A file linked from a card opens over that card, inside Review. Under it stand th
 
 ## A final page that The Boss makes
 
-On a computer, The Boss can replace the final page with one HTML file. `panels review-page guide` gives The Boss a copy of the standard page and the rules, `preview` makes pictures of a page in several windows, and `save` puts it in place. Only the owner and The Boss can save it. The database keeps one page, with its action buttons and who its message box can write to.
+On a computer, The Boss can replace the final page with one HTML file. `panels review-page guide` gives The Boss a copy of the standard page and the rules, `preview` makes pictures of a page in several windows, and `save` puts it in place. Only the owner and The Boss can save it. The database keeps one page, with its action buttons and who its message box can write to. The box uses the same controls as the standard page. If several recipients are available, the choice has its own row above the box.
 
 ```
 saved page ──> sealed frame <── live facts: counts, cards, staff
@@ -151,6 +151,8 @@ saved page ──> sealed frame <── live facts: counts, cards, staff
                     ▼
      Panels: start a pass, open a card or an agent, run a saved action
 ```
+
+Review keeps each portrait until its character, eyes, color or black and white choice changes. Only changed portraits cross into the frame. The page gets the full staff list with its pictures on each update.
 
 The HTML stands in the same [sealed frame](tickets.md) as the HTML of a proposal. It cannot act and cannot scroll. It can start a pass over the new cards, the skipped ones, or the cards of one agent, and it can use the [action buttons](managers.md) that are saved with it. Such a button works for The Boss, or for the Manager that its action names. It cannot decide or skip a card. The message box is not in the HTML: Panels draws it over the place that the page leaves for it. A long message makes the page smaller, down to 80%. After that, the text scrolls inside the box, so that the return buttons stay whole.
 

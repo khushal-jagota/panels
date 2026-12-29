@@ -39,7 +39,7 @@
   import {copyViewReaderAnchor} from "../../lib/conversation/view/copyAnchor";
   import {pageCover,returningConversationAnchor,sayConversationPlace} from "../../lib/pageSwipe/pagePlace.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
-  import { endsOnly } from "../../lib/sendAnswers";
+  import { retryAnswers } from "../../lib/sendAnswers";
   import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import { dropUploads, editableUploadsFromRecorded, RESEND_RECORDED_MESSAGE, uploadsFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
   import { chatAnswersOwner, type ChatAnswersOwner } from "../../lib/chatPages/chatPage";
@@ -360,12 +360,12 @@
       if (readOnly || recordedIn !== openedId) return false;
       const uncertain = refusedSequence === undefined;
       if (uncertain && (!sendOwner || !messageId)) return false;
-      let answersPage: ComposerSendContext["answersPage"];
+      let answers: ComposerSendContext["answers"];
       if (sendOwner && messageId) {
         try {
           const answer = await readOwnerSend(sendOwner, messageId);
           if ((uncertain && answer?.outcome !== "uncertain") || recordedIn !== openedId) return false;
-          answersPage = answer?.answers_page;
+          answers = retryAnswers(answer);
         } catch { return false; }
       }
       const destination = destinationNow(recordedIn);
@@ -378,7 +378,7 @@
       }
       const sent = !readOnly && recordedIn === openedId && (await send(content.filter(piece => piece.piece === "text"),
         mode, composerSelection, undefined,
-        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads, answersPage }, refusedSequence)) !== "refused";
+        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads, answers }, refusedSequence)) !== "refused";
       if (!sent) dropUploads(uploads);
       return sent;
     }
@@ -853,7 +853,7 @@
       message: { content, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
       runsNow, selection: runSelection, conversationId: conversationTarget
     });
-    const request = { ...body, ...(sendContext?.answersPage && { answers_page: sendContext.answersPage, ...endsOnly(sendContext.answersPage.sequence) }) };
+    const request = { ...body, ...sendContext?.answers };
     // A send behind one still in the destination's line waits its turn, so the order holds.
     const waits = fromComposer || target.lineIsBusy;
     const refusal = await target.submit({
@@ -915,7 +915,7 @@
         const pieces = requestContent(message);
         const away = (await send(pieces, message.mode,
           selectionToSendAgain(message, pinned), message.displayMessageId ?? message.messageId,
-          { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message), answersPage: message.request?.answers_page })) !== "refused";
+          { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message), answers: retryAnswers(message.request) })) !== "refused";
         if (away) await target.apply({kind: "remove", messageId});
         return;
       }

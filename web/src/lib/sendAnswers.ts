@@ -24,6 +24,13 @@ export async function conversationOf({ kind, id }: SendOwner): Promise<string | 
 export const endsOnly = (sequence?: number): Pick<OwnerSendBody, "owner_read_through_sequence" | "owner_finished_sequences"> =>
   ({ owner_read_through_sequence: 0, ...(sequence !== undefined && { owner_finished_sequences: [sequence] }) });
 
+export function retryAnswers(request?: Pick<OwnerSendBody, "answers_page" | "answers_pages"> | null) {
+  if (request?.answers_page) return { answers_page: request.answers_page, ...endsOnly(request.answers_page.sequence) };
+  if (request?.answers_pages) return { answers_pages: request.answers_pages, owner_read_through_sequence: 0,
+    owner_finished_sequences: [...new Set(request.answers_pages.map(page => page.sequence))] };
+  return undefined;
+}
+
 /** The message that answers belong to. */
 export type AnsweredMessage = { conversationId: string; sequence: number };
 /** Whether this browser sent answers that end the message. */

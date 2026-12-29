@@ -1,5 +1,6 @@
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { pathToFileURL } from 'node:url';
+import { remove_anchored } from './filesystem/safety.ts';
 import * as workspace_git from './filesystem/shared.ts';
 import * as child_git from '../environments/ticket_scratch/collect.ts';
 import { inspect_work_move as inspect_every_checkout } from './filesystem/work_move.ts';
@@ -878,6 +879,32 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       removed: [checkout],
       skipped: [],
     });
+    if (process.platform === 'darwin') {
+      const now = RETENTION_SECONDS + 1;
+      const expired = 't_87654321';
+      const deleted = 't_98765432';
+      const recent = 't_65432109';
+      const active = 't_43210987';
+      const paused = 't_54321098';
+      const kept = ['artifacts', 'logs', expired + '-copy', recent, active, paused];
+      for (const name of [...kept, expired, deleted])
+        writeFileSync(join(folder(name), 'one.txt'), name);
+      utimesSync(join(dirname(path), paused), 0, 0);
+      const cases = new Map([
+        [paused, { ticket_id: paused, done_at: null, deleted: false, is_backlogged: true }],
+        [deleted, { ticket_id: deleted, done_at: null, deleted: true }],
+        [expired, { ticket_id: expired, done_at: 0, deleted: false }],
+        [recent, { ticket_id: recent, done_at: now - 6 * 86400, deleted: false }],
+        [active, { ticket_id: active, done_at: null, deleted: false }],
+      ]);
+      const parent = dirname(path);
+      const result = await cleanup_local_workspaces(parent, cases, now, options);
+      expect(result.removed.sort()).toEqual([join(parent, expired), join(parent, deleted)]);
+      expect(existsSync(join(parent, deleted))).toBe(false);
+      expect(existsSync(join(parent, expired))).toBe(false);
+      for (const name of kept)
+        expect(readFileSync(join(parent, name, 'one.txt'), 'utf8')).toBe(name);
+    }
   },
 );
 
@@ -1278,6 +1305,30 @@ test.skipIf(process.platform !== 'darwin')(
     mkdirSync(outside);
     writeFileSync(join(nested, 'original.txt'), 'original');
     writeFileSync(join(outside, 'sentinel.txt'), 'must survive');
+    const file = join(path, 'one.txt');
+    const parent = lstatSync(path);
+    const remove = (identity: { dev: number; ino: number; mode?: number }) =>
+      remove_anchored(file, undefined, identity, parent);
+    mkdirSync(file);
+    const directory = lstatSync(file);
+    renameSync(file, join(path, 'saved-folder'));
+    writeFileSync(file, 'original');
+    await expect(remove(directory)).rejects.toThrow(/changed/);
+    const original = lstatSync(file);
+    await expect(remove({ dev: original.dev, ino: original.ino })).rejects.toThrow(/changed/);
+    await expect(remove({ ...original, dev: original.dev + 1 })).rejects.toThrow(/changed/);
+    renameSync(file, join(path, 'saved.txt'));
+    writeFileSync(file, 'second');
+    await expect(remove(original)).rejects.toThrow(/changed/);
+    expect(readFileSync(file, 'utf8')).toBe('second');
+    await remove(lstatSync(file));
+    expect(existsSync(file)).toBe(false);
+    symlinkSync(join(outside, 'sentinel.txt'), file);
+    await expect(remove(original)).rejects.toThrow(/changed/);
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    await remove(lstatSync(file));
+    expect(readdirSync(path)).not.toContain('one.txt');
+    expect(readFileSync(join(outside, 'sentinel.txt'), 'utf8')).toBe('must survive');
     let injected = false;
     swap.before_native_open = (name) => {
       if (injected || name !== 'nested') return;

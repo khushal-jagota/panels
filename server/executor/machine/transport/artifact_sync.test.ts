@@ -106,6 +106,7 @@ async function fixture(
     ...transfer,
   };
   const sync = new MachineArtifactSync({
+    staff_command: true,
     scope,
     store,
     files,
@@ -307,7 +308,7 @@ test('each changed artifact goes once, a deleted one is removed, and other folde
   expect(notice).toContain(`does not accept its name: "${long_name}"`);
   const private_names = Array.from({ length: 20 }, (_, n) => `"artifacts/private-${n}"`).join(', ');
   expect(notice).toContain(`because the home cannot read it: ${private_names} and 5 more.`);
-  expect(notice).toContain('`panels file get /files/tickets/ticket/artifacts/<path in ');
+  expect(notice).toContain('`staff file get /files/tickets/ticket/artifacts/<path in ');
   // The brought files do not go back, and a file that is not here is not removed at the home.
   const removals = f.removals.length;
   f.store.note_ticket_activity('ticket');

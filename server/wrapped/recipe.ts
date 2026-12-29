@@ -33,6 +33,13 @@ const SCENES: Record<SceneKind, string> = {
   stamp: 'a character stamps a paper, once.',
   spotlight: 'the Managers in a row. A light finds one of them.',
   pile: 'the same small word falls again and again onto a character.',
+  strangers:
+    'one dot for each stranger. The person says the phrase, and only the strangers who ever wrote it light up.',
+  shrug:
+    'the person says “I don’t care” to one of the staff. Then the speech bubble grows, line after line.',
+  breath:
+    'one long sentence comes out of the person, row after row, and a counter runs to its number of words.',
+  talk: 'the person says one word, and one of the staff answers with a stack of words.',
 };
 
 export interface Correction {
@@ -42,16 +49,17 @@ export interface Correction {
   readonly answer?: Story;
   readonly faults: readonly Fault[];
 }
-function as_question({ id, scenes, says, values, hidden, heard }: Fact): string {
+function as_question({ id, scenes, says, values, hidden, heard, must, good_words }: Fact): string {
   const named = Object.entries(values).map(([key, value]) => {
     const other = hidden?.[key];
     const shown = other ? `${other}. The page fills in its name, and you do not see it` : value;
     return `{${id}.${key}} = ${shown}`;
   });
   return [
-    `## ${id} (scene: ${scenes.join(' or ')})`,
+    `## ${id} (scene: ${scenes.join(' or ')}${must ? '. This one must be a screen' : ''})`,
     says,
     `Values: ${named.join('; ')}`,
+    ...(good_words ? [`Good words: ${good_words}`] : []),
     ...(heard?.length ? [`The User about it: ${heard.join(' ')}`] : []),
   ].join('\n');
 }
@@ -77,7 +85,7 @@ Each screen has a few words and one picture with a felt character who does a dul
 - The joke is the fact. Tell a true, odd fact in plain words with a straight face, and stop. Never explain it, never add a pun, a cute comparison or praise.
 - Two beats. The title states a fact. The turn lets a second true fact change its meaning. Many good turns are under six words. "On 3 May you asked for a smaller logo. / On 4 May you asked where the logo went."
 - Look for what the User does not know about themselves: a habit, a contradiction, a thing they came back to. One fact about them is worth three about the totals. Put facts together: words of the User beside a number are often the best turn.
-- One screen can be warm. Do not say that it is.
+${facts.facts.some((fact) => fact.good_words) ? '- “Good words” of a fact are a title, a turn and a note with a “/” between them. They work well. Use them as they are, or write better ones that tell the same fact. Do not add a quote that has nothing to do with the fact.\n' : ''}- One screen can be warm. Do not say that it is.
 - Short words, short sentences, contractions are fine. Sentence case. No exclamation mark, no dash, no emoji, no hashtag, no "journey", no "amazing", no "literally", no "apparently".
 - Each screen is different in shape. Do not end each one with a joke. Do not use the same sentence shape twice.
 
@@ -89,12 +97,12 @@ Each screen has a few words and one picture with a felt character who does a dul
 
 # What to return
 Only one JSON object, with no text around it:
-{"opening": "one line under the title of the cover, at most ${LIMITS.opening} characters, true, that makes the User want the next screen",
+{"opening": "empty, or one line under the title of the cover, at most ${LIMITS.opening} characters, true, and only if the cover is better with it",
  "screens": [{"fact": "id", "scene": "one scene of that fact", "lines": [{"size": "title", "text": "..."}, {"size": "turn", "text": "..."}, {"size": "note", "text": "..."}], "remarks": ["only for the scene hits"]}],
  "type": {"name": "The Adjective Noun", "because": ["evidence", "evidence", "evidence"], "turn": "..."},
  "ending": "the last line of the page, at most ${LIMITS.ending} characters"}
 - Choose exactly ${screens} screens${screens < facts.facts.length ? `, the best ones, from the ${facts.facts.length} facts` : ''}. Each fact at most once. Order them as a story: start with something light that the User knows at once, put the strangest one in the second half, and put the largest feeling last.
-- One title for each screen, at most ${LIMITS.title} characters when filled in. At most one or two turns, each at most ${LIMITS.turn}. A note only for something small that adds, at most ${LIMITS.note}.
+${facts.facts.some((fact) => fact.id === 'character') ? '- The character is the first screen, and it is the first to tell the User who they are. The opening does not name the character, and does not hint at it.\n' : ''}- One title for each screen, at most ${LIMITS.title} characters when filled in. At most one or two turns, each at most ${LIMITS.turn}. A note only for something small that adds, at most ${LIMITS.note}.
 - The picture already shows the numbers of its scene, so words need not repeat all of them.
 - A remark answers the message in its row, from the staff, in at most ${LIMITS.remark} characters. It is what the staff did or thought.
 - The type is the kind of person that these facts show, as a title that nobody else would get, such as "The Hands-off Perfectionist". It holds two things that pull against each other. Each evidence is one fact, at most ${LIMITS.because} characters. The turn sums the person up in one short sentence.

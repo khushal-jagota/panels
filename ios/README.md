@@ -499,7 +499,7 @@ your answer, With you, and Stuck, in that order. The gray agent approval icon
 yields to active work. Working, Running command and Setting up share a
 synchronized spinner.
 The sidebar, group headings, rows and current stage share the same marks and colors.
-The With staff heading keeps the ring still. Blocked has a red dot. Empty has no mark.
+The With staff ring turns while any Worker in that group works, even when the group is closed. Blocked has a red dot. Empty has no mark.
 For later has a box and Done has a check. VoiceOver reads each state once.
 Needs your review, Needs your answer and With you start open. The other groups start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
@@ -821,7 +821,7 @@ in Review and on the page of its Ticket.
 
 The page of an agent that asks first is [closed](../docs/conversations.md#the-modes-of-an-agent-program). The home says so with
 the HTML, and `SealedPage` builds the page with the scripts of the home in `server/files/closed_page/`. No script of its writer
-runs, nothing loads, and one line says that some parts are left out. Its answers go only with **Send answers** or a decision, and
+runs, nothing loads, and one line says that some parts are left out. Its answers go only with a reply or a decision, and
 a link to another site shows its whole address first. A design with HTML parts gets the standard look. `PageAccess` holds what the
 home last said about the modes. The phone uses kept HTML only for the same modes, and reads it again after a change. Without a
 connection, kept HTML from before other modes is closed. A kept copy of a file is closed while a program asks first.
