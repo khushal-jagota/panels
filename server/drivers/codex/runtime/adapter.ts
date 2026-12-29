@@ -384,7 +384,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
             ? [
                 resolved_start.role_materials?.role_text,
                 options.notice?.text,
-                this.asks_first ? asks_first_note(this.launch.staff_command) : null,
+                this.asks_first ? asks_first_note(this.launch.shell_commands?.staff_command) : null,
               ]
                 .filter(Boolean)
                 .join('\n\n')
