@@ -46,9 +46,9 @@ async function check_manager_cleanup_after_lease() {
     expect(await staff_ready(environment, socket)).toBe(false);
     await rm(local);
     await writeFile(profile, 'export PATH="$HOME/.local/bin:/usr/bin:/bin"\n');
-    if (process.platform === 'linux') {
+    {
       const tools = join(root, '.local/bin');
-      expect(await shell_commands(environment, 'https://home.example')).toEqual({
+      expect(await shell_commands(environment, 'https://home.example', 'linux')).toEqual({
         staff_command: true,
         panels_command: true,
         non_login_path: [bin, tools, '/usr/bin', '/bin'].join(':'),
@@ -56,15 +56,19 @@ async function check_manager_cleanup_after_lease() {
       const foreign = join(tools, 'panels');
       await writeFile(foreign, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
       await writeFile(local, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-      expect(await shell_commands(environment, socket)).toMatchObject({
+      expect(await shell_commands(environment, socket, 'linux')).toMatchObject({
         panels_command: false,
+        staff_command: false,
+      });
+      expect(await shell_commands(environment, socket, 'darwin')).toEqual({
+        panels_command: true,
         staff_command: false,
       });
       await rm(foreign);
       await rm(local);
       await writeFile(profile, 'exit 1\n');
       expect(await shell_commands(environment, socket)).toEqual({
-        panels_command: false,
+        panels_command: true,
         staff_command: false,
       });
       await writeFile(profile, 'export PATH="$HOME/.local/bin:/usr/bin:/bin"\n');
@@ -87,7 +91,11 @@ async function check_manager_cleanup_after_lease() {
       false,
     );
     expect(await staff_ready(environment, 'https://home.example')).toBe(false);
-    const commands = await shell_commands(environment, socket);
+    await writeFile(
+      profile,
+      'echo greeting\nprintf hello\nexport PATH="$HOME/.local/bin:/usr/bin:/bin"\n',
+    );
+    const commands = await shell_commands(environment, socket, 'linux');
     expect(commands).toEqual({ panels_command: true, staff_command: true });
     const ready = commands.staff_command;
     const manager_cleanup = vi.fn(async () => {

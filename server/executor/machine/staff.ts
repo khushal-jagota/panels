@@ -15,8 +15,9 @@ import { OneShotChildren } from '../../lifecycle/one_shot_children.ts';
 export async function shell_commands(
   environment: Readonly<NodeJS.ProcessEnv>,
   server_url: string,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<ShellCommands> {
-  const unknown = { panels_command: false, staff_command: false };
+  const unknown = { panels_command: true, staff_command: false };
   const service = environment.PATH?.split(':');
   const root = environment.PLAN_APP_ROOT;
   const home = environment.HOME;
@@ -26,7 +27,7 @@ export async function shell_commands(
     const shell = environment.SHELL || userInfo().shell;
     if (!shell || !isAbsolute(shell) || !['bash', 'zsh'].includes(basename(shell))) return unknown;
     // Separate missing names from a failed lookup. Never print the account search path to a log.
-    const lookup = String.raw`printf '%s\0%s\0%s' "$(command -v panels)" "$(command -v staff)" "$PATH"`;
+    const lookup = String.raw`printf '\0%s\0%s\0%s' "$(command -v panels)" "$(command -v staff)" "$PATH"`;
     const child = children.spawn(shell, ['-lc', lookup], {
       env: { ...driver_environment(environment), SHELL: shell },
       cwd: home,
@@ -46,13 +47,13 @@ export async function shell_commands(
       child.once('error', () => finish());
       child.once('close', (code) => finish(code === 0 ? output : ''));
     });
-    const [panels, staff, login, extra] = result.split('\0');
+    const [, panels, staff, login, extra] = result.split('\0');
     if (
       extra !== undefined ||
       !login ||
       panels === undefined ||
       staff === undefined ||
-      /[\r\n]/.test(result)
+      /[\r\n]/.test(panels + staff + login)
     )
       return unknown;
     const socket = local_server_address(server_url);
@@ -62,9 +63,12 @@ export async function shell_commands(
         ? install
         : null;
     const bin = join(root, 'bin');
-    const found = panels === join(bin, 'panels') || home_panels_selected(home, local, panels);
-    if (process.platform !== 'linux' || found)
-      return { panels_command: found, staff_command: owns_staff(root, home, local, staff) };
+    if (
+      platform !== 'linux' ||
+      panels === join(bin, 'panels') ||
+      home_panels_selected(home, local, panels)
+    )
+      return { panels_command: true, staff_command: owns_staff(root, home, local, staff) };
 
     // A login profile can replace PATH. Keep its tools without letting them shadow our release.
     accessSync(join(bin, 'panels'), constants.X_OK);
