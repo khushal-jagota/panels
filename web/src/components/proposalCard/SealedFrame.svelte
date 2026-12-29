@@ -104,20 +104,17 @@
   let above = 0;
   const placed = $derived(page !== null || source !== null || closedPage !== null);
 
-  /** While a person points at the column of the card or has just pressed in the HTML, its place does
-   *  not get shorter, so the buttons under it stay where they are. */
+  /** Keep buttons still during a press. A resting pointer must not hold a closed page open. */
   let kept = $state(0);
   let freeing: ReturnType<typeof setTimeout> | undefined;
   /** When a person last pressed in the HTML. */
   let heardAt = -Infinity;
   let answerPress = $state.raw<(AnswerPress & { at: number }) | null>(null);
   const column = () => place?.closest("[data-page-scroll]") ?? place;
-  // A touch screen has no pointer that rests, and its :hover can come late.
-  const pointed = () => matchMedia("(hover: hover)").matches && (column()?.matches(":hover") ?? false);
   function freeLater(): void {
     clearTimeout(freeing);
     freeing = setTimeout(() => {
-      if (full || pointed()) return;
+      if (full) return;
       if (within(1000, heardAt)) freeLater();
       else kept = 0;
     }, 1000);

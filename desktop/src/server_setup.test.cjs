@@ -634,7 +634,9 @@ test('the stop reports a home that became ready, and never one that is gone', as
   const stand = (name, text) => writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o700 });
   stand('flock', 'exit 0');
   stand('sleep', 'exit 0');
-  stand('getent', `echo "panels:x:1:1::${home}:/bin/sh"`);
+  mkdirSync(join(home,'.local/share/panels-home/data'));
+  writeFileSync(join(home,'.local/share/panels-home/data/planner.db'),'');
+  stand('getent', `[ "$2" = panels ] && echo "panels:x:1:1::${home}:/bin/sh"`);
   stand('systemctl', `case "$1" in show) cat ${place}/state ;; stop) . ${place}/on-stop ;; esac`);
   const command = seen.commands.at(-1).replace('/run/regular-staff-setup', run);
   assert.ok(command.includes(`cd ${run} `) && !command.includes('/run/regular-staff-setup'));
@@ -659,6 +661,10 @@ test('the stop reports a home that became ready, and never one that is gone', as
   assert.deepEqual(stop({ state: 'inactive', result: done }), [0, done]);
   rmSync(join(home, '.local'), { recursive: true });
   assert.deepEqual(stop({ state: 'inactive', result: done }), [0, ''], 'the home is gone');
+  stand('getent', `[ "$2" = regularstaff ] && echo "regularstaff:x:1:1::${home}:/bin/sh"`);
+  mkdirSync(join(home,'.local/share/regular-staff-home/data'),{recursive:true});
+  writeFileSync(join(home,'.local/share/regular-staff-home/data/planner.db'),'');
+  assert.deepEqual(stop({ state: 'inactive', result: done }), [0, done]);
 });
 
 test('a key file that cannot be read has a result, also when the server refuses the connection', async (t) => {

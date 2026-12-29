@@ -427,6 +427,8 @@ test('an installed server or a busy port stops the move before any download; a p
     ['panels-home', { state: 'active', server_id: 'server-1' }],
     ['panels-home', { state: 'moved', server_id: 'another' }],
     ['panels-home-2', { state: 'active', server_id: 'another' }],
+    ['regular-staff-home', { state: 'active', server_id: 'another' }],
+    ['regular-staff-home-2', { state: 'active', server_id: 'another' }],
   ] as const) {
     const other = fixture();
     const root = await old_server(other.home, name, record);

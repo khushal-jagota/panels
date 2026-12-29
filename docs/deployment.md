@@ -63,6 +63,8 @@ Four parts choose a release: the installer script, the updater, the server move 
 
 The updater and the move share `server/environments/release/published_releases.ts`. The script and the Mac app cannot import it. `server/environments/release/testing/published_releases.json` holds fictional releases and fixed files with the expected answers, and the tests of each part read it. A rule change therefore starts with a case there.
 
+A new home or joined computer uses the current folder and service names in [the installation names](../server/installation/names.ts). The app, installer and server also recognize future names. They check both locations before a new installation or move. Updates and recovery use the selected installation. A folder name alone never authorizes removal.
+
 **A first install needs no release list.** GitHub gives its list only some times in an hour to one internet address, and an office or a data center shares one address. The installer script, a machine join and the setup in the Mac app therefore first read a file at a fixed address. The permanent GitHub release `installation-files` holds a copy of each release's `publication.json` under its commit, and the newest one as `newest.json`. A join asks for the commit of its home. The others ask for the newest.
 
 - For both the file and the ZIP, GitHub must redirect to its release asset host with repository number `1308911820` in the path. GitHub does not guarantee this format. If the format is unknown, the installer discards the response and asks for the list by number. If the number differs, the installer stops. The package comes from the address that contains the release's tag and the file name, so GitHub can give only that file of that release. Its hash must match.

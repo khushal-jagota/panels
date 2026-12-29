@@ -112,6 +112,13 @@ test('namespace preflight preserves foreign state and successful join waits for 
     );
     expect(await readFile(value.unit, 'utf8')).toBe('foreign unit');
     await rm(value.unit);
+    const next = join(value.request.home, '.config/systemd/user/regular-staff-machine.service');
+    await writeFile(next, 'existing');
+    await expect(install_linux_executor(value.request, value.execution)).rejects.toThrow(
+      'service already exists',
+    );
+    expect(await readFile(next, 'utf8')).toBe('existing');
+    await rm(next);
     await install_linux_executor(value.request, value.execution, {
       PLAN_DB_PATH: '/foreign/db',
       HOME: value.request.home,

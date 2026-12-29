@@ -2,7 +2,7 @@
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { homedir, release as kernelRelease, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { INSTALLED_NAMES } from '../installation_names';
+import { every_form, INSTALLED_NAMES } from '../installation_names';
 import type { System } from './system';
 
 export const TAILSCALE_APP = '/Applications/Tailscale.app';
@@ -16,7 +16,7 @@ export const mac: System = {
   machinePackage: 'mac',
   joinEntry: 'server/environments/mac_executor/join_main.ts',
   joinPaths: () => joinPaths(),
-  hasMachine: () => present(JOINED_MACHINE_ROOT),
+  hasMachine: () => every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).some(folder => present(join(homedir(), folder))),
   joinOptions: () => ({}),
   port: portInStartFile,
   off: () => false,
@@ -39,10 +39,10 @@ export const mac: System = {
 export const JOINED_MACHINE_ROOT = join(homedir(), INSTALLED_NAMES.mac_joined_machine_data_folder.newest);
 /** What the release's join refuses to replace: `mac_installation_paths` in server/executor/machine/platform.ts. */
 export const joinPaths = () => [
-  join(homedir(), INSTALLED_NAMES.mac_joined_machine_data_folder.newest),
+  ...every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map(folder => join(homedir(), folder)),
   join(homedir(), INSTALLED_NAMES.mac_joined_machine_program_folder.newest),
   join(homedir(), 'Applications', INSTALLED_NAMES.mac_joined_machine_app.newest),
-  join(homedir(), 'Library/LaunchAgents', `${INSTALLED_NAMES.mac_joined_machine_job.newest}.plist`),
+  ...every_form(INSTALLED_NAMES.mac_joined_machine_job).map(name => join(homedir(), 'Library/LaunchAgents', name + '.plist')),
 ];
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
 const MINIMUM_DARWIN_MAJOR = 24;
@@ -88,7 +88,7 @@ const START_FILE_FOLDERS = ['agents', 'update-agent'];
 const START_FILE_WORDS = ['PLAN_', 'panels-launcher', ...[
   INSTALLED_NAMES.home_service, INSTALLED_NAMES.mac_joined_machine_job, INSTALLED_NAMES.mac_home_folder,
   INSTALLED_NAMES.mac_joined_machine_program_folder, INSTALLED_NAMES.machine_update_job_prefix,
-].flatMap(({ newest, earlier }) => [newest, ...earlier])];
+].flatMap(every_form)];
 
 /** Like `present`, but it throws when the system does not say. */
 function isThere(path: string): boolean {

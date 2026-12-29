@@ -110,7 +110,7 @@ export async function run_executor(invocation: Invocation): Promise<CommandResul
       args,
     );
     if (process.platform === 'darwin') {
-      const joined = mac_installation_paths(userInfo().homedir);
+      const joined = mac_installation_paths(userInfo().homedir, paths.root);
       if (paths.root === joined.state)
         add_staff(join(joined.install, 'bin/staff'), MAC_STAFF_CONSOLE);
     }

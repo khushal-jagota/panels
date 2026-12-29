@@ -2,6 +2,7 @@
  * The servers that this machine held before. A server that moved away leaves its folder here,
  * because Tickets still live in it. A move back puts the new server in the next free folder.
  */
+import { every_form, INSTALLED_NAMES } from '../../../installation/names.ts';
 import { randomUUID } from 'node:crypto';
 import { lstat, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
@@ -26,7 +27,7 @@ import { parse_server_location } from '../../../server_link/logic.ts';
 import type { ServerFolders } from '../configuration.ts';
 import { FREE_PORT_SEARCH } from './configuration.ts';
 import { ServerMoveFailure } from './contracts.ts';
-import { server_install_root, usual_server_roots } from './logic.ts';
+import { home_folder, server_install_root, usual_server_roots } from './logic.ts';
 
 const missing = (error: unknown) =>
   ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
@@ -179,6 +180,26 @@ async function service_root(options: ServerPlaceOptions, service: string): Promi
 export async function place_for_server(options: ServerPlaceOptions): Promise<ServerPlace> {
   const roots = await server_roots(options);
   for (const root of roots) refuse_other_server(root, options.server_id);
+  for (const service of every_form(INSTALLED_NAMES.home_service)) {
+    if (service === SERVER_MOVE_DEFAULT_SERVICE) continue;
+    for (const name of await start_names(options)) {
+      if (
+        name !== service &&
+        !(name.startsWith(service + '-') && /^\d+$/.test(name.slice(service.length + 1)))
+      )
+        continue;
+      const root = await service_root(options, name);
+      if (root === null)
+        throw new ServerMoveFailure(
+          'Check the home start file for ' +
+            name +
+            ' in ' +
+            start_file_folder(options) +
+            ' before moving here.',
+        );
+      refuse_other_server(root, options.server_id);
+    }
+  }
   const first = server_install_root(options.platform, options.home);
   for (let number = 1; ; number++) {
     const suffix = number === 1 ? '' : `-${number}`;
@@ -292,7 +313,21 @@ export async function old_servers(
   options: Omit<ServerPlaceOptions, 'server_id'>,
 ): Promise<InstalledServer[]> {
   const place = { ...options, server_id: '' };
-  return with_services(place, await server_roots(place));
+  const roots = await server_roots(place);
+  // A damaged original home or a saved location still needs the checks for work that stays.
+  const folder = home_folder(place.platform);
+  const original = join(place.home, folder.earlier[0] ?? folder.newest);
+  const saved = place.saved_folders && dirname(old_server_data_folder(place.saved_folders));
+  return with_services(
+    place,
+    roots.filter(
+      (root) =>
+        root === saved ||
+        root === original ||
+        root.startsWith(original + '-') ||
+        existsSync(join(root, 'data/planner.db')),
+    ),
+  );
 }
 /** The servers of this account, also in a folder that the person chose if a start file names it. */
 export async function account_servers(
@@ -301,29 +336,23 @@ export async function account_servers(
 ): Promise<(InstalledServer & { readonly usual_folder: boolean })[]> {
   const place = { platform, home, server_id: '', saved_folders: null };
   const usual = await usual_roots(platform, home);
-  const roots = new Set(usual);
-  for (const name of await start_names(place)) {
-    const root = await service_root(place, name).catch(() => null);
-    if (root !== null) roots.add(root);
-  }
-  const servers = await with_services(
-    place,
-    [...roots].filter((root) => existsSync(join(root, 'data/planner.db'))),
-  );
-  return servers.map((server) => ({ ...server, usual_folder: usual.includes(server.root) }));
+  const servers = await with_services(place, usual, true);
+  return servers
+    .filter(({ root }) => existsSync(join(root, 'data/planner.db')))
+    .map((server) => ({ ...server, usual_folder: usual.includes(server.root) }));
 }
 async function with_services(
   place: ServerPlaceOptions,
   roots: readonly string[],
+  include_custom = false,
 ): Promise<InstalledServer[]> {
-  const names = await start_names(place);
-  return Promise.all(
-    roots.map(async (root) => {
-      const services: string[] = [];
-      for (const name of names)
-        if ((await service_root(place, name).catch(() => null)) === root) services.push(name);
-      // Its schedules and its machine code have the same name with a word at the end.
-      return { root, service: services.sort((a, b) => a.length - b.length)[0] ?? null };
-    }),
-  );
+  const found = new Map<string, string | null>(roots.map((root) => [root, null]));
+  // The schedules and machine code append a word to the home service name.
+  for (const name of await start_names(place)) {
+    const root = await service_root(place, name).catch(() => null);
+    if (!root || (!include_custom && !found.has(root))) continue;
+    const previous = found.get(root);
+    if (!previous || previous.length > name.length) found.set(root, name);
+  }
+  return [...found].map(([root, service]) => ({ root, service }));
 }

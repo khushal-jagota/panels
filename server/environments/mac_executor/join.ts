@@ -12,6 +12,7 @@ import {
   mac_backend_path,
   mac_installation_assets,
   mac_installation_paths,
+  mac_joined_machines,
   MAC_RUNTIME_LAUNCHER_APP,
 } from '../../executor/machine/platform.ts';
 import type { ReleaseExecution } from '../release/contracts.ts';
@@ -125,7 +126,12 @@ export async function install_mac_executor(
     server_url: home_url,
     backend_path,
   });
-  for (const path of [paths.install, paths.app, paths.plist, paths.state])
+  const machines = mac_joined_machines(request.home);
+  for (const path of [
+    paths.install,
+    paths.app,
+    ...machines.flatMap((machine) => [machine.plist, machine.state]),
+  ])
     if (await exists(path))
       throw new Error(`A Regular Staff machine installation already exists: ${path}`);
   const environment = join_environment(request.home, ambient);
@@ -136,11 +142,12 @@ export async function install_mac_executor(
       { environment, timeout_seconds: 30, allow_nonzero },
       scope,
     );
-  const loaded = await launchctl(['print', `${domain}/${paths.job}`], execution, true);
-  if (loaded.code === 0) throw new Error(`The machine job already exists: ${paths.job}`);
-  if (!loaded.stderr.includes('Could not find service'))
-    throw new Error('Log in to the graphical session of this machine before you join it');
-
+  for (const { job } of machines) {
+    const loaded = await launchctl(['print', `${domain}/${job}`], execution, true);
+    if (loaded.code === 0) throw new Error(`The machine job already exists: ${job}`);
+    if (!loaded.stderr.includes('Could not find service'))
+      throw new Error('Log in to the graphical session of this machine before you join it');
+  }
   const owned: string[] = [];
   let bootstrapped = false;
   try {
