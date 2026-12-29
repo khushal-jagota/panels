@@ -2817,7 +2817,7 @@ For example, you tell The Boss: "Make the signup page load faster. Run this task
 
 ## Start a task there
 
-Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. You can also choose **Claude's cloud** or **Codex Cloud** in the list of agents, for one type of Worker. AI accounts shows where. Both are for Workers. The Boss and your Managers stay on your own computer or server.
+Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. You can also choose **Claude's cloud** or **Codex Cloud** in the list of agents, for one type of Worker. AI accounts shows where. Both are only for Workers, and not for The Boss or Managers.
 
 ## What you need
 
