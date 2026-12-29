@@ -783,7 +783,7 @@ function checkLinuxRecovery() {
   const fs = require('node:fs');
   const home = fs.mkdtempSync(join(require('node:os').tmpdir(), 'linux-launch-'));
   const original = Module._load;
-  const path = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/linux_versions.js');
+  const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/linux_versions.js');
   const system = require('node:child_process');
   try {
     Module._load = function(request, parent, ...args) {
