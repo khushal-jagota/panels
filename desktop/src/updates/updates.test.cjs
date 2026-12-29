@@ -1638,7 +1638,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
   const Module = require('node:module');
   const feedPath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/feed.js');
   const originalLoad = Module._load;
-  let repository = 'khushal-jagota/panels';
+  let repository = 'regularstaff/regular-staff';
   Module._load = function(request, parent, ...rest) {
     if (parent?.filename === feedPath) {
       if (request === 'electron') return {
@@ -1655,7 +1655,7 @@ test('the numbered feed uses the exact desktop tag link from GitHub', async () =
   };
   try {
     const { updateFeed } = require(feedPath);
-    assert.equal(await updateFeed(), 'https://github.com/khushal-jagota/panels/releases/download/desktop-v1.2.3/');
+    assert.equal(await updateFeed(), 'https://github.com/regularstaff/regular-staff/releases/download/desktop-v1.2.3/');
     repository = 'example-owner/example-app';
     assert.equal(await updateFeed(), 'https://github.com/example-owner/example-app/releases/download/desktop-v1.2.3/');
     for (repository of ['other/path/extra', 'someone/panels?tag=', 'someone/..'])

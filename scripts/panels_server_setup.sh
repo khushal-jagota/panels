@@ -2,7 +2,7 @@
 # Put a Regular Staff home on a Linux server and reach it over Tailscale.
 #
 # Run as root, or with sudo, on a Linux x86_64 server with systemd:
-#   curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
+#   curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
 #
 # It does what ops/mac-home/installation.md asks of a person: a `regularstaff` user, the home
 # install, git, Tailscale and its sign-in, the trusted ingress settings, and Tailscale Serve.
@@ -28,8 +28,8 @@
 #   --tailnet SUFFIX      Refuse a tailnet with another MagicDNS suffix.
 set -eu
 
-INSTALLER_URL='https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py'
-KEEP_RUNNING_URL='https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh'
+INSTALLER_URL='https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_install.py'
+KEEP_RUNNING_URL='https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_keep_running.sh'
 HOME_USER=regularstaff
 HOME_SERVICE=com.regularstaff.home.service
 HOME_FOLDER=.local/share/regular-staff-home

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Protect Regular Staff on Linux from a program that ends the service manager of its user.
 # Run as root, or with sudo, and name the user that runs Regular Staff:
-#   curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh | sudo sh -s -- USER
+#   curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_keep_running.sh | sudo sh -s -- USER
 #
 # The home and the machine code run under the manager `systemd --user`. Each program of the same
 # user can end it with a plain `kill`. After this, the manager ignores that and `systemctl --user

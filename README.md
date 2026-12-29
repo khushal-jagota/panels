@@ -128,8 +128,8 @@ Use the [join command](ops/linux-executor/installation.md) to add another Mac or
 A source checkout requires **Node.js 26** and npm:
 
 ```sh
-git clone https://github.com/khushal-jagota/panels.git
-cd panels
+git clone https://github.com/regularstaff/regular-staff.git
+cd regular-staff
 
 npm ci --prefix server
 npm ci --prefix web
