@@ -94,6 +94,9 @@ struct HolderTickets: View {
             let rows = store.withLiveMarks(ActiveTickets.rows(loaded, retaining: saved))
             WorkerDisclosure(group: group, count: page.total,
                              unreadCount: rows.filter { $0.conversationSignal?.messageForOwner == true }.count,
+                             working: group == .agent && store.workingTickets?.contains {
+                                 $0.parentKind == holder.kind.rawValue && $0.parentId == (holder.id ?? "chief") && $0.group == "agent"
+                             } == true,
                              initiallyExpanded: group.initiallyExpanded) {
                 WorkerRows(tickets: WorkerGroup.ordered(rows), refresh: refresh)
                 if let next = loaded.last?.next, handles.count == loaded.count {

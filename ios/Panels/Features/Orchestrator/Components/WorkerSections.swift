@@ -5,13 +5,15 @@ struct WorkerDisclosure<Content: View>: View {
     let group: WorkerGroup
     let count: Int
     let unreadCount: Int
+    let working: Bool
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded: Bool
 
-    init(group: WorkerGroup, count: Int, unreadCount: Int = 0, initiallyExpanded: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+    init(group: WorkerGroup, count: Int, unreadCount: Int = 0, working: Bool = false, initiallyExpanded: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.group = group; self.count = count; self.unreadCount = unreadCount; self.content = content
+        self.working = working
         _expanded = State(initialValue: initiallyExpanded)
     }
 
@@ -22,7 +24,7 @@ struct WorkerDisclosure<Content: View>: View {
             } label: {
                 (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.sm))) {
                     HStack(spacing: PanelsTheme.Space.sm) {
-                        TicketActivityMark(mark: group.mark, still: true).accessibilityHidden(true)
+                        TicketActivityMark(mark: group.mark, still: !working).accessibilityHidden(true)
                         Text(group.title).font(PanelsTheme.TypeScale.sectionLabel).multilineTextAlignment(.leading)
                     }
                     if !typeSize.isAccessibilitySize { Spacer(minLength: PanelsTheme.Space.sm) }
