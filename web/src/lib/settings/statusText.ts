@@ -13,7 +13,7 @@ export function machineStatus(machine: Machine): { away: boolean; rest: string; 
 }
 
 /** A backend row's description: "<installed>, <latest> available", ", up to date",
- *  ", checking…", and what an installation Panels cannot update needs. */
+ *  ", checking…", and what an installation Regular Staff cannot update needs. */
 export function backendStatus(
   snapshot: BackendSnapshot | undefined,
   check: { checksForUpdates: boolean; refreshing: boolean; refreshError: string | null }

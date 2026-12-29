@@ -58,7 +58,7 @@ export function add_review_questions(
 export function questions_for_review(
   workflow: WorkflowDefinition,
   stage: string,
-  /** The CLI passes the note, because the workflow that Panels shows does not have it. */
+  /** The CLI passes the note, because the workflow that Regular Staff shows does not have it. */
   shown?: { review_note?: string | null; review_note_by?: string | null },
 ): readonly string[] {
   const saved = workflow.stages.find((s) => s.id === stage);

@@ -3,7 +3,7 @@ import { managed_href, managed_target_path } from '../../../files/catalog/manage
 import { markdown_hrefs } from '../../../files/catalog/links.ts';
 import { FILED_FOLDER, filed_address } from './addresses.ts';
 
-/** The path inside the Ticket folder, or null for any other link and for a copy that Panels keeps. */
+/** The path inside the Ticket folder, or null for any other link and for a copy that Regular Staff keeps. */
 function own_file(ticket_id: string, reference: string): string | null {
   const folder = `/files/tickets/${ticket_id}/`;
   const address = reference

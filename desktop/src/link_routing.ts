@@ -3,7 +3,7 @@ export const USER_ACTION_WINDOW_MS = 1000;
 export const USER_ACTION_INPUTS = new Set(['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown']);
 
 /**
- * Link schemes that Panels never opens. They reach a file, a network share, a remote
+ * Link schemes that Regular Staff never opens. They reach a file, a network share, a remote
  * desktop, a remote document, a terminal, a program launcher or the browser's own internals.
  * Each can run something on the Mac from a page.
  */

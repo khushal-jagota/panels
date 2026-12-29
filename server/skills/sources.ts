@@ -4,7 +4,7 @@ import type { Database } from '../core/database/contracts.ts';
 import { read_all_skill_sources } from './data.ts';
 import { atomic_replace_bytes, with_skill_publication_lock } from './files.ts';
 export {
-  RETIRED_PANELS_SKILL_NAMES,
+  RETIRED_REGULAR_STAFF_SKILL_NAMES,
   WORKER_ONLY_SKILL_NAMES,
   require_synthetic_destination,
 } from './native_publication.ts';

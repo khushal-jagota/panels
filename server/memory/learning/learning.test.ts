@@ -283,7 +283,7 @@ function learning_with(
       learning.start();
     },
 
-    /** Another start of Panels, after a copy took the place of the memory. */
+    /** Another start of Regular Staff, after a copy took the place of the memory. */
     go_back_to: (time: number) => void (went_back_to = time),
     state: (id: string) =>
       database.read((sql) =>

@@ -15,7 +15,7 @@ import { launch_headers } from '../testing/launch_identity.ts';
 import { routes } from './routes.ts';
 
 // Risk: Only the owner may change Dangerous mode, which is stricter than the Chief's rule for
-// Panels itself.
+// Regular Staff itself.
 const OWNER_LOGIN = { 'tailscale-user-login': 'owner@example.test' };
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {

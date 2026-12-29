@@ -20,7 +20,7 @@ import { bounded_children, characters, DEFAULT_DEPENDENCIES, safe_under } from '
 import {
   instant,
   overall_state,
-  recognised_panels_workload_role,
+  recognised_regular_staff_workload_role,
   round_percent,
   utc_iso,
 } from './logic/status.ts';
@@ -150,7 +150,7 @@ async function workloads_section(dependencies: VpsStatusDependencies): Promise<S
   for (const line of lines) {
     const fields = /^\s*(\S+)\s+(\S+)\s+(\S+)\s+(.*\S)\s*$/.exec(line);
     if (!fields || !/^[0-9]+$/.test(fields[1]) || Array.from(fields[3]).length > 32) continue;
-    const role = recognised_panels_workload_role(fields[4]);
+    const role = recognised_regular_staff_workload_role(fields[4]);
     if (role !== null)
       items.push({
         role,

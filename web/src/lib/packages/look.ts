@@ -6,7 +6,7 @@ export type PackageLook = { avatar: Avatar; colour: string };
 
 const known = <Name extends string>(names: readonly Name[], name: string): Name => names.find((item) => item === name) ?? names[0]!;
 
-/** A newer Panels can publish a look that this one does not know. */
+/** A newer Regular Staff can publish a look that this one does not know. */
 export const packageLook = ({ avatar, colour }: Pick<PackageSummary, "avatar" | "colour">): PackageLook => ({
   avatar: { character: known(AVATAR_CHARACTERS, avatar.character), eyes: known(AVATAR_EYES, avatar.eyes) },
   colour: current_colour(known(AVATAR_COLOURS, colour)),

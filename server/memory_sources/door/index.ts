@@ -23,7 +23,7 @@ const HOSTS: Readonly<Record<string, { readonly path: string; readonly services:
   'api.fireflies.ai': { path: '', services: ['fireflies'] },
   'api.github.com': { path: '', services: ['github'] },
 };
-/** GBrain asks Google whose login a source of contacts has. Panels knows that itself. */
+/** GBrain asks Google whose login a source of contacts has. Regular Staff knows that itself. */
 const WHO = { host: 'openidconnect.googleapis.com', path: '/v1/userinfo' };
 export const PASS_NAME = 'PANELS_PASS';
 

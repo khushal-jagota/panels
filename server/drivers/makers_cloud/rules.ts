@@ -1,8 +1,8 @@
 /** What a cloud Worker must know before its first message. */
 import type { Maker } from './contracts.ts';
-import { OWN_COMMANDS, PANELS_COMMANDS } from './requests/table.ts';
+import { OWN_COMMANDS, STAFF_COMMANDS } from './requests/table.ts';
 
-const list = (commands: typeof PANELS_COMMANDS) =>
+const list = (commands: typeof STAFF_COMMANDS) =>
   Object.values(commands).map(({ help }) => `- ${help}`);
 
 export interface Code {
@@ -33,7 +33,7 @@ To use a command of Regular Staff, end your answer with one block:
 The User does not see your answers. They see only your recap, your proposals and what you send with send-message --owner. If the User writes to you, answer them with send-message --owner.
 
 Your computer has no \`panels\` program. This is normal, and it stops nothing. Never run \`panels\` in the shell. If an instruction says to run \`panels recap\` or another command, put that command in the block. The folders and files of the home are not here either. These are all commands:
-${[...list(PANELS_COMMANDS), ...list(OWN_COMMANDS)].join('\n')}
+${[...list(STAFF_COMMANDS), ...list(OWN_COMMANDS)].join('\n')}
 
 Files go as text, at most 200 KB for all results of one message. To show a file in a proposal, save it with file put and name it as artifacts/NAME.
 ${code_rules(code)}${rules ? `\n${rules}` : ''}`;

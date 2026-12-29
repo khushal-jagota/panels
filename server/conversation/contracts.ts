@@ -404,7 +404,7 @@ export interface RecordMessageToAgentOptions {
   recipient: Principal;
   sender_message_id?: string | null;
   sent_at_unix_milliseconds?: number | null;
-  /** Why Panels could not deliver it, or null when it was delivered or queued. */
+  /** Why Regular Staff could not deliver it, or null when it was delivered or queued. */
   delivery_failure: string | null;
 }
 

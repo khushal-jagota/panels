@@ -3,7 +3,7 @@
  * the home, or write a new folder in the temporary folder. A rule matches the start of a command,
  * so a command with an option that writes elsewhere cannot be here. Every other command asks.
  */
-export const ALLOWED_PANELS_COMMANDS: readonly string[] = [
+export const ALLOWED_STAFF_COMMANDS: readonly string[] = [
   ...[
     'show',
     'list',

@@ -29,7 +29,7 @@ import {
   IDLE_CHILD_STOP_AFTER_SECONDS,
   IDLE_CHILD_SWEEP_INTERVAL_SECONDS,
   LOST_BACKGROUND_TASK_SENDER_LABEL,
-  PANELS_NOTICE_SENDER_LABEL,
+  REGULAR_STAFF_NOTICE_SENDER_LABEL,
 } from './configuration.ts';
 
 /** The saved record's rule, asked again for one conversation once its lock is held. */
@@ -342,7 +342,7 @@ export class AgentNotices {
     state: ConversationState,
     kind: string,
     text: string,
-    sender_label = PANELS_NOTICE_SENDER_LABEL,
+    sender_label = REGULAR_STAFF_NOTICE_SENDER_LABEL,
   ): void {
     if (this.#host.shutting_down) return;
     const identity = `${kind}:${state.record.conversation_id}:${randomUUID().replaceAll('-', '')}`;

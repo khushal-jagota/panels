@@ -1,4 +1,4 @@
-/** Antigravity's static facts. Panels runs the `agy` CLI already on PATH and installs nothing. */
+/** Antigravity's static facts. Regular Staff runs the `agy` CLI already on PATH and installs nothing. */
 import type { DriverManifest } from '../core/manifest.ts';
 import { antigravity_offered_models } from './models.ts';
 

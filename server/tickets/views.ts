@@ -237,7 +237,7 @@ export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number)
     parts.push('This Ticket has no project, so its Worker gets no code.');
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
 }
-/** Who decided last, and the note. Panels decides alone below the ceiling, which leaves no note. */
+/** Who decided last, and the note. Regular Staff decides alone below the ceiling, which leaves no note. */
 function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
   const decision = current_decision(sql, ticket);
   if (decision !== null) return { ...decision };

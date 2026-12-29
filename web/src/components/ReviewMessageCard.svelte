@@ -70,7 +70,7 @@
   let finishedBefore = $state(false);
   let error = $state<unknown>(null);
   const pending = $derived(!loaded && !error);
-  // A Mark read that Panels was out of reach for does not hide a later problem once that drop is over.
+  // A Mark read that Regular Staff was out of reach for does not hide a later problem once that drop is over.
   const shownProblem = $derived([error, composer.error].find(problem => problem && !isPastUnreachable(problem, $shownConnection)) ?? null);
   let leaving = $state(false);
   let destroyed = false;

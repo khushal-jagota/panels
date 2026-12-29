@@ -1,7 +1,7 @@
 /** The addresses that a file link, and the page behind it, name. */
 import { managed_href } from '../catalog/managed_href.ts';
 
-/** Only the path of an address is used. Every request goes to the caller's own Panels home. */
+/** Only the path of an address is used. Every request goes to the caller's own Regular Staff home. */
 const HOME = 'http://home';
 /** A served file as a path on the disk of the home or of a joined machine. */
 const DISK_FILE =
@@ -16,7 +16,7 @@ export const is_of_another = (path: string, own: string): boolean => {
   return name !== undefined && !name.startsWith(own);
 };
 
-/** The `/files/...` address that a link means, or null when Panels serves no such file. */
+/** The `/files/...` address that a link means, or null when Regular Staff serves no such file. */
 export function file_address(link: string): string | null {
   let path = link.trim();
   if (SERVICE_FILE.test(path)) return path;

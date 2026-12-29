@@ -36,7 +36,7 @@ export function home_agents(context: HomeAgentsContext): HomeAgents {
         create_machine_adapter_host({
           drivers,
           executor_root: executor_paths().root,
-          // An agent that answers here gets no Panels identity, so it uses no command.
+          // An agent that answers here gets no Regular Staff identity, so it uses no command.
           panels_server_url: '',
           executable_path: (name) => backend_executable_path(name, process.env),
           child_processes: context.child_processes,

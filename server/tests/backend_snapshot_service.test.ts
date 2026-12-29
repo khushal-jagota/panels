@@ -1719,7 +1719,7 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
     expect(good.available_models.length).toBeGreaterThan(0);
     expect(good.update_advisory).toMatchObject({ latest_version: '9.9.11' });
 
-    // An update outside Panels gave the agent a new version, and its first list is slow.
+    // An update outside Regular Staff gave the agent a new version, and its first list is slow.
     environment.outcomes.set(version, recorded('codex-cli 9.9.10'));
     let behind!: Promise<{ model_list: { version: string } }>;
     const kept = await cut_off(async () => {

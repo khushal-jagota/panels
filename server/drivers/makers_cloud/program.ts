@@ -19,7 +19,7 @@ import { create_code } from './requests/code.ts';
 import { create_requests, type RunProgram } from './requests/run.ts';
 import { create_worker, type Chat } from './worker.ts';
 
-const PANELS = fileURLToPath(new URL('../../cli/main.ts', import.meta.url));
+const LEGACY_CLI = fileURLToPath(new URL('../../cli/main.ts', import.meta.url));
 /** A write waits through an update of the home. */
 const PROGRAM_TIMEOUT_MS = 10 * 60_000;
 const PROGRAM_OUTPUT_BYTES = 16 * 1024 * 1024;
@@ -41,7 +41,7 @@ mkdirSync(empty, { recursive: true });
 const run: RunProgram = (program, args, { input, environment, signal } = {}) =>
   new Promise((resolve) => {
     const [file, words] =
-      program === 'panels' ? [process.execPath, [PANELS, ...args]] : [program, args];
+      program === 'panels' ? [process.execPath, [LEGACY_CLI, ...args]] : [program, args];
     const child = execFile(
       file,
       words,

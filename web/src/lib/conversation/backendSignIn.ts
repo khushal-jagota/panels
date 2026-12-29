@@ -10,7 +10,7 @@ import { MACHINE_KEY_LOGIN } from "../../../../server/shared/drivers";
 import type { BackendSignIn, BackendSnapshot } from "./wire";
 
 /**
- * Whether Panels can sign this backend in. The card need not name an account: an ACP agent's
+ * Whether Regular Staff can sign this backend in. The card need not name an account: an ACP agent's
  * card names none while its login works.
  */
 export function backendCanBeSignedIn(snapshot: BackendSnapshot): boolean {
@@ -34,7 +34,7 @@ export function signInIsPending(signIn: BackendSignIn | null): boolean {
 /**
  * The sentence a settled sign-in is reported with.
  *
- * `unconfirmed` is the one worth reading twice: the backend reported success and Panels
+ * `unconfirmed` is the one worth reading twice: the backend reported success and Regular Staff
  * could not see a usable new credential. It is neither signed in nor failed, and it says so.
  */
 export function signInOutcome(signIn: BackendSignIn | null, label: string): string | null {
