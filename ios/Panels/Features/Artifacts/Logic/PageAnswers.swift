@@ -126,10 +126,10 @@ struct AnswersScope: Hashable, Sendable {
         id = "answers:proposal:\(ticketID):\(proposal.field):\(proposal.createdAt)"
     }
     private(set) var reviewMessageID: String?
-    init(server: String, owner: ConversationOwner, reviewMessageID: String? = nil) {
+    init(server: String, owner: ConversationOwner, reviewMessageID: String? = nil, conversationID: String? = nil) {
         self.server = server
         self.reviewMessageID = reviewMessageID
-        id = reviewMessageID.map { "answers:review:\($0)" } ?? "answers:send:\(owner.savedName)"
+        id = reviewMessageID.map { "answers:review:\($0)" } ?? "answers:send:\(owner.savedName):\(conversationID ?? "")"
     }
     /// Each live page of a message has its own answer.
     init(server: String, page: MessagePageLink) {
@@ -150,10 +150,16 @@ enum AnswersGo: Equatable {
         case attachment(ConversationFileLink?)
     }
 
-    @MainActor init?(_ dock: ArtifactDock?, file: File, session: ReviewSession?, store: AppStore) {
+    @MainActor init?(_ dock: ArtifactDock?, file: File, session: ReviewSession?, store: AppStore, conversationID: String? = nil) {
         let server = LocalStore.server(store.baseURL)
         switch dock {
-        case .conversation(let owner): self = .agent(owner, AnswersScope(server: server, owner: owner))
+        case .conversation(let owner):
+            let conversation: String?
+            switch file {
+            case .attachment(let link): conversation = link?.conversation
+            case .artifact: conversation = conversationID ?? store.currentConversationID(owner) ?? nil
+            }
+            self = .agent(owner, AnswersScope(server: server, owner: owner, conversationID: conversation))
         case .ticketProposal(let id, let source): self = .decision(AnswersScope(server: server, ticketID: id, proposal: source))
         case .reviewProposal(let id):
             guard let session, let shown = session.waitingCard(id), shown.isProposal, let proposal = session.decisions.decision(for: shown).proposal else { return nil }
@@ -247,10 +253,13 @@ enum AnswersGo: Equatable {
         let before = pages[key].flatMap { $0.form == message.form ? $0 : nil }
         let fields = message.first ? before?.fields : nil
         let title = message.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        pages[key] = PageAnswers(title: title.isEmpty ? name : title, fields: fields ?? message.fields, initial: message.initial, form: message.form, hidden: message.hidden, sent: before?.sent)
+        let sent = message.first || before?.fields == message.fields ? before?.sent : nil
+        pages[key] = PageAnswers(title: title.isEmpty ? name : title, fields: fields ?? message.fields, initial: message.initial, form: message.form, hidden: message.hidden, sent: sent)
         keep(pages, in: scope)
         return fields
     }
+
+    func files(_ scope: AnswersScope) -> [String] { saved(scope).keys.sorted() }
 
     func answers(_ scope: AnswersScope, page: String) -> PageAnswers? { saved(scope)[page] }
     /// The home has the answer.
@@ -310,4 +319,82 @@ enum ClosedFileLinks {
       webkit.messageHandlers.panelsClosedLink.postMessage(new URL(link.href, document.baseURI).href);
     }, true);
     """
+}
+
+/// A snapshot of the answers shown beside the draft. The words also reach older homes
+/// that do not know how to save several page references on one message.
+struct ReplyAnswers: Equatable {
+    struct Tile: Equatable {
+        let scope: AnswersScope
+        let page: String
+        let summary: KeptAnswers.Summary
+        let answer: AnsweredPage?
+
+        @MainActor func remove() { KeptAnswers.shared.sent(summary.text, in: scope, page: page) }
+    }
+
+    var tiles: [Tile] = []
+    var pages: [AnsweredPage] { tiles.compactMap(\.answer) }
+    var text: String { tiles.map(\.summary.text).joined(separator: "\n\n") }
+
+    @MainActor mutating func add(_ scope: AnswersScope, page: String, link: MessagePageLink? = nil) {
+        let kept = KeptAnswers.shared
+        guard let answers = kept.answers(scope, page: page), let section = answers.section,
+              section.text != answers.sent else { return }
+        let answer = link.map { link in
+            AnsweredPage(sequence: link.sequence, place: link.place, fields: answers.submitted.map { .init(name: $0.name, values: $0.values) })
+        }
+        tiles.append(Tile(scope: scope, page: page, summary: kept.summary(scope, page: page), answer: answer))
+    }
+
+    func including(_ words: String) -> String {
+        [words, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    func including(_ content: [ConversationSend.Piece]) -> [ConversationSend.Piece] {
+        guard !tiles.isEmpty else { return content }
+        var result = content
+        if let words = result.first?.text { result[0].text = including(words) }
+        else { result.insert(.init(text: text), at: 0) }
+        return result
+    }
+
+    func attach(to message: inout ConversationSend) {
+        guard !tiles.isEmpty else { return }
+        message.content = including(message.content)
+        message.answeredPages = pages
+        let sequences = Set(pages.map(\.sequence))
+        if message.ownerReadThroughSequence == nil || !sequences.isEmpty {
+            message.ownerFinishedSequences = sequences.sorted()
+        }
+    }
+
+    /// Read only complete answer blocks at the end, as the web bubble does.
+    static func split(_ text: String) -> (words: String, tiles: [KeptAnswers.Summary]) {
+        guard text.contains("Answers") else { return (text, []) }
+        var blocks = text.components(separatedBy: "\n\n")
+        var tiles: [KeptAnswers.Summary] = []
+        while let block = blocks.last {
+            let lines = block.components(separatedBy: "\n")
+            guard let heading = lines.first, lines.count > 1 else { break }
+            let title: String
+            if heading == "Answers:" { title = "" }
+            else if heading.hasPrefix("Answers in “"), heading.hasSuffix("”:") {
+                title = String(heading.dropFirst("Answers in “".count).dropLast(2))
+            } else { break }
+            var answers: [PageAnswers.Answer] = []
+            for line in lines.dropFirst() {
+                if line.hasPrefix("- "), let split = line.dropFirst(2).range(of: ": ") {
+                    answers.append(.init(name: String(line[line.index(line.startIndex, offsetBy: 2)..<split.lowerBound]),
+                                         words: String(line[split.upperBound...])))
+                } else if line.hasPrefix("  "), let previous = answers.popLast() {
+                    answers.append(.init(name: previous.name, words: previous.words + "\n" + line.dropFirst(2)))
+                } else { return (blocks.joined(separator: "\n\n"), tiles.reversed()) }
+            }
+            let section = PageAnswers.Section(title: title, answers: answers)
+            tiles.append(.init(text: block, sections: [section.visible], changed: false, sent: block))
+            blocks.removeLast()
+        }
+        return (blocks.joined(separator: "\n\n"), tiles.reversed())
+    }
 }

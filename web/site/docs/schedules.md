@@ -45,7 +45,7 @@ For a different job or different weekdays, tell the Manager or The Boss that set
 
 In the example, the Worker fixes the broken links and shows you the changes in [[Review]]. When you trust the work, tell the Manager: "Check the link fixes yourself, and tell me only if something is strange." Then the job runs each Monday, and you do nothing.
 
-A direct Worker start needs the last Worker to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
+A direct Worker start needs the last Worker to be finished. If a card from last Monday still waits for you, or you saved that work for later, the schedule skips this Monday and says why.
 
 ## When you do not know the time
 

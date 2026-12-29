@@ -261,6 +261,7 @@ async function compose(
   host: DeliveryServices,
   state: ConversationState,
   content: MessageContent,
+  instructions: BackendChild['instructions'],
 ): Promise<MessageContent> {
   const role = state.record.role_text;
   if (role === null || state.has_delivered_prompt) return content;
@@ -279,7 +280,11 @@ async function compose(
     state.has_delivered_prompt = true;
     return content;
   }
-  return prefix_message_content_text(content, role, ROLE_TEXT_PROMPT_SEPARATOR);
+  return prefix_message_content_text(
+    content,
+    instructions?.role(role) ?? role,
+    ROLE_TEXT_PROMPT_SEPARATOR,
+  );
 }
 /** The machine refuses a whole prompt that names a file it cannot get. */
 function with_notice_in_front(
@@ -532,8 +537,9 @@ export async function deliver_prompt(
       const memories = await brought;
       if (memories !== null) survivors = [...survivors, memories];
     }
-    const sender_content = one_prompt_from(survivors);
-    let wire_content = await compose(host, state, sender_content);
+    const instructions = target.instructions;
+    const sender_content = one_prompt_from(survivors, instructions?.message);
+    let wire_content = await compose(host, state, sender_content, instructions);
     if (interruption_notice !== null)
       wire_content = with_notice_in_front(host, state, interruption_notice, wire_content);
     // Each message goes to an agent with the access of now. It starts a new turn, so a new child for

@@ -1,6 +1,6 @@
 ---
 name: "panels-worker-exploration"
-description: "Stage-by-stage guidance for an exploration Worker type Panels Ticket."
+description: "Stage-by-stage guidance for an exploration Worker type Regular Staff Ticket."
 ---
 
 # Exploration ticket stages

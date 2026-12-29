@@ -8,16 +8,14 @@ export async function write_default_backend_peer(
   root: string,
   source: string,
   bin: string,
+  installed = join(root, 'installed'),
 ): Promise<void> {
   const peer = pathToFileURL(join(source, 'server/drivers/codex/testing/scripted_app_server.ts'));
   const environment = {
     UNIT17_TRACE: join(root, 'codex-transcript.jsonl'),
     UNIT17_CORE_PROOF: '1',
     UNIT17_CATALOG_MODEL: 'TEST',
-    UNIT17_WORKER_ARTIFACTS: join(
-      root,
-      'installed/data/files/tickets/t_update_qualification/artifacts',
-    ),
+    UNIT17_WORKER_ARTIFACTS: join(installed, 'data/files/tickets/t_update_qualification/artifacts'),
   };
   const requester_trace =
     process.platform === 'darwin' && process.env.QUALIFY_MACHINE_SERVICE === '1'

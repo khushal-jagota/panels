@@ -34,13 +34,10 @@ struct ArtifactViewerView: View {
     @State private var isFresh = false
     @State private var serverPageFailed = false
     @State private var browser = ArtifactBrowser()
-    /// The path of the open page, when it has a form that wants answers.
-    @State private var answersPage: String?
     @State private var linkToOpen: URL?
     @Environment(ReviewSession.self) private var reviewSession: ReviewSession?
-    private var fadesAtFoot: Bool { if case .reviewMessage = dock { true } else { false } }
     private var answersGo: AnswersGo? {
-        AnswersGo(dock, file: .artifact(owner.conversationOwner), session: reviewSession, store: store)
+        AnswersGo(dock, file: .artifact(owner.conversationOwner), session: reviewSession, store: store, conversationID: conversationID)
     }
     private var target: ArtifactTarget { .init(owner: owner, path: path, title: title) }
     private var isPage: Bool { target.kind == .html }
@@ -139,20 +136,14 @@ struct ArtifactViewerView: View {
                 Text("Some parts are left out without a connection.").panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PanelsTheme.Space.md).padding(.bottom, 8)
             }
-            ArtifactWebView(url: pageSource?.pageURL ?? url, baseURL: store.baseURL, browser: browser, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { wait.fail(APIError(status: 0, message: $0)) }, arriving: { answersPage = nil; wait.answer(load: wait.load) }, textReady: { webReady = true; pageDrawn = true }, ready: { webReady = true; pageDrawn = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { if pageSource?.isClosed == true { linkToOpen = $0 } else { UIApplication.shared.open($0) } }, edgeSwipe: { back() },
+            ArtifactWebView(url: pageSource?.pageURL ?? url, baseURL: store.baseURL, browser: browser, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { wait.fail(APIError(status: 0, message: $0)) }, arriving: { wait.answer(load: wait.load) }, textReady: { webReady = true; pageDrawn = true }, ready: { webReady = true; pageDrawn = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { if pageSource?.isClosed == true { linkToOpen = $0 } else { UIApplication.shared.open($0) } }, edgeSwipe: { back() },
                             pageFailed: { pageFailed($0) }, otherFailed: { otherFailed($0) }, processEnded: { pageStopped() }, loaded: { saveCopy(page: $0, files: $1) },
                             heard: { message, page in
                                 guard let answersGo else { return nil }
-                                answersPage = page.path
                                 return KeptAnswers.shared.hear(message, in: answersGo.scope, page: page.path, name: page.lastPathComponent)
                             }, asksToOpen: { linkToOpen = $0 })
                 .id(renderVersion)
                 .fileWait($wait, place: pageWait, name: pageName, covers: true) { reloadPreview() }
-            if let answersPage, case .agent(let owner, let scope)? = answersGo {
-                AnswersBar(scope: scope, page: answersPage, owner: owner).id(answersPage)
-                    // In Review the foot of the screen fades, so the button stands above the fade.
-                    .padding(.bottom, fadesAtFoot ? ReviewStyle.contentFadeHeight : 0)
-            }
         }
     }
 

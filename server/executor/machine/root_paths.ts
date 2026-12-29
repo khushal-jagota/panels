@@ -1,3 +1,5 @@
+import { credential_path } from '../credential_file.ts';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -5,16 +7,30 @@ import {
   absolute_executor_path,
   default_linux_executor_root,
 } from '../../environments/linux_executor/logic/paths.ts';
-import { INSTALLED_NAMES } from '../../installation/names.ts';
+import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
 import { ExecutorValidationError } from '../protocol_errors.ts';
 
 export function darwin_executor_root(home: string): string {
   return join(home, INSTALLED_NAMES.mac_joined_machine_data_folder.newest);
 }
 export function default_executor_root(home: string, xdg_data_home?: string): string {
-  return process.platform === 'linux'
+  const linux = process.platform === 'linux';
+  const usual = linux
     ? default_linux_executor_root(home, xdg_data_home)
     : darwin_executor_root(home);
+  const roots = linux
+    ? every_form(INSTALLED_NAMES.linux_joined_machine_folder).map((name) =>
+        join(xdg_data_home || join(home, '.local/share'), name, 'data'),
+      )
+    : every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map((name) => join(home, name));
+  const installed = roots.filter((root) => existsSync(credential_path(root)));
+  if (installed.length > 1)
+    throw new ExecutorValidationError(
+      'Machine folders exist in ' +
+        installed.join(' and ') +
+        '. Set PLAN_EXECUTOR_ROOT to the folder you want.',
+    );
+  return installed[0] ?? usual;
 }
 export function python_executor_root(home: string, xdg_data_home?: string): string {
   if (process.platform === 'linux')

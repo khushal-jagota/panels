@@ -16,7 +16,10 @@
    * is still inside that first word the eligible catalog entries are offered under it.
    * Choosing one inserts its exact text. The message still goes as ordinary text.
    */
-  import { onMount, tick, type Snippet } from "svelte";
+  import ReplyTiles from "../ReplyTiles.svelte";
+  import { replyAnswers, shownAnswers } from "../../lib/replyAnswers.svelte";
+  import { noteWithAnswers } from "../../lib/htmlAnswers";
+  import { setContext, onMount, tick, type Snippet } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
@@ -389,6 +392,8 @@
   }
   const drivers = createQuery(() => queries.drivers());
   const accounts = createQuery(() => queries.agentAccounts());
+  const answers = $derived(replyAnswers(userInput ? null : conversationId));
+  setContext(shownAnswers, () => answers.text);
   let runControlsInput = $derived<ComposerRunControlsInput>({
     selection: runSelection,
     readError,
@@ -406,7 +411,7 @@
     startsOnModel,
     startsOnReasoningEffort,
     inputDisabled: inputDisabled || questionUploadBusy,
-    hasSendableContent: sendAvailable && (text.trim() !== "" || pendingUploads.length > 0),
+    hasSendableContent: sendAvailable && !answers.waits && (text.trim() !== "" || pendingUploads.length > 0 || !!answers.text),
     sendsInFlight: saving ? 1 : 0,
     deliveryMode,
     supportsSteer,
@@ -529,8 +534,9 @@
   }
 
   async function send(): Promise<void> {
+    const approved = answers;
     await intakeTail;
-    if (questionUploadBusy) return;
+    if (approved.waits || approved.text !== answers.text || questionUploadBusy) return;
     if (userInput !== null && questionPanel !== null) {
       if (questionTakesOwnAnswer && (text.trim() || questionAttachments.length)) {
         questionPanel.answerWith(text, questionAttachments);
@@ -541,7 +547,7 @@
     }
     if (!sendAvailable || savingText) return;
     const trimmed = text.trim();
-    if ((!trimmed && pendingUploads.length === 0) || inputDisabled) return;
+    if ((!trimmed && !approved.text && pendingUploads.length === 0) || inputDisabled) return;
     const mode = runControlsView.deliveryMode;
     const attempt = beginComposerSend(currentComposerDraft(), runControlsView.carriedRunSelection);
     const uploads = [...(attempt.draftBeforeSend.pendingUploads ?? [])];
@@ -550,7 +556,7 @@
       messageId: mintSentMessageId(sentAtUnixMilliseconds), expectedConversationId: conversationId,
       destination: uploadDestination ? { ...uploadDestination } : undefined,
       ...restoredSendContext, queueWhilePending: mode === "queue" && running,
-      sentAtUnixMilliseconds, uploads, attempt
+      sentAtUnixMilliseconds, uploads, attempt, answers: approved.request
     };
     const key = draftKey;
     const submitted = text;
@@ -564,8 +570,12 @@
       // The sent message is drawn before the send answers, and it draws these files.
       rememberSentAttachments(context.messageId, uploads);
       // Only local custody releases this draft. The ledger posts in order and hears the answer.
-      const result = await onSend([...attempt.content], mode, attempt.carriedRunSelection, context);
+      const content = approved.text
+        ? [{piece:"text" as const, text:noteWithAnswers(trimmed, approved.text)}, ...attempt.content.filter(piece => piece.piece !== "text")]
+        : [...attempt.content];
+      const result = await onSend(content, mode, attempt.carriedRunSelection, context);
       if (result !== "accepted") return;
+      approved.sent();
       removeDraftUploads(uploads);
       textDraft(key).clearSubmitted(submitted);
       if (destroyed || key !== draftKey) return;
@@ -591,7 +601,7 @@
   $effect(() => {
     const ledger = sentMessages;
     return ledger?.onFateMoved((message, before) => {
-      if (message.fate.kind !== "refused" || before !== "sending" || message.fate.local
+      if (message.request?.answers_page || message.request?.answers_pages || message.fate.kind !== "refused" || before !== "sending" || message.fate.local
         || message.messageId !== lastSubmitted || !message.composerAttempt || saving || takenOver || destroyed) return;
       const attempt = message.composerAttempt;
       if (text || attachments.length || compositionRevision !== attempt.draftAfterSend.compositionRevision) return;
@@ -965,7 +975,8 @@
 >
   <div class="chat-box-stack">
     {@render queue?.()}
-    <Composer
+    {#snippet tiles()}<ReplyTiles {answers} />{/snippet}
+    <Composer beforeAttachments={answers.text ? tiles : undefined}
       bind:text={() => text, setText}
       bind:input={inputElement}
       placeholder={shownPlaceholder}

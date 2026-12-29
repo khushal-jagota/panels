@@ -31,6 +31,10 @@
 .wrapped .leave{position:absolute;z-index:21;top:14px;right:14px;width:36px;height:36px}
 .wrapped button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .wrapped svg{display:block}
+.wrapped .found{display:inline-block}
+.wrapped .ask .x{top:50px}
+.wrapped .ask h1{font-size:48.7px;line-height:1.06}
+.wrapped .ask p{position:absolute;top:180px;font-size:16.7px;line-height:1.36;font-weight:600;color:var(--hi);text-wrap:wrap}
 .wrapped .hits .x{bottom:80px;display:flex;flex-direction:column}
 .wrapped .hits .n{margin-top:.5em}
 .wrapped .hits ol{list-style:none;padding:0;flex:1;display:grid;grid-template-rows:1.4fr 1fr 1fr 1fr 1fr;gap:9px;margin-top:20px;min-height:0;position:relative;z-index:4}

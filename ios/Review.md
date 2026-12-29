@@ -2,7 +2,7 @@
 
 Review is the root at launch and opens on its summary. Each Worker, each Manager and The Boss has one page. A page holds one card for each message, proposal and request.
 
-A linked form keeps its answers with the message that opened it. Only that waiting message can show the answers tile and Send answers. In Review, choosing an answer on a live page changes the preview. Only Send answers sends it.
+A linked form keeps its answers with the message that opened it. The reply field shows one removable tile for each form with answers. A tap opens the full answers. Send delivers them alone or with words and files. The sent bubble in chat shows the tiles. A page button that sends at once sends only its own choice.
 
 A swipe on a wide table, code block or attachment strip stays there, even at its end.
 If the content fits, the card keeps the swipe. Message images and files open in the chat viewer.
@@ -12,7 +12,7 @@ A sent answer hides a question in the saved list only when the conversation and 
 
 The server sends `GET /api/review/queue` to every client. `ResourceOwner` saves the response in `LocalStore` for offline use. Review reads the ordered `cards` of each entry and ignores unknown kinds. An unavailable queue shows “Unavailable.” If a waiting entry has no cards field, Review says “Update the home to use Review on this iPhone.” A failed read leaves an open page in place.
 
-`ReviewSession` keeps one list of cards on screen. A refresh can add cards only at the bottom, even when the server lists them earlier. A new message has the heading “New message”. A changed title or recap waits until the page opens again.
+`ReviewSession` keeps one list of cards on screen. A refresh can add cards only at the bottom, even when the server lists them earlier. Each time the page opens or returns to the foreground, the phone checks the queue. The first confirmed list groups all waiting messages together, even if the page opened from a saved list. Only a message that arrives while the page stays visible in the foreground gets the extra space and the heading “New message”. A changed title or recap waits until the page opens again.
 
 A card that ends elsewhere stays in place with its controls off. A notice says why. Close removes that card, and Next card leaves the last one. A new proposal appears below the previous one. When the User leaves the old version, the new version can take its note and files. Other unsent words and files from an ended card go to the message box of that person.
 

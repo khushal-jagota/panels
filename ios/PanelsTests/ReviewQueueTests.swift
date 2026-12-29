@@ -30,6 +30,8 @@ final class ReviewQueueTests: XCTestCase {
         queue.startPass(.new, in: cards)
         reconcile(&queue, cards)
         XCTAssertEqual(queue.page, cards)
+        var visit = ReviewVisit()
+        visit.confirm(ReviewResponse(items: cards), on: queue.page)
         var late = cards[0]
         late.cardIdentity = "message:c:7"
         late.latestOwnerMessageSequence = 7
@@ -39,7 +41,25 @@ final class ReviewQueueTests: XCTestCase {
         queue.resolve(cards[1]); queue.finishExit(cards[1])
         reconcile(&queue, [late, cards[0], cards[2]])
         XCTAssertEqual(queue.page, [cards[0], cards[2], cards[3], late])
-        XCTAssertEqual(queue.arrivals, [late.id])
+        visit.confirm(ReviewResponse(items: queue.page), on: queue.page)
+        XCTAssertEqual(queue.page.filter(visit.arrived), [late])
+    }
+
+    func testFirstConfirmedListAndReturnHaveNoNewMessageHeading() {
+        var second = ticketMessage
+        second.cardIdentity = "message:a-conversation:2"
+        let waiting = ReviewResponse(items: [ticketMessage, second])
+        var visit = ReviewVisit()
+        XCTAssertFalse(visit.arrived(second), "A saved list has not caught up yet")
+        visit.confirm(waiting, on: [ticketMessage])
+        XCTAssertFalse(visit.arrived(second), "The queue can reach the screen before the page updates")
+
+        var third = ticketMessage
+        third.cardIdentity = "message:a-conversation:3"
+        XCTAssertTrue(visit.arrived(third))
+        var back = ReviewVisit()
+        back.confirm(ReviewResponse(items: waiting.items + [third]), on: waiting.items + [third])
+        XCTAssertFalse(back.arrived(third))
     }
 
     /// A second form can disappear or reuse another message's draft, even at the same file path.

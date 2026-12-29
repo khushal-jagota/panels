@@ -1,4 +1,4 @@
-import { LINUX_EXECUTOR_SERVICE_NAME } from '../environments/linux_executor/configuration.ts';
+import { every_form, INSTALLED_NAMES } from '../installation/names.ts';
 import { mac_installation_paths } from '../executor/machine/platform.ts';
 
 /**
@@ -7,9 +7,10 @@ import { mac_installation_paths } from '../executor/machine/platform.ts';
  * Linux machine code to a new folder, so the line reads that folder from the start file.
  */
 export function server_address_command(platform: string, home_address: string): string {
+  const names = every_form(INSTALLED_NAMES.linux_joined_machine_service).join(' ');
   const program =
     platform === 'linux'
-      ? `$(sed -n 's/^Environment="PLAN_APP_ROOT=\\(.*\\)"$/\\1/p' "$HOME/.config/systemd/user/${LINUX_EXECUTOR_SERVICE_NAME}")/bin/panels`
+      ? `$(for name in ${names}; do unit="$HOME/.config/systemd/user/$name"; [ -f "$unit" ] && sed -n 's/^Environment="PLAN_APP_ROOT=\\(.*\\)"$/\\1/p' "$unit"; done)/bin/panels`
       : `$HOME${mac_installation_paths('/').console}`;
   return `"${program}" executor server-address --url '${home_address}'`;
 }

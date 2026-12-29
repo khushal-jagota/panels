@@ -1,14 +1,11 @@
 /** Turns an empty box into a joined machine. A try that fails leaves nothing to repair, because the next one gets a new box. */
 import { createReadStream } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import {
-  LINUX_EXECUTOR_ENTRYPOINT,
-  LINUX_EXECUTOR_SERVICE_NAME,
-} from '../../environments/linux_executor/configuration.ts';
+import { LINUX_EXECUTOR_ENTRYPOINT } from '../../environments/linux_executor/configuration.ts';
 import { RELEASE_REPOSITORY } from '../../environments/release/source.ts';
 import type { LinuxExecutorJoinRequest } from '../../environments/linux_executor/contracts.ts';
 import { default_linux_installation_root } from '../../environments/linux_executor/logic/paths.ts';
-import { INSTALLED_NAMES } from '../../installation/names.ts';
+import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
 import type { EmptyBox } from '../contracts.ts';
 import { BoxRefusal } from '../host/contracts.ts';
 import type { MachinePackage } from './package.ts';
@@ -41,10 +38,11 @@ mkdir -m 700 "$root" "$root/first"
 cd "$root"
 echo "${sha256}  ${ARCHIVE}" | sha256sum -c - >&2
 tar -xzf "${ARCHIVE}" -C first
-cat > link.sh <<LINK
-unit="$HOME/.config/systemd/user/${LINUX_EXECUTOR_SERVICE_NAME}"
-LINK
-cat >> link.sh <<'LINK'
+cat > link.sh <<'LINK'
+for name in ${every_form(INSTALLED_NAMES.linux_joined_machine_service).join(' ')}; do
+  unit="$HOME/.config/systemd/user/$name"
+  if [ -f "$unit" ]; then break; fi
+done
 root="$(dirname "$0")"
 # An update of the machine code writes its new folder into the unit.
 runtime=$(sed -n 's/^Environment=.*PLAN_APP_ROOT=\\([^"]*\\)"*$/\\1/p' "$unit" 2>/dev/null | head -n 1)

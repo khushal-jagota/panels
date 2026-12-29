@@ -48,6 +48,9 @@ function bow(p: Pen, r: number, turn: number, ribbon: string, knot = .34) {
   box(p, -r * knot, -r * knot, r * knot * 2, r * knot * 2, r * .2, ribbon, 4);
 }
 
+const SUN = "#ffcf3a", apart = (a: string, b: string) => [1, 3, 5].reduce((sum, at) => sum + abs(parseInt(a.slice(at, at + 2), 16) - parseInt(b.slice(at, at + 2), 16)), 0);
+/** When the light has found its character. */
+export const FOUND = 2.7;
 export const SCENES: Record<string, Scene> = {
   /** The month is a parcel. The ribbon goes, the paper opens, and the staff stand there. */
   cover: {
@@ -72,7 +75,7 @@ export const SCENES: Record<string, Scene> = {
   },
   /** The same cover for a video, which people meet without a word before it: a present stands there, somebody knocks from inside, and the staff jump out. */
   present: {
-    ends: 4.6, class: "over",
+    ends: 3.2, class: "over",
     draw(p, room, { t, life }, look, { all, month, draws }) {
       const { w, foot } = room, cx = w / 2, bw = min(w * .76, foot * .5), bh = bw * .72, lw = bw * 1.09, lh = bw * .21, band = bw * .15, edge = foot - bh;
       const tiles = month.tiles.map(([colour]) => colour), paper = unlike([look.bg], [month.paper, ...tiles]), ribbon = unlike([look.bg, paper], [month.ribbon, look.hi, "#f4e8d0", ...tiles]), card = unlike([paper, ribbon, look.bg], [look.hi, "#fbf4e4", ...tiles]);
@@ -105,6 +108,11 @@ export const SCENES: Record<string, Scene> = {
       }
       p.restore();
     }
+  },
+  /** The staff of the cover stands there. */
+  ask: {
+    ends: 1.92, class: "over",
+    draw(p, room, { life }, look, { all }) { crew(p, room, life, all, () => ({}), 99); }
   },
   hits: {
     ends: 3.4, class: "whole",
@@ -217,7 +225,7 @@ export const SCENES: Record<string, Scene> = {
       if (says > 0) { const w = min(art.w * .8, 380), cx = clamp(me, art.x + w / 2 + 12, art.x + art.w - w / 2 - 12), cy = foot - size - high * .42; p.save(); p.translate(me, foot - size * .96); p.scale(says, says); p.translate(cx - me, cy - (foot - size * .96)); p.fillStyle = "#fff8ea"; p.beginPath(); p.moveTo(me - cx - 12, high * .4); p.lineTo(me - cx + 12, high * .4); p.lineTo(me - cx, high * .5 + 13); p.fill(); box(p, -w / 2, -high / 2, w, high, 14, "#fff8ea", 5); fitted(p, `“${draws.phrase}”`, 0, 0, w * .88, high * .74, "#17120d"); p.restore(); }
     }
   },
-  /** The word hangs on a line in its month. Then the month changes, and the letters fall. */
+  /** The word hangs on a line in its month. Then the month changes, and the letters fall. Only saved months still have it. */
   gone: {
     ends: 5,
     draw(p, room, { t, life }, look, { draws, lead }) {
@@ -337,12 +345,12 @@ export const SCENES: Record<string, Scene> = {
   skyline: {
     ends: 4.8, class: "whole",
     draw(p, room, { t, life }, look, { draws, lead }) {
-      const { foot, w, wide } = room, days: number[] = draws.days, y = room.art.y + (wide ? 10 : 0), high = foot - y - 26, most = max(...days), side = wide ? 40 : 14, step = (w - side * 2) / days.length, best: number = draws.best, tall = high * (wide ? .74 : .66), at = side + (best + .5) * step, r = min(tall * .2, wide ? 90 : 56);
-      const up = goes(t, 2, 1.2); if (up > 0) disc(p, at, foot - tall * up - r * .35 * up, r * min(1, up * 1.6), inkOn(look.bg) === "#17120d" ? look.hi : "#ffcf3a", 4);
+      const { foot, w, wide } = room, days: number[] = draws.days, y = room.art.y + (wide ? 10 : 0), high = foot - y - 26, most = max(...days), side = wide ? 40 : 14, step = (w - side * 2) / days.length, best: number = draws.best, tall = high * .74, at = side + (best + .5) * step, r = min(tall * .2, wide ? 90 : 56);
+      const up = goes(t, 2, 1.2); if (up > 0) disc(p, at, foot - tall * up - r * .35 * up, r * min(1, up * 1.6), apart(look.bg, SUN) > 150 ? SUN : look.hi, 4);
       days.forEach((n, i) => { const grown = comes(t, .3 + i * 1.3 / days.length, .5); if (n) box(p, side + i * step + step * .1, foot - tall * n / most * grown, step * .8, tall * n / most * grown + 8, min(5, step * .2), i === best ? look.a : look.b, 2); });
       const size = min(tall * .34, wide ? 170 : 96), beside = best > days.length / 2 ? -1 : 1, x = clamp(at + beside * (r + size * .7), size * .6, w - size * .6);
       staff(p, lead, x, foot + (1 - comes(t, 2.6, .6)) * size * 1.2, size, { gx: -beside * .8, gy: -.8, blink: blinks(life, 15) });
-      p.globalAlpha = comes(t, 2.9, .4); const label = `${best + 1} ${draws.name}`; box(p, clamp(at - 34, 8, w - 76), foot - 30, 68, 24, 6, "#fff8ea", 3); words(p, label, clamp(at, 42, w - 42), foot - 13, 14, "#17120d", "center", "sans"); p.globalAlpha = 1;
+      p.globalAlpha = comes(t, 2.9, .4); const label = draws.label ?? `${best + 1} ${draws.name}`; box(p, clamp(at - 34, 8, w - 76), foot - 30, 68, 24, 6, "#fff8ea", 3); words(p, label, clamp(at, 42, w - 42), foot - 13, 14, "#17120d", "center", "sans"); p.globalAlpha = 1;
     }
   },
   /** A paper, a stamp, and that was the whole job. */
