@@ -2,7 +2,7 @@ import { animate, face, load_characters, paint_characters, picture } from "./cha
 import { html, Html, markdown } from "./html";
 import { example_cards, read_cards, read_inside, type Card, type Inside, type Stage, type Worker } from "./list";
 
-const DOWNLOAD = "https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg";
+const DOWNLOAD = "https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg";
 const GUIDE = "./docs/install-it";
 const OWN = "own", INSTRUCTIONS = "instructions";
 
