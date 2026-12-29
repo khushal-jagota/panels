@@ -64,7 +64,8 @@
   onMount(() => {
     void open();
     const timer = window.setInterval(() => {
-      if (native?.phase === "running" || native?.phase === "late") void action("status");
+      if (native?.phase === "running" || native?.phase === "late" ||
+        (native?.phase === "failed" && !native.mac)) void action("status");
     }, 750);
     return () => window.clearInterval(timer);
   });
