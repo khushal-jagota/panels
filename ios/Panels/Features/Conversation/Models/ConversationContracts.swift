@@ -162,6 +162,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var reasoningEffort: String? = nil
     var replyText: String? = nil
     var noticeText: String? = nil
+    var managerId: String? = nil
     var ticketId: String? = nil
     var ticketTitle: String? = nil
     var fieldLabel: String? = nil

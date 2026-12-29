@@ -44,6 +44,7 @@ export const ConversationEventKind = {
   safety_check_refused: 'safety_check_refused',
   system_notice: 'system_notice',
   ticket_created: 'ticket_created',
+  manager_created: 'manager_created',
   package_drafted: 'package_drafted',
   proposal_filed: 'proposal_filed',
   proposal_decided: 'proposal_decided',
@@ -765,6 +766,16 @@ export class TicketCreatedEventPayload {
   }
 }
 
+export class ManagerCreatedEventPayload {
+  readonly kind = ConversationEventKind.manager_created;
+  readonly manager_id: string;
+  readonly title: string;
+  constructor(values: { manager_id: string; title: string }) {
+    this.manager_id = values.manager_id;
+    this.title = values.title;
+  }
+}
+
 /** The Manager in this chat drafted its package. The iPhone app shows only the title. */
 export class PackageDraftedEventPayload {
   readonly kind = ConversationEventKind.package_drafted;
@@ -882,6 +893,7 @@ export type ConversationEventPayload =
   | SafetyCheckRefusedEventPayload
   | MessageToAgentEventPayload
   | TicketCreatedEventPayload
+  | ManagerCreatedEventPayload
   | PackageDraftedEventPayload
   | ProposalFiledEventPayload
   | ProposalDecidedEventPayload

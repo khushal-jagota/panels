@@ -7,6 +7,8 @@ struct ConversationItemRow<Details: View>: View {
     var nested = false
     @Binding var open: Bool
     var copyText: (() -> String)? = nil
+    enum Action { case disclose, link(AppRoute), label }
+    var action: Action = .disclose
     @ViewBuilder var details: () -> Details
     @State private var drawn = false
     @State private var copied = false
@@ -51,7 +53,27 @@ struct ConversationItemRow<Details: View>: View {
         .onChange(of: open) { _, value in if value { drawn = true } }
     }
 
-    private var row: some View {
+    @Environment(\.openRoute) private var openRoute
+    @Environment(\.screenTextEntry) private var textEntry
+
+    @ViewBuilder private var row: some View {
+        switch action {
+        case .label:
+            sentence(stacked: dynamicTypeSize.isAccessibilitySize)
+        case .link(let destination):
+            Button {
+                if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(destination) } }
+                else { openRoute(destination) }
+            } label: { sentence(stacked: dynamicTypeSize.isAccessibilitySize) }
+            .buttonStyle(ConversationItemPressStyle(holds: false))
+            .accessibilityElement(children: .ignore).accessibilityLabel(spoken)
+            .accessibilityAddTraits(.isLink)
+        case .disclose:
+            disclosure
+        }
+    }
+
+    private var disclosure: some View {
         Button {
             drawn = true
             withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { open.toggle() }
