@@ -1636,6 +1636,56 @@ import UserNotifications
         XCTAssertEqual(model.rows.map(\.text), ["First", "Second"])
     }
 
+    // The single-page retry does not prove that a second page survives storage or reaches an older home as words.
+    func testPageReplyKeepsBothAnswersThroughRefusal() async throws {
+        let (model, _) = chat()
+        var scopes: [AnswersScope] = []
+        defer { for scope in scopes { KeptAnswers.shared.forget(scope) } }
+        for sequence in [4, 8] {
+            let url = api.baseURL.appendingPathComponent("api/conversation/conversations/conversation/files/page_\(sequence)_0")
+            let link = try XCTUnwrap(ConversationFileLink(url, baseURL: api.baseURL, label: "Poster.html").flatMap(MessagePageLink.init))
+            let scope = AnswersScope(server: server, page: link)
+            scopes.append(scope)
+            model.pages.offer(link, active: true)
+            let choice = try XCTUnwrap(PageAnswers.Message(["title": "Poster", "form": 1, "hidden": [String](),
+                "fields": [["Size", ["A\(sequence)"]]], "initial": [[Any]]()]))
+            KeptAnswers.shared.hear(choice, in: scope, page: link.address, name: "")
+            if sequence == 4 {
+                try XCTUnwrap(model.replyAnswers.tiles.first).remove()
+                XCTAssertTrue(model.replyAnswers.tiles.isEmpty)
+                let other = try XCTUnwrap(PageAnswers.Message(["title": "Poster", "form": 1, "hidden": [String](),
+                    "fields": [["Size", ["A2"]]], "initial": [[Any]]()]))
+                KeptAnswers.shared.hear(other, in: scope, page: link.address, name: "")
+                KeptAnswers.shared.hear(choice, in: scope, page: link.address, name: "")
+                XCTAssertEqual(model.replyAnswers.tiles.count, 1)
+            }
+        }
+        let card = AnswersScope(server: server, owner: .ticket("ticket"), reviewMessageID: "card")
+        XCTAssertEqual(model.pages.reply(in: card, conversationID: "conversation", only: 8).pages.map(\.key), ["8:0"])
+        let stub = OfflineProtocol.state
+        stub.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+        let original = try await send("Window", from: model)
+        XCTAssertEqual(model.replyAnswers.tiles.count, 2)
+        stub.messageAnswer = nil
+        await model.retry(original)
+        try await settle(model)
+        XCTAssertTrue(model.replyAnswers.tiles.isEmpty)
+        let (reopened, _) = chat()
+        XCTAssertEqual(Set(reopened.pages.sent.keys), ["4:0", "8:0"], "A home without multi-page status still has both local answers")
+        XCTAssertEqual(stub.messageBodies.count, 2)
+        for (_, data) in stub.messageBodies {
+            let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            XCTAssertNil(body["answers_page"])
+            XCTAssertEqual((body["answers_pages"] as? [Any])?.count, 2)
+            XCTAssertEqual(body["owner_finished_sequences"] as? [Int], [4, 8])
+            XCTAssertEqual(body["owner_read_through_sequence"] as? Int, 0)
+            let text = try XCTUnwrap((body["content"] as? [[String: Any]])?.first?["text"] as? String)
+            let bubble = ReplyAnswers.split(text)
+            XCTAssertEqual(bubble.words, "Window")
+            XCTAssertEqual(bubble.tiles.flatMap(\.sections).flatMap(\.answers).map(\.words), ["A4", "A8"])
+        }
+    }
+
     func testExplicitRefusalRetriesInPlaceWithNewDeliveryIdentity() async throws {
         let (model, _) = chat()
         OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]

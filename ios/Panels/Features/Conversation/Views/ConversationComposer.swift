@@ -32,6 +32,13 @@ struct ConversationComposer: View {
     private static let controlsRoom: CGFloat = 45
     @Bindable var model: ComposerDraft
     let owner: ConversationOwner
+    var reviewDecision: ReviewMessageDecision?
+    private var answers: ReplyAnswers {
+        if let reviewDecision { return reviewDecision.replyAnswers }
+        if !reviewReply, let chatTurn { return chatTurn.replyAnswers }
+        return .init()
+    }
+    @State private var answerPress = PressedWords()
     var reviewReply = false
     var placeholder: String? = nil
     var sendReply: (() -> Void)? = nil
@@ -84,10 +91,10 @@ struct ConversationComposer: View {
     private var hasPendingVoice: Bool { speech.phase != .idle || model.hasPendingVoice }
     private var canStop: Bool { (waiting || chatTurn?.lastKnownStatus?.turnRunning == true) && !capturingSpeech }
     private var written: Bool {
-        model.hasDraft || preparingPhoto || (answeringQuestion && chatTurn?.askDecision?.started == true)
+        !answers.tiles.isEmpty || model.hasDraft || preparingPhoto || (answeringQuestion && chatTurn?.askDecision?.started == true)
     }
     private var stopsTurn: Bool { canStop && !written }
-    private var card: Bool { waiting || ConversationLayout.usesCard(model, speech, showsWaitSubtitle: speech.phase == .saved && voiceWaitSubtitle != nil) }
+    private var card: Bool { !answers.tiles.isEmpty || waiting || ConversationLayout.usesCard(model, speech, showsWaitSubtitle: speech.phase == .saved && voiceWaitSubtitle != nil) }
     private var capturingSpeech: Bool { speech.starting || speech.phase == .recording || showingVoiceRing }
     private var replySending: Bool { reviewReply && model.sending }
 
@@ -154,8 +161,9 @@ struct ConversationComposer: View {
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
                 .accessibilityIdentifier("conversation-error")
         }
-        if !model.attachments.isEmpty || preparingPhoto {
-            ConversationAttachmentTray(pieces: model.attachments, inPreparation: model.filesInPreparation,
+        let reply = answers
+        if !reply.tiles.isEmpty || !model.attachments.isEmpty || preparingPhoto {
+            ConversationAttachmentTray(reply: reply, pieces: model.attachments, inPreparation: model.filesInPreparation,
                 preparing: model.preparingDraftPhotos, conversationText: !reviewReply,
                 removeInPreparation: { model.removeInPreparation($0) }) { index in
                 guard model.attachments.indices.contains(index) else { return }
@@ -325,6 +333,7 @@ struct ConversationComposer: View {
     /// new for each action: a press cannot finish on a different editor or change from Send to Stop.
     private var primaryButton: some View {
         let action = primary
+        let shown = answers.text
         return Group {
             if replySending { RingSpinner(size: .compact, color: PanelsTheme.ink) }
             else {
@@ -342,8 +351,12 @@ struct ConversationComposer: View {
             .frame(width: 44, height: 44)
             .accessibilityHidden(true)
             .overlay {
-                Button { primaryAction(action) } label: { Color.clear.contentShape(Rectangle()) }
+                Button {
+                    if case .send = action, !answerPress.take(shown: shown, now: answers.text) { return }
+                    primaryAction(action)
+                } label: { Color.clear.contentShape(Rectangle()) }
                     .buttonStyle(PressReport(pressed: $primaryPressed))
+                    .onChange(of: primaryPressed) { _, pressed in answerPress.press(pressed, words: shown) }
                     // VoiceOver loses its place when the microphone gets a new identity.
                     .id(action == .stopRecording ? .record : action)
                     .disabled(primaryDisabled)
@@ -633,6 +646,7 @@ private struct ComposerEditor: UIViewRepresentable {
 }
 
 struct ConversationAttachmentTray: View {
+    var reply = ReplyAnswers()
     var answers: (() -> KeptAnswers.Summary?)? = nil
     let pieces: [ConversationSend.Piece]
     var inPreparation: [LocalStore.FilePreparation] = []
@@ -647,6 +661,11 @@ struct ConversationAttachmentTray: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                ForEach(reply.tiles, id: \.page) { tile in
+                    AnswersTile(current: { KeptAnswers.shared.summary(tile.scope, page: tile.page) })
+                        .modifier(AttachmentRemoval(name: "answers", remove: { tile.remove() }))
+                        .padding([.top, .trailing], AttachmentRemoval.clearance)
+                }
                 if let answers {
                     AnswersTile(current: answers)
                         .padding(.leading, 6)

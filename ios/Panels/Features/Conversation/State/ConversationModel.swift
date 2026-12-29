@@ -1936,25 +1936,34 @@ struct ConversationTailWaits {
     /// deliberate move to the end, as on the web: the thread returns to Latest.
     private(set) var ownSends = 0
 
+    var replyAnswers: ReplyAnswers {
+        guard composer.customDraftID == nil, let api = composer.persistenceAPI, let owner = composer.persistenceOwner else { return .init() }
+        let scope = AnswersScope(server: LocalStore.server(api.baseURL), owner: owner, conversationID: conversationID)
+        return pages.reply(in: scope, conversationID: conversationID)
+    }
+
     @discardableResult func send(to owner: ConversationOwner) async -> Bool {
         composer.refreshPendingVoice()
+        let answers = replyAnswers
         guard let api = composer.persistenceAPI, !composer.sending, !preparingPhoto, !composer.hasPendingVoice,
-              !composer.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composer.attachments.isEmpty else { return false }
+              !composer.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composer.attachments.isEmpty || !answers.tiles.isEmpty else { return false }
         composer.sendError = nil
         let destination = conversationID
         let content: [ConversationSend.Piece]
         do { content = try await composer.preparedContent() }
         catch is CancellationError { return false }
         catch { composer.sendError = error.localizedDescription; return false }
-        guard destination == nil || destination == conversationID, composer.persistenceOwner == owner else { return false }
+        guard destination == nil || destination == conversationID, composer.persistenceOwner == owner, answers == replyAnswers else { return false }
         let id = UUID().uuidString
         var message = ConversationSend(conversationId: conversationID, content: content,
             senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
         configureIntent(&message)
+        answers.attach(to: &message)
         let work = PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message)
         do {
             let capture = try store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: composer.draftKey)
             try outbox.enqueue(work, api: api, capturedDraft: capture)
+            for tile in answers.tiles where tile.answer == nil { tile.remove() }
             composer.showDraft(""); composer.showFiles([])
             syncOutbox()
             ownSends += 1
