@@ -143,7 +143,7 @@ A file linked from a card opens over that card, inside Review. Under it stand th
 
 ## A final page that The Boss makes
 
-On a computer, The Boss can replace the final page with one HTML file. `panels review-page guide` gives The Boss a copy of the standard page and the rules, `preview` makes pictures of a page in several windows, and `save` puts it in place. Only the owner and The Boss can save it. The database keeps one page, with its action buttons and who its message box can write to.
+On a computer, The Boss can replace the final page with one HTML file. `panels review-page guide` gives The Boss a copy of the standard page and the rules, `preview` makes pictures of a page in several windows, and `save` puts it in place. Only the owner and The Boss can save it. The database keeps one page, with its action buttons and who its message box can write to. The box uses the same controls as the standard page. If several recipients are available, the choice has its own row above the box.
 
 ```
 saved page ──> sealed frame <── live facts: counts, cards, staff

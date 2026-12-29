@@ -1,9 +1,9 @@
 <script lang="ts" generics="Value extends string">
   import type { Snippet } from "svelte";
-  import { floatingPanel } from "../lib/floatingPanel";
+  import { floatingPanel, type FloatingPanelPlacement } from "../lib/floatingPanel";
   import { popoverIn, popoverOut } from "../lib/motion/popover";
 
-  let { label, options, value, icon, placeholder = "", variant = "secondary", wide = false, caret = true, disabled = false, onchange }: {
+  let { label, options, value, icon, placeholder = "", variant = "secondary", placement, wide = false, caret = true, disabled = false, onchange }: {
     label: string;
     options: readonly { value: Value; label: string; detail?: string; /** A second line, only in the open menu. */ note?: string; disabled?: boolean }[];
     /** What the button says while the value is none of the options. */
@@ -11,6 +11,7 @@
     value: Value;
     icon?: Snippet<[Value]>;
     variant?: "secondary" | "ghost";
+    placement?: FloatingPanelPlacement;
     wide?: boolean;
     caret?: boolean;
     disabled?: boolean;
@@ -51,7 +52,7 @@
 {#if open}
   <div {id} class="choice-menu popover-panel" role="menu" aria-label={label} tabindex="-1" popover="manual" in:popoverIn out:popoverOut bind:this={menu} onkeydown={key}
     style:min-width={wide && trigger ? `${trigger.offsetWidth}px` : undefined}
-    {@attach floatingPanel(trigger, wide ? "bottom-start" : "bottom-end", () => (items().find(item => item.ariaChecked === "true") ?? items()[0])?.focus({ preventScroll: true }))}>
+    {@attach floatingPanel(trigger, placement ?? (wide ? "bottom-start" : "bottom-end"), () => (items().find(item => item.ariaChecked === "true") ?? items()[0])?.focus({ preventScroll: true }))}>
     {#each options as option (option.value)}
       <button type="button" class="choice-item" role="menuitemradio" disabled={option.disabled} aria-checked={option.value === value} onclick={() => { close(); if (option.value !== value) onchange(option.value); }}>
         {@render icon?.(option.value)}<span>{option.label}{#if option.note}<small class="choice-note">{option.note}</small>{/if}</span>{#if option.detail}<small class="choice-detail">{option.detail}</small>{/if}

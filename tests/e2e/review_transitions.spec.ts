@@ -181,15 +181,20 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 1200, height: 500 });
   const message = page.locator('[data-review-page-message]');
+  const recipient = page.getByRole('button', { name: /^Message to:/ });
   await message.getByRole('textbox').fill(Array.from({ length: 6 }, (_, line) => `Line ${line + 1}`).join('\n'));
   await expect.poll(async () => (await message.boundingBox())!.height).toBeGreaterThan(100);
   await settleAnimations(page);
   await captureSuccess(page, 'review-saved-page-low-window.png');
+  await expect.poll(async () => {
+    const choice = (await recipient.boundingBox())!;
+    return (await message.boundingBox())!.y - choice.y - choice.height;
+  }).toBeGreaterThanOrEqual(0);
   for (const name of ['Review new', 'Review skipped'])
     await expect.poll(async () => {
-      const [button, box] = [(await made.getByRole('button', { name }).boundingBox())!, (await message.boundingBox())!];
+      const [button, box] = [(await made.getByRole('button', { name }).boundingBox())!, (await recipient.boundingBox())!];
       return box.y - button.y - button.height;
-    }, { message: `${name} stands above the message` }).toBeGreaterThanOrEqual(0);
+    }, { message: `${name} stands above the recipient` }).toBeGreaterThanOrEqual(0);
   await made.getByRole('button', { name: 'Review skipped' }).click();
   await reviewFront(page).locator('[data-review-card][data-review-loaded="true"]').waitFor();
   await page.setViewportSize(size);
