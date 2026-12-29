@@ -23,6 +23,13 @@ export function current_release_repository(saved: string): string {
   return saved === 'khushal-jagota/headroom' ? RELEASE_REPOSITORY : saved;
 }
 
+// The signing job reads an earlier publication. Only our GitHub run can use the numbered source.
+export function signing_release_repository(environment: Readonly<NodeJS.ProcessEnv>): string {
+  if (environment.GITHUB_REPOSITORY_ID !== RELEASE_REPOSITORY_ID)
+    throw new Error('The signing job needs the official release repository.');
+  return RELEASE_REPOSITORY;
+}
+
 export function release_api(repository: string): string {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid release repository');
   return repository === RELEASE_REPOSITORY
