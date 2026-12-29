@@ -55,6 +55,7 @@ node server/core/database/tools/generate_seed.ts --check
 - Before you use a runtime, run `env | rg '^PLAN_(DB_PATH|LOGS_DIR|DISPATCHER_LOCK_PATH|SERVER_CONTROL_SOCKET)='` and make sure that each path is in your worktree.
 - Pick a free port for a service that you start, and stop the service when you finish.
 - Open pull requests into `staging`. Write the final description before you open one, because an edit restarts `typecheck (merged tree)`. Three checks are required: `typecheck (merged tree)`, `server-suite / server (22)` and `web-suite / development tools (ubuntu-24.04)`. When all three pass, merge the pull request and make sure that it merged.
+- On staging pull requests, [check selection](scripts/check-scope.mjs) runs the suites that read the changed files, including shared code and test inputs. Unknown changes run all suites, and required checks explain any skips.
 - If GitHub reports conflicts, merge `staging` into your branch, push, and wait for new passes.
 - Open a `staging` → `main` pull request only when the User asks for a release. Its description holds the release Ticket's [chosen checks](scripts/release-prep/README.md#choose-checks-for-the-release-pull-request).
 - When a system changes, update its page in `docs/` in the same pull request, or delete it.

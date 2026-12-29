@@ -8,7 +8,7 @@ on:
     - cron: '23 2 * * *'
   push:
     branches: [staging]
-    paths: ['desktop/**', '.github/workflows/desktop.yml', '.github/workflows/desktop-staging.yml']
+    paths: ['desktop/**', '.github/workflows/desktop.yml', '.github/workflows/desktop-checks.yml', '.github/workflows/desktop-staging.yml']
 concurrency:
   # Both triggers look up the latest staging commit when the run starts.
   group: desktop-staging
