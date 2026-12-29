@@ -34,7 +34,8 @@ export interface OpenMessage {
 export interface Facts {
   readonly task:
     | null
-    | { readonly name: string; readonly began_ms: number; readonly tries: number }
+    /** A start went out, and its end is not known yet. */
+    | { readonly tries: number }
     | { readonly id: string };
   readonly last_number: number;
   /** The words of the User that are in no message yet. */

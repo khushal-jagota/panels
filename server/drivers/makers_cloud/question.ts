@@ -7,16 +7,25 @@ import type { PersonQuestion } from './contracts.ts';
 const FIELD = 'answer';
 const YES = 'yes';
 
-export const question_form = ({ title, text, yes, no }: PersonQuestion) => ({
+export const question_form = ({ title, question, yes, yes_means, no }: PersonQuestion) => ({
   mode: 'form',
-  message: text,
+  message: question,
   requestedSchema: {
     type: 'object',
     title,
-    properties: { [FIELD]: { type: 'string', oneOf: [option(YES, yes), option('no', no)] } },
+    properties: {
+      [FIELD]: {
+        type: 'string',
+        oneOf: [option(YES, yes, yes_means), option('no', no, 'Nothing starts.')],
+      },
+    },
   },
 });
-const option = (value: string, title: string) => ({ const: value, title });
+const option = (value: string, title: string, description: string) => ({
+  const: value,
+  title,
+  description,
+});
 
 export const is_yes = (result: unknown): boolean =>
   is_record(result) &&
@@ -37,7 +46,7 @@ export const person_questions: AcpElicitation = {
           header: requestedSchema.title,
           question: message,
           options: options.map(
-            ({ title }) => new UserInputOption({ label: title, description: '' }),
+            ({ title, description }) => new UserInputOption({ label: title, description }),
           ),
           multi_select: false,
           allow_other: false,

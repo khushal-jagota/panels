@@ -34,8 +34,6 @@ export interface Maker {
   cannot_start?(): Promise<string | null>;
   /** Starts one task that does no work yet. Each call that works makes a new task. */
   start(name: string): Promise<Start>;
-  /** The task of a start with an unknown end, or null while nothing shows it. Absent: no way to look. */
-  find?(name: string): Promise<string | null>;
   /** The same number again does no work twice. */
   send(task: string, number: number, text: string): Promise<Sent>;
   /** The answer to exactly this message. */
@@ -50,8 +48,10 @@ export interface Maker {
 /** A yes or a no that only a person can give. */
 export interface PersonQuestion {
   readonly title: string;
-  readonly text: string;
+  readonly question: string;
   readonly yes: string;
+  /** What a yes allows, under its button. */
+  readonly yes_means: string;
   readonly no: string;
 }
 /** The identity of the Ticket is only for `panels`, and not for the program of a maker. */

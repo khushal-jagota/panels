@@ -19,10 +19,9 @@ const WORDS_CHARACTERS = 2_000;
 const MINUTE_MS = 60_000;
 const QUESTION = {
   title: 'Claude in the cloud',
-  text: `May Regular Staff start Claude in the cloud with your account?
-
-It does this for each Ticket that you or your agents give to Claude's cloud. It uses your Claude plan. For each project and model, it makes one scheduled task in your Claude account. The task is switched off and never starts by itself. A Worker there can push code to that project, and Regular Staff does not ask you before a push. The answers go through a private project ${ANSWERS} on your GitHub. Each cloud Worker can read the answers of all your cloud Workers there.`,
+  question: 'May Regular Staff start Claude in the cloud with your account?',
   yes: 'Yes, start Claude in the cloud',
+  yes_means: `It does this for each Ticket that you or your agents give to Claude's cloud. It uses your Claude plan. For each project and model, it makes one scheduled task in your Claude account. The task is switched off and never starts by itself. A Worker there can push code to that project, and Regular Staff does not ask you before a push. The answers go through a private project ${ANSWERS} on your GitHub. Each cloud Worker can read the answers of all your cloud Workers there.`,
   no: 'No',
 } as const;
 const RULES = `Two projects are on your computer: the work project, and ${ANSWERS}, which is only for your answers. The first line of each message is [Regular Staff N] NAME CODE. NAME stays the same, and CODE is new for each message. Never write a CODE into a file, a commit or an answer.

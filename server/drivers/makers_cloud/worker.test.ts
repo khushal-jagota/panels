@@ -32,7 +32,6 @@ function world(answers: Record<number, string>) {
     now: 0,
     stage: 'needs_count',
     starts: [] as string[],
-    found: null as string | null,
     sent: [] as [number, string][],
     writes: [] as string[],
     chat: [] as string[],
@@ -57,7 +56,6 @@ function world(answers: Record<number, string>) {
       state.starts.push(name);
       return state.start();
     },
-    find: async () => state.found,
     async send(_task, number, text) {
       state.sent.push([number, text]);
       return state.send();
@@ -271,20 +269,11 @@ test('after a stop or at another Stage, nothing more runs and the Worker hears w
 });
 
 // Risk: an unknown start makes a second task that works beside the first one.
-test('an unknown start is looked for, tried one more time, and then fails in words', async () => {
-  const found = world({ 1: 'Good.' });
-  found.state.start = () => {
-    found.state.found = 'late-task';
-    return { state: 'unknown' };
-  };
-  await found.turn('Count.');
-  expect(found.state.starts).toEqual(['name-1']);
-
+test('an unknown start is tried one more time, and then fails in words', async () => {
   const lost = world({});
   lost.state.start = () => ({ state: 'unknown' });
   await expect(lost.turn('Count.')).rejects.toThrow('did not say if a task started, two times');
   expect(lost.state.starts).toEqual(['name-1', 'name-2']);
-  expect(lost.state.now).toBeGreaterThanOrEqual(20 * 60_000);
   expect(lost.state.sent).toEqual([]);
 });
 

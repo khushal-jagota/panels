@@ -3,7 +3,7 @@ import { NO_DRIVER_CONFIG, type AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
 import { fixed_selection_transition } from '../core/selection.ts';
 
-const GUIDE = 'https://github.com/khushal-jagota/panels/blob/main/docs/makers-clouds.md';
+const GUIDE = 'https://github.com/regularstaff/regular-staff/blob/main/docs/makers-clouds.md';
 
 /** Claude works on the computers of its maker. It uses the program and the sign-in of Claude here. */
 export const claude_cloud_driver: AgentDriver<null> = {
