@@ -232,7 +232,17 @@ jobs:
             launchctl print "gui/$(id -u)" > "$FIRST_INSTALL_ROOT/evidence/login-session.log"
           fi
           scripts/dev npm --prefix server ci
-          python3 scripts/panels_install_test.py
+          nice -n 15 python3 scripts/panels_install_test.py
+      - name: Exercise both home names in the app, moves, recovery and removal
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch'
+        run: |
+          nice -n 15 npm --prefix desktop ci --ignore-scripts
+          nice -n 15 node desktop/node_modules/typescript/bin/tsc -p desktop
+          PANELS_DESKTOP_TEST_BUILD="$PWD/desktop/build" nice -n 15 node --test --test-name-pattern='setup opens the server' desktop/src/this_computer/setup.test.cjs
+          nice -n 15 scripts/dev npm --prefix server run test -- --maxWorkers=1 \
+            installation/names.test.ts installation/home_control.test.ts \
+            executor/machine/runtime/machine_service.test.ts executor/machine/runtime/supervisor.test.ts \
+            executor/machine/server_move/runner.test.ts machines/removal.test.ts environments/updates/installer/safety.test.ts
       - name: Prepare Chromium for the requested Apple Silicon visual evidence
         if: runner.os == 'macOS'
         run: |
@@ -312,17 +322,19 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Run the full install command and join a second machine instance
-        run: node server/installation/testing/first_install_proof.ts
-      - name: Probe two synthetic versions on a standalone Mac rehearsal
-        if: runner.os == 'macOS' && !inputs.runner
+        run: nice -n 15 node server/installation/testing/first_install_proof.ts
+      # The installed home must release its launchd jobs before this test uses the same label.
+      - name: Prove native Mac recovery after first install cleanup
+        if: runner.os == 'macOS' && (!inputs.runner || github.event_name == 'workflow_dispatch')
         env:
           PANELS_NATIVE_HOME_TEST: "1"
           NATIVE_EVIDENCE: ${{ runner.temp }}/first-install-proof/evidence/native-update
           MAC_HOME_BUILD_METADATA: ${{ runner.temp }}/first-install-proof/build/server/mac-home-build.json
         run: |
           mkdir -p "$NATIVE_EVIDENCE"
-          scripts/dev npm --prefix server run test -- installation/home.native.test.ts executor/command_input_reader.test.ts \
+          nice -n 15 scripts/dev npm --prefix server run test -- installation/home.native.test.ts executor/command_input_reader.test.ts \
             --reporter=junit --outputFile "$NATIVE_EVIDENCE/update.xml"
+          test -s "$NATIVE_EVIDENCE/first-home-darwin.json"
       - name: Preserve only proof evidence and build receipts
         if: always()
         run: |

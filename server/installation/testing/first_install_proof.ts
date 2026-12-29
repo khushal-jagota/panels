@@ -602,6 +602,46 @@ try {
       phases['installed-server-screenshot'] = (performance.now() - visual_started) / 1000;
     }
   }
+  if (!qualifying) {
+    const control = async (command: string) => {
+      const result = await run('home-' + command, [
+        'sh',
+        '-c',
+        'printf %s "$1" | "$2" "$3"',
+        'sh',
+        JSON.stringify({ command, root }),
+        join(root, 'app/node/bin/node'),
+        join(root, 'app/server/installation/home_control_main.ts'),
+      ]);
+      return JSON.parse(result.trim().split('\n').at(-1)!);
+    };
+    const listed = await control('list');
+    assert.equal(listed.homes.length, 1);
+    assert.equal(listed.homes[0].root, root);
+    assert.equal(listed.homes[0].service, service);
+    assert.equal(listed.homes[0].usual_folder, true);
+    const duplicate = await run_release_command(
+      ['python3', bootstrap, 'home', '--isolated-providers', '--skip-command-link'],
+      { timeout_seconds: 60, environment, allow_nonzero: true },
+      execution,
+    );
+    assert.notEqual(duplicate.code, 0);
+    assert.match(duplicate.stdout + duplicate.stderr, /already on this computer/);
+    const other = join(
+      home,
+      system === 'linux' ? '.local/share/panels-home' : 'Library/Application Support/PanelsHome',
+    );
+    await absent(other);
+    await mkdir(other);
+    await writeFile(join(other, 'personal'), 'kept');
+    assert.equal((await control('turn_off')).answer, 'off');
+    const restarted = await control('turn_on');
+    assert.equal(restarted.answer, 'on');
+    assert.equal(restarted.address, listed.homes[0].address);
+    assert.equal(await readFile(join(other, 'personal'), 'utf8'), 'kept');
+    report.home_names =
+      'Opened the new home, refused another install, and restarted beside an unrelated folder.';
+  }
   report.result = 'passed';
 } catch (error) {
   failed = error;
@@ -771,5 +811,10 @@ try {
 }
 if (failed) throw failed;
 console.log(
-  JSON.stringify({ result: report.result, cleanup: report.cleanup, phases_seconds: phases }),
+  JSON.stringify({
+    result: report.result,
+    home_names: report.home_names,
+    cleanup: report.cleanup,
+    phases_seconds: phases,
+  }),
 );
