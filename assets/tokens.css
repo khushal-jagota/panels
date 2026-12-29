@@ -241,7 +241,7 @@
   --motion-ease: var(--timing-ease);
   --motion-ease-exit: var(--timing-ease);
   /* Looping animations (spinner, chat thinking dots): not moves, so not timings. Every spinner turns once per
-   * --motion-loop-spin on the one panels-spin keyframes (app.css), and web/src/lib/spinnerClock.ts
+   * --motion-loop-spin on the one regular-staff-spin keyframes (app.css), and web/src/lib/spinnerClock.ts
    * starts each one on the page's clock, so all of them point the same way at every moment. */
   --motion-loop-spin: 900ms;
   --motion-loop-bounce: 1.3s;

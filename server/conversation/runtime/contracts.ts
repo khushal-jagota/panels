@@ -44,7 +44,7 @@ export interface Message {
   readonly queue_reason: PromptQueueReason;
   readonly system_generated: boolean;
   readonly internal_task_notice?: true;
-  /** Panels adds this note at delivery, so a message that goes again does not bring the old one. */
+  /** Regular Staff adds this note at delivery, so a message that goes again does not bring the old one. */
   readonly dispatch_note?: boolean;
   /** The conversation that it left in a move. It waits for the first prompt of the new one. */
   readonly moved_from?: string;

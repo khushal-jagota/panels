@@ -9,9 +9,9 @@ runs:
   steps:
     - name: Check approval for test limits
       env:
-        PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        PANELS_TEST_CEILING_APPROVED_HEAD: ${{ inputs.approved-head }}
+        REGULAR_STAFF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        REGULAR_STAFF_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD: ${{ inputs.approved-head }}
       shell: bash
       run: node scripts/check-test-limits.mjs
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -22,16 +22,16 @@ runs:
       run: node --test scripts/check-test-limits.test.mjs scripts/check-scope.test.mjs
     - name: Record merged source
       env:
-        PANELS_MERGED_SHA: ${{ github.sha }}
-        PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        REGULAR_STAFF_MERGED_SHA: ${{ github.sha }}
+        REGULAR_STAFF_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       shell: bash
       run: |
         checked_sha="$(git rev-parse HEAD)"
-        test "$checked_sha" = "$PANELS_MERGED_SHA"
+        test "$checked_sha" = "$REGULAR_STAFF_MERGED_SHA"
         printf 'Merged revision: %s\n' "$checked_sha"
         printf 'Merged tree: %s\n' "$(git rev-parse 'HEAD^{tree}')"
         printf 'Comparison base revision: %s\n' "$(git rev-parse HEAD^1)"
-        printf 'Event head revision: %s\n' "$PANELS_HEAD_SHA"
+        printf 'Event head revision: %s\n' "$REGULAR_STAFF_HEAD_SHA"
     - name: Install dependencies
       shell: bash
       run: |

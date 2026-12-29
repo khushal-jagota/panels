@@ -1,4 +1,4 @@
-/** The text that a Worker filed for a stage, and what Panels keeps beside it. */
+/** The text that a Worker filed for a stage, and what Regular Staff keeps beside it. */
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { PlannerError, type Principal } from '../../core/contracts.ts';
@@ -91,7 +91,7 @@ export function filed_text_sha256(sql: ReadSql, ticket_id: string, field: string
   return filed ? sha256(filed.text) : null;
 }
 
-/** True when Panels holds parts that can change one by one: settled, waiting, or sent back. */
+/** True when Regular Staff holds parts that can change one by one: settled, waiting, or sent back. */
 export function has_current_filed_text(
   sql: ReadSql,
   ticket: Ticket,

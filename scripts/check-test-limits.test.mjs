@@ -36,8 +36,8 @@ test('limits use the tested base and only unchanged staging releases inherit app
     git('checkout', 'HEAD', '--', 'scripts/test-inventory.json');
     const result = spawnSync(process.execPath, [fileURLToPath(new URL('./check-test-limits.mjs', import.meta.url))], {
       cwd, encoding: 'utf8',
-      env: { ...process.env, GITHUB_BASE_REF: target, PANELS_HEAD_SHA: head,
-        PANELS_BASE_SHA: eventBase, PANELS_TEST_CEILING_APPROVED_HEAD: approval },
+      env: { ...process.env, GITHUB_BASE_REF: target, REGULAR_STAFF_HEAD_SHA: head,
+        REGULAR_STAFF_BASE_SHA: eventBase, REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD: approval },
     });
     if (result.status !== 0) assert.match(result.stderr, /need separate Chief approval/);
     return result.status;

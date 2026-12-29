@@ -139,7 +139,7 @@ export interface LiveConnection {
   identity: DesktopClientIdentity;
 }
 
-export interface PanelsBridge {
+export interface RegularStaffBridge {
   /** The sidebar can show an offer, including when the server has no update. */
   macUpdateAvailable(): Promise<boolean>;
   /** The shell supports a fresh Mac release check when Update opens. */
@@ -202,7 +202,7 @@ export interface PanelsBridge {
    */
   checkDeviceRemoved(): Promise<boolean>;
   /**
-   * Check that a Panels server answers at the address, store it, and open the screens. Address page
+   * Check that a Regular Staff server answers at the address, store it, and open the screens. Address page
    * only. With `continueSharing`, a home whose sharing did not finish, or that needs this Mac's new
    * name, opens the sharing steps. With `askThisMac`, setup first asks if agents work on this Mac too.
    */
@@ -287,6 +287,6 @@ export const RESUME_CHANNEL = 'panels:resume';
 export const SCROLL_END_CHANNEL = 'panels:scroll-end';
 
 /** Each call travels on the channel `panels:<method name>`. */
-export function bridgeChannel(method: keyof PanelsBridge): string {
+export function bridgeChannel(method: keyof RegularStaffBridge): string {
   return `panels:${method}`;
 }

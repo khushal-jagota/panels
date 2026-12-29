@@ -73,7 +73,7 @@ export function resolve_preset_save(
   )
     return current;
 
-  // The model is checked apart, so this compares the rest. Panels counts the versions, so a repeat
+  // The model is checked apart, so this compares the rest. Regular Staff counts the versions, so a repeat
   // of a save does not have the new one.
   const versions = new Map(stored.stages.map(({ id, version }) => [id, version]));
   const repeated = submitted.stages.map(({ version: _version, ...stage }) => {

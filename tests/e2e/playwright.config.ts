@@ -12,7 +12,7 @@ export default defineConfig({
   retries: 0,
   timeout: 180_000,
   expect: { timeout: 5_000 },
-  outputDir: process.env.PANELS_E2E_FAILURE_DIR ?? 'test-results',
+  outputDir: process.env.REGULAR_STAFF_E2E_FAILURE_DIR ?? 'test-results',
   reporter: evidence
     ? [['list'], ['junit', { outputFile: join(evidence, 'results.xml') }]]
     : [['list']],

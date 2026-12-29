@@ -32,7 +32,7 @@ export async function readLinkedMedia(href: string, signal: AbortSignal): Promis
 
 /**
  * The server sends an SVG from chat only as a download, so the app builds the picture. It is a
- * data address because a script in it can never run on the Panels origin.
+ * data address because a script in it can never run on the Regular Staff origin.
  */
 export async function readSvgPicture(href: string, signal: AbortSignal): Promise<string> {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(await readManagedFile(href, signal))}`;

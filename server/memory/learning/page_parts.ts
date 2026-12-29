@@ -28,7 +28,7 @@ const part = (text: string) => new PagePart(text.trim() ? text : '');
 
 export const heading = (level: 2 | 3, text: string) =>
   part(`${'#'.repeat(level)} ${without_marks(one_line(text))}`);
-/** One paragraph. The caller begins it with words of Panels. */
+/** One paragraph. The caller begins it with words of Regular Staff. */
 export const paragraph = (text: string) => part(without_marks(one_line(text)));
 export const list = (items: readonly string[]) =>
   part(items.map((item) => `- ${without_marks(one_line(item))}`).join('\n'));

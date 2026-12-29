@@ -17,7 +17,7 @@ interface AgyResult {
   readonly conversation_id?: string;
   readonly usage?: { readonly input_tokens?: number; readonly output_tokens?: number };
 }
-/** `agy` names a model together with its effort, and Panels keeps the two apart. */
+/** `agy` names a model together with its effort, and Regular Staff keeps the two apart. */
 async function named_model(host: ExecutorDriverHost, question: AgentQuestion): Promise<string> {
   const { out } = await ask_program(host, ['models'], '', question);
   const names = out.split('\n').flatMap((line) => line.split(/\s/, 1));

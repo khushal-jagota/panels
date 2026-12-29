@@ -304,7 +304,7 @@ it('a failing step restores the backup before the previous app starts', async ()
 
 it('a failed snapshot leaves the app unchanged and starts it again', async () => {
   // The service is already stopped when the snapshot runs. A failure there must not
-  // leave Panels down, swap the app, or restore anything.
+  // leave Regular Staff down, swap the app, or restore anything.
   const { root, request, attempt } = installation('panels-snapshot-failure-', null);
   try {
     createDatabaseFromSeed(request.database, BASELINE_SEED, () => {}).close();

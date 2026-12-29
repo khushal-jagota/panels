@@ -1,5 +1,5 @@
 /** The HTML of an author's design, filled with the values of one card. It stands in a sealed
- *  frame, which can load nothing of Panels, so all that it needs goes into it. */
+ *  frame, which can load nothing of Regular Staff, so all that it needs goes into it. */
 import { flushSync, mount, unmount } from "svelte";
 import cardCss from "../../components/proposalCard/card.css?raw";
 import StillPart from "../../components/proposalCard/StillPart.svelte";

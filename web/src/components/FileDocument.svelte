@@ -37,7 +37,7 @@
   const readsText = $derived(["markdown", "table", "text"].includes(resolved.kind));
   let source = $state<string | null>(null);
   let cut = $state(false);
-  /** Panels answered that it does not serve the file, or no answer came. */
+  /** Regular Staff answered that it does not serve the file, or no answer came. */
   let error = $state<"" | "missing" | "failed">("");
   let attempt = $state(0);
   let markdownVisited = $derived(resolved.kind === "markdown" ? [resolved.href] : []);

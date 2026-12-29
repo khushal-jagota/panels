@@ -52,24 +52,24 @@ export const shownConnection: Readable<ShownConnection> = readable<ShownConnecti
   return () => { shownListeners.delete(set); };
 });
 
-export class PanelsUnreachableError extends Error {
+export class RegularStaffUnreachableError extends Error {
   readonly code = "unreachable";
   readonly outage = outage;
 }
 
 export function isPastUnreachable(problem: unknown, connection: ShownConnection): boolean {
-  return isPanelsUnreachable(problem) && (connection === "connected" || problem.outage !== outage);
+  return isRegularStaffUnreachable(problem) && (connection === "connected" || problem.outage !== outage);
 }
 
-export function reachPanels(message: string): Promise<void> {
+export function reachRegularStaff(message: string): Promise<void> {
   if (!isDown(latest)) return Promise.resolve();
-  if (shown !== "connected") return Promise.reject(new PanelsUnreachableError(message));
+  if (shown !== "connected") return Promise.reject(new RegularStaffUnreachableError(message));
   return new Promise((resolve, reject) => {
     let stopStatus: () => void = () => {};
     const onShown = (value: ShownConnection) => {
       if (value === "connected") return;
       finish();
-      reject(new PanelsUnreachableError(message));
+      reject(new RegularStaffUnreachableError(message));
     };
     const finish = () => { stopStatus(); shownListeners.delete(onShown); };
     shownListeners.add(onShown);
@@ -88,8 +88,8 @@ export async function pressOnce(key: string, press: () => Promise<void>): Promis
   try { await press(); return true; } finally { pressesGoing.delete(key); }
 }
 
-export function isPanelsUnreachable(error: unknown): error is PanelsUnreachableError {
-  return error instanceof PanelsUnreachableError;
+export function isRegularStaffUnreachable(error: unknown): error is RegularStaffUnreachableError {
+  return error instanceof RegularStaffUnreachableError;
 }
 
 export function shownReadError<T>(error: T, hasData: boolean): T | null {

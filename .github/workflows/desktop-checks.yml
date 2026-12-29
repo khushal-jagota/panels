@@ -54,8 +54,8 @@ jobs:
           npm --prefix desktop run build
       - name: Drive the app against a test server
         env:
-          PANELS_E2E_FAILURE_DIR: ${{ runner.temp }}/desktop-failure
-          PANELS_UI_PROOF_DIR: ${{ runner.temp }}/desktop-proof
+          REGULAR_STAFF_E2E_FAILURE_DIR: ${{ runner.temp }}/desktop-failure
+          REGULAR_STAFF_UI_PROOF_DIR: ${{ runner.temp }}/desktop-proof
         run: |
           cd tests/e2e
           xvfb-run -a node_modules/.bin/playwright test --config desktop.config.ts

@@ -367,7 +367,7 @@ export const NOT_FETCHED = `NOT EXISTS (
   WHERE m.message_order=messages.message_order AND m.attempt_id=messages.attempt_id
   AND c.operation IN ('write_prompt','steer') AND c.state NOT IN ('waiting','withdrawn'))`;
 const NOTE_ON_ITS_WAY = "state='sending' AND json_extract(payload,'$.dispatch_note')";
-/** Panels adds a note to a prompt as it goes out. No agent got it, and the next prompt gets a new one. */
+/** Regular Staff adds a note to a prompt as it goes out. No agent got it, and the next prompt gets a new one. */
 export function drop_note(tx: TransactionSql, conversation_id: string): void {
   tx.run(`DELETE FROM messages WHERE conversation_id=? AND ${NOTE_ON_ITS_WAY}`, [conversation_id]);
 }
@@ -794,7 +794,7 @@ function tell_of_outcome(
     if (state === 'refused' || reason !== null) push_refused_reply(tx, before.message_order);
   }
 }
-/** The User sees each outcome on screen, and Panels' own messages carry no sender. */
+/** The User sees each outcome on screen, and Regular Staff' own messages carry no sender. */
 function tell_the_sender_it_failed(
   tx: TransactionSql,
   row: MessageRow,

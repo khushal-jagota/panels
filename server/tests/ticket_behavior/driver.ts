@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 /** The behavior-suite driver. Cases name intents; this file turns them into today's routes.
  *
- * One world is one Panels home: the real server composition (`startServer`) on a private
+ * One world is one Regular Staff home: the real server composition (`startServer`) on a private
  * database, the SQLite conversation core over the scripted backend, and a fake clock. In test
  * mode the server runs no mover, so the driver owns it and runs them by
  * hand in `settle()`. A restart closes the composition and opens a new one on the same database

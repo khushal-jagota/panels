@@ -1,6 +1,6 @@
 <script lang="ts">
   /** The buttons of a Manager on its page: our typical buttons, or HTML that draws them. The HTML
-   *  only names a saved action. Panels asks, does the press and says what it did. */
+   *  only names a saved action. Regular Staff asks, does the press and says what it did. */
   import { getContext, onDestroy, type Snippet } from "svelte";
   import type { VirtualElement } from "@floating-ui/dom";
   import type { PageAction, PressAnswer } from "../../../../server/shared/pages";
@@ -8,7 +8,7 @@
   import { BUTTON_HOLDER, type ButtonHolder } from "../../lib/actionButtons/holder";
   import { serverRefused } from "../../lib/api";
   import { randomClientId } from "../../lib/clientIdentity";
-  import { NOT_DONE_UNREACHABLE, reachPanels } from "../../lib/connectionSign";
+  import { NOT_DONE_UNREACHABLE, reachRegularStaff } from "../../lib/connectionSign";
   import { mutateJson } from "../../lib/mutate";
   import { pressedAction, type FrameAct } from "../../lib/proposalCard/frame";
   import Button from "../Button.svelte";
@@ -30,7 +30,7 @@
   let forgetting: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => clearTimeout(forgetting));
 
-  /** `sure` is false when a page can have pressed with a focus that it moved. Then Panels asks first. */
+  /** `sure` is false when a page can have pressed with a focus that it moved. Then Regular Staff asks first. */
   function press(action: PageAction, trigger: Element | VirtualElement, sure: boolean, closed = false): void {
     // The second of two quick presses finds the first one running, done or asking.
     if (!holder?.pressable || running || done?.action === action || open?.action === action) return;
@@ -52,7 +52,7 @@
     // A typical button shows itself that it works.
     open = open || drawn ? { ...pressed, state: "runs" } : null;
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       const said = await mutateJson<PressAnswer>(`${holder.path}/buttons/${encodeURIComponent(action.name)}/press`,
         { method: "POST", body: { press_id: pressed.press_id, answer, action } });
       done = { action, answer: said };
@@ -106,7 +106,7 @@
   .label.hidden { visibility:hidden; }
   .says { display:inline-flex; align-items:center; gap:6px; color:var(--accent-done); }
   svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  .spinner { width:14px; height:14px; box-sizing:border-box; border:2px solid var(--tone-secondary); border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .spinner { width:14px; height:14px; box-sizing:border-box; border:2px solid var(--tone-secondary); border-right-color:transparent; border-radius:var(--radius-pill); animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .own { display:block; }
   .own[inert] { opacity:.5; }
   .own :global(.sp-html[data-part]) { max-width:none; }

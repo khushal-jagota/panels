@@ -246,7 +246,7 @@ export async function require_free_port(port: number): Promise<void> {
   }
   throw new ServerMoveFailure(`Port ${port} is busy on this machine. Use a port that is free.`);
 }
-export type PanelsCommand =
+export type RegularStaffCommand =
   | { readonly path: string; readonly ours: true; readonly old_root: string }
   | { readonly path: string; readonly ours: false };
 /**
@@ -256,7 +256,7 @@ export type PanelsCommand =
 export async function old_server_command(
   options: ServerPlaceOptions,
   root: string,
-): Promise<PanelsCommand | null> {
+): Promise<RegularStaffCommand | null> {
   const path = join(options.home, HOME_COMMAND);
   let text: string, target: string;
   try {
@@ -278,7 +278,7 @@ export async function old_server_command(
     : null;
 }
 /** The command of an old server opens the new one from now on. */
-export async function point_command_at(command: PanelsCommand, root: string): Promise<void> {
+export async function point_command_at(command: RegularStaffCommand, root: string): Promise<void> {
   if (!command.ours) return;
   const previous = command.old_root;
   await replace_command(command.path, home_command_wrapper(root));

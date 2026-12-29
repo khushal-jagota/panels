@@ -292,7 +292,7 @@ const with_companion = (rule: Record<string, unknown>) => ({
     q0__other: { ...SUPPORTED_FORM.properties.q0__other, ...rule },
   },
 });
-// Plan approval's bare enum, and rules that the SDK parser drops or that Panels cannot honor.
+// Plan approval's bare enum, and rules that the SDK parser drops or that Regular Staff cannot honor.
 const UNSUPPORTED_FORMS = {
   plan: {
     type: 'object',

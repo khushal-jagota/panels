@@ -416,7 +416,7 @@ export class ConversationStorePrimitives {
     const payload = last && stored_event(last).payload;
     return payload instanceof PromptDeliveryRefusedEventPayload ? payload : null;
   }
-  /** Nothing reached the agent since an equal refusal of the same words from Panels. */
+  /** Nothing reached the agent since an equal refusal of the same words from Regular Staff. */
   repeats_last_refusal(
     conversation_id: string,
     refusal: PromptDeliveryRefusedEventPayload,

@@ -4,7 +4,7 @@ import { LIVE_CLOSE_CODES, LIVE_HEARTBEAT_MS, LIVE_SOCKET_PATH } from "../../../
 import { deviceRemoved, isRemovedHere } from "./deviceRemoval";
 import { answerLiveRequest, closeLiveRequests, openLiveRequests } from "./liveRequests";
 import type { LiveClientFrame, LiveEnvelope, LiveResponse, LiveSubscriptionKind } from "../../../server/live_updates/contracts";
-import type { PanelsBridge } from "../../../desktop/src/bridge";
+import type { RegularStaffBridge } from "../../../desktop/src/bridge";
 import { browserClientIdentity } from "./clientIdentity";
 import {
   flushConnectionEvents, recordProbe, startConnectionLog, stopConnectionLog, watchStream, type EndReason,
@@ -17,7 +17,7 @@ import { CONNECTION_PROBE_TIMEOUT_MS, UPDATE_RECOVERY_POLL_MS } from "./updates/
 // HTTP/2 connection when a network interface address changes, which killed four event streams
 // at once. A WebSocket runs on its own HTTP/1.1 connection and survives that.
 //
-// This module is the one owner of "is Panels connected?". It publishes `connectionStatus`, and
+// This module is the one owner of "is Regular Staff connected?". It publishes `connectionStatus`, and
 // every screen reads it. A drop is the socket's trouble, not a feed's: each subscriber is told
 // that the socket dropped and subscribes again at once, and the subscribe goes out when the
 // next socket is ready. The socket's reopen timer is the only wait. The server replays nothing.
@@ -33,7 +33,7 @@ const WAKE_ATTEMPT_MS = 2_000;
 export const LIVE_FEED_RETRY_MS = 1_500;
 
 /**
- * Whether Panels is connected. The page is `connecting` until its first socket is ready: that is
+ * Whether Regular Staff is connected. The page is `connecting` until its first socket is ready: that is
  * a start, so no card shows. After that, a lost socket is `unreachable` at once and the card
  * shows. When the operating system reports no network, it is `offline` at once instead, because
  * the server is not at fault.
@@ -283,8 +283,8 @@ function ensureSocket(): void {
 }
 
 /** The desktop app's preload gives the page its bridge. A browser has none. */
-function desktopBridge(): PanelsBridge | undefined {
-  return (globalThis as { panels?: PanelsBridge }).panels;
+function desktopBridge(): RegularStaffBridge | undefined {
+  return (globalThis as { panels?: RegularStaffBridge }).panels;
 }
 
 /** The server address and who the app is. The desktop page cannot use its own origin for this. */
@@ -457,7 +457,7 @@ function end(own: WebSocket, reason: EndReason, closeCode: number | undefined, h
     appTooOld.set(true);
     wakeRetryUntil = 0;
     loseSubscribers("dropped");
-    // The server answered, so Panels is reachable. The sidebar card asks for the app update.
+    // The server answered, so Regular Staff is reachable. The sidebar card asks for the app update.
     setStatus("connected");
     return handlers?.updateNeeded();
   }

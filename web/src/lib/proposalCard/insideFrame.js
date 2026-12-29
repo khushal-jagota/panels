@@ -1,10 +1,10 @@
 /* The iPhone app carries this file too, so test a change there as well. */
-/* Runs in the sealed frame of a card, before the HTML of its writer. It cannot reach Panels: it
+/* Runs in the sealed frame of a card, before the HTML of its writer. It cannot reach Regular Staff: it
  * only sends messages, and the page trusts none of them. A design can hold a part with a frame of
  * its own, so in a design this also speaks for the frames inside. */
 (() => {
   // An HTML file that a message or a proposal carries, opened as a page (`sealed_page.ts`), and the
-  // address of its home. Its page works as in a browser, so this only takes the links inside the page and to Panels.
+  // address of its home. Its page works as in a browser, so this only takes the links inside the page and to Regular Staff.
   const home = document.documentElement.getAttribute("data-panels-file");
   // Without the app around it, nothing can open such a link.
   if (home !== null && parent === top) return;
@@ -12,7 +12,7 @@
   // The file of an agent that asks first. The browser follows no link in it, so the app opens each one.
   const isClosed = document.documentElement.hasAttribute("data-panels-closed");
 
-  // Only a design holds frames that Panels made. HTML in a part can add frames of its own, and this
+  // Only a design holds frames that Regular Staff made. HTML in a part can add frames of its own, and this
   // must not speak for them.
   const isDesign = document.documentElement.hasAttribute("data-panels-design");
   const inner = () => (isDesign ? document.querySelectorAll("iframe[data-panels-frame]") : []);
@@ -61,8 +61,8 @@
   // HTML can move the focus here by itself, so the page must know.
   const isDirect = (event, pressed, down) => event.isTrusted && detailOf(event) > 0 && pressed === down;
 
-  // The frame cannot open a window or a page of Panels, so the page opens the link. Only a direct
-  // press opens a page of Panels. In a file, the browser follows a link to another place itself.
+  // The frame cannot open a window or a page of Regular Staff, so the page opens the link. Only a direct
+  // press opens a page of Regular Staff. In a file, the browser follows a link to another place itself.
   const homes = home === null ? [] : [home, base].map((address) => new URL(address));
   const absolute = (href) => { try { return new URL(href, base).href; } catch { return href; } };
   const isForPage = (href) => {
@@ -240,7 +240,7 @@
       for (const slider of sliders()) {
         slider.style.setProperty("--at", share(slider, slider.value));
         const marks = slider.nextElementSibling;
-        if (marks?.className !== "panels-marks") continue;
+        if (marks?.className !== "regular-staff-marks") continue;
         marks.style.width = `${slider.offsetWidth}px`;
         marks.style.marginLeft = getComputedStyle(slider).marginLeft;
       }
@@ -249,7 +249,7 @@
     for (const slider of sliders()) {
       if (!slider.list?.options.length) continue;
       const marks = document.createElement("div");
-      marks.className = "panels-marks";
+      marks.className = "regular-staff-marks";
       for (const option of slider.list.options) {
         const mark = document.createElement("span");
         mark.textContent = option.label || option.value;

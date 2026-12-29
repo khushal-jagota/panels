@@ -150,7 +150,7 @@ export async function prune_ticket_scratch(
   return prune(await prepare_root(home), pattern, names);
 }
 /**
- * Put Panels' `npm` wrapper first on the Worker's PATH, so `npm ci` uses the machine's shared npm
+ * Put Regular Staff' `npm` wrapper first on the Worker's PATH, so `npm ci` uses the machine's shared npm
  * dependency cache. The wrapper takes its own folder off PATH, so the real npm and everything it
  * starts never see it. Machine code names its root in PLAN_EXECUTOR_ROOT, and the cache sits there.
  * One wrapper serves every Worker, so it is not in the scratch of one.

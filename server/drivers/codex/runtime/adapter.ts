@@ -1250,7 +1250,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       case 'turn/started': {
         const value = notification as P.TurnStartedNotification;
         if (this.turn === null && !this.agent_turn_cancel.signal.aborted) {
-          // The native turn is already running while Panels admits it.
+          // The native turn is already running while Regular Staff admits it.
           this.background_commands.set_turn_active(true);
           try {
             const token = await this.sink.start_agent_turn?.(

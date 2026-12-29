@@ -1,7 +1,7 @@
 import { access, constants } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import type { Options, Settings } from '@anthropic-ai/claude-agent-sdk';
-import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
+import { ALLOWED_STAFF_COMMANDS } from '../../../agent_access/allowed_commands.ts';
 import { PROGRAM_SETTINGS, READ_ONLY_NAMES } from '../../../agent_access/program_settings.ts';
 import { OWNERSHIP_FILE } from '../../../ticket_workspaces/contracts.ts';
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
@@ -68,8 +68,8 @@ export async function missing_sandbox_tools(
 }
 
 /** Claude Code matches each command from its start, and only if it stands alone. */
-const PANELS = ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`);
-const BOTH = ALLOWED_PANELS_COMMANDS.flatMap((command) => [
+const LEGACY_CLI = ALLOWED_STAFF_COMMANDS.map((command) => `panels ${command}:*`);
+const BOTH = ALLOWED_STAFF_COMMANDS.flatMap((command) => [
   `panels ${command}:*`,
   `staff ${command}:*`,
 ]);
@@ -91,7 +91,7 @@ export const asks_first_settings = (
   folder: string,
   staff = false,
 ): Pick<Settings, 'permissions' | 'sandbox' | 'autoMode'> => {
-  const commands = staff ? BOTH : PANELS;
+  const commands = staff ? BOTH : LEGACY_CLI;
   return {
     autoMode: { hard_deny: ['$defaults', only_the_user(staff)] },
     permissions: {

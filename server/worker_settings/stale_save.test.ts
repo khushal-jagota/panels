@@ -49,7 +49,7 @@ test('preset saves keep independent model and workflow edits and reject competin
         at === index ? { ...stage, instructions, review_questions: [question] } : stage,
       ),
     });
-    // Panels counts the versions of the guidance itself.
+    // Regular Staff counts the versions of the guidance itself.
     const with_version = (record: ReturnType<typeof edit>, index: number, version: number) => ({
       ...record,
       stages: record.stages.map((stage: object, at: number) =>
@@ -216,7 +216,7 @@ test('preset saves keep independent model and workflow edits and reject competin
       'Edited guidance.',
     );
 
-    // Risk: the files of a Worker type lose its parts or its look on the way to another Panels, a
+    // Risk: the files of a Worker type lose its parts or its look on the way to another Regular Staff, a
     // later save drops them, or a record without its HTML gives cards that nobody can draw.
     const drawn = '<h1>{{answer}}</h1>';
     const with_card = async () => {

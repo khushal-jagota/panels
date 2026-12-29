@@ -463,7 +463,7 @@ test('a message to the absent home machine waits and dispatches when that machin
 }, 30_000);
 
 // Risk: a message to a machine that can never lease again waits with no end, shown as
-// "Waiting for <machine>". Gap: the cases above prove machines that return. Panels has no
+// "Waiting for <machine>". Gap: the cases above prove machines that return. Regular Staff has no
 // machine removal; a machine left with no credential is the state that cannot return.
 test('an owner message to a machine that can never join is refused and names why', async () => {
   const machine_id = randomUUID();

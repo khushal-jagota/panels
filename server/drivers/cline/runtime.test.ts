@@ -103,7 +103,7 @@ async function read_card(state: object) {
 
 // Risk: after 15 January the end of the Cline account hides an agent that still works, or a person
 // on that account sees models that cannot answer. The settings file also holds provider keys, and
-// Panels must not read or show one. No other test runs the start of Cline.
+// Regular Staff must not read or show one. No other test runs the start of Cline.
 test('Cline follows the present choice of the person, and says why when it cannot run', async () => {
   // An older Cline is never asked for local models.
   const older = await read_card({ version: '3.0.76', local: local(true) });

@@ -1,4 +1,4 @@
-/** Reads finished work from the records of Panels. A model has no part in who said what. */
+/** Reads finished work from the records of Regular Staff. A model has no part in who said what. */
 import { actor_name } from '../../agent_identity/data.ts';
 import { is_record } from '../../core/records.ts';
 import { proposal_text } from './files.ts';

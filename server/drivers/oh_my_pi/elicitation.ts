@@ -1,5 +1,5 @@
 /**
- * Oh My Pi's askDialog form, decoded to Panels questions and back. This vendor schema lives in the
+ * Oh My Pi's askDialog form, decoded to Regular Staff questions and back. This vendor schema lives in the
  * Oh My Pi driver; the shared ACP layer owns only transport and lifecycle.
  *
  * askDialog sends, per question, a property `qN` and an optional companion `qN__other`:
@@ -38,7 +38,7 @@ function non_empty_text(value: unknown): string | null {
 
 /**
  * Whether a schema node holds only the keys that askDialog writes. The node arrives as the agent
- * sent it. Any other key can carry a constraint that Panels does not show or check, so it makes the
+ * sent it. Any other key can carry a constraint that Regular Staff does not show or check, so it makes the
  * form unsupported.
  */
 function only_keys(node: Record<string, unknown>, ...known: string[]): boolean {
@@ -128,7 +128,7 @@ function decode(request: CreateElicitationRequest): DecodedElicitationForm | nul
     let allow_other = false;
     if (companion_keys.has(companion_key)) {
       const companion = properties[companion_key];
-      // Free text only. An `enum`, `const`, `pattern` or any other rule is not one Panels honors.
+      // Free text only. An `enum`, `const`, `pattern` or any other rule is not one Regular Staff honors.
       if (
         !is_record(companion) ||
         companion.type !== 'string' ||

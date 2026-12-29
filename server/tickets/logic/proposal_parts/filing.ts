@@ -188,7 +188,7 @@ export type Filing =
       readonly refusal: null;
       readonly text: string;
       readonly values: PartValues;
-      /** Null when Panels had no last text. */
+      /** Null when Regular Staff had no last text. */
       readonly parts: FiledParts | null;
     };
 
@@ -196,7 +196,7 @@ export function read_filing(
   structure: ProposalStructure,
   sent_text: string,
   o: {
-    /** The text that Panels has: after Send back, or before an edit. */
+    /** The text that Regular Staff has: after Send back, or before an edit. */
     last: string | null;
     /**
      * An edit replaces the whole text. Only the HTML parts, which the editor does not show, stay
@@ -343,7 +343,7 @@ A picture, a live page or a table comes directly after the sentence that introdu
 
 Before you file, read it once as the User. Correct each word or picture that comes before you explained it. Keep every open fault and doubt, and add no new claim or question.`;
 
-/** What the agent reads when Panels still has its last text. */
+/** What the agent reads when Regular Staff still has its last text. */
 export function change_instructions(structure: ProposalStructure, field: string): string {
   const items = structure.filter(is_items).map((part) => `"${part.id}"`);
   const html = structure.find((part) => part.kind === 'html');
@@ -360,7 +360,7 @@ export function change_instructions(structure: ProposalStructure, field: string)
   ].join('\n');
 }
 
-/** The filed text for an agent: links open the copies that Panels keeps, and HTML is one line. */
+/** The filed text for an agent: links open the copies that Regular Staff keeps, and HTML is one line. */
 export function agent_text(
   structure: ProposalStructure,
   filed_text: string,

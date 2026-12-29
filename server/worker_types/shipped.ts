@@ -14,7 +14,7 @@ export function shipped_worker_types(): unknown[] {
 }
 const shipped_definitions = () =>
   shipped_worker_types().map((raw) => definition_from_json(JSON.stringify(raw)));
-/** The skills of the shipped types come with those types, so a Panels can start without both. */
+/** The skills of the shipped types come with those types, so a Regular Staff can start without both. */
 export function seed_shared_skills(tx: TransactionSql): void {
   if (tx.get('SELECT 1 FROM managed_skills LIMIT 1')) return;
   const of_types = new Set(
@@ -22,7 +22,7 @@ export function seed_shared_skills(tx: TransactionSql): void {
   );
   for (const name of packaged_skill_names()) if (!of_types.has(name)) seed_packaged_skill(tx, name);
 }
-/** Only the creation of a Panels calls this, so types that a person deleted stay deleted. */
+/** Only the creation of a Regular Staff calls this, so types that a person deleted stay deleted. */
 export function seed_shipped_worker_types(tx: TransactionSql): void {
   shipped_definitions().forEach((definition, position) => {
     const source = seed_packaged_skill(tx, definition.worker_profile.specialist_skill);

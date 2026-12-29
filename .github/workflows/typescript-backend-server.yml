@@ -37,9 +37,9 @@ jobs:
       - name: Check approval for test limits
         if: inputs.scope != 'none' && (github.event_name == 'pull_request' && github.base_ref != 'main' && github.base_ref != 'staging')
         env:
-          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
+          REGULAR_STAFF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REGULAR_STAFF_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
         run: node scripts/check-test-limits.mjs
       - if: inputs.scope != 'none'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -145,7 +145,7 @@ jobs:
             XDG_RUNTIME_DIR="/run/user/$(id -u)" \
             DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus" \
             PLAN_SERVER_URL=http://127.0.0.1:1 PLAN_TEST_MODE=1 \
-            PANELS_NATIVE_HOME_TEST=1 NATIVE_EVIDENCE="$native_root/evidence" \
+            REGULAR_STAFF_NATIVE_HOME_TEST=1 NATIVE_EVIDENCE="$native_root/evidence" \
             scripts/dev npm --prefix server run test -- installation/home.native.test.ts \
               --reporter=junit --outputFile "$native_root/evidence/first-home.xml"
       - name: Preserve native home service evidence
