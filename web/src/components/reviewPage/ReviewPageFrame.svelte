@@ -29,13 +29,11 @@
   const SMALLEST = 0.8;
   /** The page gets the titles of all cards, so it must not load anything that can carry them away. */
   const POLICY = "default-src data: blob: 'unsafe-inline' 'unsafe-eval'";
-  // Saved pages can still paint and size the place under the app's composer.
-  const MESSAGE = `[data-panels=message] {
+  /* Without `break-inside`, WebKit measures with the heights that the rows had before their last change. */
+  const INSIDE = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>@layer panels{[data-panels=message] {
     opacity:0!important; pointer-events:none!important; padding:0!important; border:0!important;
     height:var(--message-height, 0px)!important; min-height:var(--message-height, 0px)!important; max-height:none!important;
-  }`;
-  /* Without `break-inside`, WebKit measures with the heights that the rows had before their last change. */
-  const INSIDE = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>@layer panels{${MESSAGE}html,body{height:100%;overflow:hidden}body{display:block}:root{--clear-top:44px}[data-panels=figure]{display:inline-block;min-width:2ch;white-space:nowrap}}html[data-measured],html[data-measured] body{height:auto!important}html[data-measured] body>*{break-inside:avoid!important}</style><script>${inside}<\/script>`;
+  }html,body{height:100%;overflow:hidden}body{display:block}:root{--clear-top:44px}[data-panels=figure]{display:inline-block;min-width:2ch;white-space:nowrap}}html[data-measured],html[data-measured] body{height:auto!important}html[data-measured] body>*{break-inside:avoid!important}</style><script>${inside}<\/script>`;
   type Box = { left: number; top: number; width: number; height: number };
 
   /** Both return buttons stand where a person can press them. */
