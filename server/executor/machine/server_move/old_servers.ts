@@ -307,7 +307,7 @@ export async function old_servers(
 ): Promise<InstalledServer[]> {
   const place = { ...options, server_id: '' };
   const roots = await server_roots(place);
-  // A damaged original home or a saved location still needs the checks for work that stays.
+  // A damaged home can still hold work after it loses its database.
   const folder = home_folder(place.platform);
   const original = join(place.home, folder.earlier[0] ?? folder.newest);
   const saved = place.saved_folders && dirname(old_server_data_folder(place.saved_folders));
@@ -318,7 +318,7 @@ export async function old_servers(
         root === saved ||
         root === original ||
         root.startsWith(original + '-') ||
-        existsSync(join(root, 'data/planner.db')),
+        existsSync(join(root, 'data')),
     ),
   );
 }

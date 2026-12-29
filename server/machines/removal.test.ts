@@ -38,7 +38,7 @@ import { credential_path, write_credential } from '../executor/credential_file.t
 import type { WireValue } from '../executor/contracts.ts';
 import { ExecutorPaths } from '../executor/machine/configuration.ts';
 import { KeptWorkSearch } from '../executor/machine/removal/kept_work.ts';
-import { server_install_root } from '../executor/machine/server_move/logic.ts';
+import { server_install_root, usual_server_roots } from '../executor/machine/server_move/logic.ts';
 import { order_removal, removal_order } from '../executor/machine/removal/order.ts';
 import { copy_folder, store_folder } from '../connections/replica/saved.ts';
 import { COPY_MARKER } from '../skills/native_publication.ts';
@@ -904,35 +904,32 @@ async function check_old_server_folders() {
     ['moved, with a whole home', ['own', 1, 'moved'], 'rules', ['m_fern']],
   ] as const) {
     const home = folder();
-    const other = join(
-      home,
-      PLATFORM === 'linux'
-        ? '.local/share/regular-staff-home'
-        : 'Library/Application Support/RegularStaff',
-    );
-    mkdirSync(other, { recursive: true });
-    const data = join(server_install_root(PLATFORM, home), 'data');
-    mkdirSync(join(data, 'files/managers/m_fern', content), { recursive: true });
-    const database = new DatabaseSync(join(data, 'planner.db'));
-    const [server_id, number, state] = values;
-    write_server_link(database, server_id, number, state);
-    database.close();
-    if (name === 'database missing') rmSync(join(data, 'planner.db'));
-    const none = { only_here: async () => [] };
-    const { items } = await new KeptWorkSearch({
-      paths: new ExecutorPaths(join(home, 'machine')),
-      home,
-      tickets: none,
-      managers: none,
-      departures: { has_departed: async () => false },
-      deleted_managers: async () => [],
-      git: undefined,
-      server: () => own,
-    }).find(new AbortController().signal);
-    expect(
-      items.map(({ owner_id }) => owner_id),
-      name,
-    ).toEqual(expected);
+    for (const root of usual_server_roots(PLATFORM, home)) {
+      mkdirSync(server_install_root(PLATFORM, home), { recursive: true });
+      const data = join(root, 'data');
+      mkdirSync(join(data, 'files/managers/m_fern', content), { recursive: true });
+      const database = new DatabaseSync(join(data, 'planner.db'));
+      const [server_id, number, state] = values;
+      write_server_link(database, server_id, number, state);
+      database.close();
+      if (name === 'database missing') rmSync(join(data, 'planner.db'));
+      const none = { only_here: async () => [] };
+      const { items } = await new KeptWorkSearch({
+        paths: new ExecutorPaths(join(home, 'machine')),
+        home,
+        tickets: none,
+        managers: none,
+        departures: { has_departed: async () => false },
+        deleted_managers: async () => [],
+        git: undefined,
+        server: () => own,
+      }).find(new AbortController().signal);
+      expect(
+        items.map(({ owner_id }) => owner_id),
+        name,
+      ).toEqual(expected);
+      rmSync(root, { recursive: true });
+    }
   }
 }
 
