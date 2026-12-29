@@ -91,11 +91,14 @@ export async function filedHtml(address: string): Promise<string> {
 }
 
 /** A sealed page cannot load a picture of Panels, so the card gives it the bytes. */
-export async function pictureData(address: string): Promise<string> {
+export async function pictureData(address: string, signal: AbortSignal): Promise<string> {
   if (address.startsWith("data:")) return address;
-  const answer = await clientFetch(address);
+  const answer = await clientFetch(address, { signal });
   if (!answer.ok) throw new Error(`file fetch failed: ${answer.status}`);
-  const bytes = await answer.blob();
+  return blobData(await answer.blob());
+}
+
+export function blobData(bytes: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
