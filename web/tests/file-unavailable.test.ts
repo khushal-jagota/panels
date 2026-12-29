@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
+import { chatMediaPreviewHref, forgetPreviews, readChatMediaPreview } from "../src/lib/chatMediaPreview";
+import { prepareNextPictures } from "../src/lib/review/nextPictures";
+import { card_of_text } from "../../server/tickets/logic/proposal_parts/contracts";
 import FileUnavailable from "../src/components/FileUnavailable.svelte";
 import FileWait from "../src/components/FileWait.svelte";
 import { FILE_ANSWER_LIMIT_MS } from "../src/lib/fileWait";
@@ -48,7 +51,20 @@ it("shows a framed page once its text is in, and says so when the file is missin
   document.documentElement.style.setProperty("--skeleton-delay", "1000ms");
   const drawn = () => { flushSync(); return document.querySelector("[data-file-ring]") ? "ring" : document.querySelector("[data-file-wait] b")?.textContent ?? "nothing"; };
   const file = new FileLoad();
-  const wait = mount(FileWait, { target: document.body, props: { ...file.props, shape: "image", get load() { return file.props.load; } } });
+  // The next strip must wait for this file. Leaving must keep a finished copy and cancel the rest.
+  const screen = document.createElement("section");
+  screen.innerHTML = '<div data-deck-item><div data-review-card></div></div>';
+  document.body.append(screen);
+  const wait = mount(FileWait, { target: screen.querySelector("[data-review-card]")!, props: { ...file.props, shape: "image", get load() { return file.props.load; } } });
+  const first = "/files/tickets/t_abcdefgh/filed/f_123/a.jpg";
+  const second = "/files/tickets/t_abcdefgh/filed/f_456/b.jpg";
+  const fetchPreview = vi.fn(async (href: string, init: RequestInit) => {
+    if (href.endsWith("b.jpg")) await new Promise<void>((_, reject) =>
+      init.signal!.addEventListener("abort", () => reject(new Error("left"))));
+    return new Response("picture", { headers: { "x-panels-chat-preview": "ready" } });
+  });
+  vi.stubGlobal("fetch", fetchPreview);
+  const leave = prepareNextPictures(screen, card_of_text(`![A](${first})\n![B](${second})`))!;
   for (const next of [() => {}, () => document.querySelector<HTMLButtonElement>("[data-file-wait] button")!.click(), () => { file.address = "other.html"; }]) {
     next();
     expect(drawn()).toBe("nothing");
@@ -59,8 +75,19 @@ it("shows a framed page once its text is in, and says so when the file is missin
     vi.advanceTimersByTime(FILE_ANSWER_LIMIT_MS - 1000);
     expect(drawn()).toBe("No answer yet");
   }
+  expect(fetchPreview).not.toHaveBeenCalled();
   await unmount(wait);
   vi.useRealTimers();
+  await vi.waitFor(() => expect(fetchPreview).toHaveBeenCalledTimes(2));
+  await new Promise(resolve => setTimeout(resolve, 0)); // Let the first response finish reading.
+  leave();
+  expect(fetchPreview.mock.calls[1]![1].signal!.aborted).toBe(true);
+  const copy = await readChatMediaPreview(chatMediaPreviewHref(first)!, new AbortController().signal);
+  expect(await copy?.blob.text()).toBe("picture");
+  expect(fetchPreview).toHaveBeenCalledTimes(2);
+  forgetPreviews();
+  screen.remove();
+  vi.unstubAllGlobals();
 
   // An opening fades in from the moment its frame is there. A file that replaces another waits for the page.
   const content = document.createElement("div");

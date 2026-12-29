@@ -109,6 +109,34 @@
   };
   addEventListener("click", openPicture);
   addEventListener("keydown", (event) => { if (keyOf(event) === "Enter" || keyOf(event) === " ") openPicture(event); });
+  // The same picture can stand in more than one place. Enlarge all copies with one read.
+  if (isDesign) {
+    const requested = new Set();
+    presses.port1.onmessage = ({ data }) => {
+      for (const image of document.querySelectorAll(`img[data-panels-preview][data-panels-picture="${data.index}"]`)) {
+        image.removeAttribute("data-panels-preview");
+        image.src = data.src;
+      }
+    };
+    addEventListener("DOMContentLoaded", () => {
+      const watch = new ResizeObserver((entries) => {
+        for (const { target, contentRect } of entries) {
+          if (!target.naturalWidth || !contentRect.width) continue;
+          if (contentRect.width * devicePixelRatio < target.naturalWidth &&
+              contentRect.height * devicePixelRatio < target.naturalHeight) continue;
+          watch.unobserve(target);
+          const index = Number(target.dataset.panelsPicture);
+          if (requested.has(index)) continue;
+          requested.add(index);
+          sayPressed({ original: index });
+        }
+      });
+      for (const image of document.querySelectorAll("img[data-panels-preview]")) {
+        if (image.complete) watch.observe(image);
+        else image.addEventListener("load", () => watch.observe(image), { once: true });
+      }
+    });
+  }
   addEventListener("DOMContentLoaded", () => {
     for (const picture of document.querySelectorAll("img[data-panels-picture]")) {
       if (!pictureOf(picture)) continue;
