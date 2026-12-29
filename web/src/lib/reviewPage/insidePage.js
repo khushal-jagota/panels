@@ -43,7 +43,7 @@
   addEventListener("message", ({ source, data }) => {
     if (source !== parent) return;
     if (data?.panels === "theme") ask();
-    if (data?.panels === "message") grow(data.height);
+    if (data?.panels === "message") grow(data.height, data.above);
     if (data?.panels === "chart") {
       sizes.set(data.id, data);
       ask();
@@ -81,9 +81,16 @@
   /** The place of the message box before it grew for a longer text. */
   let line = 0;
   let grown = false;
-  function grow(height) {
+  let originalMargin;
+  function grow(height, above) {
     const [box] = named("message");
     if (!box) return;
+    // Reserve room outside the painted box so only the draft grows its background.
+    if (above || originalMargin !== undefined) {
+      originalMargin ??= box.style.marginTop;
+      box.style.marginTop = originalMargin;
+      if (above) box.style.marginTop = `${parseFloat(getComputedStyle(box).marginTop) + above}px`;
+    }
     const more = height > line + 1;
     if (more) box.style.setProperty("min-height", `${height}px`, "important");
     else if (grown) box.style.removeProperty("min-height");
