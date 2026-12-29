@@ -53,7 +53,7 @@ function world() {
   writeFileSync(executable, CLAUDE);
   chmodSync(executable, 0o755);
   const github = join(folder, 'github');
-  const hub = join(github, 'ada', 'panels-answers.git');
+  const hub = join(github, 'ada', 'regular-staff-answers.git');
   execFileSync('git', ['init', '--quiet', '--bare', hub]);
   const clone = join(folder, 'clone');
   execFileSync('git', ['clone', '--quiet', hub, clone], { stdio: 'ignore' });

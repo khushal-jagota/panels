@@ -13,7 +13,7 @@ import { claude_code_tools, start_session, type CallTool } from './scheduled_tas
 /** The words of Claude Code 2.1.354. A network error can hold "not found" too. */
 const GONE = /^Session not found: | is archived and cannot accept new messages/;
 const LABEL = "Claude's cloud";
-const ANSWERS = 'panels-answers';
+const ANSWERS = 'regular-staff-answers';
 const ANSWERS_REF = 'refs/answers';
 const ANSWER_BYTES = 1024 * 1024;
 const SEND_MS = 90_000;

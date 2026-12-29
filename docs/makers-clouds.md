@@ -6,22 +6,22 @@ The Ticket, its checkout and its files stay on the home or on the machine of the
 
 ## Claude's cloud
 
-Choose **Claude's cloud** as the agent of a Ticket, or `"employee_backend": "claude_cloud"` in `panels ticket create`. It needs:
+Choose **Claude's cloud** as the agent of a Ticket, or `"employee_backend": "claude_cloud"` in `staff ticket create`. It needs:
 
 - Claude Code 2.1.354 or later on the machine of the Ticket, signed in with a Claude plan.
 - A Project with a repository on GitHub, and its GitHub account in Regular Staff.
-- Access of Claude to GitHub, from claude.ai/code. If you use the Claude GitHub App for chosen projects only, give it access to the project and to `panels-answers`.
+- Access of Claude to GitHub, from claude.ai/code. If you use the Claude GitHub App for chosen projects only, give it access to the project and to `regular-staff-answers`.
 
 Before the first start on a machine, the Ticket asks you if Regular Staff may start Claude in the cloud with your account. Your yes counts for all later Tickets on that machine. After a no, nothing starts, and the next message asks again. Only you can answer it in the chat: Dangerous mode and other agents cannot. To take your yes back, ask The Boss to delete the file `agent-chats/claude_cloud/agreed` in the executor folder of that machine.
 
 After your yes, Regular Staff makes two things by itself:
 
 - In your Claude account, one scheduled task for each project and model. It is switched off, has no connectors, and never starts by itself. You can delete it on claude.ai/code/routines. The next start makes a new one.
-- On your GitHub account, the private project `panels-answers`. **Each cloud Worker can read the answers of all your cloud Workers there.** Use Claude's cloud only for projects where that is acceptable. If you make this project public, nothing goes out any more.
+- On your GitHub account, the private project `regular-staff-answers`. **Each cloud Worker can read the answers of all your cloud Workers there.** Use Claude's cloud only for projects where that is acceptable. If you make this project public, nothing goes out any more.
 
 ## Codex Cloud
 
-Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_cloud"` in `panels ticket create`. It needs three things:
+Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_cloud"` in `staff ticket create`. It needs three things:
 
 - Codex 0.180.0 or later on the machine of the Ticket, signed in with ChatGPT. Codex Cloud has no sign-in of its own, and it always uses the first account of Codex.
 - The connection of ChatGPT to GitHub, with access to the project. A private project works without a saved environment. Without a project on GitHub, the Worker has no code. It can still use each command of Regular Staff, also `file put`.
@@ -52,7 +52,7 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 
 The program never changes a scheduled task, so two Tickets cannot change the project or the model of each other. The machine keeps the ID of each task, because Claude Code shows only the first page of the list. Before each start, the program reads the task again. If a person changed it or deleted it, the program makes a new one and leaves the other alone. Two first starts at the same moment can make two equal tasks, which does no harm.
 
-**The answers of Claude** come through `panels-answers`, because Claude has no way for a program to read a session. Each task has its branch `claude/NAME`, and each answer is a new file there. The first line of each message has this name and the code of the message. A push from Claude can go to each branch of that project, so the Worker signs each answer with a code that only its message has (HMAC). An answer without the right signature is no answer. Before the start and before each message, the program asks GitHub if the project is private. If not, it sends nothing.
+**The answers of Claude** come through `regular-staff-answers`, because Claude has no way for a program to read a session. Each task has its branch `claude/NAME`, and each answer is a new file there. The first line of each message has this name and the code of the message. A push from Claude can go to each branch of that project, so the Worker signs each answer with a code that only its message has (HMAC). An answer without the right signature is no answer. Before the start and before each message, the program asks GitHub if the project is private. If not, it sends nothing.
 
 **Messages** have a number. If the answer was lost, for example in a restart, the program sends the same message again with its number, and the Worker gives its answer again. An answer is saved before its first request runs. After a restart, the saved answer counts, and no second one. Claude takes messages in order. While a turn runs, Codex refuses a message, and the program tries again each 10 seconds.
 
