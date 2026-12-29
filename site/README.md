@@ -38,7 +38,8 @@ The required web check runs it with `--check` and fails if `site/` is old. The b
 
 The files beside the pages are for link previews and icons. Chat apps and browsers read them as separate files, so they cannot live inside the page:
 
-- `og.jpg`: the 1200 × 630 share picture for iMessage, Slack, X, WhatsApp and LinkedIn.
+- `link-front.jpg`, `link-packages.jpg` and `link-review.jpg`: the 1200 × 630 pictures of a shared link. All words stand in the middle 630 × 630, because some apps cut a square from the middle, and none stand at the lower left, where X can write its label. Keep each below 300 KB. Apps keep a picture by its address, so a changed picture gets a new file name.
+- `og.jpg` and `performance-review/og.jpg`: the older pictures. Posts that people already shared still use them.
 - `favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`: the helmet icon. `scripts/app-icons/make_app_icons.py` writes them with the app's own icons.
 - `site.webmanifest`: the name and icons for a saved home screen link.
 - `robots.txt`: blocks nobody and names `sitemap.xml`. Cloudflare adds its own text to it.
