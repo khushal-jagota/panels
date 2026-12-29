@@ -62,4 +62,4 @@ If only your device lost the connection, your agents go on working.
 
 Tell [[The Boss]] what you see. It can look at the work and restart a Worker that stopped.
 
-If The Boss cannot answer either, [write to us on GitHub](https://github.com/khushal-jagota/panels/issues). Say what you did, what you saw and what you expected. That page is public, so leave out names, code and keys, also in pictures.
+If The Boss cannot answer either, [write to us on GitHub](https://github.com/regularstaff/regular-staff/issues). Say what you did, what you saw and what you expected. That page is public, so leave out names, code and keys, also in pictures.
