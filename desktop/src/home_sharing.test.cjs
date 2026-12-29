@@ -56,7 +56,7 @@ Module._load = (name, parent, ...rest) => {
   }
   return mod;
 };
-const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name));
+const built = (name) => require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, name));
 // The waits of a real run take minutes. Here each one ends at once.
 const timers = require('node:timers/promises');
 let clock = 0;

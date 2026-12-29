@@ -84,8 +84,8 @@ jobs:
           npm --prefix desktop run build
       - name: Drive the app against a test server
         env:
-          PANELS_E2E_FAILURE_DIR: ${{ runner.temp }}/desktop-failure
-          PANELS_UI_PROOF_DIR: ${{ runner.temp }}/desktop-proof
+          REGULAR_STAFF_E2E_FAILURE_DIR: ${{ runner.temp }}/desktop-failure
+          REGULAR_STAFF_UI_PROOF_DIR: ${{ runner.temp }}/desktop-proof
         run: |
           cd tests/e2e
           xvfb-run -a node_modules/.bin/playwright test --config desktop.config.ts
@@ -147,7 +147,7 @@ jobs:
           offset=0
           if [ "$BUILD_KIND" = proof-b ]; then offset=1; fi
           # Proof C is the newest build and declares the next bridge version.
-          if [ "$BUILD_KIND" = proof-c ]; then offset=2; echo "PANELS_PROOF_RAISE_BRIDGE=1" >> "$GITHUB_ENV"; fi
+          if [ "$BUILD_KIND" = proof-c ]; then offset=2; echo "REGULAR_STAFF_PROOF_RAISE_BRIDGE=1" >> "$GITHUB_ENV"; fi
           # Three versions per run keep every later run higher than every earlier one.
           echo "DESKTOP_VERSION=0.0.$((GITHUB_RUN_NUMBER * 3 + offset))" >> "$GITHUB_ENV"
       - name: Build, sign, notarize and staple

@@ -1723,7 +1723,7 @@ it('preserves system notices before and after a turn without a second ending', a
 // Risk: Claude runs a timer's prompt in its own process. Before this, the fire left no Regular Staff turn,
 // and its tool use and reply went nowhere. The frames follow a CronCreate fire that CLI 2.1.341
 // recorded: the lifecycle frame names the scheduler before any other frame of the command.
-it('records a timer fire as one agent turn and stops a fire that Panels refuses', async () => {
+it('records a timer fire as one agent turn and stops a fire that Regular Staff refuses', async () => {
   const fire = (command_uuid: string, text: string): ClaudeSdkMessage[] => [
     { type: 'command_lifecycle', command_uuid, state: 'started', wakeup_source: 'schedule_wakeup' },
     { type: 'system', subtype: 'init', session_id: 'session' },

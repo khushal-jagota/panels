@@ -5,8 +5,8 @@ const { test } = require('node:test');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const { releaseAssetNumber, findRelease, releaseAtFixedAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/release.js'));
-const { homeRoot, installFolderPathTooLong } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/mac.js'));
+const { releaseAssetNumber, findRelease, releaseAtFixedAddress } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/release.js'));
+const { homeRoot, installFolderPathTooLong } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/mac.js'));
 
 const shared = JSON.parse(readFileSync(join(__dirname, '../../../server/environments/release/testing/published_releases.json'), 'utf8'));
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);

@@ -227,7 +227,7 @@ async function gate_cases(): Promise<void> {
     const env = allowed_payload_environment(
       { PATH: '/usr/bin', HOME: '/h', HTTPS_PROXY: 'x', OPENAI_API_KEY: 'x', PWD: '/h' },
       {
-        PANELS_PROBE_SENTINEL: 'inert',
+        REGULAR_STAFF_PROBE_SENTINEL: 'inert',
         SECRET_TOKEN: 'inert',
         PATH: '/evil',
         PLAN_WORKER_PROCESS_ROOT: '/host/escape',
@@ -236,9 +236,9 @@ async function gate_cases(): Promise<void> {
     );
     assert.deepEqual(Object.keys(env).sort(), [
       'HOME',
-      'PANELS_FIXTURE_HOST',
-      'PANELS_FIXTURE_PORT',
-      'PANELS_PROBE_SENTINEL',
+      'REGULAR_STAFF_FIXTURE_HOST',
+      'REGULAR_STAFF_FIXTURE_PORT',
+      'REGULAR_STAFF_PROBE_SENTINEL',
       'PATH',
       'PLAN_WORKER_PROCESS_ROOT',
       'PWD',
@@ -303,7 +303,7 @@ async function sandbox_cases(): Promise<void> {
       async () => {
         const outcome = await run_in_loopback_namespace({
           payload_env: {
-            PANELS_PROBE_SENTINEL: 'inert-ok',
+            REGULAR_STAFF_PROBE_SENTINEL: 'inert-ok',
             SECRET_TOKEN: 'inert',
             PATH: '/evil',
             HTTPS_PROXY: 'x',
@@ -338,7 +338,7 @@ async function sandbox_cases(): Promise<void> {
           assert.notEqual(checks.synthetic_v6, 'ETIMEDOUT');
           if (role === 'agent') {
             const names = node.env_names as string[];
-            assert.ok(names.includes('PANELS_PROBE_SENTINEL'), 'the synthetic input must arrive');
+            assert.ok(names.includes('REGULAR_STAFF_PROBE_SENTINEL'), 'the synthetic input must arrive');
             for (const forbidden of ['SECRET_TOKEN', 'CODEX_CONFIG', 'HTTPS_PROXY'])
               assert.ok(!names.includes(forbidden), `${forbidden} must not reach the agent`);
             assert.ok(
@@ -362,9 +362,9 @@ async function sandbox_cases(): Promise<void> {
       const marker = `panels-hang-${randomUUID()}`;
       const started = Date.now();
       // Launch without awaiting, so the process table can be inspected while the tree is alive.
-      // The argv marker is added internally by the bootstrap from the synthetic PANELS_PROBE_MARKER.
+      // The argv marker is added internally by the bootstrap from the synthetic REGULAR_STAFF_PROBE_MARKER.
       const run = run_in_loopback_namespace(
-        { payload_env: { PANELS_PROBE_HANG: '1', PANELS_PROBE_MARKER: marker } },
+        { payload_env: { REGULAR_STAFF_PROBE_HANG: '1', REGULAR_STAFF_PROBE_MARKER: marker } },
         { timeout_ms: 4000 },
       );
       // Positive evidence the tree started: the agent, child and hanging grandchild each carry the
@@ -387,7 +387,7 @@ async function sandbox_cases(): Promise<void> {
       try {
         await run_in_loopback_namespace({
           payload: [process.execPath, PROBE_PATH, '--escape-attempt'],
-          payload_env: { PANELS_PROBE_MARKER: marker },
+          payload_env: { REGULAR_STAFF_PROBE_MARKER: marker },
         });
       } catch (error) {
         threw = error;

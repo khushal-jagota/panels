@@ -58,7 +58,7 @@ await startServer({
     const snapshots = new TicketModelSnapshots();
     snapshots.model = 'sample-primary';
     snapshots.models = ['sample-primary'];
-    const backend_models = process.env.PANELS_TEST_BACKEND_MODELS;
+    const backend_models = process.env.REGULAR_STAFF_TEST_BACKEND_MODELS;
     if (backend_models) snapshots.backend_models = JSON.parse(backend_models);
     runtime.backend_snapshots = snapshots;
     return runtime;

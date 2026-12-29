@@ -84,9 +84,9 @@ jobs:
             XDG_DATA_HOME="$browser_root/data" XDG_STATE_HOME="$browser_root/state" \
             XDG_RUNTIME_DIR="$browser_root/runtime" \
             PLAYWRIGHT_BROWSERS_PATH="$browser_root/ms-playwright" \
-            PANELS_UI_PROOF_DIR="$browser_evidence/success" \
-            PANELS_TICKET_EVIDENCE_DIR="$browser_evidence/html" \
-            PANELS_E2E_FAILURE_DIR="$browser_evidence/failure" \
+            REGULAR_STAFF_UI_PROOF_DIR="$browser_evidence/success" \
+            REGULAR_STAFF_TICKET_EVIDENCE_DIR="$browser_evidence/html" \
+            REGULAR_STAFF_E2E_FAILURE_DIR="$browser_evidence/failure" \
             BROWSER_EVIDENCE_DIR="$browser_evidence" \
             bash --noprofile --norc -euo pipefail <<'BROWSER' 2>&1 | tee "$browser_evidence/job.log"
           sudo apt-get update
