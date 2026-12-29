@@ -4,9 +4,9 @@ Set REHEARSAL_RELEASE_REPOSITORY to match release_publication.py."""
 import json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 port, feed, logp = int(sys.argv[1]), sys.argv[2], sys.argv[3]
-# The server reads khushal-jagota/panels by its permanent ID, and any other repository by its name.
+# The server reads regularstaff/regular-staff by its permanent ID, and any other repository by its name.
 BY_ID = "/repositories/1308911820/"
-NAME = os.environ.get("REHEARSAL_RELEASE_REPOSITORY", "khushal-jagota/panels")
+NAME = os.environ.get("REHEARSAL_RELEASE_REPOSITORY", "regularstaff/regular-staff")
 REPO = f"/repos/{NAME}/"
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # HTTP/1.1 keep-alive matches what GitHub serves; HTTP/1.0 close-after-body crashed a copy home in undici.

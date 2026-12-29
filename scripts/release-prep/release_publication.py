@@ -1,7 +1,7 @@
 """Build one fake publication for the feed from an admitted .app-next folder.
 Usage: python3 -I mkpub.py FEED_JSON APP_NEXT_DIR ARCHIVE_SHA256 RUN_ID PUBLISHED_AT [LINUX_EXECUTOR_PUBLICATION_JSON LINUX_EXECUTOR_ARCHIVE]
 Set REHEARSAL_LIVE_RELEASE_JSON to the release record supplied with the copy.
-Set REHEARSAL_RELEASE_REPOSITORY to serve a repository name other than khushal-jagota/panels.
+Set REHEARSAL_RELEASE_REPOSITORY to serve a repository name other than regularstaff/regular-staff.
 With the two optional paths (from a first-install package's machine/ folder), the publication carries the
 real Linux executor part, and the feed serves its archive, so the copy's home machine really updates."""
 import json, os, sys
@@ -10,7 +10,7 @@ m = json.load(open(f"{app}/manifest.json"))
 with open(os.environ["REHEARSAL_LIVE_RELEASE_JSON"]) as source:
     record = json.load(source)
 live = record.get("release", record)
-repository = os.environ.get("REHEARSAL_RELEASE_REPOSITORY", "khushal-jagota/panels")
+repository = os.environ.get("REHEARSAL_RELEASE_REPOSITORY", "regularstaff/regular-staff")
 sha = m["app_sha"]
 payload = {"source_run": {"repository": repository, "workflow_path": ".github/workflows/publish-typescript-release.yml",
            "workflow_ref": f"{repository}/.github/workflows/publish-typescript-release.yml@refs/heads/main",

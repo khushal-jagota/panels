@@ -4,7 +4,12 @@
  * the cases that all of them must answer alike.
  */
 import { is_record } from '../../core/records.ts';
-import { RELEASE_REPOSITORY, TRUSTED_RELEASE_WORKFLOW, UntrustedRelease } from './source.ts';
+import {
+  PREVIOUS_RELEASE_REPOSITORY,
+  RELEASE_REPOSITORY,
+  TRUSTED_RELEASE_WORKFLOW,
+  UntrustedRelease,
+} from './source.ts';
 
 type Json = Record<string, unknown>;
 export interface ReleasePackage {
@@ -98,7 +103,9 @@ function require_trusted_identity(release: Json, payload: Json, repository: stri
     !current ||
     (repository === RELEASE_REPOSITORY &&
       release.html_url !== `https://github.com/${current}/releases/tag/${release.tag_name}`) ||
-    (recorded !== current && recorded !== repository) ||
+    (recorded !== current &&
+      recorded !== repository &&
+      !(repository === RELEASE_REPOSITORY && recorded === PREVIOUS_RELEASE_REPOSITORY)) ||
     (publisher !== undefined &&
       (!is_record(publisher) ||
         publisher.repository !== recorded ||

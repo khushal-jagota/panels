@@ -1,6 +1,6 @@
 import { add_ask_button } from "./ask";
 
-const MAC_APP = "https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg";
+const MAC_APP = "https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg";
 const TIP_DELAY_MS = 120, TIP_WIDTH = 290, EDGE = 12, GAP = 9;
 const find = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector);
 
