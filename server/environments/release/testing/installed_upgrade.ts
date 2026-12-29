@@ -11,6 +11,7 @@ import { chromium, type Request } from 'playwright';
 import {
   check_large_conversation,
   archive_histories,
+  prepare_histories,
   seed_active_histories,
   check_committed_views,
 } from './large_conversation.ts';
@@ -29,16 +30,18 @@ import { DEFAULT_BACKEND_PEER_REPLY } from '../../../tools/smoke/codex_peer.ts';
 import { credential_path } from '../../../executor/credential_file.ts';
 import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/machine/configuration.ts';
 import { mac_installation_paths } from '../../../executor/machine/platform.ts';
-import { LINUX_EXECUTOR_SERVICE_NAME } from '../../linux_executor/configuration.ts';
 import { launchd_field } from '../../updates/darwin/logic/launchd.ts';
 import { RELEASE_AGENTS } from '../agents.ts';
 
 interface Options {
   base: string;
+  root: string;
+  verify_home(phase: string, ticket: string, conversation: string, file: string): Promise<void>;
   port: number;
   service: string;
   machine_id: string;
   joined_state: string;
+  joined_label: string;
   predecessor: string;
   verify_rollback?(): Promise<void>;
 }
@@ -117,23 +120,21 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   };
   const installed = await read_status();
   assert.equal(installed?.app_sha, o.predecessor);
-  const carried_claude = await claude_version(
-    join(o.base, 'installed/app', RELEASE_AGENTS, '.bin'),
-  );
+  const carried_claude = await claude_version(join(o.root, 'app', RELEASE_AGENTS, '.bin'));
   const labels = installed_update_labels(installed.card.experience.copy);
   const workspace = join(o.base, 'conversation-workspace');
   await mkdir(workspace, { mode: 0o700 });
-  const missingMachine = await published_mac_home_fault(o.base, o.service, o.predecessor);
+  const missingMachine = await published_mac_home_fault(o.base, o.root, o.service, o.predecessor);
   // The predecessor can predate history, both before the update and after rollback.
   const history_path = async () =>
-    (await stat(join(o.base, 'installed/app/server/conversation/reads.ts')).then(
+    (await stat(join(o.root, 'app/server/conversation/reads.ts')).then(
       () => true,
       () => false,
     ))
       ? '/history?limit=100'
       : '/events';
   const reply_stream = async () =>
-    (await stat(join(o.base, 'installed/app/server/live_updates/contracts.ts')).then(
+    (await stat(join(o.root, 'app/server/live_updates/contracts.ts')).then(
       () => true,
       () => false,
     ))
@@ -155,7 +156,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         history_path: await history_path(),
         // The installed release can use the earlier upload address again after rollback.
         upload_route: await stat(
-          join(o.base, 'installed/app/server/conversation/video_uploads/routes.ts'),
+          join(o.root, 'app/server/conversation/video_uploads/routes.ts'),
         ).then(
           () => 'video-uploads' as const,
           () => 'attachment-uploads' as const,
@@ -164,26 +165,28 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       o.machine_id,
     );
   const before = await turn(false, missingMachine ? 'before-update' : undefined);
+  const prepared = await prepare_histories(url, o.machine_id);
+  const verify = (phase: string) =>
+    o.verify_home(phase, prepared.ticket.id, before.conversation_id, before.file_url);
+  await verify('before');
   await promisify(execFile)('python3', [
     'server/environments/release/testing/configure_feed.py',
     o.base,
     (await readFile(join(o.base, 'feed/port'), 'utf8')).trim(),
     o.service,
+    o.root,
   ]);
   await wait_for(
     async () => (await read_status())?.available?.app_sha === candidate,
     'waiting for predecessor discovery',
   );
   const readJournal = async () =>
-    JSON.parse(await readFile(join(o.base, 'installed/data/update-attempt.json'), 'utf8'));
+    JSON.parse(await readFile(join(o.root, 'data/update-attempt.json'), 'utf8'));
   // The previous release only. The updated home must not open in the setup again.
   await finish_home_setup(url);
   const browser = await chromium.launch();
   const qualify_service = process.env.QUALIFY_MACHINE_SERVICE === '1';
-  const joined_label =
-    process.platform === 'linux'
-      ? LINUX_EXECUTOR_SERVICE_NAME
-      : mac_installation_paths(process.env.HOME!).job;
+  const { joined_label } = o;
   const joined_updates = join(o.joined_state, 'updates');
   const ready = join(joined_updates, 'ready');
   const retained_ready = ready + '.qualification';
@@ -357,6 +360,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     await o.verify_rollback?.();
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
     const preserved = { ...before, model: 'TEST' };
+    await verify('rollback');
     await verify_smoke_history(url, preserved, await history_path());
     const recovered = await turn(true, missingMachine ? 'after-rollback' : undefined);
     const expectedBuild = JSON.parse(await readFile(join(o.base, 'feed/publication.json'), 'utf8'))
@@ -374,8 +378,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     });
     phase = 'seeding conversation events before the upgrade';
     const histories = await seed_active_histories(
-      o.base,
-      url,
+      o.root,
+      prepared,
       recovered.conversation_id,
       o.machine_id,
       workspace,
@@ -602,6 +606,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           phase = 'restarting the installed home during the joined Linux service trial';
           overlap = await overlap_installed_linux_trial({
             base: o.base,
+            root: o.root,
             home_service: o.service,
             machine_service: joined_label,
             machine_id: o.machine_id,
@@ -704,6 +709,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         carried_claude,
         'The account must keep the Claude Code that the predecessor carried',
       );
+    await verify('after');
     await verify_smoke_history(url, preserved, await history_path());
     const home_setup = await fetch(url + '/api/home-setup', {
       signal: AbortSignal.timeout(10_000),
@@ -759,6 +765,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         o.base,
         '--restore',
         o.service,
+        o.root,
       ]);
       assert.ok(
         await healthy(
@@ -783,7 +790,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     assert.ok(first_views);
     const large_conversations = [];
     for (const history of histories)
-      large_conversations.push(await check_large_conversation(page, url, o.base, history));
+      large_conversations.push(await check_large_conversation(page, url, o.root, history));
     await writeFile(
       join(o.base, 'evidence/upgrade.json'),
       JSON.stringify(

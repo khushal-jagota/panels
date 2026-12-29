@@ -27,7 +27,7 @@ import {
   OUTPUT_LINE_LIMIT_REASON,
   RESUME_OPTION_UNSUPPORTED_REASON,
 } from '../../../conversation/backends/safe_failures.ts';
-import { CodexAppServerBackendChild } from './adapter.ts';
+import { codex_app_server_child_launch, CodexAppServerBackendChild } from './adapter.ts';
 import { codex_selection_transition } from '../models.ts';
 import { codex_driver } from '../driver.ts';
 import type { CodexClient } from './adapter.ts';
@@ -253,9 +253,35 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
         ],
       }),
     );
-    const rules = await readFile(join(folder, '.codex/rules/panels.rules'), 'utf8');
+    const file = join(folder, '.codex/rules/panels.rules');
+    expect(await readFile(file, 'utf8')).not.toContain('"staff"');
+    await write_allowed_command_rules(folder, { staff_command: true, panels_command: true });
+    const rules = await readFile(file, 'utf8');
     expect(rules).toContain('prefix_rule(pattern=["panels","ticket","show"], decision="allow")\n');
-    expect(rules.match(/^prefix_rule/gm)).toHaveLength(ALLOWED_PANELS_COMMANDS.length);
+    expect(rules).toContain('prefix_rule(pattern=["staff","ticket","show"], decision="allow")\n');
+    expect(rules.match(/^prefix_rule/gm)).toHaveLength(2 * ALLOWED_PANELS_COMMANDS.length);
+    await write_allowed_command_rules(folder, { staff_command: false, panels_command: false });
+    expect(await readFile(file, 'utf8')).not.toContain('prefix_rule');
+    const launch = codex_app_server_child_launch({
+      codex_executable: '/never/run/codex',
+      panels_server_url: 'https://home.example',
+      environment: { PATH: '/service' },
+      shell_commands: {
+        panels_command: true,
+        staff_command: true,
+        non_login_path: '/release/bin:/profile:/service',
+      },
+    });
+    expect(launch.argv).toEqual([
+      '/never/run/codex',
+      'app-server',
+      '-c',
+      'allow_login_shell=false',
+    ]);
+    expect(Object.fromEntries(launch.environment_overrides!).PATH).toBe(
+      '/release/bin:/profile:/service',
+    );
+    expect(await readFile(file, 'utf8')).not.toContain('"staff"');
     expect(state.calls.find(([method]) => method === 'thread/start')![1]).toMatchObject({
       approvalPolicy: 'on-request',
       approvalsReviewer: 'auto_review',

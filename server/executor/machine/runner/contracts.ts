@@ -63,6 +63,7 @@ export class MachinePermissionDenied extends Error {
   }
 }
 export interface MachineNativeChildrenOptions {
+  readonly staff_command?: boolean;
   readonly backend_launch_guard?: BackendLaunchGuard;
   readonly on_backend_launch?: (backend: string) => void;
   readonly report_failure?: import('../../../failure_records/contracts.ts').ReportFailure;

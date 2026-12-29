@@ -6,7 +6,7 @@ import { mac_simctl } from '../simulators/simctl.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { server_install_root } from '../server_move/logic.ts';
+import { usual_server_roots } from '../server_move/logic.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
@@ -312,6 +312,7 @@ export class MachineHostService {
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
       native: {
+        staff_command: bindings.staff_command,
         backend_launch_guard: this.backend_launch_guard,
         github: this.github_access,
         on_backend_launch: (backend: string) => this.catalog.launched(backend),
@@ -450,6 +451,7 @@ export class MachineHostService {
     });
     const artifact_sync = (scope: 'ticket' | 'manager') =>
       new MachineArtifactSync({
+        staff_command: bindings.staff_command,
         ...artifact_sync_folders(configuration.paths, scope),
         store: outbox,
         files: this.files,
@@ -524,11 +526,12 @@ export class MachineHostService {
       },
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
+      staff_command: bindings.staff_command,
       mac_sources: this.mac_sources !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||
-        existsSync(
-          server_install_root(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()),
+        usual_server_roots(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()).some(
+          existsSync,
         ),
       known_server: () => this.server_link.current().server_id,
       removed: async (server_id) => {
@@ -653,7 +656,10 @@ export class MachineHostService {
     if (this.options) return Promise.reject(new ServerLifecycleError('Mac host is shutting down.'));
     this.starting ??= (async () => {
       void this.reports.start();
-      await this.client.use_saved_credential(credential_path(this.configuration.paths.root));
+      await this.client.use_saved_credential(
+        credential_path(this.configuration.paths.root),
+        this.bindings.staff_command,
+      );
       this.controller.signal.throwIfAborted();
       try {
         await migrate_once(

@@ -15,7 +15,7 @@ Go through the messages under "The User" one after the other, from the first to 
 - taste: about what the User likes or wants in any work: how things look, read or feel, and how somebody speaks with them. A remark about the look of one screen is project, and not taste, if the words say nothing about other screens.
 - panels: about how the agents work: Tickets, Managers, The Boss, Workers, stages, Briefs, reviews, a yes, tests, models, tools, computers, accounts. It is about the work itself, and not about a product that the work makes. What a product can do for its own users is project, also if those users are agents. How one product is built and released is project too: its branches, its staging, its CI, its deploy. If one remark has a rule for all work and such a process of one product, they are two things.
 - craft: how to do one kind of work well and what makes its result good across projects, such as a post, a text, a design, a plan or code. Taste counts in any work, craft in one kind of work. Name the work and step in "wants". Where the User spoke is context. Split off a project choice only if their words also give one.
-- project: about one product or one piece of work, what it does and how it looks. "project" is its name. Panels, which is also called Regular Staff, is such a product too when the User speaks about its own screens or functions.
+- project: about one product or one piece of work, what it does and how it looks. "project" is its name. Regular Staff, which is also called Panels, is such a product too when the User speaks about its own screens or functions.
 
 A thing of the kind taste, panels or craft is as wide as the words of the User, so "wants" is not tied to the case in which it was said: the case stands in "context".
 
@@ -256,7 +256,7 @@ function shown(thing: Thing, found: Work, pieces: Pieces, time_zone: string, res
       `Their whole message: ${JSON.stringify(cut(own_words_of(pieces[message]!).replaceAll(' \u0000 ', ' […] '), 3000))}`,
       restricted
         ? ''
-        : `What it answered: ${said.answers ? JSON.stringify(cut(said.answers.text, 3000)) : 'nothing that Panels kept.'}`,
+        : `What it answered: ${said.answers ? JSON.stringify(cut(said.answers.text, 3000)) : 'nothing that Regular Staff kept.'}`,
     ].join('\n');
   });
   return [

@@ -7,19 +7,21 @@ export interface InstalledName {
   readonly earlier: readonly string[];
 }
 export const INSTALLED_NAMES = {
-  mac_home_folder: { newest: 'Library/Application Support/PanelsHome', earlier: [] },
-  linux_joined_machine_folder: { newest: 'panels/executor-typescript', earlier: [] },
-  linux_joined_machine_service: { newest: 'panels-executor-typescript.service', earlier: [] },
+  server_account: { newest: 'regularstaff', earlier: ['panels'] },
+  mac_home_folder: { newest: 'Library/Application Support/RegularStaff', earlier: ['Library/Application Support/PanelsHome'] },
+  linux_joined_machine_folder: { newest: 'regular-staff-machine', earlier: ['panels/executor-typescript'] },
+  linux_joined_machine_service: { newest: 'regular-staff-machine.service', earlier: ['panels-executor-typescript.service'] },
   linux_app: { newest: 'regular-staff', earlier: [] },
-  linux_home_folder: { newest: '.local/share/panels-home', earlier: [] },
-  home_service: { newest: 'com.panels.home', earlier: [] },
+  linux_home_folder: { newest: '.local/share/regular-staff-home', earlier: ['.local/share/panels-home'] },
+  home_service: { newest: 'com.regularstaff.home', earlier: ['com.panels.home'] },
   command: { newest: '.local/bin/panels', earlier: [] },
   machine_update_job_prefix: { newest: 'panels-machine-update-', earlier: [] },
-  mac_joined_machine_data_folder: { newest: 'Library/Application Support/Panels/executor-typescript', earlier: [] },
+  mac_joined_machine_data_folder: { newest: 'Library/Application Support/RegularStaffMachine', earlier: ['Library/Application Support/Panels/executor-typescript'] },
   mac_joined_machine_program_folder: { newest: 'Deployments/PanelsExecutorTypeScript', earlier: [] },
   mac_joined_machine_app: { newest: 'Panels TypeScript.app', earlier: [] },
-  mac_joined_machine_job: { newest: 'com.panels.executor.typescript', earlier: [] },
+  mac_joined_machine_job: { newest: 'com.regularstaff.machine', earlier: ['com.panels.executor.typescript'] },
   installer_hidden_folder_prefix: { newest: '.panels-home-admission-', earlier: [] },
   app_no_address_yet_file: { newest: 'no-address-yet.json', earlier: [] },
   app_temporary_folder_prefix: { newest: 'panels-this-mac-', earlier: [] },
 } satisfies Record<string, InstalledName>;
+export const every_form = (name: InstalledName): string[] => [name.newest, ...name.earlier];

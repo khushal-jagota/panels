@@ -108,6 +108,7 @@ struct ConversationTranscriptRow: View {
         .font(ConversationTypography.body)
         // A link in the words opens the picture of the strip.
         .environment(\.pictureSet, pictureSet)
+        .environment(\.pageReply, readOnly ? nil : .chat(model))
     }
 
     private func isOpen(_ step: ConversationRow) -> Binding<Bool> { openedRows?.isOpen(step) ?? .constant(false) }
@@ -540,7 +541,7 @@ struct ConversationTranscriptRow: View {
     private func parts(_ parts: [MessagePictures.Part]) -> some View {
         ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
             switch part {
-            case .words(let text): markdown(text)
+            case .words(let text): messageText(text)
             case .file(let index): file(index)
             }
         }
@@ -583,7 +584,7 @@ struct ConversationTranscriptRow: View {
             }
             if words {
                 FocusBubble(own: row.own, refused: refused, fraction: row.own ? PanelsTheme.Focus.width : FocusWidth.fraction(held.words)) {
-                    if row.own && !deferred { markdown(held.words) }
+                    if row.own && !deferred { messageText(held.words) }
                     else { pieces }
                 }
                 .modifier(mark(signed: true))
@@ -624,6 +625,18 @@ struct ConversationTranscriptRow: View {
             if refused { RoundedRectangle(cornerRadius: 12).strokeBorder(PanelsTheme.Focus.failureOutline, lineWidth: 1.5) }
         }
         .modifier(mark(signed: true))
+    }
+
+    @ViewBuilder private func messageText(_ source: String) -> some View {
+        if row.own {
+            let sent = ReplyAnswers.split(source)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(sent.tiles.indices, id: \.self) { index in
+                    AnswersTile(current: { sent.tiles[index] })
+                }
+                if !sent.words.isEmpty { markdown(sent.words) }
+            }
+        } else { markdown(source) }
     }
 
     private func markdown(_ source: String) -> some View {

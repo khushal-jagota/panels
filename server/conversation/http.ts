@@ -90,6 +90,7 @@ export interface OwnerSendBody {
   notification_name?: string;
   /** The live page that this message answers. */
   answers_page?: AnsweredPage;
+  answers_pages?: AnsweredPage[];
   provided_fields: Set<string>;
 }
 function answered_page(value: unknown): AnsweredPage | null {
@@ -313,6 +314,23 @@ export function parse_owner_send_body(
     worker_type: text(place, 'worker_type', ['proposal_stage'], false, true)!,
     stage: text(place, 'stage', ['proposal_stage'], false, true)!,
   };
+  const answers_pages = Array.isArray(raw.answers_pages)
+    ? raw.answers_pages.map(answered_page)
+    : [];
+  if (
+    raw.answers_pages !== undefined &&
+    (raw.answers_page !== undefined ||
+      !answers_pages.length ||
+      answers_pages.includes(null) ||
+      new Set(answers_pages.map((page) => page && page.sequence + ':' + page.place)).size !==
+        answers_pages.length)
+  )
+    add(
+      'value_error',
+      ['answers_pages'],
+      'Input should name distinct pages and their answers',
+      raw.answers_pages,
+    );
   const answers_page = answered_page(raw.answers_page);
   if (raw.answers_page !== undefined && answers_page === null)
     add(
@@ -342,6 +360,7 @@ export function parse_owner_send_body(
     ...(proposal_stage && { proposal_stage }),
     ...(notification_name && { notification_name }),
     ...(answers_page && { answers_page }),
+    ...(answers_pages.length && { answers_pages: answers_pages as AnsweredPage[] }),
     provided_fields: new Set(Object.keys(raw)),
   };
 }

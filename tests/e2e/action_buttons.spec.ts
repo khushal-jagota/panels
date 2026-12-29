@@ -74,8 +74,25 @@ test('only a press of a person on a button that an agent drew does its action, o
   await expect(box).toHaveCount(0);
   expect(presses).toEqual([]);
 
+  const reply = Promise.withResolvers<void>();
+  await page.route('**/buttons/fair/press', async (route) => {
+    await reply.promise;
+    await route.continue();
+  }, { times: 1 });
   await fair!.locator('#go').dblclick();
+  await expect(box).toHaveRole('status');
+  await expect(box).toHaveText('Creating…');
+  // The new Worker can move the page. Measure the status against the frame that holds the button.
+  const frameHandle = await fair!.owner().elementHandle();
+  const placement = () => box.evaluate((panel, anchor) => {
+    const { x, y, width, height } = panel.getBoundingClientRect();
+    const origin = anchor.getBoundingClientRect();
+    return { x: x - origin.x, y: y - origin.y, width, height };
+  }, frameHandle);
+  const place = await placement();
+  reply.resolve();
   await expect(box).toContainText('Created: Ticket of fair');
+  await expect.poll(placement).toEqual(place);
   await expect(page.locator('[data-manager-workspace]').getByText('Ticket of fair').first()).toBeVisible();
   expect(presses).toHaveLength(1);
 
@@ -158,6 +175,9 @@ test('only a press of a person on a button that an agent drew does its action, o
   const more = frame.contentFrame().getByText('See more');
   await expect(more).toBeVisible();
   const height = () => card.locator('[data-approval-block]').evaluate((node: HTMLElement) => node.offsetHeight);
+  // The section animates to the frame's height after See more is already visible.
+  await expect.poll(() => more.evaluate(() => innerHeight === Math.ceil(document.body.getBoundingClientRect().height))).toBe(true);
+  await expect.poll(() => card.locator('[data-approval-block] > .page-fold').evaluate(node => node.getAnimations().length)).toBe(0);
   const closed = await height();
   await more.click();
   await expect.poll(height).toBeGreaterThan(closed);

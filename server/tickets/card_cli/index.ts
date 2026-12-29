@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../../cli/command_name.ts';
 /** The commands that show a card before or after a proposal: `structure ...` and `ticket preview`. */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -72,7 +73,7 @@ async function read_shape(inv: Invocation): Promise<Shape & { version?: unknown 
   if (all.length)
     fail_validation(
       inv,
-      `The ${SHAPE} is not right yet:\n${problem_lines(all)}\nUse: panels structure schema`,
+      `The ${SHAPE} is not right yet:\n${problem_lines(all)}\nUse: ${CLI_COMMAND} structure schema`,
       { keep_lines: true },
     );
   return { ...(settings as Shape), ...(version !== undefined && { version }) };
@@ -123,7 +124,7 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
   if (design && 'html' in design && names_saved_design(design.html))
     fail_validation(
       inv,
-      'design.html names HTML that Regular Staff keeps, and a preview needs the HTML itself. Get it with panels worker-type show NAME --out DIR. That writes a file for each design. Name the file here: {"html": "@FILE.html"}.',
+      `design.html names HTML that Regular Staff keeps, and a preview needs the HTML itself. Get it with ${CLI_COMMAND} worker-type show NAME --out DIR. That writes a file for each design. Name the file here: {"html": "@FILE.html"}.`,
     );
   const content = await read_content(inv, structure);
   // The check asks for each file at once, so they are read first.
@@ -264,7 +265,7 @@ async function show_message_stage(inv: Invocation): Promise<CommandResult> {
       ...(now.structure
         ? []
         : ['This Stage names no structure, so it takes anything. The file says it in full.']),
-      `Change only what the message asks for, and keep version. Then save and answer: panels structure answer ${message_id} --input-json ${files[0]}`,
+      `Change only what the message asks for, and keep version. Then save and answer: ${CLI_COMMAND} structure answer ${message_id} --input-json ${files[0]}`,
     ].join('\n\n'),
   );
 }

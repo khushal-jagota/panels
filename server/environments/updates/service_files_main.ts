@@ -1,3 +1,4 @@
+import { update_home_command } from '../../installation/commands.ts';
 /** Installer-only entry, run from the new app after the swap and before it starts. */
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -30,6 +31,7 @@ if (!root || !service_unit || !data_directory || !attempt_id || rest.length) {
           ),
         ),
     });
+    update_home_command(account_home, root);
   } finally {
     child_processes.seal();
     await child_processes.settled();

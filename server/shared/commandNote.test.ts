@@ -8,6 +8,7 @@ test('a command that opens a preview says what the preview can do', () => {
   const register = 'panels preview register --ticket t_one --port 4000';
   for (const command of [
     register,
+    'staff preview register --port 4000',
     'panels preview prepare --ticket t_one',
     'panels --json preview prepare --ticket t_one',
     'panels --output json preview --json register --port 4000',

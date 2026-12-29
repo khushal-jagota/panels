@@ -1,83 +1,23 @@
 import SwiftUI
 
-/// Under an open page with a form that wants answers: it sends them to the agent.
-struct AnswersBar: View {
-    let scope: AnswersScope
-    let page: String
-    let owner: ConversationOwner
-    /// A live page in a chat, which takes one answer and sends it with its own message.
-    var chatPage: ChatPage? = nil
-    @Environment(AppStore.self) private var store
-    @Environment(ReviewSession.self) private var session: ReviewSession?
-    @Environment(\.artifactDock) private var dock
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var sending = false
-    @State private var error: String?
-    @State private var press = PressedWords()
+extension EnvironmentValues {
+    @Entry var pageReply: PageReply? = nil
+}
+
+/// An expanded page shares the draft and destination of the message under it.
+enum PageReply: View {
+    case chat(ConversationModel)
+    case review(ReviewItem, Bool, ReviewMessageDecision, ReviewMessageActions, ReviewMessageActions.Resolution)
 
     var body: some View {
-        let current = { KeptAnswers.shared.summary(scope, page: page) }
-        let answers = current()
-        let sent = chatPage.map { $0.answered != nil } ?? (answers.count > 0 && answers.sent == answers.text)
-        VStack(alignment: .leading, spacing: 4) {
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: PanelsTheme.Space.md))
-            layout {
-                if sent {
-                    Label("Sent", systemImage: "checkmark")
-                } else if answers.count > 0 {
-                    AnswersTile(current: current)
-                    Button("Send answers") {
-                        let words = current().text
-                        guard !words.isEmpty, press.take(shown: answers.text, now: words) else { return }
-                        Task { await send(words) }
-                    }
-                        .buttonStyle(ReviewButtonStyle(primary: true) { press.press($0, words: answers.text) }).fixedSize()
-                        .disabled(sending)
-                        .accessibilityIdentifier("artifact-send-answers")
-                }
+        switch self {
+        case .chat(let model):
+            if let owner = model.composer.persistenceOwner {
+                ConversationComposer(model: model.composer, owner: owner, chatTurn: model)
             }
-            if let error = chatPage?.error ?? error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.Web.error) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .panelsScaledFont(size: 13)
-        .padding(.horizontal, chatPage == nil ? 18 : 0).padding(.vertical, 8)
-        .background(chatPage == nil ? PanelsTheme.Web.surface : .clear)
-    }
-
-    private func send(_ text: String) async {
-        sending = true
-        defer { sending = false }
-        guard scope.server == LocalStore.server(store.baseURL),
-              KeptAnswers.shared.summary(scope, page: page).text == text else { return }
-        var reviewID = scope.reviewMessageID
-        if case .reviewMessage(let id) = dock, chatPage != nil { reviewID = id }
-        do {
-            let conversation: String?
-            if let chatPage { conversation = chatPage.link.file.conversation }
-            else { conversation = try await store.conversationID(of: owner) }
-            var finished: Int?
-            if let reviewID {
-                guard let item = session?.waitingCard(reviewID), item.addressCurrent, item.owner == owner,
-                      item.conversationId == conversation, let sequence = item.messageSequence else { return }
-                if let chatPage, chatPage.link.sequence != sequence { return }
-                finished = sequence
-            }
-            if let chatPage {
-                Haptics.play(await chatPage.send(text, to: owner, api: store.client, finished: finished) ? .success : .error)
-                return
-            }
-            let id = UUID().uuidString
-            var message = ConversationSend(conversationId: conversation, content: [.init(text: text)],
-                senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
-            message.mode = "steer"
-            if finished != nil { message.ownerReadThroughSequence = 0 }
-            try Outbox.shared.enqueue(PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message, finishedSequence: finished), api: store.client)
-            KeptAnswers.shared.sent(text, in: scope, page: page)
-            error = nil
-            Haptics.play(.success)
-        } catch {
-            self.error = ServerActionFailure.readMessage(error)
-            Haptics.play(.error)
+        case .review(let item, let active, let decision, let actions, let resolve):
+            ReviewMessageDock(item: item, isActive: active, decision: decision, actions: actions, onSkip: nil, onResolve: resolve)
+                .environment(\.inReviewCard, false)
         }
     }
 }

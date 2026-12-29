@@ -9,9 +9,10 @@ import { MAC_RUNTIME_ARCHIVE_NAME } from '../updates/machine/configuration.ts';
 import { with_zip_member } from '../updates/zip.ts';
 import { hash_archive } from './archive.ts';
 import { MAC_HOME } from './contracts.ts';
-import { RELEASE_REPOSITORY } from './source.ts';
+import { signing_release_repository } from './source.ts';
 
 if (process.argv.length !== 3) throw new Error('Expected a new work directory');
+const repository = signing_release_repository(process.env);
 const work = resolve(process.argv[2]!);
 await mkdir(work, { mode: 0o700 });
 const zip = join(work, 'mac.zip');
@@ -20,13 +21,7 @@ const token = process.env.GH_TOKEN;
 const token_file = token ? join(work, 'release-token') : null;
 try {
   if (token_file && token) await writeFile(token_file, token, { mode: 0o600, flag: 'wx' });
-  const provider = new GitHubUpdateProvider(
-    process.env.GITHUB_REPOSITORY ?? RELEASE_REPOSITORY,
-    token_file,
-    {
-      target: MAC_HOME,
-    },
-  );
+  const provider = new GitHubUpdateProvider(repository, token_file, { target: MAC_HOME });
   const release = await provider.available();
   const mac = release?.mac;
   if (!mac || mac.artifact_source !== 'github-release')

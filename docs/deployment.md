@@ -43,6 +43,10 @@ All four packages (the home and the machine code, for Linux and the Mac) get the
 
 The build of the home and of the Linux machine code also bundles the `panels` command into one file, `server/cli/bundled_command.mjs`, so that a short command starts fast. `bin/panels` starts it only if its digest matches. If the file is missing, damaged or from another build, the command runs from its source. `serve`, `restart`, `stalls`, `environment` and `executor` always run from the source.
 
+Each package has both `bin/panels` and `bin/staff`. The latter runs its neighbor and asks for help under the name `staff`. A machine puts its runtime commands before account tools and reports `staff_command` on its lease only after it finds the executable pair. A joined Mac also has both commands in its manual console folder.
+
+A home adds `~/.local/bin/staff` only when it owns the shared `panels` command. Both run the selected app through `app/bin/panels`. If the installer restores an older app, both names still work and the old app shows its original help. A later update can reuse the same files. Setup and updates leave a different `staff` command alone.
+
 The host supplies the system libraries in the release's runtime contract, media tools such as `ffprobe`, and credentials. Credentials, data and logs stay outside the release, so replacing the app does not replace them. A home without `ffprobe` still takes pictures and videos, without their size, and the message box says how to install it. Conversations use owner-maintained agent CLIs that an app update does not change ([Conversations](conversations.md)).
 
 The release holds no agent. An older release carried Claude Code and Codex, and [the update keeps those copies](conversations.md#agents-from-an-older-release).
@@ -58,6 +62,8 @@ Four parts choose a release: the installer script, the updater, the server move 
 - A home package has at most 4 GiB packed and 8 GiB unpacked. Machine code has at most 2 GiB packed and 4 GiB unpacked.
 
 The updater and the move share `server/environments/release/published_releases.ts`. The script and the Mac app cannot import it. `server/environments/release/testing/published_releases.json` holds fictional releases and fixed files with the expected answers, and the tests of each part read it. A rule change therefore starts with a case there.
+
+A new home or joined computer uses the current folder and service names in [the installation names](../server/installation/names.ts). The app, installer and server also recognize future names. They check both locations before a new installation or move. Updates and recovery use the selected installation. A folder name alone never authorizes removal.
 
 **A first install needs no release list.** GitHub gives its list only some times in an hour to one internet address, and an office or a data center shares one address. The installer script, a machine join and the setup in the Mac app therefore first read a file at a fixed address. The permanent GitHub release `installation-files` holds a copy of each release's `publication.json` under its commit, and the newest one as `newest.json`. A join asks for the commit of its home. The others ask for the newest.
 

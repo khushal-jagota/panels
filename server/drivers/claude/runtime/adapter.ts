@@ -93,12 +93,13 @@ import {
 
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
 import { claude_key_settings, refused_key_words } from './home_sign_in.ts';
-import { ASKS_FIRST_NOTE } from '../../../agent_access/allowed_commands.ts';
+import { asks_first_note } from '../../../agent_access/allowed_commands.ts';
 import { access_mode, asks_first_settings, missing_sandbox_tools } from './access.ts';
 import type { ClaudeAccess } from './access.ts';
 
 export interface ClaudeAgentSdkChildLaunch {
   claude_executable: string;
+  staff_command?: boolean;
   environment_overrides?: readonly (readonly [string, string])[];
   home_sign_in?: HomeSignInOnMachine;
 }
@@ -266,6 +267,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     return {
       asks_first,
       mode,
+      staff_command: this.launch.staff_command,
       has_sandbox: (await missing_sandbox_tools(this.one_shot_children, environment)) === null,
     };
   }
@@ -284,7 +286,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       [LAUNCH_TOKEN_ENVIRONMENT_NAME, UNIDENTIFIED_LAUNCH_TOKEN],
       ...(start.role_materials?.identity_environment_variables ?? []),
     ]);
-    const append = [notice, access.asks_first ? ASKS_FIRST_NOTE : null]
+    const append = [notice, access.asks_first ? asks_first_note(this.launch.staff_command) : null]
       .filter(Boolean)
       .join('\n\n');
     const key_settings = claude_key_settings(this.launch.home_sign_in);
@@ -318,7 +320,11 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
         ? {
             settings: {
               ...(key_settings.settings as Settings | undefined),
-              ...asks_first_settings(access.has_sandbox, start.workspace_folder),
+              ...asks_first_settings(
+                access.has_sandbox,
+                start.workspace_folder,
+                access.staff_command,
+              ),
             },
           }
         : key_settings),

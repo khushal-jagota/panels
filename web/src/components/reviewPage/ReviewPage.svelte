@@ -69,33 +69,20 @@
   }
 </script>
 
-{#snippet face(id: string)}
-  {@const picture = facts.staff.find((one) => one.id === id)?.face}
-  {#if picture}<img class="face" src={picture} alt="" />{/if}
-{/snippet}
-
 <ActionButtons actions={page.actions}>
   {#snippet frame(runAction)}
     {#key page.file}
       <ReviewPageFrame file={page.file} charts={page.charts ?? []} {facts} onact={(press, trigger) => pressed(press, trigger, runAction)} {onstop}>
+        {#snippet recipient()}
+          {#if receivers.length > 1}
+            <ChoiceMenu label="Message to" placement="top-end" variant="ghost" value={to.id} options={receivers.map(({ id, name }) => ({ value: id, label: name }))} onchange={(id) => { chosen = id; }} />
+          {/if}
+        {/snippet}
         {#snippet message()}
           {#if returnError}<ErrorLine error={returnError} />{/if}
-          <div class="message" data-review-page-message>
-            {#if receivers.length > 1}
-              <ChoiceMenu label="Message to" variant="ghost" value={to.id} options={receivers.map(({ id, name }) => ({ value: id, label: name }))} onchange={(id) => { chosen = id; }} icon={face} />
-            {:else}<span class="only">{@render face(to.id)}{to.name}</span>{/if}
-            <div class="box">{#key to.id}<ReviewStaffMessage to={to} {onBusy} />{/key}</div>
-          </div>
+          {#key to.id}<ReviewStaffMessage to={to} {onBusy} />{/key}
         {/snippet}
       </ReviewPageFrame>
     {/key}
   {/snippet}
 </ActionButtons>
-
-<style>
-  .message { display:flex; align-items:flex-end; width:100%; }
-  .message > :global(.choice), .only { flex:none; max-width:40%; height:min(var(--box-line), 56px); padding-left:18px; }
-  .only { display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-ui); white-space:nowrap; }
-  .box { flex:1; min-width:0; }
-  .face { width:24px; height:24px; object-fit:contain; }
-</style>

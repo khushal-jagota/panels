@@ -120,12 +120,15 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   const server = signalServer;
   await waitingMessages(server, 1);
   const manager = await api.post(server, '/api/managers', { title: 'Ferns', project_id: (await api.post(server, '/api/projects', { name: 'Garden' })).id });
-  const save = (html: string, charts: object[] = []) => {
+  const save = (html: string, charts: object[] = [], actions: object[] = []) => {
     const file = join(server.root, 'final.html');
     writeFileSync(file, html);
-    return cli(server, ['review-page', 'save'], { actor: 'chief', stdin: JSON.stringify({ page: { file, message_to: ['chief', manager.id], charts } }) });
+    return cli(server, ['review-page', 'save'], { actor: 'chief', stdin: JSON.stringify({ page: { file, message_to: ['chief', manager.id], charts, actions } }) });
   };
-  await save(MADE_PAGE);
+  const text = 'Reorganise the queue and put the items that need a decision today first.';
+  await save(MADE_PAGE + '<button data-panels="queue">Reorganise queue</button>', [], [
+    { name: 'queue', label: 'Reorganise queue', do: { kind: 'send_message', text } },
+  ]);
   const context = await newContext();
   const page = await openPage(context, server, '#/review', '[data-review-page-state="shown"]');
   page.setDefaultTimeout(WAIT_MS);
@@ -133,6 +136,13 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   await expect(made.locator('h1')).toHaveText('1 new');
   await expect(made.locator('#cards')).toHaveText('Ticket 1');
   await expect(made.getByText('Review skipped')).toBeDisabled();
+
+  await page.route('**/buttons/queue/press', (route) => route.fulfill({ json: { done: 'Sent', what: text, opens_chat: true } }), { times: 1 });
+  await made.getByText('Reorganise queue').click();
+  const mark = page.locator('[data-action-box="done"]');
+  await expect(mark).toHaveText('Sent');
+  await expect(mark.locator('svg')).toBeVisible();
+  await expect(mark).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
   await page.getByLabel('Message to: The Boss').click();
   await page.getByRole('menuitemradio', { name: 'Ferns' }).click();
@@ -181,15 +191,20 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 1200, height: 500 });
   const message = page.locator('[data-review-page-message]');
+  const recipient = page.getByRole('button', { name: /^Message to:/ });
   await message.getByRole('textbox').fill(Array.from({ length: 6 }, (_, line) => `Line ${line + 1}`).join('\n'));
   await expect.poll(async () => (await message.boundingBox())!.height).toBeGreaterThan(100);
   await settleAnimations(page);
   await captureSuccess(page, 'review-saved-page-low-window.png');
+  await expect.poll(async () => {
+    const choice = (await recipient.boundingBox())!;
+    return (await message.boundingBox())!.y - choice.y - choice.height;
+  }).toBeGreaterThanOrEqual(0);
   for (const name of ['Review new', 'Review skipped'])
     await expect.poll(async () => {
-      const [button, box] = [(await made.getByRole('button', { name }).boundingBox())!, (await message.boundingBox())!];
+      const [button, box] = [(await made.getByRole('button', { name }).boundingBox())!, (await recipient.boundingBox())!];
       return box.y - button.y - button.height;
-    }, { message: `${name} stands above the message` }).toBeGreaterThanOrEqual(0);
+    }, { message: `${name} stands above the recipient` }).toBeGreaterThanOrEqual(0);
   await made.getByRole('button', { name: 'Review skipped' }).click();
   await reviewFront(page).locator('[data-review-card][data-review-loaded="true"]').waitFor();
   await page.setViewportSize(size);

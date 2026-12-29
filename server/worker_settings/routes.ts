@@ -1,8 +1,9 @@
+import { read_answer } from '../database_readers/index.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import { dirname, resolve } from 'node:path';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -60,13 +61,26 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       };
     }),
   );
-  app.get('/skills', () => database.read(skills.read_skills_home));
+  async function skill_view(request: FastifyRequest, reply: FastifyReply, name?: string) {
+    const { conversationId } = services.identity(request);
+    const gone = new AbortController();
+    reply.raw.once('close', () => gone.abort());
+    const body = await read_answer(
+      services,
+      'skills',
+      { conversationId, name },
+      name === undefined ? 'long' : 'short',
+      gone.signal,
+    );
+    return reply.type('application/json; charset=utf-8').send(body);
+  }
+  app.get('/skills', (request, reply) => skill_view(request, reply));
   app.post('/skills/apply', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     return { skills: skills.apply_skills(database, request.body, options()) };
   });
-  app.get<{ Params: { skill_name: string } }>('/skills/:skill_name', (request) =>
-    database.read((sql) => skills.read_skill(sql, request.params.skill_name)),
+  app.get<{ Params: { skill_name: string } }>('/skills/:skill_name', (request, reply) =>
+    skill_view(request, reply, request.params.skill_name),
   );
   app.patch<{ Params: { skill_name: string } }>('/skills/:skill_name', (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;

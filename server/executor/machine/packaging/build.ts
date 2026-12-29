@@ -1,3 +1,4 @@
+import { STAFF_LAUNCHER } from '../../../installation/commands.ts';
 import {
   chmod,
   cp,
@@ -95,6 +96,7 @@ export async function complete_mac_runtime(
     verbatimSymlinks: true,
   });
   await mkdir(join(runtime, 'bin'));
+  await writeFile(join(runtime, 'bin/staff'), STAFF_LAUNCHER, { mode: 0o755 });
   await writeFile(join(runtime, 'bin/panels'), MAC_RUNTIME_CONSOLE, { mode: 0o755 });
   await writeFile(
     join(runtime, 'mac-runtime.json'),
