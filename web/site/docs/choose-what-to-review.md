@@ -47,6 +47,6 @@ If something is wrong, press **Send back**. Say what you saw and what you want t
 
 The easy way is to tell The Boss or the Manager, in your own words: "Always ask me before you change stored data."
 
-You can also change one piece of work yourself. Open its [[Workers|Worker]] and choose the **Reviewer** next to a stage that is not finished. **You** is you, and with **No review** the work goes on by itself.
+You can also change one piece of work yourself. Open its [[Workers|Worker]] and select the words next to a stage that is not finished, such as **Your review**. With **No review** the work goes on by itself.
 
 With fewer cards to read, you have room for more work. [[Run many Workers at once]] shows how to use it.

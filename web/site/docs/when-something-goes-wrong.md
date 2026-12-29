@@ -5,7 +5,7 @@ Your work is safe. The request, the results and your decisions stay saved on the
 
 Find what you see below. If an agent finished and the result is wrong, send it back in [[Review]].
 
-## A Worker says Errored
+## A Worker says Stuck
 
 Something stopped this [[Workers|Worker]]. Open it and click the red line. It usually says why.
 
@@ -36,14 +36,14 @@ If you reached a usage limit, you can wait, or choose another model in the box w
 
 ## Nothing moves
 
-Nothing is red, and nothing happens. Often the work is waiting. Point at the Worker in the sidebar, and a small card says where it stands. A Worker that is blocked or backlogged is not in the sidebar. You find it on the page of its [[Managers|Manager]].
+Nothing is red, and nothing happens. Often the work is waiting. Point at the Worker in the sidebar, and a small card says where it stands. A Worker that is blocked or saved for later is not in the sidebar. You find it on the page of its [[Managers|Manager]].
 
 | It says | What it means | What to do |
 | --- | --- | --- |
-| Needs User review | It waits for you. | Open [[Review]]. |
+| Needs your review | It waits for you. | Open [[Review]]. |
 | Needs Manager review | It waits for a Manager. | Wait, or ask the Manager. |
 | Blocked | It waits for another [[Tickets\|Ticket]]. | Look at that one. |
-| Backlogged | Somebody paused it. | Open its menu and choose **Resume**. |
+| For later | Somebody paused it. | Open its menu and choose **Resume**. |
 | Waiting for a computer, by its name | That computer is away. | Wake it, and check that it is online. |
 | Idle | The Worker is at rest. | Write to it and ask what it needs. |
 
