@@ -11,7 +11,23 @@ import Observation
     @ObservationIgnored private var pages: [String: ChatPage] = [:]
     /// The pages with a web view, the last one near the screen at the end.
     @ObservationIgnored private var open: [ChatPage] = []
-    @ObservationIgnored private var sentIDs: [String: String] = [:]
+    @ObservationIgnored private var sentByID: [String: [AnsweredPage]] = [:]
+    private var forms: [String: MessagePageLink] = [:]
+
+    func offer(_ link: MessagePageLink, active: Bool) {
+        if active { forms[link.key] = link } else { forms[link.key] = nil }
+    }
+
+    func reply(in scope: AnswersScope, conversationID: String?, only sequence: Int? = nil) -> ReplyAnswers {
+        var reply = ReplyAnswers()
+        for link in forms.values.sorted(by: { ($0.sequence, $0.place) < ($1.sequence, $1.place) })
+        where link.file.conversation == conversationID && (sequence == nil || link.sequence == sequence)
+            && !answered.contains(link.key) && sent[link.key] == nil {
+            reply.add(AnswersScope(server: scope.server, page: link), page: link.address, link: link)
+        }
+        for page in KeptAnswers.shared.files(scope) { reply.add(scope, page: page) }
+        return reply
+    }
 
     /// A page near the screen always runs. The others keep their state only up to this number.
     static let openLimit = 3
@@ -34,14 +50,16 @@ import Observation
     func readSent(server: String, conversationID: String?, store: LocalStore) {
         guard let store = try? store.outgoing else { return }
         let rows = conversationID.flatMap { try? store.summaries(server: server, conversationID: $0) } ?? []
-        var next: [String: [PageAnswers.Field]] = [:], ids: [String: String] = [:]
-        for row in rows where !row.refused {
-            guard let key = row.answersPage else { continue }
-            ids[key] = row.id
-            next[key] = sentIDs[key] == row.id ? sent[key]
-                : (try? store.work(server: server, id: row.id))?.message?.answersPage?.fields.map { .init(name: $0.name, values: $0.values) }
+        var next: [String: [PageAnswers.Field]] = [:]
+        var byID: [String: [AnsweredPage]] = [:]
+        for row in rows where !row.refused && row.answersPage != nil {
+            guard let pages = sentByID[row.id] ?? (try? store.work(server: server, id: row.id))?.message?.answeredPages else { continue }
+            byID[row.id] = pages
+            for page in pages {
+                next[page.key] = page.fields.map { .init(name: $0.name, values: $0.values) }
+            }
         }
-        sentIDs = ids
+        sentByID = byID
         if next != sent { sent = next }
     }
 
@@ -61,7 +79,7 @@ import Observation
     }
     func reset() {
         close()
-        pages = [:]; sentIDs = [:]
+        pages = [:]; forms = [:]; sentByID = [:]
         if !answered.isEmpty { answered = [] }
         if !sent.isEmpty { sent = [:] }
     }
@@ -75,6 +93,7 @@ import Observation
     private(set) var sending = false
     private(set) var error: String?
     /// Who gets the answers, or nil where nobody can answer.
+    @ObservationIgnored var inReview = false
     @ObservationIgnored var answersTo: (owner: ConversationOwner, api: APIClient)?
     @ObservationIgnored private weak var pages: ChatPages?
     private var saved: [PageAnswers.Field]?
@@ -112,10 +131,7 @@ import Observation
     var isSaved: Bool { pages?.answered.contains(link.key) == true }
     /// What was sent from the page, on any device. Nil while it takes an answer.
     var answered: [PageAnswers.Field]? { isSaved ? saved ?? [] : pages?.sent[link.key] }
-    /// A press that did not send, because the page says another answer than its button.
-    var pressWaits: Bool {
-        frame.answersKind == .press && answered == nil && !sending && KeptAnswers.shared.summary(scope, page: link.address).count > 0
-    }
+    func offerForm(_ active: Bool) { pages?.offer(link, active: active) }
 
     func readSaved(_ api: APIClient) async {
         guard isSaved else { saved = nil; return }
@@ -129,7 +145,7 @@ import Observation
         guard frame.answersKind == .press, answered == nil, !sending, let answersTo,
               let press = frame.press,
               let text = KeptAnswers.shared.answers(scope, page: link.address)?.text(after: press, named: link.name) else { return }
-        Task { await send(text, to: answersTo.owner, api: answersTo.api) }
+        Task { await send(text, to: answersTo.owner, api: answersTo.api, finished: inReview ? link.sequence : nil) }
     }
 
     @discardableResult func send(_ text: String, to owner: ConversationOwner, api: APIClient, finished: Int? = nil) async -> Bool {
@@ -137,11 +153,12 @@ import Observation
         sending = true
         defer { sending = false }
         guard let answers = KeptAnswers.shared.answers(scope, page: link.address) else { return false }
-        let fields = finished == nil ? answers.fields : answers.submitted
+        let fields = answers.fields
         let id = UUID().uuidString
         var message = ConversationSend(conversationId: link.file.conversation, content: [.init(text: text)],
                                        senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
         if finished != nil { message.ownerReadThroughSequence = 0 }
+        message.ownerFinishedSequences = [link.sequence]
         message.answersPage = AnsweredPage(sequence: link.sequence, place: link.place, fields: fields.map { .init(name: $0.name, values: $0.values) })
         do {
             try Outbox.shared.enqueue(PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message, finishedSequence: finished), api: api)

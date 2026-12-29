@@ -52,6 +52,14 @@ struct ConversationSend: Codable, Sendable {
     var notificationName: String? = nil
     /// The live page that this message answers.
     var answersPage: AnsweredPage? = nil
+    var answersPages: [AnsweredPage]? = nil
+    var answeredPages: [AnsweredPage] {
+        get { answersPages ?? answersPage.map { [$0] } ?? [] }
+        set {
+            answersPage = newValue.count == 1 ? newValue.first : nil
+            answersPages = newValue.count > 1 ? newValue : nil
+        }
+    }
     struct Piece: Codable, Equatable, Sendable {
         var piece = "text"
         var text: String? = nil
@@ -100,7 +108,7 @@ struct AnsweredPage: Codable, Equatable, Sendable {
 extension ConversationSend {
     enum CodingKeys: String, CodingKey {
         case conversationId, content, senderLabel, mode, backendKey, accountId, model, reasoningEffort
-        case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, ownerFinishedSequences, reconcilesSequence, notificationName, answersPage
+        case senderMessageId, sentAtUnixMilliseconds, ownerReadThroughSequence, ownerFinishedSequences, reconcilesSequence, notificationName, answersPage, answersPages
     }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -120,6 +128,7 @@ extension ConversationSend {
         reconcilesSequence = try c.decodeIfPresent(Int.self, forKey: .reconcilesSequence)
         notificationName = try c.decodeIfPresent(String.self, forKey: .notificationName)
         answersPage = try c.decodeIfPresent(AnsweredPage.self, forKey: .answersPage)
+        answersPages = try c.decodeIfPresent([AnsweredPage].self, forKey: .answersPages)
     }
     func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -137,6 +146,7 @@ extension ConversationSend {
         try c.encodeIfPresent(reconcilesSequence, forKey: .reconcilesSequence)
         try c.encodeIfPresent(notificationName, forKey: .notificationName)
         try c.encodeIfPresent(answersPage, forKey: .answersPage)
+        try c.encodeIfPresent(answersPages, forKey: .answersPages)
     }
 }
 
