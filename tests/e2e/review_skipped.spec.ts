@@ -298,8 +298,14 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ sig
   await expect(cards).toHaveCount(2);
   const mosses = cards.filter({ hasText: 'Mosses?' }), ferns = cards.filter({ hasText: 'Ferns?' });
   await mosses.frameLocator('iframe').getByLabel('Yes').check();
-  await mosses.getByRole('button', { name: 'Send answers' }).click();
-  await expect(mosses.locator('[data-review-ended]')).toContainText('You answered this.');
+  await expect(mosses.locator('[data-composer] [data-answers-tile]')).toContainText('Mosses');
+  await expect(ferns.locator('[data-answers-tile]')).toHaveCount(0);
+  await mosses.getByRole('button', { name: 'Remove answers' }).click();
+  await expect(mosses.locator('[data-review-send]')).toBeDisabled();
+  await mosses.frameLocator('iframe').getByLabel('Later').check();
+  await expect(mosses.locator('[data-answers-tile]')).toContainText('Mosses later');
+  await mosses.locator('[data-review-send]').click();
+  await expect(mosses).toHaveCount(0);
   await captureSuccess(page, 'review-answered-message.png');
   await expect(ferns.locator('[data-review-ended]')).toHaveCount(0);
   await expect(ferns.locator('[data-review-reply]')).toBeVisible();
