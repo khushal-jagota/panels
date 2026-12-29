@@ -148,7 +148,7 @@
   .keys { display:grid; gap:var(--space-3); }
   .body :global(.wide) { width:100%; justify-content:center; min-height:36px; }
   .waiting { display:flex; align-items:center; justify-content:center; gap:var(--space-2); }
-  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   @media (max-width:720px) { .mac-sheet { width:100%; max-width:100%; max-height:92%; margin:auto 0 0; border-radius:18px 18px 0 0; } .body { padding-bottom:calc(var(--space-5) + env(safe-area-inset-bottom)); } .close { width:36px; height:36px; } .body :global(.wide) { min-height:44px; } }
   @media (prefers-reduced-motion:reduce) { .spin { animation:none; } }
 </style>

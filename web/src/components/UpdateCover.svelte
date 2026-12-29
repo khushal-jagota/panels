@@ -103,7 +103,7 @@
   .now { display: flex; align-items: center; gap: var(--space-2); height: 18px; margin: 22px 0 0; font-size: var(--type-small); line-height: 18px; color: var(--tone-tertiary); font-variant-numeric: tabular-nums; }
   .now :global(.what) { flex: 1; min-width: 0; height: 18px; }
   .time { min-width: 30px; }
-  .spinner { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .spinner { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .reason { margin: 22px 0 0; font-size: var(--type-small); color: var(--tone-tertiary); overflow-wrap: anywhere; user-select: text; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-6); }
   @keyframes frame-in { from { opacity: 0; } }
