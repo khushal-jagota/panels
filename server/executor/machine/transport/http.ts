@@ -46,12 +46,13 @@ import { validate_server_address } from '../../../server_link/logic.ts';
 import type { Readable } from 'node:stream';
 import {
   from_header,
+  COMMIT_AUTHOR_PATH,
   GITHUB_ANSWER_HEADER,
   GITHUB_RELAY_PATH,
   GITHUB_REQUEST_HEADER,
   to_header,
 } from '../../../github/relay/contracts.ts';
-import type { RelayAnswer, RelayRequest } from '../../../github/relay/contracts.ts';
+import type { CommitAuthor, RelayAnswer, RelayRequest } from '../../../github/relay/contracts.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
 import { http_error } from './errors.ts';
@@ -364,6 +365,18 @@ export class MachineHttpClient {
     });
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'JsonObject');
+  }
+  async commit_author(signal: AbortSignal): Promise<CommitAuthor | null> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'GET',
+      path: COMMIT_AUTHOR_PATH,
+      timeout: settings.COMMIT_AUTHOR_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    const { author } = decode_bounded(reply.body, 'JsonObject');
+    return author as unknown as CommitAuthor | null;
   }
   /** One request of `git` or `gh`. Both bodies pass as they come, and nothing sets a time limit. */
   async github(

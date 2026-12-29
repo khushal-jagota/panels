@@ -6,6 +6,12 @@ import { decoded, LOGIN_HOSTS } from '../logic/request.ts';
 import type { ChildReference } from '../../executor/wire.generated.ts';
 
 export const GITHUB_RELAY_PATH = '/api/executor/github';
+/** A cloud computer reads here who the commits of its work are from. */
+export const COMMIT_AUTHOR_PATH = '/api/executor/github/commit-author';
+export interface CommitAuthor {
+  readonly name: string;
+  readonly email: string;
+}
 /** Both headers hold base64url JSON, so the bodies travel unchanged. */
 export const GITHUB_REQUEST_HEADER = 'x-panels-github-request';
 export const GITHUB_ANSWER_HEADER = 'x-panels-github-answer';

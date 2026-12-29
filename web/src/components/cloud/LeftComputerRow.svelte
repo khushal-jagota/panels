@@ -27,7 +27,7 @@
   }
 </script>
 
-<SettingsRow label="Deleted task" description={problem.kind === "setup_failed" ? "This cloud computer couldn’t start." : "Work that is not pushed"} rowId={`cloud:left:${machineId}`} stack={problem.kind === "setup_failed"} {error}>
+<SettingsRow label="Deleted task" description={problem.kind === "setup_failed" ? "This cloud computer couldn’t start." : "Unsaved work"} rowId={`cloud:left:${machineId}`} stack={problem.kind === "setup_failed"} {error}>
   {#snippet control()}
     {#if problem.kind === "setup_failed"}<Button variant="secondary" disabled={busy !== null} onclick={() => void act("Starting…", () => tryAgain(machineId))}>Restart and retry</Button>{/if}
     <DangerButton label="Delete it with the work…" question="Delete the work" {busy} onconfirm={() => void act("Deleting…", () => deleteWithWork(machineId, work ?? { kept: [], count: 0 }))} />
