@@ -52,6 +52,7 @@ export interface FurtherRepository {
   readonly published_revision?: string | null;
 }
 export interface WorkspaceOptions {
+  staff_command?: boolean;
   signal?: AbortSignal;
   admit_path?: (path: string) => string;
   mirror_root?: string;

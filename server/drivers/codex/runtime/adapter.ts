@@ -81,7 +81,7 @@ import {
   write_allowed_command_rules,
 } from './access.ts';
 import { remove_sandbox_placeholders } from '../../../agent_access/program_settings.ts';
-import { ASKS_FIRST_NOTE } from '../../../agent_access/allowed_commands.ts';
+import { asks_first_note } from '../../../agent_access/allowed_commands.ts';
 import { TurnInFlight, same_turn } from './turn.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
@@ -384,7 +384,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
             ? [
                 resolved_start.role_materials?.role_text,
                 options.notice?.text,
-                this.asks_first ? ASKS_FIRST_NOTE : null,
+                this.asks_first ? asks_first_note(this.launch.shell_commands?.staff_command) : null,
               ]
                 .filter(Boolean)
                 .join('\n\n')

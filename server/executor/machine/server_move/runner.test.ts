@@ -31,6 +31,7 @@ import { CONNECTORS } from '../transport/http.ts';
 import { HttpSessions } from '../transport/sessions.ts';
 import type { HttpRequest, ReplyReader } from '../transport/contracts.ts';
 import { ServerMoveFailure } from './contracts.ts';
+import { place_for_server } from './old_servers.ts';
 import { MachineServerMove } from './runner.ts';
 
 /** Each case runs several whole moves, with real files, and the machine can be busy. */
@@ -83,7 +84,7 @@ function fixture(
   } = {},
 ) {
   // Short, because the path of the new server's socket has a limit.
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'm-')));
+  const base = realpathSync(mkdtempSync(tmpdir() + '/'));
   roots.push(base);
   const home = join(base, options.account ?? '');
   mkdirSync(home, { recursive: true });
@@ -283,7 +284,7 @@ function fixture(
     log: (message) => logs.push(message),
   });
   runners.push(runner);
-  const install_root = join(home, '.local/share/panels-home');
+  const install_root = join(home, '.local/share/regular-staff-home');
   const work = join(root, 'server-move', MOVE);
   return {
     runner,
@@ -333,7 +334,7 @@ test('a committed move carries exactly the complete list and switches with the o
   expect(move.requests.filter((key) => key.endsWith('/held/commit'))).toHaveLength(1);
   expect(move.identity_on_old).toEqual([false]);
   expect(existsSync(move.work)).toBe(false);
-  expect(install).toMatchObject({ root: move.install_root, service: 'com.panels.home' });
+  expect(install).toMatchObject({ root: move.install_root, service: 'com.regularstaff.home' });
 
   // The server comes back a second time. It takes the next free folder and service name, and
   // leaves each older folder as it is. The panels command follows.
@@ -341,7 +342,8 @@ test('a committed move carries exactly the complete list and switches with the o
   const left = { state: 'moved', server_id: 'server-1' } as const;
   const olds = [
     await old_server(back.home, 'panels-home', left),
-    await old_server(back.home, 'panels-home-2', left),
+    await old_server(back.home, 'regular-staff-home-2', left),
+    await old_server(back.home, 'regular-staff-home', left),
   ];
   const units = join(back.home, '.config/systemd/user');
   await mkdir(units, { recursive: true });
@@ -349,11 +351,11 @@ test('a committed move carries exactly the complete list and switches with the o
   const first = join(back.home, 'my server');
   old_server_database(join(first, 'data'), left).close();
   await writeFile(
-    join(units, 'com.panels.home-3.service'),
+    join(units, 'com.regularstaff.home-3.service'),
     `[Service]\nWorkingDirectory=${first}\n`,
   );
   // Of the fourth name only the machine code service is left. It is not free either.
-  await writeFile(join(units, 'com.panels.home-4.machine.service'), '[Service]\n');
+  await writeFile(join(units, 'com.regularstaff.home-4.machine.service'), '[Service]\n');
   const command = join(back.home, '.local/bin/panels');
   await mkdir(dirname(command), { recursive: true });
   await writeFile(command, home_command_wrapper(olds[1]!), { mode: 0o755 });
@@ -367,9 +369,9 @@ test('a committed move carries exactly the complete list and switches with the o
     );
   const before = contents();
   await run_move(back);
-  const fifth = join(back.home, '.local/share/panels-home-5');
+  const fifth = join(back.home, '.local/share/regular-staff-home-5');
   expect(back.installs).toMatchObject([
-    { command: 'install', root: fifth, service: 'com.panels.home-5' },
+    { command: 'install', root: fifth, service: 'com.regularstaff.home-5' },
   ]);
   expect(back.saved).toEqual([back.link]);
   expect(contents()).toEqual(before);
@@ -390,7 +392,9 @@ test('a committed move carries exactly the complete list and switches with the o
   const script = '#!/bin/sh\nset -eu\n\nexec "$HOME/Deployments/current/app/bin/panels" "$@"\n';
   await writeFile(written, script, { mode: 0o755 });
   await run_move(own);
-  expect(own.installs).toMatchObject([{ root: own.install_root, service: 'com.panels.home' }]);
+  expect(own.installs).toMatchObject([
+    { root: own.install_root, service: 'com.regularstaff.home' },
+  ]);
   expect(readFileSync(written, 'utf8')).toBe(script);
   expect(own.commits).toEqual([
     { move_id: MOVE, old_command: written, left_out, local_settings: ['package_list_url'] },
@@ -439,6 +443,25 @@ test('an installed server or a busy port stops the move before any download; a p
     expect(other.requests.some((key) => key.endsWith('/package'))).toBe(false);
   }
 
+  // The server came back under the other name. Only its active copy blocks another move.
+  for (const platform of ['darwin', 'linux'] as const) {
+    const names =
+      platform === 'darwin'
+        ? ['Library/Application Support/PanelsHome', 'Library/Application Support/RegularStaff']
+        : ['.local/share/panels-home', '.local/share/regular-staff-home'];
+    for (const active of names) {
+      const { home } = fixture();
+      for (const name of names)
+        old_server_database(join(home, name, 'data'), {
+          state: name === active ? 'active' : 'moved',
+          server_id: 'server-1',
+        }).close();
+      await expect(
+        place_for_server({ home, platform, server_id: 'server-1', saved_folders: null }),
+      ).rejects.toThrow('A server is already installed at ' + join(home, active) + '.');
+    }
+  }
+
   // The same rule judges the folder of the first server, which can be anywhere. An old server that
   // stopped before it learned of its move gets the one hint that helps.
   for (const phase of [null, 'committing']) {
@@ -465,6 +488,25 @@ test('an installed server or a busy port stops the move before any download; a p
   }
 
   // A folder whose socket path is too long is refused before the copy, not in the pause.
+  for (const length of [24, 25, 26, 27]) {
+    const home = '/Users/' + 'a'.repeat(length);
+    const place = place_for_server({
+      home,
+      platform: 'darwin',
+      server_id: 'server-1',
+      saved_folders: null,
+    });
+    if (length === 27) await expect(place).rejects.toThrow(/too long/);
+    else
+      expect(await place).toEqual({
+        root: join(
+          home,
+          'Library/Application Support',
+          length === 24 ? 'RegularStaff' : 'PanelsHome',
+        ),
+        service: 'com.regularstaff.home',
+      });
+  }
   const long = fixture({ account: 'a'.repeat(60) });
   await run_move(long);
   expect(long.reports).toEqual([
@@ -590,7 +632,11 @@ test('after a restart a committed leftover finishes its switch even though no se
       trusted_ingress: null,
     },
     old_address: OLD,
-    installation: { root: move.install_root, service: 'com.panels.home', executor_link: move.link },
+    installation: {
+      root: move.install_root,
+      service: 'com.regularstaff.home',
+      executor_link: move.link,
+    },
     checked_at_ms: 1,
     committed: true,
   });

@@ -514,6 +514,11 @@ export interface ChangedAccess {
   readonly mode?: string;
 }
 export interface BackendChild {
+  /** Render only the copies for this machine, before composing the first prompt. */
+  readonly instructions?: {
+    role: (text: string) => string;
+    message?: (text: string, sender: string) => string;
+  };
   readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;

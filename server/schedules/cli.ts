@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../cli/command_name.ts';
 import { reviewerLabel } from '../shared/identity.ts';
 import type { CommandResult, Invocation } from '../cli/contracts.ts';
 import { send, emit, fail_validation, json } from '../cli/http.ts';
@@ -132,11 +133,12 @@ async function select(inv: Invocation): Promise<Schedule> {
     (row) =>
       row.name === name && (kind == null || row.kind === kind) && (id == null || row.id === id),
   );
-  if (!matches.length) fail_validation(inv, 'No matching schedule. Check panels schedule list.');
+  if (!matches.length)
+    fail_validation(inv, `No matching schedule. Check ${CLI_COMMAND} schedule list.`);
   if (matches.length > 1)
     fail_validation(
       inv,
-      'More than one schedule matches. Supply --kind or --id from panels schedule list --json.',
+      `More than one schedule matches. Supply --kind or --id from ${CLI_COMMAND} schedule list --json.`,
     );
   return matches[0]!;
 }
@@ -174,7 +176,7 @@ export async function run_schedule_command(inv: Invocation): Promise<CommandResu
   const current = action === 'create' ? null : await select(inv);
   if (current && action === 'stop') {
     if (current.kind === 'script' || current.kind === 'chart')
-      fail_validation(inv, 'Use panels schedule off to pause a script or chart.');
+      fail_validation(inv, `Use ${CLI_COMMAND} schedule off to pause a script or chart.`);
     const result = await send(inv, 'DELETE', path);
     return emit(result, v.as_json, 'Stopped · ' + v.name + '\nNo further runs.');
   }

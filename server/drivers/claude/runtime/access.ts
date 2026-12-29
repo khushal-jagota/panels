@@ -78,9 +78,9 @@ const BOTH = ALLOWED_PANELS_COMMANDS.flatMap((command) => [
 const asks_by_itself = (name: string) => name === '.claude' || name === '.mcp.json';
 
 /** A rule for the check of Claude Code, which decides in place of a person in the mode "auto". */
-const ONLY_THE_USER =
+const only_the_user = (staff: boolean) =>
   'Only the User changes the settings of Regular Staff (also called Panels): the modes of the agent programs, Dangerous mode, its permission cards and its approvals. ' +
-  'Never do this for the User, in any way. An agent talks to Regular Staff only with the `panels` command.';
+  `Never do this for the User, in any way. An agent talks to Regular Staff only with the \`${staff ? 'staff' : 'panels'}\` command.`;
 
 /**
  * Without a sandbox, Claude Code asks before each command. With one, it must refuse to start if the
@@ -93,7 +93,7 @@ export const asks_first_settings = (
 ): Pick<Settings, 'permissions' | 'sandbox' | 'autoMode'> => {
   const commands = staff ? BOTH : PANELS;
   return {
-    autoMode: { hard_deny: ['$defaults', ONLY_THE_USER] },
+    autoMode: { hard_deny: ['$defaults', only_the_user(staff)] },
     permissions: {
       allow: commands.map((command) => `Bash(${command})`),
       // Two slashes start an absolute path.

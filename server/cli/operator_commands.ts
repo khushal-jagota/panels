@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from './command_name.ts';
 import { operator_commands } from '../environments/commands.ts';
 import { create_production_operator_dependencies } from '../environments/operator_dependencies.ts';
 import { OperatorInterrupted } from '../environments/command_contracts.ts';
@@ -40,7 +41,7 @@ async function invoke<Name extends OperatorName>(
     result.failure_message,
     result.exit_code,
     name === 'serve' || name === 'restart'
-      ? { no_route: 'No follow-up panels call is available for this process failure.' }
+      ? { no_route: `No follow-up ${CLI_COMMAND} call is available for this process failure.` }
       : { recovery: command_shape(invocation.command) },
   );
   return { ...failure, stderr: result.stderr_prefix + failure.stderr };
@@ -56,7 +57,7 @@ export async function run_operator_command(invocation: Invocation): Promise<Comm
   } catch (error) {
     if (!(error instanceof OperatorInterrupted) || error.signal !== 'SIGINT') throw error;
     const failure = human_error(invocation.command, error.message, 1, {
-      no_route: 'No follow-up panels call is required.',
+      no_route: `No follow-up ${CLI_COMMAND} call is required.`,
     });
     return { ...failure, stderr: error.stderr_prefix + failure.stderr };
   }
