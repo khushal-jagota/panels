@@ -74,7 +74,7 @@ test('the native requester re-entry runs once and respects an unfinished predece
         ...invocation.environment,
         PLAN_EXECUTOR_ROOT: join(
           account.home,
-          INSTALLED_NAMES.mac_joined_machine_data_folder.future,
+          INSTALLED_NAMES.mac_joined_machine_data_folder.newest,
         ),
         PANELS_MACHINE_REQUESTER_PID: String(process.ppid),
       },
