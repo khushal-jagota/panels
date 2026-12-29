@@ -65,6 +65,7 @@ import { claimLinuxDataFolder } from './single_instance';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
 import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
 import { ConfirmedSave } from './updates/failures';
+import { LinuxVersions } from './updates/linux_versions';
 import { linuxPackage, linuxWindowShown } from './updates/linux_package';
 import { SETUP_RUNNING, startShellUpdates } from './updates';
 import { forgetOtherUpdates, updateStore } from './updates/store';
@@ -135,6 +136,7 @@ function setupRunning(): boolean {
 }
 
 const updateRun = desktopUpdateRun({
+  wasRefused: packagedLinux ? LinuxVersions.wasRefused : undefined,
   computer: words.computer, updateApp: words.updateApp,
   address: serverAddress,
   store: updateStore,

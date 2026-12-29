@@ -13,7 +13,7 @@ const selected = (machines: Readonly<Target['machines']>): Target['machines'] =>
   machines.map(({ machine_id, target_build_id }) => ({ machine_id, target_build_id }));
 
 export function desktopUpdateRun({
-  address, store, server, checkMac, installMac, changed, computer = 'Mac', updateApp = 'Mac app',
+  address, store, server, checkMac, installMac, changed, wasRefused, computer = 'Mac', updateApp = 'Mac app',
   delay = (signal: AbortSignal) => wait(RUN_POLL_MS, undefined, { signal }),
 }: {
   address: () => string | null;
@@ -22,6 +22,7 @@ export function desktopUpdateRun({
   checkMac: (signal?: AbortSignal) => Promise<boolean>;
   installMac: ShellUpdates['installForUpdate'];
   changed: () => void;
+  wasRefused?: (version: string) => boolean;
   computer?: string;
   updateApp?: string;
   delay?: (signal: AbortSignal) => Promise<void>;
@@ -119,6 +120,10 @@ export function desktopUpdateRun({
       progress(record);
     } else if (record.macTarget && !record.failure) {
       reporter()('restart');
+      if (wasRefused?.(record.macTarget)) {
+        fail(record, `Version ${record.macTarget} did not start. You are back on version ${installedVersion}, and your work is still here.`, null);
+        return;
+      }
       fail(record, `The ${updateApp} restarted at ${installedVersion} instead of ${record.macTarget}.`, 'mac');
     } else progress(record);
   }

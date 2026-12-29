@@ -131,6 +131,15 @@ export class LinuxVersions {
     sync(this.root);
   }
 
+  static wasRefused(version: string): boolean {
+    try {
+      return new LinuxVersions().state.refused === version;
+    } catch {
+      // A damaged record cannot confirm a rollback.
+      return false;
+    }
+  }
+
   canOffer(version: string): boolean {
     return valid(version) && ![this.packageVersion, this.state.good, this.state.refused]
       .some(v => v && installedAtLeast(v, version));
