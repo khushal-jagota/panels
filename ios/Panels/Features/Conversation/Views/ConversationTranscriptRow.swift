@@ -88,7 +88,7 @@ struct ConversationTranscriptRow: View {
             case .credential:
                 if let body = row.body { ConversationCredentialCard(request: body, drafts: model.credentialDrafts, readOnly: readOnly, threadOpen: $open) }
             case .ticket:
-                if let id = row.body?.ticketId { ConversationTicketRow(ticketID: id, createdTitle: row.text, model: model, open: $open) }
+                if let id = row.body?.ticketId { ticketLink(id).accessibilityIdentifier("conversation-ticket-created") }
             case .message, .narration:
                 if row.isArriving || row.presentation == .narration {
                     let preview = row.text.split(maxSplits: 1, whereSeparator: \.isNewline).first.map(String.init)
@@ -382,12 +382,16 @@ struct ConversationTranscriptRow: View {
                 .accessibilityIdentifier("conversation-proposal")
             case "proposal_filed", "proposal_decided":
                 let line = ConversationItemPresentation.proposal(body)
-                ConversationItemRow(line: line, open: $open) {
+                Group {
                     if let text = body.text, !text.isEmpty {
-                        ConversationItemWords { InlineProse(text) }
+                        ConversationItemRow(line: line, open: $open) {
+                            ConversationItemWords { InlineProse(text) }
+                        }
                     } else if let id = body.ticketId {
-                        ConversationItemLink(title: body.ticketTitle ?? line.words, route: .ticket(id))
-                    } else { ConversationItemWords(line.words) }
+                        ticketLink(id, proposal: line)
+                    } else {
+                        ConversationItemRow(line: line, open: $open)
+                    }
                 }
                 .accessibilityIdentifier("conversation-proposal")
             case "package_drafted":
@@ -499,6 +503,16 @@ struct ConversationTranscriptRow: View {
         if let ticket = store.presentation?.ticketsById[id] { return ticket.title }
         if case .title(let title) = model.ticketTitles[id] { return title }
         return nil
+    }
+
+    private func ticketLink(_ id: String, proposal: ConversationItemLine? = nil) -> some View {
+        let title = ticketTitle(id)
+        let deleted = title == nil && model.ticketTitles[id] == .deleted
+        let line = proposal ?? ConversationItemPresentation.ticketCreated(title ?? row.text, deleted: deleted)
+        return ConversationItemLink(line: line, route: deleted ? nil : .ticket(id))
+            .task(id: id) {
+                if title == nil { await model.readTicketTitle(id, using: store.resources) }
+            }
     }
 
     private func agentName(_ principal: ConversationBody.Principal?, label: String?) -> String {
@@ -743,30 +757,5 @@ struct ConversationElapsedLabel: View {
                     .monospacedDigit()
             }
         } else { Text("Working…") }
-    }
-}
-
-private struct ConversationTicketRow: View {
-    let ticketID: String
-    let createdTitle: String
-    let model: ConversationModel
-    @Binding var open: Bool
-    @Environment(AppStore.self) private var store
-
-    var body: some View {
-        let listed = store.presentation?.ticketsById[ticketID]?.title
-        let read = model.ticketTitles[ticketID]
-        let deleted = listed == nil && read == .deleted
-        let current: String? = if let listed { listed } else if case .title(let title) = read { title } else { nil }
-        let title = deleted ? createdTitle : current ?? createdTitle
-        ConversationItemRow(line: ConversationItemPresentation.ticketCreated(title, deleted: deleted), open: $open) {
-            if deleted { ConversationItemWords(title) }
-            else { ConversationItemLink(title: title, route: .ticket(ticketID)) }
-        }
-        .accessibilityIdentifier("conversation-ticket-created")
-        .task(id: ticketID) {
-            guard listed == nil else { return }
-            await model.readTicketTitle(ticketID, using: store.resources)
-        }
     }
 }
