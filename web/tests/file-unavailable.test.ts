@@ -42,18 +42,20 @@ it("shows a framed page once its text is in, and says so when the file is missin
   expect(unavailableFrameFile(href, "https://panels.test", "application/json", '{"result":true}')).toBeNull();
 
 
-  // Each load gets its whole wait: a second of nothing, the ring, and after 30 s the message.
+  // Each load gets its whole wait: a shape, the ring, and after 30 s the message.
   // Try again, and a new file in the same place, start it from the beginning.
   vi.useFakeTimers();
   document.documentElement.style.setProperty("--skeleton-delay", "1000ms");
   const drawn = () => { flushSync(); return document.querySelector("[data-file-ring]") ? "ring" : document.querySelector("[data-file-wait] b")?.textContent ?? "nothing"; };
   const file = new FileLoad();
-  const wait = mount(FileWait, { target: document.body, props: file.props });
+  const wait = mount(FileWait, { target: document.body, props: { ...file.props, shape: "image", get load() { return file.props.load; } } });
   for (const next of [() => {}, () => document.querySelector<HTMLButtonElement>("[data-file-wait] button")!.click(), () => { file.address = "other.html"; }]) {
     next();
     expect(drawn()).toBe("nothing");
+    expect(document.querySelector("[data-file-wait] svg")).not.toBeNull();
     vi.advanceTimersByTime(1000);
     expect(drawn()).toBe("ring");
+    expect(document.querySelector("[data-file-wait] svg")).toBeNull();
     vi.advanceTimersByTime(FILE_ANSWER_LIMIT_MS - 1000);
     expect(drawn()).toBe("No answer yet");
   }
