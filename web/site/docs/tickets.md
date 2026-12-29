@@ -1,7 +1,7 @@
 ---
 description: One job, written down, with what you asked and what was decided.
 ---
-A Ticket holds one job, so that you do not have to hold it in your head: what you asked for, what was made and what was decided. One [[Workers|Worker]] does it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a Worker. Open a Worker, and you see its Ticket and your chat with the agent.
+A Ticket holds one job, so that you do not have to hold it in your head: what you asked for, what was made and what was decided. One [[Workers|Worker]] does it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a **task**. Open a Worker, and you see its Ticket and your chat with the agent.
 
 ## Why a chat is not enough
 
@@ -36,7 +36,7 @@ Your own jobs can have other stages, and you choose who decides each one. [[Revi
 
 ## Pause, delete and keep
 
-- **Pause.** On the Worker, choose **Move to backlog**. No new step starts until you press **Resume**. A step that already runs goes on.
+- **Pause.** On the Worker, choose **Save for later**. No new step starts until you press **Resume**. A step that already runs goes on.
 - **Wait.** Ask The Boss or the Manager to make this Ticket wait for another one. The Ticket then shows **Blocked by**, and leaves the sidebar until the other one is done.
-- **Delete.** **Delete Worker…** removes the Ticket, its results and its files for good. Code that is already merged stays.
+- **Delete.** **Delete task…** removes the Ticket, its results and its files for good. Code that is already merged stays.
 - **Keep your files.** After Done, you can still read the Brief and the results. The files that the Worker made are removed seven days later, so save the ones that you want.
