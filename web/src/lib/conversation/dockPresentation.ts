@@ -93,7 +93,7 @@ export const WAITING_FOR_CHECKS = 'Waiting for GitHub checks';
 export const FIRST_COPY = 'Getting the code for the first time';
 
 /** Precedence: waiting > failed / not delivered > working > running command > setting up > interrupted > idle.
- * A machine Panels cannot read, and a past conversation, say only that: "Machine offline",
+ * A machine Regular Staff cannot read, and a past conversation, say only that: "Machine offline",
  * the dock's words, with a still dot and no clock, also while its setup is recorded. */
 export function conversationState(facts: ConversationStateFacts): ConversationStateReading {
   if (facts.readOnly) return { state: 'read-only', text: 'Past conversation, read only', mark: null };
@@ -140,7 +140,7 @@ export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | 
 }
 
 /** The dock's status line says one of these things: the agent working, waiting on the person's
- * answer or approval, being set up, idle, the Ticket's command running, what its cloud computer does, or a machine Panels cannot read, which it says with
+ * answer or approval, being set up, idle, the Ticket's command running, what its cloud computer does, or a machine Regular Staff cannot read, which it says with
  * no motion and no clock. A failed send or turn can coexist with live background work. */
 export type DockStatus =
   | { kind: 'working'; clock: string | null; failure?: string }

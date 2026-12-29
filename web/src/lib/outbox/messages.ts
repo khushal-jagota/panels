@@ -1,7 +1,7 @@
 import type { PendingAttachment } from "../conversation/attachmentUploads/contracts";
 import { identity } from "./files";
 import { messageUploads } from "../conversation/sentMessages/parts";
-import { prepareEdit, releaseSubmitted } from "./drafts";
+import { draftWritten, prepareEdit, releaseSubmitted } from "./drafts";
 import { recalled, saved } from "../conversation/sentMessages/codec";
 import { holdsTheLine, type SentMessage } from "../conversation/sentMessages/fate";
 import { items, list, messagesReady, nameOf, range, read } from "./storage";
@@ -63,6 +63,7 @@ export class MessageQueue {
   async #begin(message: SentMessage, draftKey: string, admit: (sending: SentMessage) => void): Promise<SentMessage | undefined> {
     const destination = this.destination;
     const key = messageKey(destination, message.messageId);
+    await draftWritten(draftKey);
     const entry = await items<Entry | undefined>("readwrite", store => {
       const first = store.get(range(line(destination)));
       let confirmed: IDBRequest | undefined;
@@ -124,6 +125,7 @@ export class MessageQueue {
 
   save(messages: () => SentMessage[], admit?: { message: SentMessage; draftKey: string; publish(): void }, filesChanged?: ReadonlySet<string>): Promise<boolean> {
     const next = this.#tail.then(async () => {
+      if (admit) await draftWritten(admit.draftKey);
       const current = new Map(messages().map(message => [message.messageId, message]));
       const dirty = [...new Set([...current.keys(), ...this.#seen.keys()])].filter(id => {
         const message = current.get(id);

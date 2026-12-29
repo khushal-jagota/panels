@@ -6,6 +6,7 @@ from unittest.mock import patch
 import zipfile
 
 import check_promotion
+from check_release_page import check
 from release_risks import draft
 
 
@@ -161,6 +162,18 @@ class PromotionTest(unittest.TestCase):
         historical = self.prove(checks="machine-compatibility")["artifacts"]
         self.assertIn("machine-compatibility-darwin", historical)
         self.assertIn("machine-compatibility-linux", historical)
+
+    def test_a_release_brings_its_own_page_or_says_why_not(self):
+        def files(release="2", page=b"new", **card):
+            return {"card.json": json.dumps({"release": release, **card}).encode(), "index.html": page, "picture.webp": b"p"}
+        before = files(release="1", page=b"old", line="Old.")
+        self.assertEqual(check(files(line="New."), before), "Page: New.")
+        self.assertEqual(check(files(line="First."), {}), "Page: First.")
+        self.assertEqual(check({"card.json": files(no_page="Only repairs.")["card.json"]}, before), "No page: Only repairs.")
+        for case in [{}, before, files(page=b"old", line="New."), files(release="1", line="New."), files(),
+                     files(line="New.", no_page="Both."), {"card.json": files(line="New.")["card.json"]}]:
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                check(case, before)
 
     def test_red_canceled_pending_stale_and_expired_cannot_publish(self):
         for case in [{"conclusion": "failure"}, {"conclusion": "cancelled"}, {"conclusion": None},

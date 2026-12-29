@@ -1,3 +1,4 @@
+import { update_home_command } from './commands.ts';
 import { existsSync, lstatSync } from 'node:fs';
 import { lstat, mkdir, open, readdir, readFile, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -375,6 +376,7 @@ export async function complete_linux_home(
   const command = lstatSync(command_link.path, { throwIfNoEntry: false });
   const no_command = !command || (command.isFile() && command.size === 0);
   await complete_files(no_command ? [...files, command_link] : files);
+  update_home_command(host.account_home, root);
   await units.change(['daemon-reload']);
   // One step, because the first look into the database leaves files, as a home that ran does.
   await units.change(['enable', '--now', name]);

@@ -78,7 +78,7 @@ exit 1
 `,
     { mode: 0o700 },
   );
-  // MastraCode is a package that Panels loads into a process of its own.
+  // MastraCode is a package that Regular Staff loads into a process of its own.
   writeFileSync(
     join(root, 'program/package.json'),
     JSON.stringify({
@@ -188,7 +188,7 @@ process.exit(1);`,
     const label = `${driver.label}: ${what}`;
     expect(seen.length, `${label} started no program: ${outcome}`).toBeGreaterThan(0);
     const other = ACCOUNTS.find((id) => id !== account_id)!;
-    // Only Panels reads a PLAN_ setting. Without another one, the program uses the login of the
+    // Only Regular Staff reads a PLAN_ setting. Without another one, the program uses the login of the
     // person. The version command reads no login, so it counts only when nothing else ran.
     const with_login = seen.filter((settings) => !/^argv --version$/m.test(settings));
     for (const settings of with_login.length ? with_login : seen)

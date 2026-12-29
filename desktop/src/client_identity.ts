@@ -1,3 +1,4 @@
+import { words } from './this_computer/system';
 import { app } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -19,7 +20,7 @@ function computerName(): string {
   } catch {
     // Fall back to the host name below.
   }
-  macName = Array.from(name || hostname().replace(/\.local$/, '') || 'Mac').slice(0, 80).join('').trim();
+  macName = Array.from(name || hostname().replace(/\.local$/, '') || words.computer).slice(0, 80).join('').trim();
   return macName;
 }
 

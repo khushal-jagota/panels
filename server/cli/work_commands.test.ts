@@ -235,6 +235,18 @@ test('machine commands print the credential once and merge ticket destination in
   const grant = { machine_id: remote, credential: 'synthetic-secret', issued_at_ms: 100 };
   const request = vi.spyOn(http, 'send').mockResolvedValue(grant);
   try {
+    request.mockResolvedValueOnce({
+      backends: [
+        {
+          backend_key: 'claude',
+          installed: true,
+          available_models: [{ model_id: 'opus', display_name: 'Opus 5.6' }],
+        },
+      ],
+    });
+    expect((await run(['machine', 'models', remote], SERVER)).stdout.trim()).toBe(
+      'claude  Opus 5.6  opus',
+    );
     const registered = await run(['machine', 'register', 'Build host', '--json'], SERVER);
     expect(JSON.parse(registered.stdout)).toEqual(grant);
     expect(request.mock.lastCall?.slice(1)).toEqual([

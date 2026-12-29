@@ -93,6 +93,12 @@ extension APIClient {
 
 @MainActor @Observable final class ReviewMessageDecision {
     let composer: ComposerDraft
+    let pages = ChatPages()
+    var replyAnswers: ReplyAnswers {
+        guard let api, let item, let owner = item.owner, !historical else { return .init() }
+        let scope = AnswersScope(server: LocalStore.server(api.baseURL), owner: owner, reviewMessageID: item.id)
+        return pages.reply(in: scope, conversationID: item.conversationId, only: item.messageSequence)
+    }
     @ObservationIgnored private let savedWork: ((String) -> [PendingWork])?
     @ObservationIgnored private let refreshSavedWork: (String) -> Void
     init(composer: ComposerDraft = ComposerDraft(), savedWork: ((String) -> [PendingWork])? = nil,
@@ -317,7 +323,8 @@ extension APIClient {
         let through = item.messageSequence ?? refused?.message?.ownerReadThroughSequence ?? presentedThrough ?? 0
         let server = LocalStore.server(api.baseURL)
         let text = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !composer.attachments.isEmpty else { return nil }
+        let answers = replyAnswers
+        guard !text.isEmpty || !composer.attachments.isEmpty || !answers.tiles.isEmpty else { return nil }
         composer.sending = true
         sendError = nil
         return Task {
@@ -328,10 +335,10 @@ extension APIClient {
             catch { sendError = error.localizedDescription; return false }
             let revision = composer.editCount
             guard !Task.isCancelled, !historical, self.item?.conversationId == id, self.item?.owner == owner,
-                  destinationIsCurrent() else { return false }
+                  destinationIsCurrent(), answers == replyAnswers else { return false }
             if let refused {
                 // Replace a refusal with the current draft under a new ID, retaining its read boundary.
-                guard let replacement = await Outbox.shared.retry(refused.id, api: api, content: content) else {
+                guard let replacement = await Outbox.shared.retry(refused.id, api: api, content: answers.including(content), pages: answers.pages) else {
                     sendError = Outbox.shared.store.saveError ?? "The reply could not be saved."
                     return false
                 }
@@ -342,6 +349,7 @@ extension APIClient {
             var message = ConversationSend(conversationId: id, content: content,
                 senderMessageId: messageID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: item.hasOlderMessage ? 0 : through)
             message.mode = "steer"
+            answers.attach(to: &message)
             let work = PendingWork(id: messageID, created: .now, kind: .message, owner: owner, message: message, finishedSequence: item.messageSequence)
             do {
                 try Outbox.shared.enqueue(work, api: api)
@@ -358,7 +366,8 @@ extension APIClient {
         onSave(through)
     }
     private func restoreDraft(from message: ConversationSend) {
-        composer.draft = message.content.compactMap(\.text).joined(separator: "\n")
+        let words = message.content.compactMap(\.text).joined(separator: "\n")
+        composer.draft = message.answeredPages.isEmpty && replyAnswers.tiles.isEmpty ? words : ReplyAnswers.split(words).words
         composer.attachments = message.content.filter { $0.piece != "text" }
     }
     func finishMessage(_ item: ReviewItem, sequence: Int, api: APIClient) throws {

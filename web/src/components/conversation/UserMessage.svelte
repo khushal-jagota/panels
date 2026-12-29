@@ -11,7 +11,7 @@
   import MessageWords from './items/MessageWords.svelte';
   import { type MessageMenuAction } from './items/MessageMenu.svelte';
   import UndeliveredLine from './UndeliveredLine.svelte';
-  import { sentByPanels } from './items/principalName.svelte';
+  import { sentByRegularStaff } from './items/principalName.svelte';
   import MessageState from "./MessageState.svelte";
   import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
   import { agentNotInstalledStatus, isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
@@ -35,7 +35,7 @@
   const senderLabel = $derived(row?.senderLabel ?? local?.senderLabel ?? '');
   const label = $derived(isOwnMessage(row?.sender, senderLabel, ownSenderLabel) ? null : senderLabel);
   const memoryPages = $derived(row?.kind === 'prompt' ? row.memoryPages : undefined);
-  const fromPanels = $derived(memoryPages !== undefined || label !== null && sentByPanels(row?.sender, senderLabel));
+  const fromRegularStaff = $derived(memoryPages !== undefined || label !== null && sentByRegularStaff(row?.sender, senderLabel));
   const content = $derived(row?.content ?? local?.content.filter(part => !part.transfer || part.stored).map(part => part.stored ?? part) ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
   // Focus moves surrounding messages once, after the caption takes its final size.
@@ -47,7 +47,7 @@
   const upload = $derived(!row && local ? uploadPresentation(local) : null);
   // The pictures and videos this browser sent with the message, from its own files. While the
   // message is on its way they are drawn in place of their upload, at their final size, with
-  // the upload's progress on them. Once Panels has stored them, the stored copies draw over them.
+  // the upload's progress on them. Once Regular Staff has stored them, the stored copies draw over them.
   const sentAttachments = $derived(sentAttachmentsOf(local?.messageId ?? row?.senderMessageId));
   const localMedia = $derived(sentAttachments.map((attachment, index): LocalMediaPiece | null => {
     const media = localMediaOf(attachment);
@@ -214,8 +214,8 @@
 {/snippet}
 <article bind:this={root} class={label === null ? 'chat-u' : 'chat-system'} class:restored={local?.restored && !row} data-undelivered={undelivered ? "" : undefined} data-conversation-accepted={row?.kind === "prompt" || (local && homeHasTheSend(local)) ? "true" : undefined} data-conversation-sending={local && !local.restored && isSending(local) ? "true" : undefined} data-conversation-row={row?.kind} data-conversation-outgoing={local?.messageId}
   data-conversation-held-row={held ? (held.heldPromptId ? `held:${held.heldPromptId}` : `local:${local?.messageId}`) : undefined} data-local-video-send={upload ? local?.messageId : undefined}>
-  {#if fromPanels}
-    <ConversationItem icon="panels" label={memoryPages === undefined ? "Regular Staff system" : `The memory added ${memoryPages} ${memoryPages === 1 ? "page" : "pages"}`} details={panelsMessageWords}
+  {#if fromRegularStaff}
+    <ConversationItem icon="panels" label={memoryPages === undefined ? "Regular Staff system" : memoryPages === 0 ? "The memory added how to work with you" : `The memory added ${memoryPages} ${memoryPages === 1 ? "page" : "pages"}`} details={panelsMessageWords}
       ended={agentOutcome} failed={agentFailure !== null} data-conversation-message-from="panels"/>
   {:else if label !== null}
     <AgentMessageItem direction="received" principal={row?.sender} {senderLabel} {content} {conversationId} outcome={agentOutcome}

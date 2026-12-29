@@ -65,7 +65,7 @@ export class SimulatorClones {
     const before = await inventory(this.simctl);
     if (before.filter((device) => device.udid === original).length !== 1)
       throw new Error('Unknown or ambiguous source simulator');
-    const udid = device_id(await this.simctl('clone', original, 'Panels ' + ticket_id));
+    const udid = device_id(await this.simctl('clone', original, 'Regular Staff ' + ticket_id));
     if (before.some((device) => device.udid === udid)) throw new Error('Simulator already existed');
     const record: SimulatorClone = {
       ...actual,

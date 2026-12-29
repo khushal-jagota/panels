@@ -30,8 +30,8 @@
           import("../lib/wrapped/player"), fetchJson<WrappedPage>(`/api/wrapped/${month}`), older().catch(() => undefined),
         ]);
         if (closed) return;
-        const { seed, ...story } = page;
-        player = await playWrapped(dialog, { ...story, casting: { seed, own: page.staff } }, PICTURES, close, { older: before, film: true, words: { ...INVITE, title: `Your ${page.name}, wrapped` } });
+        const { seed, character, ...story } = page;
+        player = await playWrapped(dialog, { ...story, casting: { seed, own: page.staff, lead: character } }, PICTURES, close, { older: before, film: true, words: { ...INVITE, title: `Your ${page.name}, wrapped` } });
         if (closed) player.away();
       } catch (error) { failure = error; }
     })();

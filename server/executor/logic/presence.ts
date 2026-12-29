@@ -13,6 +13,15 @@ export function judge_presence(record: PresenceRecord | null, now_ms: number): P
   return { presence: 'not_heard_from', since_ms: record.last_lease_at_ms };
 }
 
+/** Machine code that updates is connected before it takes work. */
+export function machine_takes_managers(record: PresenceRecord | null, now_ms: number): boolean {
+  return (
+    judge_presence(record, now_ms).presence === 'present' &&
+    record?.lease?.manager_workspace_handoff === true &&
+    !record.lease.admission_stopped
+  );
+}
+
 export function next_presence_change_ms(record: PresenceRecord | null): number | null {
   if (
     record === null ||

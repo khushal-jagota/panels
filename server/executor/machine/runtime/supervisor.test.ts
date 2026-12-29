@@ -57,7 +57,13 @@ test.each([
     const service_boot = trial === 'service_boot';
     const kept = trial === 'kept' || service_boot;
     const original_platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'mac-supervisor-')));
+    const account = realpathSync(mkdtempSync(join(tmpdir(), 'mac-supervisor-')));
+    const root = join(
+      account,
+      platform === 'darwin'
+        ? 'Library/Application Support/Panels/executor-typescript'
+        : '.local/share/panels/executor-typescript/data',
+    );
     const baseline = join(root, 'baseline');
     const base_revision = 'a'.repeat(40),
       next_revision = 'b'.repeat(40);
@@ -382,7 +388,9 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         log.write(bytes.subarray(0, 4));
         log.end(bytes.subarray(4));
         const stamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z /;
-        const lines = String(log.read()).split('\n');
+        const lines = Buffer.concat(await log.toArray())
+          .toString()
+          .split('\n');
         expect(lines.every((line) => stamp.test(line))).toBe(true);
         expect(lines.map((line) => line.replace(stamp, ''))).toEqual(['café', 'next', 'partial']);
       } else
@@ -409,7 +417,7 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
       } finally {
         launches.mockRestore();
         Object.defineProperty(process, 'platform', original_platform);
-        rmSync(root, { recursive: true, force: true });
+        rmSync(account, { recursive: true, force: true });
       }
     }
   },

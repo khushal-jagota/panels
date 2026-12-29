@@ -67,6 +67,8 @@ export class HandMachine {
   unread_steers: string[] = [];
   refuses_prompts = false;
   silent_prompts = false;
+  /** New machine code connects before it takes work. */
+  finishes_update = false;
   taken_through = 0;
   /** Every message that reached the agent, in order, as the agent reads it. */
   readonly received: string[] = [];
@@ -143,7 +145,8 @@ export async function open_home(database: Database, machine: HandMachine, joined
       waiting_conversations: [],
       waiting_conversations_truncated: false,
       working_turns: [],
-      admission_stopped: false,
+      admission_stopped: machine.finishes_update,
+      manager_workspace_handoff: true,
       going_to_sleep: false,
       cleanup_uncertainties: [],
       legacy_cleanup_notice: null,
@@ -338,7 +341,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
           };
         },
       ),
-    /** A message from Panels itself, which has no sender. */
+    /** A message from Regular Staff itself, which has no sender. */
     notice: (id: string, text: string) =>
       core.send(CONVERSATION, text_message_content(text), {
         sender_label: 'Panels',

@@ -33,10 +33,9 @@ import type { OwnedChildProcesses, StopOptions } from '../lifecycle/contracts.ts
 import type { WorkspaceOptions } from '../ticket_workspaces/contracts.ts';
 import { prepare_workspace } from '../ticket_workspaces/filesystem.ts';
 import type { TicketMove } from '../executor/machine/transport/ticket_file_arrival.ts';
-import {
-  add_arrival_notice,
-  requested_move,
-} from '../executor/machine/transport/ticket_file_arrival.ts';
+import { requested_move } from '../executor/machine/transport/ticket_file_arrival.ts';
+import { add_repositories_before_start } from '../executor/machine/runner/ticket_code.ts';
+import type { TicketCodeDependencies } from '../executor/machine/runner/ticket_code.ts';
 import type { MachineNativeChildrenOptions } from '../executor/machine/runner/contracts.ts';
 import { git } from '../ticket_workspaces/filesystem/shared.ts';
 import { WorkerSupervisor } from '../worker_supervision/index.ts';
@@ -81,6 +80,12 @@ export interface MachineCommandRunsOptions {
   readonly now_ms: () => number;
   /** The same step as before a Worker start. */
   readonly bring_ticket_files?: MachineNativeChildrenOptions['bring_ticket_files'];
+  readonly tell_worker: TicketCodeDependencies['tell_worker'];
+}
+function halt_signal(halt: LiveRun['halt']): AbortSignal {
+  const halted = new AbortController();
+  void halt.promise.then(() => halted.abort());
+  return halted.signal;
 }
 interface LiveRun {
   readonly command_id: string;
@@ -493,9 +498,7 @@ export class MachineCommandRuns {
   private async bring_ticket_files({ request, halt }: LiveRun, move: TicketMove): Promise<void> {
     if (!this.options.bring_ticket_files)
       throw new Error("this machine cannot bring the moved Ticket's files");
-    const halted = new AbortController();
-    void halt.promise.then(() => halted.abort());
-    await this.options.bring_ticket_files(request.ticket_id, move, halted.signal);
+    await this.options.bring_ticket_files(request.ticket_id, move, halt_signal(halt));
   }
   private async run_process(
     run: LiveRun,
@@ -505,6 +508,12 @@ export class MachineCommandRuns {
     record: RunRecord,
   ): Promise<[CommandRunEnded, LiveRun['halted']]> {
     const { request } = run;
+    if (request.workspace_repository)
+      await add_repositories_before_start(
+        { ticket_id: request.ticket_id, repository: request.workspace_repository },
+        halt_signal(run.halt),
+        { ...this.options, workspace: { git_execution: this.options.workspace_git } },
+      );
     // The same preparation as before a Worker starts, under the same workspace lock.
     const worktree = await this.options.workspace_lock.run(() =>
       prepare_workspace(
@@ -516,7 +525,7 @@ export class MachineCommandRuns {
           mirror_root: this.options.mirror_root,
           after_move: request.bring_ticket_files === true,
           // The next Worker hears it.
-          tell_worker: (words) => add_arrival_notice(folder, words),
+          tell_worker: (words) => this.options.tell_worker(request.ticket_id, words),
         },
       ),
     );

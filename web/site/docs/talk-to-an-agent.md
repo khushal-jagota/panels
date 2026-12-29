@@ -35,6 +35,8 @@ The answer comes back as a message in the same chat, and also in [[Review]]. So 
 
 At first the chat is in **Focus**, which keeps to what you and the agent say to each other and leaves out most of the work. To see each step, choose **Full**.
 
+When an agent starts a Worker for you, the chat shows the line **Task created** with its name. Press it, and you are with that Worker.
+
 You can also write to a Worker that is done. You find it under **Done** on its Manager's page. You can ask it, for example, why it built something in that way. Its answer stays in its chat and does not come to Review.
 
 ## To say yes, use the button

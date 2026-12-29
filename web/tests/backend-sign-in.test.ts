@@ -51,7 +51,7 @@ function signIn(overrides: Partial<BackendSignIn> = {}): BackendSignIn {
 }
 
 describe("backendCanBeSignedIn", () => {
-  it("offers a sign-in where the card says Panels can run one, whatever the backend's name", () => {
+  it("offers a sign-in where the card says Regular Staff can run one, whatever the backend's name", () => {
     expect(backendCanBeSignedIn(snapshot())).toBe(true);
     expect(backendCanBeSignedIn(snapshot({ backend_key: "scripted-agent" }))).toBe(true);
     expect(backendCanBeSignedIn(snapshot({ backend_key: "claude", can_sign_in: false }))).toBe(false);

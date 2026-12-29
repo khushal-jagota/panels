@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { computer } from "./computer";
   import { onMount, onDestroy, tick } from "svelte";
   import { desktopBridge } from "./bridge";
   import Office from "../components/office/Office.svelte";
@@ -209,7 +210,7 @@
       {@const view = thisMac.view}
       {@const at = view.phase === "done" ? 3 : ["download", "unpack", "install"].indexOf(view.step ?? "download")}
       {@const state = (row: number) => row < at ? "done" : row === at ? "runs" : "waits"}
-      <OfficeStep name="progress" title="Setting up this Mac.">
+      <OfficeStep name="progress" title={`Setting up this ${computer}.`}>
         <div role="status">
           <OfficeLine state={state(0)}>Downloading{#if at === 0 && view.size}<span class="now">{Math.round(view.downloaded / 1_000_000)} of {Math.round(view.size / 1_000_000)} MB</span>{/if}</OfficeLine>
           <OfficeLine state={state(1)}>Checking</OfficeLine>
@@ -222,7 +223,7 @@
     {:else if thisMac?.page === "found"}
       {@const view = thisMac.view}
       <OfficeStep name="found" title={view.moved ? "It has moved." : "It is already there."} onback={busy || settingUp ? undefined : toWhere}>
-        {#if problem}{@render problemText(problem)}{:else}<p class="result">{view.moved ? `Regular Staff moved from this Mac to ${view.address}.` : "Regular Staff already runs on this Mac."}</p>{/if}
+        {#if problem}{@render problemText(problem)}{:else}<p class="result">{view.moved ? `Regular Staff moved from this ${computer} to ${view.address}.` : `Regular Staff already runs on this ${computer}.`}</p>{/if}
         {#snippet buttons()}
           <button type="button" class="button button--primary" disabled={busy || settingUp} onclick={() => problem && !canContinueSharing && !view.moved ? void setUpThisMac() : void connect(view.address ?? "")}>{busy || settingUp ? "Checking…" : canContinueSharing ? "Continue sharing" : problem && !view.moved ? "Try again" : "Connect to it"}</button>
           {@render cancelButton()}
@@ -232,6 +233,9 @@
       {@const view = thisMac.view}
       <OfficeStep name="stopped" title="Setup stopped." onback={settingUp || step === "this-mac-too" ? undefined : toWhere}>
         {@render problemText(view.problem)}
+        {#if view.homeOff}
+          <a class="office-link" href="https://github.com/regularstaff/regular-staff/blob/main/ops/mac-home/installation.md#install-with-one-command" target="_blank" rel="noreferrer">Open the install command</a>
+        {/if}
         {#snippet buttons()}
           <button type="button" class="button button--primary" disabled={settingUp} onclick={() => void setUpThisMac()}>{settingUp ? "Checking…" : "Try again"}</button>
           {#if step === "this-mac-too"}<button type="button" class="button button--secondary" disabled={settingUp} onclick={() => void answerThisMac("no")}>Continue without it</button>
@@ -242,23 +246,23 @@
       <HelloStep lit={light.up} onnext={() => { step = "where"; }} />
     {:else if step === "where"}
       <OfficeStep name="where" wide onback={saysHello && !busy && !settingUp ? () => { step = "hello"; } : undefined} title="Where should Regular Staff live?"
-        lead={removed ? "This Mac was removed from your Regular Staff. It erased what it kept." : stored !== null ? `Connected to ${stored}` : undefined}>
+        lead={removed ? `This ${computer} was removed from your Regular Staff. It erased what it kept.` : stored !== null ? `Connected to ${stored}` : undefined}>
         <OfficeCards {picked} onpick={place => void pick(place)} cards={[
-          { value: "mac", pictures: ["mac"], title: "This Mac", off: macTooOld, line: macTooOld ? "This needs macOS 15 or newer." : "It works while this Mac is awake." },
-          { value: "server", pictures: ["server", "mac"], title: "My server + this Mac", line: "It works day and night." },
+          { value: "mac", pictures: ["mac"], title: `This ${computer}`, off: macTooOld, line: macTooOld ? "This needs macOS 15 or newer." : `It works while this ${computer} is awake.` },
+          { value: "server", pictures: ["server", "mac"], title: `My server + this ${computer}`, line: "It works day and night." },
         ]} />
         <button type="button" class="office-link" disabled={busy || settingUp} onclick={() => void joinExisting()}>I already use Regular Staff on another computer</button>
         {#snippet buttons()}{@render cancelButton()}{/snippet}
       </OfficeStep>
     {:else if step === "this-mac"}
-      <OfficeStep name="this-mac" title="Set up Regular Staff on this Mac." lead="This Mac then uses the new Regular Staff, and leaves the one that it uses now." onback={settingUp ? undefined : toWhere}>
+      <OfficeStep name="this-mac" title={`Set up Regular Staff on this ${computer}.`} lead={`This ${computer} then uses the new Regular Staff, and leaves the one that it uses now.`} onback={settingUp ? undefined : toWhere}>
         {#snippet buttons()}
           <button type="button" class="button button--primary" disabled={settingUp} onclick={() => void setUpThisMac()}>{settingUp ? "Checking…" : "Set up"}</button>
           {@render cancelButton()}
         {/snippet}
       </OfficeStep>
     {:else if step === "this-mac-too"}
-      <OfficeStep name="this-mac-too" wide title="Should agents work on this Mac too?">
+      <OfficeStep name="this-mac-too" wide title={`Should agents work on this ${computer} too?`}>
         <OfficeCards {picked} onpick={answer => void answerThisMac(answer)} cards={[
           { value: "yes", pictures: ["mac"], title: "Yes", line: "They can use its apps and files." },
           { value: "no", pictures: ["server"], title: "No", line: "They stay on your server." },

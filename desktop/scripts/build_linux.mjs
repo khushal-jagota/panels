@@ -77,7 +77,7 @@ Release: 1
 Summary: ${title}
 License: Proprietary
 URL: ${homepage}
-Requires: git, xdg-utils, libnotify
+Requires: git, unzip, tar, xdg-utils, libnotify
 %description
 ${title}
 %install
@@ -99,7 +99,7 @@ Version: ${version}-1
 Architecture: amd64
 Maintainer: ${title} <noreply@regularstaff.com>
 Homepage: ${homepage}
-Depends: git, xdg-utils, libnotify4, libc6 (>= 2.39), libgtk-3-0t64, libnss3, libasound2t64, libgbm1, libxss1, libxtst6, libx11-xcb1
+Depends: git, unzip, tar, xdg-utils, libnotify4, libc6 (>= 2.39), libgtk-3-0t64, libnss3, libasound2t64, libgbm1, libxss1, libxtst6, libx11-xcb1
 Description: ${title}
 `);
   // Ubuntu restricts unprivileged user namespaces. Allow only the packaged executable.

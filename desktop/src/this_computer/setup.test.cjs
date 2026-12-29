@@ -9,24 +9,27 @@ const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync
 const os = require('node:os');
 const { join } = require('node:path');
 
-const { ThisMacQuestion } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/question.js'));
-const { canJoinHome, removeSetupLeftovers, ThisMacSetup } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'this_computer/setup.js'));
+// These fixtures describe a Mac even on the Linux test runner.
+Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+const { ThisMacQuestion } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/question.js'));
+const { canJoinHome, removeSetupLeftovers, ThisMacSetup } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/setup.js'));
 const MARK = 'installation-unfinished.json';
 
 /** The installer stand-in records its request and answers as the test asks. */
 const INSTALLER = `
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const request = JSON.parse(readFileSync(0, 'utf8'));
-const folder = process.env.PANELS_TEST_SETUP_FOLDER;
+const folder = process.env.REGULAR_STAFF_TEST_SETUP_FOLDER;
 writeFileSync(folder + '/folder-names-installer', String(existsSync('installer-' + process.pid)));
 writeFileSync(folder + '/request.json', JSON.stringify(request));
 console.log('Starting Regular Staff.');
+if (existsSync(folder + '/staff-taken')) console.log('Regular Staff cannot add staff at this path, so use panels instead.');
 const refusal = readFileSync(folder + '/refusal', 'utf8');
 if (refusal) { console.error('Home setup refused: ' + refusal); process.exitCode = 1; }
 else console.log('Installed Regular Staff at ' + request.root + '.\\nNext steps: see ops/mac-home/installation.md, After the install.');
 `;
 
-function fixture(t) {
+function fixture(t, system = 'darwin') {
   const folder = realpathSync(mkdtempSync(join(os.tmpdir(), 'this-mac-')));
   const payload = join(folder, 'payload');
   mkdirSync(join(payload, 'node/bin'), { recursive: true });
@@ -37,6 +40,8 @@ function fixture(t) {
   writeFileSync(join(payload, 'server/installation/home_main.ts'), INSTALLER);
   mkdirSync(join(payload, 'server/environments/mac_executor'), { recursive: true });
   writeFileSync(join(payload, 'server/environments/mac_executor/join_main.ts'), INSTALLER.replace('Home setup refused', 'Join refused'));
+  writeFileSync(join(payload, 'manifest.json'), JSON.stringify({ app_sha: 'a'.repeat(40), runtime_contract: { version: 2, system, architecture: 'arm64', role: 'home' } }));
+  writeFileSync(join(payload, 'mac-runtime.json'), JSON.stringify({ application_revision: 'a'.repeat(40), platform: 'darwin', architecture: 'arm64' }));
   const archive = join(folder, 'home.tar.gz');
   execFileSync('/usr/bin/tar', ['-czf', archive, '-C', payload, '.']);
   const zip = join(folder, 'mac-home.zip');
@@ -46,7 +51,7 @@ function fixture(t) {
   const root = join(folder, 'PanelsHome');
   const changed = {
     PANELS_THIS_MAC_TEST_ROOT: root, PANELS_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
-    PANELS_TEST_SETUP_FOLDER: folder, SHELL: '',
+    REGULAR_STAFF_TEST_SETUP_FOLDER: folder, SHELL: '',
   };
   const before = Object.fromEntries(Object.keys(changed).map((name) => [name, process.env[name]]));
   Object.assign(process.env, changed);
@@ -60,14 +65,15 @@ function fixture(t) {
   const sha = 'a'.repeat(40);
   const workflow = '.github/workflows/publish-typescript-release.yml';
   const release = {
+    html_url: `https://github.com/regularstaff/regular-staff/releases/tag/server-${sha}-123-1`,
     tag_name: `server-${sha}-123-1`, target_commitish: sha, draft: false, prerelease: false,
     published_at: '2026-01-01T00:00:00Z',
     assets: [{ id: 7, name: 'publication.json' }, { id: 42, name: 'mac-home.zip', size: readFileSync(zip).length }, { id: 43, name: 'app.zip' }, { id: 44, name: 'mac.zip' }],
   };
   const publication = {
     source_run: {
-      repository: 'khushal-jagota/panels', event: 'push', ref: 'refs/heads/main', workflow_path: workflow,
-      workflow_ref: `khushal-jagota/panels/${workflow}@refs/heads/main`, source_sha: sha, run_id: '123', run_attempt: '1',
+      repository: 'regularstaff/regular-staff', event: 'push', ref: 'refs/heads/main', workflow_path: workflow,
+      workflow_ref: `regularstaff/regular-staff/${workflow}@refs/heads/main`, source_sha: sha, run_id: '123', run_attempt: '1',
     },
     publication_run_id: 123, artifact_source: 'github-release', artifact_id: 43, archive_sha256: 'c'.repeat(64),
     manifest: { app_sha: sha }, expires_at: null,
@@ -79,8 +85,12 @@ function fixture(t) {
   };
   publication.mac = { artifact_source: 'github-release', artifact_id: 44, archive_sha256: publication.mac_home.archive_sha256 };
   const requested = [];
-  const fixed = 'https://github.com/khushal-jagota/panels/releases/download/';
+  const fixed = 'https://github.com/regularstaff/regular-staff/releases/download/';
   const fixedAnswers = {};
+  const moved = fixed.replace('regularstaff/regular-staff', 'example-owner/example-app');
+  const assets = 'https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/';
+  const redirects = {};
+  const redirect = location => new Response(null, { status: 302, headers: { location } });
   let answer = null;
   const views = [];
   let store = 'https://store.example/mac-home.zip';
@@ -95,7 +105,9 @@ function fixture(t) {
     fetch: async (url, init) => {
       requested.push(url);
       if (answer) return typeof answer === 'function' ? answer() : answer;
-      if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)]?.(init) ?? new Response('', { status: 404 });
+      if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)] ? redirect(url.replace(fixed, moved)) : new Response('', { status: 404 });
+      if (url.startsWith(moved)) return redirect(redirects[url.slice(moved.length)] ?? url.replace(moved, assets));
+      if (url.startsWith(assets)) return fixedAnswers[url.slice(assets.length)](init);
       if (url.includes('releases?')) return Response.json([release]);
       if (url.endsWith('assets/7')) return Response.json(publication);
       if (url.endsWith('assets/42') || url.endsWith('assets/44')) return new Response(null, { status: 302, headers: { location: store } });
@@ -109,7 +121,7 @@ function fixture(t) {
     requests: () => requested.length,
     requested,
     /** What GitHub gives at the fixed addresses, by the path after `releases/download/`. */
-    fixedAnswers,
+    fixedAnswers, redirects, assets,
     publication,
     zip: () => new Response(readFileSync(zip)),
     githubAnswers: (response) => { answer = response; },
@@ -120,6 +132,10 @@ function fixture(t) {
 }
 
 test('setup hands the checked release to its installer, and shows what the installer refuses', async (t) => {
+  // A correct publication cannot make an archive from another system safe to run.
+  const wrong = fixture(t, 'linux');
+  assert.match((await wrong.setup.start()).problem, /not for this Mac/);
+  assert.equal(wrong.installed(), null);
   const mac = fixture(t);
   assert.deepEqual(await mac.setup.start(), {
     ...mac.setup.view(), phase: 'done', address: 'http://127.0.0.1:45678', detail: 'Starting Regular Staff.', problem: null,
@@ -137,6 +153,34 @@ test('setup hands the checked release to its installer, and shows what the insta
   assert.match((await mac.setup.start()).problem, /Try again in an hour/);
   mac.githubAnswers(new Response('', { status: 403 }));
   assert.match((await mac.setup.start()).problem, /\(403\)/);
+  // An installed app can download a newer runtime. Only a legacy join takes a host Node.
+  const { linux } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/linux.js'));
+  const payload = join(mac.folder, 'payload');
+  const bundled = join(payload, 'node/bin/node');
+  const fs = require('node:fs');
+  t.mock.method(fs, 'readFileSync', (file, ...args) => file === '/proc/cpuinfo' ? 'flags : avx2' : readFileSync(file, ...args));
+  t.mock.method(fs, 'realpathSync', path => path === '/usr/local/bin/node' ? '/opt/node22' : realpathSync(path));
+  t.mock.method(require('node:child_process'), 'execFileSync', command => {
+    if (command === '/usr/bin/getconf') return 'glibc 2.40';
+    if (command === '/sbin/ldconfig') return '';
+    assert.equal(command, '/opt/node22');
+    return 'v22.18.0';
+  });
+  writeFileSync(join(payload, 'mac-runtime.json'), JSON.stringify({
+    application_revision: mac.sha, schema_version: 1, platform: 'linux', architecture: 'x86_64', role: 'executor',
+  }));
+  for (const major of [26, 22]) {
+    const contract = { version: 2, system: 'linux', architecture: 'x86_64', node_major: major,
+      minimum_node_version: major === 22 ? '22.18.0' : '26.0.0', cpu_features: ['avx2'], external_libraries: [], external_executables: [] };
+    writeFileSync(join(payload, 'manifest.json'), JSON.stringify({ app_sha: mac.sha, runtime_contract: contract }));
+    assert.equal(linux.runtime(payload, mac.sha, false), bundled);
+    if (major === 22) rmSync(bundled);
+    const node = linux.runtime(payload, mac.sha, true);
+    assert.equal(node, major === 22 ? '/opt/node22' : bundled);
+    const options = linux.joinOptions({ node, payload });
+    if (major === 22) assert.equal(options.node_executable, node);
+    else assert(!('node_executable' in options));
+  }
 });
 
 test('setup offers to remove only a folder with the mark of an unfinished setup, and only after a new press', async (t) => {
@@ -232,6 +276,61 @@ test('setup opens the server that is active in any folder, or offers the address
   assert.deepEqual(await start(), { phase: 'failed', address: null, problem: 'It moved, but it does not answer there.', moved: undefined });
   assert.equal(mac.requests(), 0, 'setup installs nothing next to a server that moved');
   assert(existsSync(join(mac.root, 'data/planner.db')));
+
+  // The Linux install command leaves the unit when the home is off.
+  const { linux } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/linux.js'));
+  const current = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/system.js'));
+  const units = join(mac.folder, '.config/systemd/user');
+  mkdirSync(units, { recursive: true });
+  const service = 'com.panels.test.setup.service';
+  writeFileSync(join(units, service), `Environment="PLAN_DB_PATH=${mac.root}/data/planner.db"\nEnvironment="PLAN_PORT=48123"\n`);
+  const original = current.system;
+  current.system = { ...linux, check() {} };
+  t.after(() => { current.system = original; });
+  mac.servers[first] = undefined;
+  assert.match((await start()).problem, /off on this computer.*install command.*Terminal/);
+  assert.equal(mac.setup.view().homeOff, true);
+  mac.servers['http://127.0.0.1:48123'] = 'here';
+  assert.equal((await start()).address, 'http://127.0.0.1:48123');
+  delete process.env.PANELS_THIS_MAC_TEST_ROOT;
+  delete process.env.PANELS_THIS_MAC_TEST_SERVICE;
+  for (const system of [linux, require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD,'this_computer/mac.js')).mac]) {
+    const isMac = system !== linux;
+    const directory = join(mac.folder,isMac ? 'Library/Application Support' : '.local/share');
+    const root = join(directory,isMac ? 'RegularStaff' : 'regular-staff-home');
+    const old = join(directory,isMac ? 'PanelsHome' : 'panels-home');
+    current.system = { ...system, root: old, check() {}, supported: () => true };
+    mkdirSync(join(root,'data'),{recursive:true});
+    writeFileSync(join(root,'data/planner.db'),'');
+    writeFileSync(isMac ? join(agents,'com.regularstaff.home.plist') : join(units,'com.regularstaff.home.service'),
+      isMac ? '<key>PLAN_DB_PATH</key><string>'+root+'/data/planner.db</string><key>PLAN_PORT</key><string>48123</string>'
+        : 'Environment="PLAN_DB_PATH='+root+'/data/planner.db"\nEnvironment="PLAN_PORT=48123"\n');
+    assert.equal(canJoinHome(),false);
+    assert.equal((await start()).address,'http://127.0.0.1:48123');
+    mkdirSync(join(old,'data'),{recursive:true});
+    writeFileSync(join(old,'data/planner.db'),'');
+    // Either service can be the one that still points to a moved home.
+    writeFileSync(isMac ? join(agents,'com.panels.home.plist') : join(units,'com.panels.home.service'),
+      isMac ? '<key>PLAN_DB_PATH</key><string>'+old+'/data/planner.db</string><key>PLAN_PORT</key><string>48124</string>'
+        : 'Environment="PLAN_DB_PATH='+old+'/data/planner.db"\nEnvironment="PLAN_PORT=48124"\n');
+    const previous = 'http://127.0.0.1:48124';
+    const newer = 'http://127.0.0.1:48123';
+    for (const [active, left] of [[previous, newer], [newer, previous]]) {
+      mac.servers[active] = 'here';
+      mac.servers[left] = moved;
+      assert.equal((await start()).address, active);
+    }
+    mac.servers[previous] = undefined;
+    mac.servers[first] = moved;
+    assert.equal((await start()).address, 'http://127.0.0.1:48123');
+    mac.servers['http://127.0.0.1:48123'] = undefined;
+    assert.equal((await start()).address, 'https://new.example');
+    mac.servers[first] = undefined;
+    const problem = (await start()).problem;
+    assert(problem.includes(old) && problem.includes(root));
+    mac.servers['http://127.0.0.1:48123'] = 'here';
+  }
+  assert.equal(mac.requests(), 0);
 });
 
 test('setup refuses a download that a redirect takes off HTTPS', async (t) => {
@@ -247,6 +346,9 @@ test('a panels command that is already there stays, and setup says so', async (t
   process.env.HOME = join(mac.root, '..', 'account');
   t.after(() => { process.env.HOME = home; });
   assert.equal((await mac.setup.start()).kept_command_note, null);
+  writeFileSync(join(mac.folder, 'staff-taken'), '');
+  assert.equal((await mac.setup.start()).kept_command_note, 'Regular Staff cannot add staff at this path, so use panels instead.');
+  rmSync(join(mac.folder, 'staff-taken'));
   const command = join(process.env.HOME, '.local/bin/panels');
   mkdirSync(join(command, '..'), { recursive: true });
   writeFileSync(command, "the person's own command");
@@ -345,7 +447,23 @@ test('setup needs no release list, and asks it only when GitHub gives nothing at
   mac.fixedAnswers[file] = () => Response.json(mac.publication);
   mac.fixedAnswers[packageFile] = mac.zip;
   assert.equal((await mac.setup.start()).phase, 'done');
-  assert.deepEqual(asked(), ['github.com', 'github.com']);
+  const path = ['github.com', 'github.com', 'release-assets.githubusercontent.com'];
+  assert.deepEqual(asked(), [...path, ...path]);
+  for (const address of [file, packageFile]) {
+    mac.redirects[address] = 'https://github.com/example-owner/example-app/releases/download/other/tag';
+    assert.match((await mac.setup.start()).problem, /different release file/);
+    assert(!asked().includes('api.github.com'));
+    mac.redirects[address] = mac.assets.replace('1820', '18201') + 'file';
+    assert.match((await mac.setup.start()).problem, /another repository/);
+    assert(!asked().includes('api.github.com'));
+    mac.redirects[address] = mac.assets.replace('github-production-release-asset', 'other') + 'file';
+    assert.equal((await mac.setup.start()).phase, 'done');
+    assert(asked().includes('api.github.com'));
+    mac.redirects[address] = `https://github.com/example-owner/example-app/releases/download/${address}`;
+    assert.equal((await mac.setup.start()).phase, 'done');
+    assert(asked().includes('api.github.com'));
+    delete mac.redirects[address];
+  }
 
   for (const refuse of [() => new Response('', { status: 429 }), () => { throw new TypeError('fetch failed'); }]) {
     mac.fixedAnswers[packageFile] = refuse;

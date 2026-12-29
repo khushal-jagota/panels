@@ -2,7 +2,7 @@ import { CHIEF_AGENT_KEY, ticket_is_archived } from '../managers/supervisors.ts'
 import type { ConversationAttention } from '../conversation/contracts.ts';
 import { shown_question } from '../conversation/activity.ts';
 import { current_attention } from '../conversation/publication/attention.ts';
-import { has_connection_permission_ask } from '../connections/waiting.ts';
+import { has_connection_permission_ask, has_key_request } from '../connections/waiting.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { notice_after_commit } from '../core/database/index.ts';
 import { ATTENTION_CHANGED } from '../core/changes/index.ts';
@@ -268,10 +268,12 @@ export function agent_attention_flags(
   const open_question =
     !!attention?.open_questions.length ||
     (conversation_id !== null && has_connection_permission_ask(sql, conversation_id));
-  const review_ask = attention?.review_ask ?? null;
   const awaiting_answer =
     open_question ||
-    (agent_key === CHIEF_AGENT_KEY ? review_ask !== null : !!attention?.review_sign_ins.length);
+    (agent_key === CHIEF_AGENT_KEY
+      ? !!attention?.review_ask
+      : !!attention?.review_sign_ins.length ||
+        (conversation_id !== null && has_key_request(sql, conversation_id)));
   return [
     ['awaiting_reply', attention?.signal.message_for_owner ?? false],
     ['awaiting_answer', awaiting_answer],

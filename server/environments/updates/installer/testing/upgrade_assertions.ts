@@ -2236,6 +2236,34 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270228_conversation_machine_index() {
+    // The programs of a machine come from the index alone, without a read of the conversations.
+    return {
+      read: (sql) =>
+        sql
+          .all<{ detail: string }>(
+            'EXPLAIN QUERY PLAN SELECT DISTINCT backend_key FROM conversations WHERE machine_id = ?',
+            ['machine'],
+          )
+          .map((row) => row.detail),
+      expected: [
+        'SEARCH conversations USING COVERING INDEX idx_conversations_machine_program (machine_id=?)',
+      ],
+    };
+  },
+  ts_20270301_memory_imports() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS loads FROM memory_imports'),
+      expected: { loads: 0 },
+    };
+  },
+  ts_20270227_working_text() {
+    // Nobody learned a text before the update.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS texts FROM working_text'),
+      expected: { texts: 0 },
+    };
+  },
   ts_20270226_wrapped_months() {
     // No release before this one makes a page, so each month is still open.
     return {

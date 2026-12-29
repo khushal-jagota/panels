@@ -12,7 +12,7 @@ import {
   relay_end_reason,
   relay_server,
 } from '../executor/relay.ts';
-import { CHANNEL_RETURN_SECONDS, RESERVED_PANELS_PORT } from './config.ts';
+import { CHANNEL_RETURN_SECONDS, RESERVED_REGULAR_STAFF_PORT } from './config.ts';
 import { require_port } from './logic/eligibility.ts';
 export interface PreviewMachine {
   readonly machine_id: string;
@@ -173,7 +173,7 @@ export class RemotePreviews {
       throw new PreviewError('This preview preparation has ended.', 410);
     this.eligible(entry.record.ticket_id, machine);
     const port = Number(new URL(request.url!, 'http://executor').searchParams.get('port'));
-    require_port(port, RESERVED_PANELS_PORT);
+    require_port(port, RESERVED_REGULAR_STAFF_PORT);
     if (entry.cut && port !== entry.record.target_port)
       throw new PreviewError('A preview keeps its port when it connects again.', 409);
     if (!Number.isInteger(port)) throw new PreviewError('Preview port is invalid.');

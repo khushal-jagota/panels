@@ -9,7 +9,7 @@ import {
   machine_unavailable_reason,
 } from '../tickets/locale_configuration.ts';
 import { read_machine } from './data.ts';
-import { judge_presence } from '../executor/logic/presence.ts';
+import { judge_presence, machine_takes_managers } from '../executor/logic/presence.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 
 export function conversation_machine_id(sql: ReadSql, conversation_id: string): string | null {
@@ -73,7 +73,11 @@ export function conversation_machine_refusal(
   if (machine_id === null) return null;
   const never = machine_never_joins_refusal(machine_id, sql, { conversation_id });
   if (never !== null) return never;
-  if (can_execute_machine(machine_id, sql)) return null;
+  if (
+    can_execute_machine(machine_id, sql) &&
+    (kind !== 'manager' || machine_takes_managers(read_presence(sql, machine_id), Date.now()))
+  )
+    return null;
   return new PlannerError('validation', machine_unavailable_reason(machine_id, sql), {
     conversation_id,
     machine_id,
@@ -93,7 +97,9 @@ export function conversation_machine_waiting_reason(
   if (presence?.refusal) return machine_unavailable_reason(machine_id, sql);
   if (
     can_execute_machine(machine_id, sql) &&
-    judge_presence(presence, now_ms).presence === 'present'
+    judge_presence(presence, now_ms).presence === 'present' &&
+    (canonical_principal(sql, conversation_id)?.kind !== 'manager' ||
+      machine_takes_managers(presence, now_ms))
   )
     return null;
   return `Waiting for ${read_machine(sql, machine_id).name}`;

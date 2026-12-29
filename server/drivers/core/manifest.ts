@@ -51,7 +51,7 @@ export interface DriverManifest {
   readonly shared_service_arguments?: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];
-  /** The oldest CLI that has a native feature Panels consumes. No floor: no check. */
+  /** The oldest CLI that has a native feature Regular Staff consumes. No floor: no check. */
   readonly cli_floor?: {
     readonly minimum_version: string;
     readonly feature: string;
@@ -73,7 +73,9 @@ export interface DriverManifest {
     /** Release-root paths that no package holds, because the app never loads them. */
     readonly pruned_paths?: readonly string[];
   };
-  /** What the memory of Panels knows about this agent. Absent: the person chooses the models. */
+  /** It says when it shortened a conversation. Without this, nobody knows what it still has. */
+  readonly reports_compaction?: true;
+  /** What the memory of Regular Staff knows about this agent. Absent: the person chooses the models. */
   readonly memory?: {
     /** Words in the names of the models. The newest model with the word is the default. */
     readonly small_model_family: string;
@@ -96,11 +98,6 @@ export interface DriverManifest {
      */
     readonly tokens_beside_question?: number;
   };
-  /**
-   * Each token count of this agent is the total of its session so far. Absent: a count holds only
-   * its own turn.
-   */
-  readonly token_counts_are_totals?: true;
   readonly status_recipe: ProbeRecipe;
   /** The kind that this agent takes on a machine without a sign-in of its own. Absent: none. */
   readonly home_sign_in?: HomeSignInKind;

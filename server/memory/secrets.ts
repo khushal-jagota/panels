@@ -110,17 +110,24 @@ export function clean_text(text: string): string {
     )
     .replace(assignment, assignment_text)
     .replace(
-      /((?<!\[)\b(?:api[ _-]?key|key|password|pw|passwd|passphrase|token|secret)["'\x60*]*\s+(?:(?:is|was)\s+|for\s+[\w.-]+:\s*)?["'\x60*]*)([^\s"'\x60,;<>]+)/gi,
-      (all, prefix, value) =>
-        literal(value) && (password(value) || /^\d{6,}$|^[\w-]{16,}$/.test(value))
+      /((?<!\[)\b(?:(?:password|pw)\s+for\s+(?:[\w.-]+[ \t]+){1,4}is|api[ _-]?key|key|password|pw|passwd|passphrase|token|secret)["'\x60*]*\s+(?:(?:is|was)\s+|for\s+(?:[\w.-]+[ \t]+){0,3}[\w.-]+:\s*)?["'\x60*]*)([^\s"'\x60,;<>]+)/gi,
+      (all, prefix, value) => {
+        if (/^[a-z]+[.:,?)]$/i.test(value)) return all;
+        return literal(value) && (password(value) || /^\d{6,}$|^[\w-]{16,}$/.test(value))
           ? prefix + REMOVED
-          : all,
+          : all;
+      },
     )
-    .replace(/\b[A-Za-z0-9_-]{24,}\b/g, (value) =>
+    .replace(
+      /(\buse\s+["'\x60]?)([^\s"'\x60,;<>]+)(?=["'\x60]?\s+as\s+(?:the\s+)?password\b)/gi,
+      (all, prefix, value) =>
+        literal(value) && (password(value) || /^\d{6,}$/.test(value)) ? prefix + REMOVED : all,
+    )
+    .replace(/\b[A-Za-z0-9_-]{18,}\b/g, (value) =>
       /[a-z]/.test(value) &&
       /[A-Z]/.test(value) &&
       /\d/.test(value) &&
-      !/^[a-f0-9-]{36}$/i.test(value)
+      !/^[a-f0-9]+$|^[a-f0-9-]{36}$/i.test(value)
         ? REMOVED
         : value,
     );

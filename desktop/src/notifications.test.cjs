@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const Module = require('node:module');
 const { join } = require('node:path');
 
-const modulePath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'notifications.js');
+const modulePath = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'notifications.js');
 const load = Module._load;
 Module._load = (request, parent, ...rest) => {
   if (parent?.filename === modulePath) {

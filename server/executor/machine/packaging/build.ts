@@ -1,3 +1,4 @@
+import { STAFF_LAUNCHER } from '../../../installation/commands.ts';
 import {
   chmod,
   cp,
@@ -15,7 +16,11 @@ import { create as create_tar } from 'tar';
 import { hash_archive, write_hardlinks_as_files } from '../../../environments/release/archive.ts';
 import { digest_machine_build } from '../../../environments/release/machine_identity.ts';
 import { ARCHIVE_GZIP_LEVEL } from '../../../environments/release/configuration.ts';
-import { checked_source, export_app } from '../../../environments/release/build.ts';
+import {
+  checked_source,
+  check_packaged_node,
+  export_app,
+} from '../../../environments/release/build.ts';
 import type { ReleaseExecution } from '../../../environments/release/contracts.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
 import { add_mac_helper } from '../../../memory/release_programs.ts';
@@ -69,7 +74,9 @@ export async function assemble_mac_runtime(
   await export_app(checked, runtime, true, execution);
   await chmod(runtime, 0o755);
   await add_mac_helper(runtime, execution);
-  return { output, ...(await complete_mac_runtime(runtime, options)) };
+  const built = await complete_mac_runtime(runtime, options);
+  await check_packaged_node(runtime, execution);
+  return { output, ...built };
 }
 /** Adds the files that only a Mac has to the files that every package has. */
 export async function complete_mac_runtime(
@@ -89,6 +96,7 @@ export async function complete_mac_runtime(
     verbatimSymlinks: true,
   });
   await mkdir(join(runtime, 'bin'));
+  await writeFile(join(runtime, 'bin/staff'), STAFF_LAUNCHER, { mode: 0o755 });
   await writeFile(join(runtime, 'bin/panels'), MAC_RUNTIME_CONSOLE, { mode: 0o755 });
   await writeFile(
     join(runtime, 'mac-runtime.json'),

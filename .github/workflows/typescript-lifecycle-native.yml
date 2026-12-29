@@ -59,7 +59,7 @@ jobs:
     if: >-
       !cancelled() && !inputs.prove_first_install &&
       (github.event_name == 'workflow_dispatch' || (needs.source.result == 'success' && needs.source.outputs.passed != 'true'))
-    name: Linux executor sealed archive and relocation (Node 22)
+    name: Linux executor sealed archive and relocation (Node 26)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -67,9 +67,8 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Build and admit one executor archive without a service or peer
         shell: bash
         run: |
@@ -119,8 +118,8 @@ jobs:
           node --input-type=module <<'EXECUTOR_REQUEST'
           import { realpathSync, writeFileSync } from 'node:fs';
           import { join } from 'node:path';
-          if (process.platform !== 'linux' || process.arch !== 'x64' || !/^22\.(?:1[89]|[2-9][0-9])\./.test(process.versions.node))
-            throw new Error('Linux x64 Node 22 >=22.18 is required');
+          if (process.platform !== 'linux' || process.arch !== 'x64' || !/^26\./.test(process.versions.node))
+            throw new Error('Linux x64 Node 26 is required');
           const root = process.env.EXECUTOR_ROOT;
           writeFileSync(join(root, 'request.json'), JSON.stringify({
             source_root: process.env.GITHUB_WORKSPACE,
@@ -162,7 +161,7 @@ jobs:
     if: >-
       !cancelled() && !inputs.prove_first_install &&
       (github.event_name == 'workflow_dispatch' || (needs.source.result == 'success' && needs.source.outputs.passed != 'true'))
-    name: Darwin arm64 lifecycle, archive, and Worker process ABI (Node 22)
+    name: Darwin arm64 lifecycle, archive, and Worker process ABI (Node 26)
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -170,9 +169,8 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Install ffmpeg, which the Mac runner does not have
         run: |
           brew install ffmpeg
@@ -216,7 +214,7 @@ jobs:
             PLAN_SERVER_LIFECYCLE_LEASE_PATH="$native_tmp/lifecycle.lock" \
             PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_PORT=0 \
             PLAN_DISPATCH_ENABLED=false PLAN_TEST_MODE=1 \
-            NATIVE_EVIDENCE="$native_evidence" PANELS_NATIVE_HOME_TEST=1 \
+            NATIVE_EVIDENCE="$native_evidence" REGULAR_STAFF_NATIVE_HOME_TEST=1 \
             bash --noprofile --norc -euo pipefail <<'NATIVE' 2>&1 | tee "$native_evidence/job.log"
           native_finish() {
             local native_status=$?
@@ -285,7 +283,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: lifecycle-native-darwin-arm64-node-22
+          name: lifecycle-native-darwin-arm64-node-26
           path: ${{ runner.temp }}/lifecycle-native-evidence
           if-no-files-found: warn
 

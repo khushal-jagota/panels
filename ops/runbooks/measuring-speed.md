@@ -8,15 +8,15 @@ The scripts in `scripts/measure/` measure how fast Regular Staff is. They are no
 cd scripts/measure && npm ci          # Playwright 1.65.1, the version that tests/e2e pins
 ```
 
-Browser scripts use Playwright's headless shell only. If a machine has another Playwright install, set `PANELS_PLAYWRIGHT=<folder of that playwright>` to use it. Node 22 or later runs everything (it runs `.ts` directly).
+Browser scripts use Playwright's headless shell only. If a machine has another Playwright install, set `REGULAR_STAFF_PLAYWRIGHT=<folder of that playwright>` to use it. Node 26 runs everything (it runs `.ts` directly).
 
 ## Pick the server
 
 | Setting | Meaning |
 |---|---|
-| `PANELS_URL` | Server to measure. Default: live. A scratch server is `http://127.0.0.1:<port>`. |
-| `MEASURE_DIR` | Folder for inputs and results. Default: `$TMPDIR/panels-measure`. |
-| `PANELS_ALLOW_WRITES=1` | Lets the browser harness send writes. Refused unless the server is on 127.0.0.1. |
+| `REGULAR_STAFF_URL` | Server to measure. Default: live. A scratch server is `http://127.0.0.1:<port>`. |
+| `MEASURE_DIR` | Folder for inputs and results. Default: `$TMPDIR/regular-staff-measure`. |
+| `REGULAR_STAFF_ALLOW_WRITES=1` | Lets the browser harness send writes. Refused unless the server is on 127.0.0.1. |
 
 **The guard.** `lib.cjs` blocks every request that is not a GET and counts it (`blocked` in the output). Opening a conversation sends a "mark as read" write, so without the guard a run against live marks real messages as read. The guard is on unless the two settings above allow writes on a local server. All other scripts send GET only.
 
@@ -24,7 +24,7 @@ Browser scripts use Playwright's headless shell only. If a machine has another P
 
 ```bash
 scripts/measure/scratch_server.sh start $TMPDIR/scratch 8811 [checkout]   # prints the PID. Startup takes about a minute.
-PANELS_URL=http://127.0.0.1:8811 node scripts/measure/probe.cjs
+REGULAR_STAFF_URL=http://127.0.0.1:8811 node scripts/measure/probe.cjs
 scripts/measure/scratch_server.sh stop $TMPDIR/scratch                    # stops the recorded PID only
 rm -rf $TMPDIR/scratch                                                    # delete the copy
 ```
@@ -47,7 +47,7 @@ Never use port 8767 (live). A scratch server on a copy has the same data size as
 | `eq.mjs [checkout]` | The replay gives the same charts as live, character for character. Run it with the changed code. | `node eq.mjs ../..` |
 | `journal.cjs`, `journal2.cjs [slow.log]` | The server's `slow_task` journal: charts reads and stalls per hour; other slow tasks apart from the charts read. VPS 1 only. | see below |
 
-`bench.mjs` and `eq.mjs` import the chart code of the checkout that holds the scripts. Set `PANELS_CHECKOUT=<folder>` to replay another checkout, for example the commit before a fix.
+`bench.mjs` and `eq.mjs` import the chart code of the checkout that holds the scripts. Set `REGULAR_STAFF_CHECKOUT=<folder>` to replay another checkout, for example the commit before a fix.
 
 Journal input, on VPS 1 (the Mac has no journal):
 

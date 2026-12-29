@@ -2,9 +2,16 @@ import { ClaudeUsageAdapter } from './runtime/allowance_usage.ts';
 import { conversation_settings } from '../core/environment.ts';
 import { claude_manifest } from './manifest.ts';
 import { parse_backend_instance_id } from '../core/identity.ts';
-import type { ExecutorDriver } from '../core/executor.ts';
+import type {
+  ExecutorCatalogCustody,
+  ExecutorDriver,
+  ExecutorDriverHost,
+} from '../core/executor.ts';
 import { create_claude_backend_child_factory } from './runtime/adapter.ts';
-import { ClaudeModelCatalogUnavailable } from './runtime/contracts.ts';
+import {
+  ClaudeModelCatalogUnavailable,
+  type ClaudeModelCatalogSource,
+} from './runtime/contracts.ts';
 import {
   probe_claude_model_catalog,
   ClaudeModelCatalogUnavailable as NativeClaudeUnavailable,
@@ -19,12 +26,31 @@ import { a_logout_can_end_a_login_of } from './runtime/login.ts';
 import { answer_claude_question } from './runtime/question.ts';
 import { read_claude_usage } from './runtime/usage.ts';
 
+export const claude_machine_models =
+  (host: ExecutorDriverHost, custody: ExecutorCatalogCustody): ClaudeModelCatalogSource =>
+  (executable, card_signal) =>
+    custody.probe(async (signal) => {
+      try {
+        return await probe_claude_model_catalog(executable, host.one_shot_children, {
+          signal: card_signal ? AbortSignal.any([signal, card_signal]) : signal,
+          stop_options: () => custody.stop_options(),
+          environment: host.environment,
+          home_sign_in: host.home_sign_in,
+        });
+      } catch (error) {
+        if (error instanceof NativeClaudeUnavailable)
+          throw new ClaudeModelCatalogUnavailable(error.message, { cause: error });
+        throw error;
+      }
+    });
+
 export const claude_executor: ExecutorDriver = {
   can_share_a_login: a_logout_can_end_a_login_of,
   answer_question: answer_claude_question,
   child_factory(host) {
     return create_claude_backend_child_factory(
       {
+        staff_command: host.shell_commands?.staff_command,
         claude_executable: host.executable,
         home_sign_in: host.home_sign_in,
         environment_overrides: [
@@ -66,21 +92,7 @@ export const claude_executor: ExecutorDriver = {
               },
       },
       status: create_claude_status({
-        catalog: (executable, card_signal) =>
-          custody.probe(async (signal) => {
-            try {
-              return await probe_claude_model_catalog(executable, host.one_shot_children, {
-                signal: card_signal ? AbortSignal.any([signal, card_signal]) : signal,
-                stop_options: () => custody.stop_options(),
-                environment: host.environment,
-                home_sign_in: host.home_sign_in,
-              });
-            } catch (error) {
-              if (error instanceof NativeClaudeUnavailable)
-                throw new ClaudeModelCatalogUnavailable(error.message, { cause: error });
-              throw error;
-            }
-          }),
+        catalog: claude_machine_models(host, custody),
         environment: host.environment,
         home_sign_in: () => host.home_sign_in,
         missing_sandbox_tools: () =>

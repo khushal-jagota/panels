@@ -1,6 +1,7 @@
 import { usedOnAnotherDay } from "../src/lib/phone/installedApp.svelte";
 import { showStoppedCard } from "../src/lib/connections/stopped";
 import { wrappedCard } from "../src/lib/wrapped/month.svelte";
+import { releasePageCard, RELEASE_PAGE_HREF } from "../src/lib/updates/releasePage.svelte";
 import { sidebarQueue, sidebarRequests, type SidebarCard } from "../src/lib/sidebarCards";
 import { offerTimeLeft } from "../src/lib/stickers/offer";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -54,7 +55,7 @@ function setupRequests(press: () => void) {
 }
 
 describe("the update cover and sidebar", () => {
-  it("shows one sidebar card through an outage, an update, dismissal and completion on another device, dates the sticker offer, and carries a month from its offer to its page", () => {
+  it("shows one sidebar card through an outage, an update, dismissal and completion on another device, dates the sticker offer, and carries a month from its offer to its page", async () => {
     const failed = at("failed", { attempt, allowed_actions: ["retry"] });
     expect(updatePresentation({ ...base, status: undefined }).state).toBeNull();
     expect(updatePresentation({ ...base, status: at("not_checked") }).state).toBeNull();
@@ -62,6 +63,9 @@ describe("the update cover and sidebar", () => {
     expect(updatePresentation({ ...base, covered: true }).state).toBeNull();
     // An app too old for its home needs the update card, even with no server update and newer screens waiting.
     expect(updatePresentation({ ...base, status: at("up_to_date"), pageIsBehind: true, appTooOld: true }).state).toBe("app_too_old");
+    const linux = updateCard("app_too_old", undefined, null, false, false);
+    expect(linux.action).toBeUndefined();
+    expect(linux.statusAction).toBeUndefined();
     expect(updateCard("app_too_old", undefined)).toMatchObject({ title: "Update Regular Staff", action: "Update", statusAction: "install" });
     expect(updatePresentation({ ...base, connection: "unreachable" })).toEqual({ state: "unreachable" });
     const press = vi.fn();
@@ -160,6 +164,26 @@ describe("the update cover and sidebar", () => {
     ready.press!();
     expect(openPage).toHaveBeenCalledWith("2026-12");
 
+    // The page of a release: in place of the short receipt, behind a problem or a version, and gone from the press on.
+    const sent = vi.fn().mockResolvedValue(new Response("{}", { headers: { "content-type": "application/json" } }));
+    const location = { hash: "", href: "http://home/", origin: "http://home" };
+    vi.stubGlobal("fetch", sent);
+    vi.stubGlobal("window", Object.assign(Object.create(globalThis), { location }));
+    const updated = (attempt_id: string, waits = true) => at("up_to_date", { attempt: { ...attempt, attempt_id, state: "done" }, release_page: { release: "2", line: "Calmer reviews.", waits } });
+    expect(releasePageCard(updated("n1", false), "done")).toBeNull();
+    expect(releasePageCard(at("up_to_date", { attempt: { ...attempt, state: "done" }, release_page: null }), "done")).toBeNull();
+    for (const state of ["available", "failed", "unreachable"] as const) expect(releasePageCard(updated("n1"), state)).toBeNull();
+    const news = releasePageCard(updated("n1"), "done")!;
+    const sixth = open();
+    sixth.show([computer, news]);
+    vi.advanceTimersByTime(60_000);
+    expect(get(sixth)).toBe(news);
+    news.press!();
+    expect(location.hash).toBe(RELEASE_PAGE_HREF);
+    await vi.waitFor(() => expect(sent.mock.calls[0]?.[0]).toBe("/api/updates/attempts/n1/release-page-seen"));
+    expect(releasePageCard(updated("n1"), "done")).toBeNull();
+    expect(releasePageCard(updated("n2"), null)).toMatchObject({ line: "Calmer reviews." });
+
     // The invitation to install waits for the second day on which this browser opens the app.
     const days = new Map<string, string>();
     const browser = { getItem: (key: string) => days.get(key) ?? null, setItem: (key: string, value: string) => void days.set(key, value) };
@@ -174,7 +198,12 @@ describe("the update cover and sidebar", () => {
     const stopping = at("updating", { attempt: { ...attempt, state: "installing", step: "pausing" } });
     expect(desktopUpdateCover({ ...away, status: stopping }, null)?.step).toBe("restarting");
     expect(desktopUpdateCover({ ...away, status: stopping, serverAnswers: true }, null)?.step).toBe("pausing");
-    // A machine failure after a good server update must not say that Panels could not go back.
+    const issue = { phase: "check_issue", retry: true, detail: "Two checks failed." } as const;
+    expect(desktopUpdateCover({ ...issue, status: at("not_checked") }, null))
+      .toMatchObject({ lead: "Your work is safe.", detail: "Regular Staff will check again automatically." });
+    expect(desktopUpdateCover({ ...issue, status: at("check_unavailable", { detail: "Release refused." }) }, null)?.lead)
+      .toBe(issue.detail);
+    // A machine failure after a good server update must not say that Regular Staff could not go back.
     const serverDone = at("up_to_date", { attempt: { ...attempt, state: "done" } });
     const nativeFailed = { phase: "failed", detail: "x", restored: false, retry: true, mac: false } as const;
     expect(desktopUpdateCover({ ...nativeFailed, status: serverDone }, null)?.lead).toBe("");

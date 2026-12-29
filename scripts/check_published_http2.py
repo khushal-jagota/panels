@@ -1,4 +1,4 @@
-"""Require HTTP/2 from the explicitly configured published Panels origin."""
+"""Require HTTP/2 from the explicitly configured published Regular Staff origin."""
 
 from __future__ import annotations
 

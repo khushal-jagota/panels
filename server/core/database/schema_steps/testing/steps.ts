@@ -1,6 +1,9 @@
 import { PYTHON_BASELINE_SEED } from '../baseline.ts';
 import type { SchemaStep } from '../contracts.ts';
 
+// These tests replay every migration, so their work grows with the schema.
+export const FULL_SCHEMA_TIMEOUT_MS = 20_000;
+
 export const BASELINE_SEED = PYTHON_BASELINE_SEED;
 
 export const probe_step: SchemaStep = {

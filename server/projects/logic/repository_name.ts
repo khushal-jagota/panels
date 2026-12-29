@@ -15,7 +15,7 @@ export function repository_folder_name(repository_url: string, others: readonly 
     .replace(/\.git$/i, '')
     .split(/[/:]/)
     .at(-1)!;
-  // A name must not start with a period, because Git and Panels hide such folders.
+  // A name must not start with a period, because Git and Regular Staff hide such folders.
   const base = last.replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '') || 'repository';
   const taken = new Set([...TAKEN, ...others].map((name) => name.toLowerCase()));
   let name = base;

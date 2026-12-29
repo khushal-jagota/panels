@@ -1,3 +1,5 @@
+import type { ShellCommands } from '../../../drivers/core/executor.ts';
+import { shell_commands } from '../staff.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
 import { backend_executable_path } from '../../../conversation/snapshot/environment.ts';
 import { SHUTDOWN_GRACE_SECONDS, SHUTDOWN_HARD_SECONDS } from '../../../lifecycle/configuration.ts';
@@ -21,10 +23,13 @@ export function production_bindings(
   environment: Readonly<NodeJS.ProcessEnv>,
   drivers: readonly LoadedExecutorDriver[],
   replacing: () => void = () => {},
+  commands?: ShellCommands,
 ): MachineHostBindings {
   return {
+    staff_command: commands?.staff_command,
     adapters: (owners) =>
       create_machine_adapter_host({
+        shell_commands: commands,
         ...owners,
         drivers,
         executor_root: configuration.paths.root,
@@ -138,6 +143,7 @@ export async function run_machine_service(
           environment,
           await load_executor_drivers(BUILT_IN_DRIVERS, configuration.executor_id),
           replacing,
+          await shell_commands(environment, configuration.panels_server_url),
         ),
         exiting,
       },

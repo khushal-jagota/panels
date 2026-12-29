@@ -208,7 +208,7 @@
   .line--failed .words { flex-basis:100%; }
   .line :global(.button) { height:26px; padding:0 7px; font-size:var(--type-small); }
   .line :global(.button:last-child) { margin-right:-7px; }
-  .spinner { flex:none; box-sizing:border-box; width:13px; height:13px; border:1.5px solid var(--border-hover); border-top-color:var(--tone-primary); border-radius:50%; animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .spinner { flex:none; box-sizing:border-box; width:13px; height:13px; border:1.5px solid var(--border-hover); border-top-color:var(--tone-primary); border-radius:50%; animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .answer { display:flex; align-items:flex-start; gap:var(--space-2); padding:0 0 8px 8px; color:var(--tone-primary); font-size:var(--type-row); line-height:20px; }
   .answer p { flex:1; min-width:0; margin:2px 0; text-wrap:pretty; overflow-wrap:anywhere; }
   .answer :global(.button) { height:24px; }

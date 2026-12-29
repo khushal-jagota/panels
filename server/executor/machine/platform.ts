@@ -14,7 +14,7 @@ import type { FileVersion } from './file_metadata.ts';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS } from '../configuration.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
-import { INSTALLED_NAMES } from '../../installation/names.ts';
+import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
 import {
   joined_machine_job,
   MAC_RUNTIME_LAUNCHER_APP,
@@ -194,7 +194,7 @@ function darwin_entry_status(parent: number, name: string): Buffer {
   require_relative_component(name);
   if (process.platform !== 'darwin' || !['x64', 'arm64'].includes(process.arch))
     throw new Error('Relative entry metadata requires the Darwin LP64 ABI');
-  // struct stat is 144 bytes: dev_t at 0, mode_t at 4 and ino64_t at 8.
+  // struct stat is 144 bytes: dev_t at 0, mode_t at 4, ino64_t at 8 and uid_t at 16.
   const bytes = Buffer.alloc(144);
   const symbol = process.arch === 'x64' ? 'fstatat$INODE64' : 'fstatat';
   let fstatat = functions.get(symbol);
@@ -211,6 +211,7 @@ export function stat_darwin_entry(parent: number, name: string) {
     dev: bytes.readUInt32LE(0),
     ino: Number(bytes.readBigUInt64LE(8)),
     mode: bytes.readUInt16LE(4),
+    uid: bytes.readUInt32LE(16),
   };
 }
 /** Match Node's bigint fstat version without opening the entry or following a symlink. */
@@ -233,6 +234,12 @@ export function mkdir_relative(parent: number, name: string, mode = 0o700): void
   const mode_type = native_platform() === 'darwin' ? 'uint16_t' : 'unsigned int';
   const mkdirat = native(`int mkdirat(int dirfd, const char *path, ${mode_type} mode)`);
   checked('mkdirat', () => mkdirat(parent, native_path_argument(name), mode));
+}
+/** Darwin changes the entry itself, never the target of a link. */
+export function chmod_relative(parent: number, name: string, mode: number): void {
+  require_relative_component(name);
+  const fchmodat = native('int fchmodat(int dirfd, const char *path, uint16_t mode, int flags)');
+  checked('fchmodat', () => fchmodat(parent, native_path_argument(name), mode, 0x20));
 }
 const unlinkat_signature = 'int unlinkat(int dirfd, const char *path, int flags)';
 export function unlink_relative(parent: number, name: string, missing_ok = false): void {
@@ -378,6 +385,14 @@ function rename_relative_arguments(
     target_parent,
     native_path_argument(target),
   ] as const;
+}
+/** Publish a complete command without overwriting an existing name. */
+export function link_relative(parent: number, source: string, target: string): void {
+  const args = rename_relative_arguments(parent, source, parent, target);
+  const linkat = native(
+    'int linkat(int oldfd, const char *oldpath, int newfd, const char *newpath, int flags)',
+  );
+  checked('linkat', () => linkat(...args, 0));
 }
 export function rename_relative(
   source_parent: number,
@@ -717,14 +732,25 @@ const MAC_SUPERVISOR_BOOTSTRAP = 'supervisor/server/executor/mac/entrypoint.ts';
 export const MAC_APP_NAME = INSTALLED_NAMES.mac_joined_machine_app.newest;
 const MAC_BUNDLE_ID = 'com.panels.executor.typescript.app';
 export { MAC_RUNTIME_LAUNCHER_APP };
-export function mac_installation_paths(home: string) {
+export function mac_joined_machines(home: string) {
+  return every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map((folder) =>
+    mac_installation_paths(home, join(home, folder)),
+  );
+}
+export function mac_installation_paths(home: string, selected_root?: string) {
   if (!isAbsolute(home) || home.includes('\0'))
     throw new Error('Mac installation HOME must be absolute.');
   const install = join(home, MAC_INSTALL_DIRECTORY);
-  const supervisor = join(install, 'supervisor'),
-    state = darwin_executor_root(home);
+  const supervisor = join(install, 'supervisor');
+  const roots = every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map((folder) =>
+    join(home, folder),
+  );
+  const index = selected_root ? roots.indexOf(selected_root) : -1;
+  const state = roots[index] ?? darwin_executor_root(home);
   const app = join(home, 'Applications', MAC_APP_NAME);
-  const job = INSTALLED_NAMES.mac_joined_machine_job.newest;
+  const job =
+    every_form(INSTALLED_NAMES.mac_joined_machine_job)[index] ??
+    INSTALLED_NAMES.mac_joined_machine_job.newest;
   return {
     home,
     install,

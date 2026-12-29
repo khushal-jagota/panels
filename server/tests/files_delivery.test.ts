@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { fixture, fixture_path, create } from './ticket_fixture.ts';
 import { createApp } from '../app.ts';
+import type { Invocation } from '../cli/contracts.ts';
+import { find_artifact } from '../cli/proposal_files.ts';
 import { loadConfig } from '../core/config.ts';
 import { mountStatic } from '../core/http/static.ts';
 import { routes } from '../files/routes.ts';
@@ -103,6 +105,14 @@ test('inline managed files retain byte validators and their owner boundary', asy
     expect(outsideOwner.statusCode).toBe(404);
     const unsafe = await app.inject({ url: `/files/tickets/${ticket.id}/site%252findex.html` });
     expect(unsafe.statusCode).toBe(404);
+    // A proposal takes files only from its artifacts folder. A link inside the folder is fine.
+    symlinkSync('index.html', join(site, 'inside.html'));
+    const caller = { environment: { PLAN_TICKET_ARTIFACTS_DIR: site } } as unknown as Invocation;
+    const find = (name: string) => find_artifact(caller, ticket.id, `artifacts/${name}`);
+    expect(find('index.html')).toBe(document);
+    expect(find('inside.html')).toBe(join(site, 'inside.html'));
+    expect(find('escape.html')).toBeNull();
+    expect(find('../outside.html')).toBeNull();
   } finally {
     await app.close();
   }
@@ -312,6 +322,12 @@ test('a chat preview follows the published file version and remains private', as
     expect(first.headers['x-panels-chat-preview']).toBe('ready');
     expect(first.rawPayload.readUInt32BE(16)).toBe(640);
     expect(first.rawPayload.readUInt32BE(20)).toBe(320);
+    // A card cannot use a poster from the chat cache in place of an animation.
+    const card = preview + '?card=1';
+    const copy = await app.inject(card);
+    expect(copy.headers['content-type']).toBe('image/png');
+    expect(copy.rawPayload[25]).toBe(6); // RGBA
+    expect((await app.inject(card)).headers.etag).toBe(copy.headers.etag);
     expect((await app.inject(original)).rawPayload).toEqual(before);
 
     const validators = { 'if-none-match': String(first.headers.etag) };
@@ -329,6 +345,26 @@ test('a chat preview follows the published file version and remains private', as
     const second = await app.inject({ url: preview, headers: validators });
     expect(second.statusCode).toBe(200);
     expect(second.rawPayload.equals(first.rawPayload)).toBe(false);
+
+    const animation = spawnSync('ffmpeg', [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc=s=32x32',
+      '-frames:v',
+      '2',
+      '-threads',
+      '1',
+      '-f',
+      'apng',
+      'pipe:1',
+    ]);
+    expect(animation.status, animation.stderr.toString()).toBe(0);
+    writeFileSync(image, animation.stdout);
+    expect((await app.inject(card)).statusCode).toBe(415);
+    expect((await app.inject(original)).rawPayload).toEqual(animation.stdout);
 
     const unreadable = Buffer.from('An invalid PNG remains downloadable.');
     writeFileSync(image, unreadable);

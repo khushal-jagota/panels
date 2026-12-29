@@ -1,3 +1,5 @@
+import { update_home_command } from '../../../installation/commands.ts';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -302,7 +304,7 @@ it('a failing step restores the backup before the previous app starts', async ()
 
 it('a failed snapshot leaves the app unchanged and starts it again', async () => {
   // The service is already stopped when the snapshot runs. A failure there must not
-  // leave Panels down, swap the app, or restore anything.
+  // leave Regular Staff down, swap the app, or restore anything.
   const { root, request, attempt } = installation('panels-snapshot-failure-', null);
   try {
     createDatabaseFromSeed(request.database, BASELINE_SEED, () => {}).close();
@@ -593,6 +595,35 @@ it('an update corrects the installed service files, keeps the settings of the VP
     ] as const)
       writeFileSync(path, text);
 
+    const bin = join(account, '.local/bin');
+    const vps = join(account, 'Deployments/Panels/current');
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(join(vps, 'app/bin'), { recursive: true });
+    const panels = join(bin, 'panels'),
+      staff = join(bin, 'staff');
+    writeFileSync(
+      panels,
+      readFileSync(new URL('../../../../ops/panels-environments/panels', import.meta.url)),
+      { mode: 0o755 },
+    );
+    const run = (path: string) =>
+      execFileSync(path, ['--help'], { env: { HOME: account }, encoding: 'utf8' });
+    const version = (name: string) =>
+      writeFileSync(join(vps, 'app/bin/panels'), '#!/bin/sh\necho ' + name + ' "$@"\n', {
+        mode: 0o755,
+      });
+    version('old');
+    assert.equal(run(panels), 'old --help\n');
+    update_home_command(account, root);
+    assert(!existsSync(staff));
+    version('new');
+    update_home_command(account, vps);
+    assert.equal(run(staff), 'new --help\n');
+    version('old');
+    assert.equal(run(staff), run(panels));
+    version('new');
+    update_home_command(account, vps);
+    assert.equal(run(staff), 'new --help\n');
     // A release without this entry, such as a revert, installs and leaves the files alone.
     await effects.correct_services!();
     assert.equal(readFileSync(unit, 'utf8'), installed);

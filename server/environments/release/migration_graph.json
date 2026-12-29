@@ -453,6 +453,15 @@
     "ts_20270226_wrapped_months": [
       "ts_20270225_finished_messages"
     ],
+    "ts_20270227_working_text": [
+      "ts_20270226_wrapped_months"
+    ],
+    "ts_20270228_conversation_machine_index": [
+      "ts_20270227_working_text"
+    ],
+    "ts_20270301_memory_imports": [
+      "ts_20270228_conversation_machine_index"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

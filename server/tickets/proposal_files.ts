@@ -1,6 +1,6 @@
 /**
  * The files behind proposals in parts. An agent sends them first, on the route that files in
- * messages use. Panels then keeps its own copies under `files/proposal-files/`, outside the Ticket
+ * messages use. Regular Staff then keeps its own copies under `files/proposal-files/`, outside the Ticket
  * folder, so an approved card stays as it was when that folder is cleared.
  */
 import { linkSync, mkdirSync, readFileSync } from 'node:fs';

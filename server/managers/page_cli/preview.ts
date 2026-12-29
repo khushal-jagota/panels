@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../../cli/command_name.ts';
 import { join } from 'node:path';
 import type { Page, Route, WebSocketRoute } from 'playwright-core';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
@@ -178,7 +179,7 @@ export async function run_page_preview(invocation: Invocation): Promise<CommandR
   const { hash, label } = target_hash(values);
   if (!hash)
     fail_validation(invocation, 'Use exactly one of --manager ID or --chief.', {
-      recovery: 'panels page preview --help',
+      recovery: `${CLI_COMMAND} page preview --help`,
     });
   const preview = await open_web_preview(invocation);
   const files: string[] = [];

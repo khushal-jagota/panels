@@ -1,5 +1,5 @@
 // Adapted from Gitleaks v8.28.0 config/gitleaks.toml (MIT, see THIRD_PARTY_NOTICES.md).
-// Text rules only. Panels handles generic assignments and private keys in secrets.ts.
+// Text rules only. Regular Staff handles generic assignments and private keys in secrets.ts.
 // Use JS flags and capture indices, and allow punctuation next to a value in prose.
 export const providers: readonly [readonly string[], RegExp][] = [
   // 1password-secret-key

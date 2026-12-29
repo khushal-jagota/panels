@@ -51,8 +51,8 @@ If a piece of work waits for other work to finish, its results and messages wait
 
 Two other things can need you without a card. The sidebar marks both:
 
-- **Errored.** A Worker failed. Open it, read why, and restart it.
-- **Paired.** You and the agent work through this stage together, in its chat. Open the Worker and answer there.
+- **Stuck.** A Worker failed. Open it, read why, and restart it.
+- **With you.** You and the agent work through this stage together, in its chat. Open the Worker and answer there.
 
 ## Where you see it
 

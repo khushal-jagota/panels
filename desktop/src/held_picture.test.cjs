@@ -16,7 +16,7 @@ const electron = {
 };
 const load = Module._load;
 Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
-const { holdOfficePicture } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'held_picture.js'));
+const { holdOfficePicture } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'held_picture.js'));
 
 function officeWindow(newPageShows) {
   const page = Object.assign(new EventEmitter(), { focused: 0, focus() { page.focused += 1; } });

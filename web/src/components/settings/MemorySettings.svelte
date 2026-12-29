@@ -11,7 +11,9 @@
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
   import LessonsNotUsed from "../memory/LessonsNotUsed.svelte";
+  import PastWork from "../memory/PastWork.svelte";
   import MemoryModelRow from "../memory/MemoryModelRow.svelte";
+  import WorkingText from "../memory/WorkingText.svelte";
   import SearchServices from "../memory/SearchServices.svelte";
   import SegmentedControl from "../SegmentedControl.svelte";
   import MemorySources from "../memory/MemorySources.svelte";
@@ -128,7 +130,9 @@
         {#if setup === "starting" || view.activity === "starting"}<SettingsRow label={view.programs_download?.downloaded_bytes != null ? downloadWords(view)! : setup === "starting" ? "Turning on" : "Starting"}>{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
         <SettingsSwitchRow label="Learn from my work" description="Off stops the whole memory. Your staff then cannot search it. What it has stays." rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Makes no lessons about jobs and does not change the guidance. It still keeps notes of finished work." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
+        <WorkingText />
       </SettingsSection>
+      {#if choices.enabled && view.past?.length}<PastWork loads={view.past} refresh={() => memory.refetch()} />{/if}
       <MemorySources />
       <SettingsSection title="What your staff gets without a search">
         <SettingsSwitchRow label="At the start" description="When a conversation starts, and after it is compacted." rowId="memory:start" checked={choices.brings_at_start} save={brings_at_start => save({ brings_at_start })} />
@@ -146,7 +150,7 @@
             value={String(choices.days_between_nights)} onchange={value => void chooseInterval(value)} />{/snippet}
         </SettingsRow>
         <SettingsSwitchRow label="Suggest claims" description="After each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Uses more tokens." rowId="memory:claims" checked={choices.suggests_claims} save={suggests_claims => save({ suggests_claims })} />
-        <LessonsNotUsed />
+        {#if choices.enabled}<LessonsNotUsed />{/if}
       </SettingsSection>
       <SettingsSection title="Tokens">
         {#snippet action()}<SegmentedControl name="Token period" options={[...PERIODS]} bind:value={period.value} />{/snippet}

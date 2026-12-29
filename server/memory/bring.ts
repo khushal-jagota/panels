@@ -1,5 +1,6 @@
 import { canonical_principal } from '../agent_identity/data.ts';
-import type { Database } from '../core/database/contracts.ts';
+import type { Database, ReadSql } from '../core/database/contracts.ts';
+import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
 import type { BroughtPages, Talk } from './contracts.ts';
 import type { Memory } from './memory.ts';
 
@@ -23,7 +24,18 @@ export function bring_memories(context: {
               [caller.id],
             )?.project_id
           : null;
-        return { caller, talk: { ...talk, project_id: project_id ?? null } };
+        return {
+          caller,
+          talk: { ...talk, project_id: project_id ?? null },
+          still_has: says_when_it_forgets(sql, talk) ? talk.brought : talk.brought_today,
+        };
       });
     })) ?? null;
 }
+const says_when_it_forgets = (sql: ReadSql, { conversation_id }: Talk): boolean => {
+  const { backend_key } = sql.get<{ backend_key: string }>(
+    'SELECT backend_key FROM conversations WHERE conversation_id=?',
+    [conversation_id],
+  )!;
+  return built_in_driver_of(backend_key)?.manifest.reports_compaction === true;
+};

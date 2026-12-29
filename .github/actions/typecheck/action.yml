@@ -1,0 +1,52 @@
+name: Check merged sources
+description: Check test limits, inventory and types on the merged tree.
+inputs:
+  approved-head:
+    description: Revision approved for a test limit increase
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Check approval for test limits
+      env:
+        REGULAR_STAFF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        REGULAR_STAFF_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD: ${{ inputs.approved-head }}
+      shell: bash
+      run: node scripts/check-test-limits.mjs
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version-file: .node-version
+    - name: Check release approval and suite selection rules
+      shell: bash
+      run: node --test scripts/check-test-limits.test.mjs scripts/check-scope.test.mjs
+    - name: Record merged source
+      env:
+        REGULAR_STAFF_MERGED_SHA: ${{ github.sha }}
+        REGULAR_STAFF_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      shell: bash
+      run: |
+        checked_sha="$(git rev-parse HEAD)"
+        test "$checked_sha" = "$REGULAR_STAFF_MERGED_SHA"
+        printf 'Merged revision: %s\n' "$checked_sha"
+        printf 'Merged tree: %s\n' "$(git rev-parse 'HEAD^{tree}')"
+        printf 'Comparison base revision: %s\n' "$(git rev-parse HEAD^1)"
+        printf 'Event head revision: %s\n' "$REGULAR_STAFF_HEAD_SHA"
+    - name: Install dependencies
+      shell: bash
+      run: |
+        npm ci --prefix server
+        npm ci --prefix web
+        npm ci --prefix tests/e2e
+    - name: Check screen and browser test inventory
+      shell: bash
+      run: node scripts/check-test-inventory.mjs
+    - name: Check server types
+      shell: bash
+      run: npm --prefix server run check
+    - name: Check browser app types
+      shell: bash
+      run: npm --prefix web run check
+    - name: Check script types
+      shell: bash
+      run: node server/node_modules/typescript/bin/tsc --noEmit -p scripts/tsconfig.json

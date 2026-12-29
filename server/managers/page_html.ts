@@ -1,5 +1,5 @@
 /**
- * The HTML that a page shows. Panels keeps its own copy, as for a proposal, so the page stays as it
+ * The HTML that a page shows. Regular Staff keeps its own copy, as for a proposal, so the page stays as it
  * was saved when the file changes or goes.
  */
 import { createHash } from 'node:crypto';

@@ -32,7 +32,7 @@ class LocalFeedTest(unittest.TestCase):
             with (patch("configure_feed.subprocess.run", side_effect=[found, ok, found, gone, gone, ok, found]) as run,
                   patch("configure_feed.os.kill", side_effect=[None, ProcessLookupError]) as observe,
                   patch("configure_feed.time.sleep")):
-                mac_feed(root, "proof", {"PLAN_UPDATE_REPOSITORY": "qualification/panels"})
+                mac_feed(home, "proof", {"PLAN_UPDATE_REPOSITORY": "qualification/panels"})
             self.assertEqual([call.args[0][1] for call in run.call_args_list],
                              ["print", "bootout", "print", "print", "print", "bootstrap", "print"])
             self.assertEqual([call.args for call in observe.call_args_list], [(1234, 0)] * 2)
@@ -42,13 +42,13 @@ class LocalFeedTest(unittest.TestCase):
             denied = subprocess.CompletedProcess([], 113, "", "Permission denied")
             with patch("configure_feed.subprocess.run", side_effect=[found, ok, denied]) as run:
                 with self.assertRaisesRegex(RuntimeError, "Permission denied"):
-                    mac_feed(root, "proof", {})
+                    mac_feed(home, "proof", {})
             self.assertNotIn("bootstrap", [call.args[0][1] for call in run.call_args_list])
 
             with (patch("configure_feed.subprocess.run", side_effect=[found, ok, found]) as run,
                   patch("configure_feed.time.sleep"), patch("configure_feed.time.monotonic", side_effect=[0, 0, 0, 0, 121])):
                 with self.assertRaisesRegex(TimeoutError, "Timed out reloading"):
-                    mac_feed(root, "proof", {})
+                    mac_feed(home, "proof", {})
             self.assertEqual([call.args[0][1] for call in run.call_args_list], ["print", "bootout", "print"])
 
     def test_serves_only_the_qualification_catalog(self):

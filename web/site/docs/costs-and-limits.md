@@ -35,7 +35,7 @@ All your agents use your account: [[The Boss]], your [[Managers]] and your [[Wor
 
 Your work is safe and waits for you. The agent stops and says that the limit was reached, and when it resets if your AI company says so.
 
-A Worker that stopped this way shows an error and waits for you. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same [[Tickets|Ticket]] and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
+A Worker that stopped this way shows **Stuck** and waits for you. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same [[Tickets|Ticket]] and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
 
 If you cannot wait, choose another model that still has room in the chat with The Boss or a Manager. They can restart the Worker on it for you.
 
@@ -55,5 +55,5 @@ It tells you how much more work you can give out. For another agent, look at the
 
 - **Use a second AI company.** Claude and Codex each have their own limits, so your staff can use both. [[AI accounts]] shows how.
 - **Give simple work a smaller model.** In Settings, you choose the model for The Boss, for Managers and for each type of Worker. A lower reasoning effort, how long the model thinks, uses less too. For Managers and Workers, the choice applies to new ones.
-- **Put the important work first.** If a limit is near, open a Worker that can wait and choose **Move to backlog**. Bring it back after the reset.
+- **Put the important work first.** If a limit is near, open a Worker that can wait and choose **Save for later**. Bring it back after the reset.
 - **Read the plan of a big job.** One sentence from you there shapes all the work that follows. [[Choose what to review]] and [[Write a good Brief]] help.

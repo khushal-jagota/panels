@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { linuxDesktop, computer } from "./computer";
   import { desktopBridge } from "./bridge";
 
   /** Whether this Mac app can look for a home on Tailscale. Apps before bridge version 5 cannot. */
@@ -87,7 +88,7 @@
 {/snippet}
 
 {#if search?.kind === "searched" && homes.length > 0}
-  <OfficeStep name="find" title="Connect to your Regular Staff." lead="Everything stays there, and this Mac shows it." onback={connecting ? undefined : onback}>
+  <OfficeStep name="find" title="Connect to your Regular Staff." lead={`Everything stays there, and this ${computer} shows it.`} onback={connecting ? undefined : onback}>
     {#if homes.length === 1}
       <div class="home">{@render homeCard(homes[0]!)}</div>
     {:else}
@@ -111,19 +112,20 @@
 {:else if search?.kind === "searched"}
   {@const account = search.account}
   <OfficeStep name="find" title="No Regular Staff found yet." {onback}>
-    {#snippet lead()}This Mac is signed in to Tailscale as <b>{account}</b>.{/snippet}
+    {#snippet lead()}This {computer} is signed in to Tailscale as <b>{account}</b>.{/snippet}
     <ol class="checks">
       <li>Is the computer with your Regular Staff on, with Tailscale on?</li>
-      <li>Is it signed in to Tailscale with the same account as this Mac?</li>
+      <li>Is it signed in to Tailscale with the same account as this {computer}?</li>
     </ol>
     {#snippet buttons()}
-      <button type="button" class="button button--primary" onclick={() => void desktopBridge().openTailscaleApp?.()}>Switch Tailscale account</button>
+      {#if linuxDesktop}<p>To switch accounts, run sudo tailscale login in Terminal. This can require an administrator password.</p>
+      {:else}<button type="button" class="button button--primary" onclick={() => void desktopBridge().openTailscaleApp?.()}>Switch Tailscale account</button>{/if}
       {#if oncancel}<button type="button" class="button button--secondary" onclick={oncancel}>Cancel</button>{/if}
     {/snippet}
     {#snippet after()}{@render lookingAndAddress("Regular Staff keeps looking")}{/snippet}
   </OfficeStep>
 {:else if search?.kind === "unavailable"}
-  <OfficeStep name="find" title="Regular Staff cannot look on Tailscale." lead="This Mac could not read its list of Tailscale devices." {onback}>
+  <OfficeStep name="find" title="Regular Staff cannot look on Tailscale." lead={`This ${computer} could not read its list of Tailscale devices.`} {onback}>
     {@render lookingAndAddress("Regular Staff keeps trying")}
     {#snippet buttons()}{#if oncancel}<button type="button" class="button button--secondary" onclick={oncancel}>Cancel</button>{/if}{/snippet}
   </OfficeStep>

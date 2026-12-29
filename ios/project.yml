@@ -53,6 +53,18 @@ targets:
       - path: ../web/src/lib/proposalCard/insideFrame.css
         buildPhase: resources
         group: ProposalCard
+      - path: ../assets/tokens.css
+        buildPhase: resources
+        group: ProposalCard
+      - path: ../web/src/lib/proposalCard/frameNames.json
+        buildPhase: resources
+        group: ProposalCard
+      - path: ../web/src/lib/proposalCard/frameParts.css
+        buildPhase: resources
+        group: ProposalCard
+      - path: ../web/src/lib/proposalCard/fold.css
+        buildPhase: resources
+        group: ProposalCard
       - path: ../web/src/components/proposalCard/card.css
         buildPhase: resources
         group: ProposalCard

@@ -131,7 +131,7 @@ process.on('message', (message: ConnectorMessage) => {
     return void running.finally(() => running_calls.delete(running));
   }
   if (message.kind === 'finish')
-    return void Promise.all([...running_calls]).finally(() => process.disconnect());
+    return void Promise.all([...running_calls]).finally(() => process.disconnect!());
   origin = message.public_origin;
   createConnectorRuntime({
     dataDir: message.directory,

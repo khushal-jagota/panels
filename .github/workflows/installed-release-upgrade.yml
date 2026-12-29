@@ -37,8 +37,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: inputs.system == 'linux'
         with:
           node-version: '22'
+      - name: Keep Node 22 for older Linux machine packages
+        if: inputs.system == 'linux'
+        run: |
+          # The previous installer accepts only a system copy. Older ones search PATH.
+          previous_node=$(readlink -f "$(command -v node)")
+          if [ "$previous_node" != /usr/local/bin/node ]; then
+            sudo ln -sfn "$previous_node" /usr/local/bin/node
+          fi
+          echo "PREVIOUS_LINUX_NODE=$previous_node" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'

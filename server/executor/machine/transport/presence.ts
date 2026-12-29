@@ -177,6 +177,7 @@ export interface MachineLeaseOptions {
   /** What each accepted lease says: do the agents here use the sign-ins of the home? */
   readonly use_home_sign_ins?: (in_use: boolean) => void;
   readonly replaced: () => void;
+  readonly staff_command?: boolean;
   readonly holds_old_server?: boolean;
   readonly mac_sources?: boolean;
   /** The server that this machine knew before the request. */
@@ -275,6 +276,7 @@ export class MachineLeaseLoop {
       brings_ticket_files: true,
       brings_homes: true,
       can_sleep: this.options.can_sleep(),
+      ...(this.options.staff_command ? { staff_command: true } : {}),
       starts_reviewers: true,
       starts_subagents: true,
       removes_itself: true,

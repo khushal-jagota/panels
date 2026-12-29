@@ -17,7 +17,7 @@ import {
   unit_command,
   unit_value,
 } from '../../../installation/service_definition.ts';
-import { INSTALLED_NAMES } from '../../../installation/names.ts';
+import { every_form, INSTALLED_NAMES } from '../../../installation/names.ts';
 import { replace_existing_text } from '../../../environments/updates/attempts.ts';
 import {
   launchd_field,
@@ -30,10 +30,7 @@ import {
   mac_installation_paths,
   plist,
 } from '../platform.ts';
-import {
-  LINUX_EXECUTOR_ENTRYPOINT,
-  LINUX_EXECUTOR_SERVICE_NAME,
-} from '../../../environments/linux_executor/configuration.ts';
+import { LINUX_EXECUTOR_ENTRYPOINT } from '../../../environments/linux_executor/configuration.ts';
 
 import { MACHINE_SERVICE_STOP_TIMEOUT_SECONDS, MACHINE_WORKER_APP_ENV } from '../configuration.ts';
 const linux_control = '/usr/bin/systemctl';
@@ -79,8 +76,8 @@ export async function installed_machine_service(
       .find((line) => line.startsWith('0::'))
       ?.slice(3);
     const label = basename(membership ?? '');
-    if (label !== LINUX_EXECUTOR_SERVICE_NAME && !/^[\w.-]+\.machine\.service$/.test(label))
-      return null;
+    const joined_service = every_form(INSTALLED_NAMES.linux_joined_machine_service).includes(label);
+    if (!joined_service && !/^[\w.-]+\.machine\.service$/.test(label)) return null;
     if (!membership?.includes('/user@' + process.getuid!() + '.service/'))
       throw new Error('The machine does not belong to the account systemd manager.');
     const group = (
@@ -99,17 +96,20 @@ export async function installed_machine_service(
       [...previous.matchAll(/^ExecStart=.+$/gm)].length !== 1
     )
       throw new Error('The installed machine service has different startup inputs.');
-    const start = [process.execPath, join(runtime, LINUX_EXECUTOR_ENTRYPOINT), ...args];
+    const start = [
+      join(runtime, 'node/bin/node'),
+      join(runtime, LINUX_EXECUTOR_ENTRYPOINT),
+      ...args,
+    ];
     // The environment belongs to this installation. All the rest comes from the new release.
     const environment = installed_environment_lines(previous);
-    const candidate =
-      label === LINUX_EXECUTOR_SERVICE_NAME
-        ? joined_machine_unit(start, environment)
-        : home_machine_unit(dirname(dirname(root)), start, environment);
+    const candidate = joined_service
+      ? joined_machine_unit(start, environment)
+      : home_machine_unit(dirname(dirname(root)), start, environment);
     return { label, path, previous, candidate };
   }
 
-  const joined = mac_installation_paths(userInfo().homedir);
+  const joined = mac_installation_paths(userInfo().homedir, root);
   const at_joined_path = root === joined.state;
   const home_root = dirname(dirname(root));
   let label = joined.job;

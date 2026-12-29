@@ -212,6 +212,7 @@ test('a moved home has no machine code service, no new database and fresh held s
     assert(!f.commands.some((command) => command.includes('.machine')));
     assert.equal(f.active.size, 4);
     assert(existsSync(join(f.account, '.local/bin/panels')));
+    assert(existsSync(join(f.account, '.local/bin/staff')));
 
     const first = join(f.base, 'first-home');
     mkdirSync(join(first, 'machine'), { recursive: true });
@@ -235,6 +236,7 @@ test('a moved home has no machine code service, no new database and fresh held s
     assert.deepEqual(readdirSync(f.units), []);
     assert.equal(f.active.size, 0);
     assert(!existsSync(join(f.account, '.local/bin/panels')));
+    assert(!existsSync(join(f.account, '.local/bin/staff')));
     await remove_moved_home(removal, f.deps);
   } finally {
     await f.close();

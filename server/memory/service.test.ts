@@ -256,6 +256,8 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
   let activity: MemoryActivity = 'on';
   let hangs = false;
   let ticket_works_without = false;
+  let working_text: string | null = null;
+  let during_the_lookup = () => {};
   const folder = new MemoryFolder(join(root, 'planner.db'));
   const memory = new MemoryService({
     folder,
@@ -264,19 +266,24 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
       get activity() {
         return activity;
       },
-      bring: (_talk: Talk, with_cards: boolean, limit: AbortSignal) =>
-        hangs
+      use: async () => ({ text: 'Found', is_error: false, notices: [] }),
+      bring: (_talk: Talk, with_cards: boolean, limit: AbortSignal) => {
+        during_the_lookup();
+        return hangs
           ? new Promise((_, reject) => limit.addEventListener('abort', () => reject(limit.reason)))
-          : Promise.resolve({ pages: 1, text: with_cards ? 'cards' : 'pages' }),
+          : Promise.resolve({ pages: 1, text: with_cards ? 'cards' : 'pages' });
+      },
     },
     works_without: () => ticket_works_without,
+    working_text: () => working_text,
   } as unknown as MemoryServiceOptions);
   let reads = 0;
   const brings = (moment: Talk['moment']) =>
     memory
       .bring(() => {
         reads++;
-        return { caller: CHIEF, talk: { conversation_id: 'c', moment, turns: [], brought: [] } };
+        const talk = { conversation_id: 'c', moment, turns: [], brought: [], brought_today: [] };
+        return { caller: CHIEF, talk, still_has: [] };
       })
       .then((brought) => brought?.text ?? null);
   const all = () => Promise.all([brings('start'), brings('after_compaction'), brings('message')]);
@@ -287,6 +294,17 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     // Saved before the switches were there.
     choose({});
     expect(await all()).toEqual(['cards', 'cards', 'pages']);
+    memory.importing = true;
+    expect(await all()).toEqual([null, null, null]);
+    expect((await memory.use({ kind: 'ticket', id: 't' }, 'search', {})).text).toContain(
+      'Go on without it',
+    );
+    memory.import_read_only = true;
+    expect(await all()).toEqual(['cards', 'cards', 'pages']);
+    expect((await memory.use(CHIEF, 'search', {})).text).toBe('Found');
+    expect((await memory.use(CHIEF, 'put_page', {})).is_error).toBe(true);
+    memory.import_read_only = false;
+    memory.importing = false;
     ticket_works_without = true;
     expect(await all()).toEqual([null, null, null]);
     ticket_works_without = false;
@@ -306,8 +324,27 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     const began = performance.now();
     expect(await brings('message')).toBeNull();
     expect(performance.now() - began).toBeLessThan(1400);
-    reads = 0;
+    // How to work with the User is not in GBrain, so it comes also when GBrain is slow or away.
+    working_text = 'how';
+    expect(await brings('message')).toBe('how');
+    hangs = false;
+    expect(await all()).toEqual(['how\n\ncards', 'how\n\ncards', 'how\n\npages']);
+    // The User takes the text away, or turns the memory off, while the pages are looked up.
+    during_the_lookup = () => void (working_text = null);
+    expect(await brings('message')).toBe('pages');
+    working_text = 'how';
+    during_the_lookup = () => choose({ enabled: false });
+    hangs = true;
+    expect(await brings('message')).toBeNull();
+    hangs = false;
+    during_the_lookup = () => {};
+    choose({});
     activity = 'off';
+    expect(await all()).toEqual(['how', 'how', 'how']);
+    choose({ brings_at_start: false });
+    expect(await all()).toEqual([null, null, null]);
+    reads = 0;
+    choose({ enabled: false });
     expect(await all()).toEqual([null, null, null]);
     expect(reads).toBe(0);
   } finally {

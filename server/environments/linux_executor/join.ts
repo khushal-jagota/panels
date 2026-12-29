@@ -1,4 +1,5 @@
 /** One new Linux installation owns its unit until a fresh accepted lease or rollback. */
+import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
 import { lstat, mkdir, mkdtemp, open, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -41,7 +42,6 @@ export function parse_join_request(value: unknown): LinuxExecutorJoinRequest {
     'credential',
     'root',
     'home',
-    'node_executable',
     'isolated_providers',
     'stay_awake_command',
   ];
@@ -116,7 +116,7 @@ function service_environment(
   environment: Readonly<NodeJS.ProcessEnv>,
 ) {
   const service = join_environment(request, environment);
-  service.PATH = linux_executor_path(runtime, request.node_executable, request.home);
+  service.PATH = linux_executor_path(runtime, join(runtime, 'node/bin/node'), request.home);
   return service;
 }
 export async function wait_for_lease(
@@ -139,7 +139,12 @@ export async function wait_for_lease(
     assert_release_execution(execution);
     try {
       const result = await run_release_command(
-        [request.node_executable, join(runtime, LINUX_EXECUTOR_ENTRYPOINT), 'executor', 'health'],
+        [
+          join(runtime, 'node/bin/node'),
+          join(runtime, LINUX_EXECUTOR_ENTRYPOINT),
+          'executor',
+          'health',
+        ],
         {
           environment: health_environment,
           timeout_seconds: JOIN_HEALTH_TIMEOUT_SECONDS,
@@ -172,13 +177,21 @@ export async function install_linux_executor(
   if (request.credential.length !== 43 || !/^[A-Za-z0-9_-]{43}$/.test(request.credential))
     throw new Error('The private machine credential is invalid');
   validate_app_sha(request.revision, 'release revision');
-  for (const path of [request.root, request.home, request.node_executable])
-    absolute_executor_path(path);
+  for (const path of [request.root, request.home]) absolute_executor_path(path);
   if (await exists(request.root))
     throw new Error(`The installation root already exists: ${request.root}`);
   const units = join(request.home, '.config/systemd/user'),
     unit = join(units, LINUX_EXECUTOR_SERVICE_NAME);
-  if (await exists(unit)) throw new Error(`The executor service already exists: ${unit}`);
+  const services = every_form(INSTALLED_NAMES.linux_joined_machine_service);
+  for (const name of services)
+    if (await exists(join(units, name)))
+      throw new Error('The executor service already exists: ' + join(units, name));
+  const data = ambient.XDG_DATA_HOME || join(request.home, '.local/share');
+  for (const folder of every_form(INSTALLED_NAMES.linux_joined_machine_folder)) {
+    const path = join(data, folder);
+    if (path !== request.root && (await exists(path)))
+      throw new Error('Check the existing machine folder at ' + path + ' before joining again.');
+  }
   const environment = join_environment(request, ambient);
   const command = (
     args: readonly string[],
@@ -192,14 +205,16 @@ export async function install_linux_executor(
       scope,
     );
   await command(['show-environment'], 10);
-  const loaded = await command(
-    ['show', LINUX_EXECUTOR_SERVICE_NAME, '--property=LoadState', '--value'],
-    10,
-    execution,
-    true,
-  );
-  if (loaded.code !== 0 || loaded.stdout.trim() !== 'not-found')
-    throw new Error(`The executor service already exists: ${LINUX_EXECUTOR_SERVICE_NAME}`);
+  for (const name of services) {
+    const loaded = await command(
+      ['show', name, '--property=LoadState', '--value'],
+      10,
+      execution,
+      true,
+    );
+    if (loaded.code !== 0 || loaded.stdout.trim() !== 'not-found')
+      throw new Error(`The executor service already exists: ${name}`);
+  }
   assert_release_execution(execution);
   await mkdir(dirname(request.root), { recursive: true, mode: 0o700 });
   assert_release_execution(execution);
@@ -214,7 +229,6 @@ export async function install_linux_executor(
       server_url: home_url,
       revision: request.revision,
       home: request.home,
-      node_executable: request.node_executable,
     };
     const temporary = await mkdtemp(join(tmpdir(), 'panels-join-credential-'));
     let staged_unit: string;

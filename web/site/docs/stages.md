@@ -37,11 +37,11 @@ Say that What Changes comes to you, and it puts the button in the menu. You do n
 
 The stages fit the job. Between Brief and Consequences, a Debugger has Problem Understanding, Root Cause and Proposed Fix, so that the cause is found before a fix is proposed.
 
-## Paired stages
+## Stages that you do together
 
-Some stages are **Paired**. Here the Worker talks with you before it writes the result. It asks, you answer, and you go on until you both know enough. This helps when you do not know yet what you want.
+Some stages say **With you**. Here the Worker talks with you before it writes the result. It asks, you answer, and you go on until you both know enough. This helps when you do not know yet what you want.
 
-A Paired stage needs your answers, also when it is set to No review.
+Such a stage needs your answers, also when it is set to No review.
 
 ## A step that a program does
 
@@ -49,6 +49,6 @@ A stage can also run a command, such as your tests. If a test fails, the Worker 
 
 ## See and change the stages
 
-Open a Worker to see its stages, one in each row, with the result and the Reviewer.
+Open a Worker to see its stages, one in each row, with the result and who reviews it.
 
 To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Task types.

@@ -10,7 +10,7 @@ import { setup } from './conversation_core_fixture.ts';
 
 // Risk: the text of the memory looks like words of the User, a page comes twice, the guide of a step
 // hides what it is about, or a memory that fails stops a message.
-test('the memory goes beside a prompt and a steer, as a row from Panels', async () => {
+test('the memory goes beside a prompt and a steer, as a row from Regular Staff', async () => {
   const bring = vi.fn(async (_talk: Talk): Promise<BroughtPages | null> => ({
     pages: 2,
     text: 'PAGES ONE',
@@ -52,6 +52,7 @@ test('the memory goes beside a prompt and a steer, as a row from Panels', async 
     moment: 'start',
     turns: [{ by: 'user', text: 'Red buttons\nAsk before.' }],
     brought: [],
+    brought_today: [],
     asks_first: true,
   });
   expect(await received()).toMatch(/More Guide.*Regular Staff:.*PAGES ONE/);

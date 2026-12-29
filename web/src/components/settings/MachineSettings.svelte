@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { computer } from "../../desktop/computer";
   import { kept } from "../../lib/keptPage.svelte";
   import { onMount, tick } from "svelte";
   import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing } from "../../desktop/homeSharing";
@@ -272,7 +273,7 @@
 
 <SettingsSheet bind:this={sheet} title={grant ? `Join ${newName.trim()} to Regular Staff` : "Add a machine"} wide={!!grant} scrimCancels onCancel={cancelAdding} data-add-machine>
   {#if share}
-    <p>Other machines reach this Mac through Tailscale. Regular Staff sets it up for you, and restarts once.</p>
+    <p>Other machines reach this {computer} through Tailscale. Regular Staff sets it up for you, and restarts once.</p>
     <div class="settings-actions">
       <Button variant="ghost" onclick={() => void finishAdding()}>Cancel</Button>
       <Button variant="primary" onclick={() => void startHomeSharing("computer")}>Continue</Button>

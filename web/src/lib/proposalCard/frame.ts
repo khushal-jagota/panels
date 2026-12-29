@@ -1,5 +1,5 @@
 /** The sealed page that holds HTML of an agent or an author. It has no login, no storage and no
- *  view of Panels. All that it says is a message, which the page reads with care. */
+ *  view of Regular Staff. All that it says is a message, which the page reads with care. */
 import baseCss from "./insideFrame.css?raw";
 import partsCss from "./frameParts.css?raw";
 import foldCss from "./fold.css?raw";
@@ -26,13 +26,17 @@ export function frameThemeCss(theme: "light" | "dark", wholePage = false, root: 
     ...(wholePage ? [] : PART_TOKENS.map((token) => [token, token] as const))];
   const colours = given.map(([name, token]) => `${name}:${page.getPropertyValue(token).trim()};`);
   const knob = theme === "light" ? "#fff" : "var(--strong)";
-  return `@layer panels{:root{${wholePage ? "" : `color-scheme:${theme}!important;`}--panels-knob:${knob};${colours.join("")}}}`;
+  return `@layer panels{:root{${wholePage ? "" : `color-scheme:${theme}!important;`}--regular-staff-knob:${knob};${colours.join("")}}}`;
 }
 
 /** A page with its own document keeps the look that its writer saw when it opened alone. */
 export const isWholePage = (html: string): boolean => /^\s*(?:<!--(?:(?!-->)[^])*-->\s*)*<(?:!doctype|html)\b/i.test(html);
 /** The height of a whole page counts the margin of its last element. */
 const WHOLE_PAGE_CSS = "body{display:flow-root}";
+
+/** HTML in a bubble ends where its last element ends, and the bubble has the space around it. */
+const LAST = ":nth-last-child(1 of :not(script,style))";
+export const SMALL_PAGE_CSS = `@layer panels{body>${LAST},body>${LAST}>${LAST}{margin-bottom:0}}`;
 
 /** What stands before the HTML of the writer. */
 export const frameStart = (themeCss: string, holds: "part" | "design" | "page"): { attributes: string; styles: string } => ({
@@ -102,7 +106,7 @@ export function pressedAction<Action extends { name: string; label: string }>(sa
 }
 
 /** What a press on a link in a frame opens. HTML of an agent leads to other sites and to pages of
- *  Panels. Only a direct press may open a page. An author's design stands in place of the whole card,
+ *  Regular Staff. Only a direct press may open a page. An author's design stands in place of the whole card,
  *  so it also opens the files that the card names. */
 export function frameLink(href: string, own: { origins: readonly string[]; files: ReadonlySet<string> }):
   { kind: "outside" | "file" | "page"; href: string } | null {

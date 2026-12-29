@@ -26,7 +26,7 @@ export interface DecodedElicitationForm {
 export interface AcpElicitation {
   /** Advertise `elicitation.form` at initialize, so this agent raises interactive questions. */
   readonly advertise_form: boolean;
-  /** Decode a form request into Panels questions, or null when the shape is unsupported. */
+  /** Decode a form request into Regular Staff questions, or null when the shape is unsupported. */
   decode(request: CreateElicitationRequest): DecodedElicitationForm | null;
 }
 

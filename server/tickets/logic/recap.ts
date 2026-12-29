@@ -13,7 +13,7 @@ const prefixes = [
   'source',
   'source_run',
 ];
-const panels_id = new RegExp(
+const regular_staff_id = new RegExp(
   `(?<![\\p{L}\\p{N}_])(?:(?:${prefixes.join('|')})_[${SLUG_ALPHABET}]{8}|claim_[${SLUG_ALPHABET}]{12})(?![\\p{L}\\p{N}_])`,
   'u',
 );
@@ -30,7 +30,7 @@ export function validate_recap(recap: string): void {
       `Recap is ${length} characters. Rewrite it in ${RECAP_MAX_CHARS} or fewer.`,
     );
   const found =
-    panels_id.exec(text)?.[0] ??
+    regular_staff_id.exec(text)?.[0] ??
     uuid.exec(text)?.[0] ??
     [...text.matchAll(hex_run)].find(([value]) => /[0-9]/.test(value) && /[a-f]/i.test(value))?.[0];
   if (found)

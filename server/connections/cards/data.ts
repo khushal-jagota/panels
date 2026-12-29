@@ -64,12 +64,13 @@ export interface PendingSignIn {
   readonly conversation_id: string;
   readonly service: string;
   readonly known_account_id: string | null;
+  readonly created_at: number;
   /** Review can show a question of this conversation. */
   readonly is_live: number;
 }
 export function pending_sign_ins(sql: ReadSql): PendingSignIn[] {
   return sql.all<PendingSignIn>(
-    `SELECT w.card_id,w.conversation_id,json_extract(w.body,'$.card.service') service,
+    `SELECT w.card_id,w.conversation_id,w.created_at,json_extract(w.body,'$.card.service') service,
         (SELECT a.account_id FROM connection_accounts a
           WHERE a.account_id=json_extract(w.body,'$.card.account_id')) known_account_id,
         ${review_takes_questions_of('w.conversation_id')} is_live

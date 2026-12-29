@@ -397,7 +397,7 @@ test('the screens reach the server through the app, and links leave it', async (
       const artifact = page.frame({ name: 'artifact' })!;
       // Each spelling is the same path to the server. The request after them skips the app's forward.
       for (const path of ['/api/machines/home-address', '/api/machines/%68ome-address', '/api/machines\\home-address'])
-        expect(await artifact.evaluate(post, { url: path, body: settings })).toBe('Only the Mac app itself can set the home address');
+        expect(await artifact.evaluate(post, { url: path, body: settings })).toBe(process.platform === 'linux' ? 'Only the desktop app itself can set the home address' : 'Only the Mac app itself can set the home address');
       await artifact.evaluate(([url, body]) => fetch(url!, { method: 'POST', mode: 'no-cors', body }).then(() => undefined, () => undefined),
         [`${server.base}/api/machines/home-address`, JSON.stringify(settings)]);
       const browser = await (await newContext()).newPage();
@@ -484,8 +484,8 @@ test('the screens reach the server through the app, and links leave it', async (
       await browserPage.close();
       const trace = JSON.stringify(await nativeRequests(), null, 2);
       await testInfo.attach('native-stream-requests', { body: trace, contentType: 'application/json' });
-      if (process.env.PANELS_UI_PROOF_DIR)
-        writeFileSync(join(process.env.PANELS_UI_PROOF_DIR, 'native-stream-requests.json'), trace);
+      if (process.env.REGULAR_STAFF_UI_PROOF_DIR)
+        writeFileSync(join(process.env.REGULAR_STAFF_UI_PROOF_DIR, 'native-stream-requests.json'), trace);
       console.log(`DESKTOP_NAVIGATION_AND_CONTROL_MS ${Math.round(performance.now() - started)}`);
     });
 
@@ -706,7 +706,7 @@ test('the native side shows a notification from the server, and a click opens it
     // The native side opened its stream at start, long before this screen is up.
     await page.evaluate(() => (location.hash = '#/settings/notifications'));
     const device = page.locator('[data-settings-row="notifications:device"]');
-    await expect(device).toContainText('This Mac gets the notifications', { timeout: WAIT_MS });
+    await expect(device).toContainText(process.platform === 'linux' ? 'This computer gets alerts only while the app is open' : 'This Mac gets the notifications', { timeout: WAIT_MS });
     await captureSuccess(page, 'desktop-notification-settings.png');
 
     await proposeAsWorker(server, ticketId, 'A proposal for Khushal.');

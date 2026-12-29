@@ -178,7 +178,7 @@ esac
     setup = ["sudo", "sh", str(SCRIPTS / "panels_server_setup.sh"), "--time-zone", "Europe/Berlin"]
     refused = run(*setup, check=False).stdout
     need = re.search(r"This server has no git and no cron\. Install git and cron there first: (.+)", refused)
-    if not need or subprocess.run(["id", "panels"]).returncode == 0:
+    if not need or subprocess.run(["id", "regularstaff"]).returncode == 0:
         sys.exit("The setup must refuse before it makes its user")
     run("sh", "-c", need[1].replace("dnf install", "dnf install -y"))
     for _ in range(2):
@@ -188,8 +188,8 @@ esac
     if "Continue a setup" not in result:
         sys.exit("The second run did not continue")
     healthy(revision("predecessor"), "http://127.0.0.1:8767")
-    wait_for("the crontab line of the machine code", lambda: "com.panels.home.machine.service" in
-             run("sudo", "crontab", "-l", "-u", "panels", check=False).stdout, 60)
+    wait_for("the crontab line of the machine code", lambda: "com.regularstaff.home.machine.service" in
+             run("sudo", "crontab", "-l", "-u", "regularstaff", check=False).stdout, 60)
     run("sudo", "systemctl", "is-active", "crond")
 
 

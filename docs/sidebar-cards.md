@@ -17,7 +17,7 @@ Use the first applicable entry. Break ties in request order.
 
 1. A problem, including a failed machine update.
 2. A new version or a refresh.
-3. Confirmation that a step finished, here or elsewhere.
+3. What has changed after an update, or a confirmation that a step finished, here or elsewhere.
 4. A quiet status notice, such as a saved session.
 5. Setup for this device, then setup for other devices.
 6. Cleanup.
@@ -28,6 +28,10 @@ A Mac app that is too old for its home shows “Update Regular Staff” in place
 A problem or version interrupts at once. After the interruption, the same step can return. Defer the next step until the app opens again. A width change or a new screen keeps the same choice.
 
 Keep the × visible on setup and cleanup steps and on offers, even on touch screens. An offer that runs has none. Dismissal permanently hides that request on the device. Keep the action in Settings. Give each device its own stable request ID. Versions have no ×. A problem has none either, except a stopped connection.
+
+## What has changed
+
+After an update, “What has changed” takes the place of the short “Updated”. Its line and its picture come with the release, and a press opens [the page of the release](what-has-changed.md) on the right. The card stays until somebody opens it or presses the ×. The home saves that beside the update, so the card then leaves each device and stays away after a restart. A release without a page shows “Updated” for eight seconds. The iPhone app always shows “Updated”.
 
 ## A stopped connection
 
@@ -77,4 +81,4 @@ Publish a request in `sidebarRequests` from `web/src/lib/sidebarCards.ts`. Set i
 
 See [four fictional requests](../web/tests/owner-updates.test.ts). Each request names its picture without the extension. A new use needs a new felt scene in the same room, with an empty wall on the left.
 
-Keep Review, conversations, failed sends, toasts, tips, news and tours out of this place. Do not put these cards above the message box.
+Keep Review, conversations, failed sends, toasts, tips, tours and other news out of this place. The page of a new release is the one piece of news that has a card. Do not put these cards above the message box.

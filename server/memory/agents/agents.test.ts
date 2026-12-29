@@ -56,9 +56,24 @@ function agents(
         drivers: Object.keys(lists).map((name) => ({
           instance_id: name,
           manifest: manifest_of(name),
-          host: { executable: name, environment: { PROGRAM: name, KEY: lists[name]!.key } },
+          host: {
+            executable: name,
+            panels_server_url: 'http://example.test',
+            environment: {
+              PROGRAM: name,
+              KEY: lists[name]!.key,
+              PLAN_ACTOR: 'owner',
+              PANELS_TOKEN: 'example',
+            },
+          },
           executor: {
             answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
+              expect(_host).toMatchObject({
+                panels_server_url: '',
+                environment: { PROGRAM: name },
+              });
+              expect(_host).not.toHaveProperty('environment.PLAN_ACTOR');
+              expect(_host).not.toHaveProperty('environment.PANELS_TOKEN');
               asked.push([name, model]);
               await lists[name]!.asked_with?.(tools);
               const { answers } = lists[name]!;
@@ -72,7 +87,7 @@ function agents(
       question_folder,
       tools: {
         commands: async () =>
-          ['search', 'new_command'].map((name) => ({
+          ['search', 'new_command', 'put_page'].map((name) => ({
             name,
             description: 'Finds',
             input_schema: {},
@@ -92,7 +107,15 @@ function agents(
 
 // Risk: a question goes to the wrong one of two agents, or its limit counts for the other one.
 // Risk: the setup names the wrong agent when one does not answer.
-test('each of two agents answers for its own model, also when both models have one name', async () => {
+// Risk: the date of an old build counts as a version, so a new model never takes over.
+test('the newest model is found by its version, and each of two agents answers for its own model', async () => {
+  const family = agents('', {
+    first: { models: ['tiny-5-20260901', 'tiny-5-5', 'tiny-4-9', 'large-10', 'large-9-5'] },
+  });
+  expect(await family.memory.options()).toMatchObject([
+    { newest_small_model: 'tiny-5-5', newest_middle_model: 'large-10' },
+  ]);
+
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
   const { memory, asked } = agents(folder, {
     first: { models: ['shared-1', 'silent-1'], answers: ['shared-1'] },
@@ -196,7 +219,13 @@ test('an agent that works in the memory has only the commands and the skills', a
     expect((await memory.options()).map(({ backend_key }) => backend_key)).toEqual(['first']);
     const running = memory.run(
       { small: null, middle: { backend_key: key('first'), model_id: null } },
-      { size: 'middle', text: 'File it.', uses_memory: true, signal: AbortSignal.timeout(5000) },
+      {
+        size: 'middle',
+        text: 'File it.',
+        uses_memory: true,
+        commands: ['search'],
+        signal: AbortSignal.timeout(5000),
+      },
     );
     await started.promise;
     const workers = Array.from({ length: 8 }, (_, id) => ({
@@ -243,7 +272,7 @@ test('an agent that works in the memory has only the commands and the skills', a
     for (const path of ['../secret', 'skills/../../secret', join(folder, 'secret')])
       expect(await call('read_skill', { path })).toMatchObject({ isError: true });
     expect(await call('list_commands', {})).toEqual(ok('search: Finds'));
-    for (const name of ['new_command', 'submit_job'])
+    for (const name of ['new_command', 'submit_job', 'put_page'])
       expect(await call('use_command', { name })).toMatchObject({ isError: true });
     expect(await call('list_commands', {}, 'false')).toBe(403);
 
@@ -326,14 +355,4 @@ test('an agent that works in the memory has only the commands and the skills', a
     await memory.stop();
     rmSync(folder, { recursive: true, force: true });
   }
-});
-
-// Risk: the date of an old build counts as a version, so a new model never takes over.
-test('the newest model of a family is found by its version and not by its date', async () => {
-  const { memory } = agents('', {
-    first: { models: ['tiny-5-20260901', 'tiny-5-5', 'tiny-4-9', 'large-10', 'large-9-5'] },
-  });
-  expect(await memory.options()).toMatchObject([
-    { newest_small_model: 'tiny-5-5', newest_middle_model: 'large-10' },
-  ]);
 });

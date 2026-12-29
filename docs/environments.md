@@ -4,6 +4,8 @@ An environment is one running Regular Staff server with its own state: a databas
 
 A Regular Staff home can run on Linux x86_64 or Apple Silicon. Each platform supports the complete home, including joined machines, attachments, conversations, and updates. The VPS layout below describes one installation.
 
+New homes use `com.regularstaff.home`. Linux uses `~/.local/share/regular-staff-home` and reserves `~/.local/share/regular-staff/` for the desktop app. Setup on a rented server creates the account `regularstaff`. A new Linux join uses `regular-staff-machine` under the account's data directory and starts `regular-staff-machine.service`. A new Mac join uses `~/Library/Application Support/RegularStaffMachine` and `com.regularstaff.machine`. Existing homes and joined computers keep their folders and services through updates and repair.
+
 Live, staging, and Ticket servers on this VPS run as the existing `vps` account. Each has its own directories and launch environment. Provider logins stay in that user's Codex, Claude, and Antigravity homes.
 
 The [Apple review demo](../ops/panels-demo/README.md) runs as a `vps` user service that sees none of the home folder except its own read-only copy, and has no network beyond the socket it is handed. It serves fictional work from a database that resets nightly. The demo has no executor and refuses machine enrollment. Review can read unread message text. Chat can read the recorded output of a finished tool call. Both reads refuse POST, and file downloads stay blocked.
@@ -50,7 +52,9 @@ The home links workspace skills and removes its old account links on an awaited 
 
 Eligible Ticket folders use directory descriptors for safe removal on Linux and Mac. Replacement directories and symlinks cannot redirect recursive removal. Unknown ownership, unpublished work, or uncertain process retirement retains the folder. Retirement retries keep the same checks and recorded scratch snapshot.
 
-A release-installed server carries its own Node 22 runtime on Linux and Apple Silicon. Its first installation and independent update LaunchAgent use native TypeScript. The installer stays outside the app that it replaces. Its jobs run only during the graphical login session.
+Both the home and the joined machine carry Node 26 on Linux and Apple Silicon. On Linux an older supervisor can start the new machine code with the computer’s Node 22. The machine switches to the Node in its own package before loading any native modules. If startup fails, the supervisor can still start the previous code with its original Node.
+
+On Mac the first installation and the separate update LaunchAgent use native TypeScript. The installer stays outside the app that it replaces. Its jobs run only during the graphical login session.
 
 A failed health trial returns to the previous app and snapshot record. This rollback can discard later record writes and does not prove preservation of active work. Native process evidence supports local previews and metrics. The Mac executor remains separate. Linux checks do not prove Mac behavior.
 
@@ -120,7 +124,7 @@ import { NetworkBoundaryNotIsolated } from './network_isolation_boundary.ts';
 
 try {
   // No payload command: the bundled synthetic probe runs. An arbitrary command would be refused.
-  const outcome = await run_in_loopback_namespace({ payload_env: { PANELS_PROBE_SENTINEL: 'ok' } });
+  const outcome = await run_in_loopback_namespace({ payload_env: { REGULAR_STAFF_PROBE_SENTINEL: 'ok' } });
   if (outcome.timed_out) throw new Error('the check did not finish inside the bounded wait');
   if (outcome.payload_exit !== 0) throw new Error(`the probe exited with ${outcome.payload_exit}`);
   // outcome.boundary holds the verified loopback-only evidence the probe ran behind.
@@ -184,6 +188,7 @@ The home and the machine check ownership and active work before removal. Cleanup
 - On the first safe pass after Done, Regular Staff clears the private `build-cache/` and untracked and ignored checkout files. Shared caches keep their own schedules.
 - Regular Staff records the branch and commit in `logs/` before checkout removal. A branch, tag or pull request on origin proves publication. If Git cannot confirm that, or a checkout holds a Git stash, only the code and its history wait until day seven.
 - At day seven, Regular Staff clears everything except `logs/`, even unpublished work. This includes the artifacts. Stage text and proposals survive, but links to removed files expire. `panels file get` says when that is the reason.
+- For an ended Ticket, Regular Staff first gives our own user full rights to its own subfolders that lack them, for example in an unpacked container image. They stay open, because Git leaves out a folder that it cannot read and still reports a clean checkout. It follows no link. A closed subfolder of another user keeps the whole Ticket folder.
 - Deletion skips the wait and the Git check. A deletion marker tells cleanup that a folder belongs to a deleted Ticket. Unknown folders stay in place.
 - A [cloud computer](cloud-computers.md) clears no Ticket folder. It goes as a whole, after the home asked for work that only it has. For a deleted Manager, only its checkouts count as such work, and not its notes, rules and logs.
 

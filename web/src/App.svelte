@@ -29,6 +29,7 @@
   import { selfImprovingStaffIsShown } from "./lib/memory/shown";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { offerWrapped, openMonth } from "./lib/wrapped/month.svelte";
+  import { releasePageCard } from "./lib/updates/releasePage.svelte";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ConnectionLine from "./components/phone/ConnectionLine.svelte";
   import InstallSteps from "./components/phone/InstallSteps.svelte";
@@ -74,6 +75,7 @@
   import Tooltip from "./components/Tooltip.svelte";
   import SettingsSectionList from "./components/settings/SettingsSectionList.svelte";
   import { closeSidebar, lookAtPhoneHistory, phonePlace, replaceAddress, startPhoneTravel } from "./lib/phone/travel.svelte";
+  import { linuxDesktop } from "./desktop/computer";
   import { desktopBridge } from "./desktop/bridge";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
   import { officeLater } from "./lib/homeSetup/officeLater.svelte";
@@ -227,7 +229,7 @@
   /** In the Mac app, the bundled update page confirms and runs the update. False in a browser. */
   async function openUpdatePage(): Promise<boolean> {
     updateError = null;
-    const route = await updateRoute(desktopBridge());
+    const route = await updateRoute(linuxDesktop ? undefined : desktopBridge());
     // A failed bridge call stays in the Mac app. Pressing Update again asks the bridge again.
     if (route === "bridge_failed") {
       updateError = "Regular Staff could not open the Mac update. Try again.";
@@ -342,7 +344,9 @@
       });
     }
     if (connectionCard) cards.push(connectionCard);
-    if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null));
+    const news = releasePageCard(updates.data, state);
+    if (news) cards.push(news);
+    else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, !linuxDesktop));
     if (health) cards.push({ id: "navigation", kind: "notice", size: "slim", health,
       title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
     sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
@@ -352,6 +356,7 @@
     switch (route.name) {
       case "review": return reviewView();
       case "settings": return cachedImport("./SettingsRoute.svelte", () => import("./routes/SettingsRoute.svelte"));
+      case "what-has-changed": return cachedImport("./WhatHasChangedRoute.svelte", () => import("./routes/WhatHasChangedRoute.svelte"));
       case "preview": return cachedImport("./FilePreviewRoute.svelte", () => import("./routes/FilePreviewRoute.svelte"));
       default: return null;
     }
@@ -414,7 +419,7 @@
     const stopHandoff = startUpdateHandoff();
     const bridge = desktopBridge();
     let macOfferTimer: number | undefined;
-    if (location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
+    if (!linuxDesktop && location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
       const readMacOffer = () => { void bridge.macUpdateAvailable().then(value => { macAvailable = value; }).catch(() => {}); };
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
@@ -437,7 +442,7 @@
       // "Open it" is for one visit. The next one opens where the owner left Review.
       if (route.name !== "review") reviewRequest = null;
     };
-    const updateFailed = () => { updateError = "Regular Staff could not open the Mac update. Try again."; };
+    const updateFailed = () => { if (!linuxDesktop) updateError = "Regular Staff could not open the Mac update. Try again."; };
     window.addEventListener("panels-update-open-failed", updateFailed);
     window.addEventListener("hashchange", onHash);
     startChangeStream();
@@ -496,7 +501,7 @@
 
 {#snippet destinationPane()}
   {#key route.key}
-    <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name) && !memorySetupOpen} class:screen-enter={true}>
+    <div class="destination-pane" class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen} class:screen-enter={true}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
           {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
@@ -504,6 +509,8 @@
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if !wideLayout.current && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
           {:else}{#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
+        {:else if route.name === "what-has-changed"}
+          {#await import("./routes/WhatHasChangedRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "preview"}
           {#await import("./routes/FilePreviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name !== "settings" || $selfImprovingStaffIsShown === false}<div class="quiet-line">no such screen</div>{/if}

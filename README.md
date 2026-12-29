@@ -8,7 +8,7 @@ One home runs the server and keeps the work record in SQLite. The browser app, t
 
 ## Use the agents you already use
 
-Regular Staff supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Maki, Letta Code, MastraCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid.
+Regular Staff supports Codex, Claude Code, Antigravity, OpenCode, Kilo Code, Qoder CLI, Mistral Vibe, Maki, Letta Code, MastraCode, Hermes Agent, Grok Build, GitHub Copilot CLI, Pi, Oh My Pi, Muse Code, fx, Kimi Code CLI, Cline and Factory Droid. A Ticket can also run in [Claude's cloud or Codex Cloud](docs/makers-clouds.md).
 
 Regular Staff is free. It uses your existing agent logins, so you pay only your AI provider, on the plan that you already have. See [Codex authentication](https://developers.openai.com/codex/auth) and [Claude authentication](https://code.claude.com/docs/en/authentication).
 
@@ -125,11 +125,11 @@ Your host needs to stay running and be reachable from your phone. Phone push not
 Use the official public [home installer](ops/mac-home/installation.md) on Apple Silicon Mac or Linux x86_64. The download requires no GitHub login.
 Use the [join command](ops/linux-executor/installation.md) to add another Mac or Linux machine. Regular Staff requires Tailscale when you connect from another device or add a machine.
 
-A source checkout requires **Node.js 22.18+ or 24** and npm:
+A source checkout requires **Node.js 26** and npm:
 
 ```sh
-git clone https://github.com/khushal-jagota/panels.git
-cd panels
+git clone https://github.com/regularstaff/regular-staff.git
+cd regular-staff
 
 npm ci --prefix server
 npm ci --prefix web

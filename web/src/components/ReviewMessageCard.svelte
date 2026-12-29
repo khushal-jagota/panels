@@ -20,6 +20,7 @@
   import SkeletonRegion from './SkeletonRegion.svelte';
   import ErrorLine from './ErrorLine.svelte';
   import ReviewEndedLine from './ReviewEndedLine.svelte';
+  import { replyAnswers } from "../lib/replyAnswers.svelte";
   import { answeredFromHere } from '../lib/sendAnswers';
   import type { EndedPart } from '../lib/review/endedPart';
 
@@ -48,6 +49,7 @@
   const { id: partId, conversation_id: conversationId, sequence } = untrack(() => item);
   const owner = untrack(() => ({ kind: item.owner_kind, id: item.owner_kind === 'chief' ? 'chief' : item.owner_id }));
   setContext<ChatAnswersOwner>(chatAnswersOwner, () => owner);
+  const answers = $derived(replyAnswers(conversationId, sequence));
   const shares = untrack(() => sharesDraft);
   const draftId = shares ? conversationId : `${conversationId}:${sequence}`;
   const composer = reviewReplyComposer({
@@ -68,7 +70,7 @@
   let finishedBefore = $state(false);
   let error = $state<unknown>(null);
   const pending = $derived(!loaded && !error);
-  // A Mark read that Panels was out of reach for does not hide a later problem once that drop is over.
+  // A Mark read that Regular Staff was out of reach for does not hide a later problem once that drop is over.
   const shownProblem = $derived([error, composer.error].find(problem => problem && !isPastUnreachable(problem, $shownConnection)) ?? null);
   let leaving = $state(false);
   let destroyed = false;
@@ -87,7 +89,7 @@
     const finishedAtHome = finished.includes(sequence) || through !== undefined && through >= sequence;
     // The next message can share the box, and with it the receipt of the reply to an earlier one.
     const accepted = finishedAtHome || through !== undefined && !shares;
-    if (!accepted && !finishedBefore || !composer.ready || busy || intakeBusy || voiceActive || composer.hasDraft || composer.hasUnsettled) return;
+    if (!accepted && !finishedBefore || !composer.ready || busy || intakeBusy || voiceActive || answers.text || composer.hasDraft || composer.hasUnsettled) return;
     resolve(finishedBefore || finishedAtHome);
   });
 
@@ -149,11 +151,11 @@
         {/if}
         <ReviewSentLine {composer} />
         <div style:visibility={replyStays ? undefined : 'hidden'}>
-        <ReviewReplyInput bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
+        <ReviewReplyInput {answers} bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:text={composer.text}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready}
-          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(earlierWaits ? 0 : sequence, [sequence])} onError={problem => composer.error = problem}/></div>
+          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(earlierWaits ? 0 : sequence, [sequence], answers)} onError={problem => composer.error = problem}/></div>
         {#if ended}<ReviewEndedLine words={answeredHere ? "You answered this." : "You read this on another device."} {ended} />{:else}
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || voiceActive} onclick={markRead}>Mark read</Button></div>{/if}
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}

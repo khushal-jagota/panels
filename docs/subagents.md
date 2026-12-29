@@ -23,7 +23,7 @@ It never has more rights than the agent that asked, and it cannot act as that ag
 - If the agent asks first, the sub-agent asks first. The same program works in the same [mode](conversations.md#the-modes-of-an-agent-program). The modes of two programs do not compare, so another program gets its first mode that asks. A program without such a mode does not start.
 - The access of now counts, also during the work. If the User changes it, a program that cannot take the change stops, and the agent that asked hears of it.
 
-A question of its program becomes a card in the chat of the agent that asked. The card names the sub-agent. Nobody answers a question about what to do: Regular Staff tells the sub-agent to decide and to name its choice.
+A question of its program becomes a card in the chat of the agent that asked. The card names the sub-agent. It shows if the answer waits in the queue of the sub-agent, arrived or was refused. Nobody answers a question about what to do: Regular Staff tells the sub-agent to decide and to name its choice.
 
 ## How it ends
 

@@ -17,6 +17,6 @@
     border: 2px solid var(--cv-spinner-track);
     border-top-color: var(--cv-t2);
   }
-  .cv-item-ring.is-turning { animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .cv-item-ring.is-turning { animation: regular-staff-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .cv-item-ring.is-turning { animation: none; } }
 </style>
