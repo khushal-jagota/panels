@@ -19,6 +19,7 @@ export const codex_executor: ExecutorDriver = {
   child_factory(host) {
     return create_codex_backend_child_factory(
       codex_app_server_child_launch({
+        shell_commands: host.shell_commands,
         codex_executable: host.executable,
         panels_server_url: host.panels_server_url,
         environment: host.environment,

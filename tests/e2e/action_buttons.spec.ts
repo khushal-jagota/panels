@@ -74,8 +74,25 @@ test('only a press of a person on a button that an agent drew does its action, o
   await expect(box).toHaveCount(0);
   expect(presses).toEqual([]);
 
+  const reply = Promise.withResolvers<void>();
+  await page.route('**/buttons/fair/press', async (route) => {
+    await reply.promise;
+    await route.continue();
+  }, { times: 1 });
   await fair!.locator('#go').dblclick();
+  await expect(box).toHaveRole('status');
+  await expect(box).toHaveText('Creating…');
+  // The new Worker can move the page. Measure the status against the frame that holds the button.
+  const frameHandle = await fair!.owner().elementHandle();
+  const placement = () => box.evaluate((panel, anchor) => {
+    const { x, y, width, height } = panel.getBoundingClientRect();
+    const origin = anchor.getBoundingClientRect();
+    return { x: x - origin.x, y: y - origin.y, width, height };
+  }, frameHandle);
+  const place = await placement();
+  reply.resolve();
   await expect(box).toContainText('Created: Ticket of fair');
+  await expect.poll(placement).toEqual(place);
   await expect(page.locator('[data-manager-workspace]').getByText('Ticket of fair').first()).toBeVisible();
   expect(presses).toHaveLength(1);
 
@@ -138,7 +155,7 @@ test('only a press of a person on a button that an agent drew does its action, o
         stage('needs_work', 'work', {
           structure: [{ id: 'screens', kind: 'images', label: 'Screens', guidance: 'g' }],
           // The design of the coding card: a caption is as wide as its picture.
-          design: { html: '<style>.sp-images[data-as="strip"] figure { width: min-content }</style><part name="screens"></part>' },
+          design: { html: '<style>.sp-images[data-as="strip"] figure { width: min-content }</style><details><summary>See more</summary><p>Two views of the day.</p></details><part name="screens"></part>' },
         }),
         { id: 'done', label: 'Done', gating_field: null, is_terminal: true, ownership_mode: null, instructions: '' },
       ],
@@ -154,6 +171,18 @@ test('only a press of a person on a button that an agent drew does its action, o
   });
 
   const card = await openPage(await newContext(), server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
+  const frame = card.locator('[data-approval-block] iframe');
+  const more = frame.contentFrame().getByText('See more');
+  await expect(more).toBeVisible();
+  const height = () => card.locator('[data-approval-block]').evaluate((node: HTMLElement) => node.offsetHeight);
+  // The section animates to the frame's height after See more is already visible.
+  await expect.poll(() => more.evaluate(() => innerHeight === Math.ceil(document.body.getBoundingClientRect().height))).toBe(true);
+  await expect.poll(() => card.locator('[data-approval-block] > .page-fold').evaluate(node => node.getAnimations().length)).toBe(0);
+  const closed = await height();
+  await more.click();
+  await expect.poll(height).toBeGreaterThan(closed);
+  await more.click();
+  await expect.poll(height).toBe(closed);
   await card.frameLocator('.sp-frame').getByRole('button', { name: 'Open Off' }).click();
   const view = card.locator('[data-media-viewer]');
   await expect(view.locator('[data-media-viewer-count]')).toHaveText('1 of 2');

@@ -9,17 +9,17 @@ You do the one job of your Ticket.
 
 ## Your guide
 
-Your Ticket has its own guide: its stages, their results, who owns them, and instructions. You get it at the start. After you lose context, read it again with `panels ticket show workflow`, and the Brief with `panels ticket show brief`. If a skill says something else, your guide wins.
+Your Ticket has its own guide: its stages, their results, who owns them, and instructions. You get it at the start. After you lose context, read it again with `staff ticket show workflow`, and the Brief with `staff ticket show brief`. If a skill says something else, your guide wins.
 
 Each stage has an owner:
 
 - **Worker owned** (`worker`): do the work and propose the result.
 - **Paired** (`user`): talk with the User first. Ask specific questions and end your turn to wait for the answers. Propose when you both know enough to state the result.
-- **Command** (`command`): Regular Staff runs a command in your worktree, and its output is the proposal. Do not file it, and do not change the checkout while it runs. If it fails and you can repair the cause, do so and run `panels ticket rerun`. If you cannot, tell your supervisor.
+- **Command** (`command`): Regular Staff runs a command in your worktree, and its output is the proposal. Do not file it, and do not change the checkout while it runs. If it fails and you can repair the cause, do so and run `staff ticket rerun`. If you cannot, tell your supervisor.
 
 If the instructions ask for an explicit yes of the User, get it before you propose.
 
-`panels ticket show` names the Reviewer of each stage. With Reviewer None, Regular Staff accepts the proposal by itself. You cannot approve your own proposal or change the reviews.
+`staff ticket show` names the Reviewer of each stage. With Reviewer None, Regular Staff accepts the proposal by itself. You cannot approve your own proposal or change the reviews.
 
 ## Work until you propose
 
@@ -38,7 +38,7 @@ For help, write to the Reviewer of the next review: `--owner`, `--chief` or `--m
 - If the User or your supervisor asked for something different along the way, say in one line who asked and what it changed.
 - If a note of the User on your proposal says how they like things in general, pass it on to your supervisor in one line, in their own words, with `--mode queue`. Your supervisor does not see that note. Do not pass on what is only about this job.
 
-File it with `panels ticket propose` and write your recap at the same time. Then end the turn.
+File it with `staff ticket propose` and write your recap at the same time. Then end the turn.
 
 ## Your folder
 

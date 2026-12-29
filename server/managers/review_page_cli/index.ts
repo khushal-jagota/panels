@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../../cli/command_name.ts';
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,7 +16,7 @@ async function read_page(invocation: Invocation): Promise<Record<string, unknown
   const { page, ...rest } = await read_json_input(invocation, invocation.command.path.join(' '));
   if (Object.keys(rest).length || page === undefined || (page !== null && !is_record(page)))
     fail_validation(invocation, 'Provide {"page": {"file": "artifacts/NAME.html"}}.', {
-      recovery: 'panels review-page guide',
+      recovery: `${CLI_COMMAND} review-page guide`,
     });
   return page as Record<string, unknown> | null;
 }
@@ -30,7 +31,8 @@ export async function run_review_page_command(invocation: Invocation): Promise<C
       await mkdir(folder, { recursive: true });
       const start = join(folder, 'review-page.html');
       await copyFile(file('standard_page.html'), start);
-      const guide = await readFile(file('guide.md'), 'utf8');
+      const text = await readFile(file('guide.md'), 'utf8');
+      const guide = CLI_COMMAND === 'panels' ? text : text.replace(/`panels /g, '`staff ');
       return emit({ guide, start }, as_json, `${guide}\nThe standard page to start from: ${start}`);
     }
     case 'show':
@@ -39,7 +41,7 @@ export async function run_review_page_command(invocation: Invocation): Promise<C
       const page = await read_page(invocation);
       if (!page || typeof page.file !== 'string')
         fail_validation(invocation, 'Name the HTML file as page.file.', {
-          recovery: 'panels review-page guide',
+          recovery: `${CLI_COMMAND} review-page guide`,
         });
       return (await import('./preview.ts')).run_review_page_preview(invocation, page);
     }

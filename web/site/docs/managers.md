@@ -60,6 +60,6 @@ What you must decide comes to [[Review]]. For the rest, open the Manager. Its pa
 Archive the Manager. It stops, and moves from the sidebar to Archived, in Settings.
 
 - Its chat, its page, its files and its finished work stay readable.
-- Work that is not finished, also work in the backlog, moves to The Boss or to another Manager that you choose. It goes on there.
+- Work that is not finished, also work that you saved for later, moves to The Boss or to another Manager that you choose. It goes on there.
 
 You can restore the Manager later, with the same chat. The work that moved stays where it went.

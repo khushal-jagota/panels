@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from './command_name.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { is_record } from '../core/records.ts';
@@ -81,7 +82,7 @@ export async function follow_move(inv: Invocation): Promise<CommandResult> {
           ? CHIEF_LABEL
           : owner.kind + ' ' + owner.id;
     await inv.write_stderr?.(
-      `Moving ${target} to ${v.machine_id}. To check later, run panels machine follow-move ${operation_id}\n`,
+      `Moving ${target} to ${v.machine_id}. To check later, run ${CLI_COMMAND} machine follow-move ${operation_id}\n`,
     );
   }
   let previous = '';

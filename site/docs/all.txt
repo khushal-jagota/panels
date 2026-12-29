@@ -1018,7 +1018,7 @@ You can also step in yourself. Talk to an agent says how to write to a Worker wh
 
 Address: https://regularstaff.com/docs/tickets
 
-A Ticket holds one job, so that you do not have to hold it in your head: what you asked for, what was made and what was decided. One Worker does it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a Worker. Open a Worker, and you see its Ticket and your chat with the agent.
+A Ticket holds one job, so that you do not have to hold it in your head: what you asked for, what was made and what was decided. One Worker does it. The Ticket is the job, and the Worker is the agent that does it. The two go together, so the app shows them as one and calls it a **task**. Open a Worker, and you see its Ticket and your chat with the agent.
 
 ## Why a chat is not enough
 
@@ -1053,9 +1053,9 @@ Your own jobs can have other stages, and you choose who decides each one. Review
 
 ## Pause, delete and keep
 
-- **Pause.** On the Worker, choose **Move to backlog**. No new step starts until you press **Resume**. A step that already runs goes on.
+- **Pause.** On the Worker, choose **Save for later**. No new step starts until you press **Resume**. A step that already runs goes on.
 - **Wait.** Ask The Boss or the Manager to make this Ticket wait for another one. The Ticket then shows **Blocked by**, and leaves the sidebar until the other one is done.
-- **Delete.** **Delete Worker…** removes the Ticket, its results and its files for good. Code that is already merged stays.
+- **Delete.** **Delete task…** removes the Ticket, its results and its files for good. Code that is already merged stays.
 - **Keep your files.** After Done, you can still read the Brief and the results. The files that the Worker made are removed seven days later, so save the ones that you want.
 
 ---
@@ -1100,11 +1100,11 @@ Ship a change to your code shows this from the first message to the merged chang
 
 The stages fit the job. Between Brief and Consequences, a Debugger has Problem Understanding, Root Cause and Proposed Fix, so that the cause is found before a fix is proposed.
 
-## Paired stages
+## Stages that you do together
 
-Some stages are **Paired**. Here the Worker talks with you before it writes the result. It asks, you answer, and you go on until you both know enough. This helps when you do not know yet what you want.
+Some stages say **With you**. Here the Worker talks with you before it writes the result. It asks, you answer, and you go on until you both know enough. This helps when you do not know yet what you want.
 
-A Paired stage needs your answers, also when it is set to No review.
+Such a stage needs your answers, also when it is set to No review.
 
 ## A step that a program does
 
@@ -1112,7 +1112,7 @@ A stage can also run a command, such as your tests. If a test fails, the Worker 
 
 ## See and change the stages
 
-Open a Worker to see its stages, one in each row, with the result and the Reviewer.
+Open a Worker to see its stages, one in each row, with the result and who reviews it.
 
 To add or remove a stage that the Worker has not reached, ask the Manager or The Boss: "Before it builds, show me a picture of the screen." To change the stages for new Workers of one type, open Settings, Task types.
 
@@ -1271,7 +1271,7 @@ The Manager can set this for the Workers that run now and for new ones. Without 
 
 You can also set it yourself. For all new Workers of one type, open Settings, Task types. For one Worker:
 
-- **On the page of the Worker.** Each stage shows its Reviewer. Select it and choose another one. This changes that stage only. If a result already waits for you, you can hand it to the Manager, with a note.
+- **On the page of the Worker.** Each stage shows who reviews it, such as **Your review** or **No review**. Select it and choose another one. This changes that stage only. If a result already waits for you, you can hand it to the Manager, with a note.
 - **When you approve.** If a later stage has a Reviewer, **Approve** asks where you want to see the work next. You choose a stage and its Reviewer. The stages before that one then go on without a review, also the ones that the Manager was going to check.
 
 ## What a Reviewer does not change
@@ -1279,7 +1279,7 @@ You can also set it yourself. For all new Workers of one type, open Settings, Ta
 A Reviewer only decides who checks a finished stage.
 
 - An agent can still ask you a question, or ask for your permission before it does something.
-- A Paired stage is a conversation between you and the Worker. It needs you, also when it is set to No review.
+- A stage that says **With you** is a conversation between you and the Worker. It needs you, also when it is set to No review.
 - What an agent can do is a separate choice. See Permissions.
 
 ---
@@ -1338,8 +1338,8 @@ If a piece of work waits for other work to finish, its results and messages wait
 
 Two other things can need you without a card. The sidebar marks both:
 
-- **Errored.** A Worker failed. Open it, read why, and restart it.
-- **Paired.** You and the agent work through this stage together, in its chat. Open the Worker and answer there.
+- **Stuck.** A Worker failed. Open it, read why, and restart it.
+- **With you.** You and the agent work through this stage together, in its chat. Open the Worker and answer there.
 
 ## Where you see it
 
@@ -1523,13 +1523,13 @@ This works with The Boss, each Manager and each Worker. It works for all that is
 
 ## Fill in what only you know
 
-The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, next to the three posters. You choose a poster, fill in the fields and press **Send answers**.
+The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, next to the three posters. You choose a poster, fill in the fields and press **Send**.
 
-Your answers stand next to that button before they go, so you see what the agent will get. If you close the chat halfway, they are still there when you open it again on the same device.
+In chat, in Review and under an open page, the reply box shows one tile for each page. Press a tile to see all its answers. Remove it to leave that page out. You can add words and files to the same reply. After you send it, the tiles appear in your message. If you close the chat halfway, they are still there when you open it again on the same device.
 
 ## Try it first
 
-What an agent puts in the chat can also move and react. Ask for a slider for the size of the price, and the price on the poster grows while you move it. When it looks right, press **Send answers**, and the agent gets the size that you chose.
+What an agent puts in the chat can also move and react. Ask for a slider for the size of the price, and the price on the poster grows while you move it. When it looks right, press **Send**, and the agent gets the size that you chose.
 
 > Let me try the size of the price on the poster myself.
 
@@ -1795,7 +1795,7 @@ What you must decide comes to Review. For the rest, open the Manager. Its page s
 Archive the Manager. It stops, and moves from the sidebar to Archived, in Settings.
 
 - Its chat, its page, its files and its finished work stay readable.
-- Work that is not finished, also work in the backlog, moves to The Boss or to another Manager that you choose. It goes on there.
+- Work that is not finished, also work that you saved for later, moves to The Boss or to another Manager that you choose. It goes on there.
 
 You can restore the Manager later, with the same chat. The work that moved stays where it went.
 
@@ -1897,9 +1897,9 @@ What needs your answer comes to Review:
 
 Two things do not come to Review. The sidebar marks both.
 
-The first is a **Paired** stage, which you and the Worker go through together. Open the Worker and answer in its chat.
+The first is a stage that says **With you**, which you and the Worker go through together. Open the Worker and answer in its chat.
 
-The second is a Worker that fails. It shows **Errored**. Open it and read what went wrong. If it names something that you can fix, fix that first. Then press **Restart and retry**. The Worker starts again on the same job.
+The second is a Worker that fails. It shows **Stuck**. Open it and read what went wrong. If it names something that you can fix, fix that first. Then press **Restart and retry**. The Worker starts again on the same job.
 
 You can also look at any time, just because you want to. Open the Worker to read its results and its conversation. You can write to it while it works. Talk to an agent says how.
 
@@ -2179,7 +2179,7 @@ The Manager starts a Planner. This is a Worker that splits large work. Before it
 - Who can remove a member, and what happens to the things that this person made?
 - Does the team pay one price, or one for each person?
 
-It talks these through with you, a few at a time, and brings each one with the answer that it recommends. Say yes, correct it, or ask why. The sidebar shows the Worker as **Paired** while it works with you like this.
+It talks these through with you, a few at a time, and brings each one with the answer that it recommends. Say yes, correct it, or ask why. The sidebar shows **With you** on the Worker while it works with you like this.
 
 ## 4. Read the list of parts
 
@@ -2400,7 +2400,7 @@ If something is wrong, press **Send back**. Say what you saw and what you want t
 
 The easy way is to tell The Boss or the Manager, in your own words: "Always ask me before you change stored data."
 
-You can also change one piece of work yourself. Open its Worker and choose the **Reviewer** next to a stage that is not finished. **You** is you, and with **No review** the work goes on by itself.
+You can also change one piece of work yourself. Open its Worker and select the words next to a stage that is not finished, such as **Your review**. With **No review** the work goes on by itself.
 
 With fewer cards to read, you have room for more work. Run many Workers at once shows how to use it.
 
@@ -2553,7 +2553,7 @@ You can get a notification when one of these starts to need you:
 - a message that an agent wrote to you, and at once if it is urgent,
 - a question, or a request for your permission,
 - a result that is yours to review,
-- a Paired stage, which you work through together with the Worker,
+- a stage that you work through together with the Worker,
 - an agent that failed.
 
 It names what needs you. A message also shows its first words, and your phone or computer settings can hide that preview. Select the notification to open the right place.
@@ -2590,7 +2590,7 @@ The Mac app tells you while it runs, and there is nothing to turn on. You can cl
 
 A notification marks the moment that something starts to need you. It does not come again as a reminder. If an agent writes twice before you read the chat, you hear about the first message only. An urgent message always tells you.
 
-So when you come back, open Review. Your messages, questions and results wait there, also the ones that you heard nothing about. A Worker that failed shows **Errored** in the sidebar.
+So when you come back, open Review. Your messages, questions and results wait there, also the ones that you heard nothing about. A Worker that failed shows **Stuck** in the sidebar.
 
 ## Hear only what you want
 
@@ -2602,15 +2602,15 @@ This is the change that helps most, because it takes decisions away from you, an
 
 ### Then, switch off what you do not need
 
-In Settings, **Notifications**, each kind has its own switch. Workers, Managers and The Boss have separate switches. So you can, for example, hear about a message from The Boss and not about a message from a Worker.
+In Settings, **Notifications**, each kind has its own switch. Tasks, Managers and The Boss have separate switches. A task is the work of one Worker. So you can, for example, hear about a message from The Boss and not about a message from a Worker.
 
-| Switch | It tells you about | Workers | Managers and The Boss |
+| Switch | It tells you about | Tasks | Managers and The Boss |
 | --- | --- | --- | --- |
 | **Message** | A message for you | Yes | Yes |
-| **Needs User answer** | A question or a permission request | Yes | Yes |
-| **Needs User review** | A result for you to review | Yes | No |
-| **Paired** | A stage that you work through together | Yes | No |
-| **Error** | A failure | Yes | Yes |
+| **Needs your answer** | A question or a permission request | Yes | Yes |
+| **Needs your review** | A result for you to review | Yes | No |
+| **With you** | A stage that you work through together | Yes | No |
+| **Stuck** | A failure | Yes | Yes |
 
 All switches are on at the start. **Urgent messages** has a switch of its own: something breaks or is lost while it waits for you. It works also when **Message** is off, so you can turn off the rest and still hear what cannot wait. Two more, **Stalled work** and **Backup failed**, warn you about Regular Staff itself.
 
@@ -2848,7 +2848,7 @@ For a different job or different weekdays, tell the Manager or The Boss that set
 
 In the example, the Worker fixes the broken links and shows you the changes in Review. When you trust the work, tell the Manager: "Check the link fixes yourself, and tell me only if something is strange." Then the job runs each Monday, and you do nothing.
 
-A direct Worker start needs the last Worker to be finished. If a card from last Monday still waits for you, or its Worker is in the backlog, the schedule skips this Monday and says why.
+A direct Worker start needs the last Worker to be finished. If a card from last Monday still waits for you, or you saved that work for later, the schedule skips this Monday and says why.
 
 ## When you do not know the time
 
@@ -3408,7 +3408,7 @@ All your agents use your account: The Boss, your Managers and your Workers. They
 
 Your work is safe and waits for you. The agent stops and says that the limit was reached, and when it resets if your AI company says so.
 
-A Worker that stopped this way shows an error and waits for you. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same Ticket and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
+A Worker that stopped this way shows **Stuck** and waits for you. After the reset, open it and press **Restart and retry**. It starts a new conversation with the same Ticket and the results that it already has. In a chat with The Boss or a Manager, send a message after the reset.
 
 If you cannot wait, choose another model that still has room in the chat with The Boss or a Manager. They can restart the Worker on it for you.
 
@@ -3428,7 +3428,7 @@ It tells you how much more work you can give out. For another agent, look at the
 
 - **Use a second AI company.** Claude and Codex each have their own limits, so your staff can use both. AI accounts shows how.
 - **Give simple work a smaller model.** In Settings, you choose the model for The Boss, for Managers and for each type of Worker. A lower reasoning effort, how long the model thinks, uses less too. For Managers and Workers, the choice applies to new ones.
-- **Put the important work first.** If a limit is near, open a Worker that can wait and choose **Move to backlog**. Bring it back after the reset.
+- **Put the important work first.** If a limit is near, open a Worker that can wait and choose **Save for later**. Bring it back after the reset.
 - **Read the plan of a big job.** One sentence from you there shapes all the work that follows. Choose what to review and Write a good Brief help.
 
 ---
@@ -3534,7 +3534,7 @@ The terms of your plan still apply: [Anthropic's](https://www.anthropic.com/lega
 
 **See what is left.** Open Settings, Usage, Limits. It shows each account that your agents use, and how much it has left. Press Refresh for new figures.
 
-**If you reach a limit,** the agent stops and says so, often with the time when the limit resets. After that time, send it a message. On a Worker that shows **Errored**, press **Restart and retry**. You can also choose another model.
+**If you reach a limit,** the agent stops and says so, often with the time when the limit resets. After that time, send it a message. On a Worker that shows **Stuck**, press **Restart and retry**. You can also choose another model.
 
 For other agents and for API keys, see AI accounts.
 
@@ -3612,9 +3612,9 @@ A long command that the agent runs in the background can go on after the agent s
 
 **If it went the wrong way,** tell it what to do instead. On a computer, you can do both in one step: while the agent works, write your correction, choose **Send now** and send it. On iPhone, press the stop button first, then write. Talk to an agent explains the other ways to send a message.
 
-**If you want the work later,** stop the Worker first. Then open its ••• menu and choose **Move to backlog**. Regular Staff starts no next step for it until you choose **Resume**. The backlog alone does not stop work that already runs.
+**If you want the work later,** stop the Worker first. Then open its ••• menu and choose **Save for later**. Regular Staff starts no next step for it until you choose **Resume**. This alone does not stop work that already runs.
 
-**If you do not want the work at all,** choose **Delete Worker…** in the same menu. It stops the Worker and removes its files and any work that it did not push. You cannot undo this. Tickets says more about both.
+**If you do not want the work at all,** choose **Delete task…** in the same menu. It stops the Worker and removes its files and any work that it did not push. You cannot undo this. Tickets says more about both.
 
 ---
 
@@ -4570,7 +4570,7 @@ Your work is safe. The request, the results and your decisions stay saved on the
 
 Find what you see below. If an agent finished and the result is wrong, send it back in Review.
 
-## A Worker says Errored
+## A Worker says Stuck
 
 Something stopped this Worker. Open it and click the red line. It usually says why.
 
@@ -4601,14 +4601,14 @@ If you reached a usage limit, you can wait, or choose another model in the box w
 
 ## Nothing moves
 
-Nothing is red, and nothing happens. Often the work is waiting. Point at the Worker in the sidebar, and a small card says where it stands. A Worker that is blocked or backlogged is not in the sidebar. You find it on the page of its Manager.
+Nothing is red, and nothing happens. Often the work is waiting. Point at the Worker in the sidebar, and a small card says where it stands. A Worker that is blocked or saved for later is not in the sidebar. You find it on the page of its Manager.
 
 | It says | What it means | What to do |
 | --- | --- | --- |
-| Needs User review | It waits for you. | Open Review. |
+| Needs your review | It waits for you. | Open Review. |
 | Needs Manager review | It waits for a Manager. | Wait, or ask the Manager. |
 | Blocked | It waits for another Ticket. | Look at that one. |
-| Backlogged | Somebody paused it. | Open its menu and choose **Resume**. |
+| For later | Somebody paused it. | Open its menu and choose **Resume**. |
 | Waiting for a computer, by its name | That computer is away. | Wake it, and check that it is online. |
 | Idle | The Worker is at rest. | Write to it and ask what it needs. |
 
@@ -4707,8 +4707,8 @@ Find your word here. The words are in groups, and the first group has the things
 
 ## Two names, one thing
 
-- **Worker** and **Ticket.** The Ticket is the job, and the Worker is the agent that does it, so the app shows both as a Worker. See Tickets.
-- **User** and you. On a screen, User means you, as in **Needs User review**. See Review.
+- **Worker** and **Ticket.** The Ticket is the job, and the Worker is the agent that does it, so the app shows both as one **task**. It calls your agents **staff**. See Tickets.
+- **User** and you. When your agents write to each other, they call you the User. See Review.
 - **Proposal** and result. A proposal is the result that a Worker hands in at the end of a stage. See Stages.
 - **Backend** and agent. A backend is the AI agent that does the thinking, such as Claude Code or Codex. See AI accounts.
 - **Chief** and The Boss. The commands that agents run call The Boss "chief". See The Boss.
@@ -4735,11 +4735,11 @@ These words tell you who must act.
 
 You:
 
-- **Needs User review.** A result waits for your yes. See Review.
-- **Needs User answer.** The agent asked you a question. See Review.
-- **Needs User permission.** The agent wants your yes before it does something. See Permissions.
-- **Paired.** This stage is a conversation, and the Worker needs your part in it. See Stages.
-- **Errored.** The Worker failed. See When something goes wrong.
+- **Needs your review.** A result waits for your yes. See Review.
+- **Needs your answer.** The agent asked you a question. See Review.
+- **Needs your permission.** The agent wants your yes before it does something. See Permissions.
+- **With you.** This stage is a conversation, and the Worker needs your part in it. See Stages.
+- **Stuck.** The Worker failed. See When something goes wrong.
 
 A Manager or The Boss:
 
@@ -4749,7 +4749,7 @@ Not you, for now:
 
 - **Working**, **Setting up** or **Running command.** The Worker is busy. See Workers.
 - **Blocked.** It waits for another Ticket. See Tickets.
-- **Backlogged.** It is paused until somebody presses **Resume**. See Tickets.
+- **For later.** It is paused until somebody presses **Resume**. See Tickets.
 - **Idle.** The Worker is at rest. If you expected more from it, see When something goes wrong.
 
 ## What you set up

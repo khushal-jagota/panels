@@ -1,7 +1,9 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
+import { MAC_STAFF_CONSOLE } from '../../../installation/commands.ts';
+import { INSTALLED_NAMES } from '../../../installation/names.ts';
 import { create_commands } from '../../../cli/commands.ts';
 import { mac_installation_paths } from '../platform.ts';
 import * as host from '../host/entry.ts';
@@ -38,6 +40,8 @@ test('the native requester re-entry runs once and respects an unfinished predece
       },
       stdin: async () => Buffer.alloc(0),
     };
+    const console_bin = join(mac_installation_paths(account.home).install, 'bin');
+    await mkdir(console_bin, { recursive: true });
     await expect(run_executor(invocation)).rejects.toBe(handoff);
     await run_executor({
       ...invocation,
@@ -61,6 +65,22 @@ test('the native requester re-entry runs once and respects an unfinished predece
     });
     expect(exec).toHaveBeenCalledTimes(1);
     expect(service).toHaveBeenCalledTimes(1);
+    const staff = join(console_bin, 'staff');
+    expect(await readFile(staff, 'utf8')).toBe(MAC_STAFF_CONSOLE);
+    await rm(staff);
+    await run_executor({
+      ...invocation,
+      environment: {
+        ...invocation.environment,
+        PLAN_EXECUTOR_ROOT: join(
+          account.home,
+          INSTALLED_NAMES.mac_joined_machine_data_folder.newest,
+        ),
+        PANELS_MACHINE_REQUESTER_PID: String(process.ppid),
+      },
+    });
+    expect(await readFile(staff, 'utf8')).toBe(MAC_STAFF_CONSOLE);
+    expect(service).toHaveBeenCalledTimes(2);
   } finally {
     Object.defineProperty(process, 'platform', platform);
     vi.restoreAllMocks();

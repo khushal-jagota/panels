@@ -27,6 +27,7 @@ export type ScheduleResult = 'created' | 'sent' | 'skipped' | 'failed';
 export interface ScheduleSummary {
   id?: string;
   paused?: boolean;
+  manager_state?: 'settled' | 'archived' | null;
   name: string;
   kind: 'wake' | 'ticket';
   timing: Timing;
