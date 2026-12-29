@@ -1,26 +1,38 @@
 /**
  * The names that an install, a join or an update writes on a person's computer, and that other code
  * must find again. A home keeps the names that it was made with, so a writer takes `newest` and a
- * reader accepts `earlier` too.
+ * reader accepts `earlier` and `future` too.
  *
  * `desktop/src/installation_names.ts` and `scripts/panels_install.py` hold copies of the names that
- * they use, `scripts/panels_server_setup.sh` holds two, and `scripts/panels_keep_running.sh` holds two.
+ * they use, `scripts/panels_server_setup.sh` holds the server names, and `scripts/panels_keep_running.sh` holds two.
  * `names.test.ts` compares them.
  */
 export interface InstalledName {
   readonly newest: string;
+  /** Readers recognize this name before any new installation writes it. */
+  readonly future?: string;
   readonly earlier: readonly string[];
 }
 export const INSTALLED_NAMES = {
+  server_account: { newest: 'panels', future: 'regularstaff', earlier: [] },
   // Below the account's home folder, unless a line says something else.
-  mac_home_folder: { newest: 'Library/Application Support/PanelsHome', earlier: [] },
-  linux_home_folder: { newest: '.local/share/panels-home', earlier: [] },
-  home_service: { newest: 'com.panels.home', earlier: [] },
+  mac_home_folder: {
+    newest: 'Library/Application Support/PanelsHome',
+    future: 'Library/Application Support/RegularStaff',
+    earlier: [],
+  },
+  linux_home_folder: {
+    newest: '.local/share/panels-home',
+    future: '.local/share/regular-staff-home',
+    earlier: [],
+  },
+  home_service: { newest: 'com.panels.home', future: 'com.regularstaff.home', earlier: [] },
   command: { newest: '.local/bin/panels', earlier: [] },
   linux_home_update_service_prefix: { newest: 'panels-home-update-', earlier: [] },
   machine_update_job_prefix: { newest: 'panels-machine-update-', earlier: [] },
   mac_joined_machine_data_folder: {
     newest: 'Library/Application Support/Panels/executor-typescript',
+    future: 'Library/Application Support/RegularStaffMachine',
     earlier: [],
   },
   mac_joined_machine_program_folder: {
@@ -29,7 +41,11 @@ export const INSTALLED_NAMES = {
   },
   /** In `Applications`. */
   mac_joined_machine_app: { newest: 'Panels TypeScript.app', earlier: [] },
-  mac_joined_machine_job: { newest: 'com.panels.executor.typescript', earlier: [] },
+  mac_joined_machine_job: {
+    newest: 'com.panels.executor.typescript',
+    future: 'com.regularstaff.machine',
+    earlier: [],
+  },
   /** The bundle identifier of the desktop app. Login Items shows the name of this app. */
   mac_app_identifier: { newest: 'com.khushaljagota.panels.desktop', earlier: [] },
   /** The package, executable, icon, desktop entry and AppArmor profile share this name. */
@@ -37,8 +53,16 @@ export const INSTALLED_NAMES = {
   linux_app_title: { newest: 'Regular Staff', earlier: [] },
   linux_app_launcher: { newest: 'start', earlier: [] },
   /** Below `XDG_DATA_HOME`, or `.local/share`. */
-  linux_joined_machine_folder: { newest: 'panels/executor-typescript', earlier: [] },
-  linux_joined_machine_service: { newest: 'panels-executor-typescript.service', earlier: [] },
+  linux_joined_machine_folder: {
+    newest: 'panels/executor-typescript',
+    future: 'regular-staff-machine',
+    earlier: [],
+  },
+  linux_joined_machine_service: {
+    newest: 'panels-executor-typescript.service',
+    future: 'regular-staff-machine.service',
+    earlier: [],
+  },
   /** In the user's crontab, before the path of the unit file. */
   linux_comeback_line_mark: {
     newest: '# Regular Staff starts the service manager again for ',
@@ -67,4 +91,8 @@ export const INSTALLED_NAMES = {
   command_temporary_folder_prefix: { newest: 'panels-install-', earlier: [] },
 } satisfies Record<string, InstalledName>;
 /** Every form that a reader must find, with the newest first. */
-export const every_form = (name: InstalledName): string[] => [name.newest, ...name.earlier];
+export const every_form = (name: InstalledName): string[] => [
+  name.newest,
+  ...name.earlier,
+  ...(name.future ? [name.future] : []),
+];

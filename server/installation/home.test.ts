@@ -634,6 +634,30 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
         return { code: 0, stdout, stderr: '' };
       },
     };
+    const usual = {
+      ...f.request,
+      root: join(f.account, '.local/share/panels-home'),
+      service: 'com.panels.home',
+    };
+    const other = join(f.account, '.local/share/regular-staff-home');
+    mkdirSync(other, { recursive: true });
+    await assert.rejects(install_home(usual, deps), /regular-staff-home/);
+    assert.deepEqual(readdirSync(other), []);
+    rmSync(other, { recursive: true });
+    mkdirSync(unit_directory, { recursive: true });
+    const other_unit = join(unit_directory, 'com.regularstaff.home.service');
+    writeFileSync(other_unit, 'kept');
+    await assert.rejects(install_home(usual, deps), /com.regularstaff.home.service/);
+    assert.equal(readFileSync(other_unit, 'utf8'), 'kept');
+    rmSync(other_unit);
+    const own_unit = join(unit_directory, 'com.panels.home.service');
+    writeFileSync(own_unit, 'kept');
+    await assert.rejects(
+      install_home({ ...usual, service: 'com.example.custom' }, deps),
+      /then install again: sudo loginctl enable-linger /,
+    );
+    assert.equal(readFileSync(own_unit, 'utf8'), 'kept');
+    rmSync(own_unit);
     const before = readdirSync(f.base, { recursive: true }).sort();
     await assert.rejects(
       install_home(f.request, deps),

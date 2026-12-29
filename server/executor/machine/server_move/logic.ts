@@ -175,7 +175,7 @@ export function extra_staged_files(
 ): string[] {
   return staged.filter((path) => !Object.hasOwn(manifest, path));
 }
-const home_folder = (platform: ServerMovePlatform) =>
+export const home_folder = (platform: ServerMovePlatform) =>
   platform === 'darwin' ? INSTALLED_NAMES.mac_home_folder : INSTALLED_NAMES.linux_home_folder;
 export function server_install_root(platform: ServerMovePlatform, home: string): string {
   return join(home, home_folder(platform).newest);

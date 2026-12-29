@@ -432,7 +432,7 @@ function darwin_machine_jobs(
   const login_folder = dirname(login_link(account_home, ''));
   const found: { role: HomePartRole; job: LoginJob }[] = [];
   if (machine.installed_with === null) {
-    const { job: label, plist: login } = mac_installation_paths(account_home);
+    const { job: label, plist: login } = mac_installation_paths(account_home, machine.root);
     const job = { label, login, stored: stored_here(label), linked: false, folder: null };
     if (present(login) || present(job.stored)) found.push({ role: 'machine', job });
   } else {

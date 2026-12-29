@@ -291,6 +291,33 @@ test('setup opens the server that is active in any folder, or offers the address
   assert.equal(mac.setup.view().homeOff, true);
   mac.servers['http://127.0.0.1:48123'] = 'here';
   assert.equal((await start()).address, 'http://127.0.0.1:48123');
+  delete process.env.PANELS_THIS_MAC_TEST_ROOT;
+  delete process.env.PANELS_THIS_MAC_TEST_SERVICE;
+  for (const system of [linux, require(join(process.env.PANELS_DESKTOP_TEST_BUILD,'this_computer/mac.js')).mac]) {
+    const isMac = system !== linux;
+    const directory = join(mac.folder,isMac ? 'Library/Application Support' : '.local/share');
+    const root = join(directory,isMac ? 'RegularStaff' : 'regular-staff-home');
+    const old = join(directory,isMac ? 'PanelsHome' : 'panels-home');
+    current.system = { ...system, root: old, check() {}, supported: () => true };
+    mkdirSync(join(root,'data'),{recursive:true});
+    writeFileSync(join(root,'data/planner.db'),'');
+    writeFileSync(isMac ? join(agents,'com.regularstaff.home.plist') : join(units,'com.regularstaff.home.service'),
+      isMac ? '<key>PLAN_DB_PATH</key><string>'+root+'/data/planner.db</string><key>PLAN_PORT</key><string>48123</string>'
+        : 'Environment="PLAN_DB_PATH='+root+'/data/planner.db"\nEnvironment="PLAN_PORT=48123"\n');
+    assert.equal(canJoinHome(),false);
+    assert.equal((await start()).address,'http://127.0.0.1:48123');
+    mkdirSync(join(old,'data'),{recursive:true});
+    writeFileSync(join(old,'data/planner.db'),'');
+    // The old folder stays when the home moves back under the new name.
+    mac.servers[first] = moved;
+    assert.equal((await start()).address, 'http://127.0.0.1:48123');
+    mac.servers['http://127.0.0.1:48123'] = undefined;
+    assert.equal((await start()).address, 'https://new.example');
+    mac.servers[first] = undefined;
+    const problem = (await start()).problem;
+    assert(problem.includes(old) && problem.includes(root));
+    mac.servers['http://127.0.0.1:48123'] = 'here';
+  }
   assert.equal(mac.requests(), 0);
 });
 

@@ -6,7 +6,7 @@ import { mac_simctl } from '../simulators/simctl.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { server_install_root } from '../server_move/logic.ts';
+import { usual_server_roots } from '../server_move/logic.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
@@ -527,8 +527,8 @@ export class MachineHostService {
       mac_sources: this.mac_sources !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||
-        existsSync(
-          server_install_root(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()),
+        usual_server_roots(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()).some(
+          existsSync,
         ),
       known_server: () => this.server_link.current().server_id,
       removed: async (server_id) => {

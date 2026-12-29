@@ -32,6 +32,10 @@ INSTALLER_URL='https://raw.githubusercontent.com/khushal-jagota/panels/main/scri
 KEEP_RUNNING_URL='https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh'
 HOME_USER=panels
 HOME_SERVICE=com.panels.home.service
+HOME_FOLDER=.local/share/panels-home
+FUTURE_USER=regularstaff
+FUTURE_FOLDER=.local/share/regular-staff-home
+FUTURE_SERVICE=com.regularstaff.home.service
 HOME_PORT=8767
 JOB=regular-staff-setup.service
 RUN=/run/regular-staff-setup
@@ -126,7 +130,26 @@ main() {
 
   home_dir=$(getent passwd "$HOME_USER" | cut -d: -f6)
   home_dir=${home_dir:-/home/$HOME_USER}
-  home_root="$home_dir/.local/share/panels-home"
+  home_root="$home_dir/$HOME_FOLDER"
+  # Only an existing installation can select a different account or folder.
+  for account in "$HOME_USER" "$FUTURE_USER"; do
+    directory=$(getent passwd "$account" | cut -d: -f6)
+    [ -n "$directory" ] || continue
+    for name in "$HOME_FOLDER" "$FUTURE_FOLDER"; do
+      candidate="$directory/$name"
+      [ -d "$candidate" ] && [ ! -L "$candidate" ] || continue
+      if [ "$candidate" = "$home_root" ]; then continue; fi
+      if [ -e "$home_root" ] || [ -L "$home_root" ]; then
+        fail home-exists "Setup found both $home_root and $candidate. Check which home you want to use before trying again."
+      fi
+      if [ -f "$candidate/data/planner.db" ]; then
+        HOME_USER=$account
+        home_dir=$directory
+        home_root=$candidate
+        if [ "$name" = "$FUTURE_FOLDER" ]; then HOME_SERVICE=$FUTURE_SERVICE; fi
+      fi
+    done
+  done
 
   tailscale_state() {
     tailscale status --json 2>/dev/null | "$python" -c 'import json, sys; print(json.load(sys.stdin).get("BackendState", ""))' 2>/dev/null || true
@@ -346,7 +369,8 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
   # looks at the folder again, and refuses if an install still works or if the folder holds work.
   broken_off=''
   mark=installation-unfinished.json
-  if [ -d "$home_root" ] && [ ! -L "$home_root" ]; then
+  if [ "$HOME_USER" != "$FUTURE_USER" ] && [ "$HOME_SERVICE" != "$FUTURE_SERVICE" ] \
+    && [ -d "$home_root" ] && [ ! -L "$home_root" ]; then
     if [ -f "$home_root/$mark" ] || [ -z "$(ls -A "$home_root" | grep -vxF "$mark.new")" ]; then
       broken_off=1
       echo "Remove what an install that broke off left."
@@ -362,7 +386,7 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
   homes() {
     getent passwd | cut -d: -f6 | sort -u | while read -r folder; do
       if [ -z "$folder" ] || [ "$folder" = / ]; then continue; fi
-      for path in "$folder/.local/share/panels-home" "$folder"/.config/systemd/user/*.stall-watchdog.service; do
+      for path in "$folder/$HOME_FOLDER" "$folder/$FUTURE_FOLDER" "$folder"/.config/systemd/user/*.stall-watchdog.service; do
         if [ -n "$unfinished$broken_off" ]; then
           case "$path" in
             "$home_root" | "$home_dir/.config/systemd/user/${HOME_SERVICE%.service}.stall-watchdog.service") continue ;;
