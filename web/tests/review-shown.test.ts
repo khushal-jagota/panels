@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { noteServerTime } from "../src/lib/serverClock";
 import { earlierWaits, finishParts, withNews, type PagePart, type ReviewPage } from "../src/lib/review/arrivals";
 import type { ReviewPart } from "../src/lib/navigation/contracts";
 import type { WebReviewCard } from "../src/lib/review/queue";
@@ -49,7 +50,10 @@ it("joins delayed waiting messages and separates only arrivals during this visit
   const first = update(null, ["b1"], 3000);
   const pending = withNews(first, card(["b1", "b3"]), () => false, () => true, 3000, 2999)!;
   expect(pending.groups).toHaveLength(1);
-  const mixed = update(first, ["b1", "b2", "b4"], 3000)!;
+  // The HTTP header for 2.8 seconds reports 2. A delayed read must not make b2 look current.
+  noteServerTime(2000, "header", 2800);
+  const mixed = withNews(first, card(["b1", "b2", "b4"]), () => false, () => true, 3000, 4100)!;
+  noteServerTime(3000, "header", 3000);
   expect(mixed.groups.map(group => group.map(name))).toEqual([["b1", "b2"], ["b4"]]);
   const back = update(mixed, ["b1", "b2", "b4", "b5"], 6000)!;
   expect(back.groups.map(group => group.map(name))).toEqual([["b1", "b2", "b4", "b5"]]);

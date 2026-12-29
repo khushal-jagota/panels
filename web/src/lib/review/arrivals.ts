@@ -1,5 +1,5 @@
 import type { NavigationReviewProposalItem, ReviewAskItem, ReviewMessageItem, ReviewPart } from "../navigation/contracts";
-import { onDeviceClock } from "../serverClock";
+import { serverSecondAt } from "../serverClock";
 import type { WebReviewCard } from "./queue";
 
 export interface PagePart {
@@ -42,13 +42,11 @@ function pagePart(part: ReviewPart, late: boolean): PagePart {
 /** What the queue waits for on this card, in the order of the queue. */
 function waitingParts({ item }: WebReviewCard, visibleSince: number | null, readStartedAt: number | undefined): PagePart[] {
   if (item.review_item_type === "claims") return [{ id: "claims", origin: "claims", late: false, ended: false, claims: true }];
-  return item.parts.map((part) => {
-    // The queue records whole seconds. A read already in flight at opening belongs to the opening group.
-    const start = onDeviceClock(part.waiting_since * 1000);
-    const late = visibleSince !== null && (start > visibleSince ||
-      (start + 1000 > visibleSince && readStartedAt !== undefined && readStartedAt >= visibleSince));
-    return pagePart(part, late);
-  });
+  const opened = visibleSince === null ? null : serverSecondAt(visibleSince);
+  // For a tie in whole seconds, use the start of the queue read.
+  const readWhileOpen = visibleSince !== null && readStartedAt !== undefined && readStartedAt >= visibleSince;
+  return item.parts.map((part) => pagePart(part, opened !== null &&
+    (part.waiting_since > opened || (part.waiting_since === opened && readWhileOpen))));
 }
 
 /** The page after news from the queue: the card, null when the queue no longer holds it, or
