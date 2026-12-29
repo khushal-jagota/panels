@@ -31,7 +31,7 @@
   const navigation = navigationApplication();
   // Start with the rows read during hover. Keep them until the live request includes this page.
   const initial = untrack(() => navigation && firstTicketsView(navigation, principal));
-  let effective = $state.raw(initial);
+  let effective = $state.raw(initial ?? untrack(() => navigation?.selectors.effective));
   $effect(() => {
     const view = navigation?.selectors.effective;
     if (view && (!initial || effective !== initial || navigationWindow(navigation?.presentationFor(view), "children", principal, "done"))) effective = view;
