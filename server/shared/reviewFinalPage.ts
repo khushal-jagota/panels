@@ -12,7 +12,7 @@ export const REVIEW_PAGE_NAMES = {
   'open-card': null,
   /** The place of the message box. It is not a button. */
   message: null,
-  /** The places of a chart and of its figure alone. Panels draws over them. */
+  /** The places of a chart and of its figure alone. Regular Staff draws over them. */
   chart: null,
   figure: null,
 } as const;

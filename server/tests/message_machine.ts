@@ -341,7 +341,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
           };
         },
       ),
-    /** A message from Panels itself, which has no sender. */
+    /** A message from Regular Staff itself, which has no sender. */
     notice: (id: string, text: string) =>
       core.send(CONVERSATION, text_message_content(text), {
         sender_label: 'Panels',

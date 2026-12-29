@@ -13,7 +13,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { path_is_within } from '../core/path_containment.ts';
 import { randomUUID } from 'node:crypto';
 import { decode_native_path, native_path_bytes } from '../executor/machine/platform.ts';
-export const RETIRED_PANELS_SKILL_NAMES = new Set([
+export const RETIRED_REGULAR_STAFF_SKILL_NAMES = new Set([
   'panels-rollover',
   'panels-sprint-planning',
   'panels-ticket-management',
@@ -61,7 +61,7 @@ function publish_server_skills(
   if (options.test_home) require_synthetic_destination(options.test_home, home);
   const source = realExisting(source_directory);
   const hidden = new Set([
-    ...RETIRED_PANELS_SKILL_NAMES,
+    ...RETIRED_REGULAR_STAFF_SKILL_NAMES,
     ...[...WORKER_ONLY_SKILL_NAMES].filter((n) => !options.required_skill_names?.includes(n)),
   ]);
   const target = join(home, 'skills');
@@ -185,7 +185,7 @@ export function prepare_native_skill_publication(
   if (!path_is_within(state, source))
     throw new Error('Canonical skills source escapes the executor state root.');
   const hidden = new Set([
-    ...RETIRED_PANELS_SKILL_NAMES,
+    ...RETIRED_REGULAR_STAFF_SKILL_NAMES,
     ...[...WORKER_ONLY_SKILL_NAMES].filter((name) => !options.required_skill_names?.includes(name)),
   ]);
   const wanted = new Set(policy.source_names.filter((name) => !hidden.has(name)));

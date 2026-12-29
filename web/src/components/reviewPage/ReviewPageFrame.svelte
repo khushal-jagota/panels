@@ -1,6 +1,6 @@
 <script lang="ts">
   /** The final page of Review that The Boss made. It fills the page and never scrolls. The HTML has
-   *  no way to act: a press only names an action, and Panels draws the message box over its place. */
+   *  no way to act: a press only names an action, and Regular Staff draws the message box over its place. */
   import { onDestroy, untrack, type Snippet } from "svelte";
   import type { ChartBlock } from "../../../../server/shared/pages";
   import type { VirtualElement } from "@floating-ui/dom";

@@ -1,7 +1,7 @@
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import { USER_REVIEW, USER_ANSWER, PAIRED, ERRORED } from '../tickets/logic/status_presentation.ts';
 import type { Principal } from '../core/contracts.ts';
-export const PANELS_NOTIFICATION_SUBJECT_KEY = 'panels';
+export const REGULAR_STAFF_NOTIFICATION_SUBJECT_KEY = 'panels';
 export const BACKUP_FAILED_NOTIFICATION_TYPE = 'backup_failed';
 export interface NotificationType {
   id: string;

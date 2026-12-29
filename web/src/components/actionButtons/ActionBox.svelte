@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-  /** The box of Panels at a button: it asks for what is missing, asks before a step, and says what was done. */
+  /** The box of Regular Staff at a button: it asks for what is missing, asks before a step, and says what was done. */
   import { untrack } from "svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";

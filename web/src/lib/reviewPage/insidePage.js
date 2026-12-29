@@ -28,7 +28,7 @@
     clearTimeout(checking);
     checking = setTimeout(() => grown || send({ panels: "missing", names: BUTTONS.filter((name) => ![...named(name)].some((one) => stands(name, one))) }), CHECK_MS);
   }
-  /** What Panels says about the size of each chart. The page can draw its places again at any time. */
+  /** What Regular Staff says about the size of each chart. The page can draw its places again at any time. */
   const sizes = new Map();
   const places = () => [...document.querySelectorAll('[data-panels="chart"],[data-panels="figure"]')];
   function keep(place) {

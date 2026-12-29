@@ -34,7 +34,7 @@ describe('retained VPS evidence presentation', () => {
     sample.metrics.load_1.value = 18.1;
     sample.metrics['pressure.io.some.avg10'].value = 15.1;
     expect(instruments(sample).slice(0, 4).map(card => card.severity)).toEqual(['wrong', 'wrong', 'wrong', 'wrong']);
-    // Risk: a size rounds up, and the text of a limit names more than Panels accepts.
+    // Risk: a size rounds up, and the text of a limit names more than Regular Staff accepts.
     expect([0, 999, 1000, 1700, 99_990, 999_999, 3_100_000, 2.5e9].map(byteSizeText))
       .toEqual(['0 B', '999 B', '1.0 KB', '1.7 KB', '99.9 KB', '999 KB', '3.1 MB', '2.5 GB']);
     expect(byteSizeText(MAX_ATTACHMENT_BYTES)).toBe('262 MB');

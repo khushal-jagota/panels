@@ -1,5 +1,5 @@
 /** The sealed page that holds HTML of an agent or an author. It has no login, no storage and no
- *  view of Panels. All that it says is a message, which the page reads with care. */
+ *  view of Regular Staff. All that it says is a message, which the page reads with care. */
 import baseCss from "./insideFrame.css?raw";
 import partsCss from "./frameParts.css?raw";
 import foldCss from "./fold.css?raw";
@@ -102,7 +102,7 @@ export function pressedAction<Action extends { name: string; label: string }>(sa
 }
 
 /** What a press on a link in a frame opens. HTML of an agent leads to other sites and to pages of
- *  Panels. Only a direct press may open a page. An author's design stands in place of the whole card,
+ *  Regular Staff. Only a direct press may open a page. An author's design stands in place of the whole card,
  *  so it also opens the files that the card names. */
 export function frameLink(href: string, own: { origins: readonly string[]; files: ReadonlySet<string> }):
   { kind: "outside" | "file" | "page"; href: string } | null {

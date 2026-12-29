@@ -716,7 +716,7 @@ export class MachineRuns {
       )
         throw new ExecutorValidationError('child_stopped conflicts with its command');
     }
-    // A revoked child does nothing more in Panels, but the proof of its stop still counts.
+    // A revoked child does nothing more in Regular Staff, but the proof of its stop still counts.
     if (
       this.store.child_assignment(outcome.child) === null &&
       !(row !== null && this.store.has_closed_child_assignment(outcome.child))

@@ -22,7 +22,7 @@ export const installed_acp_driver: AgentDriver<null> = {
       isolated_directory_name: 'installed-acp',
       skills: { directory: 'skills', form: 'links' },
     },
-    // Panels has no sign-in for a connected agent.
+    // Regular Staff has no sign-in for a connected agent.
     accounts: 'one',
     launcher_environment_names: [],
     status_recipe: {

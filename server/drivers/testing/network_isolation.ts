@@ -2,7 +2,7 @@
  * Test-only network isolation for local adapter checks.
  *
  * A local adapter check must reach nothing beyond loopback. An environment variable cannot ensure
- * that: Panels strips it from the agent environment, and an agent can route to its hosted provider
+ * that: Regular Staff strips it from the agent environment, and an agent can route to its hosted provider
  * from its saved login. So this helper denies the network itself. It runs the private fixture, the
  * agent and every descendant inside one bubblewrap sandbox: user, network, pid, ipc and uts
  * namespaces, a loopback-only network, a filesystem whitelist, a minimal explicit environment, and

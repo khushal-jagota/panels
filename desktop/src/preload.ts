@@ -1,7 +1,7 @@
 // The preload script. It runs in the sandbox, where `require` reaches only Electron's
 // own modules, so it imports nothing from this package but types.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopWindowState, PanelsBridge, ServerSetupView, ThisMacSetupView } from './bridge';
+import type { DesktopWindowState, RegularStaffBridge, ServerSetupView, ThisMacSetupView } from './bridge';
 
 // The same name as `WINDOW_STATE_CHANNEL` in bridge.ts, which the sandbox cannot load.
 const WINDOW_STATE_CHANNEL = 'panels:window-state';
@@ -11,14 +11,14 @@ const SERVER_SETUP_CHANNEL = 'panels:server-setup';
 const SCROLL_END_CHANNEL = 'panels:scroll-end';
 
 // The same channel rule as `bridgeChannel` in bridge.ts, which the sandbox cannot load.
-function call<Method extends Exclude<keyof PanelsBridge, 'onResume' | 'onThisMacSetup' | 'onServerSetup' | 'onScrollEnd'>>(
+function call<Method extends Exclude<keyof RegularStaffBridge, 'onResume' | 'onThisMacSetup' | 'onServerSetup' | 'onScrollEnd'>>(
   method: Method,
-  ...args: Parameters<NonNullable<PanelsBridge[Method]>>
-): ReturnType<NonNullable<PanelsBridge[Method]>> {
-  return ipcRenderer.invoke(`panels:${method}`, ...args) as ReturnType<NonNullable<PanelsBridge[Method]>>;
+  ...args: Parameters<NonNullable<RegularStaffBridge[Method]>>
+): ReturnType<NonNullable<RegularStaffBridge[Method]>> {
+  return ipcRenderer.invoke(`panels:${method}`, ...args) as ReturnType<NonNullable<RegularStaffBridge[Method]>>;
 }
 
-const bridge: PanelsBridge = {
+const bridge: RegularStaffBridge = {
   macUpdateAvailable: () => call('macUpdateAvailable'),
   supportsDesktopUpdate: () => call('supportsDesktopUpdate'),
   desktopUpdateResult: () => call('desktopUpdateResult'),

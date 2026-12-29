@@ -26,5 +26,5 @@ export const LISTENER_RESTART_SECONDS = 30;
 /** Longer than both ends need to notice a silent connection. */
 export const CHANNEL_RETURN_SECONDS = 120;
 export const ACCEPT_RETRY_SECONDS = 0.01;
-export const RESERVED_PANELS_PORT = 8767;
+export const RESERVED_REGULAR_STAFF_PORT = 8767;
 export const COOKIE_NAMES_PER_GENERATION = 128;

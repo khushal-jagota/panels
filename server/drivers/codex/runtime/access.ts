@@ -2,7 +2,7 @@ import type { ShellCommands } from '../../core/executor.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
+import { ALLOWED_STAFF_COMMANDS } from '../../../agent_access/allowed_commands.ts';
 import { READ_ONLY_NAMES } from '../../../agent_access/program_settings.ts';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../../../conversation/contracts.ts';
@@ -66,7 +66,7 @@ function allowed_command_rules(commands: ShellCommands): string {
   if (commands.staff_command) names.push('staff');
   return (
     '# Regular Staff writes this file at each start.\n' +
-    ALLOWED_PANELS_COMMANDS.flatMap((command) =>
+    ALLOWED_STAFF_COMMANDS.flatMap((command) =>
       names.map(
         (name) =>
           `prefix_rule(pattern=${JSON.stringify([name, ...command.split(' ')])}, decision="allow")\n`,

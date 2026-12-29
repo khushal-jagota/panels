@@ -3,7 +3,7 @@ import { skill_text } from '../skills/agent_text.ts';
 import { resolve } from 'node:path';
 import { CHIEF_LABEL, reviewerLabel } from '../shared/identity.ts';
 import { agentReviewerChoice } from '../shared/agentReviewer.ts';
-/** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
+/** The HTTP-client commands used for Regular Staff work. Domain decisions stay on the server. */
 import { worker_stage } from '../worker_types/guidance.ts';
 import { questions_for_review } from '../tickets/logic/review_questions.ts';
 import { model_name } from '../conversation/logic/model_name.ts';
@@ -136,7 +136,7 @@ const ticket_id = (inv: Invocation, positional: string | null | undefined): stri
   if (value !== undefined) return value;
   return fail_validation(inv, 'ticket id required: pass it or set PLAN_TICKET_ID');
 };
-/** The caller's own record, from the identity Panels put in its environment. */
+/** The caller's own record, from the identity Regular Staff put in its environment. */
 type Caller = { kind: 'ticket' | 'reviewer' | 'manager'; id: string } | { kind: 'chief' } | null;
 function caller(inv: Invocation): Caller {
   const actor = inv.environment.PLAN_ACTOR?.trim();
@@ -144,7 +144,7 @@ function caller(inv: Invocation): Caller {
   const mid = inv.environment.PLAN_MANAGER_ID?.trim();
   if (actor === 'chief') return { kind: 'chief' };
   if (actor === 'worker' && tid) return { kind: 'ticket', id: tid };
-  // Its Ticket. Panels knows the review from the conversation.
+  // Its Ticket. Regular Staff knows the review from the conversation.
   if (actor === 'reviewer' && tid) return { kind: 'reviewer', id: tid };
   if (actor === 'manager' && mid) return { kind: 'manager', id: mid };
   return null;
@@ -443,7 +443,7 @@ function decision_line(decision: Body | null, show: string): string {
   if (decision === null) return 'none yet';
   if (decision.decision === 'accepted_automatically')
     return `Regular Staff accepted the ${decision.field_label} without a review.`;
-  // A decision from before Panels kept them. Only the approval is known.
+  // A decision from before Regular Staff kept them. Only the approval is known.
   if (decision.proposal_id === null)
     return `${decision.actor_label}: the ${decision.field_label}. Regular Staff has no record of a note.`;
   const verb = decision.decision === 'approve' ? 'approved' : 'sent back';

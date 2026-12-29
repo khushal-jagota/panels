@@ -387,7 +387,7 @@ test('a compatibility prompt cannot install a candidate below the current bridge
     await settle();
     assert.equal(harness.prompts.length, 2);
     assert.deepEqual(harness.requests, []);
-    harness.prompts[1]({ response: 0 }); // Restart Panels
+    harness.prompts[1]({ response: 0 }); // Restart Regular Staff
     await settle();
     assert.deepEqual(harness.requests.map(candidate => candidate.version), ['0.0.3']);
     assert.equal(harness.restarts(), 1);

@@ -190,7 +190,7 @@ async function is_new_home(folder: string): Promise<boolean> {
   return !instruction_file_names().some((name) => names.has(name));
 }
 
-// Panels sets a home up once. It creates each file or folder only when it is missing. After that
+// Regular Staff sets a home up once. It creates each file or folder only when it is missing. After that
 // it only takes out a retired section that still has its exact words, so an agent's own edits last.
 export async function prepare_agent_home(
   folder: string,
@@ -199,7 +199,7 @@ export async function prepare_agent_home(
   staff = false,
 ): Promise<void> {
   const is_shown = self_improving_staff_is_shown();
-  // Panels writes its record of the checkouts of a Ticket in `logs/`.
+  // Regular Staff writes its record of the checkouts of a Ticket in `logs/`.
   if (role === 'worker' || !is_shown)
     await mkdir(join(folder, LOGS_DIRECTORY), { recursive: true });
   if (role !== 'worker') {

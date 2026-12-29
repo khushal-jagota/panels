@@ -181,7 +181,7 @@ const stop = async (h: Home) => {
   server.kill('SIGTERM');
   await ended;
 };
-/** An invented Worker with its own pass, as Panels gives one to each agent. */
+/** An invented Worker with its own pass, as Regular Staff gives one to each agent. */
 const add_worker = (h: Home) => {
   const database = createDatabase(database_of(h));
   try {

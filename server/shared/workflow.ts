@@ -2,7 +2,7 @@ import type { StageReviewerSetting } from './agentReviewer.ts';
 import type { ProposalStructure, StageDesign } from '../tickets/logic/proposal_parts/contracts.ts';
 /**
  * A worker stage runs on its own. A user stage is a discussion with a person that files after
- * agreement. A command stage is one shell command that Panels runs on the Ticket's machine: its
+ * agreement. A command stage is one shell command that Regular Staff runs on the Ticket's machine: its
  * output is the stage's proposal.
  */
 export type StageOwnershipMode = 'worker' | 'user' | 'command';
@@ -42,7 +42,7 @@ export interface ManifestStage {
   instructions?: string;
   /** What the memory learned for this stage. It comes before the instructions. */
   learned?: string;
-  /** The version of its guidance. Absent for the first one. Only Panels counts it. */
+  /** The version of its guidance. Absent for the first one. Only Regular Staff counts it. */
   version?: number;
   /** What a command stage does after a fail. */
   after_fail?: AfterFail;

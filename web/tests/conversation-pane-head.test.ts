@@ -25,7 +25,7 @@ describe("the opened pane's top bar", () => {
     expect(conversationState({ ...quiet, waitingOnPage: "approval" }).text).toBe("Needs your review");
     for (const facts of [{ workerSetup: true }, { activity: "starting" as const }])
       expect(paneHeadStatus({ ...quiet, ...facts })).toMatchObject({ state: "setting-up", text: "Setting up", mark: "spinner" });
-    // A machine Panels cannot read says the dock's words, with a still dot and no clock,
+    // A machine Regular Staff cannot read says the dock's words, with a still dot and no clock,
     // also while its setup is recorded (owner, A4 in the opened view).
     for (const facts of [{ activity: "working" as const }, { workerSetup: true }, { activity: "waiting_for_you" as const }]) {
       expect(paneHeadStatus({ ...quiet, ...facts, activityUncertain: true }))
