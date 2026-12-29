@@ -48,7 +48,6 @@ jobs:
       - uses: ./.github/actions/typecheck
         if: steps.select.outputs.types != 'false'
         with:
-          base: ${{ steps.select.outputs.base }}
           approved-head: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
 
   server-suite:
