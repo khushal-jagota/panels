@@ -5,8 +5,8 @@ Find your word here. The words are in groups, and the first group has the things
 
 ## Two names, one thing
 
-- **Worker** and **Ticket.** The Ticket is the job, and the Worker is the agent that does it, so the app shows both as a Worker. See [[Tickets]].
-- **User** and you. On a screen, User means you, as in **Needs User review**. See [[Review]].
+- **Worker** and **Ticket.** The Ticket is the job, and the Worker is the agent that does it, so the app shows both as one **task**. It calls your agents **staff**. See [[Tickets]].
+- **User** and you. When your agents write to each other, they call you the User. See [[Review]].
 - **Proposal** and result. A proposal is the result that a Worker hands in at the end of a stage. See [[Stages]].
 - **Backend** and agent. A backend is the AI agent that does the thinking, such as Claude Code or Codex. See [[AI accounts]].
 - **Chief** and The Boss. The commands that agents run call The Boss "chief". See [[The Boss]].
@@ -33,11 +33,11 @@ These words tell you who must act.
 
 You:
 
-- **Needs User review.** A result waits for your yes. See [[Review]].
-- **Needs User answer.** The agent asked you a question. See [[Review]].
-- **Needs User permission.** The agent wants your yes before it does something. See [[Permissions]].
-- **Paired.** This stage is a conversation, and the Worker needs your part in it. See [[Stages]].
-- **Errored.** The Worker failed. See [[When something goes wrong]].
+- **Needs your review.** A result waits for your yes. See [[Review]].
+- **Needs your answer.** The agent asked you a question. See [[Review]].
+- **Needs your permission.** The agent wants your yes before it does something. See [[Permissions]].
+- **With you.** This stage is a conversation, and the Worker needs your part in it. See [[Stages]].
+- **Stuck.** The Worker failed. See [[When something goes wrong]].
 
 A Manager or The Boss:
 
@@ -47,7 +47,7 @@ Not you, for now:
 
 - **Working**, **Setting up** or **Running command.** The Worker is busy. See [[Workers]].
 - **Blocked.** It waits for another Ticket. See [[Tickets]].
-- **Backlogged.** It is paused until somebody presses **Resume**. See [[Tickets]].
+- **For later.** It is paused until somebody presses **Resume**. See [[Tickets]].
 - **Idle.** The Worker is at rest. If you expected more from it, see [[When something goes wrong]].
 
 ## What you set up
