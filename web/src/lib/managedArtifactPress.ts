@@ -1,7 +1,7 @@
 import { managedFileTargetFromLinkHref } from "./artifactStrip";
 import { resolvePreview, targetFromPreviewHref, type ViewerTarget } from "./filePreview";
 import { isPlainLinkClick, type ClickedLink, type LinkClick } from "./linkClick";
-import { appPreview, panelsOrigin } from "./appPreview";
+import { appPreview, regularStaffOrigin } from "./appPreview";
 import { pageOfPress } from "./proposalCard/openPages.svelte";
 import { wideLayout, isDesktopWindow } from "./stage/frame.svelte";
 
@@ -18,7 +18,7 @@ export function artifactForPressedLink(
   if (link.isDownload) return null;
   if (desktop ? press.button !== undefined && press.button !== 0 : !isPlainLinkClick({ href: link.href }, press)) return null;
   // Markdown gives every absolute web address target="_blank", yet a normal press on a published
-  // preview stays in Panels; an explicit new-tab gesture wins.
+  // preview stays in Regular Staff; an explicit new-tab gesture wins.
   const preview = appPreview(link.href, previewOrigin);
   if (preview) return preview;
   if (!desktop && link.target) return null;
@@ -43,7 +43,7 @@ export function artifactForPressOnThePage(event: MouseEvent): ViewerTarget | nul
     },
     event,
     isDesktopWindow(),
-    wideLayout.current ? panelsOrigin() : ""
+    wideLayout.current ? regularStaffOrigin() : ""
   );
 }
 

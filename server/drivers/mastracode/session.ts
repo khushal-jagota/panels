@@ -1,4 +1,4 @@
-/** Run the installed npm package in the supervised child, never in the Panels process. */
+/** Run the installed npm package in the supervised child, never in the Regular Staff process. */
 import { readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';

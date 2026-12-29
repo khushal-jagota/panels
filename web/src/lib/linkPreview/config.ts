@@ -17,6 +17,6 @@ export const WIDEST_FILLED = 2.4;
 export const HTML_HEAD_CHARACTERS = 64 * 1024;
 export const MARKDOWN_HEAD_CHARACTERS = 16 * 1024;
 
-// Panels makes no small picture of a GIF or SVG, so a larger one is not loaded.
+// Regular Staff makes no small picture of a GIF or SVG, so a larger one is not loaded.
 export const ORIGINAL_PICTURE_BYTES = 1024 * 1024;
 export const BUSY_RETRY_MS = 1000;

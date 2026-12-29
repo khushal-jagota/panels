@@ -1,4 +1,4 @@
-/** Who wrote a line, by the sender that Panels saved. An old answer has no sender. */
+/** Who wrote a line, by the sender that Regular Staff saved. An old answer has no sender. */
 export type Speaker = 'user' | 'boss' | 'manager' | 'worker' | 'another' | 'system' | 'unknown';
 
 /** One line of the original. Tool steps are never in it. */
@@ -18,7 +18,7 @@ export interface Line {
 }
 /** What a message of the User answers. None of it is the User's words. */
 export interface Answered {
-  /** In words of Panels, with who wrote each text and to whom. */
+  /** In words of Regular Staff, with who wrote each text and to whom. */
   readonly text: string;
   /** The whole texts, to find words that the User quotes back. */
   readonly words: string;
@@ -75,7 +75,7 @@ export interface OwnWords {
   readonly text: string;
   /** When the User sent it, in seconds. */
   readonly at: number;
-  /** What the message answers, in words of Panels. Empty when it answers nothing. */
+  /** What the message answers, in words of Regular Staff. Empty when it answers nothing. */
   readonly answers: string;
   /** Only the text that it answers. */
   readonly answered: string | null;

@@ -13,7 +13,7 @@ import type { ConversationState } from './state.ts';
 /** GBrain's hook reads this many turns after a compaction. */
 const TURNS = 20;
 
-/** What the memory brings for the messages that go now, as one more message from Panels. */
+/** What the memory brings for the messages that go now, as one more message from Regular Staff. */
 export async function bring_memories(
   host: Pick<DeliveryServices, 'options'>,
   state: ConversationState,
@@ -26,7 +26,7 @@ export async function bring_memories(
     const memories = await bring(() => {
       const talk = store.start_admission_database.read((sql) => read_talk(sql, conversation_id));
       const now = turns_of(messages);
-      // A notice of Panels alone is about nothing that the memory knows.
+      // A notice of Regular Staff alone is about nothing that the memory knows.
       if (talk.moment === 'message' && now.length === 0) return null;
       const turns = [...talk.turns, ...now].slice(-TURNS);
       return turns.length === 0
@@ -56,7 +56,7 @@ export async function bring_memories(
 
 type Said = Pick<PromptEventPayload, 'content' | 'sender' | 'recipient' | 'sender_label'> &
   Partial<Pick<PromptEventPayload, 'step_decisions'>>;
-/** Empty for the text that Panels writes itself. The guide of a step is such text. */
+/** Empty for the text that Regular Staff writes itself. The guide of a step is such text. */
 function words_of(said: Said): string {
   const text = message_content_text(said.content);
   const step_decisions = said.step_decisions ?? [];

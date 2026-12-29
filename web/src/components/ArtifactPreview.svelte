@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
-  import { appPageHash, appPreview, panelsOrigin } from "../lib/appPreview";
+  import { appPageHash, appPreview, regularStaffOrigin } from "../lib/appPreview";
   import { parseShellDestination } from "../lib/shellDestination";
   import { connectDesktopPreview } from "../lib/desktopPreview";
   import { isDesktopWindow, toggleStageSidebar, wideLayout } from "../lib/stage/frame.svelte";
@@ -129,7 +129,7 @@
 
   /** A link to a page of the app, pressed inside the artifact. */
   function openInApp(url: URL): void {
-    const hash = appPageHash(url, window.location, panelsOrigin()) || "#/";
+    const hash = appPageHash(url, window.location, regularStaffOrigin()) || "#/";
     const file = targetFromPreviewHref(hash);
     if (file && history) history.follow(file);
     // A link to the page under the viewer moves nothing, so the viewer only goes away.
@@ -150,7 +150,7 @@
       changed,
       openPreview(url) {
         if (!wideLayout.current || !history || target.kind === "app-preview") return false;
-        const preview = appPreview(url.href, panelsOrigin());
+        const preview = appPreview(url.href, regularStaffOrigin());
         if (!preview) return false;
         history.follow(preview);
         return true;

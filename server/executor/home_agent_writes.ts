@@ -340,7 +340,7 @@ export class AgentWrites {
     const write = decode_value(envelope.payload, 'CliWrite');
     if (write.child.conversation_id !== envelope.conversation_id)
       throw new ExecutorValidationError('CLI conversation conflicts with envelope');
-    // A generic conversation acts as a local generic agent does: without a Panels identity.
+    // A generic conversation acts as a local generic agent does: without a Regular Staff identity.
     await this.runs.authority(write.child);
     const context = agent_request_context(
       this.store.database.read((sql) => current_agent_owner(sql, write.child)),

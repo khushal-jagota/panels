@@ -33,9 +33,9 @@ export interface MemoryChoices {
   readonly memory_model: ModelChoice | null;
   readonly days_between_nights: NightInterval;
   readonly time_zone: string;
-  /** Panels brings pages at the start of a conversation and after it is compacted. */
+  /** Regular Staff brings pages at the start of a conversation and after it is compacted. */
   readonly brings_at_start: boolean;
-  /** Panels brings pages with each message. */
+  /** Regular Staff brings pages with each message. */
   readonly brings_with_messages: boolean;
   /** Each night lists who believes what. The User judges each claim in Review. */
   readonly suggests_claims: boolean;
@@ -229,7 +229,7 @@ export type WhyNotUsed = 'meaning' | 'permission' | 'one_case' | 'not_filed';
 /** Words of the User that did not go into the memory. */
 export interface LessonNotUsed {
   readonly title: string;
-  /** The text of the page. For `not_filed` it is a text of Panels, and nothing of an agent. */
+  /** The text of the page. For `not_filed` it is a text of Regular Staff, and nothing of an agent. */
   readonly text: string;
   /** Exact words of the User, and the text that they answered. */
   readonly said: readonly { readonly words: string; readonly answered: string | null }[];

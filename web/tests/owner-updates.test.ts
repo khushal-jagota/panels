@@ -203,7 +203,7 @@ describe("the update cover and sidebar", () => {
       .toMatchObject({ lead: "Your work is safe.", detail: "Regular Staff will check again automatically." });
     expect(desktopUpdateCover({ ...issue, status: at("check_unavailable", { detail: "Release refused." }) }, null)?.lead)
       .toBe(issue.detail);
-    // A machine failure after a good server update must not say that Panels could not go back.
+    // A machine failure after a good server update must not say that Regular Staff could not go back.
     const serverDone = at("up_to_date", { attempt: { ...attempt, state: "done" } });
     const nativeFailed = { phase: "failed", detail: "x", restored: false, retry: true, mac: false } as const;
     expect(desktopUpdateCover({ ...nativeFailed, status: serverDone }, null)?.lead).toBe("");

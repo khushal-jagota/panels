@@ -7,7 +7,7 @@ import { offered_cards } from '../../cloud/offered_cards.ts';
 import { read_machine } from '../../machines/data.ts';
 import type { BackendRequest } from '../../executor/wire.generated.ts';
 import { empty_machine_snapshot } from '../../executor/catalog_relay.ts';
-/** Backend HTTP transport depends on Panels interfaces, never provider modules. */
+/** Backend HTTP transport depends on Regular Staff interfaces, never provider modules. */
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';

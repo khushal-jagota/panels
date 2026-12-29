@@ -43,9 +43,9 @@ function frame_colors(): string {
 }
 /**
  * HTML from an agent opens as a small page with a sealed frame in it. The page inside has no login
- * and cannot reach Panels. It also cannot move the outer page, which passes on only messages about
+ * and cannot reach Regular Staff. It also cannot move the outer page, which passes on only messages about
  * answers, from the page inside to the app around it and back, and the channel on which our own
- * script says that a person pressed a link to a page of Panels.
+ * script says that a person pressed a link to a page of Regular Staff.
  */
 export function send_sealed_page(
   reply: FastifyReply,

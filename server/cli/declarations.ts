@@ -231,7 +231,7 @@ export class CliCommand extends Command {
       if (token !== '--help' && token.startsWith('-') && token !== '-') this.unknownOption(token);
     }
     if (!this.commands.length) {
-      // Commander accepts negative numeric operands, so Panels requires an explicit terminator
+      // Commander accepts negative numeric operands, so Regular Staff requires an explicit terminator
       // before every dash-prefixed operand.
       for (let index = 0; index < tokens.length; index++) {
         const token = tokens[index];

@@ -1256,7 +1256,7 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
   void system;
 
   // A Stop refused the opener before a machine fetched it. The step waits, as after a Stop of its
-  // turn, and Panels does not send it again.
+  // turn, and Regular Staff does not send it again.
   const stopped = create_ticket(db);
   await start_ready_worker_step(stopped.id, options);
   const attempt = read(db, stopped.id).step_attempt!;

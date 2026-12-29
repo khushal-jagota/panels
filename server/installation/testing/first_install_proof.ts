@@ -586,9 +586,9 @@ try {
   } finally {
     await rm(private_input, { force: true });
   }
-  const joined_panels = system === 'linux' ? panels : mac.console;
+  const joined_regular_staff = system === 'linux' ? panels : mac.console;
   const second = JSON.parse(
-    await run('second-machine-health', [joined_panels, 'executor', 'health'], {
+    await run('second-machine-health', [joined_regular_staff, 'executor', 'health'], {
       ...environment,
       PLAN_EXECUTOR_ROOT: joined_state,
     }),

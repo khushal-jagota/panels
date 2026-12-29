@@ -25,7 +25,7 @@ const TOOLS = '/tools';
 
 /**
  * The private address on this machine where GBrain asks the agent of the person, and where an
- * agent that works for the memory uses GBrain. Its key opens nothing else of Panels.
+ * agent that works for the memory uses GBrain. Its key opens nothing else of Regular Staff.
  */
 export class MemoryAnswers {
   readonly key = randomUUID();

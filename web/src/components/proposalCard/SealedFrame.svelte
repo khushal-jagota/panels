@@ -1,10 +1,10 @@
 <script lang="ts">
-  /** HTML of an agent or an author, live on the card and sealed from Panels.
+  /** HTML of an agent or an author, live on the card and sealed from Regular Staff.
    *  lib/proposalCard/frame.ts says what it can send. */
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import type { VirtualElement } from "@floating-ui/dom";
   import { appearance } from "../../lib/appearance.svelte";
-  import { panelsOrigin } from "../../lib/appPreview";
+  import { regularStaffOrigin } from "../../lib/appPreview";
   import { forgetPage, pageTarget, pressOpensPage, type OpenPage } from "../../lib/proposalCard/openPages.svelte";
   import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, SMALL_PAGE_CSS, frameDocument, frameFont, frameLink, frameStart, frameThemeCss, isWholePage, readFrameMessage, type FrameAct, type FramePress } from "../../lib/proposalCard/frame";
   import { guessedHeight } from "../../lib/proposalCard/guessedHeight";
@@ -191,7 +191,7 @@
     await new Promise((resolve) => setTimeout(resolve, MARK_MS));
     if (gone) return;
     const answer = new Promise<void>((resolve) => { settle = resolve; });
-    if (html === null) source = new URL(address, panelsOrigin()).href;
+    if (html === null) source = new URL(address, regularStaffOrigin()).href;
     else {
       hasMargins = isWholePage(html);
       wholePage = inText && hasMargins;
@@ -340,7 +340,7 @@
   let lastOver = 0;
   let grownAt = -Infinity;
   function follow(href: string, files: ReadonlySet<string>, direct: boolean): void {
-    const target = frameLink(href, { origins: [location.origin, panelsOrigin()], files });
+    const target = frameLink(href, { origins: [location.origin, regularStaffOrigin()], files });
     if (!target || !link || (target.kind === "page" && !direct)) return;
     if (target.kind === "outside" && closedPage) return askOutside(target.href);
     if (target.kind === "page" && openInApp) return openInApp(new URL(target.href, location.href));

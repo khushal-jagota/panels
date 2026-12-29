@@ -169,7 +169,7 @@ export interface TicketRepository {
   published_branch: string | null;
   published_revision: string | null;
 }
-/** A file that a Worker sent with its proposal, before Panels keeps a copy. */
+/** A file that a Worker sent with its proposal, before Regular Staff keeps a copy. */
 export interface SentFile {
   readonly media_type: string;
   readonly byte_count: number;

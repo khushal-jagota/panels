@@ -113,7 +113,7 @@ export function from_owner(payload: {
 /**
  * Whether Focus shows this event. Focus is what the person said and decided, what was said to
  * them, what needs them, and the work that runs beside the turn: background tasks and subagents.
- * Messages between agents, steps, working notes, Worker briefs, Panels' own system prompts and
+ * Messages between agents, steps, working notes, Worker briefs, Regular Staff' own system prompts and
  * thread changes stay in Full. The page query and the live tail use this rule for every client.
  */
 export function in_focus(payload: ConversationEventPayload, subagent = false): boolean {

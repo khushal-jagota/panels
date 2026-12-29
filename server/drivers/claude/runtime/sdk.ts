@@ -12,7 +12,7 @@ export const CLAUDE_AGENT_SDK_VERSION = (
 ).version;
 // Claude Code meters sdk-ts, sdk-cli and sdk-py as SDK traffic, which drains the 5-hour limit
 // faster than the CLI.
-export const PANELS_CLAUDE_CODE_ENTRYPOINT = 'panels';
+export const REGULAR_STAFF_CLAUDE_CODE_ENTRYPOINT = 'panels';
 let imported: Promise<ClaudeSdk> | null = null;
 
 export function load_claude_sdk(): Promise<ClaudeSdk> {

@@ -188,7 +188,7 @@ export type Filing =
       readonly refusal: null;
       readonly text: string;
       readonly values: PartValues;
-      /** Null when Panels had no last text. */
+      /** Null when Regular Staff had no last text. */
       readonly parts: FiledParts | null;
     };
 
@@ -196,7 +196,7 @@ export function read_filing(
   structure: ProposalStructure,
   sent_text: string,
   o: {
-    /** The text that Panels has: after Send back, or before an edit. */
+    /** The text that Regular Staff has: after Send back, or before an edit. */
     last: string | null;
     /**
      * An edit replaces the whole text. Only the HTML parts, which the editor does not show, stay
@@ -342,7 +342,7 @@ Look at it with \`panels structure preview\`, also on the phone, and correct it.
 
 The reader must see at once what this is and what they decide, and be done in about a minute. Use fewer words than plain text needs. No big blocks of text, no part that says nothing, nothing fixed while the page scrolls. Keep every open fault and doubt, and add no new claim or question.`;
 
-/** What the agent reads when Panels still has its last text. */
+/** What the agent reads when Regular Staff still has its last text. */
 export function change_instructions(structure: ProposalStructure, field: string): string {
   const items = structure.filter(is_items).map((part) => `"${part.id}"`);
   const html = structure.find((part) => part.kind === 'html');
@@ -359,7 +359,7 @@ export function change_instructions(structure: ProposalStructure, field: string)
   ].join('\n');
 }
 
-/** The filed text for an agent: links open the copies that Panels keeps, and HTML is one line. */
+/** The filed text for an agent: links open the copies that Regular Staff keeps, and HTML is one line. */
 export function agent_text(
   structure: ProposalStructure,
   filed_text: string,

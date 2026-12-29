@@ -4,7 +4,7 @@ import { unavailableFrameFile } from "./fileUnavailable";
 
 export type FramePage =
   | { state: "ready" }
-  /** Panels answered that it does not serve this file. */
+  /** Regular Staff answered that it does not serve this file. */
   | { state: "unavailable"; name: string }
   /** No page came, or a preview answered with a line of text that says why. */
   | { state: "failed"; reason?: string };
@@ -28,7 +28,7 @@ function drawsSomething(page: Document, view: Window): boolean {
 
 const textOf = (page: Document): string => page.querySelector("pre")?.textContent ?? page.body?.textContent ?? "";
 
-/** The name of the file that Panels does not serve, if that is what a page says. */
+/** The name of the file that Regular Staff does not serve, if that is what a page says. */
 function missingFile(page: Document): string | null {
   return page.contentType === "application/json" ? unavailableFrameFile(page.URL, window.location.origin, page.contentType, textOf(page)) : null;
 }
@@ -66,7 +66,7 @@ async function givesClosedPage(address: string, signal: AbortSignal): Promise<bo
 }
 
 /** Report the first page of a new frame once. Later pages in the same frame are the page's own
- *  moves: of those, only a link to a file that Panels does not serve is reported, and the page
+ *  moves: of those, only a link to a file that Regular Staff does not serve is reported, and the page
  *  after it. Returns the way to stop. */
 export function watchFramePage(frame: HTMLIFrameElement, report: (page: FramePage) => void): () => void {
   let next = 0;

@@ -91,7 +91,7 @@ export function read_proposal_messages(database: Database, worker_type: string):
 function unanswered_state(database: Database, message_id: string): ProposalMessage['state'] {
   const sent = owner_send_outcome(database, { kind: 'chief', id: CHIEF.id }, message_id);
   if (sent?.outcome === 'refused' || sent?.outcome === 'discarded') return 'not_sent';
-  // Nobody knows whether The Boss got it, and Panels does not send it again.
+  // Nobody knows whether The Boss got it, and Regular Staff does not send it again.
   if (sent?.outcome === 'uncertain') return 'no_answer';
   if (!sent?.conversation_id || sent.outcome === 'pending') return 'waiting';
   const ended = database.read((sql) =>

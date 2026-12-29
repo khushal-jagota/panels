@@ -389,7 +389,7 @@ export class Brain {
     const { gbrain_version: version, database_is_changing } = this.#state!;
     const restored = folder.loads_copy;
     const version_before_update = folder.read_copy_facts(folder.copy_before_update)?.gbrain_version;
-    // The way back of a Panels update: this older GBrain gets the data that it had. Or a stop cut
+    // The way back of a Regular Staff update: this older GBrain gets the data that it had. Or a stop cut
     // off a change of the database, and then only this copy is whole.
     const goes_back =
       !restored &&

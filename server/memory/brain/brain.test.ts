@@ -328,7 +328,7 @@ test('a reading adds its source once, and a stop ends it', async () => {
   expect(brain.activity).toBe('off');
 });
 
-// Risk: a new GBrain changes the only database, so the older Panels cannot open it any more.
+// Risk: a new GBrain changes the only database, so the older Regular Staff cannot open it any more.
 // Risk: the notes from after the update are gone on the way back.
 // Risk: a file that differs from the checksum of the release is unpacked, or stays and counts later.
 // Risk: a lost line starts the download from the beginning, or puts its parts together wrongly.

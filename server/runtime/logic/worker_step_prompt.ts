@@ -62,7 +62,7 @@ function new_round_text(ticket: Ticket): string {
     `because the proposal of '${last.label}' was sent back. That proposal stays in the Ticket: panels ticket show ${last.gating_field}.`
   );
 }
-/** How to file the stage. After Send back, Panels still has the parts of the last text. */
+/** How to file the stage. After Send back, Regular Staff still has the parts of the last text. */
 function proposal_help(ticket: Ticket, has_last_text: boolean): string | null {
   const stage = ticket.workflow.stages.find(({ id }) => id === ticket.stage);
   if (!stage?.gating_field) return null;
@@ -97,7 +97,7 @@ export function compose_worker_step_prompt(
     /** The stage before this one was a command stage, and this is its last run. */
     previous_command_run?: { run_record: string; checkout_changed: boolean } | null;
     last_decision_has_note?: boolean;
-    /** Panels has the text that a Send back returned. */
+    /** Regular Staff has the text that a Send back returned. */
     has_last_text?: boolean;
   },
 ): WorkerStepPrompt {

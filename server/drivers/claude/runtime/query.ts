@@ -2,7 +2,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { copy_environment } from '../../../core/environment.ts';
 import { Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
-import { CLAUDE_AGENT_SDK_VERSION, load_claude_sdk, PANELS_CLAUDE_CODE_ENTRYPOINT } from './sdk.ts';
+import { CLAUDE_AGENT_SDK_VERSION, load_claude_sdk, REGULAR_STAFF_CLAUDE_CODE_ENTRYPOINT } from './sdk.ts';
 import type {
   EffortLevel,
   Query,
@@ -166,8 +166,8 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
       signal: this.compatibility_controller.signal,
       children: this.options.one_shot_children,
     });
-    // Report the Panels identity after explicit environment overrides.
-    environment.CLAUDE_CODE_ENTRYPOINT = PANELS_CLAUDE_CODE_ENTRYPOINT;
+    // Report the Regular Staff identity after explicit environment overrides.
+    environment.CLAUDE_CODE_ENTRYPOINT = REGULAR_STAFF_CLAUDE_CODE_ENTRYPOINT;
     environment.CLAUDE_AGENT_SDK_VERSION = CLAUDE_AGENT_SDK_VERSION;
     if (this.options.cwd) environment.PWD = this.options.cwd;
     if (this.options.enableFileCheckpointing)
