@@ -41,6 +41,7 @@ import { smoke_file_turn } from '../../tools/smoke/steps.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'This proof requires a disposable hosted runner');
+assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 const system = process.platform;
 assert.ok(
   (system === 'linux' && process.arch === 'x64') ||
@@ -64,7 +65,12 @@ const table = /^INSTALLED_NAMES: .* = (\{\n[^]*?\n\})$/m.exec(script);
 const names = table ? JSON.parse(table[1]!) : null;
 const home = homedir();
 const root = qualifying
-  ? join(base, 'installed')
+  ? join(
+      home,
+      system === 'linux'
+        ? (names?.linux_home_folder.newest ?? '.local/share/panels-home')
+        : (names?.mac_home_folder.newest ?? 'Library/Application Support/PanelsHome'),
+    )
   : join(
       home,
       system === 'linux'
@@ -322,6 +328,88 @@ async function survive_manager_end() {
     assert.ok(seconds < 100, `The home did not come back: ${JSON.stringify({ before, now })}`);
   }
 }
+async function refuse_duplicate() {
+  const duplicate = await run_release_command(
+    [
+      'python3',
+      join(source, 'scripts/panels_install.py'),
+      'home',
+      '--isolated-providers',
+      '--skip-command-link',
+    ],
+    { timeout_seconds: 60, environment, allow_nonzero: true },
+    execution,
+  );
+  assert.notEqual(duplicate.code, 0);
+  assert.match(duplicate.stdout + duplicate.stderr, /already on this computer/);
+}
+async function directory_identity(path: string) {
+  const info = await lstat(path, { bigint: true });
+  assert.ok(info.isDirectory(), path);
+  return { path, device: String(info.dev), inode: String(info.ino) };
+}
+async function installed_names(ticket: string, conversation: string, file: string) {
+  const linux = system === 'linux';
+  const directory = join(home, linux ? '.config/systemd/user' : 'Library/LaunchAgents');
+  const labels = [...(linux ? linux_jobs : home_jobs), joined_job];
+  const starts = await Promise.all(
+    labels.map(async (label) => {
+      const path = join(directory, linux ? label : label + '.plist');
+      assert.ok((await lstat(path)).isFile(), path);
+      if (!linux) {
+        const actual = await run('label-' + label, ['plutil', '-extract', 'Label', 'raw', path]);
+        assert.equal(actual.trim(), label);
+      }
+      return { label, path };
+    }),
+  );
+  if (service === 'com.panels.home') {
+    await absent(
+      join(
+        home,
+        linux ? '.local/share/regular-staff-home' : 'Library/Application Support/RegularStaff',
+      ),
+    );
+    await absent(
+      join(
+        home,
+        linux
+          ? '.local/share/regular-staff-machine'
+          : 'Library/Application Support/RegularStaffMachine',
+      ),
+    );
+    assert.deepEqual(
+      (await readdir(directory)).filter(
+        (name) => name.startsWith('com.regularstaff.') || name === 'regular-staff-machine.service',
+      ),
+      [],
+    );
+  }
+  const database = new DatabaseSync(join(root, 'data/planner.db'), { readOnly: true });
+  try {
+    const server = database
+      .prepare('SELECT server_id FROM server_link WHERE singleton=1')
+      .get()?.server_id;
+    assert.ok(server);
+    assert.ok(database.prepare('SELECT 1 FROM tickets WHERE id=?').get(ticket));
+    assert.ok(
+      database.prepare('SELECT 1 FROM conversations WHERE conversation_id=?').get(conversation),
+    );
+    return {
+      server,
+      port,
+      starts,
+      conversation,
+      file,
+      ticket,
+      home: await directory_identity(root),
+      joined: await directory_identity(linux ? linux_join_root : mac.state),
+      folder: await directory_identity(join(root, 'data/files/tickets', ticket)),
+    };
+  } finally {
+    database.close();
+  }
+}
 const started_ms = Date.now();
 try {
   await absent(root);
@@ -333,7 +421,7 @@ try {
   const bin = join(home, '.local/bin');
   await mkdir(bin, { recursive: true });
   await mkdir(join(home, '.codex'), { recursive: true, mode: 0o700 });
-  await write_default_backend_peer(base, source, bin);
+  await write_default_backend_peer(base, source, bin, root);
   install_attempted = true;
   const installed = await run(
     'first-install',
@@ -341,7 +429,6 @@ try {
       'python3',
       bootstrap,
       'home',
-      ...(qualifying ? ['--root', root, '--service', service] : []),
       '--port',
       String(port),
       ...(qualifying ? [] : ['--time-zone', 'Asia/Tokyo']),
@@ -570,8 +657,26 @@ try {
     const current_candidate =
       (await readFile(join(base, 'candidate.sha'), 'utf8')).trim() === process.env.GITHUB_SHA;
     const launcher = system === 'darwin' ? await installed_mac_launcher(base, mac) : undefined;
+    let original: Awaited<ReturnType<typeof installed_names>> | undefined;
     await qualify_installed_upgrade({
       base,
+      root,
+      async verify_home(phase, ticket, conversation, file) {
+        const folder = join(root, 'data/files/tickets', ticket, 'artifacts');
+        const marker = join(folder, 'original.txt');
+        if (phase === 'before') {
+          await mkdir(folder, { recursive: true });
+          await writeFile(marker, conversation, { flag: 'wx' });
+        }
+        const observed = await installed_names(ticket, conversation, file);
+        assert.equal(await readFile(marker, 'utf8'), conversation);
+        if (phase === 'before') original = observed;
+        else assert.deepEqual(observed, original);
+        await writeFile(
+          join(evidence, 'names-' + phase + '.json'),
+          JSON.stringify(observed, null, 2),
+        );
+      },
       port,
       service,
       machine_id: named[0].machine_id,
@@ -589,6 +694,7 @@ try {
       },
     });
     await launcher?.verify_current();
+    await refuse_duplicate();
     // A manual replay can target two releases that predate the second name.
     if (current_candidate) await check_staff();
     if (system === 'linux') await check_comeback_lines();
@@ -656,13 +762,7 @@ try {
     assert.equal(listed.homes[0].root, root);
     assert.equal(listed.homes[0].service, service);
     assert.equal(listed.homes[0].usual_folder, true);
-    const duplicate = await run_release_command(
-      ['python3', bootstrap, 'home', '--isolated-providers', '--skip-command-link'],
-      { timeout_seconds: 60, environment, allow_nonzero: true },
-      execution,
-    );
-    assert.notEqual(duplicate.code, 0);
-    assert.match(duplicate.stdout + duplicate.stderr, /already on this computer/);
+    await refuse_duplicate();
     const other = join(
       home,
       system === 'linux' ? '.local/share/panels-home' : 'Library/Application Support/PanelsHome',
