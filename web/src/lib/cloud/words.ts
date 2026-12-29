@@ -90,7 +90,7 @@ export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, 
       steps: [{ step: "start_new", label: "Start on a new computer", variant: "primary" }] };
     case "setup_failed": return { tone: "red", line: `This ${noun} couldn’t start.`, body: problem.reason, work: null,
       steps: [...(isDone ? [DELETE_WITH_WORK] : []), { step: "try_again", label: "Restart and retry", variant: "secondary" }] };
-    case "work_not_pushed": return { tone: "neutral", line: "The cloud computer stays. It holds work that is not pushed.", body: "This work is only there:", work: problem,
+    case "work_not_pushed": return { tone: "neutral", line: "The cloud computer stays. It holds unsaved work.", body: "This work is only there:", work: problem,
       steps: [DELETE_WITH_WORK, { step: "ask_to_push", label: `Ask the ${owner === "ticket" ? "Worker" : "Manager"} to push it`, variant: "primary" }] };
   }
 }
@@ -101,7 +101,7 @@ export function cloudComputerState({ state, problem }: Pick<CloudComputerRow, "s
     case "starting": return "Starting";
     case "working": return "Working";
     case "waking": return "Waking";
-    case "asleep": return problem?.kind === "work_not_pushed" ? "Asleep, holds work that is not pushed" : waitsForReview ? "Asleep, waits for your review" : "Asleep";
+    case "asleep": return problem?.kind === "work_not_pushed" ? "Asleep, holds unsaved work" : waitsForReview ? "Asleep, waits for your review" : "Asleep";
     default: return cloudStatusLine({ state, since_ms: 0, problem })?.words ?? "Stopped";
   }
 }
