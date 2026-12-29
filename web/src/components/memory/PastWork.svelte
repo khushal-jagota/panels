@@ -21,7 +21,12 @@
     else if (s.state === "reversed") text.push("The memory tried twice, then took the additions back. You can use it again.");
     else if (s.state === "empty") text.push("Nothing new was added.");
     else text.push(s.kept.length ? "The memory kept changed pages and the notes their remarks need." : "The memory took this work back.");
-    if (s.state === "added" || s.state === "removed") text.push("If a stage loses its last lesson, its current guidance stays.");
+    if (s.state === "added") text.push("If a stage loses its last lesson, its current guidance stays.");
+    if (s.state === "removed") {
+      for (const stage of s.stages_without_lessons ?? []) {
+        text.push(stage + " lost its last lesson. Its guidance stays. Check any waiting text before choosing “Use it”.");
+      }
+    }
     return text.join(" ");
   }
   async function act(s: PastLoad) {

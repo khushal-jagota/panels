@@ -63,7 +63,7 @@ GBrain can keep link records after a normal page deletion. Regular Staff leaves 
 
 If a remark needs a deleted page, the whole piece waits. Settings counts it among the pieces left out. A shared page can still take the other pieces. After a partial Take back, a new Add of the same checked set can replace missing remarks on withdrawn pages. It reuses the retained source note and completion record when they still match. It leaves edits on kept pages alone.
 
-Take back schedules the normal daily rewrites for stages that lost lessons and for the text for Managers when general pages go away. If a stage loses its last lesson, its current guidance stays. This preserves the User’s edits and locks. No additional model runs at withdrawal.
+Take back schedules the normal daily rewrites for stages that lost lessons and for the text for Managers when general pages go away. If a stage loses its last lesson, its current guidance stays. This preserves the User’s edits and locks. Settings names the Worker type and stage. If text still waits for “Use it”, the same warning appears with the draft. The User must reload a draft opened before the warning. No additional model runs at withdrawal.
 
 The folder holds `manifest.json`, Markdown under `pages/`, one finished record per note under `learning/`, `talks.jsonl` and `links.jsonl`. Only learning pages and notes enter memory. No guidance, access or settings transfer. Normal guidance rules apply.
 

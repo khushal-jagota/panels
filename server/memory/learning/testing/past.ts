@@ -21,7 +21,7 @@ function home() {
     raw = new Map<string, Map<string, unknown>>();
   const backup = vi.fn(async () => {}),
     extract = vi.fn(async () => {}),
-    imported = vi.fn(async () => {});
+    imported = vi.fn(async (): Promise<string[]> => []);
   const memory = {
     ready: { time_zone: 'UTC' },
     import_limit: 1798500000,

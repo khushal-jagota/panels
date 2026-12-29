@@ -1,3 +1,4 @@
+import { write_waiting_guidance } from '../../worker_types/versions.ts';
 import { PastWork } from './past_work.ts';
 import { invented } from './testing/invented.ts';
 import {
@@ -1727,6 +1728,51 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       expect.objectContaining({ kind: 'working_text' }),
     ]);
     expect(trial.asked).toEqual([]);
+    await close();
+  }
+  {
+    const { database, memory, learning, options, asked } = learning_with(() => {
+      throw Error('No direct model call');
+    });
+    const past = new PastWork({
+      database,
+      memory,
+      learning,
+      backup: async () => {},
+      extract: async () => {},
+      exclusive: (work) => work(),
+      announce: () => {},
+    });
+    const { id } = await past.preview(
+      { kind: 'chief', id: 'chief' },
+      invented(1, { id: 't_fruit', end: START - 2 * DAY }, true),
+    );
+    past.decide(OWNER, id!, 'add');
+    await past.settled();
+    const draft = {
+      learned: 'Pick fruit.',
+      review_questions: [],
+      reason: 'The harvest.',
+      problem: null,
+    };
+    database.write((tx) => write_waiting_guidance(tx, 'coding', 'needs_what_changes', draft));
+    const waiting = () =>
+      database.read((sql) => read_worker_type_learning(sql, 'coding')).stages.needs_what_changes!
+        .waiting;
+    expect(await learning.imported(START, ['lessons/coding/what-changes/other'])).toEqual([]);
+    expect(waiting()).toEqual(draft);
+    past.decide(OWNER, id!, 'undo');
+    await past.settled();
+    expect(past.view()[0]).toMatchObject({
+      state: 'removed',
+      stages_without_lessons: ['Coding · What Changes'],
+    });
+    expect(waiting()?.reason).toContain('last lesson for Coding · What Changes');
+    expect(waiting()?.learned).toBe(draft.learned);
+    expect(() =>
+      use_learned_guidance(database, 'coding', { needs_what_changes: draft }, options()),
+    ).toThrow('newer text');
+    expect(asked).toEqual([]);
     await close();
   }
   const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };

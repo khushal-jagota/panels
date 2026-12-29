@@ -210,6 +210,7 @@ export interface PastLoad {
   already: number;
   deferred: number;
   kept: string[];
+  stages_without_lessons?: string[];
 }
 export interface MemoryPage extends MemoryView {
   readonly past?: PastLoad[];

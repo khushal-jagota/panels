@@ -350,7 +350,7 @@ export class PastWork {
       await this.#reverse(plan);
       signal.throwIfAborted();
       if (!plan.rollback)
-        await learning.imported(
+        s.stages_without_lessons = await learning.imported(
           plan.since,
           plan.changes
             .filter((c) => c.before === null && !plan.kept?.includes(c.slug))

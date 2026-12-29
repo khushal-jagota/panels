@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-export function invented(size = 2, worker?: { id: string; end: number }) {
+export function invented(size = 2, worker?: { id: string; end: number }, lesson = false) {
   const data: Record<string, string> = {};
   const talks = [],
     links = [];
@@ -7,12 +7,14 @@ export function invented(size = 2, worker?: { id: string; end: number }) {
   for (let n = 0; n < size; n++) {
     const subject_id = worker?.id ?? 't_' + n,
       note = 'sources/notes/2026-11-01-' + subject_id.replaceAll('_', '-'),
-      slug = 'taste/fruit-' + n;
+      slug = (lesson ? 'lessons/coding/what-changes/fruit-' : 'taste/fruit-') + n;
     const text = 'Pick orchard ' + n + '.';
     data['pages/' + note + '.md'] =
       '---\ntype: source\ntitle: Orchard visit ' + n + '\n---\n\n' + text + '\n';
     data['pages/' + slug + '.md'] =
-      '---\ntype: taste\ntitle: Apples ' +
+      '---\ntype: ' +
+      (lesson ? 'lesson' : 'taste') +
+      '\ntitle: Apples ' +
       n +
       '\n---\n\nFresh apples.\n\n<!-- timeline -->\n\n- **2026-11-01** | [[' +
       note +
