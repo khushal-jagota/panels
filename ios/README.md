@@ -1011,9 +1011,12 @@ both buttons. Its request names the command, so a late press cannot restart a Wo
 
 Full reads the turn and tool-run scopes and preserves narration and system history.
 Focus, Team and Full select which rows appear. Each activity starts as one closed
-line in all three views. Tap it to show the card or the full words, then tap again to
-close it. The thread remembers open cards as new rows arrive and older ones leave the
-screen. User messages, replies, clocks and the Earlier messages control keep their
+line in all three views. A tap on “Task created” or a proposal line without saved
+text opens the Worker directly. Back returns to the same place in the chat.
+A deleted Worker leaves plain text. For a line with details, tap once to read
+the card or the full words and again to close it. The thread remembers open cards
+as new rows arrive and older ones leave the screen.
+User messages, replies, clocks and the Earlier messages control keep their
 own presentation. In Full, a reply starts as Writing or a Working note until the
 turn ends. A run opens onto individual tool lines. A failure colors its icon and
 outcome. A request that waits for the User has an accent ring. The answer closes
