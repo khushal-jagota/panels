@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { is_record } from '../../core/records.ts';
-import type { Maker, MakerOptions } from '../makers_cloud/contracts.ts';
+import { maker_environment, type Maker, type MakerOptions } from '../makers_cloud/contracts.ts';
 
 const HELLO = 'This is a hello. Do no work and run no command. Answer only: ready';
 const WORDS_CHARACTERS = 2_000;
@@ -27,6 +27,8 @@ interface End {
   readonly code: number | null;
   readonly words: string;
 }
+const LABEL = 'Codex Cloud';
+const refused = (words: string) => `${LABEL} refused: ${words}`;
 const message_of = (event: Record<string, unknown>): string => {
   const error = is_record(event.error) ? event.error : event;
   return typeof error.message === 'string' ? error.message : JSON.stringify(event);
@@ -40,14 +42,8 @@ export function create_maker(options: MakerOptions): Maker {
   function open_turn(args: readonly string[], cwd: string, text: string): Turn {
     const child = spawn(executable, ['exec', ...args, '-'], {
       cwd,
-      env: {
-        // The identity of the Ticket is only for `panels`.
-        ...Object.fromEntries(
-          Object.entries(process.env).filter(([name]) => !name.startsWith('PLAN_')),
-        ),
-        // Without a project, Codex would take the one of a folder above.
-        GIT_CEILING_DIRECTORIES: folder,
-      },
+      // Without a project, Codex would take the one of a folder above.
+      env: { ...maker_environment(), GIT_CEILING_DIRECTORIES: folder },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let task: string | null = null;
@@ -111,7 +107,7 @@ export function create_maker(options: MakerOptions): Maker {
     if (code === null || /outcome (?:may be )?unknown/.test(words))
       return { state: 'unknown' } as const;
     if (code === 0) return { state: 'changed' } as const;
-    return { state: 'refused', words } as const;
+    return { state: 'refused', words: refused(words) } as const;
   };
   async function stop(): Promise<void> {
     if (!live) return;
@@ -127,7 +123,7 @@ export function create_maker(options: MakerOptions): Maker {
   }
   const cloud = ['--cloud', '--json', '--skip-git-repo-check'];
   return {
-    label: 'Codex Cloud',
+    label: LABEL,
     rules:
       'A command can end with "Read-only file system". Then run it again and ask for approval to run it outside the sandbox. An automatic review answers at once. This is normal here. If you cannot ask, work in /dev/shm.',
     look_again_ms: () => 0,
@@ -156,7 +152,7 @@ export function create_maker(options: MakerOptions): Maker {
       const { answer, failed, completed } = await live.end;
       // A new prompt sends the message again, and does not find this end.
       if (!completed || answer === null) live = null;
-      if (failed !== null) return { state: 'failed', words: failed };
+      if (failed !== null) return { state: 'failed', words: refused(failed) };
       if (completed) return answer === null ? { state: 'changed' } : { state: 'ended', answer };
       return { state: 'lost' };
     },
