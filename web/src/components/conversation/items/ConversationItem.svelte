@@ -1,6 +1,6 @@
 <script lang="ts">
   /** The one line of everything in a chat that is not a message and not a "Worked for" line.
-   *  It starts closed in each view, and a press opens it into its card. */
+   *  A line opens its card or follows its link. A deleted destination leaves plain text. */
   import { copyToClipboard } from "../../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../../lib/copiedMark";
   import { linkLabels } from "../../../lib/markdownLinks";
@@ -17,6 +17,7 @@
     status = "done",
     turning = true,
     label,
+    href = undefined,
     preview = null,
     previewLiteral = false,
     previewTitle = undefined,
@@ -38,6 +39,8 @@
     status?: "done" | "running" | "waiting";
     turning?: boolean;
     label: string;
+    /** A null link means the destination was deleted. */
+    href?: string | null;
     preview?: string | null;
     previewLiteral?: boolean;
     previewTitle?: string;
@@ -65,7 +68,7 @@
 
   // The question and its answer are two lines to the memory, so an answered line starts closed.
   const line = openedLine(() => status === "waiting" ? `${part}?` : part);
-  const open = $derived(heldOpen ?? line.open);
+  const open = $derived(href === undefined && (heldOpen ?? line.open));
   let drawn = $state(untrack(() => open));
   $effect.pre(() => {
     if (open) drawn = true;
@@ -93,21 +96,27 @@
 {/snippet}
 
 <div class="cv-item" class:is-nested={nested} class:is-open={open} class:is-waiting={status === "waiting"} class:is-failed={failed} data-conversation-item {...attributes}>
-  <button type="button" class="cv-item-row disclosure-row" aria-expanded={open} aria-controls={detailsId} onclick={() => (onToggle ?? line.toggle)()}>{@render sentence()}</button>
-  <div id={detailsId} class="cv-item-details" role="region" aria-label={label} inert={!open}>
-    <div class="cv-item-details-inner">
-      {#if drawn}
-        {#if details}{@render details()}
-        {:else if detailsOutput !== undefined}<pre>{detailsOutput}</pre>
-        {:else if previewLiteral && preview}<pre>{preview}</pre>
-        {:else}<div class="cv-item-words"><LinkedText text={preview ?? label} /></div>{/if}
-      {/if}
+  {#if href === null}
+    <span class="cv-item-row">{@render sentence()}</span>
+  {:else if href !== undefined}
+    <a class="cv-item-row" {href}>{@render sentence()}</a>
+  {:else}
+    <button type="button" class="cv-item-row disclosure-row" aria-expanded={open} aria-controls={detailsId} onclick={() => (onToggle ?? line.toggle)()}>{@render sentence()}</button>
+    <div id={detailsId} class="cv-item-details" role="region" aria-label={label} inert={!open}>
+      <div class="cv-item-details-inner">
+        {#if drawn}
+          {#if details}{@render details()}
+          {:else if detailsOutput !== undefined}<pre>{detailsOutput}</pre>
+          {:else if previewLiteral && preview}<pre>{preview}</pre>
+          {:else}<div class="cv-item-words"><LinkedText text={preview ?? label} /></div>{/if}
+        {/if}
+      </div>
     </div>
-  </div>
-  {#if copyText}
-    <button type="button" class="cv-item-copy" aria-label={copied ? "Copied" : "Copy"} tabindex={open ? 0 : -1} onclick={copy} data-conversation-item-copy>
-      <ItemIcon name={copied ? "check" : "copy"} size={14} />
-    </button>
+    {#if copyText}
+      <button type="button" class="cv-item-copy" aria-label={copied ? "Copied" : "Copy"} tabindex={open ? 0 : -1} onclick={copy} data-conversation-item-copy>
+        <ItemIcon name={copied ? "check" : "copy"} size={14} />
+      </button>
+    {/if}
   {/if}
 </div>
 
@@ -145,12 +154,14 @@
     font-weight: var(--cv-weight-body);
     letter-spacing: normal;
     text-align: start;
+    text-decoration: none;
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
+  span.cv-item-row { cursor: default; }
   @media (hover: hover) {
-    .cv-item-row:hover .cv-item-label { color: var(--cv-ink); }
-    .cv-item-row:hover .cv-item-preview { color: var(--cv-t3); }
+    .cv-item-row:not(span):hover .cv-item-label { color: var(--cv-ink); }
+    .cv-item-row:not(span):hover .cv-item-preview { color: var(--cv-t3); }
   }
   .cv-item-row:focus-visible .cv-item-label { color: var(--cv-ink); }
   .cv-item-row:focus-visible .cv-item-preview { color: var(--cv-t3); }
