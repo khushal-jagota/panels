@@ -50,7 +50,7 @@ function fixture(t, system = 'darwin') {
 
   const root = join(folder, 'PanelsHome');
   const changed = {
-    REGULAR_STAFF_THIS_MAC_TEST_ROOT: root, REGULAR_STAFF_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
+    PANELS_THIS_MAC_TEST_ROOT: root, PANELS_THIS_MAC_TEST_SERVICE: 'com.panels.test.setup',
     REGULAR_STAFF_TEST_SETUP_FOLDER: folder, SHELL: '',
   };
   const before = Object.fromEntries(Object.keys(changed).map((name) => [name, process.env[name]]));
@@ -292,8 +292,8 @@ test('setup opens the server that is active in any folder, or offers the address
   assert.equal(mac.setup.view().homeOff, true);
   mac.servers['http://127.0.0.1:48123'] = 'here';
   assert.equal((await start()).address, 'http://127.0.0.1:48123');
-  delete process.env.REGULAR_STAFF_THIS_MAC_TEST_ROOT;
-  delete process.env.REGULAR_STAFF_THIS_MAC_TEST_SERVICE;
+  delete process.env.PANELS_THIS_MAC_TEST_ROOT;
+  delete process.env.PANELS_THIS_MAC_TEST_SERVICE;
   for (const system of [linux, require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD,'this_computer/mac.js')).mac]) {
     const isMac = system !== linux;
     const directory = join(mac.folder,isMac ? 'Library/Application Support' : '.local/share');
