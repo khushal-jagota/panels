@@ -44,29 +44,12 @@ function card(parts: string[]): WebReviewCard {
 }
 const name = ({ id, ended }: PagePart) => id + (ended ? " ended" : "");
 
-it("joins delayed waiting messages and separates only arrivals during this visit", () => {
-  const update = (page: ReviewPage | null, names: string[], openedAt: number) =>
-    withNews(page, card(names), () => false, () => true, openedAt);
-  const first = update(null, ["b1"], 3000);
-  const pending = withNews(first, card(["b1", "b3"]), () => false, () => true, 3000, 2999)!;
-  expect(pending.groups).toHaveLength(1);
-  // The HTTP header for 2.8 seconds reports 2. A delayed read must not make b2 look current.
-  noteServerTime(2000, "header", 2800);
-  const mixed = withNews(first, card(["b1", "b2", "b4"]), () => false, () => true, 3000, 4100)!;
-  noteServerTime(3000, "header", 3000);
-  expect(mixed.groups.map(group => group.map(name))).toEqual([["b1", "b2"], ["b4"]]);
-  const back = update(mixed, ["b1", "b2", "b4", "b5"], 6000)!;
-  expect(back.groups.map(group => group.map(name))).toEqual([["b1", "b2", "b4", "b5"]]);
-  expect(back.groups.flat().some(part => part.late)).toBe(false);
-  expect(back.sharesDraft).toEqual(first!.sharesDraft);
-});
-
 // Risk: the page that the owner reads moves or goes, because something changed in the background.
 it("lets the queue only add parts or mark them as ended, and the owner take them away one by one", () => {
   const acted = new Set<string>();
   let page: ReviewPage | null = null;
-  const news = (next: string[] | null | undefined) => {
-    page = withNews(page, next ? card(next) : next, ({ id }) => acted.has(id), () => true, 0);
+  const news = (next: string[] | null | undefined, openedAt = page?.visibleSince ?? 0, readStartedAt?: number) => {
+    page = withNews(page, next ? card(next) : next, ({ id }) => acted.has(id), () => true, openedAt, readStartedAt);
     return page?.groups.map((group) => group.map(name)) ?? null;
   };
   // What came in later stands below, also when the queue names it first.
@@ -112,13 +95,26 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   // Risk: the owner finishes a newer message first. The older one must still wait, and the newer
   // one must not come back from a queue that was read before the act.
   page = null;
-  news(["a5", "a6"]);
-  news(["a5", "a6", "a8"]);
+  // The first read is still in flight at opening. The next one mixes an old message with a live one.
+  news(["a5"], 7000);
+  expect(news(["a5", "b7"], 7000, 6999)).toEqual([["a5", "b7"]]);
+  // The HTTP header for 6.8 seconds reports 6. This must not make a6 look current.
+  noteServerTime(6000, "header", 6800);
+  const mixed = news(["a5", "b7", "a6", "a8"], 7000, 8100);
+  noteServerTime(7000, "header", 7000);
+  expect(mixed).toEqual([["a5", "b7", "a6"], ["a8"]]);
+  page = finishParts(page!, ["b7"]);
+  expect(news(["a5", "a6", "a8"])).toEqual([["a5", "a6"], ["a8"]]);
   const message = (id: string) => page!.groups.flat().find((each) => each.id === id)!.message!;
   expect(["a5", "a6", "a8"].map((id) => earlierWaits(page!, message(id)))).toEqual([false, true, true]);
-  expect(page!.sharesDraft, "one box holds the draft of the conversation").toEqual({ a: "a5" });
+  expect(page!.sharesDraft, "one box holds the draft of the conversation").toEqual({ a: "a5", b: "b7" });
   page = finishParts(page!, ["a6"]);
   expect(news(["a5", "a6", "a8"])).toEqual([["a5"], ["a8"]]);
+  // On return the live message joins the opening group, without reviving the finished reply.
+  expect(news(["a5", "a6", "a8", "a9"], 10000)).toEqual([["a5", "a8", "a9"]]);
+  expect(page!.groups.flat().some(part => part.late)).toBe(false);
+  expect(page!.sharesDraft.a).toBe("a5");
+  page = finishParts(page!, ["a9"]);
   page = finishParts(page!, ["a5"]);
   expect(news(["a8"])).toEqual([["a8"]]);
   expect(earlierWaits(page!, message("a8"))).toBe(false);
