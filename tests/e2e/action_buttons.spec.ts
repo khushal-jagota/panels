@@ -148,7 +148,7 @@ test('only a press of a person on a button that an agent drew does its action, o
   await decide(server, drawn, 'brief-of-drawn-card', { decision: 'approve', field: 'brief', next_ceiling: 'needs_work', next_holder: OWNER });
   const artifacts = join(server.root, 'files', 'tickets', drawn, 'artifacts');
   mkdirSync(artifacts, { recursive: true });
-  cpSync(join(REPO_ROOT, 'site', 'link-review.jpg'), join(artifacts, 'review.jpg'));
+  cpSync(join(REPO_ROOT, 'scripts', 'app-icons', 'deadpan-helmet-22.jpg'), join(artifacts, 'review.jpg'));
   cpSync(join(REPO_ROOT, 'assets', 'memory-setup', 'on-day.webp'), join(artifacts, 'on-day.webp'));
   await cli(server, ['ticket', 'propose', '--stage', 'needs_work'], {
     ticketId: drawn, stdin: '=== screens\n![Review](artifacts/review.jpg)\n![On](artifacts/on-day.webp)\n',
@@ -173,12 +173,12 @@ test('only a press of a person on a button that an agent drew does its action, o
   await picture.click();
   const view = card.locator('[data-media-viewer]');
   await expect(view.locator('[data-media-viewer-count]')).toHaveText('1 of 2');
-  await expect.poll(() => width(view.locator('img.media-viewer-media'))).toBe(1200);
+  await expect.poll(() => width(view.locator('img.media-viewer-media'))).toBe(1024);
   await card.keyboard.press('ArrowRight');
   await expect(view.locator('[data-media-viewer-count]')).toHaveText('2 of 2');
   expect(await view.boundingBox()).toEqual(await card.locator('[data-page-frame]').boundingBox());
   await card.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
   await picture.evaluate((img: HTMLElement) => { img.style.cssText = 'max-height:none; max-width:none; width:800px'; });
-  await expect.poll(() => width(picture)).toBe(1200);
+  await expect.poll(() => width(picture)).toBe(1024);
 });

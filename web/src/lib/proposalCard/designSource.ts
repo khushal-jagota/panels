@@ -31,10 +31,12 @@ export const isClosedDesign = ({ structure, values }: ProposalCard, design: stri
 
 export async function designSource(card: ProposalCard, design: string, previews: Map<number, string>, signal: AbortSignal): Promise<string> {
   const { structure, values } = card;
-  const pictures = cardPictures(structure, values).map(({ href }) => href);
+  const items = cardPictures(structure, values);
+  const files = new Map(items.map(item => [item.href, item]));
+  const pictures = items.map(({ href }) => href);
   const [template, image, html] = await Promise.all([
     filedHtml(design),
-    readAll(pictures, address => designPicture(address, signal)),
+    readAll(pictures, address => designPicture(files.get(address)!, signal)),
     readAll(pages(structure, values), filedHtml),
   ]);
   // A part is a frame with scripts of ours, and they do not run there. The standard look has the same parts.

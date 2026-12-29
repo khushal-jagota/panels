@@ -122,8 +122,10 @@
       const watch = new ResizeObserver((entries) => {
         for (const { target, contentRect } of entries) {
           if (!target.naturalWidth || !contentRect.width) continue;
-          if (contentRect.width * devicePixelRatio < target.naturalWidth &&
-              contentRect.height * devicePixelRatio < target.naturalHeight) continue;
+          // A copy at its intrinsic width can be holding an auto-sized slot open too narrowly.
+          if (contentRect.width < target.naturalWidth && contentRect.height < target.naturalHeight &&
+              contentRect.width * devicePixelRatio <= target.naturalWidth &&
+              contentRect.height * devicePixelRatio <= target.naturalHeight) continue;
           watch.unobserve(target);
           const index = Number(target.dataset.panelsPicture);
           if (requested.has(index)) continue;

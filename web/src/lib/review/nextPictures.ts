@@ -8,15 +8,15 @@ import { designPreview } from "../proposalCard/picturePreview";
 export function prepareNextPictures(screen: HTMLElement, card: ProposalCard) {
   // A design waits for the complete set. A strip shows about three pictures.
   const design = card.design && "html" in card.design;
-  const preview = design ? designPreview : chatMediaPreviewHref;
   const hrefs = new Set<string>();
   const pictures = !card.design && is_one_text(card.structure)
     ? textPictures(String(card.values[card.structure[0]!.id] ?? "")).items
     : cardPictures(card.structure, card.values);
-  for (const { href, kind } of pictures.slice(0, design ? 6 : 3)) {
+  for (const picture of pictures.slice(0, design ? 6 : 3)) {
+    const { href, kind } = picture;
     if (kind !== "image") continue;
     if (!href.startsWith("/files/tickets/") || !href.includes("/filed/")) continue;
-    const url = preview(href);
+    const url = design ? designPreview(picture) : chatMediaPreviewHref(href);
     if (url) hrefs.add(url);
   }
   if (!hrefs.size) return;

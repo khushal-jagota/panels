@@ -112,7 +112,7 @@ export const DESIGN_LIMIT_BYTES = 100 * 1024;
 /** A value on the card. Files and HTML have the address that opens them. */
 export type CardValue =
   | string
-  | readonly { readonly caption: string; readonly address: string }[]
+  | readonly { readonly caption: string; readonly address: string; readonly byte_count?: number }[]
   | readonly (readonly string[])[]
   | { readonly address: string }
   | { readonly address: string; readonly name: string; readonly byte_count: number }

@@ -5,7 +5,7 @@ import type {
 } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
 
 export type { CardValue, CardValues, ProposalCard, ProposalPart };
-export type ImageValue = { readonly caption: string; readonly address: string };
+export type ImageValue = { readonly caption: string; readonly address: string; readonly byte_count?: number };
 export type FileValue = { readonly address: string; readonly name: string; readonly byte_count: number };
 
 /** JSON restores Object.prototype. An omitted part of an older card can have a name from it. */
