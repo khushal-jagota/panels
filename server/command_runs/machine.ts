@@ -563,14 +563,17 @@ export class MachineCommandRuns {
       halted_by = run.halted;
     let saved: PromiseSettledResult<void>[] = [];
     try {
+      const environment = {
+        ...this.environment(run, context_file),
+        ...(await this.options.github?.environment_for(run.run_id, run.capability)),
+      };
+      // A stop can come while the home answers.
+      halted_by = run.halted;
       if (halted_by === null) {
         [exit_status, signal, cleanup, halted_by] = await this.supervise(
           run,
           worktree,
-          {
-            ...this.environment(run, context_file),
-            ...(await this.options.github?.environment_for(run.run_id, run.capability)),
-          },
+          environment,
           stdout,
           stderr,
         );

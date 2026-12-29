@@ -371,7 +371,7 @@ export class MachineHttpClient {
       loop: 'reads',
       method: 'GET',
       path: COMMIT_AUTHOR_PATH,
-      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      timeout: settings.COMMIT_AUTHOR_TIMEOUT_SECONDS,
       signal,
     });
     if (reply.status !== 200) throw http_error(reply.status, reply.body);

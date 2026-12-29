@@ -210,6 +210,19 @@ test('the account follows the repository, then access, then the Project, and a n
     db.read((sql) => data.account_of_repository(sql, 'acorn-books/shop', project_id));
   change_shop('project_vylo', { repository_url, github_account_id: 'one' });
   expect(['project_other', 'project_vylo'].map(kept)).toEqual(['two', 'one']);
+  db.write((tx) =>
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [HOME_MACHINE_ID, ticket.id]),
+  );
+  for (const [project_id, name] of [
+    ['project_other', 'two'],
+    ['project_vylo', 'one'],
+  ]) {
+    db.write((tx) =>
+      tx.run('UPDATE managers SET project_id=? WHERE id=?', [project_id!, manager_id]),
+    );
+    expect((await author())?.name).toBe(name);
+  }
+  db.write((tx) => tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [machine_id, ticket.id]));
   expect(await login(worker, api('GET', '/repos/acorn-books/shop'))).toBe('two');
   // Another address of the main repository can need another account.
   change_shop('project_vylo', { repository_url: 'https://github.com/acorn-books/site.git' });

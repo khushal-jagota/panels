@@ -80,19 +80,37 @@ export function repositories_of_ticket(sql: ReadSql, ticket_id: string): string[
 export function work_of_cloud_computer(
   sql: ReadSql,
   machine_id: string,
-): { readonly ticket_id: string | null; readonly repository: string | null } {
+): {
+  readonly ticket_id: string | null;
+  readonly repository: string | null;
+  readonly account_id: string | null;
+} {
+  const found = (
+    ticket_id: string | null,
+    project_id: string | null,
+    repository = null as string | null,
+  ) => ({
+    ...{ ticket_id, repository },
+    account_id: repository && account_of_repository(sql, repository, project_id),
+  });
   const ticket = sql.get<{ id: string }>('SELECT id FROM tickets WHERE machine_id=?', [machine_id]);
   if (ticket)
-    return { ticket_id: ticket.id, repository: repositories_of_ticket(sql, ticket.id)[0] ?? null };
+    return found(
+      ticket.id,
+      project_of_ticket(sql, ticket.id),
+      repositories_of_ticket(sql, ticket.id)[0],
+    );
   const manager = work_on_machine(sql, machine_id).find((owner) => owner.kind === 'manager');
   const main =
     manager &&
-    sql.get<{ repository_url: string }>(
-      `SELECT repository_url FROM managers JOIN project_repositories USING(project_id)
+    sql.get<{ project_id: string; repository_url: string }>(
+      `SELECT project_id,repository_url FROM managers JOIN project_repositories USING(project_id)
        WHERE managers.id=? AND ticket_use='main'`,
       [manager.id],
     );
-  return { ticket_id: null, repository: main ? github_repository(main.repository_url) : null };
+  return main
+    ? found(null, main.project_id, github_repository(main.repository_url))
+    : found(null, null);
 }
 /** Why a step of this Ticket waits for GitHub, or null. The step starts by itself after that. */
 export function github_blocker(sql: ReadSql, ticket_id: string, machine_id: string): string | null {

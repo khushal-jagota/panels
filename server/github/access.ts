@@ -320,13 +320,13 @@ export class HomeGitHubAccess extends GitHubAccess {
   }
   /** The account that this cloud computer works with, or null when none is signed in. */
   async commit_author(machine_id: string): Promise<CommitAuthor | null> {
-    const { ticket_id, repository } = this.database.read((sql) =>
+    const { ticket_id, repository, account_id } = this.database.read((sql) =>
       data.work_of_cloud_computer(sql, machine_id),
     );
     const named = { repository, repository_id: null };
     const { account } = await this.choice.choose(
       ticket_id,
-      { account: null, path: '' },
+      { account: account_id, path: '' },
       named,
       null,
     );
