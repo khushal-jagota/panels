@@ -42,4 +42,4 @@ On your computer, each set of choices in a chat takes one answer, and then shows
 
 ## On your iPhone
 
-In the [[iPhone|iPhone app]], the choices in a chat stand behind a link. Press the link, choose your poster, and press **Send answers**. So you can choose it on the train, and the work goes on.
+In the [[iPhone|iPhone app]], the choices in a chat stand behind a link. Press the link, choose your poster, and send it. So you can choose it on the train, and the work goes on.

@@ -6,7 +6,7 @@ import { viewWindow } from "../src/lib/navigation/views/owner";
 import ManagerChildrenInApp from "./fixtures/ManagerChildrenInApp.svelte";
 import { authority, continuity } from "./support/navigation/fixtures";
 
-const server = vi.hoisted(() => ({ totals: {} as Record<string, number>, firstTicket: 0, publish: () => {} }));
+const server = vi.hoisted(() => ({ totals: {} as Record<string, number>, firstTicket: 0, working: [] as { id: string; parent_id: string; group: string }[], publish: () => {} }));
 vi.mock("../src/lib/navigation/views/transport", () => ({
   createViewTransport: () => ({
     connect(request: ViewRequest, callbacks: { frame: (frame: ViewFrame) => void }) {
@@ -37,7 +37,7 @@ function answer(request: ViewRequest): ViewFrame {
     manager_kind: "manager", manager_id: "m", project_id: null, created_at: 1, updated_at: 1 } })));
   return { event: "snapshot", wire_version: 3, projection_version: 8, view_id: `view-${request.scope_generation}`, scope_generation: request.scope_generation,
     ordering_generation: "o", coverage: { ...continuity, revision: String(++revision) }, content_version: String(revision), mode: "current", authority: authority(),
-    content: { records, windows, counts: { running_conversations: 0, out_claims: 0, review: 0, unread: 0, settled: 0 }, working_tickets: [] } } as unknown as ViewFrame;
+    content: { records, windows, counts: { running_conversations: 0, out_claims: 0, review: 0, unread: 0, settled: 0 }, working_tickets: server.working.map(ticket => ({ ...ticket, parent_kind: "manager", machine_id: "home", locale: "vps" })) } } as unknown as ViewFrame;
 }
 
 it("lets the reader reach every Worker of an open group while Settled takes a share of the rows, keeps each group as it was left, and sees the sidebar's mark on each heading", async () => {
@@ -54,6 +54,17 @@ it("lets the reader reach every Worker of an open group while Settled takes a sh
   try {
     settled(0);
     await settle();
+    const heading = target.querySelector('[data-workspace-group="agent"] .group-head')!;
+    const still = () => heading.querySelector(".rail-mark--still") !== null;
+    expect(heading.getAttribute("aria-expanded")).toBe("false");
+    server.working = [{ id: "agent-0", parent_id: "m", group: "agent" }];
+    server.publish();
+    await settle();
+    expect(still()).toBe(false);
+    server.working = [{ id: "agent-0", parent_id: "m", group: "blocked" }, { id: "other", parent_id: "other", group: "agent" }];
+    server.publish();
+    await settle();
+    expect(still()).toBe(true);
     for (const head of target.querySelectorAll<HTMLButtonElement>('.group-head[aria-expanded="false"]')) head.click();
     await settle();
     const whole = { agent: [30, "whole"], backlog: [50, "whole"], done: [60, "whole"] };

@@ -19,6 +19,14 @@ If no extra check applies, use `Release checks: none`.
 A missing, repeated or unknown choice blocks qualification. An edit to the description starts a new run.
 For a manual rehearsal, enter the same list or `none` in the workflow input.
 
+## Put in the page of the release
+
+The check stops a release pull request that brings no new page and does not say why. [What has changed](../../docs/what-has-changed.md) tells where the page goes. Try it before you open the pull request:
+
+```sh
+python3 server/environments/release/testing/check_release_page.py origin/main
+```
+
 ## Retry an interrupted release check
 
 For a confirmed runner or checkout interruption on the current release pull request, use **Re-run failed jobs** in the original run. For a single interrupted job, use `gh run rerun RUN_ID --job JOB_ID` with its numeric job ID. GitHub keeps successful outputs and runs dependents again. Check the original cause before a retry. Investigate test failures.

@@ -499,7 +499,7 @@ your answer, With you, and Stuck, in that order. The gray agent approval icon
 yields to active work. Working, Running command and Setting up share a
 synchronized spinner.
 The sidebar, group headings, rows and current stage share the same marks and colors.
-The With staff heading keeps the ring still. Blocked has a red dot. Empty has no mark.
+The With staff ring turns while any Worker in that group works, even when the group is closed. Blocked has a red dot. Empty has no mark.
 For later has a box and Done has a check. VoiceOver reads each state once.
 Needs your review, Needs your answer and With you start open. The other groups start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.

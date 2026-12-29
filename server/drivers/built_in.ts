@@ -4,6 +4,7 @@ import { antigravity_driver } from './antigravity/driver.ts';
 import { claude_driver } from './claude/driver.ts';
 import { cline_driver } from './cline/driver.ts';
 import { codex_driver } from './codex/driver.ts';
+import { codex_cloud_driver } from './codex_cloud/driver.ts';
 import { copilot_driver } from './copilot/driver.ts';
 import { hermes_agent_driver } from './hermes_agent/driver.ts';
 import { factory_droid_driver } from './factory_droid/driver.ts';
@@ -43,6 +44,7 @@ export const BUILT_IN_DRIVERS: readonly AnyAgentDriver[] = [
   letta_driver,
   mastracode_driver,
   maki_driver,
+  codex_cloud_driver,
   installed_acp_driver,
 ];
 export const DEFAULT_BACKEND_INSTANCE_ID = default_instance_id_for_driver(codex_driver.driver_kind);
