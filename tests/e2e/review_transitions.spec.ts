@@ -182,6 +182,14 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   await expect(made.locator('#cards')).toHaveText('Ticket 1, skipped');
   await expect(made.getByText('Review new')).toBeDisabled();
 
+  // Reload only the frame. The new document needs all portraits before the next update.
+  const current = await cards.getAttribute('data-portrait');
+  const frame = await (await cards.elementHandle()).ownerFrame();
+  const reloaded = page.waitForEvent('framenavigated', next => next === frame);
+  await cards.evaluate(() => location.reload());
+  await reloaded;
+  await expect(cards).toHaveAttribute('data-portrait', current!);
+
   // A figure stands in its sentence as wide as its number, and the HTML does not learn the number.
   const measure = await cli(server, ['measure', 'create'], { stdin: JSON.stringify({ project_id: manager.project_id, name: 'Visits', unit: '', origin: 'manual', kind: 'period_count', timezone: 'UTC', period: 'day' }) });
   const visits = String(measure.id ?? measure.measure?.id);

@@ -129,8 +129,8 @@
       const layout = { panels: "layout", window: innerHeight, height: needed(), message, charts, fonts: document.fonts.size };
       const now = JSON.stringify(layout);
       if (now === last) return;
+      send({ ...layout, first: !last });
       last = now;
-      send(layout);
     });
   }
   addEventListener("DOMContentLoaded", () => {

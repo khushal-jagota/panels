@@ -117,7 +117,11 @@
       hasFont = data.fonts > 0;
       fit(height / scale, messageWent);
       if (Math.abs(measured.window - height / scale) <= 2) keepPageWhole();
-      answer ??= say;
+      // A new document in the same frame has no portraits, even when the facts have not changed.
+      if (data.first) {
+        sent.clear();
+        answer = (message) => say(message);
+      }
     } else if (data?.panels === "missing" && Array.isArray(data.names)) {
       if (data.names.length) onstop(`does not show ${data.names.join(" and ")}`, false);
       else checked = true;
