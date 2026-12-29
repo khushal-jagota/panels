@@ -114,7 +114,7 @@ it("keeps a failed note through a reload until Retry or Cancel, and never past t
   }
 });
 
-it("ends a recording before Panels reloads the page, and stops the reload when its sound cannot be saved", async () => {
+it("ends a recording before Regular Staff reloads the page, and stops the reload when its sound cannot be saved", async () => {
   const saved = await page();
   const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
   const other = saved.voiceNoteFor("owner:manager:two", saved.deps);

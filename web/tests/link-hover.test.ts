@@ -81,7 +81,7 @@ describe("describeLink", () => {
     expect(row("https://github.com/example/panels/pull/214/files")).toMatchObject({ object: "pr", title: "Pull request 214", line: "example/panels on GitHub" });
   });
 
-  it("says that an email and an app link leave Panels, and a script has no preview", () => {
+  it("says that an email and an app link leave Regular Staff, and a script has no preview", () => {
     expect(row("mailto:someone@example.com")).toEqual({ object: "mail", title: "someone@example.com", line: "Email", out: "Opens the email app" });
     expect(row("figma://file/1")).toEqual({ object: "link", title: "Figma link", line: "Link to an app", out: "Opens its app" });
     expect(describeAt("javascript:void(0)")).toBeNull();
@@ -136,7 +136,7 @@ describe("getsLinkHover", () => {
     hasAttribute: (name: string) => name === "data-link-hover-on" && optedIn
   });
 
-  it("on the Panels page, covers written links and opted-in links, not Panels' own controls", () => {
+  it("on the Regular Staff page, covers written links and opted-in links, not Regular Staff' own controls", () => {
     expect(getsLinkHover(link(".markdown"), "written")).toBe(true);
     expect(getsLinkHover(link(null, true), "written")).toBe(true);
     expect(getsLinkHover(link(null), "written")).toBe(false);

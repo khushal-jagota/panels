@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 // A reload must report the same device. An external artifact must not receive that ID.
 // A removed browser must erase itself on the home's refusal and come back as a new device;
 // any other refusal, or one from another address, leaves it alone.
-it('retains browser identity across module reloads, keeps it on Panels requests, and drops it on device removed', async () => {
+it('retains browser identity across module reloads, keeps it on Regular Staff requests, and drops it on device removed', async () => {
   const values = new Map<string, string>();
   // Plain HTTP exposes getRandomValues, but not the secure-context randomUUID API.
   vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });

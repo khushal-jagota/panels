@@ -32,6 +32,7 @@ export type ViewRowKind =
   | 'command_reply'
   | 'system_notice'
   | 'ticket_created'
+  | 'manager_created'
   | 'package_drafted'
   | 'proposal_filed'
   | 'proposal_decided'
@@ -298,6 +299,12 @@ export interface TicketCreatedRowBody {
   title: string;
 }
 
+export interface ManagerCreatedRowBody {
+  kind: 'manager_created';
+  manager_id: string;
+  title: string;
+}
+
 export interface PackageDraftedRowBody {
   kind: 'package_drafted';
   manager_id: string;
@@ -526,6 +533,7 @@ export type ViewRowBody =
   | SafetyCheckRefusedRowBody
   | SystemNoticeRowBody
   | TicketCreatedRowBody
+  | ManagerCreatedRowBody
   | PackageDraftedRowBody
   | ProposalFiledRowBody
   | ProposalDecidedRowBody;

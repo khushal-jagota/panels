@@ -237,8 +237,8 @@ test('a07_closeout_routing', () => {
     ).model_text;
   };
   expect(step(null)).toContain('Regular Staff accepts the proposal automatically.');
-  // A design costs the Worker a minute, so only a review by the User asks for one.
-  const asks = 'Design this proposal for its task';
+  // Without an explicit design, the prompt depends on the Reviewer and the stage parts.
+  const asks = 'Write this proposal so that the User understands it in one read';
   const structure = [{ id: 'words', kind: 'text', label: 'Words', guidance: 'All.' }];
   expect(step(OWNER)).toContain(asks);
   expect(step(null)).not.toContain(asks);
@@ -815,7 +815,7 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
   expect(notice?.message).toContain('is disabled.');
 }
 
-test('only a switch-off refuses a model, and only a default asks the destination for its list', async () => {
+test('model checks reject disabled models and display names, and only a default asks the destination for its list', async () => {
   const db = fixture();
   await check_scheduled_model(db);
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));
@@ -915,12 +915,15 @@ test('only a switch-off refuses a model, and only a default asks the destination
         ...card,
         default_model_id: exact,
         available_models: card.available_models.map((m) =>
-          m.model_id === alias ? { ...m, resolved_model_id: exact } : m,
+          m.model_id === alias ? { ...m, display_name: 'Opus 5.6', resolved_model_id: exact } : m,
         ),
       },
       card.backend_key,
     ),
   );
+  for (const label of ['Opus 5.6', 'Claude Opus 5.6'])
+    expect(() => check(label)).toThrow(`${label} is a display name. Use opus.`);
+  expect(() => check('future-choice')).not.toThrow();
   const launch = (saved: string, pick?: string) => {
     const t = create(db, {
       machine_id: target,

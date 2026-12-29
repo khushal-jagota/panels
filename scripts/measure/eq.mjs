@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module'; const C = createRequire(import.meta.url)('./config.cjs');
-// Chart code comes from the checkout this folder sits in. PANELS_CHECKOUT points at another checkout (for a before/after run).
-const ROOT = (process.env.PANELS_CHECKOUT || new URL('../../', import.meta.url).pathname).replace(/\/$/, '');
+// Chart code comes from the checkout this folder sits in. REGULAR_STAFF_CHECKOUT points at another checkout (for a before/after run).
+const ROOT = (process.env.REGULAR_STAFF_CHECKOUT || new URL('../../', import.meta.url).pathname).replace(/\/$/, '');
 const W = process.argv[2] ? process.argv[2].replace(/\/$/, '') : ROOT;
 const { dataset_chart_projection } = await import(W + '/server/pages/logic/categories.ts');
 const live = JSON.parse(fs.readFileSync(C.file('readings.json'), 'utf8')); const page = JSON.parse(fs.readFileSync(C.file('chiefpage.json'), 'utf8'));

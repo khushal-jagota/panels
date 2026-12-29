@@ -240,7 +240,7 @@
       for (const slider of sliders()) {
         slider.style.setProperty("--at", share(slider, slider.value));
         const marks = slider.nextElementSibling;
-        if (marks?.className !== "panels-marks") continue;
+        if (marks?.className !== "regular-staff-marks") continue;
         marks.style.width = `${slider.offsetWidth}px`;
         marks.style.marginLeft = getComputedStyle(slider).marginLeft;
       }
@@ -249,7 +249,7 @@
     for (const slider of sliders()) {
       if (!slider.list?.options.length) continue;
       const marks = document.createElement("div");
-      marks.className = "panels-marks";
+      marks.className = "regular-staff-marks";
       for (const option of slider.list.options) {
         const mark = document.createElement("span");
         mark.textContent = option.label || option.value;

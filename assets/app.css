@@ -1670,7 +1670,7 @@ select {
   border-color: var(--accent-surface);
   border-right-color: var(--accent-bright);
   border-top-color: var(--accent-bright);
-  animation: panels-spin var(--motion-loop-spin) linear infinite;
+  animation: regular-staff-spin var(--motion-loop-spin) linear infinite;
 }
 
 .stage-mark--current-waiting {
@@ -1704,7 +1704,7 @@ select {
 
 /* web/src/lib/spinnerClock.ts finds these keyframes by name and starts each spinner on the page's
  * clock. */
-@keyframes panels-spin {
+@keyframes regular-staff-spin {
   from {
     transform: rotate(0deg);
   }
@@ -3188,7 +3188,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   flex: none;
   box-sizing: border-box;
   border-radius: var(--cv-r-pill);
-  animation: panels-spin var(--motion-loop-spin) linear infinite;
+  animation: regular-staff-spin var(--motion-loop-spin) linear infinite;
 }
 [data-conversation-pane] .cv-spinner {
   width: var(--cv-s3);
@@ -4003,7 +4003,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   border-radius: 50%;
   border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
   border-top-color: currentColor;
-  animation: panels-spin var(--motion-loop-spin) linear infinite;
+  animation: regular-staff-spin var(--motion-loop-spin) linear infinite;
 }
 
 /* Keyboard occlusion occupies host space beneath the dock. */

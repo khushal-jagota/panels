@@ -1,6 +1,6 @@
 {
-  "name": "panels-measure",
+  "name": "regular-staff-measure",
   "private": true,
-  "description": "Measurement scripts for Panels speed work. Not part of the test suites.",
+  "description": "Measurement scripts for Regular Staff speed work. Not part of the test suites.",
   "dependencies": { "playwright": "1.65.1" }
 }

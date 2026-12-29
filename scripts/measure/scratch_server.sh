@@ -6,7 +6,7 @@
 # After the copy, the checkout's schema steps run on the copy, so a branch with newer steps starts on live data.
 #   scratch_server.sh start ROOT PORT [CHECKOUT]   ROOT must not exist. CHECKOUT defaults to this repository. Needs `npm ci` in CHECKOUT/server.
 #   scratch_server.sh stop ROOT                    Stops the exact PID that start recorded in ROOT/server.pid.
-# Then: PANELS_URL=http://127.0.0.1:PORT node probe.cjs ...
+# Then: REGULAR_STAFF_URL=http://127.0.0.1:PORT node probe.cjs ...
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 cmd=${1:?start|stop}; R=${2:?ROOT}

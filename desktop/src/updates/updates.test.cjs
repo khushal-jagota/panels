@@ -1,11 +1,11 @@
-// Compile src into a private TMPDIR folder, then set PANELS_DESKTOP_TEST_BUILD to that folder.
+// Compile src into a private TMPDIR folder, then set REGULAR_STAFF_DESKTOP_TEST_BUILD to that folder.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
 const { writeFileSync } = require('node:fs');
 const { createHash } = require('node:crypto');
-const { desktopRelease, newestDesktopRelease } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/logic.js'));
-const { windowlessInstall } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/lifecycle.js'));
+const { desktopRelease, newestDesktopRelease } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/logic.js'));
+const { windowlessInstall } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/lifecycle.js'));
 
 test('desktop release selection ignores server releases, drafts, and prereleases regardless of listing order and checks Linux signatures', async () => {
   const candidates = [
@@ -16,7 +16,7 @@ test('desktop release selection ignores server releases, drafts, and prereleases
   assert.equal(newestDesktopRelease(candidates).tag, 'desktop-v0.0.10');
   assert.equal(newestDesktopRelease([]), null);
   const { checkLinuxUpdates } = await import('../../../scripts/linux-key-checks.mjs');
-  await checkLinuxUpdates(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates'));
+  await checkLinuxUpdates(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates'));
 });
 
 test('a download needs ten continuous windowless minutes, reopening resets them, and quit cancels installation', () => {
@@ -66,7 +66,7 @@ test('a download needs ten continuous windowless minutes, reopening resets them,
 });
 
 function testRun(options) {
-  const { desktopUpdateRun } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/run.js'));
+  const { desktopUpdateRun } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/run.js'));
   return desktopUpdateRun({
     address: () => 'https://private-test.example',
     ...options,
@@ -78,7 +78,7 @@ const settle = async () => { for (let index = 0; index < 5; index++) await new P
 
 function nativeHarness(runActive, initialRelease = { version: '0.0.2', bridgeVersion: 1 }) {
   const Module = require('node:module');
-  const indexPath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/index.js');
+  const indexPath = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/index.js');
   const originalLoad = Module._load;
   const candidates = [];
   const requests = [];
@@ -340,7 +340,7 @@ test('a quit while a background install runs still installs with a window open',
 
 test('the start deletes only the download folders that an earlier run left', async () => {
   const { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
-  const { removeOldDownloads } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/old_downloads.js'));
+  const { removeOldDownloads } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/old_downloads.js'));
   const folder = mkdtempSync(join(require('node:os').tmpdir(), 'panels-old-downloads-'));
   try {
     for (const name of ['desktop-update-a1B2c3', 'screens']) {
@@ -397,7 +397,7 @@ test('a compatibility prompt cannot install a candidate below the current bridge
 });
 
 test('one confirmed run waits for its server and selected machine, including across screen reload', async () => {
-  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const { UpdateConnectionError } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
   const target = { machine_id: 'desk', name: 'Desk', changed: true, state: 'available', target_build_id: 'new' };
   const from = { available: { app_sha: 'new-server' }, app_sha: 'old-server', allowed_actions: ['update'], available_machines: [target] };
   const receipt = { attempt_id: 'selected', from_sha: 'old-server', deadline_at: null, state: 'preparing', to_sha: 'new-server' };
@@ -455,7 +455,7 @@ test('one confirmed run waits for its server and selected machine, including acr
 });
 
 test('initial checks require success for no update and confirmation for a recovered Mac offer', async () => {
-  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const { UpdateConnectionError } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
   let server = { status: async () => ({ state: 'check_unavailable', available: null }) };
   let checkMac = async () => false;
   let installs = 0;
@@ -670,7 +670,7 @@ function diskStore(t) {
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const Module = require('node:module');
   const load = Module._load;
-  const build = process.env.PANELS_DESKTOP_TEST_BUILD;
+  const build = process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD;
   const json = join(build, 'stored_json.js');
   const store = join(build, 'updates/store.js');
   Module._load = function(request, parent, ...rest) {
@@ -699,7 +699,7 @@ function savedRun() {
 // Drive the real startup decision and controller with a window that emits only the events under test.
 function firstLaunch(t, record) {
   const { EventEmitter } = require('node:events');
-  const { openFirstWindow, showWhenReady } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
+  const { openFirstWindow, showWhenReady } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'window_activation.js'));
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const events = [];
   const run = testRun({
@@ -872,7 +872,7 @@ function checkLinuxRecovery() {
 
 // On Wayland `ready-to-show` often never comes, and a home can take long to answer.
 function linuxLaunch() {
-  const { openFirstWindow, showWhenReady } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
+  const { openFirstWindow, showWhenReady } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'window_activation.js'));
   const events = [];
   const workspace = Promise.withResolvers();
   const page = { events, waiting: true, workspace };
@@ -1015,8 +1015,8 @@ test('the first reply from a superseding build clears the cover without an insta
 });
 
 test('a missing reply cannot trap the user and a previous attempt cannot satisfy the press', async t => {
-  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
-  const { UPDATE_WAIT_MS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/configuration.js'));
+  const { UpdateConnectionError } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const { UPDATE_WAIT_MS } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/configuration.js'));
   const store = diskStore(t);
   const record = savedRun();
   record.server.receipt = null;
@@ -1046,7 +1046,7 @@ test('a missing reply cannot trap the user and a previous attempt cannot satisfy
 
 // A home that counts the updates that it starts. As the real one, it answers a repeated request with the running update.
 function askedHome(t) {
-  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const { UpdateConnectionError } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
   const offer = { app_sha: 'old', available: { app_sha: 'next' }, allowed_actions: ['update'], available_machines: [],
     writes_admitted: true, attempt: null };
   const server = { status: offer, silent: false, requests: 0, started: 0, lose: 'nothing', polls: [], store: diskStore(t) };
@@ -1162,7 +1162,7 @@ test('Try again follows a request that arrived, and never asks for another versi
 });
 
 test('ten minutes without contact inside the server limit is not a failure, and the limit is', async t => {
-  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const { UpdateConnectionError } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
   const store = diskStore(t);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const record = savedRun();
@@ -1208,7 +1208,7 @@ test('a lost receipt that already expired clears without a Mac install', async t
 });
 
 test('a reachable server with a stalled machine offers retry and exit', async t => {
-  const { UPDATE_WAIT_MS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/configuration.js'));
+  const { UPDATE_WAIT_MS } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/configuration.js'));
   const store = diskStore(t);
   store.save({ ...savedRun(), step: 'machines' });
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
@@ -1234,8 +1234,8 @@ test('a reachable server with a stalled machine offers retry and exit', async t 
 test('only install uses Node fetch and a disconnect after headers counts as a lost reply', async t => {
   const Module = require('node:module');
   const load = Module._load;
-  const path = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/server.js');
-  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/server.js');
+  const { UpdateConnectionError } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
   const nativeFetch = t.mock.method(globalThis, 'fetch', async () => ({
     ok: true, status: 200, json: async () => { throw new TypeError('terminated'); },
   }));
@@ -1334,7 +1334,7 @@ test('a saved server retry survives quit before dispatch and never repeats after
 });
 
 test('one lost answer after a server retry keeps the update running', async t => {
-  const { UpdateConnectionError } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
+  const { UpdateConnectionError } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/contracts.js'));
   const store = diskStore(t);
   store.save(savedRun());
   const failed = { attempt_id: 'receipt', from_sha: 'old', to_sha: 'next', state: 'failed', deadline_at: null };
@@ -1729,7 +1729,7 @@ test('an update that desktop 0.0.4638 started ends once in the new app', async t
 
 test('the numbered feed uses the exact desktop tag link from GitHub', async () => {
   const Module = require('node:module');
-  const feedPath = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'updates/feed.js');
+  const feedPath = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/feed.js');
   const originalLoad = Module._load;
   let repository = 'regularstaff/regular-staff';
   Module._load = function(request, parent, ...rest) {

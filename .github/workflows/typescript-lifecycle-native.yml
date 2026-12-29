@@ -214,7 +214,7 @@ jobs:
             PLAN_SERVER_LIFECYCLE_LEASE_PATH="$native_tmp/lifecycle.lock" \
             PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_PORT=0 \
             PLAN_DISPATCH_ENABLED=false PLAN_TEST_MODE=1 \
-            NATIVE_EVIDENCE="$native_evidence" PANELS_NATIVE_HOME_TEST=1 \
+            NATIVE_EVIDENCE="$native_evidence" REGULAR_STAFF_NATIVE_HOME_TEST=1 \
             bash --noprofile --norc -euo pipefail <<'NATIVE' 2>&1 | tee "$native_evidence/job.log"
           native_finish() {
             local native_status=$?

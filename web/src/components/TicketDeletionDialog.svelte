@@ -185,6 +185,6 @@
   footer :global(.button.delete-ticket[aria-disabled="true"]) { cursor:default; }
   .hidden { visibility:hidden; }
   .sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
-  .spinner { position:absolute; inset:0; margin:auto; width:12px; height:12px; box-sizing:border-box; border:1.5px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .spinner { position:absolute; inset:0; margin:auto; width:12px; height:12px; box-sizing:border-box; border:1.5px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   @media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
 </style>

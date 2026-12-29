@@ -2,7 +2,11 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { copy_environment } from '../../../core/environment.ts';
 import { Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
-import { CLAUDE_AGENT_SDK_VERSION, load_claude_sdk, REGULAR_STAFF_CLAUDE_CODE_ENTRYPOINT } from './sdk.ts';
+import {
+  CLAUDE_AGENT_SDK_VERSION,
+  load_claude_sdk,
+  REGULAR_STAFF_CLAUDE_CODE_ENTRYPOINT,
+} from './sdk.ts';
 import type {
   EffortLevel,
   Query,

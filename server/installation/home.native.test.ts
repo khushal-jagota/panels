@@ -51,7 +51,7 @@ import { LinuxWorkerProcesses } from '../platform_runtime/linux/worker_processes
 import type { WorkerProcess } from '../worker_supervision/contracts.ts';
 
 const admitted =
-  process.env.GITHUB_ACTIONS === 'true' && process.env.PANELS_NATIVE_HOME_TEST === '1';
+  process.env.GITHUB_ACTIONS === 'true' && process.env.REGULAR_STAFF_NATIVE_HOME_TEST === '1';
 const MINI_BUILD_MS = 360_000;
 const revision = 'a'.repeat(40);
 const supervisor = fileURLToPath(new URL('../lifecycle/supervisor.ts', import.meta.url));

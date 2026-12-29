@@ -238,7 +238,7 @@ jobs:
         run: |
           nice -n 15 npm --prefix desktop ci --ignore-scripts
           nice -n 15 node desktop/node_modules/typescript/bin/tsc -p desktop
-          PANELS_DESKTOP_TEST_BUILD="$PWD/desktop/build" nice -n 15 node --test --test-name-pattern='setup opens the server' desktop/src/this_computer/setup.test.cjs
+          REGULAR_STAFF_DESKTOP_TEST_BUILD="$PWD/desktop/build" nice -n 15 node --test --test-name-pattern='setup opens the server' desktop/src/this_computer/setup.test.cjs
           # Keep the fixture socket paths within the Mac limit.
           mkdir -p "$RUNNER_TEMP/checks"
           export TMPDIR="$RUNNER_TEMP/checks"
@@ -332,7 +332,7 @@ jobs:
       - name: Prove native Mac recovery after first install cleanup
         if: runner.os == 'macOS' && (!inputs.runner || github.event_name == 'workflow_dispatch')
         env:
-          PANELS_NATIVE_HOME_TEST: "1"
+          REGULAR_STAFF_NATIVE_HOME_TEST: "1"
           NATIVE_EVIDENCE: ${{ runner.temp }}/first-install-proof/evidence/native-update
           MAC_HOME_BUILD_METADATA: ${{ runner.temp }}/first-install-proof/build/server/mac-home-build.json
         run: |

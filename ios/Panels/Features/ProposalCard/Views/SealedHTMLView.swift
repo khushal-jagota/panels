@@ -315,7 +315,8 @@ private struct SealedWebHost: UIViewRepresentable {
 }
 
 extension SealedPage {
-    static let bundled = SealedPage(baseCSS: resource("insideFrame", "css"), script: resource("insideFrame", "js") + PageAnswers.script,
+    static let partsCSS = resource("fold", "css") + resource("frameParts", "css")
+    static let bundled = SealedPage(baseCSS: resource("insideFrame", "css") + partsCSS, script: resource("insideFrame", "js") + PageAnswers.script,
                                     saysLeftOut: resource("says_left_out", "js"), withoutScripts: resource("without_scripts", "js"))
     static let cardCSS = resource("card", "css")
     fileprivate static func resource(_ name: String, _ kind: String) -> String {
@@ -341,22 +342,11 @@ extension PageAnswers {
 }
 
 extension SealedPage.Theme {
+    private static let themes = read(tokens: SealedPage.resource("tokens", "css"),
+                                     names: try! JSONDecoder().decode([String: String].self, from: Data(SealedPage.resource("frameNames", "json").utf8)),
+                                     parts: SealedPage.partsCSS)
+
     init(_ scheme: ColorScheme) {
-        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-        func css(_ color: Color) -> String {
-            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-            UIColor(color).resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-            return "rgb(\(Int((red * 255).rounded())) \(Int((green * 255).rounded())) \(Int((blue * 255).rounded())) / \(alpha))"
-        }
-        let web = PanelsTheme.Web.self
-        func series(_ name: String) -> String { css(PanelsTheme.PageKit.seriesColor(name, index: 0)) }
-        self.init(isDark: scheme == .dark, colors: [
-            "strong": css(web.strong), "text": css(web.text), "quiet": css(web.tertiary), "line": css(web.border), "fill": css(web.inputHover),
-            "link": css(TextLink.ink), "link-underline": css(TextLink.underline),
-            // A phone keeps `:hover` on a tapped link, so a hovered link looks as it does at rest.
-            "link-hover": "transparent", "link-hover-ink": css(TextLink.ink),
-            "page": css(web.cardFill), "accent": css(web.strong), "good": css(web.success), "bad": css(web.error),
-            "series-1": series("sky"), "series-2": series("orange"), "series-3": series("teal"), "series-4": series("violet"),
-        ])
+        self = scheme == .dark ? Self.themes.dark : Self.themes.light
     }
 }

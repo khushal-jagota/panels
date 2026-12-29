@@ -173,5 +173,5 @@
 <style>
   .signed-out { margin-top: var(--space-3) !important; }
   .signed-out .office-link { padding: 0; font-size: inherit; color: inherit; }
-  .spin { width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .spin { width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: regular-staff-spin var(--motion-loop-spin) linear infinite; }
 </style>
