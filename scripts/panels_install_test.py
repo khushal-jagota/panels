@@ -111,6 +111,12 @@ class HostNode(unittest.TestCase):
                 self.assertNotEqual(name, "node")
                 return "/usr/bin/" + name
             # The sealed installer resolves aliases. Keep this fixture independent of TMPDIR length.
+            for length in (24, 25, 26, 27):
+                account = Path("/Users") / ("a" * length)
+                with patch.object(Path, "home", return_value=account):
+                    folder = panels_install.home_root("darwin")
+                    self.assertEqual(folder.name, "RegularStaff" if length == 24 else "PanelsHome")
+                    self.assertEqual(panels_install.socket_too_long(folder), length == 27)
             suffix = "/data/executor-link/server.sock"
             prefix = "/fictional/é"
             limit = prefix + "x" * (103 - len((prefix + suffix).encode()))
@@ -253,6 +259,15 @@ class ExistingInstall(unittest.TestCase):
             (root / "data/planner.db").touch()
             with patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO()):
                 self.assertIn("it runs. Open http://127.0.0.1:18999", said())
+                shorter = Path(temporary) / "Library/Application Support/PanelsHome"
+                (shorter / "data").mkdir(parents=True)
+                (shorter / "data/planner.db").touch()
+                agent = Path(temporary) / "Library/LaunchAgents/com.panels.home.plist"
+                agent.parent.mkdir(parents=True)
+                agent.write_text(f"<key>PLAN_DB_PATH</key><string>{shorter}/data/planner.db</string>"
+                                 "<key>PLAN_PORT</key><string>18998</string>")
+                with self.assertRaisesRegex(ValueError, "it runs. Open http://127.0.0.1:18998"):
+                    panels_install.refuse_existing(shorter, "com.regularstaff.home", 8767, "darwin")
             with patch("urllib.request.OpenerDirector.open", side_effect=ConnectionRefusedError):
                 self.assertTrue(said().endswith("systemctl --user enable --now proof.service"))
                 for suffix in panels_install.HOME_UNITS[1:]:
@@ -281,31 +296,37 @@ class ExistingInstall(unittest.TestCase):
             self.assertEqual(end.exception.code, 0)
             self.assertEqual(asked.call_args.args[1], {"command": "turn_on", "root": str(root)})
 
-            old = Path(temporary) / ".local/share/panels-home"
-            active = old.with_name("regular-staff-home")
-            for path in (old, active):
-                (path / "data").mkdir(parents=True)
-                (path / "data/planner.db").touch()
-            request = SimpleNamespace(command="home", root=old, service="com.panels.home", port=8767)
-            report = {"homes": [
-                {"root": str(old.resolve()), "state": "moved"},
-                {"root": str(active.resolve()), "state": "off"},
-            ]}
-            def control(path, action):
-                if action["command"] == "list":
-                    return report
-                self.assertEqual(path, active)
-                self.assertEqual(action, {"command": "turn_on", "root": str(active)})
-                return {"answer": "on", "address": "http://127.0.0.1:18999"}
-            with patch.object(panels_install, "ask_home", side_effect=control) as asked:
-                with self.assertRaises(SystemExit) as end:
-                    panels_install.preflight(request, "linux")
-                self.assertEqual(end.exception.code, 0)
-                report["homes"][0]["state"] = "off"
-                asked.reset_mock()
-                with self.assertRaisesRegex(ValueError, "found homes in"):
-                    panels_install.preflight(request, "linux")
-                self.assertTrue(all(call.args[1]["command"] == "list" for call in asked.call_args_list))
+            for target, folder, earlier in (
+                ("linux", ".local/share/regular-staff-home", "panels-home"),
+                ("darwin", "Library/Application Support/RegularStaff", "PanelsHome"),
+            ):
+                current = Path(temporary) / folder
+                previous = current.with_name(earlier)
+                for path in (previous, current):
+                    (path / "data").mkdir(parents=True, exist_ok=True)
+                    (path / "data/planner.db").touch()
+                request = SimpleNamespace(command="home", root=current, service="com.regularstaff.home",
+                                          port=8767, remove_unfinished=False)
+                for active, moved in ((previous, current), (current, previous)):
+                    report = {"homes": [
+                        {"root": str(moved.resolve()), "state": "moved"},
+                        {"root": str(active.resolve()), "state": "off"},
+                    ]}
+                    def control(path, action):
+                        if action["command"] == "list":
+                            return report
+                        self.assertEqual(path, active)
+                        self.assertEqual(action, {"command": "turn_on", "root": str(active)})
+                        return {"answer": "on", "address": "http://127.0.0.1:18999"}
+                    with patch.object(panels_install, "ask_home", side_effect=control) as asked:
+                        with self.assertRaises(SystemExit) as end:
+                            panels_install.preflight(request, target)
+                        self.assertEqual(end.exception.code, 0)
+                        report["homes"][0]["state"] = "off"
+                        asked.reset_mock()
+                        with self.assertRaisesRegex(ValueError, "found homes in"):
+                            panels_install.preflight(request, target)
+                        self.assertTrue(all(call.args[1]["command"] == "list" for call in asked.call_args_list))
 
     def test_a_second_run_never_names_what_another_install_uses(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, \
@@ -561,7 +582,7 @@ class HomeInstallRequest(unittest.TestCase):
                 self.assertEqual("it stays" in output.getvalue(), existing)
                 if existing:
                     self.assertEqual(command.read_text(), "the person's own command")
-                    self.assertIn("PanelsHome/app/bin/panels", output.getvalue())
+                    self.assertIn(str(panels_install.home_root("darwin") / "app/bin/panels"), output.getvalue())
                 self.assertEqual(environment["KEPT"], "yes")
                 self.assertFalse(outside.keys() & environment.keys())
 

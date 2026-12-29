@@ -202,17 +202,17 @@ function fixture(system: System, future_home = false) {
     return root;
   }
   /** The machine code of a join. It works for the server at `server_url`. */
-  function joined(server_url: string, future = false): string {
+  function joined(server_url: string, current = false): string {
     const paths = mac_installation_paths(
       account,
-      future ? join(account, 'Library/Application Support/RegularStaffMachine') : undefined,
+      current ? undefined : join(account, 'Library/Application Support/Panels/executor-typescript'),
     );
     const state =
       system === 'darwin'
         ? paths.state
         : join(
             account,
-            future
+            current
               ? '.local/share/regular-staff-machine/data'
               : '.local/share/panels/executor-typescript/data',
           );
@@ -223,7 +223,7 @@ function fixture(system: System, future_home = false) {
     const label =
       system === 'darwin'
         ? paths.job
-        : future
+        : current
           ? 'regular-staff-machine.service'
           : 'panels-executor-typescript.service';
     const path = system === 'darwin' ? paths.plist : join(login, label);
@@ -516,26 +516,38 @@ for (const system of ['linux', 'darwin'] as const) {
     assert([...f.running.keys()].every((name) => !name.includes('.machine')));
     const answer = await f.ask('turn_off');
     assert(answer.answer === 'refused' && answer.reason.includes('moved to another computer'));
-    const next = fixture(system);
-    const path = join(
-      next.account,
-      system === 'linux'
-        ? '.local/share/regular-staff-home'
-        : 'Library/Application Support/RegularStaff',
-    );
-    await next.home(path, 'com.regularstaff.home', USUAL_PORT, true);
-    next.file(join(next.usual, 'personal'), 'kept');
-    const list = await next.ask('list');
-    assert(
-      list.answer === 'homes' && list.homes.some((home) => home.root === path && home.usual_folder),
-    );
-    assert.equal((await next.ask('turn_off', path)).answer, 'off');
-    assert.equal((await next.ask('turn_on', path)).answer, 'on');
-    next.file(join(path, 'data/update-installer.lock'), '');
-    next.file(join(path, 'app/program'), '');
-    const removed = await next.ask('remove', path);
-    assert.equal(removed.answer, 'removed', JSON.stringify(removed));
-    assert.equal(readFileSync(join(next.usual, 'personal'), 'utf8'), 'kept');
+    for (const earlier_active of [true, false]) {
+      const next = fixture(system);
+      const current = join(
+        next.account,
+        system === 'linux'
+          ? '.local/share/regular-staff-home'
+          : 'Library/Application Support/RegularStaff',
+      );
+      const path = earlier_active ? next.usual : current;
+      const moved = earlier_active ? current : next.usual;
+      const service = (folder: string) =>
+        folder === current ? 'com.regularstaff.home' : 'com.panels.home';
+      await next.home(moved, service(moved), USUAL_PORT, true, true);
+      next.file(join(moved, 'personal'), 'kept');
+      const before = files_in(moved);
+      await next.home(path, service(path), BACK_PORT, true);
+      const list = await next.ask('list');
+      assert(
+        list.answer === 'homes' &&
+          [path, moved].every((root) =>
+            list.homes.some((home) => home.root === root && home.usual_folder),
+          ),
+      );
+      assert.equal((await next.ask('turn_off', path)).answer, 'off');
+      assert(next.running.has(service(moved) + (system === 'linux' ? '.service' : '')));
+      assert.equal((await next.ask('turn_on', path)).answer, 'on');
+      next.file(join(path, 'data/update-installer.lock'), '');
+      next.file(join(path, 'app/program'), '');
+      const removed = await next.ask('remove', path);
+      assert.equal(removed.answer, 'removed', JSON.stringify(removed));
+      assert.deepEqual(files_in(moved), before);
+    }
     if (system === 'linux') await setup_goes_on();
   });
 }

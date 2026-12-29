@@ -83,14 +83,14 @@ def host_target() -> str:
 # Before the download, this script cannot read server/installation/names.ts. This is a copy of the
 # names that it uses, in JSON form, and server/installation/names.test.ts compares the two.
 INSTALLED_NAMES: dict[str, dict[str, Any]] = {
-    "mac_home_folder": {"future": "Library/Application Support/RegularStaff", "newest": "Library/Application Support/PanelsHome", "earlier": []},
-    "linux_home_folder": {"future": ".local/share/regular-staff-home", "newest": ".local/share/panels-home", "earlier": []},
-    "home_service": {"future": "com.regularstaff.home", "newest": "com.panels.home", "earlier": []},
+    "mac_home_folder": {"newest": "Library/Application Support/RegularStaff", "earlier": ["Library/Application Support/PanelsHome"]},
+    "linux_home_folder": {"newest": ".local/share/regular-staff-home", "earlier": [".local/share/panels-home"]},
+    "home_service": {"newest": "com.regularstaff.home", "earlier": ["com.panels.home"]},
     "command": {"newest": ".local/bin/panels", "earlier": []},
-    "mac_joined_machine_data_folder": {"future": "Library/Application Support/RegularStaffMachine", "newest": "Library/Application Support/Panels/executor-typescript", "earlier": []},
-    "mac_joined_machine_job": {"future": "com.regularstaff.machine", "newest": "com.panels.executor.typescript", "earlier": []},
-    "linux_joined_machine_folder": {"future": "regular-staff-machine", "newest": "panels/executor-typescript", "earlier": []},
-    "linux_joined_machine_service": {"future": "regular-staff-machine.service", "newest": "panels-executor-typescript.service", "earlier": []},
+    "mac_joined_machine_data_folder": {"newest": "Library/Application Support/RegularStaffMachine", "earlier": ["Library/Application Support/Panels/executor-typescript"]},
+    "mac_joined_machine_job": {"newest": "com.regularstaff.machine", "earlier": ["com.panels.executor.typescript"]},
+    "linux_joined_machine_folder": {"newest": "regular-staff-machine", "earlier": ["panels/executor-typescript"]},
+    "linux_joined_machine_service": {"newest": "regular-staff-machine.service", "earlier": ["panels-executor-typescript.service"]},
     "linux_protection_file": {"newest": "regular-staff.conf", "earlier": []},
     "command_temporary_folder_prefix": {"newest": "panels-install-", "earlier": []}
 }
@@ -285,6 +285,13 @@ def refuse_existing(
         if target == "darwin"
         else units / f"{service}.service"
     )
+    # The shorter Mac folder can have either service. An older install keeps its start file.
+    if target == "darwin" and not definition.is_file():
+        for label in every_form("home_service"):
+            candidate = definition.with_name(label + ".plist")
+            if candidate.is_file() and str(root / "data/planner.db") in candidate.read_text(errors="replace"):
+                definition = candidate
+                break
     # server/installation/unfinished.ts keeps this file until the first start.
     try:
         with (root / "installation-unfinished.json").open(encoding="utf-8") as file:
@@ -382,7 +389,7 @@ def offer_protection() -> None:
 
 def every_form(key: str) -> list[str]:
     name = INSTALLED_NAMES[key]
-    return [name["newest"], *name["earlier"], *([name["future"]] if "future" in name else [])]
+    return [name["newest"], *name["earlier"]]
 
 
 def moved_away(root: Path) -> bool:
@@ -447,6 +454,18 @@ def check_other_names(args: argparse.Namespace, target: str) -> None:
                 raise ValueError(f"Setup found {definition}. Check the existing home before trying again.")
 
 
+def home_root(target: str) -> Path:
+    folders = every_form("mac_home_folder" if target == "darwin" else "linux_home_folder")
+    root = Path.home() / folders[0]
+    if target == "darwin" and socket_too_long(root):
+        return Path.home() / folders[1]
+    return root
+
+
+def socket_too_long(root: Path) -> bool:
+    return len(os.fsencode(root.resolve() / "data/executor-link/server.sock")) > 103
+
+
 def preflight(args: argparse.Namespace, target: str) -> None:
     """Refuse host and namespace conflicts before downloads or installation writes."""
     root = args.root
@@ -466,8 +485,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         raise ValueError("Use a --port from 1 through 65535.")
     if args.command == "home":
         # Match executor_link_socket_path and MAX_SOCKET_PATH_BYTES in server/core/http/executor_link.ts.
-        socket_path = root.resolve() / "data/executor-link/server.sock"
-        if len(str(socket_path).encode("utf-8")) > 103:
+        if socket_too_long(root):
             raise ValueError(
                 f"The path of the install folder is too long: {root}. Choose a shorter one with --root."
             )
@@ -1330,10 +1348,10 @@ def main() -> None:
             raise ValueError("An Apple Silicon join uses fixed paths. Omit --root.")
         if args.command == "join" and target == "darwin" and args.isolated_providers:
             raise ValueError("Isolated provider homes are a Linux join option.")
-        args.service = args.service or INSTALLED_NAMES["home_service"]["newest"]
-        home_folder = "mac_home_folder" if target == "darwin" else "linux_home_folder"
-        default_root = Path.home() / INSTALLED_NAMES[home_folder]["newest"]
-        if args.command == "join":
+        if args.command == "home":
+            args.service = args.service or INSTALLED_NAMES["home_service"]["newest"]
+            default_root = home_root(target)
+        else:
             if args.time_zone is not None:
                 raise ValueError("Use --time-zone only for a home installation.")
             if not args.home or not args.machine_id:

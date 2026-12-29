@@ -203,7 +203,13 @@ export async function place_for_server(options: ServerPlaceOptions): Promise<Ser
   const first = server_install_root(options.platform, options.home);
   for (let number = 1; ; number++) {
     const suffix = number === 1 ? '' : `-${number}`;
-    const place = { root: first + suffix, service: SERVER_MOVE_DEFAULT_SERVICE + suffix };
+    let root = first + suffix;
+    if (
+      options.platform === 'darwin' &&
+      socket_path_excess(executor_link_socket_path(join(root, 'data/planner.db'))) > 0
+    )
+      root = join(options.home, INSTALLED_NAMES.mac_home_folder.earlier[0]!) + suffix;
+    const place = { root, service: SERVER_MOVE_DEFAULT_SERVICE + suffix };
     if ((await start_files(options, place.service)).length > 0) {
       const user = await service_root(options, place.service);
       if (user !== null) refuse_other_server(user, options.server_id);
@@ -314,7 +320,7 @@ export async function old_servers(
 ): Promise<InstalledServer[]> {
   const place = { ...options, server_id: '' };
   const roots = await server_roots(place);
-  // A damaged original home or a saved location still needs the checks for work that stays.
+  // A damaged home can still hold work after it loses its database.
   const folder = home_folder(place.platform);
   const original = join(place.home, folder.earlier[0] ?? folder.newest);
   const saved = place.saved_folders && dirname(old_server_data_folder(place.saved_folders));
@@ -325,7 +331,7 @@ export async function old_servers(
         root === saved ||
         root === original ||
         root.startsWith(original + '-') ||
-        existsSync(join(root, 'data/planner.db')),
+        existsSync(join(root, 'data')),
     ),
   );
 }

@@ -358,6 +358,11 @@ jobs:
         with:
           name: panels-desktop-mac-release
           path: ${{ runner.temp }}/desktop-release
+      - name: Include both download names for the same verified disk image
+        run: |
+          cd "$RUNNER_TEMP/desktop-release"
+          cp Panels-mac-arm64.dmg Regular-Staff.dmg
+          cmp Panels-mac-arm64.dmg Regular-Staff.dmg
       - name: Create the Release
         env:
           GH_TOKEN: ${{ github.token }}
