@@ -74,8 +74,18 @@ test('only a press of a person on a button that an agent drew does its action, o
   await expect(box).toHaveCount(0);
   expect(presses).toEqual([]);
 
+  const reply = Promise.withResolvers<void>();
+  await page.route('**/buttons/fair/press', async (route) => {
+    await reply.promise;
+    await route.continue();
+  }, { times: 1 });
   await fair!.locator('#go').dblclick();
+  await expect(box).toHaveRole('status');
+  await expect(box).toHaveText('Creating…');
+  const place = await box.boundingBox();
+  reply.resolve();
   await expect(box).toContainText('Created: Ticket of fair');
+  expect(await box.boundingBox()).toEqual(place);
   await expect(page.locator('[data-manager-workspace]').getByText('Ticket of fair').first()).toBeVisible();
   expect(presses).toHaveLength(1);
 

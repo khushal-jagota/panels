@@ -18,7 +18,7 @@
   import { untrack } from "svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
-  import { popoverIn, popoverOut } from "../../lib/motion/popover";
+  import { popoverIn, popoverOut, settlePopover } from "../../lib/motion/popover";
   import { visible } from "../../lib/conversation/connectionCard";
   import { errorCode } from "../../lib/ui";
   import { sentLines } from "../../lib/actionButtons/sentLines";
@@ -37,6 +37,8 @@
   let input = $state<HTMLInputElement>();
   let answer = $state("");
   const action = $derived(open.action);
+  const direct = $derived(open.sure && action.ask === undefined && action.confirm === undefined && !(open.trigger instanceof Element));
+  const status = $derived(direct && (open.state === "runs" || open.state === "done"));
   const go = $derived(action.box_button ?? (action.do.kind === "create_ticket" ? "Create" : "Send"));
   const shown = $derived(open.closed ? visible : (text: string) => text);
   const sends = $derived(open.closed ? sentLines(action, answer.trim()) : []);
@@ -53,6 +55,7 @@
   /** Only a sure press puts the keyboard in the answer. After any other press, the keys that a person
    *  types somewhere else must not send it. */
   function placed(): void {
+    if (status && panel) settlePopover(panel);
     if (open.state === "asks") (open.sure && input ? input : panel)?.focus({ preventScroll: true });
   }
   function submit(event: SubmitEvent): void {
@@ -71,10 +74,12 @@
 
 <svelte:window {onpointerdown} />
 
-<div class="popover-panel box" role="dialog" aria-label={action.label} tabindex="-1" popover="manual" data-action-box={open.state} bind:this={panel}
+<div class="popover-panel box" class:status role={status ? "status" : "dialog"} aria-label={status ? undefined : action.label} tabindex="-1" popover="manual" data-action-box={open.state} bind:this={panel}
   in:popoverIn out:popoverOut {@attach floatingPanel(place, "bottom-start", placed)}>
-  {#if open.state === "done"}
-    <p class="done" role="status"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg><span>{open.answer.done}: {open.answer.what}</span></p>
+  {#if status && open.state === "runs"}
+    <p class="working"><span class="runs" aria-hidden="true"></span>{action.do.kind === "send_message" ? "Sending…" : "Creating…"}</p>
+  {:else if open.state === "done"}
+    <p class="done" role={status ? undefined : "status"}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg><span>{open.answer.done}: {open.answer.what}</span></p>
   {:else}
     <form onsubmit={submit}>
       {#if open.state === "failed"}
@@ -100,7 +105,12 @@
   dd { margin:0 0 var(--space-1); white-space:pre-wrap; overflow-wrap:anywhere; }
   input { flex:1 1 220px; box-sizing:border-box; min-width:0; height:32px; padding:0 10px; border:0; border-radius:var(--radius-md); outline:0; background:var(--popover-well); color:var(--tone-strong); font:inherit; }
   input::placeholder { color:var(--tone-tertiary); }
-  .done { display:flex; gap:6px; color:var(--accent-done); }
+  .box.status { width:280px; height:56px; padding:0; }
+  .status p { box-sizing:border-box; min-height:100%; align-items:center; padding:8px 14px; }
+  .status svg { margin:0; }
+  .working, .done { display:flex; gap:6px; }
+  .working .runs { position:relative; width:14px; height:14px; }
+  .done { color:var(--accent-done); }
   svg { flex:none; width:14px; height:14px; margin-top:3px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   .problem { flex:1 1 220px; min-width:0; }
   .box :global(.button) { position:relative; }
