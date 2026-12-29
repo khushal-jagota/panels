@@ -25,6 +25,12 @@ export type Read =
   /** The maker answered in a form that we do not know. */
   | { readonly state: 'changed' };
 
+export type Reminded =
+  | { readonly state: 'reminded'; readonly words: string }
+  | { readonly state: 'refused'; readonly words: string }
+  | { readonly state: 'gone' }
+  | { readonly state: 'changed' };
+
 export interface Maker {
   /** Such as `Claude's cloud`. */
   readonly label: string;
@@ -40,8 +46,8 @@ export interface Maker {
   read(task: string, number: number): Promise<Read>;
   /** How long to wait before the next look, by the time since the message went out. */
   look_again_ms(since_ms: number): number;
-  /** Asks one time for an answer that is very late. The chat shows the words that come back. */
-  remind?(task: string, number: number): Promise<string>;
+  /** Asks for an answer that is very late. The chat shows the words that come back. */
+  remind?(task: string, number: number): Promise<Reminded>;
   /** Asks the maker to stop the turn. Some makers have no such way. */
   stop(task: string): Promise<void>;
 }

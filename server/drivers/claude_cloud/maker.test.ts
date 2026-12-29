@@ -10,12 +10,22 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import { ConversationAccess, ResolvedConversationStart } from '../../conversation/contracts.ts';
+import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
+import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes.ts';
+import { AcpLauncher } from '../acp/client.ts';
+import { codex_cloud_driver } from '../codex_cloud/driver.ts';
+import { parse_backend_instance_id } from '../core/identity.ts';
+import { cloud_child_factory } from '../makers_cloud/child.ts';
+import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
+import { claude_cloud_driver } from './driver.ts';
 import { create_claude } from './maker.ts';
 import type { CallTool } from './scheduled_task.ts';
 
 const roots: string[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 /** The lines are those of Claude Code 2.1.354. The words of the message choose what it does. */
@@ -24,7 +34,10 @@ let text = '';
 process.stdin.on('data', (part) => (text += part)).on('end', () => {
   const session = process.argv[process.argv.indexOf('--cloud') + 1];
   if (/no setup/.test(text)) { console.error('Error: sign in first'); process.exit(1); }
-  if (/old session/.test(text)) { console.log(JSON.stringify({ ok: false, error: 'This session is archived.' })); process.exit(1); }
+  const fail = (error) => { console.log(JSON.stringify({ ok: false, session_id: session, error })); process.exit(1); };
+  if (/old session/.test(text)) fail('Session ' + session + ' is archived and cannot accept new messages. View it at https://claude.ai/code/' + session);
+  if (/no session/.test(text)) fail('Session not found: ' + session);
+  if (/no network/.test(text)) fail('getaddrinfo ENOTFOUND api.anthropic.com');
   if (/other form/.test(text)) return console.log('{"done":true}');
   require('node:fs').appendFileSync(__dirname + '/sent', text + '\\n');
   console.log(JSON.stringify({ ok: true, session_id: session, url: 'https://claude.ai/code/' + session }));
@@ -116,7 +129,7 @@ function world() {
       { cwd: clone, stdio: 'ignore' },
     );
   const sent = () => readFileSync(join(folder, 'sent'), 'utf8');
-  return { state, open, push, sent };
+  return { state, folder, open, push, sent };
 }
 
 const code_in = (sent: string, number: number) =>
@@ -222,5 +235,42 @@ test('each refusal of Claude has its own meaning', async () => {
     words: "Claude's cloud refused: Error: sign in first",
   });
   expect(await send('old session')).toEqual({ state: 'gone' });
+  expect(await send('no session')).toEqual({ state: 'gone' });
+  // Risk: a short network problem ends the task for good.
+  expect(await send('no network')).toMatchObject({ state: 'refused' });
   expect(await send('other form')).toEqual({ state: 'changed' });
+});
+
+// Risk: the card shows one account, and the start uses another one.
+test('the program of a cloud gets the folder of the account', async () => {
+  const { folder } = world();
+  const started = vi
+    .spyOn(AcpLauncher.prototype, 'start')
+    .mockRejectedValue(new Error('No real start.'));
+  const child_processes = new ChildProcesses();
+  for (const [driver, name] of [
+    [claude_cloud_driver, 'CLAUDE_CONFIG_DIR'],
+    [codex_cloud_driver, 'CODEX_HOME'],
+  ] as const) {
+    const start = new ResolvedConversationStart({
+      ...{ conversation_id: 'c', backend_key: parse_backend_instance_id(driver.driver_kind) },
+      ...{ model: 'small', reasoning_effort: null, role_materials: null },
+      ...{ workspace_folder: folder, access: ConversationAccess.full },
+    });
+    const executable = join(folder, driver.driver_kind);
+    const version = driver === claude_cloud_driver ? '9.0.0 (Claude Code)' : 'codex-cli 9.0.0';
+    writeFileSync(executable, `#!/bin/sh\necho '${version}'\n`, { mode: 0o755 });
+    const child = cloud_child_factory(driver, new URL('file:///maker.ts'), {
+      ...{ executable, child_processes, panels_server_url: 'http://home' },
+      environment: { ...process.env, [name]: '/accounts/second' },
+      worker_supervision: uncontained_worker_supervision(new OneShotChildren(child_processes)),
+      make_chat_folder: () => folder,
+    })({
+      resolved_start: start,
+      event_sink: { report: async () => {} },
+      message_files: {} as ConversationMessageFiles,
+    });
+    await expect(child.start(start, { vendor_session_cursor: null })).rejects.toThrow();
+    expect(started.mock.lastCall![0].environment).toMatchObject({ [name]: '/accounts/second' });
+  }
 });

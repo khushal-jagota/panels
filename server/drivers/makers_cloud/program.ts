@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { request } from '../../executor/machine/ipc_client.ts';
 import { WORKTREE_DIRECTORY } from '../../files/logic/ticket_folder.ts';
 import { TurnFailed, type CreateMaker, type PersonQuestion } from './contracts.ts';
-import { is_yes, question_form } from './question.ts';
+import { is_cancelled, is_yes, question_form } from './question.ts';
 import { open_record } from './record/index.ts';
 import { create_code } from './requests/code.ts';
 import { create_requests, type RunProgram } from './requests/run.ts';
@@ -69,12 +69,17 @@ const run: RunProgram = (program, args, { input, environment, signal } = {}) =>
     child.stdin!.end(input ?? '');
   });
 
+const STOP_ARRIVES_MS = 5_000;
 const questions = new Map<unknown, (result: unknown) => void>();
 let session_id = '';
 const ask_person = (question: PersonQuestion) =>
   new Promise<boolean>((resolve) => {
     const id = `question-${randomUUID()}`;
-    questions.set(id, (result) => resolve(is_yes(result)));
+    questions.set(id, async (result) => {
+      // The home cancels the question just before it sends the Stop.
+      if (is_cancelled(result) && turn) await wait(STOP_ARRIVES_MS, turn.signal).catch(() => {});
+      resolve(is_yes(result));
+    });
     say({
       id,
       method: 'elicitation/create',

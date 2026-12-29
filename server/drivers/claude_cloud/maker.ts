@@ -10,6 +10,8 @@ import { is_record } from '../../core/records.ts';
 import { maker_environment, type Maker, type MakerOptions } from '../makers_cloud/contracts.ts';
 import { claude_code_tools, start_session, type CallTool } from './scheduled_task.ts';
 
+/** The words of Claude Code 2.1.354. A network error can hold "not found" too. */
+const GONE = /^Session not found: | is archived and cannot accept new messages/;
 const LABEL = "Claude's cloud";
 const ANSWERS = 'panels-answers';
 const ANSWERS_REF = 'refs/answers';
@@ -57,6 +59,7 @@ export function create_claude(
   const agreed = join(shared, 'agreed');
   const answers = join(folder, 'answers.git');
   let owner: string | null = null;
+  let no_gh = false;
   /** Why the last look at the answers failed. */
   let problem = '';
 
@@ -79,7 +82,8 @@ export function create_claude(
 
   async function answers_owner(): Promise<string | null> {
     if (owner === null) {
-      const { code, stdout } = await run('gh', ['api', 'user', '--jq', '.login']);
+      const { code, stdout, stderr } = await run('gh', ['api', 'user', '--jq', '.login']);
+      no_gh = /\bENOENT\b/.test(stderr);
       if (code === 0 && stdout.trim()) owner = stdout.trim();
     }
     return owner;
@@ -88,7 +92,9 @@ export function create_claude(
   async function not_private({ make }: { make: boolean }): Promise<string | null> {
     const login = await answers_owner();
     if (login === null)
-      return 'GitHub did not say which account this project uses. Connect GitHub in Settings, then try again.';
+      return no_gh
+        ? 'The program `gh` is missing on the machine of this Ticket. Install the GitHub CLI there, then try again.'
+        : 'GitHub did not say which account this project uses. Connect GitHub in Settings, then try again.';
     const { code, stdout, stderr } = await run('gh', [
       ...['api', `repos/${login}/${ANSWERS}`, '--jq', '.private'],
     ]);
@@ -100,9 +106,11 @@ export function create_claude(
       ...['repo', 'create', `${login}/${ANSWERS}`, '--private', '--add-readme'],
       ...['--description', 'The answers of cloud Workers in Regular Staff'],
     ]);
-    return made.code === 0
-      ? await not_private({ make: false })
-      : `GitHub did not make the private project ${ANSWERS}: ${made.stderr.trim()}`;
+    // Another Ticket can make it at the same moment, so a failure looks again too.
+    const wrong = await not_private({ make: false });
+    return wrong && made.code !== 0
+      ? `GitHub did not make the private project ${ANSWERS}: ${made.stderr.trim()}`
+      : wrong;
   }
   const program = (args: readonly string[], input: string) =>
     new Promise<{ code: number | null; stdout: string; words: string }>((resolve) => {
@@ -137,7 +145,7 @@ export function create_claude(
     if (!is_record(answer) || typeof answer.ok !== 'boolean') return { state: 'changed' };
     if (answer.ok) return { state: 'sent' };
     const why = typeof answer.error === 'string' ? answer.error : JSON.stringify(answer);
-    if (/archived|not.?found/i.test(why)) return { state: 'gone' };
+    if (GONE.test(why)) return { state: 'gone' };
     return refused(`${LABEL} refused: ${why.slice(0, WORDS_CHARACTERS)}`);
   }
   /** The signed answer to a message, or null while there is none. */
@@ -212,11 +220,14 @@ export function create_claude(
     async remind(task, number) {
       const { name, session } = parts_of(task);
       const why = problem;
-      await say(
+      const asked = await say(
         session,
         `[Regular Staff ${number}, sent again] ${name} ${code_of(name, number)}\nYour answer to message ${number} did not arrive. Push it when it is ready.`,
       );
-      return `No answer yet. The work is at ${session_page(session)}. I look each 3 minutes.${why ? ` The last look failed: ${why}` : ''}`;
+      if (asked.state === 'gone' || asked.state === 'refused' || asked.state === 'changed')
+        return asked;
+      const words = `No answer yet. The work is at ${session_page(session)}. I look each 3 minutes.${why ? ` The last look failed: ${why}` : ''}`;
+      return { state: 'reminded', words };
     },
     // Claude gives a program no stop. The next message waits for the end of the turn.
     async stop() {},

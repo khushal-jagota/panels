@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import type { IpcResponse } from '../../executor/wire.generated.ts';
-import type { Maker, Sent, Start } from './contracts.ts';
+import type { Maker, Reminded, Sent, Start } from './contracts.ts';
 import { open_record } from './record/index.ts';
 import { create_requests } from './requests/run.ts';
 import { create_worker } from './worker.ts';
@@ -35,6 +35,7 @@ function world(answers: Record<number, string>) {
     sent: [] as [number, string][],
     writes: [] as string[],
     chat: [] as string[],
+    reminded: { state: 'reminded', words: 'No answer yet.' } as Reminded,
     start: (): Start => ({ state: 'started', task: 'task' }),
     send: (): Sent => ({ state: 'sent' }),
     /** Runs before each read. */
@@ -69,7 +70,7 @@ function world(answers: Record<number, string>) {
       return answer === undefined ? { state: 'working' } : { state: 'ended', answer };
     },
     look_again_ms: () => 30_000,
-    remind: async () => 'No answer yet.',
+    remind: async () => state.reminded,
     async stop() {},
   };
   const reminders = () => state.sent.filter(([, text]) => NOTHING_CHANGED.test(text));
@@ -332,7 +333,7 @@ test('three wrong forms in a row end the turn', async () => {
 });
 
 // Risk: a start that a person did not allow counts as an unknown start.
-test('without the yes of a person nothing starts, and a very late answer is asked for one time', async () => {
+test('without the yes of a person nothing starts, and a very late answer is asked for', async () => {
   const answers: Record<number, string> = {};
   const { state, maker, turn } = world(answers);
   let reason: string | null = 'You did not agree.';
@@ -348,4 +349,30 @@ test('without the yes of a person nothing starts, and a very late answer is aske
   await turn('Go on.');
   expect(state.starts).toHaveLength(1);
   expect(state.chat).toContain('No answer yet.');
+});
+
+// Risk: the Ticket waits without end for a session that is dead.
+test('a dead task ends the turn, and the next message does not wait for it', async () => {
+  const { state, turn } = world({});
+  state.on_read = () => {
+    if (state.now > 31 * 60_000) state.reminded = { state: 'gone' };
+  };
+  await expect(turn('Count.')).rejects.toThrow('is gone. Restart the Worker.');
+  const ended = state.now;
+  state.send = () => ({ state: 'gone' });
+  await expect(turn('Go on.')).rejects.toThrow('is gone.');
+  expect(state.now).toBe(ended);
+
+  // A Stop, and then a restart: the first look at the old answer already asks.
+  const stopped = world({});
+  const stop = new AbortController();
+  stopped.state.on_read = () => stop.abort();
+  const worker = stopped.open();
+  await expect(worker.turn('Count.', stopped.chat, stop.signal)).rejects.toThrow();
+  await worker.stop();
+  stopped.state.on_read = () => {};
+  stopped.state.reminded = { state: 'refused', words: 'The project is public.' };
+  const before = stopped.state.now;
+  await expect(stopped.turn('Go on.')).rejects.toThrow('The project is public.');
+  expect(stopped.state.now).toBe(before);
 });

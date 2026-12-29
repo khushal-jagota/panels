@@ -25,6 +25,8 @@ export interface OpenMessage {
   /** A program tried to send it, so the task can have it. */
   readonly tried: boolean;
   readonly sent: boolean;
+  /** Absent in a record of an earlier version. */
+  readonly sent_ms?: number;
   readonly stopped: boolean;
   /** Saved before its first request runs. A second, different answer runs nothing. */
   readonly answer?: string;

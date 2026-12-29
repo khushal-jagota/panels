@@ -89,7 +89,10 @@ export function claude_code_tools(executable: string, cwd: string): CallTool {
                   if (found !== null) return found;
                 }
               if (said.type === 'result')
-                throw new NoResult(said.subtype === 'success' ? said.result : NO_ANSWER);
+                throw new NoResult(
+                  // Without an error, these are only words of the model.
+                  said.subtype === 'success' && said.is_error ? said.result : NO_ANSWER,
+                );
             }
             throw new NoResult(NO_ANSWER);
           },

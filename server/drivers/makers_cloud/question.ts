@@ -1,10 +1,14 @@
 /** A yes-or-no question of a cloud, on its way to the chat and back. The program and the home use it. */
-import { UserInputOption, UserInputQuestion } from '../../conversation/events.ts';
+import {
+  ONLY_THE_USER_QUESTION,
+  UserInputOption,
+  UserInputQuestion,
+} from '../../conversation/events.ts';
 import { is_record } from '../../core/records.ts';
 import type { AcpElicitation } from '../acp/flavor.ts';
 import type { PersonQuestion } from './contracts.ts';
 
-const FIELD = 'answer';
+const FIELD = ONLY_THE_USER_QUESTION;
 const YES = 'yes';
 
 export const question_form = ({ title, question, yes, yes_means, no }: PersonQuestion) => ({
@@ -27,6 +31,9 @@ const option = (value: string, title: string, description: string) => ({
   description,
 });
 
+/** The home ends the question itself, for example at a Stop. Nobody answered it. */
+export const is_cancelled = (result: unknown): boolean =>
+  is_record(result) && result.action === 'cancel';
 export const is_yes = (result: unknown): boolean =>
   is_record(result) &&
   result.action === 'accept' &&

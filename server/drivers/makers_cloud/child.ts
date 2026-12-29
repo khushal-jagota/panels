@@ -5,13 +5,14 @@ import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
 import { worker_process_root_environment } from '../../worker_supervision/config.ts';
 import { create_acp_child_factory } from '../acp/child.ts';
 import type { AnyAgentDriver } from '../core/driver.ts';
+import { conversation_settings } from '../core/environment.ts';
 import type { ExecutorDriverHost } from '../core/executor.ts';
 import { person_questions } from './question.ts';
 
 const PROGRAM = fileURLToPath(new URL('./program.ts', import.meta.url));
 
 export function cloud_child_factory(
-  { client: { label }, driver_kind }: AnyAgentDriver,
+  { client: { label }, driver_kind, manifest }: AnyAgentDriver,
   /** See `CreateMaker`. */
   maker_module: URL,
   host: Omit<ExecutorDriverHost, 'home' | 'one_shot_children'>,
@@ -43,6 +44,7 @@ export function cloud_child_factory(
           ],
           inherited_environment: host.environment,
           environment_overrides: [
+            ...conversation_settings(host.environment, manifest),
             ['PLAN_SERVER_URL', host.panels_server_url],
             ...(worker_process_root ? [worker_process_root_environment(worker_process_root)] : []),
           ],

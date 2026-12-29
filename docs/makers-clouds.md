@@ -12,7 +12,7 @@ Choose **Claude's cloud** as the agent of a Ticket, or `"employee_backend": "cla
 - A Project with a repository on GitHub, and its GitHub account in Regular Staff.
 - Access of Claude to GitHub, from claude.ai/code. If you use the Claude GitHub App for chosen projects only, give it access to the project and to `panels-answers`.
 
-Before the first start on a machine, the Ticket asks you if Regular Staff may start Claude in the cloud with your account. Your yes counts for all later Tickets on that machine. After a no, nothing starts, and the next message asks again. Dangerous mode does not answer this question. To take your yes back, ask The Boss to delete the file `agent-chats/claude_cloud/agreed` in the executor folder of that machine.
+Before the first start on a machine, the Ticket asks you if Regular Staff may start Claude in the cloud with your account. Your yes counts for all later Tickets on that machine. After a no, nothing starts, and the next message asks again. Only you can answer it in the chat: Dangerous mode and other agents cannot. To take your yes back, ask The Boss to delete the file `agent-chats/claude_cloud/agreed` in the executor folder of that machine.
 
 After your yes, Regular Staff makes two things by itself:
 
@@ -35,7 +35,7 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 - The Worker can ask a question only at the end of a turn. A message to a working Worker waits until its requests are done.
 - Model and effort stay as they are at the start. Restart the Worker to change them. With Claude, you choose only the model.
 - Stop with Claude stops the effects and not the work. The open requests do not run, but Claude works until its turn ends. The next message waits for that.
-- An answer of Claude can take up to 3 minutes more to arrive in a turn of more than 10 minutes. After 30 minutes, the chat shows the link to the session, and the program asks one time for the answer. It takes a late answer.
+- An answer of Claude can take up to 3 minutes more to arrive in a turn of more than 10 minutes. After each 30 minutes, the chat shows the link to the session, and the program asks for the answer. It takes a late answer.
 - The Worker starts from the default branch of the project. If the Ticket has a starting branch, the Worker gets it first.
 - Files go as text, at most 200 KB for all results of one message. Pictures and other files do not go in or out.
 - The Worker can push with the link between the maker and GitHub. Regular Staff does not ask there, because it does not see that push.

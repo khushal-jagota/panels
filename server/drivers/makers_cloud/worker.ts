@@ -80,7 +80,7 @@ export function create_worker(options: WorkerOptions) {
       const { number, text, tried } = record.facts.open!;
       record.save_open({ tried: true });
       const sent = await maker.send(task, number, `${first_line(number, tried)}\n${text}`);
-      if (sent.state === 'sent') return record.save_open({ sent: true });
+      if (sent.state === 'sent') return record.save_open({ sent: true, sent_ms: now_ms() });
       if (sent.state === 'refused') throw new TurnFailed(sent.words);
       if (sent.state === 'gone') throw gone();
       if (sent.state === 'changed') throw changed();
@@ -94,8 +94,11 @@ export function create_worker(options: WorkerOptions) {
     const { answer: saved } = record.facts.open!;
     if (saved !== undefined) return saved;
     const task = await start(chat, signal);
-    const since = now_ms();
-    let reminded = false;
+    const began = now_ms();
+    /** Also over a restart, so a task that is dead cannot begin a new wait. */
+    const since = () => now_ms() - (record.facts.open!.sent_ms ?? began);
+    // After a Stop, the next message waits only for this answer, so it asks at once.
+    let remind_at = record.facts.open!.stopped ? 0 : REMIND_MS;
     for (let lost = 0; ;) {
       if (!record.facts.open!.sent) await send(task, signal);
       signal.throwIfAborted();
@@ -117,11 +120,17 @@ export function create_worker(options: WorkerOptions) {
         record.save_open({ sent: false });
         continue;
       }
-      if (maker.remind && !reminded && now_ms() - since >= REMIND_MS) {
-        reminded = true;
-        chat.text(await maker.remind(task, record.facts.open!.number));
+      if (maker.remind && since() >= remind_at) {
+        remind_at = since() + REMIND_MS;
+        const asked = await maker.remind(task, record.facts.open!.number);
+        // The next message sends the open one again, and does not wait for its answer first.
+        if (asked.state !== 'reminded') record.save_open({ sent: false });
+        if (asked.state === 'gone') throw gone();
+        if (asked.state === 'changed') throw changed();
+        if (asked.state === 'refused') throw new TurnFailed(asked.words);
+        chat.text(asked.words);
       }
-      await wait(maker.look_again_ms(now_ms() - since), signal);
+      await wait(maker.look_again_ms(since()), signal);
     }
   }
   async function results(
