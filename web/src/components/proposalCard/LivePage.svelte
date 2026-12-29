@@ -6,7 +6,7 @@
   import OpenPageButton from "./OpenPageButton.svelte";
   import SealedFrame from "./SealedFrame.svelte";
 
-  let { address = "", html, read, isClosed, id = address, name, onPage = false, answered = null, file, bar }: {
+  let { address = "", html, read, isClosed, id = address, name, onPage = false, answered = null, file, bar, height, small = false, onsettled }: {
     address?: string;
     /** HTML that is here already, such as in a chat message. */
     html?: string;
@@ -24,21 +24,26 @@
     file?: string;
     /** What stands under the page while the viewer shows it. */
     bar?: Snippet;
+    /** The height that it had when it was measured before. */
+    height?: number;
+    /** It stands among the words of a message, and has nothing more to open. */
+    small?: boolean;
+    onsettled?: (height: number) => void;
   } = $props();
   let frame = $state<SealedFrame>();
   export const pressedAnswer = (): AnswerPress | null => frame?.pressedAnswer() ?? null;
 </script>
 
-<div class="sp-card live-page" class:on-page={onPage} data-live-page={id}>
+<div class="sp-card live-page" class:on-page={onPage} class:small data-live-page={id}>
   <section class="sp-part" data-kind="html">
-    <div class="sp-label"><span>{name}</span><OpenPageButton name={name || "HTML"} onclick={(event) => frame?.openPage(event)} /></div>
-    <SealedFrame bind:this={frame} {id} {address} {html} {read} {isClosed} answers={answered} title={name} {file} {bar} part inText scrolls={onPage} />
+    {#if !small}<div class="sp-label"><span>{name}</span><OpenPageButton name={name || "HTML"} onclick={(event) => frame?.openPage(event)} /></div>{/if}
+    <SealedFrame bind:this={frame} {id} {address} {html} {read} {isClosed} answers={answered} title={name} {file} {bar} firstHeight={height} {small} {onsettled} part inText scrolls={onPage} />
   </section>
 </div>
 
 <style>
   .live-page { display:block; margin:var(--space-3) 0; text-align:left; white-space:normal; }
-  .live-page.on-page { margin:0; }
+  .live-page:is(.on-page, .small) { margin:0; }
   .live-page .sp-label { max-width:none; }
   .live-page :global(.sp-html[data-part]) { max-width:none; }
 </style>
