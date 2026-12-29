@@ -1,7 +1,7 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
   import { onDestroy, untrack } from "svelte";
-  import { releasePageAhead } from "../lib/pageReads";
+  import { firstTicketsView, releasePageAhead } from "../lib/pageReads";
   import PageIcon from "./pageKit/PageIcon.svelte";
   import { fold } from "../lib/motion/fold";
   import TicketMark from "./TicketMark.svelte";
@@ -29,8 +29,13 @@
 
   const pageWorkerPreview = getPageWorkerPreview();
   const navigation = navigationApplication();
-  let effective = $state.raw<import("../lib/navigation/knowledge").EffectiveNavigationView | undefined>(untrack(() => navigation?.selectors.effective ?? undefined));
-  $effect(() => { const view = navigation?.selectors.effective; if (view) effective = view; });
+  // Start with the rows read during hover. Keep them until the live request includes this page.
+  const initial = untrack(() => navigation && firstTicketsView(navigation, principal));
+  let effective = $state.raw(initial);
+  $effect(() => {
+    const view = navigation?.selectors.effective;
+    if (view && (!initial || effective !== initial || navigationWindow(navigation?.presentationFor(view), "children", principal, "done"))) effective = view;
+  });
   let shared = $derived(effective && navigation ? navigation.presentationFor(effective) : undefined);
   let chief = $derived(principal.kind === "chief");
   const avatars = createQuery(() => queries.avatars());

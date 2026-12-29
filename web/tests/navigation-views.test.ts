@@ -28,6 +28,21 @@ function fixture(options:{reconnectDelayMs?:number}={reconnectDelayMs:100000}) {
 }
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 describe('bounded navigation owner',()=>{
+  it('reads a page without changing the live list and rejects rows older than the list',async()=>{
+    const {owner,connections}=fixture();
+    try {
+      const started=owner.start(),active=connections[0];
+      active.send(snapshot(active.request));await started;
+      const live=owner.getState();
+      await owner.readAhead([ticketsCardWindow({kind:'manager',id:'garden'},'assigned',4,true)]);
+      expect(owner.aheadView()?.runtimeCurrent).toBe(true);
+      expect(owner.getState()).toBe(live);
+      expect(owner.getRequest()).toBe(active.request);
+      expect(connections).toHaveLength(1);
+      active.send(snapshot(active.request,'1','two'));
+      expect(owner.aheadView()).toBeUndefined();
+    } finally {owner.dispose();}
+  });
   it('retains a failed demanded-scope warning through active updates and emits same-content recovery',async()=>{
     vi.useFakeTimers();
     const {owner,connections}=fixture({});let notifications=0;const stop=owner.subscribe(()=>notifications++);
