@@ -163,7 +163,7 @@ export function netLogIsOn(): boolean {
 
 export async function resumeNetLog(onEnd: () => void): Promise<void> {
   const until = readJson<{ until?: number }>(NET_LOG_STATE_FILE)?.until;
-  if (typeof until === 'number' && until > Date.now()) await beginNetLog(until, onEnd);
+  if (typeof until === 'number' && until > Date.now()) await beginNetLog(until, onEnd).catch(netLogFailed);
 }
 
 async function beginNetLog(until: number, onEnd: () => void): Promise<void> {
@@ -173,12 +173,31 @@ async function beginNetLog(until: number, onEnd: () => void): Promise<void> {
   netLogTimer.unref();
 }
 
+function netLogFailed(error: unknown): void {
+  console.error('Could not start the network log', error);
+  try {
+    removeJson(NET_LOG_STATE_FILE);
+  } catch (cleanupError) {
+    console.error('Could not clear the network log setting', cleanupError);
+  }
+}
+
 export async function startNetLogForADay(onEnd: () => void): Promise<void> {
   if (netLogIsOn()) return;
   const until = Date.now() + NET_LOG_DURATION_MS;
-  writeJson(NET_LOG_STATE_FILE, { until });
-  rmSync(netLogPath(), { force: true });
-  await beginNetLog(until, onEnd);
+  try {
+    rmSync(netLogPath(), { force: true });
+    await beginNetLog(until, onEnd);
+    writeJson(NET_LOG_STATE_FILE, { until });
+  } catch (error) {
+    netLogFailed(error);
+    if (netLogTimer) {
+      clearTimeout(netLogTimer);
+      netLogTimer = null;
+      await netLog.stopLogging().catch(console.error);
+    }
+    onEnd();
+  }
 }
 
 export async function endNetLog(): Promise<void> {

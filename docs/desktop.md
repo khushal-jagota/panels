@@ -154,7 +154,7 @@ Setup uses the same Svelte build at `panels://setup`, a separate origin with no 
 
 ## The connection log
 
-The Mac records sleep, wake, screen locks and failed connections. The native side sees Chromium errors that the page cannot see. The menu item "Record Network Log for a Day" keeps a separate local trace for up to 24 hours.
+The Mac records sleep, wake, screen locks and failed connections. The native side sees Chromium errors that the page cannot see. The menu item "Record Network Log for a Day" keeps a separate local trace for up to 24 hours. If recording cannot start or resume, the app logs the error, clears the request and opens with recording off.
 
 The app also reports failed updates, confirmed installs cut short by quit, and workspace failures. Loss of contact alone never counts. Each report uses a fixed reason and a count. An agent can read the timeline with `panels connection records --failures --desktop "Studio Mac"`.
 
