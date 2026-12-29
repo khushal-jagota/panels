@@ -239,7 +239,10 @@ jobs:
           nice -n 15 npm --prefix desktop ci --ignore-scripts
           nice -n 15 node desktop/node_modules/typescript/bin/tsc -p desktop
           PANELS_DESKTOP_TEST_BUILD="$PWD/desktop/build" nice -n 15 node --test --test-name-pattern='setup opens the server' desktop/src/this_computer/setup.test.cjs
-          nice -n 15 scripts/dev npm --prefix server run test -- --maxWorkers=1 \
+          # Keep the fixture socket paths within the Mac limit. One removal case runs separately.
+          mkdir -p "$RUNNER_TEMP/checks"
+          TMPDIR="$RUNNER_TEMP/checks" nice -n 15 scripts/dev npm --prefix server run test -- --maxWorkers=1 \
+            --testNamePattern='^(?!.*Remove and "gone" lose no work)' \
             installation/names.test.ts installation/home_control.test.ts \
             executor/machine/runtime/machine_service.test.ts executor/machine/runtime/supervisor.test.ts \
             executor/machine/server_move/runner.test.ts machines/removal.test.ts environments/updates/installer/safety.test.ts
