@@ -13,7 +13,9 @@ npm --prefix web run build
 node desktop/scripts/build_linux.mjs 0.0.1 desktop/dist/linux
 ```
 
-The command takes the app version and output directory. It makes one Electron app with the web screens and puts the same files in an unsigned DEB and RPM. The manual **Check Linux desktop packages** job compares their contents and checks the menu file and Git dependencies. It publishes nothing. Keep Linux builds and desktop checks parallel to and independent of Mac and home releases.
+The command takes the app version, output directory and an optional minimum package version. It builds one Electron app with the web screens. It checks Node mode and `process.execve` in the packaged executable. It puts the same files in an unsigned DEB, RPM and `regular-staff.tar.gz`. The manual **Check Linux desktop packages** job compares all three and checks the menu file and Git dependencies. It publishes nothing. Keep Linux builds and desktop checks parallel to and independent of Mac and home releases.
+
+The build also writes `latest-linux.yml`. See [Linux update signatures](../ops/runbooks/linux-update-signing.md) for signing and verification. Both package formats use the same archive. The archive contains only ordinary files and directories under `./`. The reader verifies the download as it arrives, then reads it back and verifies the bytes that it lists and unpacks into a new directory. This build does not enable Linux updates.
 
 The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require Git, unzip, tar, xdg-utils for browser links and libnotify for notifications. The RPM keeps Electron’s libraries private. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app updates the home independently. These packages have no Linux app updater.
 
