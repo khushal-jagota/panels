@@ -960,6 +960,8 @@
 
   --cv-surface: #1c1c1c;
   --cv-bubble: #242424;
+  /* A button in a bubble. The usual fill almost disappears there. */
+  --cv-bubble-button: #383838;
   --cv-bubble-own: #3b3b3b;
   --cv-bubble-own-ink: var(--cv-t1);
   /* What lifts an agent's chat bubble. The dark page needs nothing: the fill separates it. */
@@ -1282,6 +1284,7 @@
   --cv-inline-code-ink: #2c261f;
   --cv-surface: var(--paper-card);
   --cv-bubble: var(--paper-card);
+  --cv-bubble-button: var(--button-secondary-fill);
   --cv-bubble-own: var(--paper-selected);
   --cv-bubble-own-ink: var(--cv-t1);
   --chat-bubble-lift: 0 1px 3px rgb(var(--lift-rgb) / 10%), 0 4px 14px rgb(var(--lift-rgb) / 8%);

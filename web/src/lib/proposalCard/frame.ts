@@ -34,6 +34,10 @@ export const isWholePage = (html: string): boolean => /^\s*(?:<!--(?:(?!-->)[^])
 /** The height of a whole page counts the margin of its last element. */
 const WHOLE_PAGE_CSS = "body{display:flow-root}";
 
+/** HTML in a bubble ends where its last element ends, and the bubble has the space around it. */
+const LAST = ":nth-last-child(1 of :not(script,style))";
+export const SMALL_PAGE_CSS = `@layer panels{body>${LAST},body>${LAST}>${LAST}{margin-bottom:0}}`;
+
 /** What stands before the HTML of the writer. */
 export const frameStart = (themeCss: string, holds: "part" | "design" | "page"): { attributes: string; styles: string } => ({
   attributes: (holds === "part" ? "" : ` data-panels-${holds}`) + (holds === "page" ? "" : " data-panels-parts"),
