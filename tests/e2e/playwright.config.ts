@@ -5,7 +5,7 @@ const evidence = process.env.BROWSER_EVIDENCE_DIR;
 
 export default defineConfig({
   testDir: '.',
-  testMatch: '**/*.spec.ts',
+  testMatch: process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' ? '**/action_buttons.spec.ts' : '**/*.spec.ts',
   testIgnore: 'desktop/**',
   fullyParallel: true,
   workers: 2,

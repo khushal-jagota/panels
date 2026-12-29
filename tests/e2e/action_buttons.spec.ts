@@ -153,19 +153,78 @@ test('only a press of a person on a button that an agent drew does its action, o
     ticketId: drawn, stdin: '=== screens\n![Off](artifacts/off-day.webp)\n![On](artifacts/on-day.webp)\n',
   });
 
-  const card = await openPage(await newContext(), server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
+  test.setTimeout(240000);
+  for (const mode of ['font', 'pictures', 'control', 'old', ...Array.from({ length: 20 }, (_, i) => 'new-' + (i+1))]) {
+  const context = await newContext();
+  if (mode === 'font' || mode === 'pictures') {
+    await context.route(mode === 'font' ? '**/InterVariable.woff2' : '**/*-day.webp', async route => {
+      await new Promise(resolve => setTimeout(resolve, 450));
+      await route.continue();
+    });
+  }
+  await context.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function(...args) {
+      const animation = animate.apply(this,args);
+      if (this.matches('[data-approval-block] > .page-fold')) {
+        (window as any).foldMotion = args;
+      }
+      return animation;
+    }
+  });
+  const card = await openPage(context, server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
   const frame = card.locator('[data-approval-block] iframe');
   const more = frame.contentFrame().getByText('See more');
   await expect(more).toBeVisible();
   const height = () => card.locator('[data-approval-block]').evaluate((node: HTMLElement) => node.offsetHeight);
+
+  const details = () => more.evaluate(() => [innerHeight,document.body.getBoundingClientRect().height,document.body.scrollHeight,...Array.from(document.images,i=>i.naturalWidth)]);
+  console.log(mode,'visible',await height(),await details());
+  const fold = card.locator('[data-approval-block] > .page-fold');
+  await expect.poll(() => fold.evaluate(n=> n.getAnimations().length)).toBe(0);
+  console.log(mode,'rest',await height(),await details());
+  if (mode === 'font' || mode === 'pictures') { await card.close(); continue; }
+  const motion = await fold.evaluate(n => {
+    const args = (window as any).foldMotion;
+    if (!args) throw Error('missing height animation');
+    const target = n.parentElement!.offsetHeight;
+    const animation = n.animate(args[0],args[1]);
+    animation.pause();
+    for(let i=0;i<=1000;i++) {
+      animation.currentTime = args[1].duration*i/1000;
+      if (n.parentElement!.offsetHeight===target-3) break;
+    }
+    const sampled = n.parentElement!.offsetHeight;
+    setTimeout(()=>animation.play(), 600);
+    return {sampled,target};
+  });
+  console.log(mode,'moving',motion);
+  expect(motion.sampled).toBe(motion.target-3);
+  if (mode==='control') {
+    await expect.poll(height).toBe(motion.target);
+    console.log(mode,'no click',await height(),await details());
+    await card.close(); continue;
+  }
+  if(mode!=='old'){
   // The section animates to the frame's height after See more is already visible.
   await expect.poll(() => more.evaluate(() => innerHeight === Math.ceil(document.body.getBoundingClientRect().height))).toBe(true);
   await expect.poll(() => card.locator('[data-approval-block] > .page-fold').evaluate(node => node.getAnimations().length)).toBe(0);
+  }
   const closed = await height();
   await more.click();
   await expect.poll(height).toBeGreaterThan(closed);
   await more.click();
-  await expect.poll(height).toBe(closed);
+  if(mode==='old') {
+    let failed = false;
+    try { await expect.poll(height).toBe(closed); } catch (e) { console.log('old failed', String(e)); failed=true; }
+    expect(failed).toBe(true);
+    expect(await height()).toBe(motion.target);
+  } else {
+    await expect.poll(height).toBe(closed);
+    expect(closed).toBe(motion.target);
+  }
+  console.log(mode,'result',closed,await height(),await details());
+  if (mode!=='new-20') {await card.close(); continue;}
   await card.frameLocator('.sp-frame').getByRole('button', { name: 'Open Off' }).click();
   const view = card.locator('[data-media-viewer]');
   await expect(view.locator('[data-media-viewer-count]')).toHaveText('1 of 2');
@@ -174,4 +233,5 @@ test('only a press of a person on a button that an agent drew does its action, o
   expect(await view.boundingBox()).toEqual(await card.locator('[data-page-frame]').boundingBox());
   await card.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
+  }
 });
