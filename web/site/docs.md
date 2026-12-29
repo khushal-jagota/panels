@@ -50,7 +50,7 @@ node web/site/build.mjs --preview "$TMPDIR/website"
 A page is true for `staging`. It goes live when a person with the newest `staging` can do what it says. A page for a feature that nobody can see yet stays in `HELD`.
 
 1. Get the newest `staging`: `git fetch`.
-2. Read its code, for example `git grep "Move to backlog" origin/staging -- web/src`. Use the words that the screen shows.
+2. Read its code, for example `git grep "Save for later" origin/staging -- web/src`. Use the words that the screen shows.
 3. Where you can, do the thing in an app that runs `staging`.
 4. If two pages say the same thing, let one page explain it and let the other link to it.
 
