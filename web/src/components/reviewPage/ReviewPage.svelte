@@ -39,10 +39,11 @@
     ? navigation.presentationFor(navigation.selectors.effective).managers.filter(({ settled, archived_at }) => !settled && !archived_at) : []);
   const avatars = createQuery(() => queries.avatars());
   let faces = $state.raw<Record<string, string>>({});
+  const updateFaces = staffFaces((drawn) => { faces = drawn; });
   $effect(() => {
     const { data } = avatars;
     const ids = ["chief", ...managers.map(({ id }) => id)];
-    if (data) void staffFaces(data, ids).then((drawn) => { faces = drawn; }).catch(() => undefined);
+    if (data) updateFaces(data, ids);
   });
   const facts = $derived(reviewPageFacts(summary, working, cards, managers, faces));
 
