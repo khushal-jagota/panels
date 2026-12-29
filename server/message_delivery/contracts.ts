@@ -25,6 +25,7 @@ export interface OwnerSendOutcome {
   readonly saved_session_missing?: true;
   /** The page that a refused or uncertain message answers. A retry must name it again. */
   readonly answers_page?: AnsweredPage;
+  answers_pages?: AnsweredPage[];
   /** Present when the iPhone that sent this reply gets a push of the refusal. */
   readonly refusal_has_push?: true;
 }

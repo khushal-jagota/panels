@@ -67,7 +67,7 @@ export interface MachineAdapterOptions {
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;
   readonly agent_sign_ins?: Pick<MachineSignIns, 'for_agent'>;
-  readonly staff_command?: boolean;
+  readonly shell_commands?: ExecutorDriverHost['shell_commands'];
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
   readonly platform?: NodeJS.Platform;
 }
@@ -238,7 +238,7 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
         );
       launch?.select(executable);
       const child_factory = driver.executor.child_factory({
-        staff_command: options.staff_command,
+        shell_commands: options.shell_commands,
         ...host,
         executable,
         make_chat_folder: () =>

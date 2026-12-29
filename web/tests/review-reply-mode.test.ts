@@ -8,6 +8,8 @@ vi.mock('../src/lib/conversation/ownerSend', async (original) => ({
 }));
 
 import { ReviewReplyComposer } from '../src/lib/review/replyComposer.svelte';
+import { hearAnswers } from '../src/lib/htmlAnswersKept.svelte';
+import { offerAnswers, replyAnswers } from '../src/lib/replyAnswers.svelte';
 import { sendAnswers } from '../src/lib/sendAnswers';
 import { watchQueue } from '../src/lib/review/queueWatch';
 import { sentMessageLedgerFor } from '../src/lib/conversation/sentMessages/ledger.svelte';
@@ -30,6 +32,27 @@ it('posts a review reply as a steer that never waits on the running turn', async
   void sendAnswers(owner, 'Size: Small', { conversationId: 'conversation-1', sequence: 5, page: { sequence: 5, place: 0, fields: [['Size', ['Small']]] } });
   await vi.waitFor(() => expect(posted).toHaveLength(2));
   expect(posted[1]).toMatchObject({ owner_read_through_sequence: 0, owner_finished_sequences: [5] });
+
+  // The direct press above does not cover a typed reply with answers from two messages.
+  const pair = new ReviewReplyComposer({
+    draftKey: 'both', attachmentDraftId: 'both', owner: { kind: 'ticket', id: 'both' },
+    destination: () => 'both', legacyConversationId: 'both'
+  });
+  for (const sequence of [4, 8]) {
+    const scope = 'form-' + sequence;
+    offerAnswers({conversationId:'both', sequence, place:0, scope, page:'size'});
+    hearAnswers(scope, 'size', '', {panels:'answers', title:'', fields:[['Size',[String(sequence)]]],
+      initial:[], form:1, hidden:[]}, () => {});
+  }
+  pair.ready = true;
+  pair.text = 'Print both.';
+  await pair.send(8, [8], replyAnswers('both'));
+  await vi.waitFor(() => expect(posted).toHaveLength(3));
+  expect(posted[2]).toMatchObject({
+    owner_finished_sequences:[4,8], owner_read_through_sequence:0,
+    answers_pages:[{sequence:4,place:0,fields:[['Size',['4']]]},{sequence:8,place:0,fields:[['Size',['8']]]}],
+    content:[{piece:'text',text:'Print both.\n\nAnswers:\n- Size: 4\n\nAnswers:\n- Size: 8'}]
+  });
 
   // Risk: each of 30 unread messages opens a live feed of the same conversation.
   vi.stubGlobal('fetch', () => new Promise(() => undefined));
