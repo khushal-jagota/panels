@@ -123,6 +123,12 @@ test('root help is the role card for an agent and the full tree without one', ()
     'send-message',
   ])
     expect(worker).toContain(`panels ${path} `);
+  expect(
+    parse(['--help'], create_commands, { PLAN_ACTOR: 'worker', PLAN_COMMAND_NAME: 'staff' }).help,
+  ).toEqual(worker.replaceAll('panels ', 'staff '));
+  expect(
+    parse(['ticket', 'show', '--help'], create_commands, { PLAN_COMMAND_NAME: 'staff' }).help,
+  ).toContain('Usage: staff ticket show');
   expect(worker).toContain('Your Ticket:');
   expect(worker).not.toMatch(/\b(environment|executor|stalls|serve|restart)\b/);
   const chief = parse([], create_commands, { PLAN_ACTOR: 'chief' }).help;

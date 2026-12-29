@@ -105,16 +105,19 @@ import {
 
 export interface CodexChildLaunch {
   argv: readonly string[];
+  staff_command?: boolean;
   environment_overrides?: readonly (readonly [string, string])[];
   home_sign_in?: HomeSignInOnMachine;
 }
 export function codex_app_server_child_launch(options: {
+  staff_command?: boolean;
   environment?: Readonly<NodeJS.ProcessEnv>;
   codex_executable: string;
   panels_server_url: string;
   home_sign_in?: HomeSignInOnMachine;
 }): CodexChildLaunch {
   return {
+    staff_command: options.staff_command,
     argv: [options.codex_executable, ...app_server_arguments(options.home_sign_in)],
     home_sign_in: options.home_sign_in,
     environment_overrides: [
@@ -321,7 +324,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       if (this.asks_first) {
         // A crash of the machine can have left them.
         await this.remove_placeholders();
-        await write_allowed_command_rules(resolved_start.workspace_folder);
+        await write_allowed_command_rules(
+          resolved_start.workspace_folder,
+          this.launch.staff_command,
+        );
       }
       await this.client.start({
         argv: [

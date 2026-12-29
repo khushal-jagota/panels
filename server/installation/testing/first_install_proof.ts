@@ -485,6 +485,30 @@ try {
   );
   assert.equal(named.length, 1);
   assert.notEqual(named[0].machine_id, first_identity.machine_id);
+  const check_staff = async () => {
+    const db = new DatabaseSync(join(root, 'data/planner.db'), { readOnly: true });
+    try {
+      const row = db
+        .prepare(
+          "SELECT count(*) AS n FROM machine_presence WHERE json_extract(lease_json,'$.staff_command')=1",
+        )
+        .get();
+      assert.equal(row?.n, 2, 'The home and joined machine must both advertise staff');
+    } finally {
+      db.close();
+    }
+    const help = await run('installed-staff', [join(bin, 'staff'), 'ticket', '--help']);
+    assert.match(help, /Usage: staff ticket/);
+    if (system === 'darwin') {
+      const joined = await run('joined-staff-help', [
+        join(mac.install, 'bin/staff'),
+        'executor',
+        '--help',
+      ]);
+      assert.match(joined, /Usage: staff executor/);
+    }
+  };
+  if (!qualifying) await check_staff();
   const pids: number[] = [];
   for (const job of persistent_jobs) {
     const result =
@@ -513,6 +537,8 @@ try {
   await capture_processes(pids, new Set(pids));
   if (qualifying) {
     await Promise.all([rm(archive), rm(machine_archive)]);
+    const current_candidate =
+      (await readFile(join(base, 'candidate.sha'), 'utf8')).trim() === process.env.GITHUB_SHA;
     const launcher = system === 'darwin' ? await installed_mac_launcher(base, mac) : undefined;
     await qualify_installed_upgrade({
       base,
@@ -521,9 +547,19 @@ try {
       machine_id: named[0].machine_id,
       joined_state,
       predecessor: revision,
-      verify_rollback: launcher?.verify_rollback,
+      async verify_rollback() {
+        await launcher?.verify_rollback();
+        if (!current_candidate) return;
+        const old = await run('rollback-panels', [join(bin, 'panels'), 'ticket', '--help']);
+        const other = await run('rollback-staff', [join(bin, 'staff'), 'ticket', '--help']);
+        assert.match(old, /Usage: panels ticket/);
+        assert.equal(other.replaceAll('staff ', 'panels '), old);
+        if (system === 'darwin') await run('rollback-console', [mac.console, 'executor', '--help']);
+      },
     });
     await launcher?.verify_current();
+    // A manual replay can target two releases that predate the second name.
+    if (current_candidate) await check_staff();
     if (system === 'linux') await check_comeback_lines();
   } else {
     const workspace = join(base, 'conversation-workspace');

@@ -31,10 +31,6 @@ test('each copy of the installed names is equal to the names file', async () => 
   );
   assert.equal(desktop.productName, INSTALLED_NAMES.linux_app_title.newest);
   const setup = script('panels_server_setup.sh');
-  assert.equal(
-    /^HOME_SERVICE=(.*)\.service$/m.exec(setup)?.[1],
-    INSTALLED_NAMES.home_service.newest,
-  );
   const keep_running = script('panels_keep_running.sh');
   assert.equal(
     /^ *file="\$folder\/(.*)"$/m.exec(keep_running)?.[1],
@@ -44,7 +40,15 @@ test('each copy of the installed names is equal to the names file', async () => 
     /^ *comeback="\/etc\/cron\.d\/(.*)\$uid"$/m.exec(keep_running)?.[1],
     INSTALLED_NAMES.linux_comeback_file_prefix.newest,
   );
-  const folders = [...setup.matchAll(/"\$(?:home_dir|folder)\/(\.local\/share\/[^"]*)"/g)];
-  assert.equal(folders.length, 2);
-  for (const [, folder] of folders) assert.equal(folder, INSTALLED_NAMES.linux_home_folder.newest);
+  for (const [prefix, form] of [
+    ['HOME', 'newest'],
+    ['FUTURE', 'future'],
+  ] as const) {
+    for (const [key, value] of Object.entries({
+      USER: INSTALLED_NAMES.server_account[form],
+      SERVICE: INSTALLED_NAMES.home_service[form] + '.service',
+      FOLDER: INSTALLED_NAMES.linux_home_folder[form],
+    }))
+      assert(setup.split('\n').includes(prefix + '_' + key + '=' + value));
+  }
 });
