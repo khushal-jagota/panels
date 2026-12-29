@@ -30,7 +30,7 @@ function opens_a_preview(text: string, depth = 0): boolean {
   return (list ? [list] : commands(text)).some(
     (words) =>
       words.some((word, at) => {
-        if (!/(?:^|[/=])panels$/.test(word)) return false;
+        if (!/(?:^|[/=])(?:panels|staff)$/.test(word)) return false;
         const rest = after_options(words.slice(at + 1), /^preview$/);
         return !!rest && !!after_options(rest, /^(?:prepare|register)$/);
       }) || words.some((word) => /[\s`]/.test(word) && opens_a_preview(word, depth + 1)),

@@ -23,6 +23,7 @@ const folder = process.env.PANELS_TEST_SETUP_FOLDER;
 writeFileSync(folder + '/folder-names-installer', String(existsSync('installer-' + process.pid)));
 writeFileSync(folder + '/request.json', JSON.stringify(request));
 console.log('Starting Regular Staff.');
+if (existsSync(folder + '/staff-taken')) console.log('Regular Staff cannot add staff at this path, so use panels instead.');
 const refusal = readFileSync(folder + '/refusal', 'utf8');
 if (refusal) { console.error('Home setup refused: ' + refusal); process.exitCode = 1; }
 else console.log('Installed Regular Staff at ' + request.root + '.\\nNext steps: see ops/mac-home/installation.md, After the install.');
@@ -345,6 +346,9 @@ test('a panels command that is already there stays, and setup says so', async (t
   process.env.HOME = join(mac.root, '..', 'account');
   t.after(() => { process.env.HOME = home; });
   assert.equal((await mac.setup.start()).kept_command_note, null);
+  writeFileSync(join(mac.folder, 'staff-taken'), '');
+  assert.equal((await mac.setup.start()).kept_command_note, 'Regular Staff cannot add staff at this path, so use panels instead.');
+  rmSync(join(mac.folder, 'staff-taken'));
   const command = join(process.env.HOME, '.local/bin/panels');
   mkdirSync(join(command, '..'), { recursive: true });
   writeFileSync(command, "the person's own command");

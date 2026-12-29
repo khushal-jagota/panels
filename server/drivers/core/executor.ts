@@ -24,6 +24,7 @@ export interface HomeSignInOnMachine {
   check(): Promise<HomeSignInOnMachine['state']>;
 }
 export interface ExecutorDriverHost {
+  readonly staff_command?: boolean;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly panels_server_url: string;
   readonly child_processes: OwnedChildProcesses;

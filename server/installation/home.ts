@@ -1,4 +1,6 @@
 /** Only this attempt's retained entries grant deletion authority. */
+import { randomUUID } from 'node:crypto';
+import { STAFF_COMMAND, staff_notice } from './commands.ts';
 import {
   constants,
   fchmodSync,
@@ -28,6 +30,7 @@ import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import {
   close_native_descriptor,
   directory_open_flags,
+  link_relative,
   mkdir_relative,
   open_directory_descriptor,
   open_relative,
@@ -235,6 +238,24 @@ export class InstallationFiles {
       }
     } finally {
       close_native_descriptor(fd);
+    }
+  }
+  async command(path: string, content: string): Promise<void> {
+    const temporary = path + '.' + randomUUID();
+    try {
+      await this.file(temporary, content, 0o755);
+      const proof = this.entries.get(temporary)!;
+      current_directory(proof.parent);
+      link_relative(proof.parent.fd, basename(temporary), basename(path));
+      this.entries.set(path, { ...proof, path });
+    } finally {
+      const proof = this.entries.get(temporary);
+      if (proof) {
+        if (!this.entries.has(path)) await this.assert_owned(temporary);
+        unlink_relative(proof.parent.fd, basename(temporary));
+        this.entries.delete(temporary);
+        fsyncSync(proof.parent.fd);
+      }
     }
   }
   async link(path: string, target: string): Promise<void> {
@@ -637,8 +658,15 @@ export async function install_home(
     const outside_home = service.files.filter((file) => !inside_home(file));
     await write_service_files(outside_home, files, deps);
     await write_start_links(service, files);
-    if (!request.skip_command_link)
-      await files.file(command_link, home_command_wrapper(root_path), 0o755);
+    if (!request.skip_command_link) {
+      await files.command(command_link, home_command_wrapper(root_path));
+      const staff = join(deps.account_home, STAFF_COMMAND);
+      try {
+        await files.command(staff, home_command_wrapper(root_path, 'staff'));
+      } catch {
+        (deps.report_step ?? console.error)(staff_notice(staff));
+      }
+    }
     await service.start_home(deps.execution);
     if (!(await deps.healthy(request.port, request.revision, deps.execution.signal)))
       throw new Error(`The home did not report ready release ${request.revision}`);

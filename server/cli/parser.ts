@@ -102,7 +102,10 @@ export function parse(
   return selected;
   function help_for(command: CliCommand, commander_help: string): string {
     const role = role_of(environment);
-    return command === root && role ? role_card(root, role) : commander_help;
+    const help = command === root && role ? role_card(root, role) : commander_help;
+    return environment.PLAN_COMMAND_NAME === 'staff'
+      ? help.replace(/(?<![\w./-])panels(?=\s|$)/g, 'staff')
+      : help;
   }
 }
 function unknown_command(group: CliCommand, commander_message: string) {
