@@ -31,6 +31,8 @@
       "owns_panels": "owns_legacy_command"
     },
     "iphone": {
+      "PanelsPage": "RegularStaffPage",
+      "panelsPage": "regularStaffPage",
       "PanelsApp": "RegularStaffApp",
       "PanelsAppearance": "RegularStaffAppearance",
       "PanelsLiveActivityBundle": "RegularStaffLiveActivityBundle",
