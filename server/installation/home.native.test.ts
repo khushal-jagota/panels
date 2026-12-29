@@ -91,7 +91,7 @@ test.skipIf(!admitted)(
     expect(process.arch).toBe(system === 'darwin' ? 'arm64' : 'x64');
     const evidence = process.env.NATIVE_EVIDENCE;
     if (!evidence) throw new Error('Native home proof requires an evidence directory');
-    const base = await realpath(await mkdtemp(join(tmpdir(), 'p7home-')));
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'h')));
     const account = system === 'linux' ? userInfo().homedir : join(base, 'account');
     const command_link = join(account, HOME_COMMAND);
     const staff_link = join(account, STAFF_COMMAND);
@@ -162,9 +162,18 @@ test.skipIf(!admitted)(
         save_report();
         const token = randomUUID().replaceAll('-', ''),
           // Keep Linux's root-local Unix socket within its native pathname limit.
-          root = join(base, token.slice(0, 12)),
-          service_name = 'panels-native-' + token;
-        const sentinel = join(base, 'foreign-' + token);
+          root = join(
+            base,
+            fault === 'none'
+              ? system === 'linux'
+                ? 'regular-staff-home'
+                : 'RegularStaff'
+              : token.slice(0, 12),
+          ),
+          service_name = fault === 'none' ? 'com.regularstaff.home' : 'panels-native-' + token;
+        const other = join(base, system === 'linux' ? 'panels-home' : 'PanelsHome');
+        await mkdir(other);
+        const sentinel = join(other, 'personal');
         await writeFile(sentinel, 'unrelated sentinel', { mode: 0o600 });
         const processes = new ChildProcesses(),
           commands = new OneShotChildren(processes);
@@ -587,6 +596,7 @@ test.skipIf(!admitted)(
                 await rm(root, { recursive: true });
               }
               await unlink(sentinel);
+              await rmdir(other);
             }
           }
         }

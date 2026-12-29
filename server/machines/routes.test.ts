@@ -17,7 +17,7 @@ import { routes } from './routes.ts';
 import { authenticate_machine_request } from '../executor/app_transport.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { LINUX_EXECUTOR_SERVICE_NAME } from '../environments/linux_executor/configuration.ts';
@@ -433,6 +433,11 @@ test('the line for a new home address finds the machine code from its start file
         },
         runtime,
       ),
+    );
+    expect(run('linux')).toBe('executor server-address --url https://new.example\n');
+    renameSync(
+      join(units, LINUX_EXECUTOR_SERVICE_NAME),
+      join(units, 'regular-staff-machine.service'),
     );
     program(mac_installation_paths(home).console);
     for (const platform of ['linux', 'darwin'])
