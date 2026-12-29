@@ -190,6 +190,7 @@ test('only a press of a person on a button that an agent drew does its action, o
     const target = n.parentElement!.offsetHeight;
     const animation = n.animate(args[0],args[1]);
     animation.pause();
+    animation.finished.then(() => animation.cancel());
     for(let i=0;i<=1000;i++) {
       animation.currentTime = args[1].duration*i/1000;
       if (n.parentElement!.offsetHeight===target-3) break;
