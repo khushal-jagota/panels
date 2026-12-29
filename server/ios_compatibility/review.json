@@ -1,12 +1,12 @@
 {
   "oldest_supported_build": 36,
   "decision": "compatible",
-  "contract_sha256": "b56bb91d066a195f5c5fae3959dd84cbda4ab37f26f77e76a472aafd47091515",
+  "contract_sha256": "33c6c1a9f26e80a978bd2e70f51cd4e15e74ea4cc5f009f3c2aa3de9e588a69b",
   "internal_testflight": {
     "group": "Team",
-    "build": 38,
-    "expires_at": "2027-03-27T23:08:48Z",
-    "read_at": "2026-12-28T21:39:05Z",
+    "build": 39,
+    "expires_at": "2027-03-29T00:32:53Z",
+    "read_at": "2026-12-29T04:10:28Z",
     "external_groups": [
       {
         "name": "External Testers",
@@ -14,5 +14,5 @@
       }
     ]
   },
-  "evidence": "Fresh private homes at cc42a9df75a3f85a1e4ee140392ebad02c6047a6 and fa94db36ca76c7a5910ee8454739e806d37a62ca gave identical results for simulated builds 35 through 39. Builds 36 through 39 read Review and a workspace, approved a proposal, sent a message with a delivered outcome and received snapshots on connection and reconnect. Build 35 got 426 with no recorded decision, send or socket frames. The new schedule state is optional. No device or Apple delivery test."
+  "evidence": "Fresh private homes at e43fbfd7d0495f624578a3a1c3d469ab94cfb420 and e74f849384e5caab8dbf188948fc4c28146bbf9b returned identical probe results. Simulated builds 36 through 39 read Review and a workspace, approved a proposal, sent a message with a delivered outcome and received snapshots on connection and reconnect. Build 35 got 426 with no recorded decision, message or stream frames. The home still accepts answers_page for one page. No device or Apple delivery test."
 }
