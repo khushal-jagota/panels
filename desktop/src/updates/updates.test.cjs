@@ -825,7 +825,17 @@ function checkLinuxRecovery() {
     assert.equal(select(), broken);
     assert.equal(new LinuxVersions().pendingProgram, join(broken, program));
     assert.equal(select(), broken);
-    assert.equal(select(), good);
+    const recovered = select();
+    assert.equal(recovered, good);
+    const { desktopWords } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'this_computer/words.js'));
+    const run = testRun({
+      ...desktopWords(true),
+      store: { load: () => ({ ...savedRun(), step: 'mac', server: null, macTarget: '1.0.4' }) },
+    });
+    run.restore(JSON.parse(fs.readFileSync(join(recovered, 'release.json'), 'utf8')).version);
+    assert.equal(run.view().phase, 'failed');
+    assert.equal(run.view().detail, 'The app on this computer restarted at 1.0.2 instead of 1.0.4.');
+    assert.equal(run.view().retry, true);
     shown('1.0.2');
     assert.equal(fs.existsSync(broken), false);
     for (const old of ['1.0.1', '1.0.2', '1.0.4']) assert.equal(new LinuxVersions().canOffer(old), false);

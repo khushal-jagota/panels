@@ -33,7 +33,7 @@ export function startShellUpdates(
   let issue: Error | null = null;
   let checking: Promise<void> | undefined;
   let installing = false;
-  /** The version that macOS already holds for the next quit. */
+  /** The version the installer already prepared for the next start. */
   let staged: string | null = null;
   let quittingForInstall = false;
   let quitRequested = false;
@@ -57,7 +57,7 @@ export function startShellUpdates(
     if (ready()) void install(false, false).catch(logError);
   }, NO_WINDOW_DELAY_MS);
 
-  // An open check blocks background installs but does not mean a Mac release is available.
+  // An open check blocks background installs before we know if an update is available.
   function busy(): boolean { return confirmationOpen() || runActive() || setupRunning(); }
 
   function ready(): boolean {
@@ -143,11 +143,11 @@ export function startShellUpdates(
       beforeInstall?.(candidate.version);
       console.info(`Desktop update: native install requested for ${candidate.version}`);
       const report = reporter();
-      // The quit limit ends here. macOS now copies and checks a file from this Mac, with no network.
+      // The quit limit ends here. The installer now checks the local download without the network.
       clearTimeout(quitLimit);
       handingOver = true;
       try {
-        // Another handoff first deletes the copy that macOS holds, so use that copy again.
+        // Reuse the prepared version if a window interrupted the previous handoff.
         if (staged !== candidate.version) {
           staged = null;
           await packages.install(candidate);
