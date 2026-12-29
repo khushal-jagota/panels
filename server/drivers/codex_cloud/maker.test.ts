@@ -46,6 +46,7 @@ function maker() {
   return create_maker({
     ...{ executable, folder, model: 'small', effort: 'low' },
     run: async () => ({ code: 0, stdout: '', stderr: '' }),
+    ask_person: async () => false,
     repository: async () => null,
   });
 }
@@ -76,7 +77,10 @@ test('each end of Codex without an answer has its own meaning', async () => {
   expect(await send('cut')).toEqual({ state: 'sent' });
   expect(await codex.read('task', 1)).toEqual({ state: 'lost' });
   expect(await send('limit')).toEqual({ state: 'sent' });
-  expect(await codex.read('task', 1)).toEqual({ state: 'failed', words: 'No plan left.' });
+  expect(await codex.read('task', 1)).toEqual({
+    state: 'failed',
+    words: 'Codex Cloud refused: No plan left.',
+  });
   expect(await send('no words')).toEqual({ state: 'sent' });
   expect(await codex.read('task', 1)).toEqual({ state: 'changed' });
   // The next prompt sends the message again.
