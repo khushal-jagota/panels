@@ -1,5 +1,5 @@
 /** Risk: A native operation holds both locks while an agent replies to the owner. */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, truncate, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { fixture_path } from './ticket_fixture.ts';
@@ -176,7 +176,7 @@ test('owner custody records and publishes once while native and conversation-lin
     const [linked] = f.store.append_events('core', [
       new AgentMessageEventPayload({
         content: text_message_content(
-          '![Shown](/files/chief/shown.html)\n\n![Unseen](/files/chief/unseen.html)',
+          '![Shown](/files/chief/shown.html)\n\n![Unseen](/files/chief/unseen.html)\n\n![Film](/files/chief/film.html)',
         ),
       }),
     ]);
@@ -191,6 +191,7 @@ test('owner custody records and publishes once while native and conversation-lin
     const pictures = '<img src="here.png"><img src="late.png">';
     for (const name of ['shown.html', 'unseen.html']) await write(name, `First${pictures}`);
     await write('here.png', 'first');
+    await write('film.html', '<video src="film.mp4"></video><img src="drawing.png">');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const pages = new KeptMessagePages(f.database, path, files);
     try {
@@ -209,6 +210,16 @@ test('owner custody records and publishes once while native and conversation-lin
         expect(await copy(1)).toBe(`Second${image('second')}${image('late')}`);
         expect(await copy(0)).toBe(`First${image('first')}${image('late')}`);
       });
+      // A video that arrives too large must not keep out a drawing that arrives after it.
+      await write('film.mp4', '');
+      await truncate(join(folder, 'film.mp4'), 65 * 1024 * 1024);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+      await write('drawing.png', 'drawing');
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(async () =>
+        expect(await copy(2)).toBe(`<video src="film.mp4"></video>${image('drawing')}`),
+      );
     } finally {
       await pages.close();
       vi.useRealTimers();

@@ -205,9 +205,9 @@
         data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
         <button type="button" class="card-button" disabled={!action || !(phase === "rest" || (done && card.done?.action))}
           aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
-          {#if card.picture}
+          {#if card.picture || card.pictureAddress}
             {#key card.picture}
-              <span class={slim ? "tile" : "scene"} style:background-image={`url(${pictureUrl(card.picture)})`}></span>
+              <span class={slim ? "tile" : "scene"} style:background-image={`url(${card.pictureAddress ?? pictureUrl(card.picture!)})`}></span>
             {/key}
           {/if}
           {#if card.done?.picture}

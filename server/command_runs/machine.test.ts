@@ -90,6 +90,7 @@ function make_runs(): MachineCommandRuns {
     },
     now_ms: () => Date.now(),
     bring_ticket_files: (...args) => bring(...args),
+    tell_worker: (ticket_id, words) => add_arrival_notice(join(root, 'tickets', ticket_id), words),
   });
 }
 beforeEach(() => {

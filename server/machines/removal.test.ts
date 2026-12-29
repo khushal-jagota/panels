@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -17,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, test, vi } from 'vitest';
+import * as workspace from '../ticket_workspaces/filesystem/safety.ts';
 import { createApp } from '../app.ts';
 import { RealClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
@@ -38,7 +40,7 @@ import { credential_path, write_credential } from '../executor/credential_file.t
 import type { WireValue } from '../executor/contracts.ts';
 import { ExecutorPaths } from '../executor/machine/configuration.ts';
 import { KeptWorkSearch } from '../executor/machine/removal/kept_work.ts';
-import { server_install_root } from '../executor/machine/server_move/logic.ts';
+import { server_install_root, usual_server_roots } from '../executor/machine/server_move/logic.ts';
 import { order_removal, removal_order } from '../executor/machine/removal/order.ts';
 import { copy_folder, store_folder } from '../connections/replica/saved.ts';
 import { COPY_MARKER } from '../skills/native_publication.ts';
@@ -91,7 +93,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 function folder(): string {
-  const root = mkdtempSync(join(tmpdir(), 'rm-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'rm-')));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -587,13 +589,37 @@ exit 1
   // Unsaved work in the login folder stays too, without the login.
   const work_folder = join(login, 'projects/unsaved');
   sign_in();
+  const outside = join(home, 'outside.txt');
+  writeFileSync(outside, 'keep');
+  symlinkSync(outside, join(login, 'link'));
   git(repository, 'worktree', 'add', '--detach', work_folder, 'origin/HEAD');
   writeFileSync(join(work_folder, 'idea.txt'), 'only here');
   claude(0);
+  const retry: RemovalState = {};
+  const original = workspace.remove_anchored;
+  let entries = 0;
+  const interruption = vi
+    .spyOn(workspace, 'remove_anchored')
+    .mockImplementation(async (path, ...args) => {
+      if (dirname(path) === login && ++entries === 2) throw new Error('Removal interrupted');
+      await original(path, ...args);
+    });
+  try {
+    expect(await remove(retry)).toBe('kept');
+    expect(readdirSync(login)).toHaveLength(2);
+    expect(database.read(removed_machines_with_work)).toMatchObject([
+      { erase_error: 'Removal interrupted' },
+    ]);
+  } finally {
+    interruption.mockRestore();
+  }
+  retry.added_accounts = { ...retry.added_accounts!, next_try: 0 };
   for (const look of ['first', 'after a restart, without the program']) {
     if (look !== 'first') rmSync(join(programs, 'claude'));
-    expect(await remove(), look).toBe('kept');
+    expect(await remove(look === 'first' ? retry : {}), look).toBe('kept');
     expect(readdirSync(login), look).toEqual(['projects']);
+    expect(readFileSync(outside, 'utf8')).toBe('keep');
+    expect(readFileSync(join(work_folder, 'idea.txt'), 'utf8')).toBe('only here');
     expect(database.read(removed_machines_with_work), look).toMatchObject([
       { count: 2, erase_error: null },
     ]);
@@ -738,6 +764,9 @@ exit 1
   }
 
   // A deletion fails, stops and starts again. A broken checkout cannot be judged any more.
+  // This saved removal already deleted a database when it stopped.
+  const interrupted = join(home, 'after-database');
+  mkdirSync(join(interrupted, 'data'), { recursive: true });
   const stranger = join(home, 'no-database');
   const person = join(home, 'person');
   mkdirSync(join(stranger, 'data'), { recursive: true });
@@ -752,7 +781,10 @@ exit 1
     erasing: {
       start_file: null,
       start_file_target: null,
-      servers: [{ root: stranger, service: null }],
+      servers: [
+        { root: stranger, service: null },
+        { root: interrupted, service: null },
+      ],
       scratch: [scratch('link')],
       programs: [],
     },
@@ -797,6 +829,7 @@ exit 1
   rmSync(blocker, { recursive: true });
   expect(await remove()).toBe('removed');
   expect(existsSync(stranger)).toBe(false);
+  expect(existsSync(interrupted)).toBe(false);
   expect(existsSync(paths.root)).toBe(false);
   expect(database.read(removed_machines_with_work)).toEqual([]);
 }, 60_000);
@@ -890,33 +923,39 @@ async function check_old_server_folders() {
   const own = { server_id: 'own', highest_move_number: 2, server_url: '/s' };
   for (const [name, values, content, expected] of [
     ['moved to this home', ['own', 1, 'moved'], 'artifacts', []],
+    ['database missing', ['own', 1, 'moved'], 'artifacts', ['']],
     ['still active', ['own', 1, 'active'], 'artifacts', ['']],
     ['another server', ['other', 1, 'moved'], 'artifacts', ['']],
     ['moved, not to a newer one', ['own', 2, 'moved'], 'artifacts', ['']],
     ['moved, with a whole home', ['own', 1, 'moved'], 'rules', ['m_fern']],
   ] as const) {
     const home = folder();
-    const data = join(server_install_root(PLATFORM, home), 'data');
-    mkdirSync(join(data, 'files/managers/m_fern', content), { recursive: true });
-    const database = new DatabaseSync(join(data, 'planner.db'));
-    const [server_id, number, state] = values;
-    write_server_link(database, server_id, number, state);
-    database.close();
-    const none = { only_here: async () => [] };
-    const { items } = await new KeptWorkSearch({
-      paths: new ExecutorPaths(join(home, 'machine')),
-      home,
-      tickets: none,
-      managers: none,
-      departures: { has_departed: async () => false },
-      deleted_managers: async () => [],
-      git: undefined,
-      server: () => own,
-    }).find(new AbortController().signal);
-    expect(
-      items.map(({ owner_id }) => owner_id),
-      name,
-    ).toEqual(expected);
+    for (const root of usual_server_roots(PLATFORM, home)) {
+      mkdirSync(server_install_root(PLATFORM, home), { recursive: true });
+      const data = join(root, 'data');
+      mkdirSync(join(data, 'files/managers/m_fern', content), { recursive: true });
+      const database = new DatabaseSync(join(data, 'planner.db'));
+      const [server_id, number, state] = values;
+      write_server_link(database, server_id, number, state);
+      database.close();
+      if (name === 'database missing') rmSync(join(data, 'planner.db'));
+      const none = { only_here: async () => [] };
+      const { items } = await new KeptWorkSearch({
+        paths: new ExecutorPaths(join(home, 'machine')),
+        home,
+        tickets: none,
+        managers: none,
+        departures: { has_departed: async () => false },
+        deleted_managers: async () => [],
+        git: undefined,
+        server: () => own,
+      }).find(new AbortController().signal);
+      expect(
+        items.map(({ owner_id }) => owner_id),
+        name,
+      ).toEqual(expected);
+      rmSync(root, { recursive: true });
+    }
   }
 }
 

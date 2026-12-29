@@ -1,3 +1,4 @@
+import { memory_imports_step } from './ts_20270301_memory_imports.ts';
 import { schedule_controls_step } from './ts_20270223_schedule_controls.ts';
 import { ticket_reviewers_index_step } from './ts_20270224_ticket_reviewers_index.ts';
 import { agent_access_step } from './ts_20270219_agent_access.ts';
@@ -5,6 +6,7 @@ import { command_approvals_step } from './ts_20270220_command_approvals.ts';
 import { finished_messages_step } from './ts_20270225_finished_messages.ts';
 import { wrapped_months_step } from './ts_20270226_wrapped_months.ts';
 import { working_text_step } from './ts_20270227_working_text.ts';
+import { conversation_machine_index_step } from './ts_20270228_conversation_machine_index.ts';
 import { button_presses_step } from './ts_20270222_button_presses.ts';
 import { removal_notices_step } from './ts_20270217_removal_notices.ts';
 import { agent_accounts_step } from './ts_20270216_agent_accounts.ts';
@@ -297,6 +299,8 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   finished_messages_step,
   wrapped_months_step,
   working_text_step,
+  conversation_machine_index_step,
+  memory_imports_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

@@ -74,9 +74,10 @@ async function refresh_memory(source: string): Promise<void> {
 async function capture_managed_files(
   source: string,
   destination: string,
+  fresh_memory = false,
 ): Promise<ManagedFilesEvidence | undefined> {
   const roots = await managed_file_roots(source);
-  await refresh_memory(source);
+  if (!fresh_memory) await refresh_memory(source);
   const logins = join(dirname(await resolved_path(source)), CONNECTIONS_DATABASE_FILE);
   const present: Exclude<ManagedRootName, 'files'>[] = [];
   for (const name of ['worker-settings', 'skills', 'memory'] as const) {
@@ -92,6 +93,7 @@ async function capture_managed_files(
         throw error;
     }
   }
+  if (fresh_memory && !present.includes('memory')) throw Error('The fresh memory copy is missing.');
   if (await is_file(logins)) present.push('connections');
   if (!present.length) return undefined;
   await fs.mkdir(destination, { recursive: true });
@@ -202,6 +204,7 @@ export async function create_database_backup(
   options: {
     integrity_alarm?: IntegrityAlarm;
     staged_copy?: string;
+    fresh_memory?: boolean;
   } = {},
 ): Promise<string> {
   const stagedCopy = options.staged_copy;
@@ -239,7 +242,11 @@ export async function create_database_backup(
       created_at: parseIsoDatetime(new Date().toISOString()).iso,
       deployed_revision: deployedRevision,
     };
-    const managed = await capture_managed_files(source, join(temporary, 'files'));
+    const managed = await capture_managed_files(
+      source,
+      join(temporary, 'files'),
+      options.fresh_memory,
+    );
     await fs.writeFile(
       join(temporary, 'metadata.json'),
       JSON.stringify({ ...metadata, ...(managed ? { managed_files: managed } : {}) }, null, 2) +

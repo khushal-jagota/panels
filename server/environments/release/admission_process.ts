@@ -27,9 +27,10 @@ export class RuntimeProbeUnsettled extends AppValidationError {
 const DRIVER_HOMES = BUILT_IN_MANIFESTS.flatMap(({ manifest }) =>
   manifest.home ? [manifest.home] : [],
 );
-export const PROBE_HOME_DIRECTORIES: readonly string[] = DRIVER_HOMES.map(
-  (home) => home.isolated_directory_name,
-);
+/** Each name one time, because Codex and Codex Cloud share a home. */
+export const PROBE_HOME_DIRECTORIES: readonly string[] = [
+  ...new Set(DRIVER_HOMES.map((home) => home.isolated_directory_name)),
+];
 export function probe_environment(state: string): NodeJS.ProcessEnv {
   return {
     PATH: '/usr/local/bin:/usr/bin:/bin',

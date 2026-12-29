@@ -22,6 +22,7 @@ struct HolderContent: View {
                 if let error = session.readError { LoadErrorView(message: error) { await session.refresh() } }
             }
         }.task(id: "\(store.baseURL):\(holder.pagePath)") { await follow() }
+            .modifier(PageActionAnswers())
             .reload(onChangeOf: holderStamp) { await pageSession?.refresh(afterServerChange: true) }
             .modifier(ProseLinkNavigation(dock: .conversation(holder.conversationOwner)))
     }

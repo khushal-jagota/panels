@@ -250,7 +250,7 @@ export class AcpBackendChild implements BackendChild {
       try {
         initialized = await client.request('initialize', {
           protocolVersion: PROTOCOL_VERSION,
-          clientInfo: { name: 'panels', title: 'Panels', version: '2.0.0' },
+          clientInfo: { name: 'panels', title: 'Regular Staff', version: '2.0.0' },
           // Advertise interactive forms only for an agent whose flavor supports them. The model
           // probe never advertises, so discovery stays off.
           ...(this.flavor.elicitation?.advertise_form

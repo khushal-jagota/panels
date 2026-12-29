@@ -67,17 +67,17 @@ From the approved What Good Looks Like at Each Stage, prepare the structured pre
 
 The record holds `worker_type`, `label`, `guidance`, `stages`, `fields`, and `profile`. Each stage holds its instructions beside its name, ownership, and result field. Use `guidance` for rules across the workflow. Novel stage and field ids remain plain strings. Preserve the shared structural rules.
 
-Copy the approved Model and Effort values into `profile`. Include a `skill` block with the specialist description. Panels generates the specialist body from the structured record. Do not provide an independently edited Markdown body. Include the generated preview for review.
+Copy the approved Model and Effort values into `profile`. Include a `skill` block with the specialist description. Regular Staff generates the specialist body from the structured record. Do not provide an independently edited Markdown body. Include the generated preview for review.
 
-During the final Drafting review, hand the exact record and generated skill preview to the owner or Chief. They review the content and save the approved preset with `panels worker-type save`. Ticket Workers cannot write presets or skills.
+During the final Drafting review, hand the exact record and generated skill preview to the owner or Chief. They review the content and save the approved preset with `staff worker-type save`. Ticket Workers cannot write presets or skills.
 
-Read the record back with `panels worker-type show <type>`. Confirm that creation offers it and that its generated skill matches the reviewed preview. The owner or Chief accepts Drafting only after these checks succeed. No restart is necessary.
+Read the record back with `staff worker-type show <type>`. Confirm that creation offers it and that its generated skill matches the reviewed preview. The owner or Chief accepts Drafting only after these checks succeed. No restart is necessary.
 
 ### needs\_consequences — finish the follow-through
 
 Update the repository seed through the ordinary branch route for fresh installations. Existing Tickets keep their saved workflows when a preset changes.
 
-Record what was saved, what the live store reports, and the completed repository work. Submit the verified report with `panels ticket propose`. If the ceiling is Done, the report settles automatically. Otherwise the ceiling holder reviews it. If the approved work cannot finish, request help and preserve the actual result.
+Record what was saved, what the live store reports, and the completed repository work. Submit the verified report with `staff ticket propose`. If the ceiling is Done, the report settles automatically. Otherwise the ceiling holder reviews it. If the approved work cannot finish, request help and preserve the actual result.
 
 ### Working disciplines
 

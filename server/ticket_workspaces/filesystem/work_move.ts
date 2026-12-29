@@ -9,7 +9,7 @@ import type {
   WorkspaceSafetyInspection,
 } from '../contracts.ts';
 import type { FurtherProof, WorkMoveProof } from '../../work_moves/contracts.ts';
-import { pending_move } from './checkout_recovery.ts';
+import { pending_move, with_arrived_move } from './checkout_recovery.ts';
 import { further_checkouts } from './further_folders.ts';
 import {
   has_unpublished_commits,
@@ -126,7 +126,7 @@ async function cleaned_checkout(
   options: WorkspaceOptions,
 ): Promise<CheckoutProof> {
   // The Ticket was elsewhere after this checkout. What the home recorded there is newer.
-  if (pending_move(repository, record) !== null) return NO_CHECKOUT;
+  if (pending_move(repository, record, options) !== null) return NO_CHECKOUT;
   const { branch, revision } = record;
   const heads = await origin_heads(root, repository.repository_url, options);
   if (heads === null)
@@ -174,6 +174,7 @@ export async function inspect_work_move(
   repository: ProjectRepository | null = null,
 ): Promise<CheckoutProof> {
   root = admit(root, options);
+  options = await with_arrived_move(root, options);
   const { reason, origin_commits } = await inspect_workspace_safety(
     root,
     undefined,
@@ -199,14 +200,14 @@ export async function inspect_work_move(
   const further: FurtherProof[] = [];
   for (const [name, folder] of await further_checkouts(root)) {
     const known = repository?.further?.find((item) => item.name === name) ?? null;
-    if (pending_move(known, marker.further?.[name] ?? {}) === null)
+    if (pending_move(known, marker.further?.[name] ?? {}, options) === null)
       further.push({
         name,
         ...(await published_head(folder, origin_commits, ` of ${name}`, options)),
       });
   }
   return {
-    ...(pending_move(repository, marker) === null
+    ...(pending_move(repository, marker, options) === null
       ? await published_head(checkout, origin_commits, '', options)
       : NO_CHECKOUT),
     ...(further.length ? { further } : {}),

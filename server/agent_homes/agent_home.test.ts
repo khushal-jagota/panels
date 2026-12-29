@@ -30,7 +30,12 @@ test('a new home gets the initial files and folders for its role, and what a Man
   expect(readdirSync(join(home, 'logs'))).toEqual([]);
   // Risk: a rule that the agent took out comes back at the next start.
   rmSync(join(home, 'rules', 'start-rules.md'));
+  const edited = Buffer.from(
+    'Regular Staff\r\n/work/Panels/staff\r\nRun `panels manager list`.\r\n',
+  );
+  writeFileSync(join(home, 'CLAUDE.md'), edited);
   await prepare_agent_home(home, 'manager');
+  expect(readFileSync(join(home, 'CLAUDE.md'))).toEqual(edited);
   expect(readdirSync(join(home, 'rules'))).toEqual([]);
   const worker = mkdtempSync(join(tmpdir(), 'panels-agent-home-'));
   try {
@@ -66,6 +71,11 @@ test('a new home gets the initial files and folders for its role, and what a Man
 
 // Risk: Workers lost builds in TMPDIR, and ran Git in the Ticket folder.
 test('a Worker home names build-cache, the worktree, and the Mac shell only on a Mac', () => {
+  for (const role of ['worker', 'manager', 'chief'] as const) {
+    expect(agent_home_text(role)).toContain('`panels --help`');
+    expect(agent_home_text(role, false, true)).toContain('`staff --help`');
+    expect(agent_home_text(role, false, true)).not.toContain('`panels ');
+  }
   const linux = agent_home_text('worker', false);
   const mac = agent_home_text('worker', true);
   for (const text of [linux, mac]) {

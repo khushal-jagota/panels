@@ -108,6 +108,7 @@ async function held_add(
     network,
     tell_worker,
     workspace_lock,
+    add,
     async finish() {
       writeFileSync(gate, '');
       expect((await adds).map(({ error }) => error)).toEqual([null, null]);
@@ -146,6 +147,12 @@ test('each checkout of a Ticket starts, is cleaned, comes back and moves with it
   expect(network.filter(({ locked }) => locked)).toEqual([]);
   expect(network.filter(({ command }) => command === 'clone')).toHaveLength(1);
   expect(tell_added).toHaveBeenCalledOnce();
+  // A stop fell between the finished checkout and its place in the marker.
+  const marker_path = join(folder, OWNERSHIP_FILE);
+  const { further: _unsaved, ...stopped } = JSON.parse(readFileSync(marker_path, 'utf8'));
+  writeFileSync(marker_path, JSON.stringify(stopped));
+  expect((await added.add()).error).toBeNull();
+  expect(tell_added).toHaveBeenCalledTimes(2);
   // Cleanup can take the main checkout during the download.
   const ended = await held_add('t_89abcdef', repository);
   rmSync(join(ended.folder, 'worktree'), { recursive: true });
@@ -220,6 +227,49 @@ test('each checkout of a Ticket starts, is cleaned, comes back and moves with it
   );
   expect(await head(join(elsewhere, 'shop-server'))).toBe(work);
   expect(await run(join(elsewhere, 'shop-server'), 'branch', '--show-current')).toBe(branch);
+  // Risk: the third move names the same branches and commits as the first, and the Worker continues
+  // on the branch that the other machine left.
+  const move = async (to: string, move_id: string, from: string | null, target = repository) => {
+    const { further: work = [], ...main_work } = from
+      ? await inspect_work_move(from, true, options, target)
+      : proof;
+    const moved = {
+      ...target,
+      ...main_work,
+      further: target.further!.map((item) => ({ ...item, ...work[0] })),
+    };
+    writeFileSync(join(to, '.arrived-move'), move_id);
+    await prepare_workspace(to, ticket, moved, { ...options, after_move: true });
+    return moved;
+  };
+  const returned = join(root, 'first-machine', ticket);
+  mkdirSync(returned, { recursive: true });
+  await move(returned, 'move-0', null);
+  const here = ['worktree', 'shop-server'].map((name) => join(returned, name));
+  const there = ['worktree', 'shop-server'].map((name) => join(elsewhere, name));
+  const states = (paths: string[]) =>
+    Promise.all(
+      paths.map(async (path) => [await run(path, 'branch', '--show-current'), await head(path)]),
+    );
+  const left = await states(here);
+  // The checkouts there are older than the recorded IDs, and the first start after a move adds one.
+  const first = await move(elsewhere, 'move-1', null);
+  for (const path of there) {
+    await run(path, 'switch', '-c', 'review');
+    await run(path, 'commit', '--allow-empty', '-m', 'work there');
+    await run(path, 'push', 'origin', 'HEAD');
+  }
+  const reviewed = await states(there);
+  // A later start of the same move leaves the branch of the Worker alone.
+  await prepare_workspace(elsewhere, ticket, first, options);
+  expect(await states(there)).toEqual(reviewed);
+  const second = await move(returned, 'move-2', elsewhere, first);
+  expect(await states(here)).toEqual(reviewed);
+  for (const path of here) await run(path, 'switch', branch);
+  expect(await states(here)).toEqual(left);
+  const third = await move(elsewhere, 'move-3', returned, second);
+  expect(await states(there)).toEqual(left);
+  expect([third.published_branch, third.published_revision]).toEqual(left[0]);
 
   // The folder is gone, and so is its branch on origin.
   await run(further, 'push', 'origin', '--delete', branch);

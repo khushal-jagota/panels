@@ -15,7 +15,7 @@ struct ReviewMessageCard: View {
     @Environment(\.reviewEnded) private var ended
     @State private var actions = ReviewMessageActions()
     @Environment(ReviewSession.self) private var session: ReviewSession?
-    @State private var pages = ChatPages()
+    private var pages: ChatPages { decision.pages }
     private var live: ReviewItem { store.reviewMessageFacts(item) }
 
     var body: some View {
@@ -46,6 +46,7 @@ struct ReviewMessageCard: View {
         } dock: {
             ReviewMessageDock(item: item, isActive: isActive, decision: decision, actions: actions, onSkip: nil, onResolve: onResolve)
         }
+        .environment(\.pageReply, .review(item, isActive, decision, actions, onResolve))
         .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: item.id)))
         .onChange(of: isActive && decision.loaded ? decision.messages.last?.sequence : nil, initial: true) { _, through in
             if let through, through > 0 { decision.present(through: through) }
@@ -123,13 +124,13 @@ struct ReviewMessageDock: View {
             if live.addressCurrent, let owner = item.owner {
                 let server = LocalStore.server(store.baseURL)
                 let back = decision.returnedWords
-                let draft = decision.composer.draft, attachments = decision.composer.attachments
+                let draft = decision.replyAnswers.including(decision.composer.draft), attachments = decision.composer.attachments
                 if let unconfirmed = decision.unconfirmed {
                     UnconfirmedBubble(message: unconfirmed, run: act)
                         .disabled(decision.busy || actions.finished)
                         .transition(.opacity)
                 }
-                ConversationComposer(model: decision.composer, owner: owner, reviewReply: true, placeholder: "Reply…",
+                ConversationComposer(model: decision.composer, owner: owner, reviewDecision: decision, reviewReply: true, placeholder: "Reply…",
                                      sendReply: {
                                          actions.send(decision, destinationIsCurrent: {
                                              LocalStore.server(store.baseURL) == server && store.reviewMessageFacts(item).addressCurrent

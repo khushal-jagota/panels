@@ -265,6 +265,15 @@ async function home(chats: number, managers = 0) {
         throw new Error('invented save failure');
       });
     },
+    before_next_save: (work: () => Promise<unknown>) => {
+      const save = core.record_events_transaction.bind(core);
+      const next = vi.spyOn(core, 'record_events_transaction');
+      next.mockImplementationOnce(async (id, change) => {
+        next.mockRestore();
+        await work();
+        return (await save(id, change)) as never;
+      });
+    },
     /** The server stops after the cards are closed and before the first message. */
     connect_and_stop: async () => {
       const stopped = vi.spyOn(cards, 'dispatch').mockRejectedValue(new Error('invented stop'));
@@ -671,6 +680,14 @@ async function decline_counts_for_all(): Promise<void> {
     expect(h.heard()).toHaveLength(3);
     expect(h.heard().every(([, words]) => words.includes('declined this'))).toBe(true);
   }
+  // A chat that asks while the answer goes out keeps its own request.
+  const h = await home(3);
+  const card = await h.sign_in(1);
+  await h.sign_in(2);
+  h.before_next_save(() => h.sign_in(3));
+  await h.decline(card);
+  expect(h.states().sort()).toEqual(['declined', 'declined', 'pending']);
+  expect(h.rows()).toEqual([[3, 'sign_in']]);
 }
 
 /** Two services and two accounts are two rows, also in one chat of a shared sign-in. */

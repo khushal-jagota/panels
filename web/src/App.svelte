@@ -29,6 +29,7 @@
   import { selfImprovingStaffIsShown } from "./lib/memory/shown";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { offerWrapped, openMonth } from "./lib/wrapped/month.svelte";
+  import { releasePageCard } from "./lib/updates/releasePage.svelte";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ConnectionLine from "./components/phone/ConnectionLine.svelte";
   import InstallSteps from "./components/phone/InstallSteps.svelte";
@@ -343,7 +344,9 @@
       });
     }
     if (connectionCard) cards.push(connectionCard);
-    if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, !linuxDesktop));
+    const news = releasePageCard(updates.data, state);
+    if (news) cards.push(news);
+    else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, !linuxDesktop));
     if (health) cards.push({ id: "navigation", kind: "notice", size: "slim", health,
       title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
     sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
@@ -353,6 +356,7 @@
     switch (route.name) {
       case "review": return reviewView();
       case "settings": return cachedImport("./SettingsRoute.svelte", () => import("./routes/SettingsRoute.svelte"));
+      case "what-has-changed": return cachedImport("./WhatHasChangedRoute.svelte", () => import("./routes/WhatHasChangedRoute.svelte"));
       case "preview": return cachedImport("./FilePreviewRoute.svelte", () => import("./routes/FilePreviewRoute.svelte"));
       default: return null;
     }
@@ -497,7 +501,7 @@
 
 {#snippet destinationPane()}
   {#key route.key}
-    <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name) && !memorySetupOpen} class:screen-enter={true}>
+    <div class="destination-pane" class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen} class:screen-enter={true}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
           {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
@@ -505,6 +509,8 @@
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if !wideLayout.current && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
           {:else}{#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
+        {:else if route.name === "what-has-changed"}
+          {#await import("./routes/WhatHasChangedRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "preview"}
           {#await import("./routes/FilePreviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name !== "settings" || $selfImprovingStaffIsShown === false}<div class="quiet-line">no such screen</div>{/if}

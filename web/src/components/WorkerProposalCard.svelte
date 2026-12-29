@@ -252,7 +252,7 @@
 
 {#snippet content()}
   {#if !composerOnly && !step}
-  <div class="proposal-prose"><ProposalCard card={proposal.card ?? card_of_text(proposal.body)} /></div>
+  <div class="proposal-prose"><ProposalCard proposalId={`proposal:${ticketId}:${proposal.proposal_id}`} card={proposal.card ?? card_of_text(proposal.body)} /></div>
   {/if}
   {#if !composerOnly && proposal.command_run}
     <p class="command-run" data-command-run>

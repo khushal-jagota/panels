@@ -19,6 +19,6 @@ The terms of your plan still apply: [Anthropic's](https://www.anthropic.com/lega
 
 **See what is left.** Open Settings, Usage, Limits. It shows each account that your agents use, and how much it has left. Press Refresh for new figures.
 
-**If you reach a limit,** the agent stops and says so, often with the time when the limit resets. After that time, send it a message. On a Worker that shows **Errored**, press **Restart and retry**. You can also choose another model.
+**If you reach a limit,** the agent stops and says so, often with the time when the limit resets. After that time, send it a message. On a Worker that shows **Stuck**, press **Restart and retry**. You can also choose another model.
 
 For other agents and for API keys, see [[AI accounts]]. 

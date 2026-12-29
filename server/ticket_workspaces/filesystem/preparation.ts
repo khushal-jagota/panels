@@ -21,6 +21,7 @@ import {
   pending_move,
   recover_published_checkout,
   validate_clone,
+  with_arrived_move,
 } from './checkout_recovery.ts';
 import { keep_recorded_further, prepare_further_checkouts } from './further_checkouts.ts';
 import {
@@ -200,7 +201,7 @@ async function prepare_main_checkout(
   if (entry?.isSymbolicLink()) throw new Error('Ticket workspace must not be a symlink');
   const marker = await json<WorkspaceMarker>(marker_path);
   if (marker.ticket_id !== ticket_id) throw new Error('Ticket workspace ownership does not match');
-  await prepare_agent_home(root, 'worker');
+  await prepare_agent_home(root, 'worker', undefined, options.staff_command);
   await mkdir(ticket_artifacts_folder(root), { recursive: true });
   const repository_url = repository?.repository_url ?? null;
   let default_branch = repository?.starting_branch ?? repository?.default_branch ?? null;
@@ -261,7 +262,7 @@ async function prepare_main_checkout(
     if ((saved || missing_checkout) && !repository_url)
       throw new Error('Cannot restore the Ticket checkout without its Project repository');
     if (repository_url !== null) {
-      const move = pending_move(repository, saved ?? marker);
+      const move = pending_move(repository, saved ?? marker, options);
       const restore = move ?? saved;
       const revision = restore?.revision;
       const previous_branch = marker.branch ?? marker.recovered_published_branch;
@@ -365,6 +366,7 @@ async function prepare_main_checkout(
             repository?.published_revision ?? marker.recovered_published_revision,
           recovered_published_branch:
             repository?.published_branch ?? marker.recovered_published_branch,
+          recovered_move_id: options.arrived_move ?? marker.recovered_move_id,
           temporary: temporary.slice(root.length + 1),
         });
         write_marker(marker_path, marker);
@@ -426,7 +428,10 @@ export async function prepare_workspace(
     workspace_identity(admit(root, options));
     note_asks_first(admit(root, options));
   }
-  options = { ...of_folder, ticket_folder: admit(root, options) };
+  options = await with_arrived_move(admit(root, options), {
+    ...of_folder,
+    ticket_folder: admit(root, options),
+  });
   const { defer_clone, ...immediate } = options;
   let deferred = false;
   await keep_recorded_further(admit(root, options));

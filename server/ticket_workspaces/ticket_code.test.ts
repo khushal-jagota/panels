@@ -181,10 +181,16 @@ test('the Code of a Ticket shows each repository, and one that cannot come leave
   expect(code.read(ticket.id).addable).toEqual([]);
   // Only a Worker that did not ask for it hears of it.
   expect(
-    ask_ticket_code.mock.calls.flatMap(([, { operation, notice }]) =>
-      operation === 'prepare' ? [Boolean(notice)] : [],
+    ask_ticket_code.mock.calls.flatMap(([, { operation, notice, repository }]) =>
+      operation === 'prepare'
+        ? [[Boolean(notice), ...repository.further!.map(({ name }) => name)]]
+        : [],
     ),
-  ).toEqual([true, false, false]);
+  ).toEqual([
+    [true, 'brain'],
+    [false, 'brain'],
+    [false, 'brain'],
+  ]);
 
   // The machine has a checkout of all but one: the first start did not know of it yet.
   const late = create(database, { project_id: project.id });

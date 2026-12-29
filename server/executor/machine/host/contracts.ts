@@ -56,6 +56,7 @@ export interface MachineHostContext extends MachineInvocation {
   on_failure(error: Error): void;
 }
 export interface MachineHostBindings {
+  readonly staff_command?: boolean;
   adapters(invocation: MachineInvocation): MachineAdapterHost;
   catalog(
     adapters: MachineAdapterHost,

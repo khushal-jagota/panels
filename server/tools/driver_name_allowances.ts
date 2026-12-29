@@ -22,6 +22,18 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent' as const,
   })),
   {
+    path: 'server/drivers/claude_cloud/',
+    driver_kind: 'claude',
+    reason: "Claude's cloud runs the program of Claude with its sign-in and its state.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/codex_cloud/',
+    driver_kind: 'codex',
+    reason: 'Codex Cloud runs the program of Codex with its sign-in, its models and its state.',
+    until: 'Permanent',
+  },
+  {
     path: 'server/drivers/cline/provider_choice.ts',
     driver_kind: 'codex',
     reason: "Cline's own ID for its ChatGPT provider is openai-codex. It is not the codex driver.",
@@ -145,11 +157,37 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent',
   },
   {
+    path: 'server/wrapped/logic/strangers.ts',
+    driver_kind: 'fx',
+    reason: 'The packed counts hold these two letters by chance, and they name nothing.',
+    until: 'Permanent',
+  },
+  {
     path: 'server/watches/guide.ts',
     driver_kind: 'claude',
     reason:
       'An agent copies the example, so it needs the name of a real model. The small agent runs only on these models.',
     until: 'Permanent',
   },
+  ...['claude', 'codex'].map((driver_kind) => ({
+    path: 'web/src/lib/wrapped/pictures.ts',
+    driver_kind,
+    reason:
+      'A shared video tells a viewer without Regular Staff which programs can make their own page.',
+    until: 'Permanent' as const,
+  })),
 ];
-export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [];
+export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [
+  {
+    path: 'server/drivers/claude_cloud/',
+    driver_kind: 'claude',
+    reason: "Claude's cloud runs the program of Claude with its sign-in and its state.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/codex_cloud/',
+    driver_kind: 'codex',
+    reason: 'Codex Cloud runs the program of Codex with its sign-in, its models and its state.',
+    until: 'Permanent',
+  },
+];

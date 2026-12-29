@@ -1,3 +1,4 @@
+import { STAFF_LAUNCHER } from '../../installation/commands.ts';
 import { access, chmod, mkdir, realpath, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -87,6 +88,7 @@ export async function write_app_entrypoints(
     prefix + `exec ${node} "$root/server/environments/release/launcher_main.ts" "$@"\n`,
   );
   assert_release_execution(execution);
+  await writeFile(join(root, 'bin/staff'), STAFF_LAUNCHER, { mode: 0o755 });
   await chmod(join(root, 'bin/panels'), 0o755);
   assert_release_execution(execution);
   await chmod(join(root, 'bin/panels-launcher'), 0o755);
