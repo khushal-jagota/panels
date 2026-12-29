@@ -328,20 +328,22 @@ export function filing_instructions(structure: ProposalStructure): string {
 }
 
 /** What the Worker reads on a stage where it designs the card itself. */
-export const CARD_INSTRUCTIONS = `**Write this proposal so that the User understands it in one read, from top to bottom.** They did not see your work. Tell it as you would tell a colleague who was not in the room, in full sentences and in this order:
+export const CARD_INSTRUCTIONS = `**Write this proposal as text first. If the User can decide from the text alone, file only the text.** Add HTML or a picture only if it shows something that words cannot, such as a new look beside today's, a choice to try, or a reply below the post that it answers.
 
-1. What this is about: what they asked for or what is wrong today, and why it matters to them.
-2. What you propose or found. Say what a thing is before you use its name.
+**They must be able to decide after one read.** They did not see your work. Write full sentences, in this order:
+
+1. What they asked for, or what is wrong today, in one or two sentences.
+2. **What you recommend, or the answer that you found, in one bold sentence.** Then why it is better than today. Say what a thing is before you use its name.
 3. What gets worse, each open fault, and what you did not check.
-4. What you need from them, and what happens if they approve.
+4. What starts if they approve.
 
 First read what the User said last. Ask only what they left open.
 
-**Keep the whole card under three phone screens.** All that they see counts, also pictures, lists and samples. Show only what they must see to decide, and put the rest in a fold. To make it shorter, say fewer things. Do not clip your sentences.
+**Keep the whole card under three phone screens.** To make it shorter, say fewer things, not shorter sentences.
 
-A picture, a live page or a table comes directly after the sentence that introduces it, never before it or beside it. In plain text, Regular Staff moves all pictures below the last word. So if a picture belongs between your words, draw a card: \`panels structure schema --for proposal\` says how to draw it and how to file it with \`panels ticket propose --card\`. \`panels structure preview\` shows it, also on the phone, and counts the phone screens.
+Write your sentences in Markdown. Only the thing to see or press is HTML: a complete block with no Markdown in it, directly after the sentence that introduces it. Regular Staff hides the end of a block that is higher than 700 pixels on a phone, so make two of a long one. It moves pictures and films below the last word. To keep one between your words, draw a card: \`panels structure schema --for proposal\` says how to draw and file it. \`panels structure preview\` shows each proposal, also on the phone, and counts the phone screens.
 
-Before you file, read it once as the User. Correct each word or picture that comes before you explained it. Keep every open fault and doubt, and add no new claim or question.`;
+Before you file, look only at the title, the first lines, the bold words, the pictures and the buttons. They must say what this is about, what you recommend and what changes. Keep every open fault and doubt, and add no new claim or question.`;
 
 /** What the agent reads when Regular Staff still has its last text. */
 export function change_instructions(structure: ProposalStructure, field: string): string {

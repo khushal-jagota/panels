@@ -106,11 +106,11 @@ ${BASIC_PARTS.replace(/^/gm, '  ')}
 /** One taste for both ways to design a card. */
 const TASTE = `WHAT MAKES A CARD GOOD
   The reader reads this card once, between many others, often on a phone. Help with the decision, and stop there.
-  1. The card is one text, read from top to bottom: what this is about, what you propose, how it works, what you need.
-     Write full sentences. Say what a thing is before you use its name.
-  2. Let the content give the form. A table can compare options.
-     A change shows before and after. A result shows its number, what the number means, and a chart only if the
-     shape of the data matters. A sequence of steps is a list. If no form fits, use the standard look.
+  1. The card is one text, read from top to bottom: what is wrong today, what you recommend in one bold sentence, why it
+     is better, and what a yes starts. Write full sentences. Say what a thing is before you use its name.
+  2. Text is enough for most decisions. Draw only what the words cannot show. A table can compare options.
+     A change in how something looks shows before and after. A result shows its number, what the number means, and a
+     chart only if the shape of the data matters. A sequence of steps is a list. If no form fits, use the standard look.
   3. Leave out. A fact that is the same for all options, or that changes nothing for the decision, goes. Say what is
      equal in one sentence, or not at all. Write numbers short: 1,180 €, 48 m². No title that repeats the Ticket, no icons, no badges, no small capitals, no words about the card
      itself, no middle dot between two texts. Do not say a thing twice.

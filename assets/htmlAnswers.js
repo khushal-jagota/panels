@@ -135,10 +135,12 @@
     last = "";
     look();
   });
+  // A script of the page can mark the button before this one does. So look at it before the page hears the press.
+  let press = true;
+  addEventListener("click", (event) => { press = event.target.closest?.("button[name]")?.getAttribute("aria-pressed") !== "true"; }, true);
   addEventListener("click", (event) => {
     const button = event.target.closest?.("button[name]");
     if (!button?.form?.hasAttribute("data-answers") || event.defaultPrevented) return;
-    const press = button.getAttribute("aria-pressed") !== "true";
     for (const one of button.form.elements) if (isButton(one) && one.name === button.name) one.setAttribute("aria-pressed", String(press && one === button));
   });
   // The page sends the form nowhere.

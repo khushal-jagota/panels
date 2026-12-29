@@ -62,7 +62,7 @@ export function part_rule(part: ProposalPart): string {
         ? `Words and Markdown links only, at most ${part.max_characters} characters (about ${words(part.max_characters)} words).`
         : 'Words and Markdown links only.';
     case 'anything':
-      return `Text, pictures, films and HTML, in any mix. HTML in the text shows live. Show a file with ![Name](artifacts/page.html), also a picture or a film.\n${ASK_IN_HTML}`;
+      return `Text. Where words are not enough, it can hold pictures, films and HTML. HTML shows live. Show a file with ![Name](artifacts/page.html), also a picture or a film.\n${ASK_IN_HTML}`;
     case 'number':
       return `One number${part.unit ? `, in ${part.unit}` : ''}, with no words.`;
     case 'choice':
