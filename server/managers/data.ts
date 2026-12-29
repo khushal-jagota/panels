@@ -468,7 +468,7 @@ export function restore_manager(
   return read_manager(tx, id).item;
 }
 /**
- * A Manager process that did not stop yet can do nothing more in Panels. A reset or a move that
+ * A Manager process that did not stop yet can do nothing more in Regular Staff. A reset or a move that
  * still waits for its stop finds a newer lifecycle and writes nothing.
  */
 function end_manager_agent(tx: TransactionSql, id: string, now: number): void {

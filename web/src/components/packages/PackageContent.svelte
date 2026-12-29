@@ -29,7 +29,7 @@
   function modelOf({ profile }: PackageWorkerType) {
     const { default_backend, default_model, default_reasoning_effort } = profile as unknown as { default_backend: string; default_model: string; default_reasoning_effort: string | null };
     const view = resolveModelPicker({ backendKey: default_backend, drivers: drivers.data?.drivers, model: default_model, reasoningEffort: default_reasoning_effort, backends: backends.data ?? [] });
-    // Another Panels made this suggestion, so the tool can be one that this Panels does not have.
+    // Another Regular Staff made this suggestion, so the tool can be one that this Regular Staff does not have.
     return { mark: view.backendMark, name: default_model ? view.modelFace : view.backendName, effort: default_model ? view.effortFace : "" };
   }
 

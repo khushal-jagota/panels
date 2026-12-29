@@ -120,7 +120,7 @@ export async function bridge_machine_service(
       previous: await read<MacRuntimeSelection>(join(updates, 'selection.json')),
     } satisfies ServiceTrial;
     atomic_write_json(path, trial);
-    // On macOS the signed Panels app starts Node, so the system names Panels rather than Node.js
+    // On macOS the signed Regular Staff app starts Node, so the system names Regular Staff rather than Node.js
     // Foundation.
     await start_machine_coordinator(service, helper, [
       ...(service.launcher ? [service.launcher, WORKER_LAUNCHER_MODE] : []),

@@ -629,7 +629,7 @@ export class AcpEvents {
       }),
     );
   }
-  /** Panels never ends a tool call by itself, so one still open when its turn ends is ended here. */
+  /** Regular Staff never ends a tool call by itself, so one still open when its turn ends is ended here. */
   private async finish_open_tool_calls(turn: AcpTurn, status: ToolCallStatus): Promise<void> {
     const open = [...turn.open_tool_calls];
     turn.open_tool_calls.clear();

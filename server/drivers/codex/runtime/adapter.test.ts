@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { ALLOWED_PANELS_COMMANDS } from '../../../agent_access/allowed_commands.ts';
+import { ALLOWED_STAFF_COMMANDS } from '../../../agent_access/allowed_commands.ts';
 import { profile_arguments, write_allowed_command_rules } from './access.ts';
 import { READ_ONLY_NAMES } from '../../../agent_access/program_settings.ts';
 import { plain_command } from './asks.ts';
@@ -259,7 +259,7 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
     const rules = await readFile(file, 'utf8');
     expect(rules).toContain('prefix_rule(pattern=["panels","ticket","show"], decision="allow")\n');
     expect(rules).toContain('prefix_rule(pattern=["staff","ticket","show"], decision="allow")\n');
-    expect(rules.match(/^prefix_rule/gm)).toHaveLength(2 * ALLOWED_PANELS_COMMANDS.length);
+    expect(rules.match(/^prefix_rule/gm)).toHaveLength(2 * ALLOWED_STAFF_COMMANDS.length);
     await write_allowed_command_rules(folder, { staff_command: false, panels_command: false });
     expect(await readFile(file, 'utf8')).not.toContain('prefix_rule');
     const launch = codex_app_server_child_launch({
@@ -1116,7 +1116,7 @@ function check_account_limits(): void {
   expect(name_chatgpt_limit('429 Too Many Requests')).toBe('429 Too Many Requests');
 }
 
-// Risk: a root turn ends before its direct agent, so the completion never reaches Panels.
+// Risk: a root turn ends before its direct agent, so the completion never reaches Regular Staff.
 test('tracks direct sub-agent work beyond the root turn and deduplicates terminal notices', async () => {
   check_account_limits();
   const admit = vi.fn(async () => null);

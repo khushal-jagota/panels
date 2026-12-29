@@ -126,8 +126,8 @@ it("shows a framed page once its text is in, and says so when the file is missin
     expect((await started(hidden))[0]).toBeUndefined();
   expect((await started({}, { querySelectorAll: () => [{ sheet: null }] }))[0]).toBeUndefined();
   expect((await started({}, { contentType: "application/json" }))[0]).toBeUndefined();
-  // A lost connection leaves the browser's own page, which is closed to Panels. A page of another
-  // site that a Panels address led to is closed too, and is no failure.
+  // A lost connection leaves the browser's own page, which is closed to Regular Staff. A page of another
+  // site that a Regular Staff address led to is closed too, and is no failure.
   vi.stubGlobal("fetch", async () => ({ type: "opaqueredirect" }));
   expect(await heard(null)).toEqual([undefined, { state: "ready" }]);
   vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });

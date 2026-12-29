@@ -12,7 +12,7 @@
 
   /* An open stage that nobody can edit. `stage` is absent for the text that every stage gets. */
   let { stage, guidance }: { stage?: WorkerTypeRecordStage; guidance: string } = $props();
-  /** Panels writes this on the last stage of each type. Any other words there must show. */
+  /** Regular Staff writes this on the last stage of each type. Any other words there must show. */
   const LAST_WORDS = "Finished.";
   const says = $derived(stage?.is_terminal && guidance.trim() !== LAST_WORDS && guidance.trim() !== "");
   const id = $props.id();

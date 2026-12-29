@@ -1,7 +1,7 @@
 /** A picture from another site loads by itself, and its address can carry something out. While an
  *  agent program asks first, a text shows it as a link that a person presses. */
 import { createSubscriber } from "svelte/reactivity";
-import { panelsOrigin } from "../appPreview";
+import { regularStaffOrigin } from "../appPreview";
 
 /** Null until the home answers. Then the place of the picture stays empty. */
 let asksFirst: boolean | null = null;
@@ -19,7 +19,7 @@ const empty = new Set<HTMLElement>();
 function isOutside(address: string): boolean {
   try {
     const { protocol, origin } = new URL(address, location.href);
-    return /^https?:$/.test(protocol) && ![location.origin, panelsOrigin()].includes(origin);
+    return /^https?:$/.test(protocol) && ![location.origin, regularStaffOrigin()].includes(origin);
   } catch { return false; }
 }
 function link(address: string, words: string, inLink: boolean): HTMLElement {

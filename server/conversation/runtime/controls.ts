@@ -270,7 +270,7 @@ export async function discard_held_prompt(
     return true;
   });
 }
-/** A move or an archive keeps what people and agents sent. Panels makes its own messages again. */
+/** A move or an archive keeps what people and agents sent. Regular Staff makes its own messages again. */
 export async function discard_all(
   host: SqliteProcessConversationSystem,
   state: ConversationState,

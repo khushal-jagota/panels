@@ -21,7 +21,7 @@ function allowed(request: FastifyRequest, services: AreaServices): boolean {
   if (headers?.length !== 1) return false;
   const token = /^Bearer\s+(\S+)$/i.exec(headers[0]!)?.[1];
   if (!token) return false;
-  // This credential authorizes only this read and never becomes a Panels identity.
+  // This credential authorizes only this read and never becomes a Regular Staff identity.
   const secret = services.saved_keys.get(WORK_ACTIVITY_CREDENTIAL);
   return secret?.kind === 'bearer' && timingSafeEqual(digest(secret.token), digest(token));
 }

@@ -203,7 +203,7 @@ export interface RecordParticipants {
   ) => void;
   readonly is_memory_notice?: (sender_message_id: string | null) => boolean;
   /**
-   * Whether this sender may start a turn in the conversation, or the reason it may not. Panels
+   * Whether this sender may start a turn in the conversation, or the reason it may not. Regular Staff
    * itself has no sender. The server injects the Ticket core's rule, so conversation code never
    * imports Ticket code. Read-only.
    */
@@ -281,7 +281,7 @@ export interface ToldStages {
   readonly ticket_id: string;
   readonly told: string;
 }
-/** Text from Panels that goes to a Worker with another message. */
+/** Text from Regular Staff that goes to a Worker with another message. */
 export interface WorkerNote {
   /** The message that it follows. Null puts it after the last one. */
   readonly after_sender_message_id: string | null;

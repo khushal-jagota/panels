@@ -331,7 +331,7 @@ class SignOutCommandFailed extends Error {}
 /** The saved logins themselves show it, so no older card can say otherwise. */
 class SavedLoginStays extends SignInUnavailable {}
 
-/** The environment a sign-in or sign-out runs with: no Panels settings, keys or tokens. */
+/** The environment a sign-in or sign-out runs with: no Regular Staff settings, keys or tokens. */
 function run_environment(
   host: SignInEngineHost,
   extra: Readonly<Record<string, string>> = {},

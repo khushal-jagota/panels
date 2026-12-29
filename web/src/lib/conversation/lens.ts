@@ -42,7 +42,7 @@ export function rememberConversationLensPreference(conversationId: string | null
 }
 
 /** Held prompts are messages too. Focus shows the owner's, Team also another agent's, and Full
- *  also Panels' own. */
+ *  also Regular Staff' own. */
 export function heldPromptIsInLens(
   prompt: Pick<HeldPrompt, "sender" | "recipient" | "sender_label">,
   lens: ConversationLens,

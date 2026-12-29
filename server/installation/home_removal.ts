@@ -4,7 +4,7 @@
  * and only while it still is what the list says.
  */
 import { home_command_wrapper } from './logic/home.ts';
-import { STAFF_COMMAND, owns_panels } from './commands.ts';
+import { STAFF_COMMAND, owns_legacy_command } from './commands.ts';
 import { createHash } from 'node:crypto';
 import {
   closeSync,
@@ -329,7 +329,7 @@ async function find_outside(
       !link &&
       (name === STAFF_COMMAND
         ? text === home_command_wrapper(root, 'staff')
-        : owns_panels(account_home, root, text))
+        : owns_legacy_command(account_home, root, text))
     )
       files.push({ path, proof: await proof_of(path) });
     else if (text.includes(root + '/'))

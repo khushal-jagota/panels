@@ -18,7 +18,7 @@ import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { AgentAccessResponse } from './contracts.ts';
 import { routes } from './routes.ts';
 
-// Risk: only the User may change a mode, which is stricter than the Chief's rule for Panels itself.
+// Risk: only the User may change a mode, which is stricter than the Chief's rule for Regular Staff itself.
 const OWNER_LOGIN = { 'tailscale-user-login': 'owner@example.test' };
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {

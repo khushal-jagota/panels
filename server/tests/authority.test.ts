@@ -328,7 +328,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         expect(refused.json().error.code).toBe('agent_forbidden');
       }
     }
-    // Risk: the memory and the search of Panels open different conversations.
+    // Risk: the memory and the search of Regular Staff open different conversations.
     const original_of = async (slug: string) =>
       Promise.all(
         [workerHeaders, otherHeaders, managerHeaders, chiefHeaders].map(async (headers) => {

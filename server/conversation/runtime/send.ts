@@ -116,7 +116,7 @@ export async function record_send_refusal(
   );
 }
 /**
- * Panels tries a refused notice again. The chat shows an equal refusal of it one time. A Stop can
+ * Regular Staff tries a refused notice again. The chat shows an equal refusal of it one time. A Stop can
  * refuse a message before its delivery ends, and that is its only row.
  */
 export async function write_refusal(

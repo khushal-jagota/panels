@@ -39,7 +39,7 @@ export function same_message(message: Message, other: object, held = false): boo
     fields.every((key) => isDeepStrictEqual(message[key], prior[key] ?? null))
   );
 }
-/** Text that Panels adds beside a message as it goes out. Nobody said it. */
+/** Text that Regular Staff adds beside a message as it goes out. Nobody said it. */
 export function dispatch_note(
   message: Message,
   note: Pick<Message, 'sender_message_id' | 'told_stages' | 'memory_pages'> & {

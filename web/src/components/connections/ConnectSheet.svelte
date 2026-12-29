@@ -100,7 +100,7 @@
       const [catalog, found] = await Promise.all([queryClient.ensureQueryData(queries.connectionCatalog()), readSetup(service)]);
       if (mine !== turn) return;
       const listed: Way[] = (catalog.byId.get(service)?.ways ?? []).filter(item => item !== "key" || !request?.withoutKey);
-      // An account keeps the setup that it started with. Panels also uses a saved one for the next account, except at Google.
+      // An account keeps the setup that it started with. Regular Staff also uses a saved one for the next account, except at Google.
       if (account?.auth_type === "oauth2" || (found.saved_setups.length && listed.includes("service_setup"))) listed.unshift("sign_in");
       const byKey = account && !request?.withoutKey && !["oauth2", "short_code"].includes(account.auth_type);
       const first = byKey ? "key" : listed[0] ?? "key";

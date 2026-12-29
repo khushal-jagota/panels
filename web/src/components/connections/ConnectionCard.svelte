@@ -3,7 +3,7 @@
   import { getContext, untrack } from "svelte";
   import type { ConnectionCardRowBody } from "../../../../server/shared/conversationView";
   import { USER_PERMISSION } from "../../../../server/tickets/logic/status_presentation";
-  import { NOT_DONE_UNREACHABLE, reachPanels } from "../../lib/connectionSign";
+  import { NOT_DONE_UNREACHABLE, reachRegularStaff } from "../../lib/connectionSign";
   import { answerCard, connectService, retryCardDelivery, signInAgain, undoChange, type CardAnswer } from "../../lib/connections/connect";
   import { cardAnswers } from "../../lib/conversation/connectionCard";
   import { CREDENTIAL_REQUEST_READ_ONLY } from "../../lib/conversation/credentialRequest.svelte";
@@ -53,7 +53,7 @@
     busy = true;
     error = null;
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       // An answer that waited goes only to the card that it was pressed on.
       if (body.card_id !== card_id) return;
       const next = await send(card_id);

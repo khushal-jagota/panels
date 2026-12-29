@@ -58,7 +58,7 @@ export function owns_staff(
   return true;
 }
 /** The shared script in ops/panels-environments predates the home installer. */
-export function owns_panels(home: string, root: string, content: string): boolean {
+export function owns_legacy_command(home: string, root: string, content: string): boolean {
   return (
     content === home_command_wrapper(root) ||
     (root === join(home, 'Deployments/Panels/current') &&
@@ -67,14 +67,14 @@ export function owns_panels(home: string, root: string, content: string): boolea
   );
 }
 
-export function home_panels_selected(
+export function home_legacy_command_selected(
   home: string,
   install: string | null,
   selected: string,
 ): boolean {
   if (!install || selected !== join(home, HOME_COMMAND) || !lstatSync(selected).isFile())
     return false;
-  return owns_panels(home, install, readFileSync(selected, 'utf8'));
+  return owns_legacy_command(home, install, readFileSync(selected, 'utf8'));
 }
 
 export function staff_notice(path: string): string {
@@ -116,7 +116,7 @@ export function update_home_command(home: string, root: string): void {
   try {
     const panels = join(home, HOME_COMMAND);
     if (!lstatSync(panels, { throwIfNoEntry: false })?.isFile()) return;
-    if (owns_panels(home, root, readFileSync(panels, 'utf8')))
+    if (owns_legacy_command(home, root, readFileSync(panels, 'utf8')))
       add_staff(path, home_command_wrapper(root, 'staff'));
   } catch {
     console.error(staff_notice(path));

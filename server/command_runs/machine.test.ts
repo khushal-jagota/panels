@@ -629,7 +629,7 @@ test(
       expect(log).toContain('pass: [redacted:run pass]\n');
       for (const service of ['Codex', 'Claude'])
         expect(log).toContain(`This terminal runs in a shared ${service} server`);
-      // Any other Panels request from the command is refused by name.
+      // Any other Regular Staff request from the command is refused by name.
       expect(log).toContain(
         `A command run can only read its declared credentials and use connected services (Ticket ${ticket}, attempt a_key).`,
       );

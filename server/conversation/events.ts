@@ -530,9 +530,9 @@ export class PermissionAskedEventPayload {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
-  /** Allow choices that Panels does not show. Only Dangerous mode can choose one. */
+  /** Allow choices that Regular Staff does not show. Only Dangerous mode can choose one. */
   readonly withheld_options: readonly PermissionAskOption[];
-  /** The choice that Dangerous mode made when this ask was recorded. Panels answers with it at once,
+  /** The choice that Dangerous mode made when this ask was recorded. Regular Staff answers with it at once,
    * so the ask waits for no one and raises no alert. */
   readonly dangerous_mode_option_id: string | null;
   constructor(values: {

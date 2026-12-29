@@ -491,7 +491,7 @@ async function cleanup_pass(
           reason = 'Ticket is active';
         else if (
           !(await entry_stat(join(path, OWNERSHIP_FILE))) &&
-          // Before day seven only Panels' own checkout or a build cache can change the answer.
+          // Before day seven only Regular Staff' own checkout or a build cache can change the answer.
           // The walk through every served file waits until the folder can go.
           ((!expired &&
             !state.is_backlogged &&

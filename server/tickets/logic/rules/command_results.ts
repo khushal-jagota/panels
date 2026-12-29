@@ -14,7 +14,7 @@
  *   acts twice.
  * - Not started: proof says that no process ran the command. The step is due again.
  *
- * Panels stops a run only after its attempt moved on, so a stop that reaches a running attempt
+ * Regular Staff stops a run only after its attempt moved on, so a stop that reaches a running attempt
  * is broken too.
  */
 import {

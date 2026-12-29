@@ -703,8 +703,8 @@ function check_account_limits(): void {
 }
 
 // Risk: after a restart killed background tasks, the resumed CLI answers its own task notice
-// with an empty result after the Panels prompt is queued. That result ended the Panels turn,
-// and the real answer then ran with no turn open, so Panels dropped it.
+// with an empty result after the Regular Staff prompt is queued. That result ended the Regular Staff turn,
+// and the real answer then ran with no turn open, so Regular Staff dropped it.
 it('ends a resumed turn on the result for its prompt, not on the CLI result before it', async () => {
   check_account_limits();
   const { child, prompt, deliver, turn_endings, reported, prompt_uuids, result } =
@@ -1720,7 +1720,7 @@ it('preserves system notices before and after a turn without a second ending', a
   }
 });
 
-// Risk: Claude runs a timer's prompt in its own process. Before this, the fire left no Panels turn,
+// Risk: Claude runs a timer's prompt in its own process. Before this, the fire left no Regular Staff turn,
 // and its tool use and reply went nowhere. The frames follow a CronCreate fire that CLI 2.1.341
 // recorded: the lifecycle frame names the scheduler before any other frame of the command.
 it('records a timer fire as one agent turn and stops a fire that Panels refuses', async () => {

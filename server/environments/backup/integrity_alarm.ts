@@ -4,7 +4,7 @@ import { createReadAccess } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import {
   BACKUP_FAILED_NOTIFICATION_TYPE,
-  PANELS_NOTIFICATION_SUBJECT_KEY,
+  REGULAR_STAFF_NOTIFICATION_SUBJECT_KEY,
 } from '../../notifications/contracts.ts';
 import type { NotificationIntent } from '../../notifications/contracts.ts';
 import { preference_key, resolved_preferences } from '../../notifications/data.ts';
@@ -42,7 +42,7 @@ export async function raise_backup_integrity_alarm(
     try {
       reading = reader.read((sql) => ({
         enabled: resolved_preferences(sql).get(
-          preference_key(PANELS_NOTIFICATION_SUBJECT_KEY, BACKUP_FAILED_NOTIFICATION_TYPE),
+          preference_key(REGULAR_STAFF_NOTIFICATION_SUBJECT_KEY, BACKUP_FAILED_NOTIFICATION_TYPE),
         )!,
         targets: read_push_targets(sql),
       }));
