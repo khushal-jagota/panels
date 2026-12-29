@@ -355,12 +355,15 @@ async function installed_names(ticket: string, conversation: string, file: strin
   const starts = await Promise.all(
     labels.map(async (label) => {
       const path = join(directory, linux ? label : label + '.plist');
-      assert.ok((await lstat(path)).isFile(), path);
+      const target = await realpath(path);
+      assert.ok((await lstat(target)).isFile(), target);
+      if (!linux && label !== joined_job)
+        assert.equal(target, await realpath(join(root, 'agents', label + '.plist')));
       if (!linux) {
         const actual = await run('label-' + label, ['plutil', '-extract', 'Label', 'raw', path]);
         assert.equal(actual.trim(), label);
       }
-      return { label, path };
+      return { label, path, target };
     }),
   );
   if (service === 'com.panels.home') {
