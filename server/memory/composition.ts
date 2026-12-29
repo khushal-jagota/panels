@@ -1,3 +1,8 @@
+import { PastWork } from './learning/past_work.ts';
+import { with_copy_lock } from './brain/copy.ts';
+import { create_database_backup } from '../environments/backup/capture.ts';
+import { applicationRootFromEnvironment } from '../core/config.ts';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
@@ -103,5 +108,22 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
     now,
     announce: context.announce,
   });
-  return new Memory(front, learning, working_text);
+  const past = new PastWork({
+    database,
+    memory: front,
+    learning,
+    announce: context.announce,
+    exclusive: (work) => with_copy_lock(folder, work),
+    extract: () => brain.extract_links(),
+    backup: async () => {
+      const { app_sha } = JSON.parse(
+        readFileSync(join(applicationRootFromEnvironment(), 'manifest.json'), 'utf8'),
+      );
+      await brain.save_copy();
+      await create_database_backup(config.db_path, config.backup_dir, app_sha, {
+        fresh_memory: true,
+      });
+    },
+  });
+  return new Memory(front, learning, working_text, past);
 }
