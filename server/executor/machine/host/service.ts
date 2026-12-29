@@ -505,6 +505,7 @@ export class MachineHostService {
         chats: () => adapters.private_chats(),
         client: this.client,
         children: () => this.runner.native_children.retained_children(),
+        forget_answers: (conversation_id) => outbox.forget_answers({ conversation_id }),
         warn: console.warn,
       }),
       // The home machine runs this too, because only its machine code can sign out.

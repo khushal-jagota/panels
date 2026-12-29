@@ -9,7 +9,7 @@ import { keepHttpRequests } from './support/live_socket.ts';
 import { api, connectedMessage, expect, managerPrincipal, openPage, test, withDatabase } from './support/fixtures.ts';
 
 // Risk: a page can do more than the agent that wrote it, or it stops working for no reason. Gap: only
-// a real browser shows what a page can load and send.
+// a real browser shows what a page can load and send, and how large it is.
 const LEFT_OUT = 'Some parts are left out, because the agent that wrote this page asks first.';
 const NOT_RUN = 'Open this page in the Mac app or in a new version of Chrome to run it.';
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -237,5 +237,13 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   await expect(page.locator('[data-conversation-bubble] [data-answers-tile]')).toContainText(/Fern\s*Large/);
   await page.waitForTimeout(1000);
   expect(sent).toEqual(['Answers:\n- Fern: Large']);
+
+  // Small HTML stands in the bubble with the words around it, and has nothing to open. The page above keeps its button.
+  await connectedMessage(server, 'ferns', managerPrincipal(String(id)), 'Which pot?\n\n<form data-answers><p><button name="Pot" value="Clay">Clay</button> <button name="Pot" value="Steel">Steel</button></p></form>\n\nBoth fit.');
+  const bubble = page.locator('[data-message-part="words"]').filter({ hasText: 'Which pot?' });
+  await expect(bubble).toContainText('Both fit.');
+  await expect(bubble.locator('[data-chat-page]').frameLocator('iframe').getByRole('button', { name: 'Clay' })).toBeVisible();
+  await expect(bubble.getByRole('button', { name: /^Open/ })).toHaveCount(0);
+  await expect(page.locator('[data-message-part="page"]').getByRole('button', { name: /^Open/ })).toHaveCount(1);
   outside.close();
 });

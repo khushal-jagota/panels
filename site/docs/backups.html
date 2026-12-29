@@ -75,8 +75,9 @@
 <p>If it shows <code>panels</code>, you set up the server with an earlier version, and it keeps its names. Run this line:</p>
 <pre><code class="language-sh">NAME=panels FOLDER=/home/panels/.local/share/panels-home SERVICE=com.panels.home
 </code></pre>
-<p>Then, in the same window, run these commands. They stop Regular Staff, make the file <code>regular-staff.tar</code>, and start Regular Staff again. Your agents do not work while it is stopped.</p>
+<p>Then, in the same window, run these commands. They stop Regular Staff, make the file <code>regular-staff.tar</code>, and start Regular Staff again. Only your account on the server can open the file. Your agents do not work while it is stopped.</p>
 <pre><code class="language-sh">sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
+sudo install -m 600 -o "$(id -un)" /dev/null regular-staff.tar
 sudo tar -C $FOLDER -cf regular-staff.tar .
 sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
 </code></pre>

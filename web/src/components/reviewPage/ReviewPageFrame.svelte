@@ -67,7 +67,13 @@
   $effect(() => { if (scale < SMALLEST) onstop("is too tall for this window", false); });
 
   let answer = $state.raw<((message: object) => void) | null>(null);
-  $effect(() => answer?.({ panels: "facts", facts: $state.snapshot(facts) }));
+  let sent = new Map<string, string>();
+  $effect(() => {
+    if (!answer) return;
+    const staff = facts.staff.map(({ face, ...one }) => sent.get(one.id) === face ? one : { ...one, face });
+    answer({ panels: "facts", facts: $state.snapshot({ ...facts, staff }) });
+    sent = new Map(facts.staff.map(({ id, face }) => [id, face]));
+  });
   let recipientHeight = $state(0);
   let written = $state(0);
   $effect(() => { if (written) answer?.({ panels: "message", height: written / scale, above: recipientHeight / scale }); });
@@ -111,7 +117,11 @@
       hasFont = data.fonts > 0;
       fit(height / scale, messageWent);
       if (Math.abs(measured.window - height / scale) <= 2) keepPageWhole();
-      answer ??= say;
+      // A new document in the same frame has no portraits, even when the facts have not changed.
+      if (data.first) {
+        sent.clear();
+        answer = (message) => say(message);
+      }
     } else if (data?.panels === "missing" && Array.isArray(data.names)) {
       if (data.names.length) onstop(`does not show ${data.names.join(" and ")}`, false);
       else checked = true;

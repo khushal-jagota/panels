@@ -375,6 +375,7 @@ export function filing_tools(
     words: string[];
     folder: string | undefined;
     project: boolean;
+    craft: boolean;
   }[],
   projects: ReadonlySet<string>,
 ) {
@@ -515,7 +516,7 @@ export function filing_tools(
     }
     for (const route of chosen) {
       route.folder = folder;
-      route.project = true;
+      if (!route.craft) route.project = true;
     }
     const result = await save(name, {
       slug,

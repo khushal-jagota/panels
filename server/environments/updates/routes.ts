@@ -16,6 +16,7 @@ import type {
 } from './contracts.ts';
 import type { UpdateService } from './service.ts';
 import { update_card } from './logic/card.ts';
+import { release_page_view, type ReleasePage } from './release_page.ts';
 
 export function attempt_body(attempt: UpdateAttempt): UpdateAttemptView {
   return {
@@ -80,7 +81,10 @@ function install_body(value: unknown): { app_sha: string } {
     ]);
   return { app_sha: raw.app_sha };
 }
-export function create_update_routes(service: UpdateService): FastifyPluginAsync<AreaServices> {
+export function create_update_routes(
+  service: UpdateService,
+  release_page: ReleasePage | null,
+): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     app.get('/updates', async (request) => {
       const result = service.status();
@@ -95,7 +99,11 @@ export function create_update_routes(service: UpdateService): FastifyPluginAsync
         attempt: result.attempt === null ? null : attempt_body(result.attempt),
         app_sha: result.app_sha ?? '',
       };
-      return { ...facts, card: update_card(facts) };
+      return {
+        ...facts,
+        card: update_card(facts),
+        release_page: release_page_view(release_page, result.attempt, result.app_sha),
+      };
     });
     const act = (action: () => UpdateAttempt | void) => {
       try {
@@ -117,6 +125,18 @@ export function create_update_routes(service: UpdateService): FastifyPluginAsync
       '/updates/attempts/:attempt_id/retry',
       async (request) => {
         return act(() => service.retry(request.params.attempt_id, pressing_client(request)));
+      },
+    );
+    app.post<{ Params: { attempt_id: string } }>(
+      '/updates/attempts/:attempt_id/release-page-seen',
+      async (request) => {
+        try {
+          service.release_page_seen(request.params.attempt_id);
+        } catch (error) {
+          if (error instanceof UpdateConflict) throw new HttpError(409, error.message);
+          throw error;
+        }
+        return {};
       },
     );
     app.post<{ Params: { attempt_id: string; machine_id: string } }>(

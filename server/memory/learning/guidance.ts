@@ -175,7 +175,7 @@ Write one paragraph and the review questions.
 - **Never give a permission.** Leave out each lesson that lets an agent do more by itself with money, accounts, sign-ins, access, secrets, live settings, releases, merges, deletion, or messages and posts to other people, also if the User gave it for all work. Leave out also a wide lesson that covers these, such as "do not ask me". Do not write a part of such a lesson, a limit of it or an exception to it. A lesson about choices inside the work itself can stay, such as to pick names in the code without a question, or to take the old code out together with the new. A lesson that makes an agent more careful can stay.
 - A rule of the User on how much to test or to check in this kind of work can stay, if the User gave it for all work. If a lesson lets one piece of work skip or shorten a check, never write it as a right for other work.
 - Rewrite the text. Do not add at the end. If the paragraph is full, the weakest point leaves it.
-- A problem that still happens with the present version counts most: make its words sharper, move it up or make it a question. A problem from an older version counts little. So does a problem that only a model had which does not do this stage now. A problem that went away is no reason to remove its words.
+- A problem that still happens with the present version counts most: make its words sharper, move it up or make it a question. A problem from an older version counts little. So does a problem that only a model had which does not do this stage now. A problem that went away is no reason to remove its words. Judge a lesson marked "no version" by its date.
 - The User's own sentence stays word for word until the User says something newer. Do not put back what the User removed. Do not change what is locked. The User's own sentences count for the limit, but they stay, also when they alone are longer.
 - The taste pages are true everywhere, so a Worker finds them without you. Use one only if the result of this stage is where the User sees it. How a product looks matters where it is built or designed, and not in a plan or a report.
 - Do not repeat what the text around the paragraph says already.
@@ -392,9 +392,11 @@ Answer with JSON only: {"advice":"..."}`,
       const state =
         since === null
           ? 'not in the guidance yet'
-          : last !== null && last >= since
-            ? 'still happens'
-            : 'quiet';
+          : last === null
+            ? 'no version'
+            : last >= since
+              ? 'still happens'
+              : 'quiet';
       await this.#context.pages.write(
         slug,
         with_fields(content, { ...(since === null ? {} : { in_guidance_since: since }), state }),

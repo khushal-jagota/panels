@@ -57,10 +57,11 @@ If it shows `panels`, you set up the server with an earlier version, and it keep
 NAME=panels FOLDER=/home/panels/.local/share/panels-home SERVICE=com.panels.home
 ```
 
-Then, in the same window, run these commands. They stop Regular Staff, make the file `regular-staff.tar`, and start Regular Staff again. Your agents do not work while it is stopped.
+Then, in the same window, run these commands. They stop Regular Staff, make the file `regular-staff.tar`, and start Regular Staff again. Only your account on the server can open the file. Your agents do not work while it is stopped.
 
 ```sh
 sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
+sudo install -m 600 -o "$(id -un)" /dev/null regular-staff.tar
 sudo tar -C $FOLDER -cf regular-staff.tar .
 sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
 ```

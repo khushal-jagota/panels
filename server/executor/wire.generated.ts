@@ -376,7 +376,8 @@ export type HomePlace = {
   ignores_unicode_form: boolean;
   path_limit: number;
 };
-export type IpcOperation = 'read' | 'write' | 'retry' | 'health' | 'quiesce' | 'preview';
+export type IpcOperation =
+  'read' | 'write' | 'retry' | 'forget_answer' | 'health' | 'quiesce' | 'preview';
 export type IpcRequest = {
   capability: string | null;
   child_id: string | null;
@@ -387,12 +388,13 @@ export type IpcRequest = {
 };
 export type IpcResponse = {
   error: JsonObject | null;
+  receipt?: ReceiptDisposition;
   request_id: string;
   result: JsonObject | null;
   unconfirmed?: UnconfirmedCliResult | null;
 };
 export type IpcRetryPayload = { submission_id: string };
-export type IpcWritePayload = { arguments: JsonObject; operation: string };
+export type IpcWritePayload = { arguments: JsonObject; keep_answer?: boolean; operation: string };
 export type ItemBatch = { items: ItemSubmission[]; sender_id: string };
 export type ItemBatchReply = { receipts: AcceptanceReceipt[]; stop?: ItemBatchStop | null };
 export type ItemBatchStop = {

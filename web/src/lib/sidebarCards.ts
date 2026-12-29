@@ -11,9 +11,11 @@ export const pictureUrl = (picture: SidebarPicture) => `/assets/sidebar-cards/${
 
 export type SidebarCard = {
   id: string;
-  kind: "problem" | "version" | "step" | "cleanup" | "offer" | "notice";
+  kind: "problem" | "version" | "step" | "cleanup" | "offer" | "notice" | "news";
   size: "large" | "medium" | "slim";
   picture?: SidebarPicture;
+  /** A picture that the release brings, in place of one of ours. */
+  pictureAddress?: string;
   title: string;
   line?: string;
   action?: string;
@@ -44,6 +46,7 @@ function priority(card: SidebarCard) {
   switch (card.kind) {
     case "problem": return 0;
     case "version": return 1;
+    case "news": return 2;
     case "notice": return 3;
     case "step": return card.otherDevice ? 5 : 4;
     case "cleanup": return 6;

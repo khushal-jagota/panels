@@ -1150,6 +1150,7 @@ test('settling a Manager drops child Ticket proposals, messages and asks from Re
       ((await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot).content.working_tickets;
     const atWork = (id: string) => ({ id, parent_kind: 'manager', parent_id: 'm-settled' });
     expect(await crew()).toMatchObject([childMsg.id, childProp.id].sort().map(atWork));
+    expect((await crew()).find(({ id }) => id === childMsg.id)?.group).toBe('blocked');
     const everySidebarIsTold = () =>
       f.database.read(
         (sql) =>
@@ -1164,6 +1165,8 @@ test('settling a Manager drops child Ticket proposals, messages and asks from Re
     expect(everySidebarIsTold()).toBe(true);
     f.database.write((tx) => assign(tx, childMsg.id, 'm-settled'));
     f.database.write((tx) => apply(tx, 'unblock', childProp.id, childMsg.id, now));
+    expect(everySidebarIsTold()).toBe(true);
+    expect((await crew()).find(({ id }) => id === childMsg.id)?.group).toBe('awaiting_answer');
     const settle = (settled: boolean) =>
       f.database.write((tx) =>
         set_manager_settled(tx, 'm-settled', {

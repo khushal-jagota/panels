@@ -302,6 +302,7 @@ struct ViewCounts: Codable, Equatable, Sendable {
 }
 
 struct ViewWorkingTicket: Codable, Equatable, Sendable {
+    var group: String? = nil
     let id: String
     let parentKind: String
     let parentId: String
