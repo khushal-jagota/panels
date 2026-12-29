@@ -25,7 +25,8 @@
       "sends_panels_message": "sends_regular_staff_message",
       "sentByPanels": "sentByRegularStaff",
       "ALLOWED_PANELS_COMMANDS": "ALLOWED_STAFF_COMMANDS",
-      "PANELS": "LEGACY_ONLY",
+      "PANELS": "LEGACY_CLI",
+      "PANELS_COMMANDS": "STAFF_COMMANDS",
       "home_panels_selected": "home_legacy_command_selected",
       "owns_panels": "owns_legacy_command"
     },
