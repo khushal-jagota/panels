@@ -198,6 +198,11 @@ describe("the update cover and sidebar", () => {
     const stopping = at("updating", { attempt: { ...attempt, state: "installing", step: "pausing" } });
     expect(desktopUpdateCover({ ...away, status: stopping }, null)?.step).toBe("restarting");
     expect(desktopUpdateCover({ ...away, status: stopping, serverAnswers: true }, null)?.step).toBe("pausing");
+    const issue = { phase: "check_issue", retry: true, detail: "Two checks failed." } as const;
+    expect(desktopUpdateCover({ ...issue, status: at("not_checked") }, null))
+      .toMatchObject({ lead: "Your work is safe.", detail: "Regular Staff will check again automatically." });
+    expect(desktopUpdateCover({ ...issue, status: at("check_unavailable", { detail: "Release refused." }) }, null)?.lead)
+      .toBe(issue.detail);
     // A machine failure after a good server update must not say that Panels could not go back.
     const serverDone = at("up_to_date", { attempt: { ...attempt, state: "done" } });
     const nativeFailed = { phase: "failed", detail: "x", restored: false, retry: true, mac: false } as const;
