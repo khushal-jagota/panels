@@ -2251,6 +2251,12 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270301_memory_imports() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS loads FROM memory_imports'),
+      expected: { loads: 0 },
+    };
+  },
   ts_20270227_working_text() {
     // Nobody learned a text before the update.
     return {

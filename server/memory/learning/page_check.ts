@@ -26,7 +26,7 @@ const without_blocks = (page: string) => page.replace(BLOCK_OF_GBRAIN, '');
 const text_of = (pages: Pages): Pages =>
   new Map([...pages].map(([slug, page]) => [slug, without_blocks(page)]));
 /** Each point of a list and each paragraph below the line, in one line. */
-function entries(page: string): string[] {
+export function entries(page: string): string[] {
   const below = page.split(TIMELINE).slice(1).join('\n');
   return below
     .split(/\n\s*\n|\n(?=[-*#] ?)/)
@@ -47,7 +47,7 @@ function is_link_line(entry: string): boolean {
   return around.search(LINK) >= 0 && words.length <= WORDS_AROUND_A_LINK;
 }
 const remarks_of = (page = '') => entries(page).filter((one) => SPEAKS_FOR_THE_USER.test(one));
-function read_remark(entry: string): { note: string; words: string } | null {
+export function read_remark(entry: string): { note: string; words: string } | null {
   const [, note, words] = REMARK.exec(entry) ?? [];
   return note && words ? { note, words: plain(words) } : null;
 }
