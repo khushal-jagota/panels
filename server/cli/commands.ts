@@ -1741,7 +1741,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'structure preview',
-    'Check a structure file, draw its card on web and phone, and show the text for the agent.',
+    'Check a structure file, draw its card on web and phone, count phone screens, and show the text for the agent.',
     [
       option('input_json', '--input-json <FILE>', readable_file, {
         description:
