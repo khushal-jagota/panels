@@ -10,7 +10,7 @@ final class OfflineOperationTests: XCTestCase {
 
     @MainActor func testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-stub", base]

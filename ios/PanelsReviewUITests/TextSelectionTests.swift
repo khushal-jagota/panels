@@ -1,11 +1,11 @@
 import XCTest
 
 final class TextSelectionTests: XCTestCase {
-    /// Run with PANELS_ARTIFACT_DOCK_SMOKE=1 and the existing PanelsReview host.
+    /// Run with REGULAR_STAFF_ARTIFACT_DOCK_SMOKE=1 and the existing PanelsReview host.
     /// Copies stay inside this app: only the system Copy and Paste menus touch the clipboard.
     @MainActor func testCopyTextWithoutLosingNavigation() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/copy-walk")!)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)

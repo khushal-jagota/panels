@@ -6,7 +6,7 @@ final class ConversationOperationTests: XCTestCase {
     /// Model checks cannot prove that the Chief page follows a changed server reference.
     @MainActor func testOwnerReplacementAgainstLocalStub() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-stub", base]
@@ -113,7 +113,7 @@ final class ConversationOperationTests: XCTestCase {
     /// Keeping this separate lets geometry fixes run without replaying delivery waits.
     @MainActor func testLargeTextAndAttributionAgainstLocalStub() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_CONVERSATION_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-smoke", "--conversation-stub", base, "--conversation-fixture-speech"]
@@ -205,7 +205,7 @@ final class ConversationOperationTests: XCTestCase {
     /// hears one sentence as soon as recording starts.
     @MainActor func testVoiceRecordingFollowsIntoTheConversationAndSurvivesLeaving() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_CONVERSATION_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-smoke", "--conversation-stub", base, "--conversation-fixture-speech"]
@@ -270,7 +270,7 @@ final class ConversationOperationTests: XCTestCase {
     /// Simulator's On My iPhone folder.
     @MainActor func testCredentialRequestCardsSaveAndDecline() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_CONVERSATION_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         try await proof(base, "credentials")
         let app = XCUIApplication()
