@@ -1,3 +1,5 @@
+import type { ReplyAnswers } from "../replyAnswers.svelte";
+import { noteWithAnswers } from "../htmlAnswers";
 import { onDestroy, tick, untrack } from 'svelte';
 import { flushDrafts } from "../outbox/drafts";
 import { canPost } from "../outbox/messageSender";
@@ -110,7 +112,7 @@ export class ReviewReplyComposer {
       // The first card shows what other screens sent.
       && (this.#options.textKey === undefined || message.sentFrom === this.#key) && (
       message.fate.kind === 'waiting' || message.fate.kind === 'uncertain' || message.fate.kind === 'checking'
-      || message.fate.kind === 'no_answer' || (message.fate.kind === 'refused' && (message.restored || this.couldNotReturn(message) || message.sentFrom !== this.#key))));
+      || message.fate.kind === 'no_answer' || (message.fate.kind === 'refused' && (message.request?.answers_page || message.request?.answers_pages || message.restored || this.couldNotReturn(message) || message.sentFrom !== this.#key))));
   }
 
   async sendAgain(message: SentMessage): Promise<void> {
@@ -241,10 +243,6 @@ export class ReviewReplyComposer {
     mounted.delete(this.#key);
   }
 
-  #content(attachments: SentMessagePiece[] = []): SentMessagePiece[] {
-    const text = this.text.trim();
-    return [...(text ? [{ piece: 'text' as const, text }] : []), ...attachments];
-  }
 
   async #importFiles(): Promise<SentMessagePiece[]> {
     const pieces = await importMessageFiles(this.textKey, this.uploadDestination, this.#options.attachmentDraftId);
@@ -304,8 +302,8 @@ export class ReviewReplyComposer {
   }
 
   /** `through` finishes every message up to it, and `finished` only the messages that it names. */
-  async send(through?: number, finished?: readonly number[]): Promise<void> {
-    if (!this.ready || !this.hasDraft) return;
+  async send(through?: number, finished?: readonly number[], answers?: ReplyAnswers): Promise<void> {
+    if (!this.ready || answers?.waits || (!this.hasDraft && !answers?.text)) return;
     this.error = null;
     if (this.returnedNote === NOT_SENT_UNREACHABLE) this.returnedNote = undefined;
     // Chief can start a new conversation after Review opened, so ask where the reply goes now.
@@ -319,7 +317,8 @@ export class ReviewReplyComposer {
     }
     const uploads = this.uploads;
     const originalText = this.text;
-    const content = this.#content();
+    const text = noteWithAnswers(originalText.trim(), answers?.text ?? "");
+    const content: SentMessagePiece[] = text ? [{piece:"text", text}] : [];
     if (!uploads.length && !content.length) return;
     const conversationId = uploads.length ? uploads[0].destination.expected_conversation_id : this.uploadDestination.expected_conversation_id;
     const sentAtUnixMilliseconds = Date.now();
@@ -330,12 +329,12 @@ export class ReviewReplyComposer {
       sentAtUnixMilliseconds, queueWhilePending: false, ...(uploads.length ? { uploads } : {}),
       request: { conversation_id: conversationId, sender_label: 'owner', mode: 'steer', sender_message_id: messageId,
         sent_at_unix_milliseconds: sentAtUnixMilliseconds, ...(through === undefined ? {} : { owner_read_through_sequence: through }),
-        ...(finished === undefined ? {} : { owner_finished_sequences: finished }) },
+        ...(finished === undefined ? {} : { owner_finished_sequences: finished }), ...answers?.request },
       fate: { kind: 'waiting' }
     };
     this.#saving += 1;
     const refusal = await this.#ledger.submit(reply, true, undefined, this.textKey);
-    if (!refusal) removeDraftUploads(uploads);
+    if (!refusal) { answers?.sent(); removeDraftUploads(uploads); }
     // Recovery must not prepend the refused reply to its own submitted words.
     this.#draft.clearSubmitted(originalText);
     this.#saving -= 1;

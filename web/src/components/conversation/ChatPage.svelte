@@ -8,7 +8,8 @@
   import { programAsksFirst } from "../../lib/markdown/outsidePictures";
   import { isClosedPage } from "../../lib/proposalCard/filedHtml";
   import { sendAnswers } from "../../lib/sendAnswers";
-  import AnswersBar from "../AnswersBar.svelte";
+  import { offerAnswers } from "../../lib/replyAnswers.svelte";
+  import PageReply from "../PageReply.svelte";
   import LivePage from "../proposalCard/LivePage.svelte";
 
   let { page, conversationId, message }: {
@@ -63,10 +64,14 @@
   });
   const answered = $derived(isSaved ? saved : sent);
 
+  $effect(() => {
+    if (key && kind === "form" && !answered) return offerAnswers({ conversationId, ...key, scope, page:id });
+  });
   let live = $state<LivePage>();
   let sending = $state(false);
+  let sendError = $state<string | null>(null);
   const waits = $derived(kind === "press" && !answered && answers.count > 0);
-  /** A press sends one time. After a failed delivery, the page waits for the next press or for Send answers. */
+  /** A press sends one time. After a failed delivery, the page waits for the next press or a retry. */
   let used: AnswerPress | null = null;
   $effect(() => {
     const press = waits ? live?.pressedAnswer() : null;
@@ -75,7 +80,7 @@
     if (text) untrack(() => {
       if (sending) return;
       used = press;
-      void send(text);
+      void send(text).then(error => { sendError = error; });
     });
   });
   async function send(text: string): Promise<string | null> {
@@ -88,7 +93,7 @@
 </script>
 
 {#snippet bar()}
-  {#if owner && key && (kind === "form" || (kind === "press" && answered) || (waits && !sending))}<AnswersBar {scope} page={id} {owner} {send} isSent={answered !== null} />{/if}
+  {#if owner && key && kind === "form" && !answered}<PageReply {owner} {conversationId} />{/if}
 {/snippet}
 
 <div class="chat-page" data-chat-page data-answers-scope={owner && kind ? scope : undefined} data-answered={answered ? "" : undefined}>
@@ -96,10 +101,11 @@
   <div inert={kind === "press" && !key}>
     <LivePage bind:this={live} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} file={page.html === undefined ? address : undefined} {bar} />
   </div>
-  {@render bar()}
+  {#if sendError}<p role="alert">{sendError}</p>{/if}
+  {#if answered}<span class="sent">Sent</span>{/if}
 </div>
 
 <style>
   .chat-page { width:100%; min-width:0; }
-  .chat-page :global(.answers) { padding:0 0 var(--space-2); background:none; }
+  .sent { color:var(--accent-done); font-size:var(--type-small); }
 </style>

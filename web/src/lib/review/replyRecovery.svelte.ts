@@ -14,7 +14,7 @@ export function returnedReplyNote(fate: SentMessageFate): string {
 export function watchReplyRecovery(composer: ReviewReplyComposer): void {
   let returnedText = '';
   $effect(() => {
-    const ended = composer.replies.find(reply => reply.fate.kind === 'refused' && !reply.restored
+    const ended = composer.replies.find(reply => reply.fate.kind === 'refused' && !reply.request?.answers_page && !reply.request?.answers_pages && !reply.restored
       && !composer.couldNotReturn(reply));
     if (!ended || composer.submitting || composer.intakeBusy) return;
     untrack(async () => {
