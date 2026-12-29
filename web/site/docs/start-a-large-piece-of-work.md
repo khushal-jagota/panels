@@ -27,7 +27,7 @@ The Manager starts a Planner. This is a [[Workers|Worker]] that splits large wor
 - Who can remove a member, and what happens to the things that this person made?
 - Does the team pay one price, or one for each person?
 
-It talks these through with you, a few at a time, and brings each one with the answer that it recommends. Say yes, correct it, or ask why. The sidebar shows the Worker as **Paired** while it works with you like this.
+It talks these through with you, a few at a time, and brings each one with the answer that it recommends. Say yes, correct it, or ask why. The sidebar shows **With you** on the Worker while it works with you like this.
 
 ## 4. Read the list of parts
 
