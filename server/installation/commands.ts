@@ -67,6 +67,16 @@ export function owns_panels(home: string, root: string, content: string): boolea
   );
 }
 
+export function home_panels_selected(
+  home: string,
+  install: string | null,
+  selected: string,
+): boolean {
+  if (!install || selected !== join(home, HOME_COMMAND) || !lstatSync(selected).isFile())
+    return false;
+  return owns_panels(home, install, readFileSync(selected, 'utf8'));
+}
+
 export function staff_notice(path: string): string {
   return `Regular Staff cannot add staff at ${path}, so use panels instead.`;
 }

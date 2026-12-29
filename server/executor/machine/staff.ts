@@ -6,27 +6,33 @@ import {
 } from '../../core/http/executor_link.ts';
 import { local_server_address } from '../../server_link/logic.ts';
 import { driver_environment } from '../../drivers/core/environment.ts';
-import { owns_staff } from '../../installation/commands.ts';
+import type { ShellCommands } from '../../drivers/core/executor.ts';
+import { accessSync, constants } from 'node:fs';
+import { home_panels_selected, owns_staff } from '../../installation/commands.ts';
 import { OneShotChildren } from '../../lifecycle/one_shot_children.ts';
 
 /** Read the account profile once, before the first lease. Never invoke the selected command. */
-export async function staff_ready(
+export async function shell_commands(
   environment: Readonly<NodeJS.ProcessEnv>,
   server_url: string,
-): Promise<boolean> {
+): Promise<ShellCommands> {
+  const unknown = { panels_command: false, staff_command: false };
+  const service = environment.PATH?.split(':');
   const root = environment.PLAN_APP_ROOT;
   const home = environment.HOME;
-  if (!home || !root || environment.PATH?.split(':', 1)[0] !== join(root, 'bin')) return false;
+  if (!home || !root || service?.[0] !== join(root, 'bin')) return unknown;
   const children = new OneShotChildren();
   try {
     const shell = environment.SHELL || userInfo().shell;
-    if (!shell || !isAbsolute(shell) || !['bash', 'zsh'].includes(basename(shell))) return false;
-    const child = children.spawn(shell, ['-lc', 'command -v staff'], {
+    if (!shell || !isAbsolute(shell) || !['bash', 'zsh'].includes(basename(shell))) return unknown;
+    // Separate missing names from a failed lookup. Never print the account search path to a log.
+    const lookup = String.raw`printf '%s\0%s\0%s' "$(command -v panels)" "$(command -v staff)" "$PATH"`;
+    const child = children.spawn(shell, ['-lc', lookup], {
       env: { ...driver_environment(environment), SHELL: shell },
       cwd: home,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
-    const path = await new Promise<string>((resolve) => {
+    const result = await new Promise<string>((resolve) => {
       let output = '';
       const finish = (result = '') => {
         clearTimeout(timer);
@@ -38,17 +44,37 @@ export async function staff_ready(
         else output += text;
       });
       child.once('error', () => finish());
-      child.once('close', (code) => finish(code === 0 ? output.replace(/\n$/, '') : ''));
+      child.once('close', (code) => finish(code === 0 ? output : ''));
     });
+    const [panels, staff, login, extra] = result.split('\0');
+    if (
+      extra !== undefined ||
+      !login ||
+      panels === undefined ||
+      staff === undefined ||
+      /[\r\n]/.test(result)
+    )
+      return unknown;
     const socket = local_server_address(server_url);
     const install = socket && dirname(executor_link_data_folder(socket));
     const local =
       install && executor_link_socket_path(join(install, 'data/planner.db')) === socket
         ? install
         : null;
-    return owns_staff(root, home, local, path);
+    const bin = join(root, 'bin');
+    const found = panels === join(bin, 'panels') || home_panels_selected(home, local, panels);
+    if (process.platform !== 'linux' || found)
+      return { panels_command: found, staff_command: owns_staff(root, home, local, staff) };
+
+    // A login profile can replace PATH. Keep its tools without letting them shadow our release.
+    accessSync(join(bin, 'panels'), constants.X_OK);
+    return {
+      panels_command: !panels,
+      staff_command: owns_staff(root, home, local, staff || join(bin, 'staff')),
+      non_login_path: [...new Set([bin, ...login.split(':'), ...service])].join(':'),
+    };
   } catch {
-    return false;
+    return unknown;
   } finally {
     children.seal();
   }

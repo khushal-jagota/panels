@@ -161,6 +161,12 @@ A Ticket, Manager or schedule that names the account keeps it. Its next start fa
 
 A start is refused if the account was removed, if it is not signed in on the machine, or if the machine code is too old to keep accounts apart. The Ticket page shows the reason, and the Ticket's supervisor gets the usual alert. A move of work checks the same before it stops the agent. It reads the login from the last card of that account from that machine. No card, or a card that says "signed out", refuses the move. Some agents never say who is signed in, so a card without a word about the login lets the work move.
 
+### Commands in a Linux Codex session
+
+At machine startup, one login shell checks where `panels` and `staff` resolve. If it finds the release command or the home installer’s `panels` wrapper, Codex keeps its normal settings. A failed check or a timeout after 1.5 seconds also leaves the launch unchanged.
+
+Only on Linux machines where this check succeeds but cannot find our `panels`, Codex starts commands without a login shell. It searches the release bin folder first, then the login profile’s tool folders and the remaining service folders. Profile exports other than PATH, shell functions and aliases are unavailable in these commands. Codex refuses explicit login requests. Restart the machine service to pick up changes to the profile search path. The installer writes nothing to the joined account for this repair.
+
 ### Agents from an older release
 
 Older releases carried Claude Code and Codex. Before a release without them takes over a machine, the new machine code keeps each one that is in use, while the old code can still continue. It makes a copy of the same version under `~/.local/share/panels/backends/`. The copy uses hard links, so it needs no download and almost no space. On another disk it copies the files, after it checks the free space. The sign-in is in the agent's own home folder, so it stays.

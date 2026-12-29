@@ -1,4 +1,4 @@
-import { staff_ready } from '../staff.ts';
+import { shell_commands } from '../staff.ts';
 import { execFileSync } from 'node:child_process';
 import { STAFF_LAUNCHER, update_home_command } from '../../../installation/commands.ts';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -28,6 +28,8 @@ async function check_manager_cleanup_after_lease() {
       PLAN_EXECUTOR_ROOT: machine,
       PATH: bin + ':/usr/bin:/bin',
     };
+    const staff_ready = async (input: NodeJS.ProcessEnv, url: string) =>
+      (await shell_commands(input, url)).staff_command;
     const profile = join(root, '.bash_profile');
     await writeFile(
       profile,
@@ -44,13 +46,39 @@ async function check_manager_cleanup_after_lease() {
     expect(await staff_ready(environment, socket)).toBe(false);
     await rm(local);
     await writeFile(profile, 'export PATH="$HOME/.local/bin:/usr/bin:/bin"\n');
-    expect(await staff_ready(environment, socket)).toBe(false);
+    if (process.platform === 'linux') {
+      const tools = join(root, '.local/bin');
+      expect(await shell_commands(environment, 'https://home.example')).toEqual({
+        staff_command: true,
+        panels_command: true,
+        non_login_path: [bin, tools, '/usr/bin', '/bin'].join(':'),
+      });
+      const foreign = join(tools, 'panels');
+      await writeFile(foreign, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      await writeFile(local, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      expect(await shell_commands(environment, socket)).toMatchObject({
+        panels_command: false,
+        staff_command: false,
+      });
+      await rm(foreign);
+      await rm(local);
+      await writeFile(profile, 'exit 1\n');
+      expect(await shell_commands(environment, socket)).toEqual({
+        panels_command: false,
+        staff_command: false,
+      });
+      await writeFile(profile, 'export PATH="$HOME/.local/bin:/usr/bin:/bin"\n');
+    }
     await mkdir(join(install, 'app/bin'), { recursive: true });
     await writeFile(join(install, 'app/bin/panels'), '#!/bin/sh\necho "$PLAN_COMMAND_NAME $1"\n', {
       mode: 0o755,
     });
     const manual = new URL('../../../../ops/panels-environments/panels', import.meta.url);
     await writeFile(join(root, '.local/bin/panels'), await readFile(manual), { mode: 0o755 });
+    expect(await shell_commands(environment, socket)).toEqual({
+      panels_command: true,
+      staff_command: false,
+    });
     update_home_command(root, install);
     expect(
       execFileSync('/bin/bash', ['-lc', 'staff --help'], { env: environment, encoding: 'utf8' }),
@@ -59,7 +87,9 @@ async function check_manager_cleanup_after_lease() {
       false,
     );
     expect(await staff_ready(environment, 'https://home.example')).toBe(false);
-    const ready = await staff_ready(environment, socket);
+    const commands = await shell_commands(environment, socket);
+    expect(commands).toEqual({ panels_command: true, staff_command: true });
+    const ready = commands.staff_command;
     const manager_cleanup = vi.fn(async () => {
       throw new Error('Manager folders are unreadable');
     });
