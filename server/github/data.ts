@@ -76,6 +76,24 @@ export function repositories_of_ticket(sql: ReadSql, ticket_id: string): string[
     )
     .flatMap(({ repository_url }) => github_repository(repository_url) ?? []);
 }
+/** The work of a cloud computer: its Ticket, also a finished one, or else its Manager. */
+export function work_of_cloud_computer(
+  sql: ReadSql,
+  machine_id: string,
+): { readonly ticket_id: string | null; readonly repository: string | null } {
+  const ticket = sql.get<{ id: string }>('SELECT id FROM tickets WHERE machine_id=?', [machine_id]);
+  if (ticket)
+    return { ticket_id: ticket.id, repository: repositories_of_ticket(sql, ticket.id)[0] ?? null };
+  const manager = work_on_machine(sql, machine_id).find((owner) => owner.kind === 'manager');
+  const main =
+    manager &&
+    sql.get<{ repository_url: string }>(
+      `SELECT repository_url FROM managers JOIN project_repositories USING(project_id)
+       WHERE managers.id=? AND ticket_use='main'`,
+      [manager.id],
+    );
+  return { ticket_id: null, repository: main ? github_repository(main.repository_url) : null };
+}
 /** Why a step of this Ticket waits for GitHub, or null. The step starts by itself after that. */
 export function github_blocker(sql: ReadSql, ticket_id: string, machine_id: string): string | null {
   const repositories = repositories_of_ticket(sql, ticket_id);

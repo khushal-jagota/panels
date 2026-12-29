@@ -35,7 +35,7 @@ import {
 } from './pull_request_checks.ts';
 import type { FoundChecks, PullRequestName } from './pull_request_checks.ts';
 import { ticket_pull_requests, ticket_pull_requests_question } from './pull_requests.ts';
-import type { RelayRequest } from './relay/contracts.ts';
+import type { CommitAuthor, RelayRequest } from './relay/contracts.ts';
 import type {
   HeldAnswer,
   HomeGitHubRelay,
@@ -317,6 +317,21 @@ export class HomeGitHubAccess extends GitHubAccess {
       for (const item of ticket_pull_requests(ticket_id, answer.text)) found.set(item.url, item);
     }
     return [...found.values()];
+  }
+  /** The account that this cloud computer works with, or null when none is signed in. */
+  async commit_author(machine_id: string): Promise<CommitAuthor | null> {
+    const { ticket_id, repository } = this.database.read((sql) =>
+      data.work_of_cloud_computer(sql, machine_id),
+    );
+    const named = { repository, repository_id: null };
+    const { account } = await this.choice.choose(
+      ticket_id,
+      { account: null, path: '' },
+      named,
+      null,
+    );
+    if (account?.state !== 'active') return null;
+    return await this.with_login(account, (login) => this.client.commit_author(login));
   }
   /** The account that the agent's own `gh` would use there. */
   async account_for_checks(ctx: RequestContext, { repository }: PullRequestName): Promise<string> {
