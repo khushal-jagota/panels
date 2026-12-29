@@ -521,6 +521,7 @@ export interface ViewCounts {
 
 /** A Ticket that is not Done and whose Worker works now, with the card it belongs to. */
 export interface ViewWorkingTicket {
+  group: TicketGroup;
   id: string;
   parent_kind: 'chief' | 'manager';
   parent_id: string;
