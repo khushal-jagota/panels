@@ -39,7 +39,7 @@ A new account starts on **Ask before changes**. The agent reads your mail withou
 | **Always allow everything in Gmail** | Nothing asks for this account any more. |
 | **No** | The email does not go out. |
 
-GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**.
+GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**. A Worker in [[Claude's cloud and Codex Cloud|Claude's cloud or Codex Cloud]] pushes by itself with both choices.
 
 ## Choose how much asks
 

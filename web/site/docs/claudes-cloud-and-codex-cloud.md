@@ -1,0 +1,50 @@
+---
+description: A Worker can use the computers of Anthropic or OpenAI, with the plan that you have.
+---
+A [[Workers|Worker]] can do its job on the computers of Anthropic or OpenAI, with the Claude or ChatGPT plan that you have. You rent nothing, and your own computer stays free for you.
+
+For example, you tell [[The Boss]]: "Make the signup page load faster. Run this task in Codex Cloud." The work comes back to you in the same way as all other work, with the same [[Stages|stages]] and the same [[Reviewers]].
+
+## Start a task there
+
+Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. **Claude's cloud** and **Codex Cloud** also stand in the list of agents, where you [[AI accounts|choose who uses which model]].
+
+## What you need
+
+Your code is on GitHub, and GitHub is connected in Regular Staff. [[Projects and code]] shows how. Then, for the one that you use:
+
+| | Claude's cloud | Codex Cloud |
+| --- | --- | --- |
+| Your plan | Claude | ChatGPT |
+| On the computer that runs the task | Claude Code 2.1.354 or newer, signed in | Codex 0.180.0 or newer, signed in with ChatGPT |
+| Access to your code | Connect GitHub to Claude, on claude.ai/code | Connect GitHub to ChatGPT |
+
+If you have several ChatGPT accounts in Regular Staff, Codex Cloud uses the first one.
+
+## The first time with Claude
+
+The chat of the task asks you one time: "May Regular Staff start Claude in the cloud with your account?" Press **Yes, start Claude in the cloud**. Your yes counts for all later tasks on that computer.
+
+Regular Staff then makes two things for you:
+
+- **In your Claude account, a scheduled task** for each project and model. It is switched off and never starts by itself. Regular Staff uses it to start the Worker.
+- **On your GitHub account, the private project `regular-staff-answers`.** The answers of your Workers come back through it. Keep it private, because Regular Staff sends nothing while it is public. If you let Claude see only some of your projects, add this one too.
+
+## What a Worker can do there
+
+- **It pushes its code by itself.** A Worker in Claude's cloud or Codex Cloud can push to GitHub without a question, also if you set GitHub to **Ask before changes** in [[Connections]].
+- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`. If the answers of one project must stay apart, run that project somewhere else, for example on your own computer.
+
+## How it feels different
+
+- **You see the answer, and not each step.** The chat shows what the Worker says at the end of its turn, and what it asks Regular Staff to do.
+- **Your message waits for the end of the turn.** The Worker reads it then.
+- **Stop works a little differently with Claude.** Claude goes on to the end of its turn, and Regular Staff does nothing more that this turn asks for.
+- **It works with text and code.** For work with pictures or other files, use your own computer or a [[Cloud computers|cloud computer]].
+- **The model stays the same.** To change it, restart the Worker.
+
+If you close your laptop, the Worker goes on with its turn. What it asks for and the next turn wait until your laptop is open again. For work all night, put your whole staff in the cloud: [[Does my computer have to stay on?]]
+
+## Or a computer of its own
+
+A [[Cloud computers|cloud computer]] is a whole computer for one task or Manager. You pay for it at Fly.io, it runs other agents too, and it works with all kinds of files. Claude's cloud and Codex Cloud need only your plan.
