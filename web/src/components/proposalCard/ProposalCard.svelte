@@ -1,10 +1,11 @@
 <script lang="ts">
   /** A proposal of any shape. It needs only the data of the card: the parts, their values and the
    *  design. One text without a design is the text itself. */
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { is_one_text } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
   import { markdownLinkHrefs } from "../../lib/markdownPipeline";
   import { openMediaViewer } from "../../lib/mediaViewer.svelte";
+  import { pictureData } from "../../lib/proposalCard/filedHtml";
   import { cardPictures } from "../../lib/proposalCard/pictures";
   import { designSource, isClosedDesign } from "../../lib/proposalCard/designSource";
   import { cardRows, cardValue, type CardValues, type FileValue, type CardRow, type ProposalCard, type ProposalPart } from "../../lib/proposalCard/layout";
@@ -32,6 +33,15 @@
     });
   }
   const pictures = $derived(cardPictures(shown.structure, shown.values));
+  const reads = new AbortController();
+  onDestroy(() => reads.abort());
+  const previews = new Map<number, string>();
+  function original(index: number) {
+    const address = previews.get(index);
+    if (!address) return;
+    previews.delete(index);
+    return pictureData(address, reads.signal);
+  }
   function openPicture(address: string, from: HTMLElement | null): void {
     const at = pictures.findIndex((picture) => picture.href === address);
     if (at >= 0) openMediaViewer(pictures, at, from);
@@ -60,8 +70,8 @@
 {#if text !== undefined}<TextWithPictures text={String(text)} />{:else}
 <div class="sp-box">
   {#if design}
-    {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} heightKey={proposalId} pictures={pictures.length} title="Proposal" read={() => designSource(shown, design)} isClosed={() => isClosedDesign(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}
-      onpicture={(at) => { if (!editing && pictures[at]) openMediaViewer(pictures, at, null); }}>
+    {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} heightKey={proposalId} pictures={pictures.length} title="Proposal" read={() => designSource(shown, design, previews, reads.signal)} isClosed={() => isClosedDesign(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}
+      {original} onpicture={(at) => { if (!editing && pictures[at]) openMediaViewer(pictures, at, null); }}>
       {#snippet instead()}{@render standard()}{/snippet}
     </SealedFrame>{/key}
   {:else}{@render standard()}{/if}

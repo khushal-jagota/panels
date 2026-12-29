@@ -165,9 +165,10 @@ test('only a press of a person on a button that an agent drew does its action, o
   await decide(server, drawn, 'brief-of-drawn-card', { decision: 'approve', field: 'brief', next_ceiling: 'needs_work', next_holder: OWNER });
   const artifacts = join(server.root, 'files', 'tickets', drawn, 'artifacts');
   mkdirSync(artifacts, { recursive: true });
-  for (const name of ['off-day', 'on-day']) cpSync(join(REPO_ROOT, 'assets', 'memory-setup', `${name}.webp`), join(artifacts, `${name}.webp`));
+  cpSync(join(REPO_ROOT, 'scripts', 'app-icons', 'deadpan-helmet-22.jpg'), join(artifacts, 'review.jpg'));
+  cpSync(join(REPO_ROOT, 'assets', 'memory-setup', 'on-day.webp'), join(artifacts, 'on-day.webp'));
   await cli(server, ['ticket', 'propose', '--stage', 'needs_work'], {
-    ticketId: drawn, stdin: '=== screens\n![Off](artifacts/off-day.webp)\n![On](artifacts/on-day.webp)\n',
+    ticketId: drawn, stdin: '=== screens\n![Review](artifacts/review.jpg)\n![On](artifacts/on-day.webp)\n',
   });
 
   const card = await openPage(await newContext(), server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
@@ -183,12 +184,18 @@ test('only a press of a person on a button that an agent drew does its action, o
   await expect.poll(height).toBeGreaterThan(closed);
   await more.click();
   await expect.poll(height).toBe(closed);
-  await card.frameLocator('.sp-frame').getByRole('button', { name: 'Open Off' }).click();
+  const picture = card.frameLocator('.sp-frame').getByRole('button', { name: 'Open Review' });
+  const width = (image: typeof picture) => image.evaluate((img: HTMLImageElement) => img.naturalWidth);
+  await expect.poll(() => width(picture)).toBe(640);
+  await picture.click();
   const view = card.locator('[data-media-viewer]');
   await expect(view.locator('[data-media-viewer-count]')).toHaveText('1 of 2');
+  await expect.poll(() => width(view.locator('img.media-viewer-media'))).toBe(1024);
   await card.keyboard.press('ArrowRight');
   await expect(view.locator('[data-media-viewer-count]')).toHaveText('2 of 2');
   expect(await view.boundingBox()).toEqual(await card.locator('[data-page-frame]').boundingBox());
   await card.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
+  await picture.evaluate((img: HTMLElement) => { img.style.cssText = 'max-height:none; max-width:none; width:800px'; });
+  await expect.poll(() => width(picture)).toBe(1024);
 });

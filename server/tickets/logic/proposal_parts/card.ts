@@ -29,6 +29,7 @@ export function card_values(
     if (part.kind === 'images')
       return (value as { caption: string; path: string }[]).map(({ caption, path }) => ({
         caption,
+        byte_count: o.byte_count(path),
         address: o.address(path),
       }));
     if (part.kind === 'anything') return o.text(with_addresses(value as string, o.address));

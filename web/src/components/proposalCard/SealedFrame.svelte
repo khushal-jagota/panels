@@ -22,7 +22,7 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, heightKey, pictures = 0, address = id, html, title: name, read, isClosed = () => isClosedPage(address), files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, onpicture, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
+  let { id, heightKey, pictures = 0, address = id, html, title: name, read, isClosed = () => isClosedPage(address), files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, onpicture, original, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     heightKey?: string;
@@ -51,6 +51,7 @@
     onact?: (press: FrameAct, trigger: VirtualElement) => void;
     /** A person pressed a picture of the card in a design. The number is its place in `cardPictures`. */
     onpicture?: (at: number) => void;
+    original?: (index: number) => Promise<string> | undefined;
     /** HTML of ours that goes before the HTML of the writer. The page then fills its place and never scrolls. */
     inside?: string;
     /** A page that fills its place gets a larger window at this scale. */
@@ -235,7 +236,7 @@
     if (didStop) stopped = "did not answer";
     else run();
   }));
-  onDestroy(() => { gone = true; clearTimeout(freeing); clearTimeout(settling); turn?.leave(); endRun(); settle(); });
+  onDestroy(() => { gone = true; presses?.close(); clearTimeout(freeing); clearTimeout(settling); turn?.leave(); endRun(); settle(); });
 
   $effect(() => { if (stopped || failure) onstop?.(stopped || "did not load"); });
   const say = (message: object) => frame?.contentWindow?.postMessage(message, "*");
@@ -271,7 +272,14 @@
     if (message.kind === "start") {
       if (presses || !event.ports[0]) return;
       presses = event.ports[0];
-      presses.onmessage = ({ data }: MessageEvent<FramePress>) => {
+      const port = presses;
+      port.onmessage = ({ data }: MessageEvent<FramePress | { original: number }>) => {
+        if ("original" in data) {
+          const index = data.original;
+          // A failed enlargement leaves the copy in place.
+          if (Number.isSafeInteger(index)) void original?.(index)?.then(src => port.postMessage({ index, src }), () => {});
+          return;
+        }
         if (data.close) {
           // The page under the viewer hears no key of the frame.
           if (full) window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
