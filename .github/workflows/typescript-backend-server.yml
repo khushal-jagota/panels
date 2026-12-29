@@ -53,19 +53,25 @@ jobs:
       - name: Show the server runtime
         if: inputs.scope != 'none'
         run: node --version
+      - name: Match the tested merge and tools
+        id: proof
+        if: github.event_name == 'push' || (github.base_ref == 'staging' && inputs.scope == 'all')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/suite-proof.mjs server
       - name: Install media fixture dependency
-        if: inputs.scope != 'none'
+        if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
       - name: Install server dependencies
-        if: inputs.scope != 'none'
+        if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true'
         run: scripts/dev npm --prefix server ci
       - name: Count server tests before the suite
-        if: inputs.scope != 'none' && (github.event_name == 'pull_request' && github.base_ref != 'main')
+        if: inputs.scope != 'none' && github.event_name == 'pull_request' && github.base_ref != 'main'
         run: node scripts/check-test-inventory.mjs --list server
       - name: Check new native-style violations
-        if: inputs.scope != 'none' && matrix.node == '26'
+        if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true' && matrix.node == '26'
         env:
           STYLE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -74,26 +80,26 @@ jobs:
           fi
           node server/tools/native_style.ts "$STYLE_BASE"
       - name: Check driver names stay in their packages
-        if: inputs.scope != 'none' && matrix.node == '26'
+        if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true' && matrix.node == '26'
         run: node server/tools/check_driver_names.ts
       - name: Check formatting
-        if: inputs.scope != 'none' && matrix.node == '26'
+        if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true' && matrix.node == '26'
         run: scripts/dev npm --prefix server run format:check
       - name: Check types
-        if: inputs.scope != 'none' && (github.event_name != 'pull_request' || github.base_ref != 'staging')
+        if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true' && (github.event_name != 'pull_request' || github.base_ref != 'staging')
         run: |
           node server/node_modules/typescript/bin/tsc --noEmit -p server/tsconfig.json
       - name: Check the machine wire against main
-        if: inputs.scope != 'none'
+        if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true'
         run: node server/environments/release/machine_wire_against_main.ts
       - name: Check the generated schema seed
-        if: inputs.scope != 'none'
+        if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true'
         run: node server/core/database/tools/generate_seed.ts --check
       - name: Include new releases on staging and scheduled runs
-        if: inputs.scope != 'none' && (github.event_name == 'push' || github.event_name == 'schedule')
+        if: github.event_name == 'push' || github.event_name == 'schedule'
         run: git rev-parse origin/main > server/environments/updates/installer/testing/release_history.txt
       - name: Check foundation behavior
-        if: inputs.scope != 'none'
+        if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true'
         env:
           SCOPE: ${{ inputs.scope }}
         run: |
@@ -107,6 +113,13 @@ jobs:
       - name: Check server test ceiling
         if: inputs.scope != 'none' && github.event_name == 'pull_request'
         run: node scripts/check-test-inventory.mjs --vitest server "$RUNNER_TEMP/server-vitest.json"
+      - name: Record the passing suite
+        if: steps.proof.outputs.name != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.proof.outputs.name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/server-proof.txt
+          retention-days: 2
       - name: Prepare the disposable native home service manager
         if: matrix.node == '26' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |

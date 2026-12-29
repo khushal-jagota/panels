@@ -37,7 +37,14 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
+      - name: Match the tested merge and tools
+        id: proof
+        if: github.event_name == 'push' || github.base_ref == 'staging'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/suite-proof.mjs web
       - name: Install dependencies
+        if: steps.proof.outputs.reuse != 'true'
         run: |
           npm ci --prefix server
           npm ci --prefix web
@@ -45,15 +52,24 @@ jobs:
         if: github.event_name == 'pull_request' && github.base_ref != 'main'
         run: node scripts/check-test-inventory.mjs --list web
       - name: Check browser app types
-        if: (github.event_name != 'pull_request' || github.base_ref != 'staging')
+        if: steps.proof.outputs.reuse != 'true' && (github.event_name != 'pull_request' || github.base_ref != 'staging')
         run: scripts/dev npm --prefix web run check
       - name: Check frontend tools
+        if: steps.proof.outputs.reuse != 'true'
         run: scripts/dev npm --prefix web run test:vitest -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/web-vitest.json"
       - name: Check that the website has the characters and packages of the app
+        if: steps.proof.outputs.reuse != 'true'
         run: node web/site/build.mjs --check
       - name: Check web test ceiling
         if: github.event_name == 'pull_request'
         run: node scripts/check-test-inventory.mjs --vitest web "$RUNNER_TEMP/web-vitest.json"
       - name: Check script types
-        if: (github.event_name != 'pull_request' || github.base_ref != 'staging')
+        if: steps.proof.outputs.reuse != 'true' && (github.event_name != 'pull_request' || github.base_ref != 'staging')
         run: node server/node_modules/typescript/bin/tsc --noEmit -p scripts/tsconfig.json
+      - name: Record the passing suite
+        if: steps.proof.outputs.name != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.proof.outputs.name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web-proof.txt
+          retention-days: 2

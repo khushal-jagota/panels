@@ -358,6 +358,9 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
       await readFile(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'),
     );
   }
+  const server = await workflow('typescript-backend-server');
+  const proof = server.jobs.server.steps.find((step: { id?: string }) => step.id === 'proof');
+  expect(proof.if).toContain("inputs.scope == 'all'");
   const release = await workflow('publish-typescript-release');
   const staging = await workflow('typescript-backend');
   for (const event of ['pull_request', 'push']) {

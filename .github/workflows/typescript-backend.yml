@@ -97,11 +97,19 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .node-version
+      - name: Match the tested merge and tools
+        id: proof
+        if: github.event_name == 'push' || github.base_ref == 'staging'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/suite-proof.mjs browser
       - name: List the Chromium tests for this change
+        if: steps.proof.outputs.reuse != 'true'
         run: |
           echo '### Chromium tests' >> "$GITHUB_STEP_SUMMARY"
           jq -r '.chromium.cases | keys[] | "    " + .' scripts/test-inventory.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Set up and run isolated browser gates
+        if: steps.proof.outputs.reuse != 'true'
         env:
           BROWSER_BACKEND: ${{ matrix.backend }}
         shell: bash
@@ -143,12 +151,20 @@ jobs:
           node_modules/.bin/playwright test
           BROWSER
       - name: Preserve browser evidence
-        if: always()
+        if: always() && steps.proof.outputs.reuse != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: browser-evidence-${{ matrix.backend }}-node-26
           path: ${{ runner.temp }}/browser-evidence-${{ matrix.backend }}
           if-no-files-found: warn
+
+      - name: Record the passing suite
+        if: steps.proof.outputs.name != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.proof.outputs.name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-proof.txt
+          retention-days: 2
 
   web-suite:
     # Preserve the required check name and run even when a dependency fails or skips.
