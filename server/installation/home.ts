@@ -563,6 +563,11 @@ export async function install_home(
   const command_link = join(deps.account_home, HOME_COMMAND);
   assert_release_execution(deps.execution);
   const { path: root_path, exists } = await canonical_root(request.root, deps.account_home);
+  if (deps.system === 'linux') {
+    const app = join(deps.account_home, '.local/share', INSTALLED_NAMES.linux_app.newest);
+    if (path_is_within((await canonical_root(app, deps.account_home)).path, root_path))
+      throw new Error('Choose a home folder outside the Linux app folder: ' + app);
+  }
   const defaults = usual_server_roots(deps.system, deps.account_home);
   const requested = resolve(expand_path(request.root, deps.account_home));
   if (defaults.includes(requested)) {

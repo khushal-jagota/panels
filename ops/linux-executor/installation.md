@@ -18,7 +18,9 @@ On the Linux machine, run the command. Paste the credential at the private promp
 rm -- "$panels_join_script"
 ```
 
-The join installs under `${XDG_DATA_HOME:-$HOME/.local/share}/panels/executor-typescript`. The `data/` folder holds the credential and executor state. The `installation/releases/` folder holds versioned runtimes. The join enables `panels-executor-typescript.service` and waits for the executor to reach the home.
+The join installs under `${XDG_DATA_HOME:-$HOME/.local/share}/regular-staff-machine`. The `data/` folder holds the credential and executor state. The `installation/releases/` folder holds versioned runtimes. The join enables `regular-staff-machine.service` and waits for the executor to reach the home.
+
+Earlier joins keep `${XDG_DATA_HOME:-$HOME/.local/share}/panels/executor-typescript` and `panels-executor-typescript.service`. For an earlier join, substitute that folder and service in all commands below. Keep the `/data` suffix for `PLAN_EXECUTOR_ROOT`.
 
 For service startup after reboot without an account login, an administrator must enable linger:
 
@@ -29,22 +31,22 @@ sudo loginctl enable-linger ACCOUNT_NAME
 Check or stop the service with these commands:
 
 ```sh
-systemctl --user status panels-executor-typescript.service
-journalctl --user -u panels-executor-typescript.service
-systemctl --user stop panels-executor-typescript.service
+systemctl --user status regular-staff-machine.service
+journalctl --user -u regular-staff-machine.service
+systemctl --user stop regular-staff-machine.service
 ```
 
 A failed archive check blocks repeat downloads of that digest until a different release appears or the home restarts.
 
 Do not join an initialized executor again. The join refuses existing data, releases, or service state.
 
-For credential replacement, ask The Boss to run `panels machine replace-credential MACHINE_ID --json` and to write the answer to a file with mode `0600`. On a home with trusted sign-in, a terminal without an agent identity is refused. Transfer the file privately. Stop this service. Read the runtime's Node and entrypoint from the `ExecStart` line of `systemctl --user cat panels-executor-typescript.service`, then install the credential into the same data folder:
+For credential replacement, ask The Boss to run `panels machine replace-credential MACHINE_ID --json` and to write the answer to a file with mode `0600`. On a home with trusted sign-in, a terminal without an agent identity is refused. Transfer the file privately. Stop this service. Read the runtime's Node and entrypoint from the `ExecStart` line of `systemctl --user cat regular-staff-machine.service`, then install the credential into the same data folder:
 
 ```sh
-PLAN_EXECUTOR_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/panels/executor-typescript/data" \
+PLAN_EXECUTOR_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/regular-staff-machine/data" \
   /path/to/node /path/to/runtime/server/executor/mac/entrypoint.ts \
   executor credential --file /path/to/replacement-credential.json
-systemctl --user start panels-executor-typescript.service
+systemctl --user start regular-staff-machine.service
 ```
 
 Keep disposable checks separate from live home data and executor settings.

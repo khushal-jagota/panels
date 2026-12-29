@@ -197,6 +197,7 @@
   let landingPage = $state.raw<ReviewPage | null>(null);
   const landing = $derived(landingPage !== null);
 
+  let visibleSince = $state<number | null>(document.hidden ? null : Date.now());
   const returned = back?.place.page ?? null;
   let heldPage = $state.raw<ReviewPage | null>(returned);
   // The queue and the server hold only the newest version, so the text of each version stays here.
@@ -217,9 +218,11 @@
   function pageOf(at: ReviewShown): ReviewPage | null {
     if (at.kind !== 'card') return null;
     const before = heldPage?.card.key === at.key ? heldPage : null;
+    const opened = before && before !== returned ? before.visibleSince : null;
+    const since = visibleSince === null ? null : Math.max(opened ?? Date.now(), visibleSince);
     // What ended while the owner was on another page is not on the way back.
     return withNews(before, queueAvailable ? cardsByKey.get(at.key) ?? null : undefined, before === returned ? () => true : actedOn,
-      ({ id, proposal }) => !proposal || id in proposalTexts);
+      ({ id, proposal }) => !proposal || id in proposalTexts, since, reviewQueueQuery.data?.readStartedAt);
   }
   // The next card comes in the same step. A step with no card would put an empty page on the deck.
   // Under a file the card stays until the file goes (see afterTheFile).
@@ -861,6 +864,7 @@
   {/if}
 {/snippet}
 
+<svelte:document onvisibilitychange={() => visibleSince = document.hidden ? null : Date.now()} />
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 {#each proposals as proposal (reviewProposalIdentity(proposal))}

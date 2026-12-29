@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
-import { INSTALLED_NAMES } from './names.ts';
+import { every_form, INSTALLED_NAMES } from './names.ts';
 import type { InstalledName } from './names.ts';
 
 const script = (name: string) =>
@@ -40,14 +40,11 @@ test('each copy of the installed names is equal to the names file', async () => 
     /^ *comeback="\/etc\/cron\.d\/(.*)\$uid"$/m.exec(keep_running)?.[1],
     INSTALLED_NAMES.linux_comeback_file_prefix.newest,
   );
-  for (const [prefix, form] of [
-    ['HOME', 'newest'],
-    ['FUTURE', 'future'],
-  ] as const) {
+  for (const [index, prefix] of ['HOME', 'EARLIER'].entries()) {
     for (const [key, value] of Object.entries({
-      USER: INSTALLED_NAMES.server_account[form],
-      SERVICE: INSTALLED_NAMES.home_service[form] + '.service',
-      FOLDER: INSTALLED_NAMES.linux_home_folder[form],
+      USER: every_form(INSTALLED_NAMES.server_account)[index],
+      SERVICE: every_form(INSTALLED_NAMES.home_service)[index] + '.service',
+      FOLDER: every_form(INSTALLED_NAMES.linux_home_folder)[index],
     }))
       assert(setup.split('\n').includes(prefix + '_' + key + '=' + value));
   }

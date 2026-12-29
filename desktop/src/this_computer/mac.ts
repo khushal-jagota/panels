@@ -7,9 +7,18 @@ import type { System } from './system';
 
 export const TAILSCALE_APP = '/Applications/Tailscale.app';
 
+/** macOS holds a Unix socket path in 104 bytes, its end byte included. */
+const SOCKET_PATH_BYTES = 104;
+
+export function homeRoot(account: string): string {
+  const folders = INSTALLED_NAMES.mac_home_folder;
+  const root = join(account, folders.newest);
+  return installFolderPathTooLong(root) ? join(account, folders.earlier[0]!) : root;
+}
+
 /** A home in its usual place. */
 export const mac: System = {
-  root: join(homedir(), INSTALLED_NAMES.mac_home_folder.newest),
+  root: homeRoot(homedir()),
   service: INSTALLED_NAMES.home_service.newest,
   temporaryFolder: tmpdir,
   homePackage: 'mac_home',
@@ -46,8 +55,6 @@ export const joinPaths = () => [
 ];
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
 const MINIMUM_DARWIN_MAJOR = 24;
-/** macOS holds a Unix socket path in 104 bytes, its end byte included. */
-const SOCKET_PATH_BYTES = 104;
 
 /**
  * The install folder check: the machine code reaches the server through a socket inside the

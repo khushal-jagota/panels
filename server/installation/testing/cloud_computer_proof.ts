@@ -186,7 +186,7 @@ const machine_returns = (since: number) =>
     return seen?.is_present() && (seen.record()?.last_contact_at_ms ?? 0) > since;
   });
 const machine_process = () =>
-  in_box('systemctl --user show panels-executor-typescript.service --property=MainPID --value');
+  in_box('systemctl --user show regular-staff-machine.service --property=MainPID --value');
 
 const events = (conversation_id: string) =>
   home.context.record.store.read_events_after(conversation_id, 0);
@@ -403,7 +403,7 @@ WantedBy=default.target
       assert.ok(end, 'The old link did not end after its last request');
 
       const folder = await in_box(
-        `find ~/.local/share/panels/executor-typescript/data -type d -path '*/${turn.ticket_id}' | head -1`,
+        `find ~/.local/share/regular-staff-machine/data -type d -path '*/${turn.ticket_id}' | head -1`,
       );
       const up_started = performance.now();
       const sent = await in_box(
@@ -574,7 +574,7 @@ WantedBy=default.target
   await writeFile(join(evidence, 'results.json'), JSON.stringify(results, null, 2));
   for (const [name, script] of [
     ['link', 'journalctl --user --unit machine-link.service --no-pager'],
-    ['machine', 'journalctl --user --unit panels-executor-typescript.service --no-pager'],
+    ['machine', 'journalctl --user --unit regular-staff-machine.service --no-pager'],
   ] as const)
     await in_box(script).then(
       (text) => writeFile(join(evidence, name + '.log'), text),

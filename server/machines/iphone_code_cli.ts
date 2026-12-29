@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../cli/command_name.ts';
 /** `panels iphone-code`: the code of the Add iPhone page as a picture, for a message. */
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -44,7 +45,7 @@ export async function run_iphone_code(inv: Invocation): Promise<CommandResult> {
       `Link: ${link}`,
       '',
       'Send both to the User in one message:',
-      `panels send-message --owner --file '${path}' <<'MESSAGE'`,
+      `${CLI_COMMAND} send-message --owner --file '${path}' <<'MESSAGE'`,
       'Open the Camera on your iPhone and point it at this code. If you do not have the app yet, the code takes you to it. Then scan the code once more in the app.',
       '',
       '![](iphone-code.png)',

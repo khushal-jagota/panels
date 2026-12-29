@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../../cli/command_name.ts';
 import { BASIC_PARTS } from '../logic/proposal_parts/kinds.ts';
 
 /** What `panels structure schema` prints. An author reads only this before the first structure. */
@@ -126,7 +127,7 @@ const TASTE = `WHAT MAKES A CARD GOOD
 
 const FOR_A_STAGE = `ONE LOOK FOR A STAGE
   Each later proposal of the Stage uses it, so it must fit content that you have not seen. Take this as its own work:
-  1. Read the last approved results of the Stage: panels ticket list --all --worker-type NAME, then panels ticket show ID RESULT.
+  1. Read the last approved results of the Stage: ${CLI_COMMAND} ticket list --all --worker-type NAME, then ${CLI_COMMAND} ticket show ID RESULT.
      Take three that differ: a short one, a long one, and one with something missing or bad.
   2. Name what the reader decides from them each time. Make a part for each thing that comes back. What comes only
      sometimes is optional. Free words go in one text part, not in ten small ones.
@@ -136,15 +137,15 @@ const FOR_A_STAGE = `ONE LOOK FOR A STAGE
   5. Show the User the pictures of all three. Save after a yes.
 
 COMMANDS
-  panels structure preview --input-json shape.json --out DIR [--content filing.txt]
+  ${CLI_COMMAND} structure preview --input-json shape.json --out DIR [--content filing.txt]
       Checks the file. Draws the card on web and phone, light and dark. Prints what the agent will read.
       Without --content it fills the parts with sample content.
-  panels ticket create --input-json ticket.json
+  ${CLI_COMMAND} ticket create --input-json ticket.json
       Put "structure" and "design" on any Stage of a custom workflow.
-  panels worker-type show NAME --out DIR
+  ${CLI_COMMAND} worker-type show NAME --out DIR
       Start here to change the card of a saved Worker type. NAME.json holds the "structure" and the "design" that each
       Stage has now, and each HTML design is a file beside it. Copy both keys of your Stage to shape.json, in that folder.
-  panels structure save --worker-type NAME --stage STAGE --input-json shape.json
+  ${CLI_COMMAND} structure save --worker-type NAME --stage STAGE --input-json shape.json
       Puts shape.json in place of both keys of that Stage. If shape.json has no design, the Stage loses the one that it had.
       New Tickets get the new card. Existing Tickets keep what they have.
       First show the User the images and say what changes. Save only after the User says yes. If the file changes
@@ -154,9 +155,9 @@ const FOR_ONE_PROPOSAL = `THE LOOK OF YOUR OWN PROPOSAL
   1. Write the words as a filing in filing.txt, with a === line above each part. Pictures and pages are in artifacts/.
   2. Write card.json with "structure" and "design". If your Stage has parts already, write only "design".
      The design is for this one proposal, so it can use what is special in it.
-  3. panels structure preview --input-json card.json --content filing.txt --out DIR
+  3. ${CLI_COMMAND} structure preview --input-json card.json --content filing.txt --out DIR
      draws web and phone, light and dark. Open the pictures and correct the design. Nothing is filed.
-  4. panels ticket propose --card card.json --body-file filing.txt
+  4. ${CLI_COMMAND} ticket propose --card card.json --body-file filing.txt
      files the words and the look together. It refuses a design that does not show a part that has words.
   After Send back, your parts and your design are still there. File only the parts that change, and send --card
   again only if the look changes. "design": null in it gives the standard look. A text without === lines and without
