@@ -28,7 +28,7 @@ export async function launchDesktopApp(launch: DesktopLaunch): Promise<DesktopAp
   // Tailscale is on, and names no account: setup asks for nothing, finds no home and offers the address.
   const tailscale = join(userData, 'tailscale');
   writeFileSync(tailscale, `#!/bin/sh\necho '{"BackendState":"Running"}'\n`, { mode: 0o755 });
-  const hook = process.env.PANELS_DESKTOP_MAIN_HOOK;
+  const hook = process.env.REGULAR_STAFF_DESKTOP_MAIN_HOOK;
   const executablePath = createRequire(join(DESKTOP, 'package.json'))('electron') as string;
   const app = await _electron.launch({
     executablePath,

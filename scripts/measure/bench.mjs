@@ -1,8 +1,8 @@
 // Local replay of the chart computation, with the live answer as input. No server, no database.
 import fs from 'node:fs';
 import { createRequire } from 'node:module'; const C = createRequire(import.meta.url)('./config.cjs');
-// Chart code comes from the checkout this folder sits in. PANELS_CHECKOUT points at another checkout (for a before/after run).
-const ROOT = (process.env.PANELS_CHECKOUT || new URL('../../', import.meta.url).pathname).replace(/\/$/, '');
+// Chart code comes from the checkout this folder sits in. REGULAR_STAFF_CHECKOUT points at another checkout (for a before/after run).
+const ROOT = (process.env.REGULAR_STAFF_CHECKOUT || new URL('../../', import.meta.url).pathname).replace(/\/$/, '');
 const { dataset_chart_projection } = await import(ROOT + '/server/pages/logic/categories.ts');
 const dates = await import(ROOT + '/server/measures/logic/dates.ts');
 const live = JSON.parse(fs.readFileSync(C.file('readings.json'), 'utf8'));

@@ -99,7 +99,7 @@ describe("lists in agent text", () => {
 });
 
 describe("links in agent text", () => {
-  it("opens disk links and Ticket addresses through Panels, and links bare paths and Ticket ids", () => {
+  it("opens disk links and Ticket addresses through Regular Staff, and links bare paths and Ticket ids", () => {
     const prepared = prepareAgentText([
       "Linking [design.html](file:///home/vps/Deployments/Panels/current/data/files/tickets/t_j9qwxwff/artifacts/design.html).",
       "Also [clip](file:///Users/someone/Library/Application%20Support/Panels/executor-typescript/artifacts/tickets/t_e33faqfu/artifacts/clip.mp4).",
@@ -128,7 +128,7 @@ describe("links in agent text", () => {
     expect(prepareAgentText("[the kite](/files/tickets/t_dr3z8y22/artifacts/kite.png)")).toBe("[the kite](/files/tickets/t_dr3z8y22/artifacts/kite.png)");
   });
 
-  it("reads a link to a file Panels cannot open as the file's name, and leaves ids inside paths and code, and ordinary words, alone", () => {
+  it("reads a link to a file Regular Staff cannot open as the file's name, and leaves ids inside paths and code, and ordinary words, alone", () => {
     const prepared = prepareAgentText("See [ChartEditor.swift](file:///Users/someone/repo/ChartEditor.swift) and `cat t_aaaaaaaa.log` in /tmp/t_bbbbbbbb/x.");
     expect(prepared).toBe("See `ChartEditor.swift` and `cat t_aaaaaaaa.log` in /tmp/t_bbbbbbbb/x.");
 

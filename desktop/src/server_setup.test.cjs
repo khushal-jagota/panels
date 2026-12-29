@@ -11,7 +11,7 @@ const { join } = require('node:path');
 const { after, test } = require('node:test');
 const { Server, utils } = require('ssh2');
 
-const build = process.env.PANELS_DESKTOP_TEST_BUILD;
+const build = process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD;
 const { readSetupLine, safeTailscalePage } = require(join(build, 'server_setup_lines.js'));
 const { SERVER_SETUP_SENTENCES } = require(join(build, 'server_setup_results.js'));
 const { ServerSetupRun } = require(join(build, 'server_setup_run.js'));

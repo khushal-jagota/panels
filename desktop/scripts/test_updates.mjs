@@ -19,7 +19,7 @@ try {
       ...(process.argv.length > 2 ? process.argv.slice(2) : ['updates/updates.test.cjs', 'failures/failures.test.cjs'])
         .map(file => join(desktop, 'src', file)),
     ], { stdio: 'inherit', env: {
-      ...process.env, PANELS_DESKTOP_TEST_BUILD: compiled,
+      ...process.env, REGULAR_STAFF_DESKTOP_TEST_BUILD: compiled,
       // The compiled code is outside this folder, and still needs its packages.
       NODE_PATH: join(desktop, 'node_modules'),
     } });

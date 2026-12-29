@@ -381,6 +381,7 @@ export type ConversationEvent =
   /** The agent in this chat created a Ticket. */
   | Row<"ticket_created", { ticket_id: string; title: string }>
   /** The Manager in this chat drafted its package. */
+  | Row<"manager_created", { manager_id: string; title: string }>
   | Row<"package_drafted", { manager_id: string; title: string }>
   /** The agent in this chat filed a proposal, or approved or sent one back. */
   | Row<"proposal_filed", { ticket_id: string; ticket_title: string; field_label: string }>

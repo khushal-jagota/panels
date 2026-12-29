@@ -106,7 +106,7 @@
   .label.hidden { visibility:hidden; }
   .says { display:inline-flex; align-items:center; gap:6px; color:var(--accent-done); }
   svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  .spinner { width:14px; height:14px; box-sizing:border-box; border:2px solid var(--tone-secondary); border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .spinner { width:14px; height:14px; box-sizing:border-box; border:2px solid var(--tone-secondary); border-right-color:transparent; border-radius:var(--radius-pill); animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .own { display:block; }
   .own[inert] { opacity:.5; }
   .own :global(.sp-html[data-part]) { max-width:none; }

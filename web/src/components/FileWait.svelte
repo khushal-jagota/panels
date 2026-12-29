@@ -92,7 +92,7 @@
     width:var(--file-ring-size); height:var(--file-ring-size); box-sizing:border-box; border-radius:var(--radius-pill);
     border:var(--border-strong) solid color-mix(in srgb, var(--file-wait-ink, var(--text-strong)) 22%, transparent);
     border-top-color:var(--file-wait-ink, var(--text-strong));
-    animation:panels-spin var(--motion-loop-spin) linear infinite, file-ring-in var(--timing-state-duration) var(--timing-ease);
+    animation:regular-staff-spin var(--motion-loop-spin) linear infinite, file-ring-in var(--timing-state-duration) var(--timing-ease);
   }
   .around, .row .ring { width:calc(var(--media-play-size) + var(--space-2)); height:calc(var(--media-play-size) + var(--space-2)); }
   @keyframes file-ring-in { from { opacity:0; } }

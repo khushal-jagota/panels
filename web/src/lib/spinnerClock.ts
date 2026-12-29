@@ -1,5 +1,5 @@
 /* Khushal chose that every spinner in the app turns in step. */
-export const SPIN_KEYFRAMES = "panels-spin";
+export const SPIN_KEYFRAMES = "regular-staff-spin";
 
 function spins(element: Element): Animation[] {
   return element.getAnimations().filter((animation) => (animation as CSSAnimation).animationName === SPIN_KEYFRAMES);

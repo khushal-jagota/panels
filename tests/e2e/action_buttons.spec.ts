@@ -67,7 +67,7 @@ test('only a press of a person on a button that an agent drew does its action, o
   await hostile!.locator('#more').click();
   await expect(box).toHaveCount(0);
 
-  // A label can say anything, so Panels asks with the saved words.
+  // A label can say anything, so Regular Staff asks with the saved words.
   await fair!.locator('label').click();
   await expect(box).toContainText('Fair one?');
   await page.keyboard.press('Escape');

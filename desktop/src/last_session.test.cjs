@@ -24,7 +24,7 @@ const electron = {
 };
 const load = Module._load;
 Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
-const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name));
+const built = (name) => require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, name));
 const { keepLastSessionFor, moveLastSession, storeNextServer } = built('last_session.js');
 const { eraseThisMac } = built('device_removal.js');
 const { selectFailureLog, startPowerLog, resumeNetLog, startNetLogForADay } = built('connection_log.js');

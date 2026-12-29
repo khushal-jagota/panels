@@ -1,4 +1,3 @@
-import { changedFiles, checkScope } from './check-scope.mjs';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -19,8 +18,7 @@ function inputs() {
         pr.head.repo.full_name !== repo) return;
   } else if (event !== 'push' || payload.before !== base || payload.ref !== 'refs/heads/staging') return;
 
-  const scope = checkScope(changedFiles(base, tree))[suite];
-  const key = [suite, scope, tree, base, head, image, process.version,
+  const key = [suite, 'full', tree, base, head, image, process.version,
     execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim()];
   if (suite === 'server') {
     const main = git('rev-parse', 'origin/main');
@@ -28,28 +26,31 @@ function inputs() {
     if (main !== pinned) return;
     key.push(main);
   }
-  return { head, scope, name: key.join('-') };
+  return { head, name: key.join('-') };
 }
 
 function previous({ head, name }) {
   const workflow = 'typescript-backend.yml';
-  const { workflow_runs: runs } = api(`actions/workflows/${workflow}/runs?event=pull_request&head_sha=${head}&per_page=1`);
-  const run = runs[0];
-  if (!run || run.conclusion !== 'success' || run.head_repository?.full_name !== repo ||
-      run.head_sha !== head || run.path !== '.github/workflows/' + workflow) return;
-  const { artifacts } = api(`actions/runs/${run.id}/artifacts`);
-  if (artifacts.some(a => !a.expired && a.name === name + '-' + run.run_attempt)) return run.html_url;
+  // The close event can be newer than the run that tested this head.
+  const { workflow_runs: runs } = api(`actions/workflows/${workflow}/runs?event=pull_request&head_sha=${head}&per_page=2`);
+  for (const run of runs) {
+    if (run.head_repository?.full_name !== repo || run.head_sha !== head ||
+        run.path !== '.github/workflows/' + workflow) continue;
+    const { artifacts } = api(`actions/runs/${run.id}/artifacts`);
+    if (!artifacts.some(a => !a.expired && a.name === name + '-' + run.run_attempt)) continue;
+    // Closing a request can stop desktop after the required suites have passed.
+    const { jobs } = api(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`);
+    const prefix = { server: 'server-suite / ', web: 'web-tests / ', browser: 'Browser gates (' }[suite];
+    if (jobs.some(job => job.name.startsWith(prefix) && job.conclusion === 'success' &&
+        job.steps.some(step => step.name === 'Record the passing suite' && step.conclusion === 'success'))) {
+      return run.html_url;
+    }
+  }
 }
 
 try {
   const proof = inputs();
   if (proof && event === 'pull_request') {
-    // A full retry also covers the original selection recorded for the staging push.
-    const scope = Number(process.env.GITHUB_RUN_ATTEMPT) > 1 ? 'all' : proof.scope;
-    const message = `Selected ${suite} checks: ${scope}`;
-    console.log(message);
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n');
-    appendFileSync(output, `scope=${scope}\n`);
     writeFileSync(`${process.env.RUNNER_TEMP}/${suite}-proof.txt`, proof.name + '\n');
     appendFileSync(output, `name=${proof.name}\n`);
   } else if (proof) {
