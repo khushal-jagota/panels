@@ -1,8 +1,10 @@
 /** What the main checkout and each further one share when they come back from origin. */
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { ARRIVED_MOVE } from '../../executor/logic/arrival_names.ts';
 import type { ProjectRepository, RecoveredMove, WorkspaceOptions } from '../contracts.ts';
 import { has_unpublished_commits, inspect_workspace_safety } from './safety.ts';
-import { entry_stat, git } from './shared.ts';
+import { entry_stat, git, missing } from './shared.ts';
 
 export async function validate_clone(
   destination: string,
@@ -34,19 +36,39 @@ export async function fetch_published_revision(
     throw new Error('The recorded Ticket revision is unavailable on origin.');
 }
 
+export async function with_arrived_move(
+  root: string,
+  options: WorkspaceOptions,
+): Promise<WorkspaceOptions> {
+  try {
+    return { ...options, arrived_move: await readFile(join(root, ARRIVED_MOVE), 'utf8') };
+  } catch (error) {
+    if (missing(error)) return options;
+    throw error;
+  }
+}
+
 // Compare with the last move, never with the branch or commit the Worker subsequently checked
 // out.
 type PublishedWork = Pick<ProjectRepository, 'published_branch' | 'published_revision'>;
 export function pending_move(
   repository: PublishedWork | null,
   previous: RecoveredMove & { branch?: string | null },
+  { arrived_move, after_move }: Pick<WorkspaceOptions, 'arrived_move' | 'after_move'>,
 ) {
   const branch = repository?.published_branch;
   const revision = repository?.published_revision;
   if (branch == null && revision == null) return null;
   if (!branch || !revision || !/^[0-9a-f]{40,64}$/.test(revision))
     throw new Error('Published Ticket checkout identity is invalid.');
+  // Without a recorded ID, only the first start after a move can tell that this move is new.
+  const is_new_move =
+    arrived_move !== undefined &&
+    (previous.recovered_move_id === undefined
+      ? after_move === true
+      : previous.recovered_move_id !== arrived_move);
   if (
+    !is_new_move &&
     previous.recovered_published_revision === revision &&
     (previous.recovered_published_branch ?? previous.branch) === branch
   )
@@ -62,7 +84,7 @@ export async function recover_published_checkout(
   repository: PublishedWork | null,
   options: WorkspaceOptions,
 ): Promise<boolean> {
-  const move = pending_move(repository, record);
+  const move = pending_move(repository, record, options);
   if (!move) return false;
   const { branch, revision } = move;
   if ((await git(destination, ['check-ref-format', '--branch', branch], options)).returncode)
@@ -95,6 +117,7 @@ export async function recover_published_checkout(
     throw new Error('Cannot recover the published Ticket branch.');
   record.recovered_published_revision = revision;
   record.recovered_published_branch = branch;
+  record.recovered_move_id = options.arrived_move;
   record.branch = branch;
   return true;
 }

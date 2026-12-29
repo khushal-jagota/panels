@@ -10,3 +10,9 @@ export function noteServerTime(serverTime: number, source: "heartbeat" | "header
 export function onDeviceClock(serverTime: number): number {
   return serverTime - (offsetMs ?? 0);
 }
+
+/** The HTTP Date header drops fractions of a second. Only apply whole seconds of that offset. */
+export function serverSecondAt(deviceTime: number): number {
+  const offset = offsetMs ?? 0;
+  return Math.floor((deviceTime + (fromHeartbeat ? offset : Math.trunc(offset / 1000) * 1000)) / 1000);
+}

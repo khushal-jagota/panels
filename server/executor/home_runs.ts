@@ -397,6 +397,14 @@ export class MachineRuns {
       return result?.child_outcome ?? null;
     });
   }
+  supports_staff_command(child: ChildReference): boolean {
+    const record = this.presence.record();
+    return (
+      record?.executor_incarnation === child.executor_incarnation &&
+      record.lease?.staff_command === true &&
+      !record.lease.admission_stopped
+    );
+  }
   supports_steer_file_preparation(child: ChildReference): boolean {
     const record = this.presence.record();
     return (
@@ -708,7 +716,7 @@ export class MachineRuns {
       )
         throw new ExecutorValidationError('child_stopped conflicts with its command');
     }
-    // A revoked child does nothing more in Panels, but the proof of its stop still counts.
+    // A revoked child does nothing more in Regular Staff, but the proof of its stop still counts.
     if (
       this.store.child_assignment(outcome.child) === null &&
       !(row !== null && this.store.has_closed_child_assignment(outcome.child))

@@ -57,13 +57,13 @@ export const REAL_ADAPTER_ISOLATION_READY = false;
 
 /**
  * The specific synthetic payload inputs a caller may pass. These are the knobs the test agent
- * reads; no other name survives, not even another `PANELS_`-prefixed one. The fixture address is
+ * reads; no other name survives, not even another `REGULAR_STAFF_`-prefixed one. The fixture address is
  * set by the helper itself, never by a caller, so it is not listed here.
  */
 export const ALLOWED_SYNTHETIC_INPUTS = [
-  'PANELS_PROBE_SENTINEL',
-  'PANELS_PROBE_HANG',
-  'PANELS_PROBE_MARKER',
+  'REGULAR_STAFF_PROBE_SENTINEL',
+  'REGULAR_STAFF_PROBE_HANG',
+  'REGULAR_STAFF_PROBE_MARKER',
 ] as const;
 
 /** Reserved documentation addresses: an isolated synthetic destination that has no route here. */
@@ -127,8 +127,8 @@ export interface IsolationOutcome {
 /** The complete set of names a clean payload environment may carry. */
 const ALLOWED_ENVIRONMENT_NAMES = new Set<string>([
   ...ALLOWED_PAYLOAD_ENVIRONMENT,
-  'PANELS_FIXTURE_HOST',
-  'PANELS_FIXTURE_PORT',
+  'REGULAR_STAFF_FIXTURE_HOST',
+  'REGULAR_STAFF_FIXTURE_PORT',
   WORKER_PROCESS_ROOT_VARIABLE,
   ...ALLOWED_SYNTHETIC_INPUTS,
 ]);
@@ -145,8 +145,8 @@ export function allowed_payload_environment(
     if (typeof value === 'string') result[name] = value;
   }
   if (fixture) {
-    result.PANELS_FIXTURE_HOST = fixture.host;
-    result.PANELS_FIXTURE_PORT = String(fixture.port);
+    result.REGULAR_STAFF_FIXTURE_HOST = fixture.host;
+    result.REGULAR_STAFF_FIXTURE_PORT = String(fixture.port);
   }
   const synthetic = new Set<string>(ALLOWED_SYNTHETIC_INPUTS);
   for (const [name, value] of Object.entries(requested))

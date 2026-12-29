@@ -259,7 +259,7 @@ test('an agent request runs its route once as the child and keeps that one recei
   ).toEqual(move);
 });
 
-// Risk: A generic conversation's child, which has no Panels identity, makes the canonical writes
+// Risk: A generic conversation's child, which has no Regular Staff identity, makes the canonical writes
 // that the HTTP door refuses a local generic agent.
 test('a generic conversation child makes only the writes of an agent without an identity', async () => {
   const { envelope, send } = world({ kind: 'conversation', id: 'conversation-conversation' });
@@ -426,16 +426,18 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
   const root = await mkdtemp(join(tmpdir(), 'relay-json-'));
   const made = world({ kind: 'manager', id: 'm_numeric' });
   const actor = { kind: 'manager' as const, id: 'm_numeric' };
-  made.database.write((tx) =>
-    save(
-      tx,
-      actor,
-      'Water',
-      { daily: true, times: ['12:00'], zone: 'UTC', note: 'Water the beds.' },
-      0,
-      false,
-    ),
-  );
+  const reminder = (name: string, edit: boolean) =>
+    made.database.write((tx) =>
+      save(
+        tx,
+        actor,
+        name,
+        { daily: true, times: ['12:00'], zone: 'UTC', note: 'Water the beds.' },
+        0,
+        edit,
+      ),
+    );
+  reminder('Water', false);
   const rows = made.database.read((sql) => list_schedules(sql, actor));
   const script = {
     id: 's1',
@@ -470,6 +472,12 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     seen.push(request.body);
     return { ok: true };
   });
+  app.post('/api/schedules/Beds', async () => {
+    const saved = reminder('Beds', false);
+    reads['/api/schedules/Beds'] = saved;
+    return saved;
+  });
+  app.patch('/api/schedules/Beds', async () => reminder('Beds', true));
   app.post('/api/schedules/edit/control', async (request) => {
     changed.push(request.body);
     return { ok: true };
@@ -581,6 +589,8 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       });
     const listed = (await schedule('list')).stdout;
     expect(listed).toContain('Water · Manager wake');
+    expect(listed).toContain('Due.');
+    expect(listed).not.toContain('Next ·');
     expect(listed).toContain('Water · Chart');
     expect(listed).toContain('1 call · sample');
     expect(JSON.parse((await schedule('list', '--json')).stdout)).toEqual([
@@ -588,6 +598,22 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       { ...script, manager: 'Garden', kind: 'script' },
       { ...chart, kind: 'chart' },
     ]);
+    made.database.write((tx) => tx.run('UPDATE managers SET settled=1 WHERE id=?', [actor.id]));
+    const waiting = 'The Manager is settled. Unsettle it to resume schedules.';
+    const created = await schedule(
+      'create',
+      'Beds',
+      '--daily',
+      '--at',
+      '12:00',
+      '--note',
+      'Check the beds.',
+    );
+    expect(created.stdout).toContain(waiting);
+    reads['/api/schedules'] = made.database.read((sql) => list_schedules(sql, actor));
+    expect((await schedule('list')).stdout).toContain(waiting);
+    expect((await schedule('show', 'Beds')).stdout).toContain(waiting);
+    expect((await schedule('edit', 'Beds', '--note', 'Check the beds.')).stdout).toContain(waiting);
     await expect(schedule('off', 'Water')).rejects.toThrow('--kind');
     await expect(schedule('stop', 'Water')).rejects.toThrow('--kind');
     await schedule('off', 'Water', '--kind', 'script');

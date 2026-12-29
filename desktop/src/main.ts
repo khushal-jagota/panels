@@ -1,4 +1,4 @@
-// The native side of the Panels desktop app.
+// The native side of the Regular Staff desktop app.
 //
 // It holds one server address, serves the screens from the app's own scheme, and forwards
 // their requests to that server. It also shows the server's notifications through macOS.
@@ -503,7 +503,7 @@ function checkConfirmedUpdate(): void {
     });
 }
 
-/** The workspace stays open with its edits. The update waits until Panels can save them.
+/** The workspace stays open with its edits. The update waits until Regular Staff can save them.
  *  True when the person chose to try again now. */
 async function offerProtectionRetry(): Promise<boolean> {
   protectionDialogOpen = true;

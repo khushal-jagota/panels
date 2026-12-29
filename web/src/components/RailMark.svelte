@@ -6,18 +6,18 @@
   import PairedIcon from "./PairedIcon.svelte";
   import type { RailMarkKind } from "../lib/railMark";
 
-  let { kind, name, conversationId, activity }: {
+  let { kind, name, conversationId, activity, turning = false }: {
     kind?: RailMarkKind | "waiting" | "blocked" | null;
     /** Without a name the mark is a picture beside words that already say its state. */
     name?: string;
     conversationId?: string | null;
-    /** The live mark of a conversation. A heading has none, so its ring stands still. */
+    turning?: boolean;
     activity?: Snippet;
   } = $props();
   const label = $derived(name ? { role: "img", "aria-label": name } : { "aria-hidden": true as const });
 </script>
 
-<span class="rail-mark" class:rail-mark--still={!activity} data-rail-mark={kind}>
+<span class="rail-mark" class:rail-mark--still={!activity && !turning} data-rail-mark={kind}>
   {#if kind === "review" || kind === "agent_review"}
     <span class={`conversation-signal-marks rail-mark-icon ${kind === "review" ? "rail-mark-icon--yours" : "rail-mark-icon--agent"}`} {...label} data-approval-mark={kind === "review" ? "owner" : "agent"} data-conversation-id={conversationId ?? undefined}><DestinationIcon name="review" /></span>
   {:else if kind === "waiting"}

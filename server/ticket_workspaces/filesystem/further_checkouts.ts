@@ -77,16 +77,17 @@ export async function prepare_further_checkouts(
 
 /**
  * For a Ticket whose Worker can already run. Other agents start during the download, because only
- * `run_when_prepared` holds their lock. It gives null when the main checkout is gone.
+ * `run_when_prepared` holds their lock. It gives null when the main checkout is gone. `announce`
+ * hears of each checkout that is new here, or that a stop left without its place in the marker.
  */
 export async function add_further_checkouts(
   root: string,
   ticket_id: string,
   repository: ProjectRepository | null,
   run_when_prepared: <T>(work: () => Promise<T>) => Promise<T | null>,
+  announce: (name: string, known: boolean) => Promise<void>,
   options: WorkspaceOptions,
-): Promise<string[]> {
-  const made: string[] = [];
+): Promise<void> {
   root = admit(root, options);
   const path = join(root, OWNERSHIP_FILE);
   // A start waits for the mirror lock while it holds the lock of the machine, so a slow download
@@ -96,7 +97,7 @@ export async function add_further_checkouts(
     options.signal?.throwIfAborted();
     const destination = join(root, item.name);
     const marker = await run_when_prepared(() => json<WorkspaceMarker>(path));
-    if (marker === null) return made;
+    if (marker === null) return;
     const downloaded = (await entry_stat(destination))
       ? null
       : await download(root, ticket_id, marker, item, repository!, download_options);
@@ -111,8 +112,9 @@ export async function add_further_checkouts(
         } else if (downloaded !== null) {
           await rename(downloaded.temporary, destination);
           checkout = downloaded.checkout;
-          made.push(item.name);
         } else return;
+        // Before the marker, so that a stop in between only tells it again.
+        await announce(item.name, marker.further?.[item.name] !== undefined);
         write_marker(path, { ...marker, further: { ...marker.further, [item.name]: checkout } });
         await link_main_checkout(root, repository!);
       });
@@ -120,7 +122,6 @@ export async function add_further_checkouts(
       if (downloaded !== null) await rm(downloaded.temporary, { recursive: true, force: true });
     }
   }
-  return made;
 }
 
 /** Code that names its neighbor by its repository name, such as `../shop-app`, finds it. */
@@ -182,7 +183,7 @@ async function adopt(
   await validate_further(destination, item, options);
   const head = await git(destination, ['symbolic-ref', '--short', 'HEAD'], options);
   if (head.returncode) throw new Error(`The checkout ${item.name} is not on a branch`);
-  return { branch: head.stdout.trim(), ...taken_move(item, undefined) };
+  return { branch: head.stdout.trim(), ...taken_move(item, undefined, options) };
 }
 /** A finished checkout beside its place. The caller moves it there. */
 async function download(
@@ -194,7 +195,7 @@ async function download(
   options: WorkspaceOptions,
 ): Promise<{ temporary: string; checkout: FurtherCheckout }> {
   const known = marker.further?.[item.name];
-  const restore = pending_move(item, known ?? {}) ?? (known?.revision ? known : null);
+  const restore = pending_move(item, known ?? {}, options) ?? (known?.revision ? known : null);
   const branch =
     restore?.branch ??
     known?.branch ??
@@ -233,17 +234,22 @@ async function download(
     );
     if (switched.returncode) throw new Error(`Cannot create the Ticket branch in ${item.name}`);
     await validate_clone(temporary, branch, options);
-    return { temporary, checkout: { branch, ...taken_move(item, known) } };
+    return { temporary, checkout: { branch, ...taken_move(item, known, options) } };
   } catch (error) {
     await rm(temporary, { recursive: true, force: true });
     throw error;
   }
 }
 /** The move that this checkout holds already, so that no later start takes it again. */
-function taken_move(item: FurtherRepository, known: FurtherCheckout | undefined) {
+function taken_move(
+  item: FurtherRepository,
+  known: FurtherCheckout | undefined,
+  options: WorkspaceOptions,
+) {
   return {
     recovered_published_revision: item.published_revision ?? known?.recovered_published_revision,
     recovered_published_branch: item.published_branch ?? known?.recovered_published_branch,
+    recovered_move_id: options.arrived_move ?? known?.recovered_move_id,
   };
 }
 /** A clone brings every branch of origin, so this asks nobody. */

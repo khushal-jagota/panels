@@ -461,7 +461,10 @@ async function cleanup_pass(
       const entry = await entry_stat(path);
       if (entry?.isSymbolicLink()) continue;
       const ticket_id = ticket_match.exec(name)?.[1] ?? null,
-        state = states.get(ticket_id ?? ''),
+        state =
+          process.platform === 'darwin' && name !== ticket_id
+            ? undefined
+            : states.get(ticket_id ?? ''),
         eligible_at = state?.done_at == null ? null : state.done_at + RETENTION_SECONDS,
         expired = state?.deleted || (eligible_at !== null && now >= eligible_at);
       let published: TicketHeads | undefined;
@@ -488,7 +491,7 @@ async function cleanup_pass(
           reason = 'Ticket is active';
         else if (
           !(await entry_stat(join(path, OWNERSHIP_FILE))) &&
-          // Before day seven only Panels' own checkout or a build cache can change the answer.
+          // Before day seven only Regular Staff' own checkout or a build cache can change the answer.
           // The walk through every served file waits until the folder can go.
           ((!expired &&
             !state.is_backlogged &&

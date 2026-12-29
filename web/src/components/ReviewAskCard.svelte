@@ -2,7 +2,7 @@
   import { command_note } from "../../../server/shared/commandNote";
   import LinkedText from "./LinkedText.svelte";
   import { linkLabels } from "../lib/markdownLinks";
-  import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
+  import { NOT_DONE_UNREACHABLE, reachRegularStaff } from "../lib/connectionSign";
   /** A question, permission ask or key request that waits on the owner, answered from Review.
    *
    * The ask itself is read from the conversation, as the conversation page reads it, and the
@@ -174,7 +174,7 @@
     noteSaved = false;
     try {
       const pressedIn = conversationId;
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       // An answer that waited goes only to the ask it was pressed on, and only while this card shows it.
       if (destroyed || conversationId !== pressedIn || permission?.ask_id !== ask.ask_id) return;
       const { fate } = await answerPermissionAsk(conversationId, ask.ask_id, optionId);
@@ -210,7 +210,7 @@
     noteSaved = false;
     try {
       const pressedIn = conversationId;
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
       const { fate } = await declineUserInput(conversationId, request.request_id);
       if (fate !== "refused") { answered = request.request_id; onAnswered?.(); }
@@ -237,7 +237,7 @@
     try {
       const pressedIn = conversationId;
       const submitted = answers;
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       // Answers that waited go only to the question they were given for, and only while this card shows it.
       if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
       const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
@@ -309,8 +309,6 @@
                     inputAttributes={{ "data-review-ask-own-words": question.question_id }} />
                 </div>
                 {/if}
-              {:else}
-                <p class="ask-note" data-composer-attachment-unavailable>This question only accepts the listed choices. Answer with a listed choice, then attach files in a message.</p>
               {/if}
             </div>
           {/each}

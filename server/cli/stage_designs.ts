@@ -57,7 +57,7 @@ export async function read_design_files(
 
 /**
  * Write a Worker type with all that it needs: its record, and one HTML file for each design.
- * `worker-type save` takes the record back, also in another Panels.
+ * `worker-type save` takes the record back, also in another Regular Staff.
  */
 export async function write_design_files(
   record: Record<string, any>,

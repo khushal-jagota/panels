@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { CLI_COMMAND } from './command_name.ts';
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import type { Writable } from 'node:stream';
@@ -33,7 +34,7 @@ export async function run(
         const { fail_validation } = await import('./http.ts');
         fail_validation(
           invocation,
-          `This terminal runs in a shared ${service} server, and \`panels\` does not run there. Run the command in the chat itself.`,
+          `This terminal runs in a shared ${service} server, and \`${CLI_COMMAND}\` does not run there. Run the command in the chat itself.`,
         );
       }
     }

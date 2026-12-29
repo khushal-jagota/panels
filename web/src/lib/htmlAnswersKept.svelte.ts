@@ -80,7 +80,8 @@ export function hearAnswers(scope: string, page: string, name: string, data: unk
   // The agent can write the same file again with other questions. Then the old answers go.
   const before = pages[key]?.form === form ? pages[key] : undefined;
   const kept: AnswerFields | null = first ? before?.fields ?? null : null;
-  keep(scope, { ...pages, [key]: { title: title.trim() || name, fields: kept ?? fields, initial, form, hidden, sent: before?.sent } });
+  const sent = first || JSON.stringify(before?.fields) === JSON.stringify(fields) ? before?.sent : undefined;
+  keep(scope, { ...pages, [key]: { title: title.trim() || name, fields: kept ?? fields, initial, form, hidden, sent } });
   if (closed && answersText(Object.values(pages)) !== answersIn(scope).text) waitToRead(scope);
   if (first) reply({ panels: "fill", fields: kept, part });
   return true;

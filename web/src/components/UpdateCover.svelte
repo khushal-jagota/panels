@@ -100,13 +100,14 @@
   h1 { margin: 0; font-size: var(--type-review-hero); line-height: 1.1; letter-spacing: var(--tracking-review-hero); }
   h1 :global(.lead) { color: var(--tone-strong); font-weight: 700; }
   h1 :global(.detail) { color: var(--tone-tertiary); font-weight: 600; }
-  .now { display: flex; align-items: center; gap: var(--space-2); height: 18px; margin: 22px 0 0; font-size: var(--type-small); line-height: 18px; color: var(--tone-tertiary); font-variant-numeric: tabular-nums; }
-  .now :global(.what) { flex: 1; min-width: 0; height: 18px; }
+  .now { display: flex; align-items: center; gap: var(--space-2); min-height: 18px; margin: 22px 0 0; font-size: var(--type-small); line-height: 18px; color: var(--tone-tertiary); font-variant-numeric: tabular-nums; }
+  .now :global(.what) { flex: 1; min-width: 0; }
   .time { min-width: 30px; }
-  .spinner { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .spinner { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .reason { margin: 22px 0 0; font-size: var(--type-small); color: var(--tone-tertiary); overflow-wrap: anywhere; user-select: text; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-6); }
   @keyframes frame-in { from { opacity: 0; } }
+  @container (max-height: 600px) { .column { padding-top: 12cqh; } }
   @container (max-width: 720px) { h1 { font-size: var(--type-review-hero-compact); } }
   @media (max-width: 720px) { .sheet { inset: 0; border-radius: 0; } }
   @media (prefers-reduced-motion: reduce) { .frame, .spinner { animation: none; } }

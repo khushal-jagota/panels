@@ -1,4 +1,4 @@
-"""Make every Panels app icon file from one master picture.
+"""Make every Regular Staff app icon file from one master picture.
 
 Usage: python3 scripts/app-icons/make_app_icons.py helmet-95
        python3 scripts/app-icons/make_app_icons.py centered-83-original

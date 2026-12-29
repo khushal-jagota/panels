@@ -1,5 +1,26 @@
 import SwiftUI
 
+private extension EnvironmentValues {
+    @Entry var askPageQuestion: (ActionPresses) -> Void = { _ in }
+}
+
+/// The page keeps the question open even if a refresh removes the entire button group.
+struct PageActionAnswers: ViewModifier {
+    @State private var answering: ActionPresses?
+
+    private var isPresented: Binding<Bool> {
+        Binding { answering?.box?.action.ask != nil } set: { if !$0 { answering?.close() } }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.askPageQuestion, { answering = $0 })
+            .sheet(isPresented: isPresented, onDismiss: { answering = nil }) {
+                if let answering { ActionBox(presses: answering) }
+            }
+    }
+}
+
 /// The buttons of a Manager on its page: the typical buttons, or HTML that draws them. The HTML
 /// only names a saved action.
 struct ActionButtons: View {
@@ -8,6 +29,7 @@ struct ActionButtons: View {
     let holder: PageHolder
     @Environment(AppStore.self) private var store
     @Environment(\.openRoute) private var openRoute
+    @Environment(\.askPageQuestion) private var askPageQuestion
     @State private var presses = ActionPresses()
     private var isPressable: Bool { holder.id.map { store.archivedAt($0) == nil } ?? true }
 
@@ -16,6 +38,9 @@ struct ActionButtons: View {
             .onAppear(perform: connect)
             .onChange(of: actions) { connect() }
             .onChange(of: isPressable) { connect() }
+            .onChange(of: presses.box?.action.ask) { _, question in
+                if question != nil { askPageQuestion(presses) }
+            }
             .onChange(of: presses.done?.answer) { _, answer in
                 guard let answer else { return }
                 Haptics.play(.success)
@@ -96,7 +121,7 @@ private struct DrawnButtons<Instead: View>: View {
 
 private extension ActionPresses {
     func opens(_ stands: @escaping (Box) -> Bool) -> Binding<Bool> {
-        Binding { self.box.map(stands) ?? false } set: { if !$0 { self.close() } }
+        Binding { self.box.map { $0.action.ask == nil && stands($0) } ?? false } set: { if !$0 { self.close() } }
     }
 }
 
@@ -135,10 +160,19 @@ private struct ActionBox: View {
                 Text(reason).foregroundStyle(PanelsTheme.error).modifier(BoxWords())
                 Button("Try again") { presses.go("") }.buttonStyle(ActionButtonStyle()).fixedSize()
             }
-        case .changed(let reason, let said):
-            VStack(alignment: .leading, spacing: 8) {
+        case .changed(let reason, _):
+            if answer.isEmpty {
                 Text(reason).foregroundStyle(PanelsTheme.error).modifier(BoxWords())
-                if !said.isEmpty { Text(verbatim: said).textSelection(.enabled).modifier(BoxWords()).accessibilityIdentifier("action-kept-answer") }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(reason).foregroundStyle(PanelsTheme.error).fixedSize(horizontal: false, vertical: true)
+                    CopyKey(text: answer, label: "Copy answer")
+                    ScrollView {
+                        Text(verbatim: answer).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("action-kept-answer")
+                    }.scrollBounceBehavior(.basedOnSize)
+                }
             }
         case .asks, .runs:
             let runs = box.step == .runs
@@ -181,8 +215,7 @@ private struct ActionBox: View {
         }
     }
 
-    /// The keyboard leaves a popover no room for all that the press sends.
-    private var isSheet: Bool { (presses.box ?? last).map { $0.isClosed && $0.action.ask != nil } ?? false }
+    private var isSheet: Bool { (presses.box ?? last)?.action.ask != nil }
 
     private func go() {
         if presses.box?.action.ask != nil, answer.allSatisfy(\.isWhitespace) { types = true }

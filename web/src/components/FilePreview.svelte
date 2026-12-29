@@ -3,6 +3,7 @@
   import EmbeddedMediaPreview from "./EmbeddedMediaPreview.svelte";
   import { openMediaViewer } from "../lib/mediaViewer.svelte";
   import SkeletonRegion from "./SkeletonRegion.svelte";
+  import LoadingShape from "./LoadingShape.svelte";
   import FileWait from "./FileWait.svelte";
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
   import type { FilePreviewTarget } from "../lib/filePreview";
@@ -126,7 +127,7 @@
 
 <!-- It fills the viewer (FileDocument), because the file has no size yet. -->
 {#snippet fullWait()}
-  <FileWait name={resolved.label} load={`${resolved.href}\n${attempt}`} waiting={waitsForPlayer} onAgain={again} />
+  <FileWait shape={resolved.kind === "image" || resolved.kind === "video" ? resolved.kind : undefined} name={resolved.label} load={`${resolved.href}\n${attempt}`} waiting={waitsForPlayer} onAgain={again} />
 {/snippet}
 
 {#snippet nameLink(href: string | undefined)}
@@ -161,6 +162,7 @@
         <ChatMediaImage href={resolved.href} kind="image" alt={resolved.label}
           preview={chatMedia} {inView} onerror={onMediaError} onSize={size => { loaded = { href: resolved.href, size }; }} />
       {/if}
+      <LoadingShape shape="image" />
     </button>
   {:else if embeddedMedia && resolved.kind === "video"}
     <button type="button" class="file-preview-media file-preview-media--video" data-media-open="video"
@@ -171,6 +173,7 @@
           preview={chatMedia} {inView} onerror={onMediaError} onSize={size => { loaded = { href: resolved.href, size }; }}
           onDuration={seconds => { measuredDuration = { href: resolved.href, seconds }; }} />
       {/if}
+      <LoadingShape shape="video" />
       <span class="file-preview-media-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z" /></svg></span>
       {#if Number.isFinite(duration) && duration > 0}<span class="file-preview-media-duration">{clock(duration)}</span>{/if}
     </button>

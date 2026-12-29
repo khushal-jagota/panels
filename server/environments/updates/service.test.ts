@@ -17,6 +17,7 @@ import { create_release_staging } from './staging.ts';
 import { UntrustedRelease } from '../release/source.ts';
 import { press_deadline_seconds } from './logic/install_deadline.ts';
 import { attempt_body } from './routes.ts';
+import { release_page_view } from './release_page.ts';
 import { WriteAdmission, with_installer_lock } from '../write_admission.ts';
 
 test('a newer offer retains machine failure and recomputes interruption at the press', async () => {
@@ -418,6 +419,22 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     });
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(prepare).not.toHaveBeenCalled();
+    // Risk: the card of the release comes back after a restart, or a new update keeps the old mark.
+    const page = { release: '2', line: 'Calmer reviews.' };
+    const waits = (app_sha = third.to_sha) =>
+      release_page_view(page, new FileUpdateAttemptStore(attempts.path, () => {}).read(), app_sha)!
+        .waits;
+    expect(() => service.release_page_seen(third.attempt_id)).toThrow();
+    expect(waits()).toBe(false);
+    attempts.change(third.attempt_id, new Set(['failed']), (current) => ({
+      ...current,
+      state: 'done',
+    }));
+    expect([waits(), waits('f'.repeat(40))]).toEqual([true, false]);
+    service.release_page_seen(third.attempt_id);
+    expect(waits()).toBe(false);
+    attempts.create({ ...third, attempt_id: 'next', state: 'done' });
+    expect(waits()).toBe(true);
   } finally {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();

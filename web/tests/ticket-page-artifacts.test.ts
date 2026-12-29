@@ -19,7 +19,7 @@ it("reads back each file address that it writes, and decodes retained Manager ad
 });
 
 
-it("resolves Markdown links and chat previews on the same Panels server", () => {
+it("resolves Markdown links and chat previews on the same Regular Staff server", () => {
   const base = "/files/tickets/t_staff000/artifacts/notes/consequences.md";
   for (const [href, path, kind] of [
     ["implementation-evidence.md", "artifacts/notes/implementation-evidence.md", "markdown"],

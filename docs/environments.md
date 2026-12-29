@@ -4,6 +4,8 @@ An environment is one running Regular Staff server with its own state: a databas
 
 A Regular Staff home can run on Linux x86_64 or Apple Silicon. Each platform supports the complete home, including joined machines, attachments, conversations, and updates. The VPS layout below describes one installation.
 
+New homes use `com.regularstaff.home`. Linux uses `~/.local/share/regular-staff-home` and reserves `~/.local/share/regular-staff/` for the desktop app. Setup on a rented server creates the account `regularstaff`. A new Linux join uses `regular-staff-machine` under the account's data directory and starts `regular-staff-machine.service`. A new Mac join uses `~/Library/Application Support/RegularStaffMachine` and `com.regularstaff.machine`. Existing homes and joined computers keep their folders and services through updates and repair.
+
 Live, staging, and Ticket servers on this VPS run as the existing `vps` account. Each has its own directories and launch environment. Provider logins stay in that user's Codex, Claude, and Antigravity homes.
 
 The [Apple review demo](../ops/panels-demo/README.md) runs as a `vps` user service that sees none of the home folder except its own read-only copy, and has no network beyond the socket it is handed. It serves fictional work from a database that resets nightly. The demo has no executor and refuses machine enrollment. Review can read unread message text. Chat can read the recorded output of a finished tool call. Both reads refuse POST, and file downloads stay blocked.
@@ -122,7 +124,7 @@ import { NetworkBoundaryNotIsolated } from './network_isolation_boundary.ts';
 
 try {
   // No payload command: the bundled synthetic probe runs. An arbitrary command would be refused.
-  const outcome = await run_in_loopback_namespace({ payload_env: { PANELS_PROBE_SENTINEL: 'ok' } });
+  const outcome = await run_in_loopback_namespace({ payload_env: { REGULAR_STAFF_PROBE_SENTINEL: 'ok' } });
   if (outcome.timed_out) throw new Error('the check did not finish inside the bounded wait');
   if (outcome.payload_exit !== 0) throw new Error(`the probe exited with ${outcome.payload_exit}`);
   // outcome.boundary holds the verified loopback-only evidence the probe ran behind.

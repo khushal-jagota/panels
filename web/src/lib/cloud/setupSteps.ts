@@ -48,7 +48,7 @@ export function cloudAgent({ signIns }: SetupFacts): string | null {
   return (signIns.find(({ state }) => state === "signed_in") ?? signIns.find(({ kind }) => kind === "address") ?? signIns[0])?.backend_key ?? null;
 }
 
-/** An address that Panels already has. The person can change it. */
+/** An address that Regular Staff already has. The person can change it. */
 export function knownEmail({ accounts, cloudAccounts, signIns }: SetupFacts): string {
   return [...cloudAccounts.map(({ name }) => name), ...accounts.map(({ name }) => name), ...signIns.map(item => item.account_label)].find(name => name?.includes("@")) ?? "";
 }

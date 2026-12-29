@@ -2,9 +2,9 @@
 # Put a Regular Staff home on a Linux server and reach it over Tailscale.
 #
 # Run as root, or with sudo, on a Linux x86_64 server with systemd:
-#   curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
+#   curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
 #
-# It does what ops/mac-home/installation.md asks of a person: a `panels` user, the home
+# It does what ops/mac-home/installation.md asks of a person: a `regularstaff` user, the home
 # install, git, Tailscale and its sign-in, the trusted ingress settings, and Tailscale Serve.
 # It looks at the server first, and changes nothing if a home or something in its way is there.
 # A setup that did not finish leaves a note about the home that it made. The next run continues
@@ -28,10 +28,14 @@
 #   --tailnet SUFFIX      Refuse a tailnet with another MagicDNS suffix.
 set -eu
 
-INSTALLER_URL='https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py'
-KEEP_RUNNING_URL='https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_keep_running.sh'
-HOME_USER=panels
-HOME_SERVICE=com.panels.home.service
+INSTALLER_URL='https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_install.py'
+KEEP_RUNNING_URL='https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_keep_running.sh'
+HOME_USER=regularstaff
+HOME_SERVICE=com.regularstaff.home.service
+HOME_FOLDER=.local/share/regular-staff-home
+EARLIER_USER=panels
+EARLIER_FOLDER=.local/share/panels-home
+EARLIER_SERVICE=com.panels.home.service
 HOME_PORT=8767
 JOB=regular-staff-setup.service
 RUN=/run/regular-staff-setup
@@ -126,7 +130,31 @@ main() {
 
   home_dir=$(getent passwd "$HOME_USER" | cut -d: -f6)
   home_dir=${home_dir:-/home/$HOME_USER}
-  home_root="$home_dir/.local/share/panels-home"
+  home_root="$home_dir/$HOME_FOLDER"
+  mark=installation-unfinished.json
+  broken_install() {
+    [ -d "$1" ] && [ ! -L "$1" ] || return 1
+    [ -f "$1/$mark" ] || [ -z "$(ls -A "$1" | grep -vxF "$mark.new")" ]
+  }
+  # Only an existing installation can select a different account or folder.
+  for account in "$HOME_USER" "$EARLIER_USER"; do
+    directory=$(getent passwd "$account" | cut -d: -f6)
+    [ -n "$directory" ] || continue
+    for name in "$HOME_FOLDER" "$EARLIER_FOLDER"; do
+      candidate="$directory/$name"
+      [ -d "$candidate" ] && [ ! -L "$candidate" ] || continue
+      if [ "$candidate" = "$home_root" ]; then continue; fi
+      if [ -e "$home_root" ] || [ -L "$home_root" ]; then
+        fail home-exists "Setup found both $home_root and $candidate. Check which home you want to use before trying again."
+      fi
+      if [ -f "$candidate/data/planner.db" ] || broken_install "$candidate"; then
+        HOME_USER=$account
+        home_dir=$directory
+        home_root=$candidate
+        if [ "$name" = "$EARLIER_FOLDER" ]; then HOME_SERVICE=$EARLIER_SERVICE; fi
+      fi
+    done
+  done
 
   tailscale_state() {
     tailscale status --json 2>/dev/null | "$python" -c 'import json, sys; print(json.load(sys.stdin).get("BackendState", ""))' 2>/dev/null || true
@@ -345,12 +373,9 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
   # An install that broke off left its mark, or nothing yet. Its home never started. The installer
   # looks at the folder again, and refuses if an install still works or if the folder holds work.
   broken_off=''
-  mark=installation-unfinished.json
-  if [ -d "$home_root" ] && [ ! -L "$home_root" ]; then
-    if [ -f "$home_root/$mark" ] || [ -z "$(ls -A "$home_root" | grep -vxF "$mark.new")" ]; then
-      broken_off=1
-      echo "Remove what an install that broke off left."
-    fi
+  if broken_install "$home_root"; then
+    broken_off=1
+    echo "Remove what an install that broke off left."
   fi
   unfinished=''
   if [ -e "$home_root" ] && [ -z "$broken_off" ] && note_fits; then
@@ -362,7 +387,7 @@ print("ours" if any(name.endswith(":443") for name in config.get("Web") or {}) e
   homes() {
     getent passwd | cut -d: -f6 | sort -u | while read -r folder; do
       if [ -z "$folder" ] || [ "$folder" = / ]; then continue; fi
-      for path in "$folder/.local/share/panels-home" "$folder"/.config/systemd/user/*.stall-watchdog.service; do
+      for path in "$folder/$HOME_FOLDER" "$folder/$EARLIER_FOLDER" "$folder"/.config/systemd/user/*.stall-watchdog.service; do
         if [ -n "$unfinished$broken_off" ]; then
           case "$path" in
             "$home_root" | "$home_dir/.config/systemd/user/${HOME_SERVICE%.service}.stall-watchdog.service") continue ;;
@@ -512,8 +537,11 @@ with socket.socket() as listener:
   report step installing
   if [ -e "$home_root" ] && [ -z "$broken_off" ]; then
     if grep -qs finish_setup "$home_root/app/server/installation/home_control.ts"; then
-      # The home writes the start files that a power loss left out, and starts what does not run.
-      answer=$(printf '{"command":"finish_setup","root":"%s","port":%s}\n' "$home_root" "$HOME_PORT" \
+      # Earlier releases repair only their original default service. A running home
+      # already has its start file, so let it find and start the remaining parts.
+      action=finish_setup
+      if as_home systemctl --user is-active --quiet "$HOME_SERVICE"; then action=turn_on; fi
+      answer=$(printf '{"command":"%s","root":"%s","port":%s}\n' "$action" "$home_root" "$HOME_PORT" \
         | as_home "$home_root/app/node/bin/node" --disable-warning=ExperimentalWarning \
           "$home_root/app/server/installation/home_control_main.ts" | tail -n 1)
       case "$answer" in
@@ -532,7 +560,8 @@ with socket.socket() as listener:
   else
     as_home curl --disable --fail --silent --show-error --location --proto '=https' \
       --proto-redir '=https' --max-time 120 --output "$work/panels_install.py" "$INSTALLER_URL"
-    set -- "$python" "$work/panels_install.py" home
+    # The public installer can still have the defaults of the previous release.
+    set -- "$python" "$work/panels_install.py" home --root "$home_root" --service "${HOME_SERVICE%.service}"
     if [ -n "$broken_off" ]; then set -- "$@" --remove-unfinished; fi
     if [ -n "$time_zone" ]; then set -- "$@" --time-zone "$time_zone"; fi
     # `timeout` passes on the end of a terminal, and the installer cannot undo its work after that.
@@ -689,7 +718,7 @@ sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
   fi
   require_right_account
   require_free_serve
-  # The status arrives on stdin, so root writes nothing into the panels user's folders.
+  # The status arrives on stdin, so root writes nothing into the service user's folders.
   settings_program=$(cat <<'EOF'
 import hashlib, json, os, sys
 action, settings_path = sys.argv[1:]

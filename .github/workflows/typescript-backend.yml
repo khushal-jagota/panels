@@ -3,7 +3,7 @@ name: TypeScript backend checkpoint
 on:
   pull_request:
     branches: [staging, untangled-core, feature/server-and-machine-code, feature/update-rework, feature/mac-fixes]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited, closed]
   push:
     branches: [staging]
   schedule:
@@ -20,17 +20,68 @@ permissions:
   actions: read
 
 jobs:
+  typecheck:
+    name: ${{ github.base_ref == 'staging' && 'typecheck (merged tree)' || 'Select staging checks' }}
+    if: github.event_name == 'pull_request' && github.base_ref == 'staging' && github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      server: ${{ steps.select.outputs.server }}
+      web: ${{ steps.select.outputs.web }}
+      browser: ${{ steps.select.outputs.browser }}
+      desktop: ${{ steps.select.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select checks for the merged changes
+        id: select
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/select-checks.mjs
+      - name: Report unchanged type inputs
+        if: steps.select.outputs.types == 'false'
+        run: echo "Skipped type checks because no type inputs changed." >> "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/typecheck
+        if: steps.select.outputs.types != 'false'
+        with:
+          approved-head: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
+
   server-suite:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    needs: typecheck
+    if: >-
+      ${{ !cancelled() && github.event.action != 'closed' &&
+      (github.event_name == 'push' || github.event_name == 'pull_request') }}
     uses: ./.github/workflows/typescript-backend-server.yml
+    with:
+      scope: ${{ needs.typecheck.outputs.server || 'all' }}
+
+  desktop:
+    needs: typecheck
+    if: >-
+      ${{ !cancelled() && github.event.action != 'closed' && github.base_ref == 'staging' &&
+      needs.typecheck.outputs.desktop != 'false' }}
+    uses: ./.github/workflows/desktop-checks.yml
+    with:
+      ref: ${{ github.sha }}
 
   web-tests:
-    if: github.event_name != 'workflow_dispatch'
+    needs: typecheck
+    if: >-
+      ${{ !cancelled() && github.event.action != 'closed' && github.event_name != 'workflow_dispatch' &&
+      needs.typecheck.outputs.web != 'false' }}
     uses: ./.github/workflows/development-tools.yml
 
   browser:
     name: Browser gates (${{ matrix.backend }}, Node 26)
-    if: github.event_name != 'pull_request' || github.base_ref == 'staging'
+    needs: typecheck
+    if: >-
+      ${{ !cancelled() && github.event.action != 'closed' &&
+      (github.event_name != 'pull_request' || github.base_ref == 'staging') &&
+      needs.typecheck.outputs.browser != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -45,7 +96,7 @@ jobs:
           fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '26'
+          node-version-file: .node-version
       - name: Match the tested merge and tools
         id: proof
         if: github.event_name == 'push' || github.base_ref == 'staging'
@@ -53,12 +104,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/suite-proof.mjs browser
       - name: List the Chromium tests for this change
-        if: steps.proof.outputs.reuse != 'true' && steps.proof.outputs.scope != 'none'
+        if: steps.proof.outputs.reuse != 'true'
         run: |
           echo '### Chromium tests' >> "$GITHUB_STEP_SUMMARY"
           jq -r '.chromium.cases | keys[] | "    " + .' scripts/test-inventory.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Set up and run isolated browser gates
-        if: steps.proof.outputs.reuse != 'true' && steps.proof.outputs.scope != 'none'
+        if: steps.proof.outputs.reuse != 'true'
         env:
           BROWSER_BACKEND: ${{ matrix.backend }}
         shell: bash
@@ -84,9 +135,9 @@ jobs:
             XDG_DATA_HOME="$browser_root/data" XDG_STATE_HOME="$browser_root/state" \
             XDG_RUNTIME_DIR="$browser_root/runtime" \
             PLAYWRIGHT_BROWSERS_PATH="$browser_root/ms-playwright" \
-            PANELS_UI_PROOF_DIR="$browser_evidence/success" \
-            PANELS_TICKET_EVIDENCE_DIR="$browser_evidence/html" \
-            PANELS_E2E_FAILURE_DIR="$browser_evidence/failure" \
+            REGULAR_STAFF_UI_PROOF_DIR="$browser_evidence/success" \
+            REGULAR_STAFF_TICKET_EVIDENCE_DIR="$browser_evidence/html" \
+            REGULAR_STAFF_E2E_FAILURE_DIR="$browser_evidence/failure" \
             BROWSER_EVIDENCE_DIR="$browser_evidence" \
             bash --noprofile --norc -euo pipefail <<'BROWSER' 2>&1 | tee "$browser_evidence/job.log"
           sudo apt-get update
@@ -100,7 +151,7 @@ jobs:
           node_modules/.bin/playwright test
           BROWSER
       - name: Preserve browser evidence
-        if: always() && steps.proof.outputs.reuse != 'true' && steps.proof.outputs.scope != 'none'
+        if: always() && steps.proof.outputs.reuse != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: browser-evidence-${{ matrix.backend }}-node-26
@@ -118,19 +169,18 @@ jobs:
   web-suite:
     # Preserve the required check name and run even when a dependency fails or skips.
     name: web-suite / development tools (ubuntu-24.04)
-    if: always() && github.event_name == 'pull_request'
-    needs: [web-tests, browser]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.action != 'closed' }}
+    needs: [typecheck, web-tests, browser]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
-      - name: Require both web and browser tests
+      - name: Require each selected suite to pass
         env:
           WEB: ${{ needs.web-tests.result }}
           BROWSER: ${{ needs.browser.result }}
-          BASE: ${{ github.base_ref }}
+          EXPECT_WEB: ${{ needs.typecheck.outputs.web == 'false' && 'skipped' || 'success' }}
+          EXPECT_BROWSER: ${{ github.base_ref == 'staging' && needs.typecheck.outputs.browser != 'false' && 'success' || 'skipped' }}
         run: |
-          echo "Web tests $WEB, browser tests $BROWSER"
-          test "$WEB" = success
-          if [[ "$BASE" == staging ]]; then
-            test "$BROWSER" = success
-          fi
+          echo "Web tests $WEB, browser tests $BROWSER. Only suites with changed inputs run on staging requests." >> "$GITHUB_STEP_SUMMARY"
+          test "$WEB" = "$EXPECT_WEB"
+          test "$BROWSER" = "$EXPECT_BROWSER"

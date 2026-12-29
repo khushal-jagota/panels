@@ -112,7 +112,9 @@ function contains_sequence(parts: readonly string[], sequence: readonly string[]
     if (sequence.every((part, index) => parts[start + index] === part)) return true;
   return false;
 }
+/** Two drivers can use one program. Its variables are then names of the first one. */
 function banned_names(drivers: readonly DriverFacts[]): { kind: string; parts: string[] }[] {
+  const taken = new Set<string>();
   return drivers.flatMap((driver) =>
     [
       driver.driver_kind,
@@ -120,8 +122,8 @@ function banned_names(drivers: readonly DriverFacts[]): { kind: string; parts: s
       driver.manifest.home?.environment_name,
       ...(driver.manifest.home?.extra_environment_names ?? []),
     ]
-      .filter((name): name is string => typeof name === 'string')
-      .map((name) => ({ kind: driver.driver_kind, parts: name_parts(name) })),
+      .filter((name): name is string => typeof name === 'string' && !taken.has(name))
+      .map((name) => (taken.add(name), { kind: driver.driver_kind, parts: name_parts(name) })),
   );
 }
 interface Token {

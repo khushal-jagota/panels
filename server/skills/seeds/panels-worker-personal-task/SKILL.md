@@ -29,4 +29,4 @@ Reach or work this stage only after the user explicitly engages the agent. Follo
 
 ## General discipline
 
-Preserve ordinary Panels proposal/acceptance and visibility semantics. A task that needs no agent help remains user-led; do not add reminders, hidden execution state, or extra lifecycle stages.
+Preserve ordinary Regular Staff proposal/acceptance and visibility semantics. A task that needs no agent help remains user-led; do not add reminders, hidden execution state, or extra lifecycle stages.

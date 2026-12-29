@@ -3,7 +3,7 @@
  * then makes the memory, and each screen reads the answer from `/api/meta`.
  *
  * Do not set this to `true` yet. Some repairs must be in and proved first. The Manager
- * "Self-improving Panels" keeps the list and says when it is done.
+ * "Self-improving Regular Staff" keeps the list and says when it is done.
  */
 const SHOWN_TO_EVERYONE = false;
 

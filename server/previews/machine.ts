@@ -15,7 +15,7 @@ import { require_port } from './logic/eligibility.ts';
 import {
   CHANNEL_RETURN_SECONDS,
   CONNECT_SECONDS,
-  RESERVED_PANELS_PORT,
+  RESERVED_REGULAR_STAFF_PORT,
   LIFECYCLE_SECONDS,
   LISTENER_RESTART_SECONDS,
 } from './config.ts';
@@ -77,7 +77,7 @@ export class MachinePreviews {
     if (this.closed) throw new PreviewError('Previews are stopped.', 503);
     const { ticket_id, generation, port } = request;
     if (!/^t_[0-9a-z]+$/.test(ticket_id)) throw new PreviewError('The Ticket ID is invalid.');
-    require_port(port, RESERVED_PANELS_PORT);
+    require_port(port, RESERVED_REGULAR_STAFF_PORT);
     let worktree: string;
     try {
       worktree = await realpath(ticket_worktree(ticket_folder(this.ticket_folders, ticket_id)));

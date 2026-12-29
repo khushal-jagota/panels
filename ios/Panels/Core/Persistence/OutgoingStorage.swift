@@ -65,7 +65,7 @@ import SwiftData
         ownerKey = owner
         conversationID = destination
         askID = work.askAnswer?.request.id
-        answersPage = work.message?.answersPage?.key
+        answersPage = work.message?.answeredPages.first?.key
         finishedSequence = work.finishedSequence
         ownerReadThroughSequence = through
         kind = work.kind.rawValue
@@ -461,8 +461,8 @@ final class OutgoingStore {
                 reasoningEffort: metadata.omitEffort ? nil : message.reasoningEffort,
                 reasoningEffortIsSet: !metadata.omitEffort && message.reasoningEffortIsSet,
                 senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
-                ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence,
-                answersPage: message.answersPage)
+                ownerReadThroughSequence: message.ownerReadThroughSequence, ownerFinishedSequences: message.ownerFinishedSequences, reconcilesSequence: message.reconcilesSequence,
+                answersPage: message.answersPage, answersPages: message.answersPages)
         }
         if let refused = metadata.refusedSequence { work.message?.reconcilesSequence = refused }
         return work

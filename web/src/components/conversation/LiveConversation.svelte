@@ -39,7 +39,7 @@
   import {copyViewReaderAnchor} from "../../lib/conversation/view/copyAnchor";
   import {pageCover,returningConversationAnchor,sayConversationPlace} from "../../lib/pageSwipe/pagePlace.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
-  import { endsOnly } from "../../lib/sendAnswers";
+  import { retryAnswers } from "../../lib/sendAnswers";
   import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import { dropUploads, editableUploadsFromRecorded, RESEND_RECORDED_MESSAGE, uploadsFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
   import { chatAnswersOwner, type ChatAnswersOwner } from "../../lib/chatPages/chatPage";
@@ -62,7 +62,7 @@
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import { get } from "svelte/store";
   import { connectionStatus, onConnected } from "../../lib/liveSocket";
-  import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
+  import { isRegularStaffUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachRegularStaff, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessage } from "../../lib/conversation/sentMessages/fate";
@@ -208,7 +208,7 @@
   let activityUncertain = $derived(machineSilent && cloudLine === null);
   const pickerQuery = createQuery(() => ({
     ...queries.ticketBackends(pickerTicketId ?? "", machineId, locale, startValues),
-    // A Mac Panels cannot reach cannot list its models: the read would only be refused (409)
+    // A Mac Regular Staff cannot reach cannot list its models: the read would only be refused (409)
     // again on every change. It reads when the Mac is back.
     enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !machineSilent
   }), () => queryClient);
@@ -360,12 +360,12 @@
       if (readOnly || recordedIn !== openedId) return false;
       const uncertain = refusedSequence === undefined;
       if (uncertain && (!sendOwner || !messageId)) return false;
-      let answersPage: ComposerSendContext["answersPage"];
+      let answers: ComposerSendContext["answers"];
       if (sendOwner && messageId) {
         try {
           const answer = await readOwnerSend(sendOwner, messageId);
           if ((uncertain && answer?.outcome !== "uncertain") || recordedIn !== openedId) return false;
-          answersPage = answer?.answers_page;
+          answers = retryAnswers(answer);
         } catch { return false; }
       }
       const destination = destinationNow(recordedIn);
@@ -378,7 +378,7 @@
       }
       const sent = !readOnly && recordedIn === openedId && (await send(content.filter(piece => piece.piece === "text"),
         mode, composerSelection, undefined,
-        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads, answersPage }, refusedSequence)) !== "refused";
+        { messageId: mintSentMessageId(), expectedConversationId: destination.expected_conversation_id, uploads, answers }, refusedSequence)) !== "refused";
       if (!sent) dropUploads(uploads);
       return sent;
     }
@@ -853,7 +853,7 @@
       message: { content, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
       runsNow, selection: runSelection, conversationId: conversationTarget
     });
-    const request = { ...body, ...(sendContext?.answersPage && { answers_page: sendContext.answersPage, ...endsOnly(sendContext.answersPage.sequence) }) };
+    const request = { ...body, ...sendContext?.answers };
     // A send behind one still in the destination's line waits its turn, so the order holds.
     const waits = fromComposer || target.lineIsBusy;
     const refusal = await target.submit({
@@ -898,9 +898,9 @@
     if (!sendOwner || readOnly || !target.find(messageId)) return;
     const currentDestination = () => conversationId ?? openedId;
     const startingDestination = currentDestination();
-    // A second press while the first waits for Panels or is still going would send the words twice.
+    // A second press while the first waits for Regular Staff or is still going would send the words twice.
     await pressOnce(`send-again:${messageId}`, async () => { try {
-      await reachPanels(NOT_SENT_UNREACHABLE);
+      await reachRegularStaff(NOT_SENT_UNREACHABLE);
       // A refusal that rules out Try again stops here.
       const message = await target.checkBeforeSendingAgain(messageId);
       if (!message || readOnly || target !== ledger) return;
@@ -915,7 +915,7 @@
         const pieces = requestContent(message);
         const away = (await send(pieces, message.mode,
           selectionToSendAgain(message, pinned), message.displayMessageId ?? message.messageId,
-          { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message), answersPage: message.request?.answers_page })) !== "refused";
+          { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message), answers: retryAnswers(message.request) })) !== "refused";
         if (away) await target.apply({kind: "remove", messageId});
         return;
       }
@@ -932,7 +932,7 @@
   async function stop(): Promise<void> {
     if (readOnly || openedId === null) return;
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       await interruptConversation(openedId);
       void refreshView();
     } catch (error) {
@@ -951,7 +951,7 @@
     if (readOnly || origin === null) return false;
     errorNote = null;
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       const { discarded } = await discardHeldPrompt(origin, heldPromptId, operationId);
       if (origin === openedId) void refreshView();
       return discarded;
@@ -967,7 +967,7 @@
     if (readOnly || openedId === null) return;
     errorNote = null;
     try {
-      await reachPanels(NOT_SENT_UNREACHABLE);
+      await reachRegularStaff(NOT_SENT_UNREACHABLE);
       const promotedMessageId = view?.held_prompts.find(
         (held) => held.held_prompt_id === heldPromptId
       )?.sender_message_id ?? null;
@@ -996,7 +996,7 @@
     busy = true;
     try {
       const pressedIn = openedId;
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       // An answer that waited goes only to the ask it was pressed on.
       if (openedId !== pressedIn || ask?.askId !== askId) return;
       const { fate } = await answerPermissionAsk(pressedIn, askId, optionId);
@@ -1026,7 +1026,7 @@
     busy = true;
     try {
       const pressedIn = openedId;
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       // Answers that waited go only to the question they were given for.
       if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
       const { fate } = await answerUserInput(pressedIn, requestId, answers);
@@ -1060,7 +1060,7 @@
     busy = true;
     try {
       const pressedIn = openedId;
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
       const { fate } = await declineUserInput(pressedIn, requestId);
       askNoteSaved = fate === "saved" ? "decline" : null;

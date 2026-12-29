@@ -209,6 +209,15 @@ export class Brain {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
+  async save_copy() {
+    await renew_copy(this.#options.folder, this.#ready().postgres);
+  }
+  async extract_links() {
+    await this.#ready().gbrain.must(
+      ['extract', 'links', '--source', 'db', '--source-id', 'default', '--json'],
+      { limit_seconds: 180 },
+    );
+  }
   /**
    * GBrain counts a link in the text of a page only after its sweep. The answer has one line for
    * each link back that is missing: the page that needs it, and the page that it must name.
@@ -380,7 +389,7 @@ export class Brain {
     const { gbrain_version: version, database_is_changing } = this.#state!;
     const restored = folder.loads_copy;
     const version_before_update = folder.read_copy_facts(folder.copy_before_update)?.gbrain_version;
-    // The way back of a Panels update: this older GBrain gets the data that it had. Or a stop cut
+    // The way back of a Regular Staff update: this older GBrain gets the data that it had. Or a stop cut
     // off a change of the database, and then only this copy is whole.
     const goes_back =
       !restored &&

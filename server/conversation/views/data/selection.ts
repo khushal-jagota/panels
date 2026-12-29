@@ -5,7 +5,7 @@ import { built_in_driver_of } from '../../../drivers/built_in_manifests.ts';
 import { ConversationEventKind } from '../../events.ts';
 import { conversation_event_payload_from_canonical_json as decode } from '../../record/codec.ts';
 import { PROMPT_OUTCOMES, OUTCOME_KINDS_SQL } from '../../record/data/sender.ts';
-import { launches_subagent, sends_panels_message } from '../../recognized_tool_calls.ts';
+import { launches_subagent, sends_regular_staff_message } from '../../recognized_tool_calls.ts';
 import { event_effect } from '../logic/effects.ts';
 import {
   layout,
@@ -390,7 +390,7 @@ export class Selection {
         sequence: row.sequence,
         created_at: row.created_at,
         subagent,
-        sends_message: payload.kind === 'tool_call_started' && sends_panels_message(payload),
+        sends_message: payload.kind === 'tool_call_started' && sends_regular_staff_message(payload),
         effect: event_effect(payload, subagent),
         settlement_sequence: row.result_sequence ?? null,
         tool_status: row.outcome ?? null,

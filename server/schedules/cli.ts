@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../cli/command_name.ts';
 import { reviewerLabel } from '../shared/identity.ts';
 import type { CommandResult, Invocation } from '../cli/contracts.ts';
 import { send, emit, fail_validation, json } from '../cli/http.ts';
@@ -13,7 +14,7 @@ import type {
   ScheduleGroup,
   ScheduleSummary,
 } from './contracts.ts';
-import { cadence, when, outcome } from './logic/display.ts';
+import { cadence, when, outcome, schedule_status } from './logic/display.ts';
 
 function summary(row: ScheduleSummary) {
   const { zone } = row.timing;
@@ -32,13 +33,9 @@ function summary(row: ScheduleSummary) {
     lines.push(
       '  Last · ' + when(Number(scalar_text(row.last_at)), zone, 'year') + ' · ' + outcome(row),
     );
-  lines.push(
-    row.paused
-      ? '  Off.'
-      : row.next_at === null
-        ? '  No further runs.'
-        : '  Next · ' + when(Number(scalar_text(row.next_at)), zone, 'year'),
-  );
+  const next = row.next_at === null ? null : Number(scalar_text(row.next_at));
+  const status = schedule_status({ ...row, next_at: next }, Date.now() / 1000);
+  lines.push('  ' + (status ?? 'Next · ' + when(next!, zone, 'year')));
   return lines.join('\n');
 }
 function detail(row: ScheduleDetails, show: boolean, account: string | null = null) {
@@ -136,11 +133,12 @@ async function select(inv: Invocation): Promise<Schedule> {
     (row) =>
       row.name === name && (kind == null || row.kind === kind) && (id == null || row.id === id),
   );
-  if (!matches.length) fail_validation(inv, 'No matching schedule. Check panels schedule list.');
+  if (!matches.length)
+    fail_validation(inv, `No matching schedule. Check ${CLI_COMMAND} schedule list.`);
   if (matches.length > 1)
     fail_validation(
       inv,
-      'More than one schedule matches. Supply --kind or --id from panels schedule list --json.',
+      `More than one schedule matches. Supply --kind or --id from ${CLI_COMMAND} schedule list --json.`,
     );
   return matches[0]!;
 }
@@ -178,7 +176,7 @@ export async function run_schedule_command(inv: Invocation): Promise<CommandResu
   const current = action === 'create' ? null : await select(inv);
   if (current && action === 'stop') {
     if (current.kind === 'script' || current.kind === 'chart')
-      fail_validation(inv, 'Use panels schedule off to pause a script or chart.');
+      fail_validation(inv, `Use ${CLI_COMMAND} schedule off to pause a script or chart.`);
     const result = await send(inv, 'DELETE', path);
     return emit(result, v.as_json, 'Stopped · ' + v.name + '\nNo further runs.');
   }

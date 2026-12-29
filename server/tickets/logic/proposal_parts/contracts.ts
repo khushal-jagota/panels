@@ -44,13 +44,13 @@ export interface PartValues {
   readonly [part_id: string]: PartValue;
 }
 
-/** One HTML part of a filed text. The text names it, and Panels keeps the HTML beside the text. */
+/** One HTML part of a filed text. The text names it, and Regular Staff keeps the HTML beside the text. */
 export interface FiledHtml {
   readonly path: string;
   readonly sha256: string;
   readonly byte_count: number;
 }
-/** One image or file of a filed text. Panels keeps its own copy. */
+/** One image or file of a filed text. Regular Staff keeps its own copy. */
 export interface FiledFile {
   readonly path: string;
   readonly stored_file_id: string;
@@ -112,7 +112,7 @@ export const DESIGN_LIMIT_BYTES = 100 * 1024;
 /** A value on the card. Files and HTML have the address that opens them. */
 export type CardValue =
   | string
-  | readonly { readonly caption: string; readonly address: string }[]
+  | readonly { readonly caption: string; readonly address: string; readonly byte_count?: number }[]
   | readonly (readonly string[])[]
   | { readonly address: string }
   | { readonly address: string; readonly name: string; readonly byte_count: number }

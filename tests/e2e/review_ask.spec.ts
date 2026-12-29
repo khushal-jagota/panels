@@ -91,9 +91,15 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
       events: [{ kind: 'UserInputRequested', values: { request: { request_id: 'form-1', can_decline: true, questions: [{
         question_id: 'place', header: 'Place', question: 'Where does it go first?', options: [],
         multi_select: false, allow_other: true, text_only: true,
+      }, {
+        question_id: 'start', header: 'Start', question: 'May it start?',
+        options: [{ label: 'Yes', description: '' }, { label: 'No', description: '' }],
+        multi_select: false, allow_other: false,
       }] } } }],
     });
     await expect(question).toBeVisible();
+    // Choices alone say nothing about files, because no file can go in here.
+    await expect(question.locator('[data-review-ask-question="start"]')).not.toContainText('attach');
     await clock.send('Animation.setPlaybackRate', { playbackRate: 1 });
     const declines: string[] = [];
     page.on('request', (sent) => { if (sent.method() === 'POST' && sent.url().endsWith('/user-input-declines')) declines.push(sent.url()); });

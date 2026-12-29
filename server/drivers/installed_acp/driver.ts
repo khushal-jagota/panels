@@ -8,7 +8,7 @@ export const installed_acp_driver: AgentDriver<null> = {
     label: 'Installed ACP',
     installed_by_person: {
       how: 'An administrator connects it with a settings file on {machine}.',
-      page: 'https://github.com/khushal-jagota/panels/blob/main/docs/conversations.md#connect-an-installed-acp-agent',
+      page: 'https://github.com/regularstaff/regular-staff/blob/main/docs/conversations.md#connect-an-installed-acp-agent',
     },
     machine_named: true,
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
@@ -22,7 +22,7 @@ export const installed_acp_driver: AgentDriver<null> = {
       isolated_directory_name: 'installed-acp',
       skills: { directory: 'skills', form: 'links' },
     },
-    // Panels has no sign-in for a connected agent.
+    // Regular Staff has no sign-in for a connected agent.
     accounts: 'one',
     launcher_environment_names: [],
     status_recipe: {

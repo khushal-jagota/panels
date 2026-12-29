@@ -1,10 +1,10 @@
 /* The iPhone app carries this file too, so test a change there as well. */
-/* Runs in the sealed frame of a card, before the HTML of its writer. It cannot reach Panels: it
+/* Runs in the sealed frame of a card, before the HTML of its writer. It cannot reach Regular Staff: it
  * only sends messages, and the page trusts none of them. A design can hold a part with a frame of
  * its own, so in a design this also speaks for the frames inside. */
 (() => {
   // An HTML file that a message or a proposal carries, opened as a page (`sealed_page.ts`), and the
-  // address of its home. Its page works as in a browser, so this only takes the links inside the page and to Panels.
+  // address of its home. Its page works as in a browser, so this only takes the links inside the page and to Regular Staff.
   const home = document.documentElement.getAttribute("data-panels-file");
   // Without the app around it, nothing can open such a link.
   if (home !== null && parent === top) return;
@@ -12,7 +12,7 @@
   // The file of an agent that asks first. The browser follows no link in it, so the app opens each one.
   const isClosed = document.documentElement.hasAttribute("data-panels-closed");
 
-  // Only a design holds frames that Panels made. HTML in a part can add frames of its own, and this
+  // Only a design holds frames that Regular Staff made. HTML in a part can add frames of its own, and this
   // must not speak for them.
   const isDesign = document.documentElement.hasAttribute("data-panels-design");
   const inner = () => (isDesign ? document.querySelectorAll("iframe[data-panels-frame]") : []);
@@ -61,8 +61,8 @@
   // HTML can move the focus here by itself, so the page must know.
   const isDirect = (event, pressed, down) => event.isTrusted && detailOf(event) > 0 && pressed === down;
 
-  // The frame cannot open a window or a page of Panels, so the page opens the link. Only a direct
-  // press opens a page of Panels. In a file, the browser follows a link to another place itself.
+  // The frame cannot open a window or a page of Regular Staff, so the page opens the link. Only a direct
+  // press opens a page of Regular Staff. In a file, the browser follows a link to another place itself.
   const homes = home === null ? [] : [home, base].map((address) => new URL(address));
   const absolute = (href) => { try { return new URL(href, base).href; } catch { return href; } };
   const isForPage = (href) => {
@@ -109,6 +109,36 @@
   };
   addEventListener("click", openPicture);
   addEventListener("keydown", (event) => { if (keyOf(event) === "Enter" || keyOf(event) === " ") openPicture(event); });
+  // The same picture can stand in more than one place. Enlarge all copies with one read.
+  if (isDesign) {
+    const requested = new Set();
+    presses.port1.onmessage = ({ data }) => {
+      for (const image of document.querySelectorAll(`img[data-panels-preview][data-panels-picture="${data.index}"]`)) {
+        image.removeAttribute("data-panels-preview");
+        image.src = data.src;
+      }
+    };
+    addEventListener("DOMContentLoaded", () => {
+      const watch = new ResizeObserver((entries) => {
+        for (const { target, contentRect } of entries) {
+          if (!target.naturalWidth || !contentRect.width) continue;
+          // A copy at its intrinsic width can be holding an auto-sized slot open too narrowly.
+          if (contentRect.width < target.naturalWidth && contentRect.height < target.naturalHeight &&
+              contentRect.width * devicePixelRatio <= target.naturalWidth &&
+              contentRect.height * devicePixelRatio <= target.naturalHeight) continue;
+          watch.unobserve(target);
+          const index = Number(target.dataset.panelsPicture);
+          if (requested.has(index)) continue;
+          requested.add(index);
+          sayPressed({ original: index });
+        }
+      });
+      for (const image of document.querySelectorAll("img[data-panels-preview]")) {
+        if (image.complete) watch.observe(image);
+        else image.addEventListener("load", () => watch.observe(image), { once: true });
+      }
+    });
+  }
   addEventListener("DOMContentLoaded", () => {
     for (const picture of document.querySelectorAll("img[data-panels-picture]")) {
       if (!pictureOf(picture)) continue;
@@ -149,7 +179,7 @@
   const measure = () => {
     if (!document.body) return;
     const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight) + margins());
-    if (Math.abs(height - last) <= 1 || changes >= 60) return;
+    if (height === last || changes >= 60) return;
     last = height;
     changes += 1;
     send({ panels: "height", height });
@@ -210,7 +240,7 @@
       for (const slider of sliders()) {
         slider.style.setProperty("--at", share(slider, slider.value));
         const marks = slider.nextElementSibling;
-        if (marks?.className !== "panels-marks") continue;
+        if (marks?.className !== "regular-staff-marks") continue;
         marks.style.width = `${slider.offsetWidth}px`;
         marks.style.marginLeft = getComputedStyle(slider).marginLeft;
       }
@@ -219,7 +249,7 @@
     for (const slider of sliders()) {
       if (!slider.list?.options.length) continue;
       const marks = document.createElement("div");
-      marks.className = "panels-marks";
+      marks.className = "regular-staff-marks";
       for (const option of slider.list.options) {
         const mark = document.createElement("span");
         mark.textContent = option.label || option.value;

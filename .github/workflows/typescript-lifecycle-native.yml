@@ -67,9 +67,8 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '26'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Build and admit one executor archive without a service or peer
         shell: bash
         run: |
@@ -170,9 +169,8 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '26'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Install ffmpeg, which the Mac runner does not have
         run: |
           brew install ffmpeg
@@ -216,7 +214,7 @@ jobs:
             PLAN_SERVER_LIFECYCLE_LEASE_PATH="$native_tmp/lifecycle.lock" \
             PLAN_SERVER_URL=http://127.0.0.1:0 PLAN_PORT=0 \
             PLAN_DISPATCH_ENABLED=false PLAN_TEST_MODE=1 \
-            NATIVE_EVIDENCE="$native_evidence" PANELS_NATIVE_HOME_TEST=1 \
+            NATIVE_EVIDENCE="$native_evidence" REGULAR_STAFF_NATIVE_HOME_TEST=1 \
             bash --noprofile --norc -euo pipefail <<'NATIVE' 2>&1 | tee "$native_evidence/job.log"
           native_finish() {
             local native_status=$?

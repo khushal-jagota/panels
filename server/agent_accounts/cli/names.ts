@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../../cli/command_name.ts';
 /** People name an account. The server takes only its ID, so the command looks the name up first. */
 import type { Invocation } from '../../cli/contracts.ts';
 import { fail_validation, send } from '../../cli/http.ts';
@@ -8,7 +9,7 @@ type Body = Record<string, any>;
 /** The machine where the account must be signed in. Null when it is not known yet. */
 type Place = string | null;
 
-const LIST = { recovery: 'panels account list' };
+const LIST = { recovery: `${CLI_COMMAND} account list` };
 
 export async function account_id_for(
   inv: Invocation,

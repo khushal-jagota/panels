@@ -381,6 +381,7 @@ export type ConversationEvent =
   /** The agent in this chat created a Ticket. */
   | Row<"ticket_created", { ticket_id: string; title: string }>
   /** The Manager in this chat drafted its package. */
+  | Row<"manager_created", { manager_id: string; title: string }>
   | Row<"package_drafted", { manager_id: string; title: string }>
   /** The agent in this chat filed a proposal, or approved or sent one back. */
   | Row<"proposal_filed", { ticket_id: string; ticket_title: string; field_label: string }>
@@ -495,11 +496,11 @@ export type BackendSnapshot = {
    *  names are here and their reasoning levels follow. Only the other two are a finished read. */
   model_read?: "pending" | "levels_missing" | "model_refused";
   diagnoses: string[];
-  /** When the machine last answered for this card. Null: not since Panels kept the time. */
+  /** When the machine last answered for this card. Null: not since Regular Staff kept the time. */
   read_at?: string | null;
   /** The last read since then that the machine did not answer. The card is older. */
   refresh_failure?: BackendCardRefreshFailure | null;
-  /** Panels can sign this backend in. The server always sends it. */
+  /** Regular Staff can sign this backend in. The server always sends it. */
   can_sign_in?: boolean;
   /** The machine has no such agent, and Regular Staff can install it there. */
   can_install?: boolean;
@@ -595,6 +596,7 @@ export type OwnerSendBody = {
   /** The stage whose proposal the person was editing. */
   proposal_stage?: import("../../../../server/proposal_editor/contracts").ProposalStage;
   /** The live page that this message answers. The home takes one answer for each page. */
+  answers_pages?: NonNullable<OwnerSendBody["answers_page"]>[];
   answers_page?: { sequence: number; place: number; fields: import("../htmlAnswers").AnswerFields };
 } & SenderMintedPromptFields;
 
@@ -647,6 +649,7 @@ export type OwnerSendOutcome = {
   /** Present when only a new conversation can continue. A retry cannot succeed. */
   saved_session_missing?: true;
   /** The page that a refused or uncertain message answers. A retry must name it again. */
+  answers_pages?: OwnerSendBody["answers_pages"];
   answers_page?: OwnerSendBody["answers_page"];
 };
 

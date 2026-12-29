@@ -6,7 +6,7 @@ const { join } = require('node:path');
 const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 
-const { linuxTailscale, tailscaleIsOn, askTools, isTailscaleAddress, hasTailscaleAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'tailscale.js'));
+const { linuxTailscale, tailscaleIsOn, askTools, isTailscaleAddress, hasTailscaleAddress } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'tailscale.js'));
 
 test('Tailscale addresses are 100.64.0.0/10 and fd7a:115c:a1e0::/48 only', () => {
   for (const address of ['100.64.0.1', '100.118.172.84', '100.127.255.254', 'fd7a:115c:a1e0::5e36:ac55', 'FD7A:115C:A1E0:ab12::1']) {
@@ -53,7 +53,7 @@ test("Tailscale's own tool decides, and an address counts only when no tool answ
 
 // Finding a home. A wrong answer either offers another person's device as "your" home or never
 // finds the home. The devices and account are fictional.
-const { findTailscaleHomes } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'tailscale_homes.js'));
+const { findTailscaleHomes } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'tailscale_homes.js'));
 
 const status = {
   BackendState: 'Running',
@@ -89,7 +89,7 @@ test('setup cannot look when the status is missing, not running, names no accoun
 // Sharing a home on this Mac. Serve that starts before the home trusts only the Tailscale login
 // makes every device on the account its owner, and a wrong plan trusts the wrong login. The
 // account, devices and home are fictional, and no Tailscale or home runs.
-const { sharingPlan, shareHome, TAILSCALE_DNS_SETTINGS } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'home_sharing.js'));
+const { sharingPlan, shareHome, TAILSCALE_DNS_SETTINGS } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'home_sharing.js'));
 
 const home = 'http://127.0.0.1:8790';
 const running = {

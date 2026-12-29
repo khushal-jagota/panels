@@ -22,6 +22,7 @@ import type {
 import { AppValidationError } from './contracts.ts';
 import {
   APP_FORMAT,
+  BUNDLED_NODE_PATH,
   NEVER_LOADED_PACKAGE_FILE,
   PRODUCTION_PACKAGE_EXCLUDED_PATHS,
   unused_in_packages,
@@ -314,6 +315,21 @@ export async function export_app(
   }
   return source_digest;
 }
+// Only new packages need the pin. An older installation must still pass admission on rollback.
+export async function check_packaged_node(root: string, execution: ReleaseExecution) {
+  const expected = (
+    await readFile(new URL('../../../.node-version', import.meta.url), 'utf8')
+  ).trim();
+  const result = await run_release_command(
+    [join(root, BUNDLED_NODE_PATH), '--version'],
+    { timeout_seconds: 30, environment: {} },
+    execution,
+  );
+  const actual = result.stdout.trim();
+  if (actual !== 'v' + expected)
+    throw new AppValidationError(`The package needs Node v${expected} but contains ${actual}`);
+}
+
 export async function build_exported_app(
   source_root: string,
   options: AppBuildOptions,
@@ -336,6 +352,7 @@ export async function build_exported_app(
       require_runtime: options.install_dependencies,
     });
     await validate_public_cli_entrypoint(destination, dependencies.public_cli_entrypoint);
+    if (options.install_dependencies) await check_packaged_node(destination, execution);
     assert_release_execution(execution);
     return manifest;
   }
@@ -354,6 +371,7 @@ export async function build_exported_app(
           ? complete_mac_home_runtime(payload, execution)
           : complete_node_runtime(payload, execution, options.target),
       );
+      await check_packaged_node(payload, execution);
     }
     assert_release_execution(execution);
     await write_app_entrypoints(payload, requested, dependencies, execution);

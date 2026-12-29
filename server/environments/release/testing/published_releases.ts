@@ -18,7 +18,14 @@ interface ReleaseCase {
 }
 const fixture = JSON.parse(
   readFileSync(new URL('./published_releases.json', import.meta.url), 'utf8'),
-) as { release: Json; publication: Json; cases: ReleaseCase[] };
+) as {
+  asset_redirects: { url: string; result: string }[];
+  release: Json;
+  publication: Json;
+  cases: ReleaseCase[];
+};
+
+export const asset_redirects = fixture.asset_redirects;
 
 function changed(base: unknown, change: unknown): unknown {
   if (!is_record(base) || !is_record(change)) return change;

@@ -13,13 +13,13 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync } from "node:cry
 import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
-const repository = "khushal-jagota/panels";
+const repository = "regularstaff/regular-staff";
 const environment = "linux-update-signing";
 const secret = "LINUX_UPDATE_SIGNING_KEY";
 const root = "repos/" + repository;
 const settings = root + "/environments/" + environment;
 const keyPath = "desktop/src/updates/linux_public_keys.json";
-const access = "Install gh if needed, then run gh auth login with a GitHub account that can manage environments and secrets for khushal-jagota/panels.";
+const access = "Install gh if needed, then run gh auth login with a GitHub account that can manage environments and secrets for regularstaff/regular-staff.";
 const unknown = "I cannot check the Linux signing settings. Ask the Manager to check them.";
 const reserve = process.argv[1] === "--reserve";
 const publicPart = key => createPublicKey(key).export({ type: "spki", format: "der" }).toString("base64");

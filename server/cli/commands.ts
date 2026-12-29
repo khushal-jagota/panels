@@ -1100,6 +1100,24 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     argument('name', '[NAME]', text, {}),
     json_output(),
   ]);
+  command('memory report', 'Show what a load included or skipped.', [
+    argument('load', '<LOAD>', text, { required: true }),
+    json_output(),
+  ]);
+  command('memory preview', 'Check a folder of past work without saving it.', [
+    argument('folder', '<FOLDER>', text, { required: true }),
+    json_output(),
+  ]);
+  command(
+    'memory confirm',
+    'Confirm the private words check for this exact set. Only a Manager or The Boss can do this.',
+    [
+      argument('folder', '<FOLDER>', text, { required: true }),
+      argument('digest', '<SHA256>', text, { required: true }),
+      argument('report', '<REPORT>', text, { required: true }),
+      json_output(),
+    ],
+  );
   command('memory use', 'Run one command of GBrain with its fields as a JSON object.', [
     argument('name', '<NAME>', text, { required: true }),
     json_input(),
@@ -1723,7 +1741,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'structure preview',
-    'Check a structure file, draw its card on web and phone, and show the text for the agent.',
+    'Check a structure file, draw its card on web and phone, count phone screens, and show the text for the agent.',
     [
       option('input_json', '--input-json <FILE>', readable_file, {
         description:

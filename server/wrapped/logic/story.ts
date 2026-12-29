@@ -49,18 +49,21 @@ export function read_story(answer: string): Story {
   return {
     opening: words(opening),
     ending: words(ending),
-    screens: list(screens).map((item) => {
-      const { fact, scene, lines, remarks } = fields(item);
-      return {
-        fact: words(fact),
-        scene: words(scene) as Screen['scene'],
-        lines: list(lines).map((line) => {
-          const { size, text } = fields(line);
-          return { size: words(size) as Line['size'], text: words(text) };
-        }),
-        ...(scene === 'hits' && { remarks: list(remarks).map(words) }),
-      };
-    }),
+    screens: list(screens)
+      .map((item) => {
+        const { fact, scene, lines, remarks } = fields(item);
+        return {
+          fact: words(fact),
+          scene: words(scene) as Screen['scene'],
+          lines: list(lines).map((line) => {
+            const { size, text } = fields(line);
+            return { size: words(size) as Line['size'], text: words(text) };
+          }),
+          ...(scene === 'hits' && { remarks: list(remarks).map(words) }),
+        };
+        // The later screens can name the character, so its own screen comes first.
+      })
+      .sort((a, b) => Number(b.fact === 'character') - Number(a.fact === 'character')),
     type: {
       name: words(person.name),
       because: list(person.because).map(words),
@@ -103,11 +106,20 @@ export function faults_of(story: Story, facts: MonthFacts): Fault[] {
     if (/[!—–]|\p{Extended_Pictographic}/u.test(rest))
       wrong(`has an exclamation mark, a dash or an emoji: ${text}`);
   };
-  check('opening', 'opening', story.opening, LIMITS.opening);
+  if (story.opening) check('opening', 'opening', story.opening, LIMITS.opening);
+  const character = facts.facts.find(({ id }) => id === 'character')?.values.character;
+  if (character && fill(story.opening, facts).toLowerCase().includes(character.toLowerCase()))
+    faults.push({
+      at: 'opening',
+      says: 'opening names the character. Its own screen tells it first. Write another line, or leave the opening empty.',
+    });
   check('ending', 'ending', story.ending, LIMITS.ending);
   const screens = screens_for(facts.facts);
   if (story.screens.length !== screens)
     faults.push({ at: 'screens', says: `There must be exactly ${screens} screens.` });
+  for (const { id, must } of facts.facts)
+    if (must && !story.screens.some(({ fact }) => fact === id))
+      faults.push({ at: 'screens', says: `${id} must be a screen.` });
   const seen = new Set<string>();
   for (const { fact: id, scene, lines, remarks } of story.screens) {
     const wrong = (says: string) => faults.push({ at: id, says: `${id} ${says}` });
@@ -125,6 +137,10 @@ export function faults_of(story: Story, facts: MonthFacts): Fault[] {
         check(id, `${id}, ${size}`, text, LIMITS[size]);
       else wrong(`has a line of the size ${size}.`);
     }
+    const counted = /“([^/”][^”]*)”/.exec(fact.tile[1])?.[1];
+    const title = straight(fill(lines.find(({ size }) => size === 'title')?.text ?? '', facts));
+    if (counted && /[“"]/.test(title) && !title.includes(straight(counted)))
+      wrong(`has a title that quotes other words than the ones it counts: “${counted}”.`);
     if (scene !== 'hits') continue;
     if (remarks?.length !== 5) wrong('needs five remarks.');
     for (const remark of remarks ?? []) check(id, `${id}, remark`, remark, LIMITS.remark);
@@ -165,7 +181,7 @@ export function without_faults(story: Story, facts: MonthFacts): Story | null {
   const because = story.type.because.filter(alone).slice(0, 3);
   if (screens.length < ENOUGH_SCREENS || because.length === 0) return null;
   return {
-    opening: at.has('opening') ? 'Here is what happened.' : story.opening,
+    opening: at.has('opening') ? '' : story.opening,
     ending: at.has('ending') ? `That was ${facts.name}.` : story.ending,
     screens: screens.slice(0, screens_for(facts.facts)),
     type: { ...story.type, because },
@@ -176,7 +192,7 @@ export function without_faults(story: Story, facts: MonthFacts): Story | null {
 export function as_read(story: Story, facts: MonthFacts): string {
   const say = (text: string) => fill(text, facts);
   return [
-    `Cover: ${say(story.opening)}`,
+    `Cover: ${say(story.opening) || 'no line'}`,
     ...story.screens.map(({ fact, scene, lines, remarks }) => {
       const answers = remarks ? ` Remarks: ${remarks.map(say).join(' | ')}` : '';
       return `[${fact}, ${scene}] ${lines.map(({ text }) => say(text)).join(' / ')}${answers}`;
@@ -189,10 +205,12 @@ export function as_read(story: Story, facts: MonthFacts): string {
 /** Finds the titles of jobs and the names of the home in a text. */
 function names_in(facts: MonthFacts) {
   const titles = new Set(
-    facts.facts.flatMap(({ values, draws }) => [
-      ...Object.values(values).flatMap((value) => /^“(.+)”$/s.exec(value)?.[1] ?? []),
-      ...((draws.titles as string[] | undefined) ?? []),
-    ]),
+    facts.facts
+      .filter(({ quotes_talk }) => !quotes_talk)
+      .flatMap(({ values, draws }) => [
+        ...Object.values(values).flatMap((value) => /^“(.+)”$/s.exec(value)?.[1] ?? []),
+        ...((draws.titles as string[] | undefined) ?? []),
+      ]),
   );
   for (const title of facts.titles) titles.add(title);
   // The longest one first, because a title can stand inside another one. Two words or more are a
@@ -242,16 +260,16 @@ function name_keeper(facts: MonthFacts) {
 
 const TILES = 6;
 /** The page as the home saves it. The person can delete a Ticket later, and the page still opens. */
-export function finished_page(story: Story, facts: MonthFacts, seed: number): WrappedPage {
+export function finished_page(story: Story, facts: MonthFacts): WrappedPage {
   const { names, keep, screen: new_screen } = name_keeper(facts);
   const speaker = () => {
     const without_names = new_screen();
     return (text: string) => without_names(fill(text, facts));
   };
   const say_type = speaker();
-  const drawn = ({ draws, values }: MonthFacts['facts'][number]) => {
+  const drawn = ({ draws, values, quotes_talk }: MonthFacts['facts'][number]) => {
     const { titles } = draws as { titles?: string[] };
-    if (!titles) return draws;
+    if (!titles || quotes_talk) return draws;
     const shared = (i: number) => (i === 0 ? values.thing! : `${values.thing} again`);
     return { ...draws, titles: titles.map((title, i) => keep(title, shared(i))) };
   };
@@ -261,7 +279,8 @@ export function finished_page(story: Story, facts: MonthFacts, seed: number): Wr
     month: facts.month,
     name: facts.name,
     staff: facts.staff,
-    seed,
+    seed: facts.seed,
+    ...(facts.character && { character: facts.character }),
     opening: speaker()(story.opening),
     ending: speaker()(story.ending),
     screens: story.screens.map((screen) => {
@@ -282,9 +301,9 @@ export function finished_page(story: Story, facts: MonthFacts, seed: number): Wr
     },
     tiles: [
       [finished!.value, finished!.label] as [string, string],
-      // The list of messages stands on its own screen, so it needs no tile.
+      // The list of messages and the character stand on their own screens, so they need no tile.
       ...story.screens
-        .filter(({ scene }) => scene !== 'hits')
+        .filter(({ fact, scene }) => scene !== 'hits' && fact !== 'character')
         .map(({ fact }) => fact_of(fact).tile)
         .map(([value, label]): [string, string] => [value, speaker()(label)]),
     ].slice(0, TILES),

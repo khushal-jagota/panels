@@ -92,7 +92,7 @@ export interface TargetFacts {
 
 /** Resolve the affected record, never the role allowed to perform the operation.
  * null means a public read or a request made in the caller's own name.
- * A write without a narrower target acts on Panels. */
+ * A write without a narrower target acts on Regular Staff. */
 export function commandTarget(
   method: string,
   route: string,
@@ -121,7 +121,8 @@ export function commandTarget(
   // A Manager can save a Worker type. The rule to ask the User first is for the agent.
   if (family === 'worker-types' && method === 'POST' && actor.kind === 'manager')
     return owned(actor);
-  // An agent reads and writes the memory in its own name. The settings of the memory act on Panels.
+  // An agent reads and writes the memory in its own name. The settings of the memory act on Regular Staff.
+  if (route === '/api/memory/past-work' && method === 'POST') return owned(actor);
   if (family === 'memory' && section === 'commands' && !read) return owned(actor);
   if (family === 'tickets') {
     const id = params.ticket_id;

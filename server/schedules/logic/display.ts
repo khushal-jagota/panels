@@ -24,6 +24,24 @@ export function when(at: number, zone: string, style: 'weekday' | 'date' | 'year
   }).format(at * 1000);
   return date + ' at ' + time;
 }
+export function schedule_status(row: ScheduleSummary, now: number) {
+  if (!row.paused && row.next_at === null) return 'No further runs.';
+  if (row.manager_state) {
+    const action = row.manager_state === 'archived' ? 'Restore' : 'Unsettle';
+    const reason = `The Manager is ${row.manager_state}.`;
+    if (row.next_at !== null && row.next_at <= now && 'once' in row.timing.repeat)
+      return (
+        reason +
+        ' This one-time run will be skipped. ' +
+        action +
+        ' the Manager and choose a new time.'
+      );
+    return (row.paused ? 'Off. ' : '') + reason + ' ' + action + ' it to resume schedules.';
+  }
+  if (row.paused) return 'Off.';
+  return row.next_at !== null && row.next_at <= now ? 'Due.' : null;
+}
+
 export function outcome(row: ScheduleSummary) {
   if (!row.result) return '';
   return {

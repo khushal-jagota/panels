@@ -15,7 +15,7 @@ Your Mac can work too. Say yes when the app asks "Should agents work on this Mac
 
 ## A cloud computer for one task
 
-One task can have a computer of its own in the cloud. Say: "Run this task in the cloud." Regular Staff makes the computer, and it goes away when the task is done. If you close your laptop, it goes on for a time with the step that is running, and the next step starts when your laptop is open again. See [[Cloud computers]].
+One task can have a computer of its own in the cloud. Say: "Run this task in the cloud." Regular Staff makes the computer, and it goes away when the task is done. If you close your laptop, it goes on for a time with the step that is running, and the next step starts when your laptop is open again. See [[Cloud computers]]. With a Claude or ChatGPT plan, a task can also use the computers of Anthropic or OpenAI. See [[Claude's cloud and Codex Cloud]].
 
 ## On your Mac
 

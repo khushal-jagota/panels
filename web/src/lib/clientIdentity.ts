@@ -66,7 +66,7 @@ export function clientIdentityHeaders(headers?: HeadersInit): Record<string, str
 }
 
 /**
- * Explicit Panels fetch boundary. External file links receive no device identity.
+ * Explicit Regular Staff fetch boundary. External file links receive no device identity.
  *
  * Every request has a time limit. A request that names no limit gets the ordinary one.
  * At the limit the request ends with a `RequestLimitError`.
@@ -117,7 +117,7 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
       const url = new URL(input, location.href);
       path = url.pathname;
       local = url.origin === location.origin && /^\/(api|files)(\/|$)/.test(path);
-    } catch { /* External requests do not wait on Panels admission. */ }
+    } catch { /* External requests do not wait on Regular Staff admission. */ }
   }
   // After this browser erased itself, nothing more reaches the home, uploads included.
   if (local && isRemovedHere()) return removedAnswer();

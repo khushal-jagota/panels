@@ -7,7 +7,7 @@ A release is built and checked once as sealed packages for Linux and Apple Silic
 A release pull request into `main` builds and checks the packages. The [check list](../scripts/release-prep/README.md#choose-checks-for-the-release-pull-request) starts with suggestions from the files changed since the last release. Review and correct them before opening the pull request. The final selection is explicit even when no extra checks apply. A change to installs, updates, packages or stored data selects the installed upgrade on each affected platform. A failed or skipped selection blocks publication.
 
 ```text
-staging PR → server, web and browser suites
+staging PR → selected checks
 staging push → server, web and browser suites + production startup
 PR into main → staging upgrade report + native builds and startup checks + selected checks
 merged main → match the checked record → sign and check Mac package → publish
@@ -25,13 +25,11 @@ The publisher also checks the committed [iOS review](ios-compatibility.md). GitH
 
 ## Daily checks
 
-On staging pull requests, the merged-tree job checks types and approval for test limits. The server and web jobs still count cases before and after the tests. The required web result waits for both the web tests and Chromium. Each passing suite records its inputs for two days.
+On a pull request into staging, [check selection](../scripts/check-scope.mjs) compares the merged files with the base and runs the checks that use those files, including shared inputs and test fixtures. Unknown changes run all checks, and each required check reports why it skipped work.
 
-After a merge, the job summary links to the passing run if the latest pull request run from this repository passed with the same tree, parents, runner image, Node and npm. The server also requires the same released database history and machine protocol baseline. Missing or different evidence runs the suite. Production startup runs independently.
+On staging pull requests, a new push, a close or a merge stops the previous run. Release qualification ignores close events so publication can verify the latest qualification. The web result requires every selected web and browser suite to pass. After a merge, staging accepts a full passing suite for the same merged tree, parents, runner image and tools. Server checks also require the same main revision and release history. Staging runs every missing or partial suite in full.
 
-[Check selection](../scripts/check-scope.mjs) compares the test merge with its base. Documentation, site files, tests and a few independent app changes can run smaller suites. Server imports, repeated message delivery, site generation, types, test limits and early counts still run. The job summary names the selected scope. Deletions, renames, shared changes and unknown inputs get all checks. A push without matching evidence also runs everything.
-
-For all three suites on the same pull request revision, open **TypeScript backend checkpoint** in Actions and choose **Re-run all jobs**, or run `gh run rerun RUN_ID`. On a retry, each restarted suite runs in full. Retrying failed jobs alone restarts only those jobs and their dependents.
+For all three suites on the same pull request revision, open **TypeScript backend checkpoint** in Actions and choose **Re-run all jobs**, or run `gh run rerun RUN_ID`. A full retry selects all suites. Retrying failed jobs alone restarts only those jobs and their dependents.
 
 Nightly checks run the server on both supported test runtimes, the web and browser suites, and the native Linux and Mac checks. GitHub reads schedules from the default branch. The native jobs use one staging commit. A successful scheduled run for the same staging and main commits covers both platforms until its record expires in 30 days. Manual checks always run.
 
@@ -43,6 +41,10 @@ All four packages (the home and the machine code, for Linux and the Mac) get the
 
 The build of the home and of the Linux machine code also bundles the `panels` command into one file, `server/cli/bundled_command.mjs`, so that a short command starts fast. `bin/panels` starts it only if its digest matches. If the file is missing, damaged or from another build, the command runs from its source. `serve`, `restart`, `stalls`, `environment` and `executor` always run from the source.
 
+Each package has both `bin/panels` and `bin/staff`. The latter runs its neighbor and asks for help under the name `staff`. A machine puts its runtime commands before account tools and reports `staff_command` on its lease only after it finds the executable pair. A joined Mac also has both commands in its manual console folder.
+
+A home adds `~/.local/bin/staff` only when it owns the shared `panels` command. Both run the selected app through `app/bin/panels`. If the installer restores an older app, both names still work and the old app shows its original help. A later update can reuse the same files. Setup and updates leave a different `staff` command alone.
+
 The host supplies the system libraries in the release's runtime contract, media tools such as `ffprobe`, and credentials. Credentials, data and logs stay outside the release, so replacing the app does not replace them. A home without `ffprobe` still takes pictures and videos, without their size, and the message box says how to install it. Conversations use owner-maintained agent CLIs that an app update does not change ([Conversations](conversations.md)).
 
 The release holds no agent. An older release carried Claude Code and Codex, and [the update keeps those copies](conversations.md#agents-from-an-older-release).
@@ -51,7 +53,7 @@ The release holds no agent. An older release carried Claude Code and Codex, and 
 
 Four parts choose a release: the installer script, the updater, the server move and the setup in the Mac app. They follow the same rules:
 
-- The release comes from the repository `khushal-jagota/panels`. Its `publication.json` proves a push to `main` that `publish-typescript-release.yml` built, and names each package file on the release. The updater, the move, the script and the Mac app find that repository by its permanent GitHub ID.
+- The updater asks GitHub for releases by repository number `1308911820`. The release link gives the current name. Only on this numbered list can a publication also name `regularstaff/regular-staff` or `khushal-jagota/panels` after a move. Service files retain that spelling so an older home still reads the numbered list after rollback. Homes also recognize `khushal-jagota/headroom` in service files only. The source and publishing records must agree on the name at publication. Its `publication.json` proves a push to `main` that `publish-typescript-release.yml` built, and names each package file on the release. The updater, the move, the script and the Mac app find that repository by its permanent GitHub ID.
 - The newest publication date on any page wins, if that release has a package for this system. Otherwise the next one is checked. The server move and `--revision` ask for one exact revision.
 - A release on the way that fails a check stops the choice, so nothing installs. The server then says why in its update status.
 - Each redirect stays on HTTPS, and a saved GitHub token goes only to GitHub's API.
@@ -59,14 +61,16 @@ Four parts choose a release: the installer script, the updater, the server move 
 
 The updater and the move share `server/environments/release/published_releases.ts`. The script and the Mac app cannot import it. `server/environments/release/testing/published_releases.json` holds fictional releases and fixed files with the expected answers, and the tests of each part read it. A rule change therefore starts with a case there.
 
+A new home or joined computer uses the current folder and service names in [the installation names](../server/installation/names.ts). The app, installer and server also recognize future names. They check both locations before a new installation or move. Updates and recovery use the selected installation. A folder name alone never authorizes removal.
+
 **A first install needs no release list.** GitHub gives its list only some times in an hour to one internet address, and an office or a data center shares one address. The installer script, a machine join and the setup in the Mac app therefore first read a file at a fixed address. The permanent GitHub release `installation-files` holds a copy of each release's `publication.json` under its commit, and the newest one as `newest.json`. A join asks for the commit of its home. The others ask for the newest.
 
-- The identity checks are the same as above. The package comes from the address that contains the release's tag and the file name, so GitHub can give only that file of that release. Its hash must match.
+- For both the file and the ZIP, GitHub must redirect to its release asset host with repository number `1308911820` in the path. GitHub does not guarantee this format. If the format is unknown, the installer discards the response and asks for the list by number. If the number differs, the installer stops. The package comes from the address that contains the release's tag and the file name, so GitHub can give only that file of that release. Its hash must match.
 - An install does not see which commit the tag points to. The publisher checks that, and only then writes the files.
 - If GitHub gives no file or no package, or if the release has no package for the system, the install uses the list with all its checks. Releases from before these files take this way.
 - If the file or the package fails a check, the install stops. It never goes on to the list.
 - "Newest" follows the order of the builds on `main`, so a second run of an older build does not go back.
-- The fixed address contains the name `khushal-jagota/panels`. Keep that name on GitHub. If another person gets it, the Mac apps that people already have trust the files of that person.
+- Keep control of `regularstaff/regular-staff`. The install command and setup scripts use that address before the release checks run.
 
 The updater and the server move use only the list. `installation-files` is a pre-release and never the latest release, and every reader of the list skips it. The [release guide](../scripts/release-prep/README.md#withdraw-a-release) says how to withdraw a release.
 
@@ -108,7 +112,7 @@ The archive digest detects damage after a write. If something wrote into the ins
 
 The macOS desktop app has its own workflow, separate from the home's publication. On a push to `main` that changes the app, its screens or the server, or on a manual run, a GitHub-hosted Mac builds it, signs it with the Developer ID of the Blue Door Labs team and the hardened runtime, and sends it to Apple for notarization. Then it staples Apple's ticket to the app and checks the result with Apple's own tools, so that a Mac opens the download with no warning. For each branch, one run works at a time and only the newest one waits, so a newer push replaces a run that has not started. The signing certificate and the notarization key are repository secrets, set once ([steps](../ops/desktop/signing.md)). The run keeps the signed zip as the `panels-desktop-mac` artifact for 30 days. The CI run number sets its version, `0.0.<run>`.
 
-`desktop-staging.yml` calls the same build for staging: once each night, and on a push to staging that changes `desktop/` or one of the two workflow files. It builds the newest staging commit, or nothing if that commit already has a good build. GitHub reads the nightly schedule from `main`. The Linux checks of the app run in the same build, and on each pull request that touches the app, its screens or the server. The publication on `main` builds and checks its own app and never uses a staging build. If a night fails, GitHub emails only the account that last edited the schedule, and the next night tries again.
+`desktop-staging.yml` calls the same build for staging: once each night, and on a push to staging that changes `desktop/` or one of the three desktop workflow files. It builds the newest staging commit, or nothing if that commit already has a good build. GitHub reads the nightly schedule from `main`. The Linux checks of the app run in the same build, and on each pull request that touches the app, its screens or the server. The publication on `main` builds and checks its own app and never uses a staging build. If a night fails, GitHub emails only the account that last edited the schedule, and the next night tries again.
 
 ## The private route
 

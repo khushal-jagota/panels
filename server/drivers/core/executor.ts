@@ -23,7 +23,13 @@ export interface HomeSignInOnMachine {
   /** Asks the home first if this machine holds no secret now. */
   check(): Promise<HomeSignInOnMachine['state']>;
 }
+export interface ShellCommands {
+  readonly panels_command: boolean;
+  readonly staff_command: boolean;
+  readonly non_login_path?: string;
+}
 export interface ExecutorDriverHost {
+  readonly shell_commands?: ShellCommands;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly panels_server_url: string;
   readonly child_processes: OwnedChildProcesses;

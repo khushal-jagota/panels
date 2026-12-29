@@ -1,4 +1,4 @@
-/** What the User saw of each proposal. Panels clears these files after seven days. */
+/** What the User saw of each proposal. Regular Staff clears these files after seven days. */
 import { clean_text } from '../secrets.ts';
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';

@@ -38,7 +38,7 @@
   import ChiefConversation from "../components/ChiefConversation.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import LazyRegion from "../components/LazyRegion.svelte";
-  import { pageOf, readPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
+  import { pageOf, readPage, warmManagerPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
   import WorkspaceRailCard from "../components/WorkspaceRailCard.svelte";
   import ManagerRetirementDialog, { provideManagerDeletion } from "../components/ManagerRetirementDialog.svelte";
   import { archiveFailures, forgetArchived, leavingManagers } from "../lib/managers/archive.svelte";
@@ -301,27 +301,25 @@
       railHiddenBefore = hidden;
     });
   });
-  let ticketReadTimer: ReturnType<typeof setTimeout> | undefined;
-  onDestroy(() => clearTimeout(ticketReadTimer));
+  let pageReadTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(pageReadTimer));
   function readPageAhead(event: PointerEvent | FocusEvent): void {
     const target = event.target as Element;
-    const link = target.closest<HTMLAnchorElement>("a[data-ticket-id]");
-    const ticketId = link?.dataset.ticketId;
-    if (link && ticketId) {
-      if (event.type !== "focusin" && event.relatedTarget instanceof Node && link.contains(event.relatedTarget)) return;
-      clearTimeout(ticketReadTimer);
-      const read = () => readPage({ markedTicketId: ticketId, openManagerId: null, chiefMarked: false }, navigation);
-      if (event.type === "focusin") read();
-      if (event.type === "pointerover") ticketReadTimer = setTimeout(() => {
-        if (link.isConnected) read();
-      }, RAIL_HOVER_ENTER_MS);
-      return;
-    }
+    const link = target.closest<HTMLElement>("a[data-ticket-id], .item-head");
+    if (!link || (event.type !== "focusin" && event.relatedTarget instanceof Node && link.contains(event.relatedTarget))) return;
+    clearTimeout(pageReadTimer);
     if (event.type === "pointerout") return;
-    const head = target.closest(".item-head");
-    const managerId = head?.closest<HTMLElement>("[data-manager]")?.dataset.manager;
-    const chiefMarked = head?.hasAttribute("data-chief-destination") === true;
-    if (managerId || chiefMarked) readPage({ markedTicketId: null, openManagerId: managerId ?? null, chiefMarked }, navigation);
+    const markedTicketId = link.dataset.ticketId ?? null;
+    const openManagerId = markedTicketId ? null : link.closest<HTMLElement>("[data-manager]")?.dataset.manager ?? null;
+    const chiefMarked = link.hasAttribute("data-chief-destination");
+    if (!markedTicketId && !openManagerId && !chiefMarked) return;
+    const read = () => readPage({ markedTicketId, openManagerId, chiefMarked }, navigation);
+    if (event.type === "focusin") read();
+    else pageReadTimer = setTimeout(() => {
+      if (!link.isConnected) return;
+      if (markedTicketId) read();
+      else warmManagerPage(navigation, openManagerId ? { kind: "manager", id: openManagerId } : { kind: "chief", id: "chief" });
+    }, RAIL_HOVER_ENTER_MS);
   }
   let busyItem = $state<string | null>(null);
   let settleError = $state("");

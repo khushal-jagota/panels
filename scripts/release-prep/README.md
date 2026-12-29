@@ -19,6 +19,14 @@ If no extra check applies, use `Release checks: none`.
 A missing, repeated or unknown choice blocks qualification. An edit to the description starts a new run.
 For a manual rehearsal, enter the same list or `none` in the workflow input.
 
+## Put in the page of the release
+
+The check stops a release pull request that brings no new page and does not say why. [What has changed](../../docs/what-has-changed.md) tells where the page goes. Try it before you open the pull request:
+
+```sh
+python3 server/environments/release/testing/check_release_page.py origin/main
+```
+
 ## Retry an interrupted release check
 
 For a confirmed runner or checkout interruption on the current release pull request, use **Re-run failed jobs** in the original run. For a single interrupted job, use `gh run rerun RUN_ID --job JOB_ID` with its numeric job ID. GitHub keeps successful outputs and runs dependents again. Check the original cause before a retry. Investigate test failures.
@@ -76,7 +84,7 @@ Set `CANDIDATE_SHA` (`readiness.py`, `snapshot_flow.py`, `update_from_live.py`),
 
 ## Keep the copy safe
 
-Create a mode-0700 .release-checks folder in the checkout. In a private Linux network namespace run `python3 -I scripts/release-prep/copy_and_sanitize.py ROOT ROOT/report.json --live`. Use a new absolute child path for ROOT. For a fixture, replace --live with the absolute path of a sibling containing the fictional data. Test both schemas with `python3 -I scripts/release-prep/private_backup_test.py OLD_SCHEMA NEW_SCHEMA` in the same isolation. The separate measurement harness keeps its existing two arguments and pre-created root.
+Create a mode-0700 .release-checks folder in the checkout. In a private Linux network namespace run `python3 -I scripts/release-prep/copy_and_sanitize.py ROOT ROOT/report.json --live`. Use a new absolute child path for ROOT. For a fixture, replace --live with the absolute path of a sibling containing the fictional data. Test both schemas with `python3 -I scripts/release-prep/private_backup_test.py OLD_SCHEMA NEW_SCHEMA` in the same isolation. The separate measurement harness keeps its existing two arguments and pre-created root. If the script fails or is stopped before the copy is clean, a second process removes the copy. After a power cut, the next run from the same checkout removes it first.
 
 - Run `copy_and_sanitize.py` before the first private startup. Recipient recovery can resume a delivery even when dispatch is off. Check the sanitized row counts and foreign keys.
 - The sanitizer keeps the rows of saved keys with random secret bytes and prints their fingerprint. Compare it after the schema steps when a step changes their tables. Check the sanitizer list against the schema again when a release adds tables that hold secrets.

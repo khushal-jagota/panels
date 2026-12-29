@@ -434,6 +434,11 @@ import XCTest
         let decision = ReviewMessageDecision()
         await decision.load(item: item(), api: api)
         decision.present(through: decision.through)
+        let scope = AnswersScope(server: LocalStore.server(api.baseURL), owner: .chief, reviewMessageID: item().id)
+        defer { KeptAnswers.shared.forget(scope) }
+        let choice = try XCTUnwrap(PageAnswers.Message(["title": "Poster", "form": 1, "hidden": [String](),
+            "fields": [["Size", ["A2"]]], "initial": [[Any]]()]))
+        KeptAnswers.shared.hear(choice, in: scope, page: "poster.html", name: "Poster")
         decision.composer.draft = "Keep this reply"
         #if SWIFT_PACKAGE
         let fixture = Bundle.module.url(forResource: "photo", withExtension: "heic", subdirectory: "Fixtures")
@@ -454,6 +459,7 @@ import XCTest
         let restored = ReviewMessageDecision()
         await restored.load(item: item(), api: api)
         XCTAssertEqual(restored.composer.draft, "Keep this reply")
+        XCTAssertEqual(restored.replyAnswers.tiles.count, 1)
         XCTAssertEqual(restored.composer.attachments.first, preparedPhoto)
         restored.composer.draft = "Corrected reply"
         restored.composer.attachments = [.init(piece: "file", data: "ZGVm", mediaType: "text/plain", fileName: "corrected.txt")]
@@ -470,7 +476,7 @@ import XCTest
         let retry = try XCTUnwrap(restored.attempt)
         XCTAssertNotEqual(retry.id, originalID)
         XCTAssertEqual(retry.message?.ownerReadThroughSequence, 66)
-        XCTAssertEqual(retry.message?.content.first?.text, "Corrected reply")
+        XCTAssertEqual(retry.message?.content.first?.text, "Corrected reply\n\nAnswers in “Poster”:\n- Size: A2")
         XCTAssertEqual(retry.message?.content.last?.fileName, "corrected.txt")
         XCTAssertTrue(restored.accepted)
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.last?["owner_read_through_sequence"] as? Int, 66)
@@ -481,10 +487,20 @@ import XCTest
         ReviewMessageProtocol.state.reset()
         ReviewMessageProtocol.state.loseResponse = true
         defer { clean(api) }
+        var card = item()
+        card.cardIdentity = "message:c:66"
+        card.latestOwnerMessageSequence = 66
+        let url = api.baseURL.appendingPathComponent("api/conversation/conversations/c/files/page_66_0")
+        let link = try XCTUnwrap(ConversationFileLink(url, baseURL: api.baseURL, label: "Poster.html").flatMap(MessagePageLink.init))
+        let scope = AnswersScope(server: LocalStore.server(api.baseURL), page: link)
+        defer { KeptAnswers.shared.forget(scope) }
         let decision = ReviewMessageDecision()
-        await decision.load(item: item(), api: api)
+        decision.pages.offer(link, active: true)
+        let answer = try XCTUnwrap(PageAnswers.Message(["title": "Poster", "form": 1, "hidden": [String](),
+            "fields": [["Size", ["A2"]]], "initial": [[Any]]()]))
+        KeptAnswers.shared.hear(answer, in: scope, page: link.address, name: "")
+        await decision.load(item: card, api: api)
         decision.present(through: decision.through)
-        decision.composer.draft = "Queued once"
         _ = await decision.send()?.value ?? false
         await Outbox.shared.drain(api: api)
         decision.refreshAttempt()
@@ -492,14 +508,21 @@ import XCTest
         XCTAssertTrue(decision.accepted)
         let original = try XCTUnwrap(decision.attemptID)
         let restored = ReviewMessageDecision()
-        await restored.load(item: item(), api: api)
+        await restored.load(item: card, api: api)
         XCTAssertEqual(restored.attemptID, original)
         await Outbox(store: .shared).drain(api: api)
         restored.refreshAttempt()
         XCTAssertEqual(restored.attempt?.state, .sent)
         let posts = ReviewMessageProtocol.state.bodies.filter { $0["sender_message_id"] != nil }
         XCTAssertEqual(posts.map { $0["sender_message_id"] as? String }, [original, original])
-        XCTAssertEqual(posts.last?["owner_read_through_sequence"] as? Int, 66)
+        XCTAssertEqual(ReviewMessageProtocol.state.heldCount, 1)
+        for post in posts {
+            XCTAssertEqual(post["owner_read_through_sequence"] as? Int, 0)
+            XCTAssertEqual(post["owner_finished_sequences"] as? [Int], [66])
+            XCTAssertEqual((post["answers_page"] as? NSDictionary)?["sequence"] as? Int, 66)
+            XCTAssertNil(post["answers_pages"])
+            XCTAssertEqual((post["content"] as? [[String: String]])?.first?["text"], "Answers in “Poster”:\n- Size: A2")
+        }
     }
     /// Risk: Send again sends the words of the box under a new ID, so a reply that the home
     /// already saved lands twice. It must go again as it was, and the newer words must stay.
@@ -1161,6 +1184,7 @@ final class ReviewMessageState: @unchecked Sendable {
         }
     }
     private var held: Set<String> = []
+    var heldCount: Int { lock.withLock { held.count } }
     var loseResponse: Bool { get { lock.withLock { _loseResponse } } set { lock.withLock { _loseResponse = newValue } } }
     var bodies: [[String: Any]] { lock.withLock { _bodies } }
     var unreadReads: Int { lock.withLock { _unreadReads } }

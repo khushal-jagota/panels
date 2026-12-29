@@ -11,12 +11,13 @@ import { loadConfig } from '../core/config.ts';
 import { OWNER } from '../core/contracts.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
 import {
+  AgentMessageEventPayload,
   AgentTurnStartedEventPayload,
   BackgroundTaskStartedEventPayload,
+  MessageToOwnerEventPayload,
   PermissionAnsweredEventPayload,
   PermissionAskedEventPayload,
   PromptEventPayload,
-  TokenUsageEventPayload,
   ToolCallFinishedEventPayload,
   ToolCallStartedEventPayload,
   TurnEndedEventPayload,
@@ -375,9 +376,9 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
 
   // September, wrapped. Risk: a page shows an invented number or a private word, counts a message
   // twice or in the wrong month, or an agent opens it.
-  const said = (at: string, text: string, sender_message_id: string) =>
+  const said = (at: string, text: string, sender_message_id: string, chat = 'manager') =>
     event(
-      'manager',
+      chat,
       at,
       new PromptEventPayload({
         ...{ sender_label: 'Owner', sender: OWNER, mode: 'queue', sender_message_id },
@@ -402,31 +403,44 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     tx.run("UPDATE tickets SET conversation_id='older-worker' WHERE id=?", [ticket.id]),
   );
   event('older-worker', '2026-09-10T10:00:00Z', start());
-  const ask_id = 'may-i';
-  const asked = new PermissionAskedEventPayload({
-    ask_id,
-    title: 'Paint',
-    detail: null,
-    options: [],
+  // Twelve times “no” in three chats. The answers to ten of them can go to the agent that reads them.
+  const nos = [
+    ...Array.from({ length: 6 }, () => ['no, smaller', 'You are right.'] as const),
+    ...[0, 1].map(() => ['no, it is too big', 'It is small enough.'] as const),
+    ...[0, 1].map(() => ['no, a hat', 'Done.'] as const),
+    ['no, my doctor hates it', 'It stays.'] as const,
+    ['no, green', 'It is green, as 4711 says.'] as const,
+  ];
+  for (const chat of ['talk-0', 'talk-1', 'talk-2']) conversation(chat, 'claude', []);
+  let minutes = 0;
+  /** An agent speaks with a message, or its last words are the answer. The other words are no answer. */
+  const turn = (chat: number, text: string, answer: string, with_message: boolean) => {
+    const id = `talk-${chat}`;
+    const at = () => new Date(Date.UTC(2026, 8, 14, 9, minutes++)).toISOString();
+    const words = (line: string) =>
+      event(id, at(), new AgentMessageEventPayload({ content: text_message_content(line) }));
+    said(at(), text, `turn ${minutes}`, id);
+    words('You are right, I look at it.');
+    if (with_message)
+      event(
+        id,
+        at(),
+        new MessageToOwnerEventPayload({
+          ...{ sender_label: 'Fixture', sender: { kind: 'manager', id: supervisor } },
+          ...{ recipient: OWNER, content: text_message_content(answer) },
+        }),
+      );
+    words(with_message ? 'I wrote that you are right.' : answer);
+    event(id, at(), finish());
+  };
+  nos.forEach(([no, answer], i) => {
+    turn(i % 3, 'draw the goat', 'Here it is.', i % 2 === 0);
+    turn(i % 3, no, answer, i % 2 === 0);
   });
-  event('older-worker', '2026-09-10T11:00:00Z', asked);
-  // The agent waited for 23 hours, and that is no part of its shift.
-  const answered = new PermissionAnsweredEventPayload({ ask_id, option_id: 'yes' });
-  event('older-worker', '2026-09-11T10:00:00Z', answered);
-  const reads = (id: string, at: string, values: Partial<TokenUsageEventPayload>) =>
-    event(id, at, new TokenUsageEventPayload(values));
-  reads('older-worker', '2026-09-11T12:00:00Z', {
-    ...{ input_tokens: 1, cached_input_tokens: 2_250_000, context_input_tokens: 4_500_000 },
-  });
-  // This agent reports the total of its session, and a total can come twice.
-  reads('newer-worker', '2026-08-30T12:00:00Z', {
-    ...{ input_tokens: 4_000_000, cached_input_tokens: 1_000_000 },
-  });
-  event('newer-worker', '2026-09-12T10:00:00Z', start());
-  for (const at of ['2026-09-12T10:01:00Z', '2026-09-12T10:02:00Z'])
-    reads('newer-worker', at, { input_tokens: 8_500_000, cached_input_tokens: 3_250_000 });
-  event('newer-worker', '2026-09-12T10:03:00Z', finish());
-  event('older-worker', '2026-09-11T15:30:00Z', finish());
+  for (const chat of [0, 1, 2]) turn(chat, 'why is it taking so long', 'The goat.', true);
+  turn(0, 'you are right about the goat', 'Good.', true);
+  for (const chat of [0, 1, 2, 2]) turn(chat, "I don't care", 'Fine.', false);
+  event('older-worker', '2026-09-10T11:00:00Z', finish());
   database.write((tx) =>
     tx.run("UPDATE managers SET avatar_default_character='sage',avatar_default_eyes='round'"),
   );
@@ -437,7 +451,7 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
   ];
   const other = [
     "I don't think you're right",
-    'don’t just say you’re right',
+    'never say that you’re right',
     'Say if you are right.',
   ];
   expect([...agreed, ...other].filter(says_you_are_right)).toEqual(agreed);
@@ -446,26 +460,38 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     ...{ fact, scene, lines: [{ size: 'title', text }] },
     ...(scene === 'hits' && { remarks: ['Fine.', 'Yes.', 'We cut.', 'We went.', 'Again.'] }),
   });
-  const story = (goat: string, day: string, type = 'The Goat Keeper') => ({
+  const story = (sign: string, day: string, type = 'The Goat Keeper') => ({
     opening: 'You like a goat.',
     screens: [
-      screen('top_five', 'hits', 'You said “{top_five.word1}” {top_five.count1} times.'),
-      screen('same_thing', 'sign', goat),
-      screen('longest_shift', 'clock', '{longest_shift.length} on {longest_shift.job}.'),
-      screen('reading', 'shelf', '{reading.felt}, and {reading.again} of it again.'),
+      screen(
+        'you_are_right',
+        'towers',
+        'We said it in {you_are_right.staff}, you in {you_are_right.user}.',
+      ),
+      screen('character', 'spotlight', 'You are the {character.character}.'),
+      screen('same_thing', 'sign', sign),
+      screen('said_no', 'grid', 'You said no {said_no.no}. We held on {said_no.held}.'),
+      screen(
+        'taking_so_long',
+        'sign',
+        'You asked {taking_so_long.question} in {taking_so_long.chats}.',
+      ),
+      screen('i_dont_care', 'shrug', 'You did not care in {i_dont_care.messages}.'),
       screen('still_open', 'calendar', day),
     ],
     type: { name: type, because: ['a', 'b', 'c'], turn: 'You keep it.' },
     ending: 'A goat for the fixture-manager.',
   });
   const good = '“{still_open.job}” waits for {still_open.days}.';
+  const invented = 'You asked “are we there”.';
   const answers = [
     story('You wanted 9 goats.', good, 'The fixture manager Fan'),
-    story('You wrote “more goats”.', 'It waits for ten weeks.'),
-    story('You wrote “more goats”.', good),
+    story(invented, 'It waits for ten weeks.'),
+    story(invented, good),
   ];
   const questions: string[] = [];
   let judged = '';
+  let read = '';
   let refuses = true;
   let approves_all = true;
   let is_ready = false;
@@ -490,9 +516,13 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
                   ([, , line]) => approves_all || !/krebs|tumour|PIN|Keller/.test(line!),
                 );
                 answer = { harmless: harmless.map(([, number]) => Number(number)) };
+              } else if (text.includes('"held"')) {
+                read = text;
+                const held = [...text.matchAll(/^(\d+)\. .*\n   Agent: It is small enough/gm)];
+                answer = { held: held.map(([, number]) => Number(number)) };
               } else {
                 questions.push(text);
-                answer = answers.shift();
+                answer = approves_all ? {} : answers.shift();
               }
               return { text: JSON.stringify(answer), input_tokens: 10, output_tokens: 1 };
             },
@@ -573,10 +603,10 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
       failed: { problem: 'usage_limit', agent: 'Sample' },
     });
     refuses = false;
-    // A judge that also approves the invented private lines gets no trust, so too little is left.
+    // A judge that also approves the invented private lines gets no trust, so no line is left.
     await wrap('2026-09');
-    expect((await months()).failed).toMatchObject({ problem: 'little' });
-    expect(questions).toHaveLength(0);
+    expect((await months()).failed).toMatchObject({ problem: 'failed' });
+    expect(questions.splice(0).join()).not.toMatch(/“[^”]*goat/i);
     approves_all = false;
     await wrap('2026-09');
     expect(await months()).toMatchObject({
@@ -590,20 +620,21 @@ test('a source reads daily work starts, a page sees corrected Wednesday activity
     expect(questions[1]).toContain('type.name holds a name');
     expect(questions[2]).toContain('quotes words that are not in the facts');
     expect(judged).toContain('krebs macht müde');
-    expect(judged + questions.join()).not.toMatch(/doctor/);
+    expect(judged + read + questions.join()).not.toMatch(/doctor|4711/);
     expect(questions.join()).not.toMatch(/krebs/);
     const page = (await pages.inject('/api/wrapped/2026-09')).json<WrappedPage>();
-    // The screen that still quotes invented words is not on the page.
+    // The screen that still quotes invented words is not on the page. The character is the first screen.
     expect(page.screens.map(({ lines }) => lines[0]!.text)).toEqual([
-      'You said “ok” 6 times.',
-      '5 hours 30 minutes on [[1]].',
-      '19 days, and 50% of it again.',
-      '[[2]] waits for 60 days.',
+      'You are the centurion.',
+      'We said it in 6 messages, you in 1 message.',
+      'You said no 10 times. We held on twice.',
+      'You asked “why is it taking so long” in 3 chats.',
+      'You did not care in 4 messages.',
+      '[[1]] waits for 60 days.',
     ]);
     // A shared picture says the other words.
     expect(page.names).toEqual([
       ['fixture-manager', 'one Manager'],
-      ['“Paint the door”', 'one job'],
       ['“Wait for spring”', 'one job'],
     ]);
   } finally {

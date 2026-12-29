@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
-  import { appPageHash, appPreview, panelsOrigin } from "../lib/appPreview";
+  import { appPageHash, appPreview, regularStaffOrigin } from "../lib/appPreview";
   import { parseShellDestination } from "../lib/shellDestination";
   import { connectDesktopPreview } from "../lib/desktopPreview";
   import { isDesktopWindow, toggleStageSidebar, wideLayout } from "../lib/stage/frame.svelte";
@@ -27,9 +27,10 @@
   import { openPage, type OpenPage } from "../lib/proposalCard/openPages.svelte";
   import type { FramePage } from "../lib/framePage";
   import type { SendOwner } from "../lib/conversation/ownerSend";
-  import { fileOwner, type AnsweredMessage } from "../lib/sendAnswers";
+  import { conversationOf, fileOwner, type AnsweredMessage } from "../lib/sendAnswers";
   import { watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
-  import AnswersBar from "./AnswersBar.svelte";
+  import PageReply from "./PageReply.svelte";
+  import { offerAnswers } from "../lib/replyAnswers.svelte";
 
   let {
     target,
@@ -84,10 +85,15 @@
   let frameState = $state<FrameState>(EMPTY_FRAME_STATE);
   const answersGo = $derived(answersTo ?? fileOwner(target));
   const answersScope = $derived(typeof answersGo === "string" ? answersGo : answersGo ? `send:${answersGo.kind}:${answersGo.id}` : "");
-  let answersWatch: ReturnType<typeof watchFileAnswers> | null = null;
-  $effect(() => { if (answersScope) untrack(() => answersWatch?.placed()); });
   /** The open page has a form that wants answers. */
   let answersPage = $state<string | null>(null);
+  const destination = $derived(answersPage && answersGo && typeof answersGo !== "string" && !answersMessage ? conversationOf(answersGo) : null);
+  $effect(() => {
+    if (answersMessage && answersPage && answersGo && typeof answersGo !== "string")
+      offerAnswers({ ...answersMessage, scope:answersScope, page:answersPage });
+  });
+  let answersWatch: ReturnType<typeof watchFileAnswers> | null = null;
+  $effect(() => { if (answersScope) untrack(() => answersWatch?.placed()); });
   // A new artifact is a new frame. The host can hand over a new object for the same file.
   $effect(() => {
     resolved.href;
@@ -123,7 +129,7 @@
 
   /** A link to a page of the app, pressed inside the artifact. */
   function openInApp(url: URL): void {
-    const hash = appPageHash(url, window.location, panelsOrigin()) || "#/";
+    const hash = appPageHash(url, window.location, regularStaffOrigin()) || "#/";
     const file = targetFromPreviewHref(hash);
     if (file && history) history.follow(file);
     // A link to the page under the viewer moves nothing, so the viewer only goes away.
@@ -144,7 +150,7 @@
       changed,
       openPreview(url) {
         if (!wideLayout.current || !history || target.kind === "app-preview") return false;
-        const preview = appPreview(url.href, panelsOrigin());
+        const preview = appPreview(url.href, regularStaffOrigin());
         if (!preview) return false;
         history.follow(preview);
         return true;
@@ -330,9 +336,11 @@
       {/each}
     </div>
   </div>
-  {#if live?.bar}{@render live.bar()}{/if}
-  {#if answersPage && answersGo && typeof answersGo !== "string"}
-    {#key answersPage}<AnswersBar scope={answersScope} page={answersPage} owner={answersGo} message={answersMessage} />{/key}
+  {#if live?.bar && !answersMessage}{@render live.bar()}{/if}
+  {#if destination && answersPage && answersGo && typeof answersGo !== "string"}
+    {#await destination then conversationId}
+      {#key answersScope + conversationId}<PageReply owner={answersGo} {conversationId} file={{scope:answersScope,page:answersPage}} />{/key}
+    {:catch}<p>Cannot open the reply. Refresh the page to try again.</p>{/await}
   {/if}
   {#if bar}
     <div class="ticket-artifact-footer" data-artifact-bar>

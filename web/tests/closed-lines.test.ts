@@ -22,7 +22,7 @@ const words = { title: "Send a mail", line: "To Ada", detail: "It sends one mail
 
 vi.mock("@tanstack/svelte-query", async (actual) => ({ ...(await actual<object>()), createQuery: () => ({ data: undefined, error: null }) }));
 
-type Case = { body: unknown; says: string; card: string; message?: true };
+type Case = { body: unknown; says: string; card: string; link?: string; message?: true };
 const message = (body: unknown): Case => ({ body, says: "", card: "", message: true });
 const none = null; // The transcript draws no row for it, or it is part of a "Worked for" line.
 const CASES: Record<ViewRowKind, Record<string, Case> | typeof none> = {
@@ -81,10 +81,11 @@ const CASES: Record<ViewRowKind, Record<string, Case> | typeof none> = {
   },
   command_reply: { reply: { body: { kind: "command_reply", reply_text: "Sample usage: 12%" }, says: "Command", card: "Sample usage: 12%" } },
   system_notice: { notice: { body: { kind: "system_notice", notice_text: "The sample model is busy." }, says: "Model", card: "The sample model is busy." } },
-  ticket_created: { created: { body: { kind: "ticket_created", ticket_id: "t_1", title: "Draw the sample report" }, says: "Task created", card: "Draw the sample report" } },
+  ticket_created: { created: { body: { kind: "ticket_created", ticket_id: "t_1", title: "Draw the sample report" }, says: "Task created", link: "#/workspace/t_1", card: "Draw the sample report" } },
+  manager_created: { created: { body: { kind: "manager_created", manager_id: "m_1", title: "Field notes" }, says: "Manager created", link: "#/workspace/manager/m_1", card: "Field notes" } },
   package_drafted: { drafted: { body: { kind: "package_drafted", manager_id: "m_1", title: "Sample package" }, says: "Package", card: "Sample package" } },
-  proposal_filed: { filed: { body: { kind: "proposal_filed", ticket_id: "t_1", ticket_title: "Draw the sample report", field_label: "Plan" }, says: "Proposed Plan", card: "Draw the sample report" } },
-  proposal_decided: { approved: { body: { kind: "proposal_decided", ticket_id: "t_1", ticket_title: "Draw the sample report", field_label: "Plan", decision: "approve" }, says: "Approved Plan", card: "Draw the sample report" } },
+  proposal_filed: { filed: { body: { kind: "proposal_filed", ticket_id: "t_1", ticket_title: "Draw the sample report", field_label: "Plan" }, says: "Proposed Plan", link: "#/workspace/t_1", card: "Draw the sample report" } },
+  proposal_decided: { approved: { body: { kind: "proposal_decided", ticket_id: "t_1", ticket_title: "Draw the sample report", field_label: "Plan", decision: "approve" }, says: "Approved Plan", link: "#/workspace/t_1", card: "Draw the sample report" } },
   turn_ended: {
     failed: { body: { kind: "turn_ended", ending: "failed", error_summary: "rate limit reached for sample-primary (resets in 41m)", automatic_compaction_result: null }, says: "This turn failed", card: "Choose another model" },
     interrupted: { body: { kind: "turn_ended", ending: "interrupted", error_summary: null, automatic_compaction_result: null }, says: "Stopped before it finished", card: "Stopped before it finished" },
@@ -148,12 +149,21 @@ async function opensAndCloses(redraw: () => Promise<void>, { says, card }: Pick<
   expect(lines()[0]!.getAttribute("aria-expanded")).toBe("false");
 }
 
-it("draws each kind that is not a message as one closed line that opens into its card, in each view", { timeout: 30_000 }, async () => {
+it("draws each kind that is not a message as one closed line that opens its card or follows its link, in each view", { timeout: 30_000 }, async () => {
   for (const lens of ["focus", "team", "full"] as const)
     for (const [kind, cases] of Object.entries(CASES) as [ViewRowKind, Record<string, Case> | null][])
       for (const [name, each] of Object.entries(cases ?? {})) {
         const redraw = () => draw(lens, `${kind}:${name}`, each.body as ViewRowBody, kind);
         try {
+          if (each.link) {
+            await redraw();
+            const link = document.querySelector("a.cv-item-row");
+            expect(link?.getAttribute("href")).toBe(each.link);
+            expect(link?.textContent).toContain(each.says);
+            expect(link?.textContent).toContain(each.card);
+            expect(lines()).toEqual([]);
+            continue;
+          }
           if (!each.message) { await opensAndCloses(redraw, each); continue; }
           await redraw();
           expect(lines()).toEqual([]);
