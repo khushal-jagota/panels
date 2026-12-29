@@ -317,7 +317,8 @@
       }, RAIL_HOVER_ENTER_MS);
       return;
     }
-    if (event.type === "pointerout") return;
+    // The preview already has its data. Reading a Manager page changes the live navigation request.
+    if (event.type !== "focusin") return;
     const head = target.closest(".item-head");
     const managerId = head?.closest<HTMLElement>("[data-manager]")?.dataset.manager;
     const chiefMarked = head?.hasAttribute("data-chief-destination") === true;
