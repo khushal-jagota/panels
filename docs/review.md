@@ -131,7 +131,7 @@ The server keeps the places in `review_places` and sends the queue in this order
 
 ## What the iPhone app gets
 
-The iPhone reads the heading and ordered `cards` of each entry. If a waiting entry lacks `cards`, Review says “Update the home to use Review on this iPhone.” It ignores unknown card kinds. Each message and request has its own identity. The phone finishes an individual message with `finished_sequences` and a zero `through_sequence`. Every reply carries `owner_finished_sequences`. If an older message waits, `owner_read_through_sequence` is zero. The home finishes the message when it accepts the reply.
+The iPhone reads the heading and ordered `cards` of each entry. Each time the User opens or returns to a page, Review groups waiting messages together. Only messages that arrive while the page is visible in the foreground get the extra space and the heading “New message”. If a waiting entry lacks `cards`, Review says “Update the home to use Review on this iPhone.” It ignores unknown card kinds. Each message and request has its own identity. The phone finishes an individual message with `finished_sequences` and a zero `through_sequence`. Every reply carries `owner_finished_sequences`. If an older message waits, `owner_read_through_sequence` is zero. The home finishes the message when it accepts the reply.
 
 The server still sends the old fields (`proposal`, `messages`, `message` and `ask`) for installed builds that split pages. The Lock Screen keeps those counts.
 
