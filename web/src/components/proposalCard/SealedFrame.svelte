@@ -6,7 +6,7 @@
   import { appearance } from "../../lib/appearance.svelte";
   import { panelsOrigin } from "../../lib/appPreview";
   import { forgetPage, pageTarget, pressOpensPage, type OpenPage } from "../../lib/proposalCard/openPages.svelte";
-  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameStart, frameThemeCss, isWholePage, readFrameMessage, type FrameAct, type FramePress } from "../../lib/proposalCard/frame";
+  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, SMALL_PAGE_CSS, frameDocument, frameFont, frameLink, frameStart, frameThemeCss, isWholePage, readFrameMessage, type FrameAct, type FramePress } from "../../lib/proposalCard/frame";
   import { guessedHeight } from "../../lib/proposalCard/guessedHeight";
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
   import { queueHtml } from "../../lib/proposalCard/htmlQueue";
@@ -22,7 +22,7 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, heightKey, pictures = 0, address = id, html, title: name, read, isClosed = () => isClosedPage(address), files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, onpicture, original, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
+  let { id, heightKey, pictures = 0, address = id, html, title: name, read, isClosed = () => isClosedPage(address), files = new Set(), part = false, inText = false, scrolls = false, firstHeight, small = false, onsettled, instead, onact, onpicture, original, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     heightKey?: string;
@@ -45,6 +45,10 @@
     scrolls?: boolean;
     /** The place that HTML in a part gets before it ever showed. */
     firstHeight?: number;
+    /** It stands in the bubble of a message. */
+    small?: boolean;
+    /** The first height of the running HTML. */
+    onsettled?: (height: number) => void;
     /** Shown in place of HTML that cannot run. */
     instead?: Snippet;
     /** A person pressed a button that names an action. `trigger` is its place on the page. */
@@ -94,13 +98,15 @@
   /** It stays true at the height of the cut, because a page can measure its own window. */
   let tall = $state(false);
   const cut = $derived(part && !scrolls && !whole && tall);
-  const themeCss = (theme: "light" | "dark") => frameThemeCss(theme, wholePage)
+  const themeCss = (theme: "light" | "dark") => frameThemeCss(theme, wholePage, small ? place : undefined)
+    + (small ? SMALL_PAGE_CSS : "")
     // Cut HTML would take the wheel from the text around it.
     + (cut && !full ? "@layer panels{html{overflow:hidden!important}}" : "");
   /** The place before the page has its height. */
   const expected = untrack(() => {
     if (!part) return (heightKey ? lastHeight(heightKey) : null) ?? (pictures ? PICTURE_HEIGHT + 80 : 120);
-    return lastHeight(id) ?? firstHeight ?? (html === undefined ? PART_HEIGHT : Math.min(PART_HEIGHT, guessedHeight(html, Math.min(760, innerWidth - 32))));
+    if (small && firstHeight) return firstHeight;
+    return lastHeight(id) ?? (firstHeight === undefined ? undefined : Math.min(PART_HEIGHT, firstHeight)) ?? (html === undefined ? PART_HEIGHT : Math.min(PART_HEIGHT, guessedHeight(html, Math.min(760, innerWidth - 32))));
   });
   /** False while the skeleton stands over the page. */
   let shown = $state(untrack(() => inside !== undefined));
@@ -212,6 +218,7 @@
   async function reveal(): Promise<void> {
     const before = place?.getBoundingClientRect();
     shown = true;
+    if (height !== null) onsettled?.(height);
     await tick();
     settle();
     if (full || !place || !before) return;
@@ -444,7 +451,7 @@
       {/if}
       {#if !shown}
         <div class="waiting" class:over={placed} data-html-loading role="img" aria-label={`Loading ${title}`} style:height={`${expected}px`}>
-          <LoadingShape {pictures} />
+          {#if !small}<LoadingShape {pictures} />{/if}
         </div>
       {/if}
     {/if}

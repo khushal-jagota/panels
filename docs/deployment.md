@@ -27,7 +27,7 @@ The publisher also checks the committed [iOS review](ios-compatibility.md). GitH
 
 On a pull request into staging, [check selection](../scripts/check-scope.mjs) compares the merged files with the base and runs the checks that use those files, including shared inputs and test fixtures. Unknown changes run all checks, and each required check reports why it skipped work.
 
-A new push, a close or a merge stops the previous pull request run. The web result requires every selected web and browser suite to pass. After a merge, staging accepts a full passing suite for the same merged tree, parents, runner image and tools. Server checks also require the same main revision and release history. Staging runs every missing or partial suite in full.
+On staging pull requests, a new push, a close or a merge stops the previous run. Release qualification ignores close events so publication can verify the latest qualification. The web result requires every selected web and browser suite to pass. After a merge, staging accepts a full passing suite for the same merged tree, parents, runner image and tools. Server checks also require the same main revision and release history. Staging runs every missing or partial suite in full.
 
 For all three suites on the same pull request revision, open **TypeScript backend checkpoint** in Actions and choose **Re-run all jobs**, or run `gh run rerun RUN_ID`. A full retry selects all suites. Retrying failed jobs alone restarts only those jobs and their dependents.
 

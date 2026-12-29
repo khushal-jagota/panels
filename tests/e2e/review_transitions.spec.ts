@@ -110,9 +110,13 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
 /** It presses its own button all the time. */
 const MADE_PAGE = `<h1><b data-panels-text="new"></b> new</h1><p id="cards"></p>
 <button data-panels="review-new">Review new</button><button data-panels="review-skipped">Review skipped</button>
-<div data-panels="message" style="height:48px"></div>
+<div data-panels="message" style="min-height:84px;background:orange;color:purple;font:24px serif"></div>
 <script>
-  addEventListener('review', ({ detail }) => { cards.textContent = detail.cards.map(({ title, skipped }) => title + (skipped ? ', skipped' : '')).join(); });
+  addEventListener('review', ({ detail }) => {
+    cards.textContent = detail.cards.map(({ title, skipped }) => title + (skipped ? ', skipped' : '')).join();
+    const manager = detail.staff.find(one => one.id !== 'chief');
+    if (manager) cards.dataset.portrait = manager.name + ':' + manager.face;
+  });
   setInterval(() => document.querySelector('button').click(), 50);
 </script>`;
 
@@ -136,6 +140,30 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   await expect(made.locator('h1')).toHaveText('1 new');
   await expect(made.locator('#cards')).toHaveText('Ticket 1');
   await expect(made.getByText('Review skipped')).toBeDisabled();
+
+  // A saved page can set the width, but the box must still look like the standard one.
+  const composerStyle = (parent: string) => page.locator(`${parent} [data-composer]`).evaluate(box => {
+    const { height, backgroundColor, borderColor } = getComputedStyle(box);
+    const { font, color } = getComputedStyle(box.querySelector('textarea')!);
+    return { height, backgroundColor, borderColor, font, color };
+  });
+  const switchPage = page.locator('[data-review-page-switch]');
+  await switchPage.click();
+  const standard = await composerStyle('[data-review-empty]');
+  await switchPage.click();
+  await expect.poll(() => composerStyle('[data-review-page-message]')).toEqual(standard);
+
+  // A change of name must keep the picture in the sealed page. A change of look must replace it.
+  const cards = made.locator('#cards');
+  await expect(cards).toHaveAttribute('data-portrait', /^Ferns:data:image/);
+  const portrait = (await cards.getAttribute('data-portrait'))!.slice('Ferns:'.length);
+  await api.patch(server, `/api/managers/${manager.id}`, { title: 'New ferns' });
+  await expect(cards).toHaveAttribute('data-portrait', 'New ferns:' + portrait);
+  await api.patch(server, `/api/managers/${manager.id}`, { title: 'Ferns', black_and_white: true });
+  await expect.poll(async () => {
+    const next = await cards.getAttribute('data-portrait');
+    return next?.startsWith('Ferns:data:image') && next !== 'Ferns:' + portrait;
+  }).toBe(true);
 
   await page.route('**/buttons/queue/press', (route) => route.fulfill({ json: { done: 'Sent', what: text, opens_chat: true } }), { times: 1 });
   await made.getByText('Reorganise queue').click();
@@ -165,6 +193,14 @@ test('the final page of The Boss follows the queue and a real press only, and gi
   await refresh.click().catch(() => expect(refresh).toHaveCount(0));
   await expect(made.locator('#cards')).toHaveText('Ticket 1, skipped');
   await expect(made.getByText('Review new')).toBeDisabled();
+
+  // Reload only the frame. The new document needs all portraits before the next update.
+  const current = await cards.getAttribute('data-portrait');
+  const frame = await (await cards.elementHandle()).ownerFrame();
+  const reloaded = page.waitForEvent('framenavigated', next => next === frame);
+  await cards.evaluate(() => location.reload());
+  await reloaded;
+  await expect(cards).toHaveAttribute('data-portrait', current!);
 
   // A figure stands in its sentence as wide as its number, and the HTML does not learn the number.
   const measure = await cli(server, ['measure', 'create'], { stdin: JSON.stringify({ project_id: manager.project_id, name: 'Visits', unit: '', origin: 'manual', kind: 'period_count', timezone: 'UTC', period: 'day' }) });

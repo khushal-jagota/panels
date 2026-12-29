@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited, closed]
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
     inputs:
       checks:
@@ -27,7 +27,7 @@ defaults:
 
 jobs:
   inventory:
-    if: github.event_name != 'push' && github.event.action != 'closed'
+    if: github.event_name != 'push'
     outputs:
       checks: ${{ steps.plan.outputs.checks }}
     runs-on: ubuntu-24.04
@@ -39,6 +39,11 @@ jobs:
       - name: Read the release Ticket's check selection
         id: plan
         run: python3 server/environments/release/testing/check_promotion.py plan
+      - name: Require the page of this release
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 server/environments/release/testing/check_release_page.py "$BASE"
       - name: Check approval for test limits
         if: github.event_name == 'pull_request'
         env:
@@ -62,7 +67,7 @@ jobs:
 
   staging-upgrade:
     name: Check staging upgrades
-    if: github.event_name != 'push' && github.event.action != 'closed' && github.run_attempt == 1
+    if: github.event_name != 'push' && github.run_attempt == 1
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -95,7 +100,7 @@ jobs:
 
   linux:
     needs: inventory
-    if: github.event_name != 'push' && github.event.action != 'closed'
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -169,7 +174,7 @@ jobs:
 
   linux-executor:
     needs: inventory
-    if: github.event_name != 'push' && github.event.action != 'closed'
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -230,7 +235,7 @@ jobs:
 
   mac:
     needs: inventory
-    if: github.event_name != 'push' && github.event.action != 'closed'
+    if: github.event_name != 'push'
     runs-on: macos-15
     timeout-minutes: 30
     outputs:
@@ -432,7 +437,7 @@ jobs:
   release-gate:
     name: Release qualification
     needs: [inventory, linux, mac, linux-executor, machine-compatibility-linux, machine-compatibility-darwin, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-join, first-install-linux, first-install-mac]
-    if: ${{ !cancelled() && github.event_name != 'push' && github.event.action != 'closed' }}
+    if: ${{ !cancelled() && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
