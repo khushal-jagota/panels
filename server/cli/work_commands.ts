@@ -1366,7 +1366,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return emit(
         { models },
         as_json,
-        lines(models, (row) => row.backend + '  ' + row.name),
+        lines(models, (row) => row.backend + '  ' + row.name + '  ' + row.model),
       );
     }
     case 'machine list':
