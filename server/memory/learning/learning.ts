@@ -591,13 +591,15 @@ export class Learning {
       ) ?? (wanted === talk ? current : undefined);
     const routes = points.map((point) => {
       const kind = /^Kind: (\w+)(?:, project (.*))?$/m.exec(point);
-      const name = kind?.[2]?.trim().toLowerCase();
+      const case_project = /^Case project: (.+)$/m.exec(point)?.[1];
+      const craft = kind?.[1] === 'craft' || !!case_project;
+      const name = (case_project ?? kind?.[2])?.trim().toLowerCase();
       const match = name && (named(name) ?? named(name.replace(/^manager /, '')));
       return {
         point,
         words: quotations(point),
-        craft: kind?.[1] === 'craft',
-        project: kind?.[1] === 'project' || (kind?.[1] !== 'craft' && !!name),
+        craft,
+        project: kind?.[1] === 'project' || (!craft && !!name),
         folder: (match || current)?.folder,
       };
     });

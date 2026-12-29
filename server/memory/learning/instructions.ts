@@ -30,6 +30,9 @@ export function finished_work(answer: string): string {
 const REMARK =
   '`- **date** | [[note]] (version N, model) — "exact words" [Source: User, where they said it, date]`';
 
+const CRAFT = `A project named next to craft is only where the User said it, so ask if the rule helps the same work in another project (a post, design or text) and if so file a lesson without the product, its audience or its claims.
+For craft, also with "Width: general", use the listed lesson folder for the Worker type and stage the rule is about, even if it came from another type or a custom workflow. If several stages fit, use the stage that makes the result (making for a whole post). First look if a general page or lesson of that scope already says it and add the remark there. Only a wish that counts in any work goes to taste. If the words are about one product and nothing else, put the thing on that project's page. Keep a separate project choice there even when the words also give a lesson. Only the same point at the same width is a duplicate.`;
+
 const WORK = `You work a list of things that the User said into the memory. They come from one saved note: \`{NOTE}\`. Another model cut them out of the words of the User. "What the User wants" and "Context" are its words, and they can be wrong. "Their words" are exact.
 
 Follow GBrain's own skills: \`skills/ingest/SKILL.md\`, \`skills/brain-ingest-gate/SKILL.md\` and \`skills/_brain-filing-rules.md\`, and what they tell you to read. {TOOLS} The note and its original are saved already. Read the note if a thing is not clear without it. Somebody else checks the links at the end.
@@ -48,9 +51,9 @@ GBrain does not know these kinds of pages:
 - **Project**: \`in-projects/{project}/{short name}\`, type \`project-lesson\`. What the User wants in one product or one piece of work. Its title and its text name the project, and it never says something about other projects. How one product is built and released, such as its branches, its staging, its CI and its deploy, belongs here too, also if the remark speaks of agents. If a remark has a rule for all work and such a process, the general page gets only the rule, and the project page gets the process. A decision that later work on this project must know belongs here, also a small one. Decisions about one subject of a project, such as one screen, stand together on one page.
 - **Taste**: \`taste/{short name}\`, type \`taste\`. True about the User in any work.
 - **Links**: \`{LINKS}{kind of work}\`, type \`taste\`. The links that the User sends for later work, for one wide kind of work on one page. Each link is one entry with what the link shows and which agent said so, where it counts, and what the User wants from it. The last two come only from the words of the User.
+A "Case project" fixes the folder for a project write only. It does not require one.
 A thing other than craft that says "Width: general" was cut out of a remark about one case, because the words of the User say more than the case. It goes into a taste page or a page on how we work. First look if a general page already says it: then add the remark there. Only if you see that the words are about one product and nothing else, put it on the page of that project, also if its kind is panels. If the case has its own thing in the list, leave this one out as a duplicate.
-A project named next to craft is only where the User said it, so ask if the rule helps the same work in another project (a post, design or text) and if so file a lesson without the product, its audience or its claims.
-For craft, also with "Width: general", use the listed lesson folder for the Worker type and stage the rule is about, even if it came from another type or a custom workflow. If several stages fit, use the stage that makes the result (making for a whole post). First look if a general page or lesson of that scope already says it and add the remark there. Only a wish that counts in any work goes to taste. If the words are about one product and nothing else, put the thing on that project's page. Keep a separate project choice there even when the words also give a lesson. Only the same point at the same width is a duplicate.
+{CRAFT}
 If the words let someone do, show, check or ask less in this one work, keep that permission on the project page and name the case, even for craft or "Width: general". It belongs in a lesson only if the User gave it for all such work.
 The kind of a thing in the list is a proposal. Older pages stand under lessons and taste, also about how we work and about a project. Work into such a page where it stands, and do not move it.
 
@@ -90,6 +93,12 @@ export function filing_instruction(
   folders: readonly string[],
 ): string {
   return WORK.replaceAll('{NOTE}', note)
+    .replaceAll(
+      '{CRAFT}',
+      only_my_taste
+        ? 'Only my taste is on. Never write a lesson. For craft, use a taste page or a page on how we work, also for "Width: general". Keep product-only words and separate project choices on their project page.'
+        : CRAFT,
+    )
     .replaceAll('{TOOLS}', TOOLS)
     .replaceAll('{REMARK}', REMARK)
     .replaceAll('{LINKS}', LINKS_FOLDER)

@@ -97,6 +97,7 @@ function learning_with(
   const page = (slug: string) => pages.get(slug);
   let enabled = true;
   const missing_links: string[] = [];
+  let only_my_taste = false;
   const memory = {
     import_limit: START - DAY,
     settled: async () => {},
@@ -104,7 +105,7 @@ function learning_with(
       return enabled;
     },
     get ready() {
-      return { only_my_taste: false, time_zone: 'UTC', on_since: START - DAY };
+      return { only_my_taste, time_zone: 'UTC', on_since: START - DAY };
     },
     get went_back_to() {
       return went_back_to;
@@ -253,6 +254,9 @@ function learning_with(
     memory,
     wider,
     missing_links,
+    use_only_my_taste: () => {
+      only_my_taste = true;
+    },
     set_enabled: (choice: boolean) => {
       enabled = choice;
     },
@@ -1223,7 +1227,7 @@ async function filing_with_a_wider_reading() {
       }) + '\nDONE'
     );
   });
-  item.wider.set(1, 'panels').set(2, 'craft');
+  item.wider.set(1, 'panels').set(2, 'craft').set(3, 'panels');
   const id = add_invented_ticket(
     item.database,
     ticket({ talk: [first, second, permission].map((text) => ({ by: 'user', text })) }),
@@ -1235,7 +1239,7 @@ async function filing_with_a_wider_reading() {
     tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [id]);
   });
   await item.work_after();
-  expect(item.asked.find((one) => one.use)?.text.match(/Width: general\./g)).toHaveLength(2);
+  expect(item.asked.find((one) => one.use)?.text.match(/Width: general\./g)).toHaveLength(3);
   expect(item.asked.find((one) => one.use)?.text).toContain('Kind: craft\n');
   expect(replies).toEqual(['Use in-projects/harbor/ for this remark.']);
   expect(item.pages.get(chart)).toContain(permission);
@@ -1289,6 +1293,77 @@ test('craft can reach its stage before or after a project page', async () => {
   expect(failures).toEqual(
     ['taste', 'panels', 'project'].map((kind) => kind + ': This remark needs a project page.'),
   );
+  expect(item.state(id)).toMatchObject({ state: 'done' });
+});
+
+// Risk: the second reading loses the project of a craft remark or closes its general route.
+test.each(['craft', 'panels', 'taste'])(
+  'a craft case stays with its named project after a %s reading',
+  async (kind) => {
+    const words = 'Keep the goal visible in each plan.';
+    const wrong = 'in-projects/other/goal';
+    const right = 'in-projects/harbor/goal';
+    const general =
+      kind === 'craft'
+        ? 'lessons/coding/what-changes/goal'
+        : kind === 'panels'
+          ? 'how-we-work/goal'
+          : 'taste/goal';
+    const errors: string[] = [];
+    const item = learning_with(async ({ use, text }) => {
+      if (!use) return { things: [{ ...point(words), kind: 'craft', project: 'Harbor' }] };
+      for (const slug of [right, wrong, general]) {
+        const result = await use('put_page', {
+          slug,
+          content: lesson('Goals.', remark(NOTE_LINK.exec(text)![0], words)),
+        });
+        if (result.is_error) errors.push(result.text);
+      }
+      return (
+        JSON.stringify({ things: [{ thing: 1, did: 'made', pages: [right, general] }] }) + '\nDONE'
+      );
+    });
+    item.wider.set(1, kind);
+    const id = add_invented_ticket(item.database, ticket({ talk: [{ by: 'user', text: words }] }));
+    item.database.write((tx) => {
+      tx.run(
+        "INSERT INTO projects(id,name,created_at,updated_at) VALUES('project_harbor','Harbor',0,0)",
+      );
+      tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [id]);
+    });
+    await item.work_after();
+    expect(errors).toEqual(['Use in-projects/harbor/ for this remark.']);
+    expect(item.pages.has(wrong)).toBe(false);
+    expect(item.pages.get(right)).toContain(words);
+    expect(item.pages.get(general)).toContain(words);
+    expect(item.state(id)).toMatchObject({ state: 'done' });
+  },
+);
+
+// Risk: a craft point waits forever for a lesson folder that is unavailable.
+test('Only my taste gives craft a general destination and keeps lessons closed', async () => {
+  const words = 'Keep headings short in reports.';
+  const slug = 'taste/headings';
+  const errors: string[] = [];
+  const item = learning_with(async ({ use, text }) => {
+    if (!use) return { things: [{ ...point(words), kind: 'craft' }] };
+    for (const path of ['lessons/coding/what-changes/headings', slug]) {
+      const result = await use('put_page', {
+        slug: path,
+        content: lesson('Headings.', remark(NOTE_LINK.exec(text)![0], words)),
+      });
+      if (result.is_error) errors.push(result.text);
+    }
+    return JSON.stringify({ things: [{ thing: 1, did: 'made', pages: [slug] }] }) + '\nDONE';
+  });
+  item.use_only_my_taste();
+  const id = add_invented_ticket(item.database, ticket({ talk: [{ by: 'user', text: words }] }));
+  await item.work_after();
+  const question = item.asked.find((one) => one.use)!.text;
+  expect(question).toContain('For craft, use a taste page or a page on how we work');
+  expect(question).not.toContain('use the listed lesson folder');
+  expect(errors).toEqual(['This folder is not available.']);
+  expect(item.pages.get(slug)).toContain(words);
   expect(item.state(id)).toMatchObject({ state: 'done' });
 });
 

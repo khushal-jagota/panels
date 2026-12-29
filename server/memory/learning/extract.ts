@@ -120,7 +120,7 @@ export async function extract(
         ...thing,
         n: things.length + 1,
         kind: more.kind,
-        project: '',
+        project: thing.kind === 'craft' || more.kind === 'craft' ? thing.project : '',
         wants: more.wants,
         case: thing.wants,
       });
@@ -260,7 +260,8 @@ function shown(thing: Thing, found: Work, pieces: Pieces, time_zone: string, res
   });
   return [
     `### Thing ${thing.n}`,
-    `Kind: ${one_line(thing.kind)}${thing.project ? `, project ${one_line(thing.project)}` : ''}`,
+    `Kind: ${one_line(thing.kind)}${thing.project && thing.case === undefined ? `, project ${one_line(thing.project)}` : ''}`,
+    thing.project && thing.case !== undefined && `Case project: ${one_line(thing.project)}`,
     thing.wants && `What the User wants: ${one_line(thing.wants)}`,
     ...(thing.case
       ? [`Width: general. The case in which the User said it: ${one_line(thing.case)}`]
