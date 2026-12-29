@@ -9,6 +9,9 @@
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
+  import { card_of_text } from "../../../server/tickets/logic/proposal_parts/contracts";
+  import { prepareNextPictures } from "../lib/review/nextPictures";
+  import { forgetPreviews } from "../lib/chatMediaPreview";
   import { openPage } from "../lib/proposalCard/openPages.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import { navigationWorkingAgentCount, reviewProposalDetailMatches, reviewProposalIdentity } from "../lib/navigation/presentation";
@@ -338,6 +341,18 @@
     { const proposal = proposalIn(item); return proposal ? [[reviewProposalIdentity(proposal), proposal] as const] : []; })).values()]);
   // The shown proposal's workflow says whether its approval ends the Ticket. The card reads the same answer.
   const proposalReads = createQueries(() => ({ queries: proposals.map((proposal) => queries.workspaceTicket(proposal.ticket_id)) }));
+  const nextProposal = $derived.by(() => {
+    const next = proposalIn(nextItem);
+    if (!next || !nextItem) return;
+    const ticket = proposalReads[proposals.indexOf(next)]?.data;
+    if (ticket && !isBrokenTicket(ticket) && reviewProposalDetailMatches(next, ticket))
+      return ticket.pending_proposal;
+  });
+  $effect(() => {
+    if (screenElement && nextProposal && !artifact.shown && !showFinal)
+      return prepareNextPictures(screenElement, nextProposal.card ?? card_of_text(nextProposal.body));
+  });
+  onDestroy(forgetPreviews);
   const textReadFailed = $derived(!showFinal && proposalIn(currentItem) !== undefined && shownReadError(proposalReads[0]?.error, true) !== null);
   // A card that another device skipped stays on screen.
   const outOfDate = $derived(!reviewQueueQuery.isPending &&
