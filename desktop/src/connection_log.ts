@@ -1,7 +1,7 @@
 // Events wait in a file in the app's data folder, so a quit or crash does not lose them before
 // they are sent.
 import { app, netLog, powerMonitor } from 'electron';
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJson, removeJson, writeJson } from './stored_json';
 import { serverAddress, serverScope } from './server_address';
@@ -168,18 +168,31 @@ export async function resumeNetLog(onEnd: () => void): Promise<void> {
 
 async function beginNetLog(until: number, onEnd: () => void): Promise<void> {
   mkdirSync(app.getPath('logs'), { recursive: true });
-  await netLog.startLogging(netLogPath(), { captureMode: 'default', maxFileSize: NET_LOG_MAX_BYTES });
-  netLogTimer = setTimeout(() => { void endNetLog().then(onEnd); }, Math.max(0, until - Date.now()));
-  netLogTimer.unref();
+  const path = netLogPath();
+  // Electron rejects maxFileSize on macOS, so the app enforces both limits.
+  await netLog.startLogging(path, { captureMode: 'default' });
+  function checkLimits(): void {
+    try {
+      if (Date.now() < until && statSync(path).size < NET_LOG_MAX_BYTES) {
+        scheduleCheck();
+        return;
+      }
+    } catch (error) {
+      console.error('Could not check the network log size', error);
+    }
+    void endNetLog().then(onEnd);
+  }
+  function scheduleCheck(): void {
+    netLogTimer = setTimeout(checkLimits, Math.min(5_000, until - Date.now()));
+    netLogTimer.unref();
+  }
+  scheduleCheck();
 }
 
-function netLogFailed(error: unknown): void {
+async function netLogFailed(error: unknown): Promise<void> {
   console.error('Could not start the network log', error);
-  try {
-    removeJson(NET_LOG_STATE_FILE);
-  } catch (cleanupError) {
-    console.error('Could not clear the network log setting', cleanupError);
-  }
+  // Electron can report an active log even after startLogging rejects.
+  await endNetLog();
 }
 
 export async function startNetLogForADay(onEnd: () => void): Promise<void> {
@@ -190,12 +203,7 @@ export async function startNetLogForADay(onEnd: () => void): Promise<void> {
     await beginNetLog(until, onEnd);
     writeJson(NET_LOG_STATE_FILE, { until });
   } catch (error) {
-    netLogFailed(error);
-    if (netLogTimer) {
-      clearTimeout(netLogTimer);
-      netLogTimer = null;
-      await netLog.stopLogging().catch(console.error);
-    }
+    await netLogFailed(error);
     onEnd();
   }
 }
@@ -203,6 +211,10 @@ export async function startNetLogForADay(onEnd: () => void): Promise<void> {
 export async function endNetLog(): Promise<void> {
   if (netLogTimer) clearTimeout(netLogTimer);
   netLogTimer = null;
-  writeJson(NET_LOG_STATE_FILE, {});
-  if (netLog.currentlyLogging) await netLog.stopLogging();
+  try {
+    removeJson(NET_LOG_STATE_FILE);
+  } catch (error) {
+    console.error('Could not clear the network log setting', error);
+  }
+  if (netLog.currentlyLogging) await netLog.stopLogging().catch(console.error);
 }
