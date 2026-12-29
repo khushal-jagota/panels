@@ -221,7 +221,7 @@ message prose remain regular. Notification labels and configuration headings use
 artifact filenames remain regular. Section headings follow their web surface:
 regular for navigation and VPS, medium for configuration and Usage.
 
-`panelsNavigationTitle` sets the weight on each native navigation item. Usage
+`regularStaffNavigationTitle` sets the weight on each native navigation item. Usage
 keeps its semibold heading; other utility pages use medium. This retains native
 navigation geometry and restores the destination's style on back navigation.
 The Sidebar, proposals, Ticket and all Markdown use web base sizes with Dynamic Type
@@ -868,7 +868,7 @@ A tap opens the existing native viewer. Conversation text resolves relative link
 against the configured server and uses the same managed-file route. Artifact
 catalogs and viewers keep their existing presentation.
 
-One renderer, `PanelsMarkdown`, shows Markdown on the artifact page, in proposals,
+One renderer, `RegularStaffMarkdown`, shows Markdown on the artifact page, in proposals,
 messages, Ticket fields, page prose and conversation rows. The caller picks the text
 size: the artifact page reads at the system body size. Manager and Chief page prose reads
 at 15 points in the recap's tone, with its headings one point larger, so it sits under
