@@ -2,7 +2,7 @@
 
 Review is the root at launch and opens on its summary. Each Worker, each Manager and The Boss has one page. A page holds one card for each message, proposal and request.
 
-A linked form keeps its answers with the message that opened it. Only that waiting message can show the answers tile and Send answers. In Review, choosing an answer on a live page changes the preview. Only Send answers sends it.
+A linked form keeps its answers with the message that opened it. The reply field shows one removable tile for each form with answers. A tap opens the full answers. Send delivers them alone or with words and files. The sent bubble in chat shows the tiles. A page button that sends at once sends only its own choice.
 
 A swipe on a wide table, code block or attachment strip stays there, even at its end.
 If the content fits, the card keeps the swipe. Message images and files open in the chat viewer.

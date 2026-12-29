@@ -15,7 +15,7 @@
   import { setCardContext, type PartEditor } from "./context";
   import SealedFrame from "./SealedFrame.svelte";
 
-  let { card, editing = false, edit }: { card: ProposalCard; editing?: boolean; edit?: PartEditor } = $props();
+  let { card, proposalId, editing = false, edit }: { card: ProposalCard; proposalId?: string; editing?: boolean; edit?: PartEditor } = $props();
   // A new card is a new component. Its values change under it only while a person edits its parts.
   const first = untrack(() => card);
   const shown = $derived(editing || edit ? card : first);
@@ -60,7 +60,7 @@
 {#if text !== undefined}<TextWithPictures text={String(text)} />{:else}
 <div class="sp-box">
   {#if design}
-    {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} title="Proposal" read={() => designSource(shown, design)} isClosed={() => isClosedDesign(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}
+    {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} heightKey={proposalId} pictures={pictures.length} title="Proposal" read={() => designSource(shown, design)} isClosed={() => isClosedDesign(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}
       onpicture={(at) => { if (!editing && pictures[at]) openMediaViewer(pictures, at, null); }}>
       {#snippet instead()}{@render standard()}{/snippet}
     </SealedFrame>{/key}
