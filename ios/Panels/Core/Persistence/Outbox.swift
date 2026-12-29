@@ -442,7 +442,7 @@ import os
     // MARK: Retry by tap
 
     @discardableResult
-    func retry(_ id: String, api: APIClient, content: [ConversationSend.Piece]? = nil,
+    func retry(_ id: String, api: APIClient, content: [ConversationSend.Piece]? = nil, pages: [AnsweredPage]? = nil,
                imageWorkStarted: @escaping @Sendable () -> Void = {}) async -> String? {
         let server = LocalStore.server(api.baseURL)
         guard let work = work(server, id: id) else { return nil }
@@ -472,10 +472,11 @@ import os
                 guard try store.outgoing.summary(server: server, id: id) == original else { return nil }
             }
             let nextID = UUID().uuidString
+            if let pages { message.answeredPages = pages }
             let next = ConversationSend(conversationId: message.conversationId, content: replacementContent, mode: message.mode,
                 backendKey: message.backendKey, accountId: message.accountId, model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
                 senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence,
-                answersPage: message.answersPage)
+                ownerFinishedSequences: message.ownerFinishedSequences, answersPage: message.answersPage, answersPages: message.answersPages)
             let replacement = PendingWork(id: nextID, created: .now, kind: .message, owner: work.owner, message: next, draftID: work.draftID,
                 priorMessageIDs: (work.priorMessageIDs ?? []) + [id],
                 refusedConversationID: original?.conversationID ?? work.refusedConversationID,
@@ -755,12 +756,17 @@ import os
                     senderLabel: message.senderLabel, mode: message.mode, backendKey: message.backendKey, accountId: message.accountId,
                     model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
                     senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
-                    ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence,
-                    answersPage: message.answersPage)
+                    ownerReadThroughSequence: message.ownerReadThroughSequence, ownerFinishedSequences: message.ownerFinishedSequences, reconcilesSequence: message.reconcilesSequence,
+                    answersPage: message.answersPage, answersPages: message.answersPages)
             }
             try await store.writeOutgoing(server: server) { [refusedSequence] in try $0.beginAttempt(server: server, id: work.id, refusedSequence: refusedSequence) }
-            // The home finishes this one message at acceptance, even after Review closes.
-            message.ownerFinishedSequences = work.finishedSequence.map { [$0] }
+            // In storage a read boundary also identifies a Review draft. A chat answer
+            // needs the zero boundary only on the wire, so it leaves unrelated cards open.
+            if let finished = message.ownerFinishedSequences {
+                message.ownerReadThroughSequence = 0
+                if finished.isEmpty { message.ownerFinishedSequences = nil }
+            }
+            if let sequence = work.finishedSequence { message.ownerFinishedSequences = [sequence] }
             message.notificationName = work.notificationName
             let result = try await api.sendConversation(owner, message: message)
             // A refused first message leaves no conversation behind, so later messages keep

@@ -201,8 +201,8 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     if (runs) {
       await question.getByRole('button', { name: 'Large' }).click();
       await expect(question.getByRole('button', { name: 'Large' })).toHaveAttribute('aria-pressed', 'true');
-      await expect(chat.locator('[data-answers-bar]')).toContainText(/Fern\s*Large/);
-      await expect(chat.getByRole('button', { name: 'Send answers' })).toBeEnabled();
+      await expect(page.locator('[data-composer] [data-answers-tile]')).toContainText(/Fern\s*Large/);
+      await expect(page.locator('[data-conversation-send]')).toBeEnabled();
     }
 
     expect(answered).toEqual([]);
@@ -234,7 +234,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   await expect(chat.frameLocator('iframe').locator('#ran')).toHaveText('Run');
   await pageShows(chat);
   await chat.frameLocator('iframe').getByRole('button', { name: 'Large' }).click();
-  await expect(chat.locator('[data-answers-bar]')).toContainText(/Fern\s*Large/);
+  await expect(page.locator('[data-conversation-bubble] [data-answers-tile]')).toContainText(/Fern\s*Large/);
   await page.waitForTimeout(1000);
   expect(sent).toEqual(['Answers:\n- Fern: Large']);
   outside.close();

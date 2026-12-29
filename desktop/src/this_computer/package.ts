@@ -270,6 +270,7 @@ export class ReleasePackage {
       else if (url.replace(/^https:\/\/github\.com\/[a-zA-Z0-9-]+\/[\w.-]+\//, '/') !== suffix)
         throw new Error('GitHub redirected to a different release file.');
     }
+    if (fixed) throw new MissingAssetProof('Too many redirects for the fixed address.');
     throw new Error('GitHub gave no working address for the download. Try again later.');
   }
 

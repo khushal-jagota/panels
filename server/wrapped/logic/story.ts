@@ -49,18 +49,21 @@ export function read_story(answer: string): Story {
   return {
     opening: words(opening),
     ending: words(ending),
-    screens: list(screens).map((item) => {
-      const { fact, scene, lines, remarks } = fields(item);
-      return {
-        fact: words(fact),
-        scene: words(scene) as Screen['scene'],
-        lines: list(lines).map((line) => {
-          const { size, text } = fields(line);
-          return { size: words(size) as Line['size'], text: words(text) };
-        }),
-        ...(scene === 'hits' && { remarks: list(remarks).map(words) }),
-      };
-    }),
+    screens: list(screens)
+      .map((item) => {
+        const { fact, scene, lines, remarks } = fields(item);
+        return {
+          fact: words(fact),
+          scene: words(scene) as Screen['scene'],
+          lines: list(lines).map((line) => {
+            const { size, text } = fields(line);
+            return { size: words(size) as Line['size'], text: words(text) };
+          }),
+          ...(scene === 'hits' && { remarks: list(remarks).map(words) }),
+        };
+        // The later screens can name the character, so its own screen comes first.
+      })
+      .sort((a, b) => Number(b.fact === 'character') - Number(a.fact === 'character')),
     type: {
       name: words(person.name),
       because: list(person.because).map(words),
@@ -103,7 +106,13 @@ export function faults_of(story: Story, facts: MonthFacts): Fault[] {
     if (/[!—–]|\p{Extended_Pictographic}/u.test(rest))
       wrong(`has an exclamation mark, a dash or an emoji: ${text}`);
   };
-  check('opening', 'opening', story.opening, LIMITS.opening);
+  if (story.opening) check('opening', 'opening', story.opening, LIMITS.opening);
+  const character = facts.facts.find(({ id }) => id === 'character')?.values.character;
+  if (character && fill(story.opening, facts).toLowerCase().includes(character.toLowerCase()))
+    faults.push({
+      at: 'opening',
+      says: 'opening names the character. Its own screen tells it first. Write another line, or leave the opening empty.',
+    });
   check('ending', 'ending', story.ending, LIMITS.ending);
   const screens = screens_for(facts.facts);
   if (story.screens.length !== screens)
@@ -128,6 +137,10 @@ export function faults_of(story: Story, facts: MonthFacts): Fault[] {
         check(id, `${id}, ${size}`, text, LIMITS[size]);
       else wrong(`has a line of the size ${size}.`);
     }
+    const counted = /“([^/”][^”]*)”/.exec(fact.tile[1])?.[1];
+    const title = straight(fill(lines.find(({ size }) => size === 'title')?.text ?? '', facts));
+    if (counted && /[“"]/.test(title) && !title.includes(straight(counted)))
+      wrong(`has a title that quotes other words than the ones it counts: “${counted}”.`);
     if (scene !== 'hits') continue;
     if (remarks?.length !== 5) wrong('needs five remarks.');
     for (const remark of remarks ?? []) check(id, `${id}, remark`, remark, LIMITS.remark);
@@ -168,7 +181,7 @@ export function without_faults(story: Story, facts: MonthFacts): Story | null {
   const because = story.type.because.filter(alone).slice(0, 3);
   if (screens.length < ENOUGH_SCREENS || because.length === 0) return null;
   return {
-    opening: at.has('opening') ? 'Here is what happened.' : story.opening,
+    opening: at.has('opening') ? '' : story.opening,
     ending: at.has('ending') ? `That was ${facts.name}.` : story.ending,
     screens: screens.slice(0, screens_for(facts.facts)),
     type: { ...story.type, because },
@@ -179,7 +192,7 @@ export function without_faults(story: Story, facts: MonthFacts): Story | null {
 export function as_read(story: Story, facts: MonthFacts): string {
   const say = (text: string) => fill(text, facts);
   return [
-    `Cover: ${say(story.opening)}`,
+    `Cover: ${say(story.opening) || 'no line'}`,
     ...story.screens.map(({ fact, scene, lines, remarks }) => {
       const answers = remarks ? ` Remarks: ${remarks.map(say).join(' | ')}` : '';
       return `[${fact}, ${scene}] ${lines.map(({ text }) => say(text)).join(' / ')}${answers}`;

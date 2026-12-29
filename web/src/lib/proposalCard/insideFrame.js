@@ -149,7 +149,7 @@
   const measure = () => {
     if (!document.body) return;
     const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight) + margins());
-    if (Math.abs(height - last) <= 1 || changes >= 60) return;
+    if (height === last || changes >= 60) return;
     last = height;
     changes += 1;
     send({ panels: "height", height });

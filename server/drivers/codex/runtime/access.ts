@@ -1,3 +1,4 @@
+import type { ShellCommands } from '../../core/executor.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -59,14 +60,25 @@ export const trusted_folder_arguments = (folder: string): string[] => [
   `projects={${JSON.stringify(folder)}={trust_level="trusted"}}`,
 ];
 
-const allowed_command_rules = (): string =>
-  '# Regular Staff writes this file at each start.\n' +
-  ALLOWED_PANELS_COMMANDS.map(
-    (command) =>
-      `prefix_rule(pattern=${JSON.stringify(['panels', ...command.split(' ')])}, decision="allow")\n`,
-  ).join('');
+function allowed_command_rules(commands: ShellCommands): string {
+  const names: string[] = [];
+  if (commands.panels_command) names.push('panels');
+  if (commands.staff_command) names.push('staff');
+  return (
+    '# Regular Staff writes this file at each start.\n' +
+    ALLOWED_PANELS_COMMANDS.flatMap((command) =>
+      names.map(
+        (name) =>
+          `prefix_rule(pattern=${JSON.stringify([name, ...command.split(' ')])}, decision="allow")\n`,
+      ),
+    ).join('')
+  );
+}
 /** The sandbox of Codex keeps `.codex` read-only for the agent. */
-export async function write_allowed_command_rules(workspace_folder: string): Promise<void> {
+export async function write_allowed_command_rules(
+  workspace_folder: string,
+  commands: ShellCommands = { staff_command: false, panels_command: true },
+): Promise<void> {
   let folder = await realpath(workspace_folder);
   for (const name of ['.codex', 'rules']) {
     folder = join(folder, name);
@@ -79,6 +91,6 @@ export async function write_allowed_command_rules(workspace_folder: string): Pro
   // A new file takes the place of a link with this name.
   const file = join(folder, 'panels.rules');
   const next = `${file}.${randomUUID()}`;
-  await writeFile(next, allowed_command_rules(), { flag: 'wx' });
+  await writeFile(next, allowed_command_rules(commands), { flag: 'wx' });
   await rename(next, file);
 }

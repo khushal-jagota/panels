@@ -1,36 +1,45 @@
 {
  "month": "2026-12",
- "name": "December",
+ "name": "2026",
  "names": [
   [
-   "band-site",
-   "one project"
+   "App Store",
+   "the shop"
+  ],
+  [
+   "codex",
+   "the other agent"
+  ],
+  [
+   "Apple",
+   "the phone maker"
   ]
  ],
  "staff": [],
  "casting": {
-  "seed": 4132129806,
-  "lead": "centurion",
+  "seed": 2820020540,
+  "lead": "racer",
   "jobs": [
+   "testing",
+   "git",
    "web",
    "helpers",
    "reading",
    "searching",
    "writing",
-   "commands",
-   "testing",
-   "git"
+   "commands"
   ]
  },
- "opening": "The reviewer is the centurion. So are you.",
- "ending": "Permission to continue.",
+ "opening": "You like it short. We did our best.",
+ "ending": "You did ask for this summary file.",
  "words": {
-  "kicker": "Your performance review, 1 Dec to 28 Dec. Reviewer: the {lead}",
+  "kicker": "Your performance review, 5 Jan to 28 Dec.",
   "word": "performance-review",
   "credit": "Reviewed by the {lead}",
   "title": "Your performance review",
   "address": "regularstaff.com/review",
-  "call": "Get yours. You only need Claude Code or Codex."
+  "call": "Get yours. You only need Claude Code or Codex.",
+  "how": "Paste one text into Claude Code or Codex to find out."
  },
  "last": "",
  "screens": [
@@ -39,27 +48,78 @@
    "scene": "spotlight",
    "draws": {},
    "lead": {
-    "job": "web"
+    "job": "testing"
    },
    "lines": [
     {
      "size": "title",
-     "text": "You are the centurion."
+     "text": "You are the racer."
     },
     {
      "size": "turn",
-     "text": "You give orders of four words or fewer more often than 95 of 100 people."
+     "text": "You tell AI to go on more often than 70 of 100 people."
     }
    ]
   },
   {
-   "fact": "own_phrase",
-   "scene": "strangers",
+   "fact": "choir_app",
+   "scene": "calendar",
    "draws": {
-    "phrase": "if at all possible",
-    "n": 12,
-    "others": 1,
-    "people": 2066
+    "n": 143,
+    "thing": [
+     {
+      "d": "M50 58 L22 95 M50 58 L78 95 M50 50 L50 95",
+      "s": "#221c22",
+      "w": 7
+     },
+     {
+      "d": "M12 8h76a4 4 0 0 1 4 4v42a4 4 0 0 1 -4 4h-76a4 4 0 0 1 -4 -4v-42a4 4 0 0 1 4 -4z",
+      "f": "#8a5732"
+     },
+     {
+      "d": "M13 12h36a0 0 0 0 1 0 0v40a0 0 0 0 1 0 0h-36a0 0 0 0 1 0 0v-40a0 0 0 0 1 0 0z",
+      "f": "#fbe9c6"
+     },
+     {
+      "d": "M51 12h36a0 0 0 0 1 0 0v40a0 0 0 0 1 0 0h-36a0 0 0 0 1 0 0v-40a0 0 0 0 1 0 0z",
+      "f": "#fffaf0"
+     },
+     {
+      "d": "M17 24L45 24",
+      "s": "#a29c93",
+      "w": 2
+     },
+     {
+      "d": "M17 38L45 38",
+      "s": "#a29c93",
+      "w": 2
+     },
+     {
+      "d": "M18 30a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z",
+      "f": "#3565d8"
+     },
+     {
+      "d": "M28 26a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z",
+      "f": "#3565d8"
+     },
+     {
+      "d": "M37 32a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z",
+      "f": "#3565d8"
+     },
+     {
+      "d": "M54 42a10 8 0 1 0 20 0a10 8 0 1 0 -20 0z",
+      "f": "#d3312b"
+     },
+     {
+      "d": "M72 42 L72 17 L84 24",
+      "s": "#d3312b",
+      "w": 5
+     },
+     {
+      "d": "M9 53h82a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-82a3 3 0 0 1 -3 -3v-2a3 3 0 0 1 3 -3z",
+      "f": "#f8bd35"
+     }
+    ]
    },
    "lead": {
     "job": "git"
@@ -67,80 +127,132 @@
    "lines": [
     {
      "size": "title",
-     "text": "You wrote “if at all possible” in 12 messages."
+     "text": "Your choir app in January: “makes noise and thats it”."
     },
     {
      "size": "turn",
-     "text": "Of 2,066 strangers, one ever wrote it."
+     "text": "After 143 days, it was in the [[0]]."
     },
     {
      "size": "note",
-     "text": "Since 16 January."
+     "text": "In December, 14 of you had it on the music stand."
     }
    ]
   },
   {
-   "fact": "you_are_right",
-   "scene": "towers",
+   "fact": "badger",
+   "scene": "thing",
    "draws": {
-    "a": 37,
-    "b": 2,
-    "labels": [
-     "us",
-     "you"
+    "does": "goes",
+    "thing": [
+     {
+      "d": "M44 46h12a0 0 0 0 1 0 0v49a0 0 0 0 1 0 0h-12a0 0 0 0 1 0 0v-49a0 0 0 0 1 0 0z",
+      "f": "#8a5732"
+     },
+     {
+      "d": "M8 86a16 9 0 1 0 32 0a16 9 0 1 0 -32 0z",
+      "f": "#4a9a4a"
+     },
+     {
+      "d": "M59 86a18 9 0 1 0 36 0a18 9 0 1 0 -36 0z",
+      "f": "#1f5a3c"
+     },
+     {
+      "d": "M32 91a20 5 0 1 0 40 0a20 5 0 1 0 -40 0z",
+      "f": "#ee7a21"
+     },
+     {
+      "d": "M8 60 C10 40 26 40 30 56 C24 66 14 68 8 60 Z",
+      "f": "#4a9a4a"
+     },
+     {
+      "d": "M94 64 C92 46 76 46 70 60 C76 70 88 72 94 64 Z",
+      "f": "#f8bd35"
+     },
+     {
+      "d": "M24 14h52a8 8 0 0 1 8 8v24a8 8 0 0 1 -8 8h-52a8 8 0 0 1 -8 -8v-24a8 8 0 0 1 8 -8z",
+      "f": "#2a9c98"
+     },
+     {
+      "d": "M27 8h16a3 3 0 0 1 3 3v3a3 3 0 0 1 -3 3h-16a3 3 0 0 1 -3 -3v-3a3 3 0 0 1 3 -3z",
+      "f": "#57514e"
+     },
+     {
+      "d": "M38 34a16 16 0 1 0 32 0a16 16 0 1 0 -32 0z",
+      "f": "#221c22"
+     },
+     {
+      "d": "M45 34a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z",
+      "f": "#8cbcf4"
+     },
+     {
+      "d": "M47 30a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z",
+      "f": "#fffaf0"
+     },
+     {
+      "d": "M22 24a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z",
+      "f": "#d3312b"
+     }
     ]
    },
    "lead": {
-    "job": "helpers"
+    "job": "reading"
    },
    "lines": [
     {
      "size": "title",
-     "text": "We told you “you are right” in 37 messages."
+     "text": "Your garden camera took 1,912 photos. 44 had an animal."
     },
     {
      "size": "turn",
-     "text": "You told us in 2 messages."
+     "text": "Most of those showed a badger."
     },
     {
      "size": "note",
-     "text": "Once you wrote “do not say you’re right, check it”."
+     "text": "Then the camera was gone, “pole and all”."
     }
    ]
   },
   {
-   "fact": "i_dont_care",
-   "scene": "shrug",
+   "fact": "test",
+   "scene": "stamp",
    "draws": {
-    "n": 6,
-    "went_on": 5
-   },
-   "lead": {
-    "job": "helpers"
-   },
-   "lines": [
-    {
-     "size": "title",
-     "text": "You wrote “I don’t care” in 6 messages."
-    },
-    {
-     "size": "turn",
-     "text": "In 5 of them, you then went on for 20 words or more."
-    },
-    {
-     "size": "note",
-     "text": "Since 16 January."
-    }
-   ]
-  },
-  {
-   "fact": "word_that_went_away",
-   "scene": "gone",
-   "draws": {
-    "word": "sidebar",
-    "then": "May",
-    "now": "December",
-    "n": 24
+    "thing": [
+     {
+      "d": "M18 84h12a0 0 0 0 1 0 0v11a0 0 0 0 1 0 0h-12a0 0 0 0 1 0 0v-11a0 0 0 0 1 0 0z",
+      "f": "#221c22"
+     },
+     {
+      "d": "M70 84h12a0 0 0 0 1 0 0v11a0 0 0 0 1 0 0h-12a0 0 0 0 1 0 0v-11a0 0 0 0 1 0 0z",
+      "f": "#221c22"
+     },
+     {
+      "d": "M18 20h64a8 8 0 0 1 8 8v50a8 8 0 0 1 -8 8h-64a8 8 0 0 1 -8 -8v-50a8 8 0 0 1 8 -8z",
+      "f": "#ee7a21"
+     },
+     {
+      "d": "M11 12h78a5 5 0 0 1 5 5v4a5 5 0 0 1 -5 5h-78a5 5 0 0 1 -5 -5v-4a5 5 0 0 1 5 -5z",
+      "f": "#8a5732"
+     },
+     {
+      "d": "M24 32h52a4 4 0 0 1 4 4v36a4 4 0 0 1 -4 4h-52a4 4 0 0 1 -4 -4v-36a4 4 0 0 1 4 -4z",
+      "f": "#fbe9c6"
+     },
+     {
+      "d": "M25 70 L38 52 L48 56 L56 38 L64 38 L75 66",
+      "s": "#d3312b",
+      "w": 5
+     },
+     {
+      "d": "M52 38a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z",
+      "f": "#3565d8"
+     },
+     {
+      "d": "M80 50a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z",
+      "f": "#221c22"
+     }
+    ],
+    "says": "deleted"
    },
    "lead": {
     "job": "writing"
@@ -148,48 +260,87 @@
    "lines": [
     {
      "size": "title",
-     "text": "In May you wrote “sidebar” in 24 messages."
+     "text": "We fixed the same kiln chart test 4 times."
     },
     {
      "size": "turn",
-     "text": "In December, in none."
+     "text": "Then it failed again. You: “delete it”."
+    }
+   ]
+  },
+  {
+   "fact": "tokens",
+   "scene": "skyline",
+   "draws": {
+    "days": [
+     77800778,
+     104938614,
+     57474715,
+     53607432,
+     62837213,
+     154389582,
+     249864452,
+     60087551,
+     88467788,
+     118463557,
+     30465343,
+     17917786
+    ],
+    "best": 6,
+    "label": "Jul"
+   },
+   "lead": {
+    "job": "helpers"
+   },
+   "lines": [
+    {
+     "size": "title",
+     "text": "You got through 1.1 billion tokens."
+    },
+    {
+     "size": "turn",
+     "text": "That is about 200,000 for each word that you typed."
+    },
+    {
+     "size": "note",
+     "text": "All that we read and wrote, 5 Jan to 28 Dec. 95 of 100 were read again from the cache."
     }
    ]
   }
  ],
  "type": {
-  "name": "The Breathless Commander",
+  "name": "The Stubborn Convert",
   "because": [
-   "You give orders of four words or fewer more often than 95 of 100 people.",
-   "One of your sentences has 118 words.",
-   "You told us “no” 17 times."
+   "You turned down a plan, and took it 35 days later.",
+   "You let us fix a test 4 times, and then deleted it.",
+   "You had your rules cut, and took one back 13 minutes later."
   ],
-  "turn": "You keep it short, and then you do not."
+  "turn": "You hold on to a thing right until you let it go."
  },
  "tiles": [
   [
-   "132",
-   "messages from you"
+   "143 days",
+   "from noise to the [[0]]"
   ],
   [
-   "4 to 1",
-   "our words to yours"
+   "35 days",
+   "until our plan was your plan"
   ],
   [
-   "13 of 17",
-   "times we gave in at once"
+   "1.1 billion",
+   "tokens"
   ],
   [
-   "37 to 2",
-   "“you are right”"
+   "44 of 1,912",
+   "photos with an animal in them"
   ],
   [
-   "118 words",
-   "in one sentence"
+   "90 days",
+   "until [[2]] said yes"
   ],
   [
-   "0",
-   "times “sidebar”"
+   "190 to 64",
+   "lines of rules for us"
   ]
  ]
 }

@@ -2,6 +2,7 @@
  * The servers that this machine held before. A server that moved away leaves its folder here,
  * because Tickets still live in it. A move back puts the new server in the next free folder.
  */
+import { every_form, INSTALLED_NAMES } from '../../../installation/names.ts';
 import { randomUUID } from 'node:crypto';
 import { lstat, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { socket_path_excess } from '../../../core/http/private_socket.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
 import { is_record } from '../../../core/records.ts';
 import { probe_loopback_port } from '../../../core/http/loopback_port.ts';
+import { add_staff } from '../../../installation/commands.ts';
 import { HOME_COMMAND } from '../../../installation/configuration.ts';
 import { home_command_wrapper } from '../../../installation/logic/home.ts';
 import {
@@ -25,7 +27,7 @@ import { parse_server_location } from '../../../server_link/logic.ts';
 import type { ServerFolders } from '../configuration.ts';
 import { FREE_PORT_SEARCH } from './configuration.ts';
 import { ServerMoveFailure } from './contracts.ts';
-import { server_install_root, usual_server_roots } from './logic.ts';
+import { home_folder, server_install_root, usual_server_roots } from './logic.ts';
 
 const missing = (error: unknown) =>
   ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
@@ -178,10 +180,36 @@ async function service_root(options: ServerPlaceOptions, service: string): Promi
 export async function place_for_server(options: ServerPlaceOptions): Promise<ServerPlace> {
   const roots = await server_roots(options);
   for (const root of roots) refuse_other_server(root, options.server_id);
+  for (const service of every_form(INSTALLED_NAMES.home_service)) {
+    if (service === SERVER_MOVE_DEFAULT_SERVICE) continue;
+    for (const name of await start_names(options)) {
+      if (
+        name !== service &&
+        !(name.startsWith(service + '-') && /^\d+$/.test(name.slice(service.length + 1)))
+      )
+        continue;
+      const root = await service_root(options, name);
+      if (root === null)
+        throw new ServerMoveFailure(
+          'Check the home start file for ' +
+            name +
+            ' in ' +
+            start_file_folder(options) +
+            ' before moving here.',
+        );
+      refuse_other_server(root, options.server_id);
+    }
+  }
   const first = server_install_root(options.platform, options.home);
   for (let number = 1; ; number++) {
     const suffix = number === 1 ? '' : `-${number}`;
-    const place = { root: first + suffix, service: SERVER_MOVE_DEFAULT_SERVICE + suffix };
+    let root = first + suffix;
+    if (
+      options.platform === 'darwin' &&
+      socket_path_excess(executor_link_socket_path(join(root, 'data/planner.db'))) > 0
+    )
+      root = join(options.home, INSTALLED_NAMES.mac_home_folder.earlier[0]!) + suffix;
+    const place = { root, service: SERVER_MOVE_DEFAULT_SERVICE + suffix };
     if ((await start_files(options, place.service)).length > 0) {
       const user = await service_root(options, place.service);
       if (user !== null) refuse_other_server(user, options.server_id);
@@ -218,11 +246,9 @@ export async function require_free_port(port: number): Promise<void> {
   }
   throw new ServerMoveFailure(`Port ${port} is busy on this machine. Use a port that is free.`);
 }
-export interface PanelsCommand {
-  readonly path: string;
-  /** This program wrote the command, so the move can point it at the new server. */
-  readonly ours: boolean;
-}
+export type PanelsCommand =
+  | { readonly path: string; readonly ours: true; readonly old_root: string }
+  | { readonly path: string; readonly ours: false };
 /**
  * The `panels` command of this account, when it opens a server that moved away from here. Null when
  * there is none, or when it opens something else.
@@ -243,8 +269,8 @@ export async function old_server_command(
   const old_roots = (await server_roots(options)).filter(
     (old) => old !== root && moved_away(old, options.server_id),
   );
-  if ((await lstat(path)).isFile() && old_roots.some((old) => text === home_command_wrapper(old)))
-    return { path, ours: true };
+  const old_root = old_roots.find((old) => text === home_command_wrapper(old));
+  if (old_root && (await lstat(path)).isFile()) return { path, ours: true, old_root };
   // A script that a person wrote can name the account folder with a variable.
   const spelled = text.replace(/\$\{HOME\}|\$HOME\b/g, () => options.home);
   return old_roots.some((old) => path_is_within(old, target) || spelled.includes(old + '/'))
@@ -253,10 +279,24 @@ export async function old_server_command(
 }
 /** The command of an old server opens the new one from now on. */
 export async function point_command_at(command: PanelsCommand, root: string): Promise<void> {
-  const temporary = `${command.path}.${randomUUID()}`;
+  if (!command.ours) return;
+  const previous = command.old_root;
+  await replace_command(command.path, home_command_wrapper(root));
+  const staff = join(dirname(command.path), 'staff');
+  const current = lstatSync(staff, { throwIfNoEntry: false });
+  const next = home_command_wrapper(root, 'staff');
+  if (
+    current?.isFile() &&
+    (await readFile(staff, 'utf8')) === home_command_wrapper(previous, 'staff')
+  )
+    await replace_command(staff, next);
+  else add_staff(staff, next);
+}
+async function replace_command(path: string, text: string) {
+  const temporary = `${path}.${randomUUID()}`;
   try {
-    await writeFile(temporary, home_command_wrapper(root), { flag: 'wx', mode: 0o755 });
-    await rename(temporary, command.path);
+    await writeFile(temporary, text, { flag: 'wx', mode: 0o755, flush: true });
+    await rename(temporary, path);
   } finally {
     await rm(temporary, { force: true });
   }
@@ -279,7 +319,21 @@ export async function old_servers(
   options: Omit<ServerPlaceOptions, 'server_id'>,
 ): Promise<InstalledServer[]> {
   const place = { ...options, server_id: '' };
-  return with_services(place, await server_roots(place));
+  const roots = await server_roots(place);
+  // A damaged home can still hold work after it loses its database.
+  const folder = home_folder(place.platform);
+  const original = join(place.home, folder.earlier[0] ?? folder.newest);
+  const saved = place.saved_folders && dirname(old_server_data_folder(place.saved_folders));
+  return with_services(
+    place,
+    roots.filter(
+      (root) =>
+        root === saved ||
+        root === original ||
+        root.startsWith(original + '-') ||
+        existsSync(join(root, 'data')),
+    ),
+  );
 }
 /** The servers of this account, also in a folder that the person chose if a start file names it. */
 export async function account_servers(
@@ -288,29 +342,23 @@ export async function account_servers(
 ): Promise<(InstalledServer & { readonly usual_folder: boolean })[]> {
   const place = { platform, home, server_id: '', saved_folders: null };
   const usual = await usual_roots(platform, home);
-  const roots = new Set(usual);
-  for (const name of await start_names(place)) {
-    const root = await service_root(place, name).catch(() => null);
-    if (root !== null) roots.add(root);
-  }
-  const servers = await with_services(
-    place,
-    [...roots].filter((root) => existsSync(join(root, 'data/planner.db'))),
-  );
-  return servers.map((server) => ({ ...server, usual_folder: usual.includes(server.root) }));
+  const servers = await with_services(place, usual, true);
+  return servers
+    .filter(({ root }) => existsSync(join(root, 'data/planner.db')))
+    .map((server) => ({ ...server, usual_folder: usual.includes(server.root) }));
 }
 async function with_services(
   place: ServerPlaceOptions,
   roots: readonly string[],
+  include_custom = false,
 ): Promise<InstalledServer[]> {
-  const names = await start_names(place);
-  return Promise.all(
-    roots.map(async (root) => {
-      const services: string[] = [];
-      for (const name of names)
-        if ((await service_root(place, name).catch(() => null)) === root) services.push(name);
-      // Its schedules and its machine code have the same name with a word at the end.
-      return { root, service: services.sort((a, b) => a.length - b.length)[0] ?? null };
-    }),
-  );
+  const found = new Map<string, string | null>(roots.map((root) => [root, null]));
+  // The schedules and machine code append a word to the home service name.
+  for (const name of await start_names(place)) {
+    const root = await service_root(place, name).catch(() => null);
+    if (!root || (!include_custom && !found.has(root))) continue;
+    const previous = found.get(root);
+    if (!previous || previous.length > name.length) found.set(root, name);
+  }
+  return [...found].map(([root, service]) => ({ root, service }));
 }

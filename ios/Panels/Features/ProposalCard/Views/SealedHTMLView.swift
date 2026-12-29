@@ -24,6 +24,7 @@ struct SealedHTMLView<Instead: View>: View {
     @Environment(\.reviewWebTouch) private var webTouch
     @Environment(\.cardStrip) private var inStrip
     @Environment(\.answersScope) private var answersScope
+    @Environment(\.pageReply) private var pageReply
 
     private var access: AgentsAskFirst? { PageAccess.shared.heard(LocalStore.server(frame.home)) }
     private var isStandard: Bool { if case .standard = frame.phase { true } else { false } }
@@ -72,6 +73,9 @@ struct SealedHTMLView<Instead: View>: View {
                     if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touchBegan) }
                 }
                     .padding(.horizontal, 16)
+                    .safeAreaInset(edge: .bottom) {
+                        if frame.answersKind == .form, answersScope != nil { pageReply }
+                    }
                     .background(PanelsTheme.surface)
                     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { isFull = false } } }

@@ -12,12 +12,10 @@ import {
   times_of_no,
   who_is_right,
   who_you_are,
-  word_that_went_away,
   words_for_one,
   type Line,
 } from './picks.ts';
 import { STRANGERS } from './strangers.ts';
-import { is_usual } from './wording.ts';
 
 const yes = () => true;
 const no = () => false;
@@ -103,51 +101,6 @@ test('when you say no: the pairs, for a reader and without one', () => {
     held: '1 answer',
   });
   expect(said_no(all.slice(0, 9), [], yes)).toBeNull();
-});
-
-test('the word that went away: only a word that was due in the last month', () => {
-  const talk = (month: number) => often(60, (i) => chat(month, 1 + (i % 25), 'please go on'));
-  const lines = [
-    ...talk(10),
-    ...often(20, (i) => chat(10, 1 + i, `move the sidebar ${THINGS[i % 5]}`)),
-    ...talk(11),
-    ...talk(12),
-  ].sort((a, b) => a.t - b.t);
-  const december = { from: +new Date(2026, 11, 1), to: +new Date(2027, 0, 1) };
-  expect(word_that_went_away(lines, december, yes, is_usual)?.values).toEqual({
-    word: 'sidebar',
-    then: 'October',
-    now: 'December',
-    messages: '20 messages',
-  });
-  expect(word_that_went_away(lines, december, yes, is_usual)?.tile).toEqual([
-    '0',
-    'times “sidebar”',
-  ]);
-  const back = [...lines, ...chat(12, 26, 'where are the sidebars')];
-  expect(word_that_went_away(back, december, yes, is_usual)?.values.word).not.toBe('sidebar');
-  // A quiet December proves nothing.
-  const quiet = lines.filter(({ t }) => t < at(12, 1) || t > at(12, 25));
-  expect(word_that_went_away(quiet, december, yes, is_usual)).toBeNull();
-  // The story of November does not look at December.
-  const november = { from: +new Date(2026, 10, 1), to: +new Date(2026, 11, 1) };
-  expect(word_that_went_away(back, november, yes, is_usual)?.values.now).toBe('November');
-});
-
-test('the month is the month of the person', () => {
-  // 1 December 04:30 in London is still 30 November in Los Angeles.
-  const now = Date.UTC(2026, 11, 1, 4, 30);
-  const lines = [
-    ...often(60, (i) => chat(10, 1 + (i % 25), 'move the sidebar please')),
-    ...often(60, (i) => chat(11, 1 + (i % 25), 'please go on')),
-    { t: now, chat: 'z', by: 'person' as const, text: 'the sidebar' },
-  ];
-  const until = (to: number, zone: string) =>
-    word_that_went_away(lines, { from: Date.UTC(2026, 10, 2), to, zone }, yes, is_usual)?.values;
-  expect(until(now, 'America/Los_Angeles')).toMatchObject({ word: 'sidebar', now: 'November' });
-  expect(until(now, 'Europe/London')).toBeUndefined();
-  // Now the word is back, still in November.
-  expect(until(now + 1, 'America/Los_Angeles')).toBeUndefined();
 });
 
 test('AI forgot everything, and the project that waited', () => {
@@ -252,6 +205,8 @@ test('why is it taking so long: whole questions, and a chat counts once', () => 
     other_chats: '2 other chats',
   });
   expect(taking_so_long(lines.slice(0, 4))).toBeNull();
+  // A greeting is not a story.
+  expect(taking_so_long(often(9, (i) => chat(12, i + 1, 'hello?')))).toBeNull();
 });
 
 test('the habit chooses the character, and chance picks one of three', () => {

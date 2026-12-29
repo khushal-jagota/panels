@@ -1,5 +1,8 @@
 /** The agent that writes how the User wants The Boss and the Managers to work with them. It uses no tool. */
 import type { Database } from '../../core/database/contracts.ts';
+import { read_presence } from '../../executor/home_presence_store.ts';
+import { home_machine_id } from '../../machines/home.ts';
+import { skill_text } from '../../skills/agent_text.ts';
 import { read_skill_source } from '../../skills/data.ts';
 import {
   edits_of_the_user,
@@ -44,9 +47,13 @@ export async function rewrite_working_text(context: WorkingTextContext): Promise
     })),
   );
   const kept = edits.wrote.filter((line) => present.includes(line));
-  const known = database.read((sql) =>
-    KNOWN_SKILLS.map((name) => `## The skill ${name}\n${read_skill_source(sql, name)}`),
-  );
+  const known = database.read((sql) => {
+    const lease = read_presence(sql, home_machine_id(sql))?.lease;
+    const staff = lease?.staff_command === true && !lease.admission_stopped;
+    return KNOWN_SKILLS.map(
+      (name) => `## The skill ${name}\n${skill_text(name, read_skill_source(sql, name), staff)}`,
+    );
+  });
   const question = `You write a short text about how a User wants agents to work with them. The Boss and each Manager get it. These agents plan and lead the work of others and talk with the User.
 
 - At most ${WORD_LIMIT} words, in short plain sentences. Less is more. Often the right text is one sentence, or empty.

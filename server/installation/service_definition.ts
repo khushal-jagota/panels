@@ -80,6 +80,13 @@ export const MACHINE_SUFFIX = '.machine';
 
 // --- systemd ---------------------------------------------------------------------------------
 
+/** A joined machine can have a quoted or unquoted root, including systemd home and percent specifiers. */
+export function linux_machine_root(unit: string, home: string): string | undefined {
+  return /^Environment="?PLAN_EXECUTOR_ROOT=(.*?)"?$/m
+    .exec(unit)?.[1]
+    ?.replace(/%([%h])/g, (_, code) => (code === 'h' ? home : '%'));
+}
+
 /** One quoted unit value. `%` starts a systemd specifier, so a literal one is doubled. */
 export function unit_value(value: string): string {
   if (/[\x00-\x1f\x7f]/.test(value))

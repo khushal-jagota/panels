@@ -83,14 +83,14 @@ def host_target() -> str:
 # Before the download, this script cannot read server/installation/names.ts. This is a copy of the
 # names that it uses, in JSON form, and server/installation/names.test.ts compares the two.
 INSTALLED_NAMES: dict[str, dict[str, Any]] = {
-    "mac_home_folder": {"newest": "Library/Application Support/PanelsHome", "earlier": []},
-    "linux_home_folder": {"newest": ".local/share/panels-home", "earlier": []},
-    "home_service": {"newest": "com.panels.home", "earlier": []},
+    "mac_home_folder": {"newest": "Library/Application Support/RegularStaff", "earlier": ["Library/Application Support/PanelsHome"]},
+    "linux_home_folder": {"newest": ".local/share/regular-staff-home", "earlier": [".local/share/panels-home"]},
+    "home_service": {"newest": "com.regularstaff.home", "earlier": ["com.panels.home"]},
     "command": {"newest": ".local/bin/panels", "earlier": []},
-    "mac_joined_machine_data_folder": {"newest": "Library/Application Support/Panels/executor-typescript", "earlier": []},
-    "mac_joined_machine_job": {"newest": "com.panels.executor.typescript", "earlier": []},
-    "linux_joined_machine_folder": {"newest": "panels/executor-typescript", "earlier": []},
-    "linux_joined_machine_service": {"newest": "panels-executor-typescript.service", "earlier": []},
+    "mac_joined_machine_data_folder": {"newest": "Library/Application Support/RegularStaffMachine", "earlier": ["Library/Application Support/Panels/executor-typescript"]},
+    "mac_joined_machine_job": {"newest": "com.regularstaff.machine", "earlier": ["com.panels.executor.typescript"]},
+    "linux_joined_machine_folder": {"newest": "regular-staff-machine", "earlier": ["panels/executor-typescript"]},
+    "linux_joined_machine_service": {"newest": "regular-staff-machine.service", "earlier": ["panels-executor-typescript.service"]},
     "linux_protection_file": {"newest": "regular-staff.conf", "earlier": []},
     "command_temporary_folder_prefix": {"newest": "panels-install-", "earlier": []}
 }
@@ -285,6 +285,13 @@ def refuse_existing(
         if target == "darwin"
         else units / f"{service}.service"
     )
+    # The shorter Mac folder can have either service. An older install keeps its start file.
+    if target == "darwin" and not definition.is_file():
+        for label in every_form("home_service"):
+            candidate = definition.with_name(label + ".plist")
+            if candidate.is_file() and str(root / "data/planner.db") in candidate.read_text(errors="replace"):
+                definition = candidate
+                break
     # server/installation/unfinished.ts keeps this file until the first start.
     try:
         with (root / "installation-unfinished.json").open(encoding="utf-8") as file:
@@ -380,22 +387,91 @@ def offer_protection() -> None:
     )
 
 
+def every_form(key: str) -> list[str]:
+    name = INSTALLED_NAMES[key]
+    return [name["newest"], *name["earlier"]]
+
+
+def moved_away(root: Path) -> bool:
+    # Only the home's own report can rule it out. An older install may have no report.
+    try:
+        listed = ask_home(root, {"command": "list"})
+    except HomeDidNotAnswer:
+        return False
+    return bool(listed) and any(
+        home["root"] == str(root.resolve()) and home["state"] == "moved"
+        for home in listed["homes"]
+    )
+
+
+def check_other_names(args: argparse.Namespace, target: str) -> None:
+    mac = target == "darwin"
+    if args.command == "join":
+        parent = Path.home() if mac else Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+        for folder in every_form("mac_joined_machine_data_folder" if mac else "linux_joined_machine_folder"):
+            path = parent / folder
+            if path != args.root and os.path.lexists(path):
+                raise ValueError(f"Check the existing machine folder at {path} before joining again.")
+        return
+    folders = every_form("mac_home_folder" if mac else "linux_home_folder")
+    defaults = [Path.home() / folder for folder in folders]
+    if args.root not in defaults:
+        defaults = [args.root]
+        services = [args.service]
+    else:
+        services = every_form("home_service")
+    # Find all candidates before starting even an existing home.
+    candidates = []
+    for path, service in zip(defaults, services, strict=True):
+        numbers = [
+            int(match[1])
+            for entry in (path.parent.iterdir() if path.parent.is_dir() else ())
+            if (match := re.fullmatch(re.escape(path.name) + r"-([0-9]+)", entry.name))
+            and os.path.isfile(entry / "data/planner.db")
+        ]
+        if numbers:
+            suffix = f"-{max(numbers)}"
+            candidates.append((Path(str(path) + suffix), service + suffix))
+        elif os.path.lexists(path):
+            candidates.append((path, args.service if path == args.root else service))
+    homes = [(path, label) for path, label in candidates if (path / "data/planner.db").is_file()]
+    if len(homes) > 1:
+        remaining = [(path, label) for path, label in homes if not moved_away(path)]
+        if len(remaining) != 1:
+            places = " and ".join(str(path) for path, _ in homes)
+            raise ValueError(f"Regular Staff found homes in {places}. Check which home to use before trying again.")
+        homes = remaining
+    for path, service in homes or candidates:
+        if path != args.root:
+            if not homes:
+                raise ValueError(f"Setup found {path}. Check that folder for an existing home before trying again.")
+            refuse_existing(path, service, args.port, target)
+    if not homes and args.root in defaults and len(defaults) > 1:
+        directory = Path.home() / ("Library/LaunchAgents" if mac else ".config/systemd/user")
+        for path, service in zip(defaults, services, strict=True):
+            definition = directory / (service + (".plist" if mac else ".service"))
+            if path != args.root and os.path.lexists(definition):
+                raise ValueError(f"Setup found {definition}. Check the existing home before trying again.")
+
+
+def home_root(target: str) -> Path:
+    folders = every_form("mac_home_folder" if target == "darwin" else "linux_home_folder")
+    root = Path.home() / folders[0]
+    if target == "darwin" and socket_too_long(root):
+        return Path.home() / folders[1]
+    return root
+
+
+def socket_too_long(root: Path) -> bool:
+    return len(os.fsencode(root.resolve() / "data/executor-link/server.sock")) > 103
+
+
 def preflight(args: argparse.Namespace, target: str) -> None:
     """Refuse host and namespace conflicts before downloads or installation writes."""
     root = args.root
     if any(ord(character) < 32 or ord(character) == 127 for character in str(root)):
         raise ValueError("The installation root must not contain control characters.")
-    if args.command == "home":
-        # A server that moved away and back is in a numbered folder. The first folder can be gone.
-        # desktop/src/this_computer/setup.ts has the same rule.
-        numbers = [
-            int(match[1])
-            for entry in (root.parent.iterdir() if root.parent.is_dir() else ())
-            if (match := re.fullmatch(re.escape(root.name) + r"-([0-9]+)", entry.name))
-            and os.path.isfile(entry / "data/planner.db")
-        ]
-        if numbers:
-            refuse_existing(Path(f"{root}-{max(numbers)}"), args.service, args.port, target)
+    check_other_names(args, target)
     if root.exists() or root.is_symlink():
         if args.command == "join" and target == "darwin":
             raise ValueError(f"This Mac already does work for a Regular Staff server: {root}")
@@ -409,15 +485,14 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         raise ValueError("Use a --port from 1 through 65535.")
     if args.command == "home":
         # Match executor_link_socket_path and MAX_SOCKET_PATH_BYTES in server/core/http/executor_link.ts.
-        socket_path = root.resolve() / "data/executor-link/server.sock"
-        if len(str(socket_path).encode("utf-8")) > 103:
+        if socket_too_long(root):
             raise ValueError(
                 f"The path of the install folder is too long: {root}. Choose a shorter one with --root."
             )
         # Two machine codes in one account would both claim the agents' account skill links. A test
         # home has its own agent folders.
-        joined = Path.home() / INSTALLED_NAMES["mac_joined_machine_data_folder"]["newest"]
-        if target == "darwin" and not args.isolated_providers and os.path.lexists(joined):
+        joined = (Path.home() / folder for folder in every_form("mac_joined_machine_data_folder"))
+        if target == "darwin" and not args.isolated_providers and any(map(os.path.lexists, joined)):
             raise ValueError(
                 "This Mac already does work for another Regular Staff server. One macOS account "
                 "can work for one server. Use another macOS account for this one."
@@ -437,7 +512,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
             if args.command == "join"
             else HOME_LAUNCH_AGENTS
         )
-        labels = tuple(args.service + suffix for suffix in suffixes)
+        labels = every_form("mac_joined_machine_job") if args.command == "join" else tuple(args.service + suffix for suffix in suffixes)
         for label in labels:
             path = Path.home() / "Library/LaunchAgents" / (label + ".plist")
             # A join has one fixed job, so the person cannot choose another name.
@@ -464,7 +539,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
                 "own account, not with su or sudo, then run the command again."
             )
         services = (
-            [args.service]
+            every_form("linux_joined_machine_service")
             if args.command == "join"
             else [args.service + suffix for suffix in HOME_UNITS]
         )
@@ -583,7 +658,7 @@ def _release_asset_number(address: str) -> bool:
     match = re.match(r"/github-production-release-asset/([0-9]+)/", url.path)
     if not match:
         return False
-    if match[1] != REPOSITORY_ID:
+    if match[1] != REPOSITORY_ID or ".." in urllib.parse.unquote(url.path).split("/"):
         raise ValueError("The release file belongs to another repository.")
     return True
 
@@ -1273,10 +1348,10 @@ def main() -> None:
             raise ValueError("An Apple Silicon join uses fixed paths. Omit --root.")
         if args.command == "join" and target == "darwin" and args.isolated_providers:
             raise ValueError("Isolated provider homes are a Linux join option.")
-        args.service = args.service or INSTALLED_NAMES["home_service"]["newest"]
-        home_folder = "mac_home_folder" if target == "darwin" else "linux_home_folder"
-        default_root = Path.home() / INSTALLED_NAMES[home_folder]["newest"]
-        if args.command == "join":
+        if args.command == "home":
+            args.service = args.service or INSTALLED_NAMES["home_service"]["newest"]
+            default_root = home_root(target)
+        else:
             if args.time_zone is not None:
                 raise ValueError("Use --time-zone only for a home installation.")
             if not args.home or not args.machine_id:

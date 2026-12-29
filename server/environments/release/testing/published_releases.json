@@ -2,6 +2,10 @@
   "about": "Fictional releases. The server, scripts/panels_install.py and the Mac app must give the same answer to each case. '@sha' is the release number 40 times. '@run' is its run ID, as text. '@nX' is the release number and then the digit X: as a whole value it is a number. An answer is the ID of the chosen package, 'none' or 'refused'. A list entry's 'release' and 'publication' change only the named fields. 'padding' puts that many desktop releases first, 100 on a page. 'fixed_address_cases' are for a first install in the script and the Mac app: 'file' is the publication that GitHub gives at the fixed address, null when it gives none, or a text that is no publication. The answer 'list' means that the install asks the release list.",
   "asset_redirects": [
     {
+      "url": "https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/../123/file",
+      "result": "refused"
+    },
+    {
       "url": "https://release-assets.githubusercontent.com/github-production-release-asset/13089118201/file",
       "result": "refused"
     },

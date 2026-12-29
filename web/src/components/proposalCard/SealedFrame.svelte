@@ -16,12 +16,17 @@
   import { readAnswersMessage, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
   import { hearAnswers, placeAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
+  import LoadingShape from "../LoadingShape.svelte";
+  import { EASE, TIMINGS } from "../../lib/motion/timings";
+  import { PICTURE_HEIGHT } from "../../lib/pictureSize";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, address = id, html, title: name, read, isClosed = () => isClosedPage(address), files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, onpicture, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
+  let { id, heightKey, pictures = 0, address = id, html, title: name, read, isClosed = () => isClosedPage(address), files = new Set(), part = false, inText = false, scrolls = false, firstHeight, instead, onact, onpicture, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
+    heightKey?: string;
+    pictures?: number;
     title: string;
     address?: string;
     /** HTML that is here already. It still waits for its turn. */
@@ -92,9 +97,12 @@
     // Cut HTML would take the wheel from the text around it.
     + (cut && !full ? "@layer panels{html{overflow:hidden!important}}" : "");
   /** The place before the page has its height. */
-  const expected = untrack(() => (part ? lastHeight(id) ?? firstHeight ?? (html === undefined ? PART_HEIGHT : Math.min(PART_HEIGHT, guessedHeight(html, Math.min(760, innerWidth - 32)))) : 0));
+  const expected = untrack(() => {
+    if (!part) return (heightKey ? lastHeight(heightKey) : null) ?? (pictures ? PICTURE_HEIGHT + 80 : 120);
+    return lastHeight(id) ?? firstHeight ?? (html === undefined ? PART_HEIGHT : Math.min(PART_HEIGHT, guessedHeight(html, Math.min(760, innerWidth - 32))));
+  });
   /** False while the skeleton stands over the page. */
-  let shown = $state(untrack(() => !part));
+  let shown = $state(untrack(() => inside !== undefined));
   const frameHeight = $derived(!shown ? expected : height === null ? (part ? expected : null) : cut ? PART_HEIGHT : Math.min(height, scrolls ? PART_HEIGHT : FRAME_HEIGHT_LIMIT));
   /** The page is too long for a text, so its frame has the address. */
   let source = $state<string | null>(null);
@@ -104,20 +112,17 @@
   let above = 0;
   const placed = $derived(page !== null || source !== null || closedPage !== null);
 
-  /** While a person points at the column of the card or has just pressed in the HTML, its place does
-   *  not get shorter, so the buttons under it stay where they are. */
+  /** Keep buttons still during a press. A resting pointer must not hold a closed page open. */
   let kept = $state(0);
   let freeing: ReturnType<typeof setTimeout> | undefined;
   /** When a person last pressed in the HTML. */
   let heardAt = -Infinity;
   let answerPress = $state.raw<(AnswerPress & { at: number }) | null>(null);
   const column = () => place?.closest("[data-page-scroll]") ?? place;
-  // A touch screen has no pointer that rests, and its :hover can come late.
-  const pointed = () => matchMedia("(hover: hover)").matches && (column()?.matches(":hover") ?? false);
   function freeLater(): void {
     clearTimeout(freeing);
     freeing = setTimeout(() => {
-      if (full || pointed()) return;
+      if (full) return;
       if (within(1000, heardAt)) freeLater();
       else kept = 0;
     }, 1000);
@@ -155,7 +160,7 @@
     page = source = closedPage = null;
     height = null;
     tall = false;
-    shown = !part;
+    shown = inside !== undefined;
     clearTimeout(settling);
     settle();
     answered = false;
@@ -200,7 +205,8 @@
   function settleHeight(): void {
     if (shown) return;
     clearTimeout(settling);
-    settling = setTimeout(() => void reveal(), SETTLED_MS);
+    if (!part && height !== null) void reveal();
+    else settling = setTimeout(() => void reveal(), SETTLED_MS);
   }
   async function reveal(): Promise<void> {
     const before = place?.getBoundingClientRect();
@@ -211,7 +217,13 @@
     const scroller = scrollerOf(place);
     const top = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
     // The text that the person reads stays where it is.
-    if (before.top < top) scroller.scrollTop += place.getBoundingClientRect().bottom - before.bottom;
+    const after = place.getBoundingClientRect();
+    if (before.top < top) scroller.scrollTop += after.bottom - before.bottom;
+    else if (before.height !== after.height && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      // Only the first reveal can change an estimate. Later resizes belong to the live page.
+      place.animate({ height: [`${before.height}px`, `${after.height}px`], overflow: ["clip", "clip"] },
+        { duration: TIMINGS.move.duration * 1000, easing: EASE });
+    }
   }
   function scrollerOf(element: HTMLElement): Element {
     for (let one = element.parentElement; one; one = one.parentElement)
@@ -292,6 +304,7 @@
       grownAt = performance.now();
       keepPlace();
       height = message.height;
+      if (!part && heightKey && !shown) keepHeight(heightKey, height);
       if (!full) tall = height > PART_HEIGHT * 1.25 || (tall && height > PART_HEIGHT);
       if (part && !full) keepHeight(id, tall ? PART_HEIGHT : scrolls ? Math.min(height, PART_HEIGHT) : height);
       settleHeight();
@@ -420,10 +433,10 @@
           onload={() => { if (source) { answered = true; settleHeight(); } }} style:color-scheme={appearance.theme}
           style:height={inside !== undefined ? `${100 / scale}%` : frameHeight === null ? undefined : `${frameHeight}px`}
           style:width={inside !== undefined ? `${100 / scale}%` : undefined} style:transform={scale === 1 ? undefined : `scale(${scale})`}></iframe>
-      {:else if !part}<div class="sp-frame"></div>{/if}
+      {/if}
       {#if !shown}
         <div class="waiting" class:over={placed} data-html-loading role="img" aria-label={`Loading ${title}`} style:height={`${expected}px`}>
-          {#each [38, 92, 84, 88, 56] as width}<span class="skeleton-line" style:width={`${width}%`}></span>{/each}
+          <LoadingShape {pictures} />
         </div>
       {/if}
     {/if}
@@ -440,9 +453,7 @@
   .waits { opacity:0; }
   /* Some of the page stays beside the window, so that a person can always scroll past it. */
   .sp-html[data-scrolls]:not([data-in-viewer]) :is(.sp-frame, .waiting, .held) { max-height:70svh; }
-  .waiting { box-sizing:border-box; display:flex; flex-direction:column; gap:14px; overflow:hidden; padding:20px; border-radius:8px; background:var(--skeleton-block); }
   .held { display:grid; place-items:center; border-radius:8px; background:var(--skeleton-block); }
   .waiting.over { position:absolute; inset:0 0 auto; }
-  .waiting .skeleton-line:first-child { height:16px; margin-bottom:6px; }
   .sp-html[data-in-viewer] .waiting { position:absolute; inset:20px; height:auto !important; }
 </style>
