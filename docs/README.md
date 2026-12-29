@@ -44,6 +44,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Cloud computers](cloud-computers.md): the life of the computer that one Ticket or Manager has in the cloud.
 - [Agent sign-ins of the home](agent-sign-ins.md): one sign-in for agents on machines that have none.
 - [Cloud boxes](cloud-boxes.md): the small computers at Fly that a Ticket can run on, and what a seller of boxes must do.
+- [Workers in the cloud of a maker](makers-clouds.md): Tickets that run in Codex Cloud, with no connection to the home.
 - [Scripts that watch services](watches.md): how an agent looks at a service on a timer.
 - [GitHub](github.md): the one GitHub sign-in, and how `git` and `gh` of agents use it.
 - [Extra machines](executor.md): Workers on other Mac and Linux machines.

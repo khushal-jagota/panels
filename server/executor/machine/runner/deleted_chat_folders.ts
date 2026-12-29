@@ -28,6 +28,7 @@ export interface DeletedChatFoldersOptions {
     ): Promise<readonly string[] | null>;
   };
   readonly children: () => readonly Pick<MachineRunningChild, 'reference'>[];
+  readonly forget_answers: (conversation_id: string) => void;
   readonly warn: (message: string) => void;
 }
 export class DeletedChatFolders {
@@ -85,6 +86,7 @@ export class DeletedChatFolders {
       await chat.stop();
       if (runs_here()) return;
       await remove_anchored(path, signal, { dev, ino });
+      this.options.forget_answers(conversation_id);
       // It stays while it holds another conversation.
       await rmdir(dirname(path)).catch(() => {});
       this.warned.delete(path);
