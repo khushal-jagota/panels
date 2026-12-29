@@ -9,10 +9,16 @@
   import { isClosedPage } from "../../lib/proposalCard/filedHtml";
   import { sendAnswers } from "../../lib/sendAnswers";
   import { offerAnswers } from "../../lib/replyAnswers.svelte";
+  import { pageHeight, rememberLarge, SMALL_PAGE_HEIGHT } from "../../lib/chatPages/smallPage";
+  import Button from "../Button.svelte";
   import PageReply from "../PageReply.svelte";
   import LivePage from "../proposalCard/LivePage.svelte";
 
-  let { page, conversationId, message }: {
+  let { page, conversationId, message, small = false, onlarge }: {
+    /** It stands in the bubble among the words. */
+    small?: boolean;
+    /** A script made small HTML large. */
+    onlarge?: () => void;
     page: ChatPage;
     conversationId: string;
     /** The saved message with this page, or null while the agent still writes it. */
@@ -36,14 +42,18 @@
   const reads = new AbortController();
   onDestroy(() => reads.abort());
   let source = $state(untrack(() => page.html));
+  /** The home said whether the page is closed. */
+  let wasRead = $state(false);
   async function read(): Promise<string> {
     try {
       const html = await readCopy(address!, reads.signal);
       closed = isClosedPage(address!);
+      wasRead = true;
       return source = html;
     }
     catch (error) {
       if (page.html === undefined || reads.signal.aborted) throw error;
+      wasRead = true;
       return page.html;
     }
   }
@@ -63,9 +73,11 @@
     void savedAnswers(conversationId, key).then((fields) => { saved = fields; }, () => { /* The page stays locked. */ });
   });
   const answered = $derived(isSaved ? saved : sent);
+  /** The answers of a closed page must show before they go, so they stand in the reply box. */
+  const hasSend = $derived(small && owner !== null && source !== undefined && answersKind(source) === "form" && !(closed && wasRead));
 
   $effect(() => {
-    if (key && kind === "form" && !answered) return offerAnswers({ conversationId, ...key, scope, page:id });
+    if (key && kind === "form" && !hasSend && !answered) return offerAnswers({ conversationId, ...key, scope, page:id });
   });
   let live = $state<LivePage>();
   let sending = $state(false);
@@ -90,22 +102,46 @@
     sending = false;
     return error;
   }
+
+  let box = $state<HTMLElement>();
+  /** Its place is there before the HTML, so the HTML is measured at the width that it gets. */
+  let height = $state<number>();
+  let wasMeasured = $state(false);
+  $effect(() => {
+    if (!box || wasMeasured) return;
+    if (page.html !== undefined) height = pageHeight(page.html, box.clientWidth, small);
+    wasMeasured = true;
+  });
+  function onsettled(height: number): void {
+    if (!small || height <= SMALL_PAGE_HEIGHT * 1.25) return;
+    rememberLarge(page.html!, height);
+    onlarge?.();
+  }
 </script>
 
 {#snippet bar()}
   {#if owner && key && kind === "form" && !answered}<PageReply {owner} {conversationId} />{/if}
 {/snippet}
 
-<div class="chat-page" data-chat-page data-answers-scope={owner && kind ? scope : undefined} data-answered={answered ? "" : undefined}>
+<div class="chat-page" class:small bind:this={box} data-chat-page data-small={small ? "" : undefined} data-answers-scope={owner && kind ? scope : undefined} data-answered={answered ? "" : undefined}>
   <!-- A press sends the answer, and a message that still arrives has nowhere to send it. -->
   <div inert={kind === "press" && !key}>
-    <LivePage bind:this={live} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} file={page.html === undefined ? address : undefined} {bar} />
+    {#if wasMeasured}<LivePage bind:this={live} {height} {small} {onsettled} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} file={page.html === undefined ? address : undefined} {bar} />{/if}
   </div>
+  {#if hasSend}
+    <div class="send"><Button variant="primary" disabled={closed || !key || !!answered || sending || !answers.text || answers.waits}
+      onclick={() => void send(answers.text).then(error => { sendError = error; })}>Send</Button></div>
+  {/if}
   {#if sendError}<p role="alert">{sendError}</p>{/if}
   {#if answered}<span class="sent">Sent</span>{/if}
 </div>
 
 <style>
   .chat-page { width:100%; min-width:0; }
+  .send { display:flex; justify-content:flex-end; margin-top:12px; }
+  /* As tall as the buttons in the HTML. */
+  @media (pointer:coarse) { .send :global(.button) { height:var(--button-main-height); padding-inline:16px; } }
+  /* It stands in the gap under the bubble, so nothing moves when it comes. */
+  .small .sent { position:absolute; top:calc(100% + var(--sent-drop, 0px)); left:var(--sent-left, 0); font-size:11px; line-height:14px; }
   .sent { color:var(--accent-done); font-size:var(--type-small); }
 </style>
