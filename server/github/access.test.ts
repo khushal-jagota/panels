@@ -4,17 +4,20 @@
  */
 import { Readable } from 'node:stream';
 import { expect, test, vi } from 'vitest';
-import { create as create_ticket, fixture } from '../tests/ticket_fixture.ts';
+import { create as create_ticket, fixture, manager } from '../tests/ticket_fixture.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { Acted, Caller, ProgramAction, ProgramAnswer } from '../connections/contracts.ts';
 import type { UpdateProjectBody } from '../projects/contracts.ts';
 import { updateProject } from '../projects/data/index.ts';
+import { insert_cloud_computer } from '../cloud/data.ts';
+import { supervisor_agent_key } from '../managers/supervisors.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { delete_account } from '../connections/accounts/data.ts';
 import { HomeGitHubAccess } from './access.ts';
 import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
 import { branch_heads } from './branches.ts';
+import { GitHubClient } from './client.ts';
 import { HomeGitHub } from './compose.ts';
 import * as data from './data.ts';
 import { create_project_together } from './projects.ts';
@@ -80,6 +83,8 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
       repositories: async (login: string) => [
         { full_name: `${login}/shop`, default_branch: 'main' },
       ],
+      commit_author: GitHubClient.prototype.commit_author,
+      json: async (login: string) => ({ id: 7, login, email: 'real@example.com' }),
       branch_heads: async (login: string) => new Map([['ticket/one', login]]),
     },
     relay: {
@@ -185,11 +190,39 @@ test('the account follows the repository, then access, then the Project, and a n
     ticket_id: ticket.id,
   };
   expect(await login(worker, api('GET', '/user'))).toBe('two');
+  // A cloud computer commits as the account of its work.
+  const machine_id = db.write((tx) => insert_cloud_computer(tx, null, 1));
+  const author = () => access.commit_author(machine_id);
+  expect((await author())?.name).toBe('one');
+  const manager_id = manager(db, 'Shop');
+  db.write((tx) => {
+    tx.run('INSERT INTO agents(agent_key,machine_id) VALUES(?,?)', [
+      supervisor_agent_key({ kind: 'manager', id: manager_id }),
+      machine_id,
+    ]);
+    tx.run("UPDATE managers SET project_id='project_other' WHERE id=?", [manager_id]);
+  });
+  expect((await author())?.name).toBe('two');
+  db.write((tx) => tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [machine_id, ticket.id]));
+  expect(await author()).toEqual({ name: 'two', email: '7+two@users.noreply.github.com' });
   // The first use saved the account on the row. Another Project can keep another account.
   const kept = (project_id: string) =>
     db.read((sql) => data.account_of_repository(sql, 'acorn-books/shop', project_id));
   change_shop('project_vylo', { repository_url, github_account_id: 'one' });
   expect(['project_other', 'project_vylo'].map(kept)).toEqual(['two', 'one']);
+  db.write((tx) =>
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [HOME_MACHINE_ID, ticket.id]),
+  );
+  for (const [project_id, name] of [
+    ['project_other', 'two'],
+    ['project_vylo', 'one'],
+  ]) {
+    db.write((tx) =>
+      tx.run('UPDATE managers SET project_id=? WHERE id=?', [project_id!, manager_id]),
+    );
+    expect((await author())?.name).toBe(name);
+  }
+  db.write((tx) => tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [machine_id, ticket.id]));
   expect(await login(worker, api('GET', '/repos/acorn-books/shop'))).toBe('two');
   // Another address of the main repository can need another account.
   change_shop('project_vylo', { repository_url: 'https://github.com/acorn-books/site.git' });
@@ -216,6 +249,7 @@ test('the account follows the repository, then access, then the Project, and a n
     await login(agent, api('POST', '/repos/acorn-books/shop/issues', { title: 'x' })),
   ).toContain('signed out');
   expect(await heads()).toBeNull();
+  expect(await author()).toBeNull();
 });
 
 test('the permission module gets the action, and its answer reaches the program', async () => {
