@@ -25,9 +25,37 @@ struct SealedPage: Sendable {
     struct Theme: Equatable, Sendable {
         let isDark: Bool
         let colors: [String: String]
+        var parts: [String: String] = [:]
+
+        /// Like frame.ts, give a whole page only the named colors. A part also needs the tokens its styles use.
+        static func read(tokens: String, names: [String: String], parts: String) -> (light: Self, dark: Self) {
+            let source = tokens.replacing(/(?s)\/\*.*?\*\//, with: "")
+            let used = Set(parts.matches(of: /var\(--([\w-]+)/).map { String($0.1) })
+                .subtracting(names.keys).subtracting(["at"])
+            func theme(dark: Bool) -> Self {
+                var values: [String: String] = [:]
+                for rule in source.matches(of: /(?m)^:root(\[data-theme="light"\])? \{([^}]*)\}/) {
+                    if dark && rule.1 != nil { continue }
+                    for declaration in rule.2.matches(of: /(--[\w-]+):\s*([^;]+);/) {
+                        values[String(declaration.1)] = String(declaration.2)
+                    }
+                }
+                func value(_ name: String) -> String {
+                    (values[name] ?? "").replacing(/var\((--[\w-]+)\)/) { value(String($0.1)) }
+                }
+                var colors = names.mapValues(value)
+                // A phone keeps :hover on a tapped link.
+                colors["link-hover"] = "transparent"
+                colors["link-hover-ink"] = colors["link"]
+                return Self(isDark: dark, colors: colors, parts: Dictionary(uniqueKeysWithValues: used.map { ($0, value("--" + $0)) }))
+            }
+            return (theme(dark: false), theme(dark: true))
+        }
+
         var scheme: String { isDark ? "dark" : "light" }
         func css(wholePage: Bool = false) -> String {
-            let names = colors.sorted { $0.key < $1.key }.map { "--\($0.key):\($0.value);" }.joined()
+            let given = wholePage ? colors : colors.merging(parts) { color, _ in color }
+            let names = given.sorted { $0.key < $1.key }.map { "--\($0.key):\($0.value);" }.joined()
             return "@layer panels{:root{\(wholePage ? "" : "color-scheme:\(scheme)!important;")--panels-knob:\(isDark ? "var(--strong)" : "#fff");\(names)}}"
         }
     }
@@ -40,7 +68,7 @@ struct SealedPage: Sendable {
 
     func frame(_ html: String, theme: Theme, holds: Holds, isClosed: Bool = false) -> String {
         let nonce = UUID().uuidString
-        let mark = switch holds { case .part: ""; case .design: " data-panels-design"; case .page: " data-panels-page" }
+        let mark = switch holds { case .part: " data-panels-parts"; case .design: " data-panels-design data-panels-parts"; case .page: " data-panels-page" }
         return "<!doctype html><html\(mark)><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(isClosed ? Self.closedPolicy(nonce) : Self.policy)\"><meta name=\"viewport\" content=\"width=device-width\">"
             + "<style id=\"panels-theme\">\(theme.css(wholePage: holds == .page))</style><style>@layer panels{\(holds == .page ? Self.wholePageCSS : baseCSS)}</style>"
             + (isClosed ? "<script nonce=\"\(nonce)\">\(saysLeftOut)\n\(script)</script><body data-page=\"\(escapedHTML(html))\"><script nonce=\"\(nonce)\">\(withoutScripts)</script>"

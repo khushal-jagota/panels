@@ -31,7 +31,7 @@ button.main {
 }
 button:disabled {
   background: var(--fill);
-  color: var(--tone-faint);
+  color: var(--tone-secondary);
   cursor: default;
 }
 button.quiet:disabled {
@@ -111,6 +111,7 @@ form[data-answers] button[name]:has(> small) > b {
 }
 form[data-answers] button[name]:has(> b) > small {
   grid-column: 2;
+  color: var(--tone-secondary);
   font-weight: 400;
 }
 form[data-answers] button[name]:has(> b):has(> small)::before {
@@ -131,8 +132,9 @@ form[data-answers] button[name][aria-pressed="true"]:has(> b):has(> small)::befo
   background: radial-gradient(circle, var(--on-strong) 3px, var(--strong) 3.6px);
   box-shadow: none;
 }
-form[data-answers][inert] button[aria-pressed="false"] {
-  opacity: 0.45;
+/* Keep the label readable after sending, including on a fill of the writer's own. */
+form[data-answers][inert] button[aria-pressed="false"]:not([data-panels-own-fill]) {
+  color: var(--tone-secondary);
 }
 
 @media (hover: hover) {
@@ -228,11 +230,11 @@ select:not([multiple], [size]) {
   background-repeat: no-repeat;
 }
 :is(input, textarea)::placeholder {
-  color: var(--tone-faint-words);
+  color: var(--quiet);
   opacity: 1;
 }
 :is(input, select, textarea):disabled {
-  color: var(--tone-faint);
+  color: var(--tone-secondary);
   cursor: default;
 }
 :is(input, select, textarea)[aria-invalid="true"] {
