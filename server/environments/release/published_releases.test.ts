@@ -11,7 +11,13 @@ import { GitHubReleaseServerPackages } from '../../server_move/packages/github_r
 import { GitHubUpdateProvider } from '../updates/provider.ts';
 import { LINUX_HOME, MAC_HOME } from './contracts.ts';
 import { find_trusted_publication } from './published_releases.ts';
-import { release_asset_number, RELEASE_REPOSITORY, UntrustedRelease } from './source.ts';
+import {
+  release_api,
+  release_asset_number,
+  RELEASE_REPOSITORY,
+  signing_release_repository,
+  UntrustedRelease,
+} from './source.ts';
 import { asset_redirects, fictional_release, release_cases } from './testing/published_releases.ts';
 
 vi.mock('./configuration.ts', async (original) => ({
@@ -99,6 +105,17 @@ async function move_answers(item: (typeof release_cases)[number], revision: stri
 }
 
 test('the server, its updater and the move give the answer of each shared case', async () => {
+  const run = {
+    GITHUB_REPOSITORY: 'example-owner/example-app',
+    GITHUB_REPOSITORY_ID: '1308911820',
+  };
+  expect(release_api(signing_release_repository(run))).toBe(
+    'https://api.github.com/repositories/1308911820',
+  );
+  for (const id of ['1308911821', undefined])
+    expect(() => signing_release_repository({ ...run, GITHUB_REPOSITORY_ID: id })).toThrow(
+      'official release repository',
+    );
   const wrong: unknown[] = [];
   for (const item of release_cases) {
     const { linux_home, darwin_home } = item.answers;

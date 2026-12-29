@@ -444,6 +444,9 @@ test('setup needs no release list, and asks it only when GitHub gives nothing at
     mac.redirects[address] = mac.assets.replace('github-production-release-asset', 'other') + 'file';
     assert.equal((await mac.setup.start()).phase, 'done');
     assert(asked().includes('api.github.com'));
+    mac.redirects[address] = `https://github.com/example-owner/example-app/releases/download/${address}`;
+    assert.equal((await mac.setup.start()).phase, 'done');
+    assert(asked().includes('api.github.com'));
     delete mac.redirects[address];
   }
 
