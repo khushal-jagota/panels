@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../cli/command_name.ts';
 import type { CommandResult, Invocation } from '../cli/contracts.ts';
 import { stringify_numeric_json } from '../core/http/numeric_json.ts';
 import { emit, fail_validation, json, send } from '../cli/http.ts';
@@ -109,7 +110,7 @@ export async function run_watch_command(
       `Saved · ${script_summary(row)}` +
         (row.tested
           ? ''
-          : `\n  Test it before it runs: panels ${inv.command.path[0]} test ${JSON.stringify(v.name)}`),
+          : `\n  Test it before it runs: ${CLI_COMMAND} ${inv.command.path[0]} test ${JSON.stringify(v.name)}`),
     );
   }
   if (action === 'show') {

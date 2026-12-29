@@ -4,6 +4,7 @@
   import type { MediaSize } from "../lib/mediaFrame";
   import type { StripItem } from "../lib/mediaViewer.svelte";
   import type { PictureBox } from "../lib/pictureSize";
+  import LoadingShape from "./LoadingShape.svelte";
   import FileWait from "./FileWait.svelte";
   import ChatMediaImage from "./conversation/ChatMediaImage.svelte";
 
@@ -88,6 +89,7 @@
         <FileWait name={item.label} load={`${item.href}\n${attempt}`} waiting={false} failed cover={false} inButton
           reason="It was moved or deleted, or the connection was lost." onAgain={() => { svg = null; attempt += 1; }} />
       {/if}
+      {#if !backdrop}<LoadingShape shape={item.kind} />{/if}
       {@render marks()}
     </button>
   {/if}

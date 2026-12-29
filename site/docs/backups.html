@@ -9,9 +9,12 @@
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Regular Staff">
 <meta property="og:url" content="https://regularstaff.com/docs/backups">
-<meta property="og:title" content="Backups · Regular Staff">
+<meta property="og:title" content="Backups">
 <meta property="og:description" content="Regular Staff saves your record each night. One folder in your usual backup brings back the rest.">
-<meta property="og:image" content="https://regularstaff.com/og.jpg">
+<meta property="og:image" content="https://regularstaff.com/link-front.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Regular Staff. More agents. Less to watch. Five felt agents stand in an office.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="../favicon.ico" sizes="any">
 <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32">
@@ -63,37 +66,51 @@
 <p>Going back to a copy is a repair, not an undo. The record returns to the time of the copy, and you lose what you and your agents wrote in it after that. Regular Staff must be stopped while this happens.</p></div></section>
 <section id="keep-a-copy-for-a-new-computer"><h2>Keep a copy for a new computer</h2><div class="in"><p>The nightly copies are next to your work, on the same computer. A copy of the whole Regular Staff folder, somewhere else, lets you go on if that computer is lost.</p>
 <ul>
-<li>On a Mac, the folder is <code>~/Library/Application Support/PanelsHome</code>. Include it in your usual backup, for example Time Machine.</li>
-<li>In the cloud, on a server that you set up as in <a href="./install-it" aria-description="Download the app, press Set up, and say what you want done." data-name="Install it" data-line="Download the app, press Set up, and say what you want done." class="w">Install it</a>, the folder is <code>/home/panels/.local/share/panels-home</code>. These commands stop Regular Staff, put the folder into one file, and start it again. Your agents do not work while it is stopped.</li>
+<li>On a Mac, the folder is <code>RegularStaff</code> in <code>~/Library/Application Support</code>. If you do not see it there, it is called <code>PanelsHome</code>. Include it in your usual backup, for example Time Machine.</li>
+<li>In the cloud, on a server that you set up as in <a href="./install-it" aria-description="Download the app, press Set up, and say what you want done." data-name="Install it" data-line="Download the app, press Set up, and say what you want done." class="w">Install it</a>, a few commands put the folder into one file.</li>
 </ul>
-<pre><code class="language-sh">sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
-sudo tar -C /home/panels/.local/share/panels-home -cf regular-staff.tar .
-sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
+<p>First tell the server which names your Regular Staff uses. Run <code>ls /home</code> there. If it shows <code>regularstaff</code>, run this line:</p>
+<pre><code class="language-sh">NAME=regularstaff FOLDER=/home/regularstaff/.local/share/regular-staff-home SERVICE=com.regularstaff.home
+</code></pre>
+<p>If it shows <code>panels</code>, you set up the server with an earlier version, and it keeps its names. Run this line:</p>
+<pre><code class="language-sh">NAME=panels FOLDER=/home/panels/.local/share/panels-home SERVICE=com.panels.home
+</code></pre>
+<p>Then, in the same window, run these commands. They stop Regular Staff, make the file <code>regular-staff.tar</code>, and start Regular Staff again. Your agents do not work while it is stopped.</p>
+<pre><code class="language-sh">sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
+sudo tar -C $FOLDER -cf regular-staff.tar .
+sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
 </code></pre>
 <p>Keep the copy as safe as the computer itself, because it holds your keys and sign-ins. Your code is not in it, so push your code to GitHub or another place. Regular Staff removes the files of a <a href="./tickets" aria-description="One job, written down, with what you asked and what was decided." data-name="Tickets" data-line="One job, written down, with what you asked and what was decided." class="w">Ticket</a> seven days after it ends, so save the ones that you want to keep.</p></div></section>
-<section id="move-to-a-new-server"><h2>Move to a new server</h2><div class="in"><p>These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are for Linux.</p>
+<section id="move-to-a-new-server"><h2>Move to a new server</h2><div class="in"><p>These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. The copy goes back under the same names that it had on the old server. These steps are for Linux.</p>
 <ol>
 <li>Make sure that you have your copy, and that the old server is off.</li>
 <li>In Tailscale, remove the old server.</li>
-<li>Give the new server the same name as the old one, and <a href="./install-it" aria-description="Download the app, press Set up, and say what you want done." data-name="Install it" data-line="Download the app, press Set up, and say what you want done." class="w">install Regular Staff</a>. The address then stays the same.</li>
-<li>Copy <code>regular-staff.tar</code> to the new server.</li>
-<li>Put your folder in the place of the new one:</li>
+<li>Take a new server that has no Regular Staff yet, and give it the same name as the old one. The address then stays the same.</li>
+<li>If the old server showed <code>panels</code> in <code>/home</code>, run these two commands on the new server before you install. The setup then uses the same names again. If it showed <code>regularstaff</code>, go on with step 5.</li>
 </ol>
-<pre><code class="language-sh">sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
-sudo mv /home/panels/.local/share/panels-home /home/panels/.local/share/panels-home.new
-sudo mkdir -m 700 /home/panels/.local/share/panels-home
-sudo tar -C /home/panels/.local/share/panels-home -xpf regular-staff.tar
-sudo chown -R panels:panels /home/panels/.local/share/panels-home
-sudo systemctl --user -M panels@ daemon-reload
-sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
+<pre><code class="language-sh">sudo useradd --create-home --shell /bin/bash panels
+sudo -u panels mkdir -p /home/panels/.local/share/panels-home
+</code></pre>
+<ol start="5">
+<li><a href="./install-it" aria-description="Download the app, press Set up, and say what you want done." data-name="Install it" data-line="Download the app, press Set up, and say what you want done." class="w">Install Regular Staff</a> on the new server.</li>
+<li>Copy <code>regular-staff.tar</code> to the new server.</li>
+<li>On the new server, run the line with your names from <a href="#keep-a-copy-for-a-new-computer" class="w">the part above</a>. Then, in the same window, put your folder in the place of the new one:</li>
+</ol>
+<pre><code class="language-sh">sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
+sudo mv $FOLDER $FOLDER.new
+sudo mkdir -m 700 $FOLDER
+sudo tar -C $FOLDER -xpf regular-staff.tar
+sudo chown -R $NAME:$NAME $FOLDER
+sudo systemctl --user -M $NAME@ daemon-reload
+sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
 </code></pre>
 <p>After a minute, open your address. Your joined machines connect by themselves.</p>
 <h3>If the new server has another name</h3>
-<p>The setup prints a new address. Put it in Regular Staff before you open it:</p>
+<p>The setup prints a new address. Put it in Regular Staff before you open it, in the same window as before:</p>
 <ol>
-<li>Run <code>sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service</code>.</li>
-<li>Open <code>/home/panels/.local/share/panels-home/data/config.yaml</code> as root, for example with <code>sudo nano</code>. Change the address after <code>trusted_ingress_canonical_origin</code> to the new one, and save.</li>
-<li>Run <code>sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service</code>.</li>
+<li>Run <code>sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service</code>.</li>
+<li>Run <code>sudo nano $FOLDER/data/config.yaml</code>. Change the address after <code>trusted_ingress_canonical_origin</code> to the new one, and save.</li>
+<li>Run <code>sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service</code>.</li>
 <li>In Settings, open <strong>Machines</strong>. For each joined machine, copy the line that it shows and run it on that machine.</li>
 </ol></div></section>
 <section class="back" id="back"><h2>Pages that link here</h2><ul><li><a href="./self-improving-staff"><span><b>Self-improving staff</b><small>Say how you want work done once, and decide what your staff learns from.</small></span></a></li></ul></section></article>

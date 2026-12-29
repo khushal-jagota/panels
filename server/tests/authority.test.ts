@@ -307,6 +307,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         ['PUT', '/api/memory'],
         ['POST', '/api/memory/try-again'],
         ['POST', '/api/memory/allow-removal'],
+        ['POST', '/api/memory/past-work/example/add'],
+        ['POST', '/api/memory/past-work/example/undo'],
         ['GET', '/api/memory/learning/not-used'],
         ['PUT', '/api/memory/working-text'],
         ['POST', '/api/memory/claims/judge'],

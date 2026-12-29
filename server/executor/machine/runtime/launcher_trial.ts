@@ -77,7 +77,7 @@ export async function enter_signed_runtime(
   environment: Readonly<NodeJS.ProcessEnv>,
   prepare: () => Promise<void>,
 ): Promise<void> {
-  const installed = mac_installation_paths(userInfo().homedir);
+  const installed = mac_installation_paths(userInfo().homedir, root);
   if (root !== installed.state || environment.PANELS_MACHINE_REQUESTER_PID === String(process.ppid))
     return;
   if (!process.execve)

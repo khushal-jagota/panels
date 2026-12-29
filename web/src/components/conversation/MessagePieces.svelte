@@ -7,6 +7,8 @@
   import type { LinkedMedia } from "../../lib/conversation/view/contracts";
   import { conversationTextPresentations, TextPresentationRegistry } from "../../lib/conversation/view/textPresentation";
   import { pictureOfLink } from "../../lib/pictureText";
+  import AnswersTile from "../AnswersTile.svelte";
+  import { sentAnswers } from "../../lib/htmlAnswers";
   import MarkdownBlock from "../MarkdownBlock.svelte";
   import { messagePages, type MessagePages, type MessagePagesOf } from "../../lib/chatPages/chatPage";
   import ChatPage from "./ChatPage.svelte";
@@ -77,7 +79,9 @@
 
 {#snippet words(part: WordsPart)}
   {#each part.texts as { at, text } (at)}
-    <MarkdownBlock {text} message registerPresentation={presentationRowKey !== null && presentations ? (host, presentation) => presentations.register(presentationRowKey!, at, host, presentation) : undefined} />
+    {@const shown = bubble ? sentAnswers(text) : {words:text, tiles:[]}}
+    {#if shown.tiles.length}<div class="sent-answers">{#each shown.tiles as tile}<AnswersTile going={[tile]}/>{/each}</div>{/if}
+    {#if shown.words}<MarkdownBlock text={shown.words} message registerPresentation={presentationRowKey !== null && presentations ? (host, presentation) => presentations.register(presentationRowKey!, at, host, presentation) : undefined} />{/if}
   {/each}
 {/snippet}
 
@@ -128,6 +132,8 @@
   .is-own > .message-part:not(.message-words) { justify-content: flex-end; }
   .is-own :global(.picture-track > :first-child) { margin-left: auto; }
   .message-words:not(.c2-bubble) { width: 100%; }
+  .sent-answers { display:flex; flex-wrap:wrap; gap:var(--space-2); }
+  .sent-answers:not(:last-child) { margin-bottom:var(--space-2); }
   .c2-bubble {
     background: var(--cv-bubble);
     color: var(--cv-t2);

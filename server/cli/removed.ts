@@ -1,8 +1,15 @@
-const PROPOSE = 'Use: panels ticket propose < PROPOSAL_FILE';
-const APPROVE = 'Use: panels ticket approve TICKET_ID --ceiling STAGE';
-const SEND_BACK = 'Use: panels ticket send-back TICKET_ID < GUIDANCE_FILE';
-const WORKER = ['Use: panels ticket show [PART_NAMES]', PROPOSE, 'Use: panels recap < RECAP_FILE'];
-const HELP = ['Use: panels send-message --owner|--chief|--manager MANAGER_ID < MESSAGE_FILE'];
+import { CLI_COMMAND } from './command_name.ts';
+const PROPOSE = `Use: ${CLI_COMMAND} ticket propose < PROPOSAL_FILE`;
+const APPROVE = `Use: ${CLI_COMMAND} ticket approve TICKET_ID --ceiling STAGE`;
+const SEND_BACK = `Use: ${CLI_COMMAND} ticket send-back TICKET_ID < GUIDANCE_FILE`;
+const WORKER = [
+  `Use: ${CLI_COMMAND} ticket show [PART_NAMES]`,
+  PROPOSE,
+  `Use: ${CLI_COMMAND} recap < RECAP_FILE`,
+];
+const HELP = [
+  `Use: ${CLI_COMMAND} send-message --owner|--chief|--manager MANAGER_ID < MESSAGE_FILE`,
+];
 
 export const REMOVED_COMMANDS: Record<string, readonly string[] | ((rest: string[]) => string[])> =
   {
@@ -21,22 +28,22 @@ export const REMOVED_COMMANDS: Record<string, readonly string[] | ((rest: string
             ? [PROPOSE]
             : [APPROVE, SEND_BACK, PROPOSE],
     'manager workspace': [
-      'Use: panels manager show MANAGER_ID',
-      'Use: panels ticket list --manager MANAGER_ID',
+      `Use: ${CLI_COMMAND} manager show MANAGER_ID`,
+      `Use: ${CLI_COMMAND} ticket list --manager MANAGER_ID`,
     ],
-    'manager add-ticket': ['Use: panels ticket assign TICKET_ID --manager MANAGER_ID'],
-    'manager remove-ticket': ['Use: panels ticket assign TICKET_ID --chief'],
-    'manager conversation send': ['Use: panels send-message --manager MANAGER_ID'],
+    'manager add-ticket': [`Use: ${CLI_COMMAND} ticket assign TICKET_ID --manager MANAGER_ID`],
+    'manager remove-ticket': [`Use: ${CLI_COMMAND} ticket assign TICKET_ID --chief`],
+    'manager conversation send': [`Use: ${CLI_COMMAND} send-message --manager MANAGER_ID`],
     'manager conversation reset': ['Reset a Manager conversation in the browser.'],
     'manager conversation': [
-      'Use: panels send-message --manager MANAGER_ID',
+      `Use: ${CLI_COMMAND} send-message --manager MANAGER_ID`,
       'Reset a Manager conversation in the browser.',
     ],
     'ticket complete': ['Ask the Worker to propose the value.', APPROVE],
     'ticket employee-configuration': [
-      'Use: panels ticket restart-worker TICKET_ID --backend BACKEND --model MODEL',
+      `Use: ${CLI_COMMAND} ticket restart-worker TICKET_ID --backend BACKEND --model MODEL`,
     ],
-    'server-event-loop-tasks': ['No panels command replaces it.'],
+    'server-event-loop-tasks': [`No ${CLI_COMMAND} command replaces it.`],
   };
 
 export const REMOVED_OPTIONS: Record<string, string> = {

@@ -4,7 +4,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import type { RunStatus } from '../measure_sources/contracts.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
 import type { ChartSchedule, ScheduleGroup } from './contracts.ts';
-import { active, summary, type ScheduleRow } from './rows.ts';
+import { schedule_view, summary, type ScheduleRow } from './rows.ts';
 
 type ChartRow = Pick<
   ChartSchedule,
@@ -82,22 +82,19 @@ function chart_schedules(sql: ReadSql, actor: Principal) {
 }
 export function list_schedules(sql: ReadSql, actor: Principal) {
   return sql
-    .all<ScheduleRow>(
-      'SELECT * FROM manager_schedules WHERE actor_kind=? AND actor_id=? ORDER BY name',
-      [actor.kind, actor.id],
-    )
+    .all<ScheduleRow>(schedule_view + ' WHERE s.actor_kind=? AND s.actor_id=? ORDER BY s.name', [
+      actor.kind,
+      actor.id,
+    ])
     .map(summary);
 }
 export function settings(sql: ReadSql): ScheduleGroup[] {
-  const rows = sql.all<
-    ScheduleRow & { manager: string }
-  >(`SELECT s.*,COALESCE(m.title,'${CHIEF_LABEL}') AS manager FROM manager_schedules s
- LEFT JOIN managers m ON s.actor_kind='manager' AND m.id=s.actor_id
- WHERE (${active}) AND (s.next_at IS NOT NULL OR s.paused_by IS NOT NULL OR s.result IN ('failed','skipped')) ORDER BY s.actor_kind,m.sidebar_position,s.actor_id,s.name`);
+  const rows = sql.all<ScheduleRow & { manager: string | null }>(`${schedule_view}
+ WHERE s.next_at IS NOT NULL OR s.paused_by IS NOT NULL OR s.result IN ('failed','skipped') ORDER BY s.actor_kind,m.sidebar_position,s.actor_id,s.name`);
   const groups: ScheduleGroup[] = [];
   for (const row of rows) {
     if (groups.at(-1)?.manager_id !== row.actor_id)
-      groups.push({ manager: row.manager, manager_id: row.actor_id, schedules: [] });
+      groups.push({ manager: row.manager ?? CHIEF_LABEL, manager_id: row.actor_id, schedules: [] });
     groups.at(-1)!.schedules.push(summary(row));
   }
   const by_manager = new Map(groups.map((g) => [g.manager_id, g]));

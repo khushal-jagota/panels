@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { getContext } from "svelte";
+  import { shownAnswers } from "../../../lib/replyAnswers.svelte";
+  import { SeenAnswers } from "../../../lib/seenAnswers";
+  const shown = getContext<(() => string) | undefined>(shownAnswers);
+  const seen = new SeenAnswers(() => shown?.() ?? "");
   type Attributes = Record<string, string | boolean | undefined>;
   let {
     label,
@@ -36,6 +41,7 @@
   {title}
   aria-busy={sending ? "true" : undefined}
   {disabled}
-  onmousedown={(event) => event.preventDefault()}
-  {onclick}
+  {...seen.press}
+  onmousedown={(event) => { seen.press.onmousedown(event); event.preventDefault(); }}
+  onclick={(event) => { if (!shown || seen.take(event) === shown()) onclick(); }}
 >{#if asking}<span class="chat-ask-send-round" aria-hidden="true">{@render face()}</span>{:else}{@render face()}{/if}</button>

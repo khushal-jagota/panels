@@ -200,3 +200,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## WildChat-1M
+
+`server/wrapped/logic/strangers.ts` holds counts from the first part of WildChat-1M by the Allen Institute for AI: how many people wrote each short phrase, and how often heavy users show each habit. It holds no message.
+
+Source: https://huggingface.co/datasets/allenai/WildChat-1M. This product contains information from WildChat-1M, which is made available under the ODC Attribution License: https://opendatacommons.org/licenses/by/1-0/

@@ -11,6 +11,7 @@
   import Button from "../Button.svelte";
   import ChoiceMenu from "../ChoiceMenu.svelte";
   import LessonsNotUsed from "../memory/LessonsNotUsed.svelte";
+  import PastWork from "../memory/PastWork.svelte";
   import MemoryModelRow from "../memory/MemoryModelRow.svelte";
   import WorkingText from "../memory/WorkingText.svelte";
   import SearchServices from "../memory/SearchServices.svelte";
@@ -131,6 +132,7 @@
         <SettingsSwitchRow label="Only my taste" description="Makes no lessons about jobs and does not change the guidance. It still keeps notes of finished work." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
         <WorkingText />
       </SettingsSection>
+      {#if choices.enabled && view.past?.length}<PastWork loads={view.past} refresh={() => memory.refetch()} />{/if}
       <MemorySources />
       <SettingsSection title="What your staff gets without a search">
         <SettingsSwitchRow label="At the start" description="When a conversation starts, and after it is compacted." rowId="memory:start" checked={choices.brings_at_start} save={brings_at_start => save({ brings_at_start })} />

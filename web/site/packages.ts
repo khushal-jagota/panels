@@ -37,9 +37,9 @@ function draw_list(): void {
 const guidance = (text: string) => text.trim() ? html`<h4>Guidance</h4><div class="md">${markdown(text)}</div>` : null;
 function stage_text(stage: Stage): Html {
   if (stage.ends) return html`<h3>${stage.name}</h3><p class="end">The work ends here.</p>`;
-  return html`<h3>${stage.name}<small>${stage.paired ? "Paired" : "Worker owned"}</small></h3>${guidance(stage.text)}${
+  return html`<h3>${stage.name}<small>${stage.paired ? "With you" : "With staff"}</small></h3>${guidance(stage.text)}${
     stage.questions.length ? html`<h4>Review questions</h4><ol class="qs">${stage.questions.map((question, index) => html`<li><i>${index + 1}</i>${question}</li>`)}</ol>` : null}${
-    stage.proposal ? html`<h4>Worker instructions</h4><div class="md proposal">${stage.proposal}</div>` : null}`;
+    stage.proposal ? html`<h4>Staff instructions</h4><div class="md proposal">${stage.proposal}</div>` : null}`;
 }
 interface Part { mark: string; name: string; text: Html; }
 function parts_of(key: string): Part[] {
@@ -60,7 +60,7 @@ const worker_row = (worker: Worker, index: number) => fold_row(String(index), wo
 const fact = (name: string, text: string) => html`<div><dt>${name}</dt><dd>${text}</dd></div>`;
 function inside_text({ how_it_works, responsible_for, workers, instructions }: Inside): Html {
   return html`<dl class="facts">${fact("How it works", how_it_works)}${fact("Responsible for", responsible_for)}</dl>${
-    workers.length ? html`<h2 class="kick">Workers</h2><div class="rows">${workers.map(worker_row)}</div>` : null}${
+    workers.length ? html`<h2 class="kick">Tasks</h2><div class="rows">${workers.map(worker_row)}</div>` : null}${
     instructions.length ? html`<div class="rows">${fold_row(INSTRUCTIONS, "Full instructions")}</div>` : null}`;
 }
 function package_text(card: Card): Html {

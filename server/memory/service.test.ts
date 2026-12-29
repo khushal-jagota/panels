@@ -266,6 +266,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
       get activity() {
         return activity;
       },
+      use: async () => ({ text: 'Found', is_error: false, notices: [] }),
       bring: (_talk: Talk, with_cards: boolean, limit: AbortSignal) => {
         during_the_lookup();
         return hangs
@@ -293,6 +294,17 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     // Saved before the switches were there.
     choose({});
     expect(await all()).toEqual(['cards', 'cards', 'pages']);
+    memory.importing = true;
+    expect(await all()).toEqual([null, null, null]);
+    expect((await memory.use({ kind: 'ticket', id: 't' }, 'search', {})).text).toContain(
+      'Go on without it',
+    );
+    memory.import_read_only = true;
+    expect(await all()).toEqual(['cards', 'cards', 'pages']);
+    expect((await memory.use(CHIEF, 'search', {})).text).toBe('Found');
+    expect((await memory.use(CHIEF, 'put_page', {})).is_error).toBe(true);
+    memory.import_read_only = false;
+    memory.importing = false;
     ticket_works_without = true;
     expect(await all()).toEqual([null, null, null]);
     ticket_works_without = false;

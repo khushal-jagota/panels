@@ -26,7 +26,7 @@ const without_blocks = (page: string) => page.replace(BLOCK_OF_GBRAIN, '');
 const text_of = (pages: Pages): Pages =>
   new Map([...pages].map(([slug, page]) => [slug, without_blocks(page)]));
 /** Each point of a list and each paragraph below the line, in one line. */
-function entries(page: string): string[] {
+export function entries(page: string): string[] {
   const below = page.split(TIMELINE).slice(1).join('\n');
   return below
     .split(/\n\s*\n|\n(?=[-*#] ?)/)
@@ -47,7 +47,7 @@ function is_link_line(entry: string): boolean {
   return around.search(LINK) >= 0 && words.length <= WORDS_AROUND_A_LINK;
 }
 const remarks_of = (page = '') => entries(page).filter((one) => SPEAKS_FOR_THE_USER.test(one));
-function read_remark(entry: string): { note: string; words: string } | null {
+export function read_remark(entry: string): { note: string; words: string } | null {
   const [, note, words] = REMARK.exec(entry) ?? [];
   return note && words ? { note, words: plain(words) } : null;
 }
@@ -323,15 +323,28 @@ async function read_for_filing(
     const page = JSON.parse(answer.text);
     if (page.slug !== slug || page.source_id !== 'default')
       return fail('This page is not available.');
+    if (!links(slug) && (page.from_outside || page.trust_tier === 'external_untrusted'))
+      return fail('This page is not available.');
+    const remark_times = newest_first(
+      page.content.split(TIMELINE).slice(1).join('\n').split('\n'),
+      own_words,
+    ).flatMap(({ words, message }) =>
+      message ? [{ words, utc: new Date(message.at * 1000).toISOString() }] : [],
+    );
     if (links(slug))
       return reply({
+        remark_times,
         revision: page.revision,
         addresses: addresses(page.content),
         quotations: proved_links(page.content, own_words),
       });
-    if (page.from_outside || page.trust_tier === 'external_untrusted')
-      return fail('This page is not available.');
-    return reply({ slug, title: page.title, revision: page.revision, content: page.content });
+    return reply({
+      slug,
+      title: page.title,
+      revision: page.revision,
+      content: page.content,
+      remark_times,
+    });
   }
   if (!['list_pages', 'search', 'search_exact', 'find_pages'].includes(name))
     return fail('Use list_pages, search, get_page or put_page.');
@@ -362,14 +375,27 @@ export function filing_tools(
     words: string[];
     folder: string | undefined;
     project: boolean;
+    craft: boolean;
   }[],
   projects: ReadonlySet<string>,
 ) {
   const refused = new Set<string>();
-  const unsaved = new Set<string>();
-  let unidentified = false;
+  const held = new Map<string, { words: string[]; saved: boolean }>();
+  const unsaved = new Map<string, Set<string>>();
+  const unidentified = new Set<string | null>();
+  function track_write(slug: string, items: ReturnType<typeof read_remark>[]) {
+    const words = unsaved.get(slug) ?? new Set<string>();
+    if (!items.length) unidentified.add(slug);
+    for (const item of items) {
+      if (item?.note === note && routes.some((route) => route.words.includes(item.words)))
+        words.add(item.words);
+      else unidentified.add(slug);
+    }
+    unsaved.set(slug, words);
+  }
   const filed = new Map<string, string[]>();
   const record = (slug: string, content: string) => {
+    unidentified.delete(slug);
     filed.set(
       slug,
       remarks_of(content).flatMap((line) => {
@@ -377,13 +403,15 @@ export function filing_tools(
         return item?.note === note ? [item.words] : [];
       }),
     );
-    for (const quote of filed.get(slug)!) unsaved.delete(quote);
+    // A corrected project can put the same words on another page. A held summary still needs its own repair.
+    for (const [address, words] of unsaved) {
+      if (!held.has(address)) for (const quote of filed.get(slug)!) words.delete(quote);
+    }
   };
-  const held = new Map<string, { words: string[]; saved: boolean }>();
   const save = with_free_addresses(use);
   const command: MemoryTools['use'] = async (name, input) => {
     if (!is_record(input)) {
-      if (name === 'put_page') unidentified = true;
+      if (name === 'put_page') unidentified.add(null);
       return fail('A command needs its arguments.');
     }
     if (name !== 'put_page') {
@@ -402,7 +430,7 @@ export function filing_tools(
       return result;
     }
     if (typeof input.content !== 'string' || typeof input.slug !== 'string') {
-      unidentified = true;
+      unidentified.add(typeof input.slug === 'string' ? input.slug : null);
       return fail('Use put_page with the complete page.');
     }
     const { slug } = input;
@@ -411,7 +439,8 @@ export function filing_tools(
       (only_taste && slug.startsWith('lessons/')) ||
       (input.source_id && input.source_id !== 'default')
     ) {
-      unidentified = true;
+      const quotes = remarks_of(input.content).map(read_remark);
+      track_write(slug, quotes);
       return fail('This folder is not available.');
     }
     refused.add(slug);
@@ -420,10 +449,10 @@ export function filing_tools(
     const lines = remarks_of(content);
     const existing = remarks_of(old?.content);
     const added = lines.filter((line) => !existing.includes(line)).map((line) => read_remark(line));
-    for (const item of added) {
-      if (item && routes.some((route) => route.words.includes(item.words))) unsaved.add(item.words);
-      else unidentified = true;
-    }
+    track_write(
+      slug,
+      added.length ? added : lines.map(read_remark).filter((item) => item?.note === note),
+    );
     const folder = slug.startsWith('in-projects/') ? slug.split('/')[1] : undefined;
     if (folder !== undefined && !projects.has(folder)) return fail('Use a saved project folder.');
     const chosen = new Set<(typeof routes)[number]>();
@@ -487,7 +516,7 @@ export function filing_tools(
     }
     for (const route of chosen) {
       route.folder = folder;
-      route.project = true;
+      if (!route.craft) route.project = true;
     }
     const result = await save(name, {
       slug,
@@ -508,6 +537,7 @@ export function filing_tools(
           }),
           saved: false,
         };
+        for (const quote of status.words) unsaved.get(slug)!.add(quote);
         held.set(slug, status);
         for (const line of additions) {
           const match = /^- \*\*(\d{4}-\d\d-\d\d)\*\* \| (.+?) — (.+)$/.exec(line);
@@ -540,9 +570,15 @@ export function filing_tools(
     record(slug, saved.content);
     return reply({ slug, revision: saved.revision });
   };
+  const held_for = (words: string[]) =>
+    [...held.keys()].some((slug) => {
+      const quotes = unsaved.get(slug);
+      return !quotes || unidentified.has(slug) || words.some((quote) => quotes.has(quote));
+    });
   const failed = (words: string[]) =>
-    unidentified || held.size > 0 || words.some((quote) => unsaved.has(quote));
-  return { command, failed, refused, filed, held };
+    unidentified.size > 0 ||
+    [...unsaved.values()].some((quotes) => words.some((quote) => quotes.has(quote)));
+  return { command, failed, refused, filed, held, held_for };
 }
 
 export interface PageCheckOptions {

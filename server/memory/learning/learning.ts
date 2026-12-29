@@ -7,13 +7,13 @@ import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { is_record } from '../../core/records.ts';
 import { cleaned, removed_places } from './private.ts';
-import { plain } from './exact_words.ts';
+import { place_of, plain } from './exact_words.ts';
 import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
 import { clean_record } from '../secrets.ts';
 import { read_worker_type_learning } from '../../worker_settings/service.ts';
 import { find_definition, read_definitions } from '../../worker_types/store.ts';
-import { read_stage_learning } from '../../worker_types/versions.ts';
+import { read_stage_learning, write_waiting_guidance } from '../../worker_types/versions.ts';
 import type { LearningView, LessonNotUsed } from '../contracts.ts';
 import { day_bounds, days_after, local_time } from '../night.ts';
 import { MemoryFolder } from '../folder.ts';
@@ -30,6 +30,7 @@ import {
   JOIN_INSTRUCTION,
   link_instruction,
   MODEL_FOLDER,
+  LINKS_FOLDER,
   REMOVAL_INSTRUCTION,
   stage_folder,
   type_folder,
@@ -105,6 +106,14 @@ export class Learning {
       own_words: (note) => this.#queue.own_words(note),
     });
   }
+  async drain() {
+    await this.#running;
+    await this.#check_of_pages.put_back();
+  }
+  async imported(since: number, withdrawn: string[] = []) {
+    const ready = this.#options.memory.ready;
+    return ready ? this.#plan_guidance(since, ready, withdrawn) : [];
+  }
   start(): void {
     this.#timer = setInterval(() => this.#check(), CHECK_SECONDS * 1000);
     this.#timer.unref();
@@ -147,7 +156,13 @@ export class Learning {
     return (await this.#options.memory.run_agent({ size, text, uses_memory: false })).text;
   }
   #check(): void {
-    if (this.#closed || this.#running !== null || this.#now < this.#wait_until) return;
+    if (
+      this.#options.memory.importing ||
+      this.#closed ||
+      this.#running !== null ||
+      this.#now < this.#wait_until
+    )
+      return;
     if (this.#options.memory.ready === null) return;
     this.#running = this.#run()
       .catch((error: unknown) => {
@@ -167,7 +182,13 @@ export class Learning {
     }
     for (;;) {
       const { ready } = this.#options.memory;
-      if (this.#closed || ready === null || this.#now < this.#wait_until) return;
+      if (
+        this.#options.memory.importing ||
+        this.#closed ||
+        ready === null ||
+        this.#now < this.#wait_until
+      )
+        return;
       this.#find_work(ready);
       const active = new Map<string, Promise<void>>();
       let filed = false;
@@ -189,6 +210,7 @@ export class Learning {
           await Promise.race(active.values());
         } while (
           active.size &&
+          !this.#options.memory.importing &&
           !this.#closed &&
           this.#now >= this.#wait_until &&
           this.#options.memory.ready
@@ -507,7 +529,8 @@ export class Learning {
           '\nContext: ' +
           answers +
           '\nTheir words: ' +
-          JSON.stringify(text),
+          JSON.stringify(text) +
+          `\nMessage time (UTC): ${new Date(after.saved_at * 1000).toISOString()}`,
       ),
     );
   }
@@ -568,12 +591,15 @@ export class Learning {
       ) ?? (wanted === talk ? current : undefined);
     const routes = points.map((point) => {
       const kind = /^Kind: (\w+)(?:, project (.*))?$/m.exec(point);
-      const name = kind?.[2]?.trim().toLowerCase();
+      const case_project = /^Case project: (.+)$/m.exec(point)?.[1];
+      const craft = kind?.[1] === 'craft' || !!case_project;
+      const name = (case_project ?? kind?.[2])?.trim().toLowerCase();
       const match = name && (named(name) ?? named(name.replace(/^manager /, '')));
       return {
         point,
         words: quotations(point),
-        project: kind?.[1] === 'project' || !!name,
+        craft,
+        project: kind?.[1] === 'project' || (!craft && !!name),
         folder: (match || current)?.folder,
       };
     });
@@ -616,13 +642,22 @@ export class Learning {
         note,
         this.#read(read_definitions),
         ready.only_my_taste,
-        batch,
+        batch.map((point) => {
+          // A note can wait for filing across an update that added message times.
+          if (point.includes('\nMessage time (UTC):')) return point;
+          return point.replace(/^Their words: (".*")$/gm, (line, quoted) => {
+            const matches = words.filter(({ text }) => place_of(text, JSON.parse(quoted)) !== null);
+            return matches.length === 1
+              ? line + `\nMessage time (UTC): ${new Date(matches[0]!.at * 1000).toISOString()}`
+              : line;
+          });
+        }),
         filed_before || work.attempts > 0 || start > 0,
         projects.folders,
       );
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
-        text: text + '\n\n' + FINISH,
+        text,
         uses_memory: true,
         use: tools.command,
       });
@@ -647,7 +682,7 @@ export class Learning {
         .filter(({ point, project, words }) => {
           const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
           const decision = decisions.find((one) => is_record(one) && one.thing === n);
-          if (!decision) return true;
+          if (!decision || tools.held_for(words)) return true;
           if (decision.did === 'no project') {
             if (tools.failed(words)) return true;
             const missing = this.#not_filed(note);
@@ -684,7 +719,7 @@ export class Learning {
           );
         })
         .map(({ point }) => point);
-      remaining.push(...(tools.held.size && !left.length ? batch : left));
+      remaining.push(...left);
       if (start + batch_size < points.length)
         this.#queue.filed(work, this.#now, words, [
           ...remaining,
@@ -727,18 +762,53 @@ export class Learning {
       this.#plan_rewrite('guidance', `${worker_type}/${stage_id}`, ready);
   }
   /** Each stage whose lessons changed gets one rewrite, and so does the text for Managers. */
-  async #plan_guidance(changed_after: number, ready: Ready): Promise<void> {
-    if ((await general_slugs(this.#pages, changed_after - 1)).length)
+  async #plan_guidance(
+    changed_after: number,
+    ready: Ready,
+    withdrawn: string[] = [],
+  ): Promise<string[]> {
+    const empty: string[] = [];
+    const checked = new Set<string>();
+    if (
+      withdrawn.some(
+        (s) =>
+          s.startsWith('how-we-work/') || (s.startsWith('taste/') && !s.startsWith(LINKS_FOLDER)),
+      ) ||
+      (await general_slugs(this.#pages, changed_after - 1)).length
+    )
       this.#plan_rewrite('working_text', HOME, ready);
     const definitions = this.#read(read_definitions);
-    for (const slug of await this.#pages.list('lesson', 'lessons/', changed_after - 1)) {
+    const lessons = await this.#pages.list('lesson', 'lessons/', changed_after - 1);
+    for (const slug of new Set([
+      ...lessons,
+      ...withdrawn.filter((s) => s.startsWith('lessons/')),
+    ])) {
       const [, type, folder] = slug.split('/');
       const definition = definitions.find((one) => type_folder(one.worker_type) === type);
       if (!definition) continue;
       const { worker_type } = definition;
       const stage = guided_stages(definition).find(({ id }) => stage_folder(id) === folder);
       if (folder === MODEL_FOLDER) this.#plan_rewrite('advice', worker_type, ready);
-      else if (stage) this.#plan_rewrite('guidance', `${worker_type}/${stage.id}`, ready);
+      else if (stage) {
+        this.#plan_rewrite('guidance', `${worker_type}/${stage.id}`, ready);
+        const label = `${definition.label} · ${stage.label}`;
+        const key = `${worker_type}/${stage.id}`;
+        if (!withdrawn.includes(slug) || checked.has(key)) continue;
+        checked.add(key);
+        if ((await this.#pages.list('lesson', `lessons/${type}/${folder}/`)).length) continue;
+        empty.push(label);
+        // The existing Use it check rejects a draft read before this warning.
+        this.#options.database.write((tx) => {
+          const { waiting } = read_stage_learning(tx, worker_type, stage.id);
+          const warning = `Take back removed the last lesson for ${label}. Check this text before using it.`;
+          if (waiting && !waiting.reason.startsWith(warning))
+            write_waiting_guidance(tx, worker_type, stage.id, {
+              ...waiting,
+              reason: warning + ' ' + waiting.reason,
+            });
+        });
+      }
     }
+    return empty;
   }
 }

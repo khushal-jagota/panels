@@ -18,6 +18,7 @@ struct SavedSchedule: Decodable, Sendable {
     let id: String?
     var rowID: String { id ?? name }
     let paused: Bool?
+    let managerState: String?
     let name: String
     let kind: String
     let timing: Timing
@@ -41,8 +42,19 @@ extension SavedSchedule.Timing.Repeat: Decodable {
 extension SavedSchedule {
     var failed: Bool { result == "failed" }
 
+    private var waiting: String? {
+        guard let managerState, paused == true || nextAt != nil else { return nil }
+        let action = managerState == "archived" ? "Restore" : "Unsettle"
+        let reason = "The Manager is \(managerState)."
+        if timing.once != nil, let nextAt, nextAt <= Date().timeIntervalSince1970 {
+            return reason + " This one-time run will be skipped. " + action + " the Manager and choose a new time."
+        }
+        return (paused == true ? "Off. " : "") + reason + " " + action + " it to resume schedules."
+    }
+
     var line: String {
-        switch result {
+        if let waiting { return timing.line + ". " + waiting }
+        return switch result {
         case "created": timing.line + ". Worker created"
         case "sent": timing.line + ". Note sent"
         case "skipped": timing.line + ". Skipped"
@@ -52,9 +64,14 @@ extension SavedSchedule {
     }
 
     var details: String {
-        let next = paused == true ? "Off" : nextAt.map { "Next on " + Self.when($0, zone: timing.zone, day: "EEE, MMM d") } ?? "No further runs"
+        let next: String?
+        if waiting != nil { next = nil }
+        else if paused == true { next = "Off." }
+        else if let nextAt {
+            next = nextAt <= Date().timeIntervalSince1970 ? "Due." : "Next on " + Self.when(nextAt, zone: timing.zone, day: "EEE, MMM d") + "."
+        } else { next = "No further runs." }
         let last = lastAt.map { "Last run on " + Self.when($0, zone: timing.zone, day: "MMM d") + "." }
-        return [next + ".", last, reason].compactMap { $0 }.joined(separator: " ")
+        return [next, last, reason].compactMap { $0 }.joined(separator: " ")
     }
 
     var change: ScheduleChange? {

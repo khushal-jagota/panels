@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from './command_name.ts';
 import { is_record } from '../core/records.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { CLIENT_IDENTITY_HEADER } from '../client_versions/contracts.ts';
@@ -99,7 +100,7 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
   if (error.code === 'agent_forbidden')
     throw new CliFailure(
       human_error(inv.command, String(error.message), 1, {
-        no_route: 'No panels call can perform it as this actor.',
+        no_route: `No ${CLI_COMMAND} call can perform it as this actor.`,
       }),
       { refusal: error },
     );
@@ -111,9 +112,9 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
     );
   const no_route =
     error.code === 'gateway_offline'
-      ? 'No panels call can work until the gateway is available.'
+      ? `No ${CLI_COMMAND} call can work until the gateway is available.`
       : error.code === 'http_error'
-        ? 'No panels call can recover from this server response.'
+        ? `No ${CLI_COMMAND} call can recover from this server response.`
         : undefined;
   // A refusal of several lines is complete, and its lines show which part each problem is in.
   if (/\n/.test(error.message))
@@ -485,7 +486,7 @@ async function request(
 }
 const IN_A_SANDBOX =
   'This command ran in the sandbox of your agent program, so it did not reach Regular Staff.';
-const ALONE = 'Run the panels command alone, without a pipe, a redirect or another command.';
+const ALONE = `Run the ${CLI_COMMAND} command alone, without a pipe, a redirect or another command.`;
 /** A sandbox refuses the connection itself. A server that is down gives another code. */
 const stopped_by_a_sandbox = (error: unknown): boolean =>
   [error, error instanceof Error ? error.cause : null].some(
@@ -516,7 +517,7 @@ export async function fail_connection(inv: Invocation, error: unknown): Promise<
     throw new CliFailure(human_error(inv.command, IN_A_SANDBOX, 2, { no_route: ALONE }));
   throw new CliFailure(
     human_error(inv.command, 'The Regular Staff server is unavailable.', 2, {
-      no_route: 'No panels call can work until the server is available.',
+      no_route: `No ${CLI_COMMAND} call can work until the server is available.`,
     }),
   );
 }
@@ -537,7 +538,7 @@ export function executor_response(inv: Invocation, response: IpcResponse): any {
         (inv.values.as_json
           ? json(value)
           : `Submission ${outcome.submission_id}: ${outcome.publication}; VPS acceptance is unconfirmed. ` +
-            `Inspect with panels executor retry ${outcome.submission_id}. Do not repeat the original write.`) +
+            `Inspect with ${CLI_COMMAND} executor retry ${outcome.submission_id}. Do not repeat the original write.`) +
         '\n',
     });
   }

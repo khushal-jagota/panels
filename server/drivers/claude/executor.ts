@@ -25,6 +25,7 @@ export const claude_executor: ExecutorDriver = {
   child_factory(host) {
     return create_claude_backend_child_factory(
       {
+        staff_command: host.shell_commands?.staff_command,
         claude_executable: host.executable,
         home_sign_in: host.home_sign_in,
         environment_overrides: [

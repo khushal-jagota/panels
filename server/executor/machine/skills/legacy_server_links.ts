@@ -180,5 +180,5 @@ export function remove_server_account_skill_links(
   }
 }
 function removal_failed(path: string, reason: string): string {
-  return `Panels did not remove its old skill links from the provider account folders: ${path} (${reason}). Machine code can refuse those links when a Ticket starts.`;
+  return `Regular Staff did not remove its old skill links from the provider account folders: ${path} (${reason}). Machine code can refuse those links when a Ticket starts.`;
 }

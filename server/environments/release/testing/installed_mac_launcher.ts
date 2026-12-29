@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { exchange_names } from '../../../core/locks/flock.ts';
@@ -60,7 +60,9 @@ export async function installed_mac_launcher(
 ) {
   assert.equal(process.platform, 'darwin');
   assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
-  assert.equal(base, join(process.env.RUNNER_TEMP!, 'qualification'));
+  const runner_temp = process.env.RUNNER_TEMP!;
+  assert.equal(base, join(runner_temp, basename(base)));
+  assert.equal(dirname(await realpath(base)), await realpath(runner_temp));
   const mode = process.env.MAC_LAUNCHER_QUALIFICATION;
   assert.ok(mode === 'developer-id' || mode === 'ad-hoc');
   assert.equal(

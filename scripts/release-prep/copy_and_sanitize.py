@@ -3,12 +3,13 @@ Usage: python3 -I copy_and_sanitize.py REHEARSAL_ROOT EVIDENCE_JSON SOURCE"""
 import hashlib, json, os, sqlite3, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from private_backup import backup, check_capacity, copy_files
+from private_backup import backup, check_capacity, copy_files, remove_unfinished_copies, watch_copy
 
 os.umask(0o077)
 root, evidence = sys.argv[1:3]
 base = Path(__file__).resolve().parents[2] / '.release-checks'
 LIVE = "/home/vps/Deployments/Panels/current/data"
+remove_unfinished_copies(base)
 if len(sys.argv) == 3 and Path(evidence) == Path(root) / 'copy-evidence.json' and Path(root).is_dir():
     # The measurement harness creates its empty root and names its report in advance.
     target = Path(root).resolve()
@@ -30,6 +31,7 @@ else:
     os.mkdir(root, mode=0o700)
 data = os.path.join(root, "data")
 os.makedirs(data, mode=0o700)
+finish_copy = watch_copy(Path(data).resolve(), base)
 copy = os.path.join(data, "planner.db")
 
 started = time.perf_counter()
@@ -41,7 +43,7 @@ backup_seconds = time.perf_counter() - started
 started = time.perf_counter()
 (Path(data) / 'files').mkdir()
 copy_files(Path(LIVE) / 'files/conversations', Path(data) / 'files/conversations')
-check_capacity(base)
+check_capacity(Path(root))
 files_seconds = time.perf_counter() - started
 
 started = time.perf_counter()
@@ -137,5 +139,7 @@ out = {
     "foreign_key_violations": len(fk),
     "schema_before": [r[0] for r in schema],
 }
-json.dump(out, open(evidence, "x"), indent=1)
+with open(evidence, "x") as report:
+    json.dump(out, report, indent=1)
+finish_copy()
 print(json.dumps(out, indent=1))

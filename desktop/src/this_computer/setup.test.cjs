@@ -23,6 +23,7 @@ const folder = process.env.PANELS_TEST_SETUP_FOLDER;
 writeFileSync(folder + '/folder-names-installer', String(existsSync('installer-' + process.pid)));
 writeFileSync(folder + '/request.json', JSON.stringify(request));
 console.log('Starting Regular Staff.');
+if (existsSync(folder + '/staff-taken')) console.log('Regular Staff cannot add staff at this path, so use panels instead.');
 const refusal = readFileSync(folder + '/refusal', 'utf8');
 if (refusal) { console.error('Home setup refused: ' + refusal); process.exitCode = 1; }
 else console.log('Installed Regular Staff at ' + request.root + '.\\nNext steps: see ops/mac-home/installation.md, After the install.');
@@ -64,6 +65,7 @@ function fixture(t, system = 'darwin') {
   const sha = 'a'.repeat(40);
   const workflow = '.github/workflows/publish-typescript-release.yml';
   const release = {
+    html_url: `https://github.com/khushal-jagota/panels/releases/tag/server-${sha}-123-1`,
     tag_name: `server-${sha}-123-1`, target_commitish: sha, draft: false, prerelease: false,
     published_at: '2026-01-01T00:00:00Z',
     assets: [{ id: 7, name: 'publication.json' }, { id: 42, name: 'mac-home.zip', size: readFileSync(zip).length }, { id: 43, name: 'app.zip' }, { id: 44, name: 'mac.zip' }],
@@ -85,6 +87,10 @@ function fixture(t, system = 'darwin') {
   const requested = [];
   const fixed = 'https://github.com/khushal-jagota/panels/releases/download/';
   const fixedAnswers = {};
+  const moved = fixed.replace('khushal-jagota/panels', 'example-owner/example-app');
+  const assets = 'https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/';
+  const redirects = {};
+  const redirect = location => new Response(null, { status: 302, headers: { location } });
   let answer = null;
   const views = [];
   let store = 'https://store.example/mac-home.zip';
@@ -99,7 +105,9 @@ function fixture(t, system = 'darwin') {
     fetch: async (url, init) => {
       requested.push(url);
       if (answer) return typeof answer === 'function' ? answer() : answer;
-      if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)]?.(init) ?? new Response('', { status: 404 });
+      if (url.startsWith(fixed)) return fixedAnswers[url.slice(fixed.length)] ? redirect(url.replace(fixed, moved)) : new Response('', { status: 404 });
+      if (url.startsWith(moved)) return redirect(redirects[url.slice(moved.length)] ?? url.replace(moved, assets));
+      if (url.startsWith(assets)) return fixedAnswers[url.slice(assets.length)](init);
       if (url.includes('releases?')) return Response.json([release]);
       if (url.endsWith('assets/7')) return Response.json(publication);
       if (url.endsWith('assets/42') || url.endsWith('assets/44')) return new Response(null, { status: 302, headers: { location: store } });
@@ -113,7 +121,7 @@ function fixture(t, system = 'darwin') {
     requests: () => requested.length,
     requested,
     /** What GitHub gives at the fixed addresses, by the path after `releases/download/`. */
-    fixedAnswers,
+    fixedAnswers, redirects, assets,
     publication,
     zip: () => new Response(readFileSync(zip)),
     githubAnswers: (response) => { answer = response; },
@@ -284,6 +292,44 @@ test('setup opens the server that is active in any folder, or offers the address
   assert.equal(mac.setup.view().homeOff, true);
   mac.servers['http://127.0.0.1:48123'] = 'here';
   assert.equal((await start()).address, 'http://127.0.0.1:48123');
+  delete process.env.PANELS_THIS_MAC_TEST_ROOT;
+  delete process.env.PANELS_THIS_MAC_TEST_SERVICE;
+  for (const system of [linux, require(join(process.env.PANELS_DESKTOP_TEST_BUILD,'this_computer/mac.js')).mac]) {
+    const isMac = system !== linux;
+    const directory = join(mac.folder,isMac ? 'Library/Application Support' : '.local/share');
+    const root = join(directory,isMac ? 'RegularStaff' : 'regular-staff-home');
+    const old = join(directory,isMac ? 'PanelsHome' : 'panels-home');
+    current.system = { ...system, root: old, check() {}, supported: () => true };
+    mkdirSync(join(root,'data'),{recursive:true});
+    writeFileSync(join(root,'data/planner.db'),'');
+    writeFileSync(isMac ? join(agents,'com.regularstaff.home.plist') : join(units,'com.regularstaff.home.service'),
+      isMac ? '<key>PLAN_DB_PATH</key><string>'+root+'/data/planner.db</string><key>PLAN_PORT</key><string>48123</string>'
+        : 'Environment="PLAN_DB_PATH='+root+'/data/planner.db"\nEnvironment="PLAN_PORT=48123"\n');
+    assert.equal(canJoinHome(),false);
+    assert.equal((await start()).address,'http://127.0.0.1:48123');
+    mkdirSync(join(old,'data'),{recursive:true});
+    writeFileSync(join(old,'data/planner.db'),'');
+    // Either service can be the one that still points to a moved home.
+    writeFileSync(isMac ? join(agents,'com.panels.home.plist') : join(units,'com.panels.home.service'),
+      isMac ? '<key>PLAN_DB_PATH</key><string>'+old+'/data/planner.db</string><key>PLAN_PORT</key><string>48124</string>'
+        : 'Environment="PLAN_DB_PATH='+old+'/data/planner.db"\nEnvironment="PLAN_PORT=48124"\n');
+    const previous = 'http://127.0.0.1:48124';
+    const newer = 'http://127.0.0.1:48123';
+    for (const [active, left] of [[previous, newer], [newer, previous]]) {
+      mac.servers[active] = 'here';
+      mac.servers[left] = moved;
+      assert.equal((await start()).address, active);
+    }
+    mac.servers[previous] = undefined;
+    mac.servers[first] = moved;
+    assert.equal((await start()).address, 'http://127.0.0.1:48123');
+    mac.servers['http://127.0.0.1:48123'] = undefined;
+    assert.equal((await start()).address, 'https://new.example');
+    mac.servers[first] = undefined;
+    const problem = (await start()).problem;
+    assert(problem.includes(old) && problem.includes(root));
+    mac.servers['http://127.0.0.1:48123'] = 'here';
+  }
   assert.equal(mac.requests(), 0);
 });
 
@@ -300,6 +346,9 @@ test('a panels command that is already there stays, and setup says so', async (t
   process.env.HOME = join(mac.root, '..', 'account');
   t.after(() => { process.env.HOME = home; });
   assert.equal((await mac.setup.start()).kept_command_note, null);
+  writeFileSync(join(mac.folder, 'staff-taken'), '');
+  assert.equal((await mac.setup.start()).kept_command_note, 'Regular Staff cannot add staff at this path, so use panels instead.');
+  rmSync(join(mac.folder, 'staff-taken'));
   const command = join(process.env.HOME, '.local/bin/panels');
   mkdirSync(join(command, '..'), { recursive: true });
   writeFileSync(command, "the person's own command");
@@ -398,7 +447,23 @@ test('setup needs no release list, and asks it only when GitHub gives nothing at
   mac.fixedAnswers[file] = () => Response.json(mac.publication);
   mac.fixedAnswers[packageFile] = mac.zip;
   assert.equal((await mac.setup.start()).phase, 'done');
-  assert.deepEqual(asked(), ['github.com', 'github.com']);
+  const path = ['github.com', 'github.com', 'release-assets.githubusercontent.com'];
+  assert.deepEqual(asked(), [...path, ...path]);
+  for (const address of [file, packageFile]) {
+    mac.redirects[address] = 'https://github.com/example-owner/example-app/releases/download/other/tag';
+    assert.match((await mac.setup.start()).problem, /different release file/);
+    assert(!asked().includes('api.github.com'));
+    mac.redirects[address] = mac.assets.replace('1820', '18201') + 'file';
+    assert.match((await mac.setup.start()).problem, /another repository/);
+    assert(!asked().includes('api.github.com'));
+    mac.redirects[address] = mac.assets.replace('github-production-release-asset', 'other') + 'file';
+    assert.equal((await mac.setup.start()).phase, 'done');
+    assert(asked().includes('api.github.com'));
+    mac.redirects[address] = `https://github.com/example-owner/example-app/releases/download/${address}`;
+    assert.equal((await mac.setup.start()).phase, 'done');
+    assert(asked().includes('api.github.com'));
+    delete mac.redirects[address];
+  }
 
   for (const refuse of [() => new Response('', { status: 429 }), () => { throw new TypeError('fetch failed'); }]) {
     mac.fixedAnswers[packageFile] = refuse;

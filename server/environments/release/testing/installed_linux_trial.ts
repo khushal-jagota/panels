@@ -10,6 +10,7 @@ import { unit_command } from '../../../installation/service_definition.ts';
 
 interface Options {
   base: string;
+  root: string;
   home_service: string;
   machine_service: string;
   machine_id: string;
@@ -61,7 +62,7 @@ export async function overlap_installed_linux_trial(options: Options) {
       await readFile(join(options.joined_updates, 'pending.json'), 'utf8'),
     );
     assert.equal(pending.request_id, request_id);
-    const data = join(options.base, 'installed/data');
+    const data = join(options.root, 'data');
     const trial = JSON.parse(
       await readFile(
         join(data, 'mac-updates/linux/machines', options.machine_id, 'trial.json'),
