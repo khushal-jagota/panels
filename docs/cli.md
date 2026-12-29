@@ -31,7 +31,7 @@ A command is `panels <thing> <action>`. The things are the things in the product
 
 **Every Ticket carries one need word.** It says what the Ticket waits on, and from whom: the owner to approve, answer, complete a stage, or reply; an agent holder to approve; or working, ready, blocked, errored, backlog, or done. It follows the server's group, except that an unread message can be the next need while work lists mark the row. Backlog and done win over every other fact, so a deferred or finished Ticket never reads as waiting on anyone. Human output shows the waits as `Owner: approve`, `Chief: approve`, or `Manager: approve`. `ticket list --needs` filters on the word. A Manager's counts use the same words and keep backlog and done in their own buckets.
 
-Use `panels machine models MACHINE_ID` to see the enabled models on that machine. Add `--json` for the values that Ticket creation and `restart-worker` accept. See [Conversations](conversations.md).
+Use `panels machine models MACHINE_ID` to see the enabled models on that machine. Each row shows the program, display name and model ID. Use the ID for Worker creation and `restart-worker`. Add `--json` for structured output. See [Conversations](conversations.md).
 
 `ticket list` and `ticket show` report `ticket_status`, `machine_id`, and `blocked` in text and JSON. A blocker pauses approval. `ticket show` names active blockers and still flags an open request for an answer. Use `ticket list --machine-id ID --unblocked` to select Tickets on one machine with an explicit `blocked=false`. Both filters apply before pagination.
 

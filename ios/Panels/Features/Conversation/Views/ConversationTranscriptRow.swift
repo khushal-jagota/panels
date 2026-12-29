@@ -348,6 +348,10 @@ struct ConversationTranscriptRow: View {
                 .accessibilityIdentifier("conversation-background-task")
             case "safety_check_refused":
                 itemWithWords(ConversationItemPresentation.safetyCheck(body), words: body.reason)
+            case "manager_created":
+                if let id = body.managerId {
+                    ConversationManagerRow(id: id, createdTitle: row.text)
+                }
             case "system_notice":
                 let text = body.noticeText ?? ""
                 itemWithWords(ConversationItemPresentation.modelNotice(), words: text, copies: true)
@@ -757,5 +761,30 @@ struct ConversationElapsedLabel: View {
                     .monospacedDigit()
             }
         } else { Text("Working…") }
+    }
+}
+
+private struct ConversationManagerRow: View {
+    let id: String
+    let createdTitle: String
+    @Environment(AppStore.self) private var store
+    @State private var lookup: ConversationModel.ChatTitle?
+
+    var body: some View {
+        let listed = store.presentation?.managersById[id]?.title
+        let deleted = listed == nil && lookup == .deleted
+        let title: String = if let listed { listed } else if case .title(let name) = lookup { name } else { createdTitle }
+        let line = ConversationItemLine(mark: .icon(.agent), label: deleted ? "Manager deleted" : "Manager created", preview: title)
+        ConversationItemLink(line: line, route: deleted ? nil : .orchestrator(id))
+            .task(id: listed == nil) {
+                lookup = nil
+                guard listed == nil else { return }
+                do {
+                    let detail = try await store.resources.read(ManagerResources.detail(id))
+                    lookup = .title(detail.title)
+                } catch let error as ServerReadFailure where error.status == 404 {
+                    lookup = .deleted
+                } catch { }
+            }
     }
 }

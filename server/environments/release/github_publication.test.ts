@@ -358,6 +358,9 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
       await readFile(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'),
     );
   }
+  const server = await workflow('typescript-backend-server');
+  const proof = server.jobs.server.steps.find((step: { id?: string }) => step.id === 'proof');
+  expect(proof.if).toContain("inputs.scope == 'all'");
   const release = await workflow('publish-typescript-release');
   const staging = await workflow('typescript-backend');
   for (const event of ['pull_request', 'push']) {
@@ -403,10 +406,29 @@ test('staging runs fast suites, and only the main release path takes a Mac for e
   // GitHub has few free Macs, and a release waits for the same ones.
   const desktop = await workflow('desktop');
   const nightly = await workflow('desktop-staging');
+  expect(staging.jobs.desktop.uses).toEqual(desktop.jobs['app-checks'].uses);
+  expect(desktop.on.pull_request.branches).not.toContain('staging');
+  // A close run would replace the latest qualification that publication must verify.
+  expect(release.on.pull_request.types).not.toContain('closed');
+  const cancelOnClose = [
+    staging,
+    desktop,
+    await workflow('typecheck'),
+    await workflow('xcode-compilation-cache'),
+    await workflow('development-tools'),
+  ];
+  for (const flow of cancelOnClose) {
+    expect(flow.on.pull_request.types).toContain('closed');
+  }
+  for (const flow of [release, ...cancelOnClose]) {
+    expect(flow.concurrency.group).toContain('github.event.pull_request.number');
+    expect(flow.concurrency['cancel-in-progress']).toBeTruthy();
+  }
   expect(desktop.on.push.branches).toEqual(['main']);
   expect(nightly.on.push.paths).toEqual([
     'desktop/**',
     '.github/workflows/desktop.yml',
+    '.github/workflows/desktop-checks.yml',
     '.github/workflows/desktop-staging.yml',
   ]);
   expect(desktop.jobs.publish.needs).toEqual(['app-checks', 'signed-mac-app']);
