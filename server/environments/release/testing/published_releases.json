@@ -152,7 +152,7 @@
       }
     },
     {
-      "name": "a third name even when the link and both records agree",
+      "name": "the numbered list gives another name",
       "releases": [
         {
           "number": 1,
@@ -173,18 +173,64 @@
         }
       ],
       "answers": {
-        "linux_home": "refused",
-        "darwin_home": "refused",
-        "darwin_executor": "refused",
-        "linux_executor": "refused"
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
       }
     },
     {
-      "name": "an earlier publication from the numbered list",
+      "name": "an earlier publication under the current link",
       "releases": [
         {
           "number": 1,
           "published_at": "2026-12-20T00:00:00Z"
+        }
+      ],
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "an earlier publication after a later move",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "release": {
+            "html_url": "https://github.com/example-owner/example-app/releases/tag/server-1111111111111111111111111111111111111111-19-1"
+          }
+        }
+      ],
+      "answers": {
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
+      }
+    },
+    {
+      "name": "a publication under the new name after a later move",
+      "releases": [
+        {
+          "number": 1,
+          "published_at": "2026-12-20T00:00:00Z",
+          "publication": {
+            "source_run": {
+              "repository": "regularstaff/regular-staff",
+              "workflow_ref": "regularstaff/regular-staff/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            },
+            "publishing_run": {
+              "repository": "regularstaff/regular-staff",
+              "workflow_ref": "regularstaff/regular-staff/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            }
+          },
+          "release": {
+            "html_url": "https://github.com/example-owner/example-app/releases/tag/server-1111111111111111111111111111111111111111-19-1"
+          }
         }
       ],
       "answers": {
@@ -437,6 +483,10 @@
           "published_at": "2026-12-20T00:00:00Z",
           "publication": {
             "source_run": {
+              "repository": "someone/panels",
+              "workflow_ref": "someone/panels/.github/workflows/publish-typescript-release.yml@refs/heads/main"
+            },
+            "publishing_run": {
               "repository": "someone/panels",
               "workflow_ref": "someone/panels/.github/workflows/publish-typescript-release.yml@refs/heads/main"
             }
@@ -767,7 +817,7 @@
   ],
   "fixed_address_cases": [
     {
-      "name": "a fixed file with a third repository name",
+      "name": "the file under a second name gives the same packages",
       "file": {
         "number": 1,
         "publication": {
@@ -782,10 +832,10 @@
         }
       },
       "answers": {
-        "linux_home": "refused",
-        "darwin_home": "refused",
-        "darwin_executor": "refused",
-        "linux_executor": "refused"
+        "linux_home": 11,
+        "darwin_home": 12,
+        "darwin_executor": 13,
+        "linux_executor": 14
       }
     },
     {

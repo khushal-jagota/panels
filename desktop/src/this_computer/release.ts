@@ -8,7 +8,8 @@ export const REPOSITORY = 'regularstaff/regular-staff';
 const PREVIOUS_REPOSITORY = 'khushal-jagota/panels';
 /** Only use links from the list fetched by repository ID. */
 export function releaseRepository(link: unknown, tag: string): string | undefined {
-  return link === `https://github.com/${REPOSITORY}/releases/tag/${tag}` ? REPOSITORY : undefined;
+  const name = typeof link === 'string' && /^https:\/\/github\.com\/([a-zA-Z0-9-]+\/(?!\.{1,2}(?:\/|$))[\w.-]+)\/releases\/tag\//.exec(link)?.[1];
+  return name && link === `https://github.com/${name}/releases/tag/${tag}` ? name : undefined;
 }
 
 const PUBLICATION_WORKFLOW = '.github/workflows/publish-typescript-release.yml';
@@ -95,9 +96,10 @@ function trustedRelease(listed: Json | null, publication: unknown, wanted: Setup
   const release = listed ?? { tag_name: tag };
   const recorded = source.repository;
   const publisher = original.publishing_run;
+  const current = listed ? releaseRepository(listed.html_url, tag) : recorded;
   if (
-    (recorded !== REPOSITORY && recorded !== PREVIOUS_REPOSITORY)
-    || (listed !== null && !releaseRepository(listed.html_url, tag))
+    !text(recorded, /^[a-zA-Z0-9-]+\/(?!\.{1,2}(?:\/|$))[\w.-]+$/)
+    || !current || (recorded !== current && recorded !== REPOSITORY && recorded !== PREVIOUS_REPOSITORY)
     || (publisher !== undefined && (!isObject(publisher) || publisher.repository !== recorded || publisher.workflow_ref !== source.workflow_ref))
     || source.event !== 'push'
     || source.ref !== 'refs/heads/main'

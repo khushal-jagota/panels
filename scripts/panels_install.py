@@ -792,9 +792,16 @@ def _trusted_receipt(
     named = release or {"tag_name": tag}
     recorded = source.get("repository")
     publisher = original.get("publishing_run")
+    current = recorded
+    if release is not None:
+        match = re.fullmatch(
+            rf"https://github\.com/({REPOSITORY_NAME})/releases/tag/{re.escape(tag)}",
+            str(release.get("html_url")),
+        )
+        current = match[1] if match else None
     if (
-        recorded not in (REPOSITORY, PREVIOUS_REPOSITORY)
-        or (release is not None and release.get("html_url") != f"https://github.com/{REPOSITORY}/releases/tag/{tag}")
+        not _matches(recorded, REPOSITORY_NAME)
+        or not current or recorded not in (current, REPOSITORY, PREVIOUS_REPOSITORY)
         or ("publishing_run" in original and (
             not isinstance(publisher, dict) or publisher.get("repository") != recorded
             or publisher.get("workflow_ref") != source.get("workflow_ref")
