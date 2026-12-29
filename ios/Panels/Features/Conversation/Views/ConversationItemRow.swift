@@ -13,8 +13,8 @@ struct ConversationItemRow<Details: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let radius = nested ? PanelsTheme.Item.innerRadius : PanelsTheme.Item.radius
-        let fill = nested ? PanelsTheme.Item.control : PanelsTheme.Item.well
+        let radius = nested ? RegularStaffTheme.Item.innerRadius : RegularStaffTheme.Item.radius
+        let fill = nested ? RegularStaffTheme.Item.control : RegularStaffTheme.Item.well
         VStack(alignment: .leading, spacing: 0) {
             row
             if drawn || open {
@@ -35,7 +35,7 @@ struct ConversationItemRow<Details: View>: View {
         .padding(.horizontal, nested ? 0 : -8)
         .padding(.bottom, open && !nested ? 4 : 0)
         .transaction(value: open) { transaction in
-            transaction.animation = reduceMotion ? nil : PanelsTiming.move.animation
+            transaction.animation = reduceMotion ? nil : RegularStaffTiming.move.animation
             if !open, drawn {
                 transaction.addAnimationCompletion(criteria: .removed) {
                     if !open { drawn = false }
@@ -51,7 +51,7 @@ struct ConversationItemRow<Details: View>: View {
     private var row: some View {
         Button {
             drawn = true
-            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { open.toggle() }
+            withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { open.toggle() }
         } label: {
             ConversationItemSentence(line: line, turning: turning, nested: nested)
                 .padding(.trailing, open && copyText != nil ? 32 : 0)
@@ -67,7 +67,7 @@ struct ConversationItemRow<Details: View>: View {
             copied = true
             Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
         } label: {
-            ConversationItemIcon(mark: .icon(copied ? .check : .copy)).foregroundStyle(PanelsTheme.Item.quiet)
+            ConversationItemIcon(mark: .icon(copied ? .check : .copy)).foregroundStyle(RegularStaffTheme.Item.quiet)
                 .frame(width: 32, height: 32).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -76,7 +76,7 @@ struct ConversationItemRow<Details: View>: View {
     }
 }
 
-extension ConversationItemRow where Details == ConversationItemWords<PanelsSelectableTextWrapper> {
+extension ConversationItemRow where Details == ConversationItemWords<RegularStaffSelectableTextWrapper> {
     init(line: ConversationItemLine, open: Binding<Bool>) {
         self.init(line: line, open: open) { ConversationItemWords(line.words) }
     }
@@ -86,8 +86,8 @@ private struct ConversationItemSentence: View {
     let line: ConversationItemLine
     var turning = true
     var nested = false
-    @ScaledMetric(relativeTo: .footnote) private var rowHeight = PanelsTheme.Item.rowHeight
-    @ScaledMetric(relativeTo: .footnote) private var nestedHeight = PanelsTheme.Item.nestedRowHeight
+    @ScaledMetric(relativeTo: .footnote) private var rowHeight = RegularStaffTheme.Item.rowHeight
+    @ScaledMetric(relativeTo: .footnote) private var nestedHeight = RegularStaffTheme.Item.nestedRowHeight
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var spoken: String {
@@ -99,20 +99,20 @@ private struct ConversationItemSentence: View {
         HStack(alignment: stacked ? .top : .center, spacing: 8) {
             Group {
                 switch line.status {
-                case .done: ConversationItemIcon(mark: line.mark).foregroundStyle(line.failed ? PanelsTheme.Item.failure : PanelsTheme.Item.quiet)
-                case .running: ConversationItemRing(turning: turning, color: line.failed ? PanelsTheme.Item.failure : PanelsTheme.Item.ringHead)
-                case .waiting: ConversationItemRing(turning: turning, color: PanelsTheme.Item.accent)
+                case .done: ConversationItemIcon(mark: line.mark).foregroundStyle(line.failed ? RegularStaffTheme.Item.failure : RegularStaffTheme.Item.quiet)
+                case .running: ConversationItemRing(turning: turning, color: line.failed ? RegularStaffTheme.Item.failure : RegularStaffTheme.Item.ringHead)
+                case .waiting: ConversationItemRing(turning: turning, color: RegularStaffTheme.Item.accent)
                 }
             }
             .padding(.top, !stacked ? 0 : dynamicTypeSize.isAccessibilitySize ? 12 : 5)
             let label = Text(line.displayLabel)
-                .foregroundStyle(line.failed && line.ended == nil ? PanelsTheme.Item.failure : line.status == .waiting ? PanelsTheme.Item.accent : PanelsTheme.Item.label)
+                .foregroundStyle(line.failed && line.ended == nil ? RegularStaffTheme.Item.failure : line.status == .waiting ? RegularStaffTheme.Item.accent : RegularStaffTheme.Item.label)
             let preview = line.displayPreview.flatMap { $0.isEmpty ? nil : $0 }.map {
-                Text($0).modifier(PreviewFont(literal: line.previewLiteral)).foregroundStyle(PanelsTheme.Item.system)
+                Text($0).modifier(PreviewFont(literal: line.previewLiteral)).foregroundStyle(RegularStaffTheme.Item.system)
             }
             let ended = line.ended.map {
-                Text($0).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .footnote)
-                    .monospacedDigit().foregroundStyle(line.failed ? PanelsTheme.Item.failure : PanelsTheme.Item.system)
+                Text($0).regularStaffScaledFont(size: RegularStaffTheme.Item.captionSize, relativeTo: .footnote)
+                    .monospacedDigit().foregroundStyle(line.failed ? RegularStaffTheme.Item.failure : RegularStaffTheme.Item.system)
             }
             if stacked {
                 VStack(alignment: .leading, spacing: 2) {
@@ -130,7 +130,7 @@ private struct ConversationItemSentence: View {
             }
             Spacer(minLength: 0)
         }
-        .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote)
+        .regularStaffScaledFont(size: RegularStaffTheme.Item.labelSize, relativeTo: .footnote)
         .frame(minHeight: nested ? nestedHeight : rowHeight)
         .contentShape(Rectangle().inset(by: nested ? -8 : -6))
         .accessibilityElement(children: .ignore).accessibilityLabel(spoken)
@@ -138,7 +138,7 @@ private struct ConversationItemSentence: View {
 
     private struct PreviewFont: ViewModifier {
         let literal: Bool
-        @ScaledMetric(relativeTo: .footnote) private var monoSize = PanelsTheme.Item.captionSize
+        @ScaledMetric(relativeTo: .footnote) private var monoSize = RegularStaffTheme.Item.captionSize
         func body(content: Content) -> some View {
             if literal { content.font(.system(size: monoSize, design: .monospaced)) } else { content }
         }
@@ -177,8 +177,8 @@ struct ConversationItemPressStyle: PrimitiveButtonStyle {
     private struct Highlight: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
-                .background(configuration.isPressed ? PanelsTheme.Item.control : .clear,
-                            in: RoundedRectangle(cornerRadius: PanelsTheme.Item.innerRadius).inset(by: -4))
+                .background(configuration.isPressed ? RegularStaffTheme.Item.control : .clear,
+                            in: RoundedRectangle(cornerRadius: RegularStaffTheme.Item.innerRadius).inset(by: -4))
         }
     }
 }
@@ -203,29 +203,29 @@ struct ConversationItemWords<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         content()
-            .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
-            .foregroundStyle(PanelsTheme.Item.quiet)
+            .regularStaffScaledFont(size: RegularStaffTheme.Item.metaSize, relativeTo: .footnote)
+            .foregroundStyle(RegularStaffTheme.Item.quiet)
             .padding(.leading, 24).padding(.trailing, 16).padding(.top, 6).padding(.bottom, 9)
     }
 }
-extension ConversationItemWords where Content == PanelsSelectableTextWrapper {
-    init(_ text: String) { self.init { PanelsSelectableTextWrapper(text: text) } }
+extension ConversationItemWords where Content == RegularStaffSelectableTextWrapper {
+    init(_ text: String) { self.init { RegularStaffSelectableTextWrapper(text: text) } }
 }
-struct PanelsSelectableTextWrapper: View {
+struct RegularStaffSelectableTextWrapper: View {
     let text: String
     var monospaced = false
-    @ScaledMetric(relativeTo: .footnote) private var size = PanelsTheme.Item.metaSize
+    @ScaledMetric(relativeTo: .footnote) private var size = RegularStaffTheme.Item.metaSize
     var body: some View {
-        PanelsSelectableText(text, font: monospaced ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size), color: UIColor(PanelsTheme.Item.quiet))
+        RegularStaffSelectableText(text, font: monospaced ? .monospacedSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size), color: UIColor(RegularStaffTheme.Item.quiet))
     }
 }
 
 struct ConversationItemOutput: View {
     let text: String
-    @ScaledMetric(relativeTo: .footnote) private var size = PanelsTheme.Item.outputSize
+    @ScaledMetric(relativeTo: .footnote) private var size = RegularStaffTheme.Item.outputSize
     var body: some View {
         ScrollView(.vertical) {
-            PanelsSelectableText(text, font: .monospacedSystemFont(ofSize: size, weight: .regular), color: UIColor(PanelsTheme.Item.quiet))
+            RegularStaffSelectableText(text, font: .monospacedSystemFont(ofSize: size, weight: .regular), color: UIColor(RegularStaffTheme.Item.quiet))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -246,21 +246,21 @@ struct ConversationStatusLineView<Actions: View>: View {
                 Group {
                     switch mark {
                     case .ring: ConversationItemRing(turning: turning)
-                    case .dot: Circle().fill(PanelsTheme.Item.system).frame(width: 6, height: 6)
-                    case .failure: Circle().fill(PanelsTheme.Item.failure).frame(width: 6, height: 6)
-                    case .waiting: Circle().fill(PanelsTheme.Item.accent).frame(width: 6, height: 6)
+                    case .dot: Circle().fill(RegularStaffTheme.Item.system).frame(width: 6, height: 6)
+                    case .failure: Circle().fill(RegularStaffTheme.Item.failure).frame(width: 6, height: 6)
+                    case .waiting: Circle().fill(RegularStaffTheme.Item.accent).frame(width: 6, height: 6)
                     case .icon(let name): ConversationItemIcon(mark: .icon(name), size: name == .check ? 14 : 16)
                     }
                 }
-                .frame(width: PanelsTheme.Item.slot, height: PanelsTheme.Item.slot)
+                .frame(width: RegularStaffTheme.Item.slot, height: RegularStaffTheme.Item.slot)
             }
-            Text(InlineMarkdown.label(line.words)).foregroundStyle(accent ? PanelsTheme.Item.accent : PanelsTheme.Item.system)
+            Text(InlineMarkdown.label(line.words)).foregroundStyle(accent ? RegularStaffTheme.Item.accent : RegularStaffTheme.Item.system)
                 .monospacedDigit()
                 .frame(maxWidth: .infinity, alignment: .leading)
             actions()
         }
-        .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
-        .foregroundStyle(PanelsTheme.Item.system)
+        .regularStaffScaledFont(size: RegularStaffTheme.Item.metaSize, relativeTo: .footnote)
+        .foregroundStyle(RegularStaffTheme.Item.system)
         .frame(minHeight: 20)
     }
 }

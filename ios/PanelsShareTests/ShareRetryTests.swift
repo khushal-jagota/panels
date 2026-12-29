@@ -493,7 +493,7 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
     /// The peak of a process never goes down, so each size runs in a new process.
     func testMemoryDoesNotGrowWithTheFile() async throws {
         let environment = ProcessInfo.processInfo.environment
-        if let address = environment["PANELS_SHARE_MEMORY_HOME"], let source = environment["PANELS_SHARE_MEMORY_FILE"] {
+        if let address = environment["REGULAR_STAFF_SHARE_MEMORY_HOME"], let source = environment["REGULAR_STAFF_SHARE_MEMORY_FILE"] {
             return try await share(URL(fileURLWithPath: source), home: XCTUnwrap(URL(string: address)))
         }
         let home = try DiscardingHome()
@@ -512,7 +512,7 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
             let process = Process()
             process.executableURL = Bundle.main.executableURL
             process.arguments = ["-XCTest", "\(String(reflecting: Self.self))/testMemoryDoesNotGrowWithTheFile", Bundle(for: Self.self).bundlePath]
-            process.environment = environment.merging(["PANELS_SHARE_MEMORY_HOME": address.absoluteString, "PANELS_SHARE_MEMORY_FILE": source.path]) { $1 }
+            process.environment = environment.merging(["REGULAR_STAFF_SHARE_MEMORY_HOME": address.absoluteString, "REGULAR_STAFF_SHARE_MEMORY_FILE": source.path]) { $1 }
             try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
                 process.terminationHandler = { _ in done.resume() }
                 do { try process.run() } catch { process.terminationHandler = nil; done.resume(throwing: error) }

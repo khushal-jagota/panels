@@ -6,7 +6,7 @@ import UIKit
 final class ComposerAttachmentTests: XCTestCase {
     @MainActor func testPasteRemoveAndSendPreview() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_CONVERSATION_STUB_URL"])
         _ = try await URLSession.shared.data(from: URL(string: base + "/proof/reset")!)
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-smoke", "--conversation-stub", base, "--conversation-fixture-speech"]

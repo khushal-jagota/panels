@@ -340,9 +340,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             owns += 1
             defer { owns -= 1 }
             if animated && structural && !history && view.window != nil && layout.followsBottom() {
-                arrivalEnds = CACurrentMediaTime() + PanelsTiming.move.duration
+                arrivalEnds = CACurrentMediaTime() + RegularStaffTiming.move.duration
                 var covers: [(UICollectionViewCell, UIView)] = []
-                UIView.animate(withDuration: PanelsTiming.move.duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                UIView.animate(withDuration: RegularStaffTiming.move.duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
                     self.dataSource.apply(snapshot, animatingDifferences: true)
                     place()
                     covers = self.uncover(inserted)
@@ -507,7 +507,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         private var returnProgress: Double = 0
 
         @objc private func stepReturn(_ link: CADisplayLink) {
-            let progress = PanelsTiming.move.progress(at: link.targetTimestamp - returnStarted)
+            let progress = RegularStaffTiming.move.progress(at: link.targetTimestamp - returnStarted)
             let left = layout.offset(for: .bottom) - view.contentOffset.y
             guard progress < 1, scroll?.policy.returningToLatest == true else {
                 stopReturn()

@@ -24,7 +24,7 @@ describe("the motion module", () => {
     expect(block, "Run node web/scripts/write-timing-tokens.ts").toBe(timingTokens());
 
     const swift = read("../../ios/Panels/Core/Theme/PanelsTiming.swift");
-    const durations = [...swift.matchAll(/static let (\w+) = PanelsTiming\(duration: ([\d.]+)\)/g)];
+    const durations = [...swift.matchAll(/static let (\w+) = RegularStaffTiming\(duration: ([\d.]+)\)/g)];
     expect(Object.fromEntries(durations.map(([, name, seconds]) => [name, { duration: Number(seconds) }]))).toEqual(TIMINGS);
     expect(EASE).toBe("cubic-bezier(0, 0, 0.58, 1)");
     expect(swift).toContain(".easeOut(duration: duration)");

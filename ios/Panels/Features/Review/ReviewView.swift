@@ -60,7 +60,7 @@ struct ReviewView: View {
         .onChange(of: active) { _, active in if active { restoreSavedWork() } }
         .screenLoadState("review", hasContent: session.loaded || session.unavailable, error: store.reviewQueueResource.error ?? store.errors["Navigation"]?.note) { await store.refresh() }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-        .background(PanelsTheme.Web.surface).panelsScreen()
+        .background(RegularStaffTheme.Web.surface).regularStaffScreen()
         .task(id: "\(store.baseURL):\(active):\(store.connectionSession):\(savedWork.key?.revision ?? -1):\(session.upcoming(Self.readAhead).map(\.id).joined(separator: ","))") {
             guard active, snapshotCurrent else { return }
             await readAhead()
@@ -84,7 +84,7 @@ struct ReviewView: View {
             }
             .besideWidth(frame?.beside == true)
         } else {
-            ScrollView { Color.clear.frame(height: 1) }.panelsRefreshable { await store.pull() }
+            ScrollView { Color.clear.frame(height: 1) }.regularStaffRefreshable { await store.pull() }
         }
     }
 
@@ -125,7 +125,7 @@ struct ReviewView: View {
     @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
         HStack(spacing: 8) {
             if skip != nil, !short, let item = shown, let row = store.presentation?.ticketsById[item.ticketId] {
-                Text(InlineMarkdown.label(row.managerTitle ?? RoleName.boss)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.secondary)
+                Text(InlineMarkdown.label(row.managerTitle ?? RoleName.boss)).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.Web.secondary)
             }
             Spacer(minLength: 0)
             if let other = passAction {
@@ -154,7 +154,7 @@ struct ReviewView: View {
                 if barAtSide { Label(title, systemImage: "ellipsis") }
                 else { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
             }
-            .foregroundStyle(PanelsTheme.Web.text).tint(PanelsTheme.Web.text)
+            .foregroundStyle(RegularStaffTheme.Web.text).tint(RegularStaffTheme.Web.text)
             .accessibilityLabel(title)
             .accessibilityIdentifier("review.actions")
         }
@@ -213,8 +213,8 @@ struct ReviewView: View {
         return ("Open conversation", .conversation(owner: owner, id: id), "review.openConversation")
     }
     @ViewBuilder private func barButton(_ title: String, action: @escaping () -> Void) -> some View {
-        let button = Button(action: action) { Text(title).panelsScaledFont(size: 13.5, weight: .medium).lineLimit(1) }
-            .foregroundStyle(PanelsTheme.Web.text)
+        let button = Button(action: action) { Text(title).regularStaffScaledFont(size: 13.5, weight: .medium).lineLimit(1) }
+            .foregroundStyle(RegularStaffTheme.Web.text)
         if #available(iOS 26.0, *) { button.buttonStyle(.glass).buttonBorderShape(.capsule) }
         else { button.buttonStyle(.bordered).buttonBorderShape(.capsule) }
     }
@@ -402,7 +402,7 @@ private struct ReviewPageScreen<Bar: View>: View {
 
     func leave(swipeWidth: CGFloat?, then action: @escaping () -> Void) {
         guard !leaving else { return }
-        let animation = reduceMotion ? PanelsTiming.state.animation : PanelsTiming.move.animation
+        let animation = reduceMotion ? RegularStaffTiming.state.animation : RegularStaffTiming.move.animation
         withAnimation(animation, completionCriteria: .logicallyComplete) {
             leaving = true
             if let swipeWidth, !reduceMotion { drag = -swipeWidth }
@@ -460,7 +460,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius)
+        .regularStaffCard(RegularStaffTheme.Web.cardFill, radius: RegularStaffTheme.Web.cardRadius)
     }
 }
 
@@ -498,14 +498,14 @@ private struct ReviewPageFrame<Content: View>: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    PanelsSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
-                        color: UIColor(PanelsTheme.Web.strong), tracking: -0.37)
+                    RegularStaffSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
+                        color: UIColor(RegularStaffTheme.Web.strong), tracking: -0.37)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
                         .modifier(DecisionForegroundFade())
                     if let recap, !recap.isEmpty {
-                        PanelsSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
-                            font: .systemFont(ofSize: recapSize), color: UIColor(PanelsTheme.Web.secondary), lineSpacing: 5)
+                        RegularStaffSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
+                            font: .systemFont(ofSize: recapSize), color: UIColor(RegularStaffTheme.Web.secondary), lineSpacing: 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
                             .modifier(RecapMenu(target: recapTarget))
@@ -517,7 +517,7 @@ private struct ReviewPageFrame<Content: View>: View {
                 .environment(\.inReviewCard, true)
                 .environment(\.reviewWebTouch, webTouch)
                 .onPreferenceChange(ReviewSwipeRegions.self) { regions = $0 }
-                .environment(\.panelsTextSelectionChanged, { selected in
+                .environment(\.regularStaffTextSelectionChanged, { selected in
                     selectingText = selected
                     if selected { motion.drag = 0; motion.crossedThreshold = false }
                 })
@@ -545,7 +545,7 @@ private struct ReviewPageFrame<Content: View>: View {
                         if -motion.drag > geometry.size.width * ReviewStyle.swipeFraction, abs(value.translation.width) > abs(value.translation.height) * 1.5 {
                             textEntry?.endEditing()
                             onSkip(geometry.size.width)
-                        } else { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { motion.drag = 0 } }
+                        } else { withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { motion.drag = 0 } }
                         motion.crossedThreshold = false
                     })
                 .coordinateSpace(name: "review-card")
@@ -556,7 +556,7 @@ private struct ReviewPageFrame<Content: View>: View {
                 if !active, swipe != nil {
                     swipe = nil
                     if !motion.leaving {
-                        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { motion.drag = 0 }
+                        withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { motion.drag = 0 }
                         motion.crossedThreshold = false
                     }
                 }
@@ -567,11 +567,11 @@ private struct ReviewPageFrame<Content: View>: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollDisabled(motion.leaving)
             .clipped()
-            .panelsRefreshable { [store] in await store.refresh() }
+            .regularStaffRefreshable { [store] in await store.refresh() }
         }
         .onAppear {
             motion.reduceMotion = reduceMotion
-            withAnimation(reduceMotion ? PanelsTiming.state.animation : PanelsTiming.move.animation) { motion.visible = true }
+            withAnimation(reduceMotion ? RegularStaffTiming.state.animation : RegularStaffTiming.move.animation) { motion.visible = true }
         }
     }
 }

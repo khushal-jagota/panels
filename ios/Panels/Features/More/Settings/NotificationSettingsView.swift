@@ -12,15 +12,15 @@ struct NotificationSettingsView: View {
                 ForEach(notifications.subjects, id: \.key) { subject in
                     Section {
                         ForEach(subject.types) { row($0, in: subject) }
-                    } header: { SettingsHeading(subject.label) }.listRowBackground(PanelsTheme.raised)
+                    } header: { SettingsHeading(subject.label) }.listRowBackground(RegularStaffTheme.raised)
                 }
             } else {
                 ReadPlaceholder(label: "Reading notifications…", error: resource.error) { await resource.refreshNow() }
             }
         }
-        .panelsNavigationTitle("Notifications").panelsScreen()
+        .regularStaffNavigationTitle("Notifications").regularStaffScreen()
         .resourceDemand(resource)
-        .panelsRefreshable { await resource.refreshNow() }
+        .regularStaffRefreshable { await resource.refreshNow() }
         .onChange(of: store.baseURL) { _, _ in editor.resetError() }
     }
 

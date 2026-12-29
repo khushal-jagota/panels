@@ -14,7 +14,7 @@ struct SaveErrorLine: View {
     }
 
     var body: some View {
-        if let text { Text(text).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
+        if let text { Text(text).font(.footnote).foregroundStyle(RegularStaffTheme.error).padding(8) }
     }
 }
 

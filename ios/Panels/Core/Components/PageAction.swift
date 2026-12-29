@@ -74,7 +74,7 @@ enum PageAction: String, Identifiable, Sendable {
 extension View {
     /// The system cancels the touch that opens the menu, so the release does not open the page.
     /// The order is fixed: a menu that opens upward must not put Delete first.
-    func pageActionMenu(_ groups: [[PageAction]], radius: CGFloat = PanelsTheme.Radius.md,
+    func pageActionMenu(_ groups: [[PageAction]], radius: CGFloat = RegularStaffTheme.Radius.md,
                         can: (PageAction) -> Bool, run: @escaping (PageAction) -> Void) -> some View {
         // Read here, so the row redraws its menu when a choice becomes possible again.
         modifier(PageActionMenu(groups: groups, off: Set(groups.joined().filter { !can($0) }), radius: radius, run: run))
@@ -250,7 +250,7 @@ private struct LoadedSheet<Value: Sendable, Form: View>: View {
     var body: some View {
         if let value { content(value) } else {
             Group {
-                if let error { LoadErrorView(message: error) { await load() }.padding(PanelsTheme.Space.lg) }
+                if let error { LoadErrorView(message: error) { await load() }.padding(RegularStaffTheme.Space.lg) }
                 else { ProgressView() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

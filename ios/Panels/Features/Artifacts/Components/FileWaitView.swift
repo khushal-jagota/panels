@@ -30,7 +30,7 @@ private struct FileWaitView: View {
             case nil: EmptyView()
             case .ring:
                 RingSpinner().accessibilityLabel(FileWait.spoken(.ring, name: name))
-                    .padding(PanelsTheme.Space.sm).background { if covers { Circle().fill(PanelsTheme.surface) } }
+                    .padding(RegularStaffTheme.Space.sm).background { if covers { Circle().fill(RegularStaffTheme.surface) } }
                     .allowsHitTesting(false).transition(.opacity)
             case .noAnswer:
                 message("No answer yet", ["\(name) is still on its way, or the connection is lost."], retry: true)
@@ -42,7 +42,7 @@ private struct FileWaitView: View {
                 message("This file is not available", [name, "It was moved or deleted, or Regular Staff does not serve it."], retry: false)
             }
         }
-        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: place)
+        .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: place)
         .task(id: wait.load) {
             for moment in [FileWait.ringDelay, FileWait.answerLimit] {
                 do { try await Task.sleep(until: wait.started + moment, clock: .continuous) } catch { return }
@@ -60,18 +60,18 @@ private struct FileWaitView: View {
             text(title, lines, retry: retry)
             text(title, [], retry: retry)
         }
-        .padding(PanelsTheme.Space.md)
+        .padding(RegularStaffTheme.Space.md)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { if covers { PanelsTheme.surface } }
+        .background { if covers { RegularStaffTheme.surface } }
         .transition(.opacity)
     }
 
     private func text(_ title: String, _ lines: [String], retry: Bool) -> some View {
-        VStack(spacing: PanelsTheme.Space.xs) {
-            Text(title).fontWeight(.semibold).foregroundStyle(PanelsTheme.text)
-            ForEach(lines, id: \.self) { Text($0).foregroundStyle(PanelsTheme.muted) }
-            if retry { Button("Try again", action: again).buttonStyle(.bordered).padding(.top, PanelsTheme.Space.sm) }
+        VStack(spacing: RegularStaffTheme.Space.xs) {
+            Text(title).fontWeight(.semibold).foregroundStyle(RegularStaffTheme.text)
+            ForEach(lines, id: \.self) { Text($0).foregroundStyle(RegularStaffTheme.muted) }
+            if retry { Button("Try again", action: again).buttonStyle(.bordered).padding(.top, RegularStaffTheme.Space.sm) }
         }
-        .font(PanelsTheme.TypeScale.small).multilineTextAlignment(.center).textSelection(.enabled)
+        .font(RegularStaffTheme.TypeScale.small).multilineTextAlignment(.center).textSelection(.enabled)
     }
 }

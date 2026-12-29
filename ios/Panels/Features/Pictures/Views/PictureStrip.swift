@@ -106,7 +106,7 @@ private struct PictureCaption: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(TextLink.styled(InlineMarkdown.render(text, baseURL: store.baseURL))).tint(TextLink.ink).textSelection(.enabled)
-            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
+            .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -134,7 +134,7 @@ struct PictureTile: View {
     var body: some View {
         let shown = loads ? small ?? store.smallPictures[key] : nil
         ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: place.radius).fill(PanelsTheme.chip)
+            RoundedRectangle(cornerRadius: place.radius).fill(RegularStaffTheme.chip)
             if let shown {
                 Image(uiImage: shown.image).resizable().scaledToFill()
                     .frame(width: box.width, height: box.height, alignment: .top)
@@ -144,7 +144,7 @@ struct PictureTile: View {
         .overlay { if picture.isFilm, wait.place != .notServed { play } }
         .overlay(alignment: .bottomLeading) { if box.cut, !picture.isFilm { seeAll } }
         .clipShape(RoundedRectangle(cornerRadius: place.radius))
-        .overlay { RoundedRectangle(cornerRadius: place.radius).strokeBorder(PanelsTheme.Web.border) }
+        .overlay { RoundedRectangle(cornerRadius: place.radius).strokeBorder(RegularStaffTheme.Web.border) }
         .contentShape(Rectangle())
         // A button can still fire when the finger ends inside a wide picture. A tap fails as soon as
         // the finger drags.
@@ -156,8 +156,8 @@ struct PictureTile: View {
         .accessibilityValue(shown == nil ? "" : "Loaded")
         .overlay(alignment: .bottom) {
             if preparing {
-                Text("Preparing photo…").font(PanelsTheme.TypeScale.small).padding(.vertical, 3).padding(.horizontal, 6)
-                    .background(PanelsTheme.surface, in: Capsule()).padding(6)
+                Text("Preparing photo…").font(RegularStaffTheme.TypeScale.small).padding(.vertical, 3).padding(.horizontal, 6)
+                    .background(RegularStaffTheme.surface, in: Capsule()).padding(6)
             }
         }
         .fileWait($wait, place: loads && shown == nil ? wait.place : nil, name: name, quietInLoss: true) { wait.readAgain() }
@@ -281,7 +281,7 @@ private struct PictureRows: Layout {
 /// The words, files and pictures of a message, with the strip under the words.
 struct PicturedMessage<File: View>: View {
     let source: MessagePictures.Source
-    let textSize: PanelsMarkdownTextSize
+    let textSize: RegularStaffMarkdownTextSize
     var inChat = false
     var spacing: CGFloat = 8
     var bleed: CGFloat = 0
@@ -295,7 +295,7 @@ struct PicturedMessage<File: View>: View {
         VStack(alignment: .leading, spacing: spacing) {
             ForEach(Array(held.parts.enumerated()), id: \.offset) { _, part in
                 switch part {
-                case .words(let text): PanelsMarkdown(source: text, baseURL: source.baseURL, textSize: textSize, inChat: inChat, livePages: livePages)
+                case .words(let text): RegularStaffMarkdown(source: text, baseURL: source.baseURL, textSize: textSize, inChat: inChat, livePages: livePages)
                 case .file(let index): file(index)
                 }
             }
@@ -318,7 +318,7 @@ struct TextWithPictures: View {
         let lifted = memo.read(.init(text: text, baseURL: baseURL), MessagePictures.init)
         VStack(alignment: .leading, spacing: 16) {
             if !lifted.words.isEmpty || lifted.pictures.isEmpty {
-                PanelsMarkdown(source: lifted.words, baseURL: baseURL, emphasizesFirstParagraph: emphasizesFirstParagraph, inPlace: true)
+                RegularStaffMarkdown(source: lifted.words, baseURL: baseURL, emphasizesFirstParagraph: emphasizesFirstParagraph, inPlace: true)
             }
             if !lifted.pictures.isEmpty { PictureStrip(lifted.pictures, in: set, place: .init(bleed: bleed, keepsCopies: true)) }
         }

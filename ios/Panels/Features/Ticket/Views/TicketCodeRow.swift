@@ -7,24 +7,24 @@ struct TicketCodeRow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(PanelsTheme.border).frame(height: 0.5)
+            Rectangle().fill(RegularStaffTheme.border).frame(height: 0.5)
             Button { opened.toggle() } label: {
                 HStack {
                     Text("Code")
                     Spacer()
-                    if let summary = code.summary { Text(summary).foregroundStyle(PanelsTheme.faint) }
+                    if let summary = code.summary { Text(summary).foregroundStyle(RegularStaffTheme.faint) }
                 }
-                .font(.body).foregroundStyle(PanelsTheme.text).frame(minHeight: 50).contentShape(Rectangle())
+                .font(.body).foregroundStyle(RegularStaffTheme.text).frame(minHeight: 50).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Code")
             .accessibilityValue([code.summary, opened ? "expanded" : "collapsed"].compactMap { $0 }.joined(separator: ", "))
             .accessibilityIdentifier("ticket-code")
             if opened {
-                VStack(spacing: PanelsTheme.Space.md) {
+                VStack(spacing: RegularStaffTheme.Space.md) {
                     ForEach(code.repositories, id: \.id) { repository(_: $0) }
                 }
-                .padding(.leading, PanelsTheme.Space.md).padding(.bottom, PanelsTheme.Space.md)
+                .padding(.leading, RegularStaffTheme.Space.md).padding(.bottom, RegularStaffTheme.Space.md)
             }
         }
     }
@@ -33,13 +33,13 @@ struct TicketCodeRow: View {
     @ViewBuilder private func repository(_ repository: TicketCode.Repository) -> some View {
         if repository.pullRequests.count == 1, let pull = repository.pullRequests.first {
             link(pull) {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
                     name(repository)
                     line(pull)
                 }
             }
         } else {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
                 name(repository)
                 ForEach(repository.pullRequests, id: \.url) { pull in
                     link(pull) { line(pull) }
@@ -51,26 +51,26 @@ struct TicketCodeRow: View {
 
     private func name(_ repository: TicketCode.Repository) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(repository.name).font(.body).foregroundStyle(PanelsTheme.text)
+            Text(repository.name).font(.body).foregroundStyle(RegularStaffTheme.text)
             if let note = repository.note { detail(note) }
         }
         .frame(minHeight: repository.pullRequests.isEmpty ? 44 : nil)
     }
 
     private func line(_ pull: TicketCode.PullRequest) -> some View {
-        HStack(spacing: PanelsTheme.Space.md) {
+        HStack(spacing: RegularStaffTheme.Space.md) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: "Pull request \(pull.number)").font(.subheadline).foregroundStyle(PanelsTheme.text)
+                Text(verbatim: "Pull request \(pull.number)").font(.subheadline).foregroundStyle(RegularStaffTheme.text)
                 detail(pull.stateText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             detail("+\(pull.additions) −\(pull.deletions)").fixedSize()
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(PanelsTheme.faint)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(RegularStaffTheme.faint)
         }
     }
 
     private func detail(_ text: String) -> some View {
-        Text(verbatim: text).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+        Text(verbatim: text).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint)
             .multilineTextAlignment(.leading)
     }
 

@@ -35,7 +35,7 @@ struct ModelListNotes: View {
 
     var body: some View {
         if let note = card?.modelNote(drivers: store.drivers) {
-            Text(note).font(.footnote).foregroundStyle(PanelsTheme.faint)
+            Text(note).font(.footnote).foregroundStyle(RegularStaffTheme.faint)
         }
     }
 }
@@ -71,21 +71,21 @@ struct ModelChoiceSections: View {
         let refused = entry.account.flatMap { _ in entry.accountRefusal(machine: machine) }
         let off = !entry.selectable || (locked && entry.backendKey != unlockedProgram && entry.id != picks.backend)
         return Button { pick(entry.id) } label: {
-            HStack(spacing: PanelsTheme.Space.md) {
+            HStack(spacing: RegularStaffTheme.Space.md) {
                 ConversationBackendMark(backend: entry.backendKey).accessibilityLabel(entry.label(in: store.drivers))
                 let name = Text(entry.account?.name ?? entry.label(in: store.drivers))
                 let detail = (refused ?? entry.account?.cachedUsage?.leftText()).map {
-                    Text($0).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                    Text($0).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 }
                 // A long name or reason, or a large text size, puts the detail below the name.
                 ViewThatFits(in: .horizontal) {
                     HStack { name.lineLimit(1); Spacer(); detail?.lineLimit(1) }
                     VStack(alignment: .leading, spacing: 2) { name; detail }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent).opacity(entry.id == picks.backend ? 1 : 0).accessibilityHidden(true)
+                Image(systemName: "checkmark").foregroundStyle(RegularStaffTheme.accent).opacity(entry.id == picks.backend ? 1 : 0).accessibilityHidden(true)
             }.contentShape(Rectangle())
         }
-        .foregroundStyle(off ? PanelsTheme.faint : PanelsTheme.text).disabled(off)
+        .foregroundStyle(off ? RegularStaffTheme.faint : RegularStaffTheme.text).disabled(off)
         .accessibilityElement(children: .combine).accessibilityAddTraits(entry.id == picks.backend ? .isSelected : [])
         .accessibilityIdentifier("model-account.\(entry.id)")
     }
@@ -115,17 +115,17 @@ struct ModelChoiceSections: View {
         } header: {
             if locked, let selected {
                 Label("Backend locked to \(selected.label(in: store.drivers))", systemImage: "lock.fill")
-                    .foregroundStyle(PanelsTheme.text)
+                    .foregroundStyle(RegularStaffTheme.text)
             } else { Text("Backend") }
         }
         if let note {
-            Text(note).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+            Text(note).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                 .accessibilityIdentifier("model-account-note")
         }
         Section(quiet: "Model") {
             if selected?.selectable == false, let reason = selected?.readiness?.reason {
-                Text(reason).foregroundStyle(PanelsTheme.faint)
+                Text(reason).foregroundStyle(RegularStaffTheme.faint)
             }
             Picker("Model", selection: Binding(get: { picks.model }, set: { picks.model = $0; Haptics.play(.selection) })) {
                 ForEach(picks.rows(in: selected)) { item in Text(item.name).tag(item.id) }
@@ -134,11 +134,11 @@ struct ModelChoiceSections: View {
         if !efforts.isEmpty {
             Section(quiet: "Reasoning") { Picker("Reasoning", selection: Binding(get: { picks.effort }, set: { picks.effort = $0; Haptics.play(.selection) })) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented).disabled(selected?.selectable == false) }
         }
-        if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
-        if let saveError { Text(saveError).textSelection(.enabled).foregroundStyle(PanelsTheme.error).accessibilityIdentifier("sheet-error") }
+        if let error { Text(error).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error) }
+        if let saveError { Text(saveError).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error).accessibilityIdentifier("sheet-error") }
         Button { if let selected { use(selected) } } label: {
             Text(useTitle ?? "Use \(choice?.name ?? "model")\(picks.effort.isEmpty ? "" : ", " + picks.effort)").frame(maxWidth: .infinity, minHeight: 44)
-        }.listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(!picks.usable(in: selected) || !canUse)
+        }.listRowBackground(RegularStaffTheme.accent).foregroundStyle(RegularStaffTheme.ink).disabled(!picks.usable(in: selected) || !canUse)
             .accessibilityIdentifier("model-use")
     }
 }

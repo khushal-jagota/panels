@@ -137,13 +137,13 @@ private struct ActionBox: View {
         Group {
             if let box = presses.box ?? last { content(box) }
         }
-        .panelsScaledFont(size: 14)
-        .foregroundStyle(PanelsTheme.Web.text)
+        .regularStaffScaledFont(size: 14)
+        .foregroundStyle(RegularStaffTheme.Web.text)
         .padding(isSheet ? 20 : 12)
         .frame(maxWidth: isSheet ? .infinity : nil, maxHeight: isSheet ? .infinity : nil, alignment: .topLeading)
         .presentationCompactAdaptation(isSheet ? .sheet : .popover)
         .presentationDetents([.medium, .large])
-        .presentationBackground(PanelsTheme.Web.raised)
+        .presentationBackground(RegularStaffTheme.Web.raised)
         .interactiveDismissDisabled(presses.running != nil)
         .onChange(of: presses.box, initial: true) { _, box in if let box { last = box } }
         .accessibilityElement(children: .contain)
@@ -157,15 +157,15 @@ private struct ActionBox: View {
                 .modifier(BoxWords())
         case .failed(let reason, _):
             HStack(spacing: 12) {
-                Text(reason).foregroundStyle(PanelsTheme.error).modifier(BoxWords())
+                Text(reason).foregroundStyle(RegularStaffTheme.error).modifier(BoxWords())
                 Button("Try again") { presses.go("") }.buttonStyle(ActionButtonStyle()).fixedSize()
             }
         case .changed(let reason, _):
             if answer.isEmpty {
-                Text(reason).foregroundStyle(PanelsTheme.error).modifier(BoxWords())
+                Text(reason).foregroundStyle(RegularStaffTheme.error).modifier(BoxWords())
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(reason).foregroundStyle(PanelsTheme.error).fixedSize(horizontal: false, vertical: true)
+                    Text(reason).foregroundStyle(RegularStaffTheme.error).fixedSize(horizontal: false, vertical: true)
                     CopyKey(text: answer, label: "Copy answer")
                     ScrollView {
                         Text(verbatim: answer).textSelection(.enabled)
@@ -193,9 +193,9 @@ private struct ActionBox: View {
                 HStack(spacing: 12) {
                     if let ask = box.action.ask {
                         TextField(ask, text: $answer).focused($types).submitLabel(.send)
-                            .panelsScaledFont(size: 16)
+                            .regularStaffScaledFont(size: 16)
                             .padding(.horizontal, 10).frame(minWidth: 210, maxWidth: isSheet ? .infinity : 210).frame(minHeight: 40)
-                            .background(PanelsTheme.Web.recessed, in: RoundedRectangle(cornerRadius: 10))
+                            .background(RegularStaffTheme.Web.recessed, in: RoundedRectangle(cornerRadius: 10))
                             .disabled(runs)
                             .onSubmit { go() }
                             // Only a sure press puts the keyboard in the answer.
@@ -204,7 +204,7 @@ private struct ActionBox: View {
                     } else if !box.isClosed, let question = box.action.question { Text(verbatim: question).modifier(BoxWords()) }
                     Button(action: go) {
                         Text(verbatim: box.action.go).opacity(runs ? 0 : 1)
-                            .overlay { if runs { RingSpinner(size: .compact, color: PanelsTheme.ink) } }
+                            .overlay { if runs { RingSpinner(size: .compact, color: RegularStaffTheme.ink) } }
                     }
                     .buttonStyle(ActionButtonStyle(isPrimary: true))
                     .fixedSize()
@@ -233,7 +233,7 @@ private struct BoxWords: ViewModifier {
 private struct DoneLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) { configuration.icon.font(.caption.weight(.semibold)); configuration.title }
-            .foregroundStyle(PanelsTheme.Web.success)
+            .foregroundStyle(RegularStaffTheme.Web.success)
     }
 }
 
@@ -242,10 +242,10 @@ private struct ActionButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.panelsScaledFont(size: 14, weight: .medium)
-            .foregroundStyle(!isEnabled ? PanelsTheme.Web.faint : isPrimary ? PanelsTheme.ink : PanelsTheme.Web.text)
+        configuration.label.regularStaffScaledFont(size: 14, weight: .medium)
+            .foregroundStyle(!isEnabled ? RegularStaffTheme.Web.faint : isPrimary ? RegularStaffTheme.ink : RegularStaffTheme.Web.text)
             .padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 36)
-            .background(isPrimary ? PanelsTheme.Web.strong : configuration.isPressed ? PanelsTheme.Web.inputHover : PanelsTheme.Web.button,
+            .background(isPrimary ? RegularStaffTheme.Web.strong : configuration.isPressed ? RegularStaffTheme.Web.inputHover : RegularStaffTheme.Web.button,
                         in: RoundedRectangle(cornerRadius: 10))
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             // Rows stand 8 apart, so the touch areas of two rows meet and do not overlap.

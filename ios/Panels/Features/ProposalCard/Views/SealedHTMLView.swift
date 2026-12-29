@@ -38,9 +38,9 @@ struct SealedHTMLView<Instead: View>: View {
                 LeftOutLine(leftOut: .scripts)
             } else if let stopped {
                 HStack(spacing: 10) {
-                    Text("The design \(stopped).").foregroundStyle(PanelsTheme.Web.tertiary)
-                    Button("Run it") { frame.runAgain() }.foregroundStyle(PanelsTheme.Web.strong).frame(minHeight: 44)
-                }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
+                    Text("The design \(stopped).").foregroundStyle(RegularStaffTheme.Web.tertiary)
+                    Button("Run it") { frame.runAgain() }.foregroundStyle(RegularStaffTheme.Web.strong).frame(minHeight: 44)
+                }.regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize)
             } else {
                 place
             }
@@ -76,7 +76,7 @@ struct SealedHTMLView<Instead: View>: View {
                     .safeAreaInset(edge: .bottom) {
                         if frame.answersKind == .form, answersScope != nil { pageReply }
                     }
-                    .background(PanelsTheme.surface)
+                    .background(RegularStaffTheme.surface)
                     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { isFull = false } } }
                     .missingPage(missesPage(inFull: true))
@@ -93,13 +93,13 @@ struct SealedHTMLView<Instead: View>: View {
     /// In the place of the page, so nothing moves.
     private var failure: some View {
         HStack(spacing: 10) {
-            Text("Did not load.").foregroundStyle(PanelsTheme.Web.tertiary)
+            Text("Did not load.").foregroundStyle(RegularStaffTheme.Web.tertiary)
             Button { if stopped != nil { frame.runAgain() } else { wait.readAgain() } } label: { Text("Try again").underline().frame(minHeight: 44) }
-                .buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.strong)
+                .buttonStyle(.plain).foregroundStyle(RegularStaffTheme.Web.strong)
         }
-        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
+        .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize)
         .frame(maxWidth: .infinity).frame(height: frame.placeHeight)
-        .background(PanelsTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
+        .background(RegularStaffTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
         // It reads the file again when the connection returns.
         .fileWait($wait, place: nil, name: title) { wait.readAgain() }
     }
@@ -128,8 +128,8 @@ struct SealedHTMLView<Instead: View>: View {
         .overlay(alignment: .bottom) {
             if frame.isCut && frame.isShown {
                 Button("Show all") { frame.isWhole = true }
-                    .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.text)
-                    .padding(.horizontal, 14).frame(minHeight: 32).background(PanelsTheme.Web.button, in: Capsule())
+                    .regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.text)
+                    .padding(.horizontal, 14).frame(minHeight: 32).background(RegularStaffTheme.Web.button, in: Capsule())
                     .padding(6).contentShape(Rectangle())
             }
         }
@@ -149,7 +149,7 @@ struct SealedHTMLView<Instead: View>: View {
 struct LeftOutLine: View {
     let leftOut: SealedPage.LeftOut
     var body: some View {
-        Text(leftOut.words).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary)
+        Text(leftOut.words).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.tertiary)
             .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("page-left-out")
     }
 }
@@ -170,12 +170,12 @@ struct LiveHTMLSkeleton: View {
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(Array([0.38, 0.92, 0.84, 0.88, 0.56].enumerated()), id: \.offset) { index, width in
-                    RoundedRectangle(cornerRadius: 4).fill(PanelsTheme.Web.border)
+                    RoundedRectangle(cornerRadius: 4).fill(RegularStaffTheme.Web.border)
                         .frame(width: max(proxy.size.width - 40, 0) * width, height: index == 0 ? 16 : 12).padding(.bottom, index == 0 ? 6 : 0)
                 }
             }.padding(20)
         }
-        .clipped().background(PanelsTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
+        .clipped().background(RegularStaffTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

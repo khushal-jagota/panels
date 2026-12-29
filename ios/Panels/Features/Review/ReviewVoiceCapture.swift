@@ -27,7 +27,7 @@ struct DecisionVoiceNote<Key: Equatable, Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if voice.phase != .idle { voiceStatus.padding(.horizontal, 20).padding(.top, 8).background(PanelsTheme.Web.surface) }
+            if voice.phase != .idle { voiceStatus.padding(.horizontal, 20).padding(.top, 8).background(RegularStaffTheme.Web.surface) }
             content(DecisionVoiceParts(accessory: AnyView(micButton), noteEnabled: voice.phase == .idle, error: voice.error,
                           focusRequest: focusRequest, blurRequest: blurRequest))
         }
@@ -52,7 +52,7 @@ struct DecisionVoiceNote<Key: Equatable, Content: View>: View {
                 .frame(width: min(microphoneSize, 24), height: min(microphoneSize, 24))
                 .frame(width: 40, height: 40).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.secondary)
+        .buttonStyle(.plain).foregroundStyle(RegularStaffTheme.Web.secondary)
         .accessibilityLabel("Record a note").accessibilityIdentifier("review.mic")
         .disabled(!canRecord || draftID == nil || voice.phase != .idle)
     }
@@ -62,7 +62,7 @@ struct DecisionVoiceNote<Key: Equatable, Content: View>: View {
         focusRequest += 1
     }
     @ViewBuilder private var voiceStatus: some View {
-        HStack(spacing: PanelsTheme.Space.md) {
+        HStack(spacing: RegularStaffTheme.Space.md) {
             Button { Haptics.play(.tap); voice.cancel(); focusRequest += 1 } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
             Spacer()
             switch voice.phase {
@@ -72,7 +72,7 @@ struct DecisionVoiceNote<Key: Equatable, Content: View>: View {
                     Text("recording \(elapsed / 60):\(String(format: "%02d", elapsed % 60))").monospacedDigit()
                 }
                 Spacer()
-                Button { Haptics.play(.press); Task { append(await voice.stop(api: api)) } } label: { Image(systemName: "stop.fill").frame(width: 44, height: 44) }.background(PanelsTheme.accent, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg)).foregroundStyle(PanelsTheme.ink).accessibilityLabel("Stop and transcribe")
+                Button { Haptics.play(.press); Task { append(await voice.stop(api: api)) } } label: { Image(systemName: "stop.fill").frame(width: 44, height: 44) }.background(RegularStaffTheme.accent, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg)).foregroundStyle(RegularStaffTheme.ink).accessibilityLabel("Stop and transcribe")
             case .saved:
                 Text(voice.transcribing ? "transcribing" : "saved"); Spacer()
                 if voice.transcribing { RingSpinner() }
@@ -82,6 +82,6 @@ struct DecisionVoiceNote<Key: Equatable, Content: View>: View {
                 Button("Retry") { Task { append(await voice.transcribe(api: api)) } }
             case .idle: EmptyView()
             }
-        }.foregroundStyle(PanelsTheme.muted)
+        }.foregroundStyle(RegularStaffTheme.muted)
     }
 }

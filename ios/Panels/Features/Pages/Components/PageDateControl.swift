@@ -14,7 +14,7 @@ struct PageDateControl: View {
             date = PagePresentation.calendarDate(value ?? "") ?? Date()
             capturedRevision = revision; opened = true
         } label: {
-            Text(value == nil || value == "" ? "No deadline" : PagePresentation.date(value)).foregroundStyle(PanelsTheme.PageKit.tone(tone))
+            Text(value == nil || value == "" ? "No deadline" : PagePresentation.date(value)).foregroundStyle(RegularStaffTheme.PageKit.tone(tone))
                 .frame(minHeight: 32)
         }.buttonStyle(.plain).systemCopyText(value == nil || value == "" ? "No deadline" : PagePresentation.date(value)).accessibilityLabel(label + ", " + PagePresentation.date(value))
             .sheet(isPresented: $opened) {
@@ -24,7 +24,7 @@ struct PageDateControl: View {
                             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { opened = false } }
                             ToolbarItem(placement: .confirmationAction) { Button("Done") { let chosen = PagePresentation.day(date); opened = false; Task { await save(chosen, capturedRevision) } } }
                             ToolbarItem(placement: .bottomBar) { Button("No deadline") { opened = false; Task { await save(nil, capturedRevision) } } }
-                        }.panelsNavigationTitle(label).navigationBarTitleDisplayMode(.inline)
+                        }.regularStaffNavigationTitle(label).navigationBarTitleDisplayMode(.inline)
                 }.presentationDetents([.medium, .large])
             }
     }

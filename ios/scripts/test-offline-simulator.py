@@ -22,32 +22,32 @@ import live_socket_stub
 import navigation_stub
 
 ROOT = Path(__file__).resolve().parents[2]
-APPROVAL_FEEDBACK = os.environ.get("PANELS_APPROVAL_FEEDBACK") == "1"
-DESIGN_REVIEW = APPROVAL_FEEDBACK or os.environ.get("PANELS_DESIGN_REVIEW") == "1"
-ARTIFACT_LINKS_PROOF = os.environ.get("PANELS_ARTIFACT_LINKS_PROOF") == "1"
-REACHABILITY_SMOKE = os.environ.get("PANELS_REACHABILITY_SMOKE") == "1"
-UPDATES_SMOKE = os.environ.get("PANELS_UPDATES_SMOKE") == "1"
-DEVICE = os.environ.get("PANELS_OFFLINE_DEVICE")
+APPROVAL_FEEDBACK = os.environ.get("REGULAR_STAFF_APPROVAL_FEEDBACK") == "1"
+DESIGN_REVIEW = APPROVAL_FEEDBACK or os.environ.get("REGULAR_STAFF_DESIGN_REVIEW") == "1"
+ARTIFACT_LINKS_PROOF = os.environ.get("REGULAR_STAFF_ARTIFACT_LINKS_PROOF") == "1"
+REACHABILITY_SMOKE = os.environ.get("REGULAR_STAFF_REACHABILITY_SMOKE") == "1"
+UPDATES_SMOKE = os.environ.get("REGULAR_STAFF_UPDATES_SMOKE") == "1"
+DEVICE = os.environ.get("REGULAR_STAFF_OFFLINE_DEVICE")
 if not DEVICE:
-    sys.exit("Set PANELS_OFFLINE_DEVICE to your simulator UDID (xcrun simctl list devices available).")
+    sys.exit("Set REGULAR_STAFF_OFFLINE_DEVICE to your simulator UDID (xcrun simctl list devices available).")
 LANE_LOCK = (
     "/tmp/panels-"
-    + os.environ.get("PANELS_OFFLINE_LANE", "PanelsLaneA")
+    + os.environ.get("REGULAR_STAFF_OFFLINE_LANE", "PanelsLaneA")
     + ".lock"
 )
-BUNDLE = os.environ.get("PANELS_OFFLINE_BUNDLE", "app.panels.ios.pios-offline")
+BUNDLE = os.environ.get("REGULAR_STAFF_OFFLINE_BUNDLE", "app.panels.ios.pios-offline")
 INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
-REPLACEMENT_SMOKE = os.environ.get("PANELS_REPLACEMENT_SMOKE") == "1"
-REVIEW_QUEUE = os.environ.get("PANELS_REVIEW_QUEUE") == "1"
-ASK_DECLINE = os.environ.get("PANELS_ASK_DECLINE") == "1"
-ARTIFACT_DOCK_SMOKE = APPROVAL_FEEDBACK or os.environ.get("PANELS_ARTIFACT_DOCK_SMOKE") == "1"
+REPLACEMENT_SMOKE = os.environ.get("REGULAR_STAFF_REPLACEMENT_SMOKE") == "1"
+REVIEW_QUEUE = os.environ.get("REGULAR_STAFF_REVIEW_QUEUE") == "1"
+ASK_DECLINE = os.environ.get("REGULAR_STAFF_ASK_DECLINE") == "1"
+ARTIFACT_DOCK_SMOKE = APPROVAL_FEEDBACK or os.environ.get("REGULAR_STAFF_ARTIFACT_DOCK_SMOKE") == "1"
 # The split walk changes its fixture, so it runs alone on a fresh stub.
 REVIEW_SPLIT = (
-    os.environ.get("PANELS_REVIEW_SPLIT") == "1"
-    or os.environ.get("PANELS_OFFLINE_TEST") == "ReviewMessagesTests/testSplitCardsSkipAndReturn"
+    os.environ.get("REGULAR_STAFF_REVIEW_SPLIT") == "1"
+    or os.environ.get("REGULAR_STAFF_OFFLINE_TEST") == "ReviewMessagesTests/testSplitCardsSkipAndReturn"
 )
 REVIEW_MESSAGES = (
-    os.environ.get("PANELS_REVIEW_MESSAGES") == "1" or REPLACEMENT_SMOKE or REVIEW_QUEUE
+    os.environ.get("REGULAR_STAFF_REVIEW_MESSAGES") == "1" or REPLACEMENT_SMOKE or REVIEW_QUEUE
     or ARTIFACT_DOCK_SMOKE or REVIEW_SPLIT
 )
 DOCK_MARKDOWN = (
@@ -65,13 +65,13 @@ DOCK_MARKDOWN = (
 def main() -> int:
     server_only = "--server-only" in sys.argv
     review = "--review" in sys.argv
-    if review and not server_only and "/" not in os.environ.get("PANELS_OFFLINE_TEST", ""):
-        raise SystemExit("--review requires one explicit class/method in PANELS_OFFLINE_TEST")
+    if review and not server_only and "/" not in os.environ.get("REGULAR_STAFF_OFFLINE_TEST", ""):
+        raise SystemExit("--review requires one explicit class/method in REGULAR_STAFF_OFFLINE_TEST")
     if not server_only and "--locked" not in sys.argv:
         return subprocess.call(
             ["lockf", LANE_LOCK, sys.executable, __file__, *sys.argv[1:], "--locked"]
         )
-    output = Path(os.environ["PANELS_OFFLINE_OUTPUT"]).resolve()
+    output = Path(os.environ["REGULAR_STAFF_OFFLINE_OUTPUT"]).resolve()
     output.mkdir(parents=True, exist_ok=True)
     if not server_only:
         devices = json.loads(
@@ -461,8 +461,8 @@ def main() -> int:
 
     def saved_replacement_reference() -> dict[str, Any]:
         """Read the owned test app's actual saved view, without modifying its store."""
-        device = os.environ.get("PANELS_REPLACEMENT_DEVICE_ID")
-        if not device or "PANELS_OFFLINE_BUNDLE" not in os.environ:
+        device = os.environ.get("REGULAR_STAFF_REPLACEMENT_DEVICE_ID")
+        if not device or "REGULAR_STAFF_OFFLINE_BUNDLE" not in os.environ:
             raise ValueError("Replacement disk proof requires an explicit test device and bundle")
         containers = (
             Path.home()
@@ -1511,7 +1511,7 @@ def main() -> int:
                         self.respond(self.delivery())
                     return
                 elif name.startswith("start/") and (
-                    os.environ.get("PANELS_OFFLINE_RECORD_CLIPS", "0" if server_only else "1")
+                    os.environ.get("REGULAR_STAFF_OFFLINE_RECORD_CLIPS", "0" if server_only else "1")
                     == "1"
                 ):
                     if not native_control_allowed():
@@ -2285,9 +2285,9 @@ def main() -> int:
     url = f"http://127.0.0.1:{server.server_port}"
     (output / "stub-url.txt").write_text(url)
     env = os.environ.copy()
-    env["TEST_RUNNER_PANELS_OFFLINE_STUB_URL"] = url
-    env["TEST_RUNNER_PANELS_REVIEW_SPLIT"] = "1" if REVIEW_SPLIT else "0"
-    env["TEST_RUNNER_PANELS_REVIEW_QUEUE"] = "1" if REVIEW_QUEUE else "0"
+    env["TEST_RUNNER_REGULAR_STAFF_OFFLINE_STUB_URL"] = url
+    env["TEST_RUNNER_REGULAR_STAFF_REVIEW_SPLIT"] = "1" if REVIEW_SPLIT else "0"
+    env["TEST_RUNNER_REGULAR_STAFF_REVIEW_QUEUE"] = "1" if REVIEW_QUEUE else "0"
     control = None
     if REACHABILITY_SMOKE or UPDATES_SMOKE:
         port = server.server_port
@@ -2317,14 +2317,14 @@ def main() -> int:
 
         control = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ConnectionControl)
         threading.Thread(target=control.serve_forever, daemon=True).start()
-        env["TEST_RUNNER_PANELS_REACHABILITY_CONTROL_URL"] = (
+        env["TEST_RUNNER_REGULAR_STAFF_REACHABILITY_CONTROL_URL"] = (
             f"http://127.0.0.1:{control.server_port}"
         )
     try:
         if server_only:
-            ready = {"PANELS_OFFLINE_STUB_URL": url}
+            ready = {"REGULAR_STAFF_OFFLINE_STUB_URL": url}
             if control:
-                ready["PANELS_REACHABILITY_CONTROL_URL"] = f"http://127.0.0.1:{control.server_port}"
+                ready["REGULAR_STAFF_REACHABILITY_CONTROL_URL"] = f"http://127.0.0.1:{control.server_port}"
             stopped = threading.Event()
             signal.signal(signal.SIGTERM, lambda *_: stopped.set())
             signal.signal(signal.SIGINT, lambda *_: stopped.set())
@@ -2360,7 +2360,7 @@ def main() -> int:
                     else "-only-testing:PanelsNotificationUITests/"
                 )
                 + (
-                    os.environ.get("PANELS_OFFLINE_TEST")
+                    os.environ.get("REGULAR_STAFF_OFFLINE_TEST")
                     or (
                         "ReviewMessagesTests/testSplitCardsSkipAndReturn"
                         if REVIEW_SPLIT

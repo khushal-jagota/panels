@@ -25,13 +25,13 @@ struct NotificationDeviceSettings: View {
                 }
             }
         } header: { SettingsHeading("This device") }
-            .listRowBackground(PanelsTheme.raised)
+            .listRowBackground(RegularStaffTheme.raised)
             .task { await notifications.refresh(using: store.client) }
     }
 
     private func row(_ title: String, detail: String, lines: Int? = nil, @ViewBuilder button: () -> some View) -> some View {
         SettingsRow(title, detail: detail, detailLines: lines) {
-            button().buttonStyle(.bordered).foregroundStyle(PanelsTheme.text).fixedSize()
+            button().buttonStyle(.bordered).foregroundStyle(RegularStaffTheme.text).fixedSize()
         }.systemCopyText(title + "\n" + detail)
     }
 

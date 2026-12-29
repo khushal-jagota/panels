@@ -118,10 +118,10 @@ final class ProposalCardTests: XCTestCase {
     /// Risk: HTML of an agent opens the setup or a file, or opens a page without a touch on the link.
     func testALinkInHTMLOpensOnlyPagesThatShowThemselves() {
         let home = URL(string: "https://panels.test")!
-        func page(_ written: String, inPart: Bool = false, direct: Any = true) -> SealedPage.PanelsPage? {
+        func page(_ written: String, inPart: Bool = false, direct: Any = true) -> SealedPage.RegularStaffPage? {
             let whole = URL(string: written, relativeTo: home)!.absoluteString
             guard case .link(let link)? = SealedPage.Message(["kind": "link", "written": written, "whole": whole, "inPart": inPart, "direct": direct]) else { return nil }
-            return SealedPage.panelsPage(of: link, home: home)
+            return SealedPage.regularStaffPage(of: link, home: home)
         }
         for (written, hash) in ["#/workspace/t_1": "/workspace/t_1", "/#/workspace/manager/m_1": "/workspace/manager/m_1", "https://panels.test/?updated=1#/review": "/review",
                                 "#/ticket/t_1": "/workspace/t_1", "#/workspace/chief-of-staff": "/workspace/chief-of-staff", "#/review?ticket=t_1": "/review?ticket=t_1",

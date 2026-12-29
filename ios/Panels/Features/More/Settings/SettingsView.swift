@@ -3,7 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     var body: some View {
         List { SettingsPlaces() }
-            .panelsNavigationTitle("Settings").panelsScreen()
+            .regularStaffNavigationTitle("Settings").regularStaffScreen()
     }
 }
 
@@ -33,11 +33,11 @@ struct ServerAddressSheet: View {
                     TextField("https://machine.tailnet.ts.net", text: $address)
                         .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityLabel("HTTPS address")
-                    if let error { MoreSelectableText(error, color: PanelsTheme.error) }
+                    if let error { MoreSelectableText(error, color: RegularStaffTheme.error) }
                 } header: {
-                    MoreSelectableText("HTTPS Address", style: .footnote, color: PanelsTheme.quietLabel)
-                }.listRowBackground(PanelsTheme.raised)
-            }.panelsNavigationTitle("Server").navigationBarTitleDisplayMode(.inline).panelsScreen().modifier(ServerConnectionBannerInset())
+                    MoreSelectableText("HTTPS Address", style: .footnote, color: RegularStaffTheme.quietLabel)
+                }.listRowBackground(RegularStaffTheme.raised)
+            }.regularStaffNavigationTitle("Server").navigationBarTitleDisplayMode(.inline).regularStaffScreen().modifier(ServerConnectionBannerInset())
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { saving?.cancel(); dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {

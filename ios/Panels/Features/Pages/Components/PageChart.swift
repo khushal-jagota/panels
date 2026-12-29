@@ -52,8 +52,8 @@ struct PageChart: View {
         }
     }
     private var color: Color {
-        if block.kind == "progress", block["binding"].isNull, let value = headline.value, let target = headline.target, value < target { return PanelsTheme.accent }
-        return PanelsTheme.PageKit.tone(PageChartPresentation.tone(block, headline: headline))
+        if block.kind == "progress", block["binding"].isNull, let value = headline.value, let target = headline.target, value < target { return RegularStaffTheme.accent }
+        return RegularStaffTheme.PageKit.tone(PageChartPresentation.tone(block, headline: headline))
     }
     var body: some View {
         if arrived { content }
@@ -68,7 +68,7 @@ struct PageChart: View {
                 chart
             }
             if session.readingsAreStale, !preview, block.kind != "binary" {
-                Text("Previous readings. Refresh needed").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint)
+                Text("Previous readings. Refresh needed").textSelection(.enabled).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.PageKit.faint)
             }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("page-chart-\(block.id)")
@@ -82,7 +82,7 @@ struct PageChart: View {
                         HStack {
                             title; Spacer()
                             Image(systemName: "chevron.down").font(.system(size: 12)).rotationEffect(.degrees(preference.expanded ? 180 : 0))
-                                .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: preference.expanded)
+                                .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: preference.expanded)
                         }
                         PageCounter(block: block, value: headline.value, size: 28).allowsHitTesting(false)
                         comparison
@@ -92,16 +92,16 @@ struct PageChart: View {
                 title
                 if let quiet {
                     if block["binding"]["kind"].text == "dataset" {
-                        PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading)
+                        PageCounter(block: block, value: headline.value, size: RegularStaffTheme.PageKit.compactReading)
                         comparison
                     }
-                    InlineProse(quiet).textSelection(.enabled).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint)
+                    InlineProse(quiet).textSelection(.enabled).font(.footnote).foregroundStyle(RegularStaffTheme.PageKit.faint)
                 } else if !["gauge", "time-budget", "allocation"].contains(block.kind) {
                     VStack(alignment: .leading, spacing: 8) {
-                        if block.kind == "progress" { Text("Completed").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint) }
+                        if block.kind == "progress" { Text("Completed").textSelection(.enabled).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.PageKit.faint) }
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading)
-                            if block.kind == "progress", let target = headline.target, target > 0 { Text("of " + PageChartPresentation.format(block, target)).textSelection(.enabled).font(.body).foregroundStyle(PanelsTheme.PageKit.faint) }
+                            PageCounter(block: block, value: headline.value, size: RegularStaffTheme.PageKit.compactReading)
+                            if block.kind == "progress", let target = headline.target, target > 0 { Text("of " + PageChartPresentation.format(block, target)).textSelection(.enabled).font(.body).foregroundStyle(RegularStaffTheme.PageKit.faint) }
                         }
                         if block["stacked"].bool != true || !block["binding"].isNull { comparison }
                     }
@@ -121,25 +121,25 @@ struct PageChart: View {
             if quiet == nil { plot.zIndex(1) }
             if !supporting, quiet == nil, !block["binding"].isNull, ["gauge", "time-budget", "allocation"].contains(block.kind) { comparison }
             rangeSwitch
-            if let caption = block["caption"].string { InlineProse(caption).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint) }
+            if let caption = block["caption"].string { InlineProse(caption).textSelection(.enabled).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.PageKit.faint) }
         }
     }
     @ViewBuilder private var title: some View {
-        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).panelsScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
+        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).regularStaffScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? RegularStaffTheme.PageKit.faint : RegularStaffTheme.strong)
         if supporting { label } else { label.textSelection(.enabled) }
     }
     @ViewBuilder private var comparison: some View {
         let split = block.kind == "allocation" ? PageChartPresentation.allocationSummary(block, data: data, projection: projection, range: range) : nil
         let text = split ?? (headline.value == nil ? (supporting ? "Current reading unavailable" : data.contains { !$0.values.filter { $0.key != "target" }.isEmpty } ? "No reading for \(headline.label ?? "this range")" : "No readings yet") : !block["expectation"].isNull && headline.target == nil ? "Expected reading unavailable" : PageChartPresentation.comparison(block, headline: headline))
         let label = Text((headline.figureLabel.map { InlineMarkdown.label($0) + (text.isEmpty ? "" : ": ") } ?? "") + text + (block["aggregate"].text == "sum" && headline.label == nil && headline.value != nil && headline.missingCount > 0 ? ", \(headline.missingCount) missing readings" : ""))
-            .font(PanelsTheme.TypeScale.small).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+            .font(RegularStaffTheme.TypeScale.small).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
         if supporting { label } else { label.textSelection(.enabled) }
     }
     @ViewBuilder private var plot: some View {
         switch block.kind {
         case "gauge":
             if headline.value != nil { PageGauge(block: block.setting("domain", .array(PageChartPresentation.domain(block, range: range).map(PageJSON.number))), headline: headline) }
-            else { Text("No readings yet").textSelection(.enabled).foregroundStyle(PanelsTheme.PageKit.faint) }
+            else { Text("No readings yet").textSelection(.enabled).foregroundStyle(RegularStaffTheme.PageKit.faint) }
         case "progress": PageProgressMeter(block: block, headline: headline)
         case "time-budget", "allocation": PageRing(block: block, data: data, series: series, headline: headline, projection: projection, range: range)
         case "number": EmptyView()
@@ -149,7 +149,7 @@ struct PageChart: View {
     }
     private func toggle() {
         active = nil
-        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) {
+        withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) {
             var next = preference; next.expanded.toggle(); session.remember(block.id, next)
         }
     }

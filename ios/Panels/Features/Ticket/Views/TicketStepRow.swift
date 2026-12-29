@@ -33,7 +33,7 @@ struct TicketStepRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             StageHeader(label: field.label, current: current, row: .init(id: field.id, expanded: expanded) {
-                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { disclosure = !expanded }
+                withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { disclosure = !expanded }
             }, reviewWords: reviewWords) { mark.frame(width: 14) } reviewer: { showsFace in
                 if let stage = presentation.manifest.stages.first(where: { $0.gatingField == field.id })?.id,
                    let reviewer = ticket.stageReviewers?[stage] {
@@ -50,7 +50,7 @@ struct TicketStepRow: View {
                     // A completed step says it in its row.
                     if let approval = ticket.fieldApprovals[field.id], passedWords == nil || reviewWords == nil {
                         Text(ReviewWords.passed(approval, label: ticket.approvalLabels?[field.id]))
-                            .foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 24)
+                            .foregroundStyle(RegularStaffTheme.Web.tertiary).padding(.leading, 24)
                     }
                     if sentBack { SentBackNote(ticket: ticket, field: field.id).padding(.leading, 24) }
                     if let proposal {
@@ -68,7 +68,7 @@ struct TicketStepRow: View {
                         }
                     } else if current {
                         if presentation.runsCommand {
-                            Text("Running command").foregroundStyle(PanelsTheme.Web.tertiary).padding(.leading, 24)
+                            Text("Running command").foregroundStyle(RegularStaffTheme.Web.tertiary).padding(.leading, 24)
                                 .accessibilityIdentifier("ticket-running-command")
                         }
                         WorkerSetupLine(ticket: ticket, refresh: refresh)
@@ -82,8 +82,8 @@ struct TicketStepRow: View {
                 .transition(.opacity)
             }
         }
-        .panelsCard(expanded ? (proposal == nil ? PanelsTheme.Web.surface2 : PanelsTheme.Web.cardFill) : .clear,
-                    radius: PanelsTheme.Web.cardRadius, edge: expanded ? PanelsTheme.cardEdge : .clear)
+        .regularStaffCard(expanded ? (proposal == nil ? RegularStaffTheme.Web.surface2 : RegularStaffTheme.Web.cardFill) : .clear,
+                    radius: RegularStaffTheme.Web.cardRadius, edge: expanded ? RegularStaffTheme.cardEdge : .clear)
         .onChange(of: current) { _, _ in disclosure = nil }
     }
 
@@ -112,18 +112,18 @@ struct TicketStepRow: View {
                 .accessibilityElement(children: .ignore).accessibilityLabel(mark.spokenLabel)
         } else if sentBack {
             Image(systemName: "arrow.uturn.backward").font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(PanelsTheme.Web.tertiary).accessibilityLabel("Sent back")
+                .foregroundStyle(RegularStaffTheme.Web.tertiary).accessibilityLabel("Sent back")
         } else {
             Group {
                 if failed {
-                    Circle().fill(PanelsTheme.Web.error).accessibilityLabel("Failed")
+                    Circle().fill(RegularStaffTheme.Web.error).accessibilityLabel("Failed")
                 } else if complete {
-                    Circle().fill(PanelsTheme.Web.success).accessibilityLabel("Complete")
+                    Circle().fill(RegularStaffTheme.Web.success).accessibilityLabel("Complete")
                 } else if current {
-                    Circle().strokeBorder(decision.pending ? PanelsTheme.Web.tertiary : PanelsTheme.Web.accent, lineWidth: 2)
+                    Circle().strokeBorder(decision.pending ? RegularStaffTheme.Web.tertiary : RegularStaffTheme.Web.accent, lineWidth: 2)
                         .accessibilityLabel("Current stage")
                 } else {
-                    Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).opacity(0.56).accessibilityLabel("Upcoming")
+                    Circle().strokeBorder(RegularStaffTheme.Web.tertiary, lineWidth: 2).opacity(0.56).accessibilityLabel("Upcoming")
                 }
             }.frame(width: 9, height: 9)
         }
@@ -138,14 +138,14 @@ private struct SentBackNote: View {
 
     var body: some View {
         if let note = ticket.sentBackNotes?[field] {
-            PanelsMarkdown(source: note, baseURL: store.baseURL)
+            RegularStaffMarkdown(source: note, baseURL: store.baseURL)
                 .padding(.leading, 12)
-                .overlay(alignment: .leading) { Rectangle().fill(PanelsTheme.Web.tertiary.opacity(0.4)).frame(width: 2) }
+                .overlay(alignment: .leading) { Rectangle().fill(RegularStaffTheme.Web.tertiary.opacity(0.4)).frame(width: 2) }
                 .accessibilityIdentifier("ticket-sent-back-note")
         }
         if let missing = ticket.fieldApprovals[field]?.sentBack?.filesWithoutCopy, !missing.isEmpty {
             Text("No copy was kept of \(missing.joined(separator: ", ")). A link to it can open a newer file, or none.")
-                .foregroundStyle(PanelsTheme.Web.tertiary)
+                .foregroundStyle(RegularStaffTheme.Web.tertiary)
         }
     }
 }
@@ -156,9 +156,9 @@ struct StageKeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let lit = configuration.isPressed || open
         configuration.label
-            .foregroundStyle(lit && reviewer ? Color.white : PanelsTheme.Web.text)
-            .background(lit ? (reviewer ? PanelsTheme.Web.reviewerPressed : PanelsTheme.Web.hover) : .clear,
-                        in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+            .foregroundStyle(lit && reviewer ? Color.white : RegularStaffTheme.Web.text)
+            .background(lit ? (reviewer ? RegularStaffTheme.Web.reviewerPressed : RegularStaffTheme.Web.hover) : .clear,
+                        in: RoundedRectangle(cornerRadius: RegularStaffTheme.Web.cardRadius))
     }
 }
 
@@ -179,7 +179,7 @@ struct WorkerSetupLine: View {
                              ticket.employeeLaunchReasoningEffort?.capitalized]
                     .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
                 Button { open = true } label: {
-                    Text(setup).font(PanelsTheme.TypeScale.small).frame(minHeight: 44)
+                    Text(setup).font(RegularStaffTheme.TypeScale.small).frame(minHeight: 44)
                 }
                 .systemCopyText(setup)
                 .accessibilityIdentifier("ticket-worker-setup")

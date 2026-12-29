@@ -3,10 +3,10 @@ import UIKit
 
 struct TicketRecapText: View {
     let text: String
-    @ScaledMetric private var size = PanelsTheme.Web.bodySize
+    @ScaledMetric private var size = RegularStaffTheme.Web.bodySize
     var body: some View {
         TicketReadOnlyText(text: text, collapsedLines: AgentRecap.collapsedLines, font: .systemFont(ofSize: size),
-            color: UIColor(PanelsTheme.Web.text), lineSpacing: 5)
+            color: UIColor(RegularStaffTheme.Web.text), lineSpacing: 5)
             .accessibilityIdentifier("ticket-recap")
     }
 }
@@ -27,7 +27,7 @@ private struct TicketReadOnlyText: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            PanelsSelectableText(rendered, font: font, color: color,
+            RegularStaffSelectableText(rendered, font: font, color: color,
                 lineSpacing: lineSpacing, lineLimit: expanded ? nil : collapsedLines)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background {
@@ -44,9 +44,9 @@ private struct TicketReadOnlyText: View {
                 }
             if fullHeight > collapsedHeight + 1 || expanded {
                 Button(expanded ? "Show less" : "Show more") {
-                    withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded.toggle() }
-                }.buttonStyle(.plain).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
-                    .foregroundStyle(PanelsTheme.Web.secondary)
+                    withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { expanded.toggle() }
+                }.buttonStyle(.plain).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize)
+                    .foregroundStyle(RegularStaffTheme.Web.secondary)
             }
         }.onChange(of: text) { _, _ in expanded = false }
     }

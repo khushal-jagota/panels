@@ -35,8 +35,8 @@ struct MemorySourceRows: View {
                 linkForm
                 ForEach(sources.links) { link($0) }
             } else {
-                Button("Show more") { withAnimation(PanelsTiming.move.animation) { more = true } }
-                    .buttonStyle(.plain).foregroundStyle(PanelsTheme.text).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                Button("Show more") { withAnimation(RegularStaffTiming.move.animation) { more = true } }
+                    .buttonStyle(.plain).foregroundStyle(RegularStaffTheme.text).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
         } else {
             ConnectionPlaceholderRows(count: 4, error: memory.list.error ?? store.connectionCatalog.failure, words: "Could not load your accounts.") {
@@ -63,7 +63,7 @@ struct MemorySourceRows: View {
                         sheets.connecting = request
                     }.buttonStyle(ConnectionKeyStyle()).accessibilityLabel("Sign in to \(account.label)")
                 }
-                Text("Connected with a key, so your staff cannot learn from it.").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                Text("Connected with a key, so your staff cannot learn from it.").font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
             }
         } else {
             MemorySwitchRow(title: account.serviceName, description: [account.name, account.notes].compactMap { $0 }.joined(separator: "\n"),
@@ -109,17 +109,17 @@ struct MemorySourceRows: View {
     // MARK: Links
 
     private var linkForm: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             SettingsRow("Your videos, podcasts and blogs", symbol: "link", detail: "Public links. No sign-in.") {
                 if !addsLink {
-                    Button("Add link") { withAnimation(PanelsTiming.move.animation) { addsLink = true } }.buttonStyle(ConnectionKeyStyle())
+                    Button("Add link") { withAnimation(RegularStaffTiming.move.animation) { addsLink = true } }.buttonStyle(ConnectionKeyStyle())
                         .accessibilityIdentifier("memory.add-link")
                 }
             }
             if addsLink {
                 ConnectField(label: "Link to a channel, a podcast or a blog", text: $link, pastes: true, keyboard: .URL).disabled(linkAction.busy)
-                if let error = linkAction.error { Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
-                HStack(spacing: PanelsTheme.Space.sm) {
+                if let error = linkAction.error { Text(error).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
+                HStack(spacing: RegularStaffTheme.Space.sm) {
                     Button("Cancel") { addsLink = false; link = "" }.buttonStyle(ConnectionButtonStyle(kind: .quiet))
                     Button("Add") {
                         let address = link.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -136,7 +136,7 @@ struct MemorySourceRows: View {
                 Button("Remove") { removing = link.id; removal.start({ try await memory.change(.removeLink(link.id)) }, onSuccess: {}) }
                     .buttonStyle(ConnectionKeyStyle()).disabled(removal.busy).accessibilityLabel("Remove \(link.shortAddress)")
             }
-            if removing == link.id, let error = removal.error { Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+            if removing == link.id, let error = removal.error { Text(error).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
         }
     }
 }
@@ -177,8 +177,8 @@ private struct MemoryNowLearns: View {
     @State private var isOn = false
 
     var body: some View {
-        VStack(spacing: PanelsTheme.Space.md) {
-            Text(words).font(.subheadline).foregroundStyle(failure == nil ? PanelsTheme.muted : PanelsTheme.error).multilineTextAlignment(.center)
+        VStack(spacing: RegularStaffTheme.Space.md) {
+            Text(words).font(.subheadline).foregroundStyle(failure == nil ? RegularStaffTheme.muted : RegularStaffTheme.error).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if hasChannels, isOn {
                 ScrollView { LazyVStack(spacing: 0) { MemoryChannelRows(account: account) } }.frame(height: 300)
@@ -205,7 +205,7 @@ struct MemoryChannelsRow: View {
     var open: (() -> Void)?
     var body: some View {
         let row = SettingsRow("Channels") {
-            Text(account.channelsText).font(.subheadline).foregroundStyle(PanelsTheme.faint)
+            Text(account.channelsText).font(.subheadline).foregroundStyle(RegularStaffTheme.faint)
         }
         Group {
             if let open {
@@ -223,8 +223,8 @@ struct MemoryChannelsPage: View {
     @Environment(AppStore.self) private var store
     var body: some View {
         let source = store.memory.sources?.accounts.first { $0.accountId == account }
-        List { Section { MemoryChannelRows(account: account) } header: { if let source { SettingsHeading(source.label) } }.listRowBackground(PanelsTheme.raised) }
-            .panelsNavigationTitle("Channels").navigationBarTitleDisplayMode(.inline).panelsScreen()
+        List { Section { MemoryChannelRows(account: account) } header: { if let source { SettingsHeading(source.label) } }.listRowBackground(RegularStaffTheme.raised) }
+            .regularStaffNavigationTitle("Channels").navigationBarTitleDisplayMode(.inline).regularStaffScreen()
             .scrollDismissesKeyboard(.immediately)
             .resourceDemand(store.memory.list)
     }
@@ -248,21 +248,21 @@ private struct MemoryChannelRows: View {
 
     var body: some View {
         if let channels {
-            if let error { Text(error).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+            if let error { Text(error).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
             if channels.isEmpty { note("This account is in no channel yet.") }
             else {
-                HStack(spacing: PanelsTheme.Space.sm) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(PanelsTheme.faint).accessibilityHidden(true)
-                    TextField("Search channels", text: $search, prompt: .panelsPrompt("Search \(channels.count) channels"))
+                HStack(spacing: RegularStaffTheme.Space.sm) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(RegularStaffTheme.faint).accessibilityHidden(true)
+                    TextField("Search channels", text: $search, prompt: .regularStaffPrompt("Search \(channels.count) channels"))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
                 }.frame(minHeight: 44)
                 ForEach(found) { channel in
                     Button { toggle(channel.id) } label: {
-                        HStack(spacing: PanelsTheme.Space.md) {
-                            Text("#" + channel.name).lineLimit(1).foregroundStyle(PanelsTheme.text)
+                        HStack(spacing: RegularStaffTheme.Space.md) {
+                            Text("#" + channel.name).lineLimit(1).foregroundStyle(RegularStaffTheme.text)
                             Spacer(minLength: 0)
-                            if channel.private { Text("Private").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint) }
-                            Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent).opacity(chosen.contains(channel.id) ? 1 : 0).accessibilityHidden(true)
+                            if channel.private { Text("Private").font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint) }
+                            Image(systemName: "checkmark").foregroundStyle(RegularStaffTheme.accent).opacity(chosen.contains(channel.id) ? 1 : 0).accessibilityHidden(true)
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(chosen.contains(channel.id) ? .isSelected : [])
@@ -275,7 +275,7 @@ private struct MemoryChannelRows: View {
         }
     }
     private func note(_ text: String) -> some View {
-        Text(text).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        Text(text).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
     private func load() async {
         error = nil
@@ -313,7 +313,7 @@ struct LearnFromAccountSection: View {
                                 description: [about, MemoryWords.cost(of: account.service), "The permissions above do not change this."].compactMap { $0 }.joined(separator: " "),
                                 isOn: source.learns, identifier: "connection.learn") { .learn(account: account.accountId, $0) }
                 if source.channels != nil, source.learns, source.state == "active" { MemoryChannelsRow(account: source) }
-            }.listRowBackground(PanelsTheme.raised)
+            }.listRowBackground(RegularStaffTheme.raised)
         }
     }
 }

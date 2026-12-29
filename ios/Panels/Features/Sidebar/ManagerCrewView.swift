@@ -206,9 +206,9 @@ private struct CrewFigureView: View {
             }
         }
         .opacity(shown ? 1 : 0)
-        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: shown)
+        .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: shown)
         .offset(y: shown ? 0 : size * 0.7)
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: shown)
+        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: shown)
         .task(id: (present && visible) ? cacheKey : "") {
             guard present, visible else { return }
             if let hit = CrewPainter.shared.cached(

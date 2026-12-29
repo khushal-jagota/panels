@@ -412,7 +412,7 @@ saved work, artifact copies by size, age and server, server separation, the shar
 across a lost connection, a lost response and a relaunch, mark read coalescing, the
 ask answer receipt rule and the refused-message mark.
 
-`PANELS_OFFLINE_OUTPUT=/absolute/evidence/path ios/scripts/test-offline-simulator.py`
+`REGULAR_STAFF_OFFLINE_OUTPUT=/absolute/evidence/path ios/scripts/test-offline-simulator.py`
 runs the UI-test target against one localhost stub that can drop connections and
 responses, then relaunches the app. It proves what host tests cannot: real controls,
 process termination and the restored screen after relaunch. It runs on an already

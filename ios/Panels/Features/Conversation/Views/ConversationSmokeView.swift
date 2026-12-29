@@ -12,15 +12,15 @@ struct ConversationSmokeView: View {
         RouteStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text(RoleName.boss).font(PanelsTheme.TypeScale.detailTitle)
-                    Text("Keep the whole operation in view.").foregroundStyle(PanelsTheme.faint)
+                    Text(RoleName.boss).font(RegularStaffTheme.TypeScale.detailTitle)
+                    Text("Keep the whole operation in view.").foregroundStyle(RegularStaffTheme.faint)
                     ForEach(0..<12) { Text("Worker \($0 + 1)").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading); Divider() }
                     NavigationLink("Worker details") {
                         Text("Worker details").frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Worker details")
+                            .regularStaffScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Worker details")
                     }
                 }.padding(.horizontal, 20)
-            }.accessibilityIdentifier("conversation-page").panelsScreen().conversationNavigation(owner: .chief, conversationID: "stub", refreshError: refreshError, retry: refresh)
+            }.accessibilityIdentifier("conversation-page").regularStaffScreen().conversationNavigation(owner: .chief, conversationID: "stub", refreshError: refreshError, retry: refresh)
                 .screenLoadState(RoleName.boss, hasContent: true, error: refreshError, retry: refresh)
                 .task {
                     while !Task.isCancelled {

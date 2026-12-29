@@ -73,9 +73,9 @@ struct ShareNoteEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> ShareNoteTextView {
-        let view = ShareNoteTextView(placeholder: "Add a note…", color: UIColor(PanelsTheme.Web.tertiary))
-        view.textColor = UIColor(PanelsTheme.Web.strong)
-        view.tintColor = UIColor(PanelsTheme.Web.accent)
+        let view = ShareNoteTextView(placeholder: "Add a note…", color: UIColor(RegularStaffTheme.Web.tertiary))
+        view.textColor = UIColor(RegularStaffTheme.Web.strong)
+        view.tintColor = UIColor(RegularStaffTheme.Web.accent)
         view.text = model.message
         view.delegate = context.coordinator
         view.heightChanged = { [coordinator = context.coordinator] in coordinator.editor.height = $0 }
