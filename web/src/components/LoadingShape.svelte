@@ -47,6 +47,6 @@
   .tile { flex:none; aspect-ratio:1.6; max-width:100%; display:grid; place-items:center; background:var(--skeleton-line); border-radius:8px; }
   svg { width:min(24%, 48px); opacity:.16; }
   /* The space is there at once. A quick load replaces it before the detail lights up. */
-  .loading-shape > * { animation:detail-in var(--motion-base) var(--timing-ease) 60ms backwards; }
+  .loading-shape > * { animation:detail-in var(--skeleton-fade) var(--timing-ease) calc(var(--skeleton-fade) * .4) backwards; }
   @keyframes detail-in { from { opacity:0; } }
 </style>
