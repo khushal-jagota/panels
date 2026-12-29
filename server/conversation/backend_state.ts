@@ -354,10 +354,20 @@ export function default_model_refusal(
   }
   return null;
 }
-/** Only a switch-off in Settings refuses a model. A list never does: the tool knows what it runs. */
+/** Lists differ between machines. An unlisted ID can still work. */
 export function model_refusal(...of: Parameters<typeof disabled_model>): string | null {
   const name = disabled_model(...of);
-  return name === null ? null : `Model "${name}" is disabled. Choose an enabled model.`;
+  if (name !== null) return `Model "${name}" is disabled. Choose an enabled model.`;
+  const [sql, backend, id, machine, account] = of;
+  if (!id) return null;
+  const models = stored_catalog(sql, machine, backend, account)?.available_models;
+  if (!models || models.some((model) => model_ids(model).includes(id))) return null;
+  const tool = built_in_driver_of(backend)?.client.label;
+  const match = models.find(
+    ({ display_name }) =>
+      display_name && (id === display_name || (tool && id === `${tool} ${display_name}`)),
+  );
+  return match ? `${id} is a display name. Use ${match.model_id}.` : null;
 }
 /** The name of the model as the lists of models show it. An empty choice is the default model. */
 export function model_name_on(
