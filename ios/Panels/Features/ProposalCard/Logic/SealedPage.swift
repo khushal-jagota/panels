@@ -233,12 +233,24 @@ struct SealedPage: Sendable {
         (() => {
           const say = (message) => webkit.messageHandlers.sealedPage.postMessage(message);
           const frame = () => document.querySelector("iframe");
-          let presses = null, isReady = false, said = 0;
+          let presses = null, isReady = false;
+          let height = 0, said = 0, next = 0, timer = 0;
+          // Start at once. During a CSS transition only the latest height needs another layout.
+          const sayHeight = () => {
+            clearTimeout(timer);
+            timer = 0;
+            if (height === said) return;
+            next = performance.now() + 100;
+            say({ kind: "height", height: said = height });
+          };
           addEventListener("message", ({ source, data, ports }) => {
             if (!data || !frame() || source !== frame().contentWindow) return;
             if (data.panels === "ready" && !isReady) { isReady = true; say({ kind: "ready" }); }
             if (data.panels === "height" && typeof data.height === "number") {
-              if (data.height !== said) say({ kind: "height", height: said = data.height });
+              height = data.height;
+              const wait = next - performance.now();
+              if (wait <= 0) sayHeight();
+              else timer ||= setTimeout(sayHeight, wait);
             }
             if (data.panels === "left-out" || data.panels === "has-scripts") say({ kind: data.panels });
             if (data.panels === "answers") {
@@ -249,7 +261,10 @@ struct SealedPage: Sendable {
             if (data.panels !== "start" || presses || !ports[0]) return;
             presses = ports[0];
             presses.onmessage = ({ data: press }) => {
-              if (press.edited || typeof press.age === "number") say({ kind: "interaction" });
+              if (press.edited || typeof press.age === "number") {
+                next = 0;
+                say({ kind: "interaction" });
+              }
               if (press.close) return say({ kind: "close" });
               if (navigator.userActivation?.isActive === false) return;
               if (Number.isInteger(press.picture)) return say({ kind: "picture", at: press.picture });
