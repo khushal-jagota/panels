@@ -146,7 +146,7 @@ function fits(read: string, endpoint: string): boolean {
     wanted.length === parts.length &&
     wanted.every((part, index) =>
       part === '*'
-        ? is_one_part(parts[index]!)
+        ? is_one_part(parts[index]!, index === 2 && wanted[1] === 'calendars')
         : part === '#'
           ? /^\d+$/.test(parts[index]!)
           : part === parts[index],
@@ -154,10 +154,11 @@ function fits(read: string, endpoint: string): boolean {
   );
 }
 /** A calendar has a name such as `nora%40example.com`. No encoded sign can make a second part. */
-function is_one_part(part: string): boolean {
+function is_one_part(part: string, calendar: boolean): boolean {
   if (!/^[\w.@=+:~%-]+$/.test(part)) return false;
   try {
-    return !/[/\\%?#\s]|^\.+$/.test(decodeURIComponent(part));
+    const decoded = decodeURIComponent(part);
+    return (calendar || !decoded.includes('#')) && !/[/\\%?\s]|^\.+$/.test(decoded);
   } catch {
     return false;
   }
