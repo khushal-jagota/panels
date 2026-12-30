@@ -1046,16 +1046,16 @@ async function files_of_unwanted_words_stay_out() {
   ];
   const offered: string[] = [];
   const filed: string[] = [];
-  let asks_later = false;
+  let secret = 'between us';
   const { database, pages, asked, work_after, learning, memory, state } = learning_with(
     async ({ size, text, pictures, media, use }) => {
       if (text.startsWith('The User asked an agent not to keep'))
         return {
-          named: [
-            ...text.matchAll(asks_later ? /^(\d+)\. .*oak/gm : /^(\d+)\. .*between us/gm),
-          ].map(([, n]) => ({
-            ...{ number: Number(n), why: 'the request' },
-          })),
+          named: [...text.matchAll(new RegExp(`^(\\d+)\\. .*(?:${secret})`, 'gm'))].map(
+            ([, n]) => ({
+              ...{ number: Number(n), why: 'the request' },
+            }),
+          ),
         };
       if (size === 'small' && text.startsWith('You pull out')) {
         const ids = [...text.matchAll(/^\{"id":"(\w+)"/gm)].map(([, id]) => id);
@@ -1099,6 +1099,7 @@ async function files_of_unwanted_words_stay_out() {
         { to: OWNER, text: 'Here it is again.', image: 'f_reply' },
         { by: 'user', text: '', image: 'f_silent' },
         { by: 'user', text: 'Use oak.', image: 'f_oak' },
+        { by: 'user', text: 'Paint it white.', image: 'f_white' },
       ],
     }),
   );
@@ -1107,7 +1108,7 @@ async function files_of_unwanted_words_stay_out() {
   )!;
   const photos = join(dirname(db), 'files', 'conversations', conversation_id);
   mkdirSync(photos, { recursive: true });
-  for (const name of ['beds', 'secret', 'reply', 'silent', 'oak'])
+  for (const name of ['beds', 'secret', 'reply', 'silent', 'oak', 'white'])
     writeFileSync(join(photos, `f_${name}`), `photo of ${name}`);
   const read = memory.read_media.bind(memory);
   const waits = vi.spyOn(memory, 'read_media').mockImplementation(async (path, ...more) => {
@@ -1117,24 +1118,42 @@ async function files_of_unwanted_words_stay_out() {
   await work_after();
   await learning.drain();
   // The first question finds the request. The next one has only the files that stay.
-  expect(offered.map((text) => text.match(/^\{"id":/gm)!.length)).toEqual([5, 2]);
-  expect(filed).toEqual(['photo of beds']);
+  expect(offered.map((text) => text.match(/^\{"id":/gm)!.length)).toEqual([6, 3]);
+  expect(filed).toEqual(['photo of beds', 'photo of white']);
   expect(pages.get('projects/garden-beds')).toContain('could not be read yet.');
 
+  const stored = () =>
+    readdirSync(join(folder.files, 'projects/garden-beds')).map((name) =>
+      readFileSync(join(folder.files, 'projects/garden-beds', name), 'utf8'),
+    );
+  const ask_later = async (words: string, scope: string, at: number) => {
+    unsaved.push({ scope, request: words });
+    add_later_words(database, id, words, at);
+    await work_after(DAY);
+    await learning.drain();
+  };
   // A file that still waits when the User asks later goes out too.
-  asks_later = true;
-  unsaved.push({ scope: 'message', request: 'Keep the oak off the record.' });
-  add_later_words(database, id, 'Keep the oak off the record.', START + 30);
-  const before = asked.length;
-  await work_after(DAY);
-  await learning.drain();
-  expect(asked.length).toBeGreaterThan(before);
+  secret = 'oak';
+  await ask_later('Keep the oak off the record.', 'message', START + 30);
   waits.mockRestore();
   await work_after(DAY);
   await learning.drain();
   expect(state(id)).toMatchObject({ state: 'done' });
-  expect(new Set(filed)).toEqual(new Set(['photo of beds']));
+  expect(new Set(filed)).toEqual(new Set(['photo of beds', 'photo of white']));
   expect(pages.get('projects/garden-beds')).toContain('A file is no longer available.');
+  expect(stored().sort()).toEqual(['photo of beds', 'photo of white']);
+
+  // An original that is stored goes away with its message, and all of them go with the note.
+  secret = 'beds';
+  await ask_later('Forget the beds.', 'message', START + 2 * DAY + 30);
+  expect(stored()).toEqual(['photo of white']);
+  expect(pages.get('projects/garden-beds')).toContain('The original was removed');
+  expect(pages.get('projects/garden-beds')).toContain('(/files/memory/projects/garden-beds/');
+  await ask_later('Do not save this Ticket.', 'chat', START + 3 * DAY + 30);
+  expect(state(id)).toMatchObject({ state: 'done' });
+  expect(stored()).toEqual([]);
+  expect(pages.get('projects/garden-beds')).not.toContain('/files/memory/');
+  expect([...pages.keys()].join()).not.toContain(id.replaceAll('_', '-'));
 }
 
 async function unwanted_words_stay_out() {
