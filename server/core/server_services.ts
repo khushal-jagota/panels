@@ -48,6 +48,7 @@ import { createConversationSearchRoutes } from '../conversation/search/routes.ts
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
 import { HomeGitHub } from '../github/compose.ts';
+import { facts_after_ticket_audit } from '../github/data.ts';
 import { CLOUD_ACCOUNT } from '../cloud/data.ts';
 import { fly_accounts } from '../fly/accounts.ts';
 import { fly_program } from '../fly/compose.ts';
@@ -416,7 +417,7 @@ export class ServerServices {
               now: () => clock.nowUnix(),
             },
             {
-              github: github.program,
+              github: { ...github.program, facts_for_machine: facts_after_ticket_audit },
               [CLOUD_ACCOUNT]: fly_program({
                 task_count: tasks_on,
                 // An account that is connected can still have boxes, so it can always sign in again.
