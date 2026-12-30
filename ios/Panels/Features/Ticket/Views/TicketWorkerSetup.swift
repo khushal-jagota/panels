@@ -83,6 +83,6 @@ struct TicketWorkerSetup: View {
             }
             if let shownError = read.error(catalog) { Text(shownError).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error) }
         }
-        .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $choice, saved: ticket.employeeBackend) { _ in saved })
+        .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $choice, saved: ticket.employeeBackend, worker: true) { _ in saved })
     }
 }

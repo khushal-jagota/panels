@@ -5,7 +5,7 @@ import { afterEach, expect, test } from 'vitest';
 import type { IpcResponse } from '../../../executor/wire.generated.ts';
 import { open_record, type Facts } from '../record/index.ts';
 import { read_requests } from './read.ts';
-import { create_requests, type RunProgram } from './run.ts';
+import { create_requests, results_text, type RunProgram } from './run.ts';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -63,7 +63,7 @@ function setup(
     words: string | null = null,
     place = 1,
     signal = new AbortController().signal,
-  ) => open().run_request({ command, text: words }, place, 'needs_count', signal);
+  ) => open().run_request({ command, text: words }, place, async () => 'needs_count', signal);
   const facts = () => JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as Facts;
   const saved = (place = 1) => facts().open!.requests[place];
   const changed = () => facts().turn?.changed ?? false;
@@ -91,6 +91,14 @@ test('only a correct last block for this message gives requests', () => {
 
 // Risk: a stop between the write and its saved answer sends a message two times, or loses it.
 test('after a stop, a write is asked for by its ID and does not run again', async () => {
+  const request = { command: 'ticket show', text: null };
+  const full = 'x'.repeat(200 * 1024);
+  expect(
+    results_text(1, [
+      { request, result: full },
+      { request: { command: 'recap', text: 'Count.' }, result: 'This did not run.' },
+    ]),
+  ).toContain('[1.2] recap\nThis did not run.');
   for (const arrived of [true, false]) {
     let cut = true;
     const { root, artifacts, ran, ask } = setup(
@@ -168,6 +176,11 @@ test('a write has a result only after it ended', async () => {
     expect(saved()?.result).toContain(result);
     expect(changed()).toBe(result !== refused.stdout);
   }
+  for (const prefix of ['', 'panels ', 'staff ']) {
+    const { ask, ran } = setup(() => ({ code: 0, stdout: 'filed' }));
+    expect(await ask(prefix + 'ticket propose', 'Count.')).toBe('filed');
+    expect(ran[0]!.args).toEqual(['ticket', 'propose', '--stage', 'needs_count']);
+  }
   // A stop ends a command that still runs, and the write stays open.
   const stop = new AbortController();
   const { ask, saved } = setup(
@@ -184,6 +197,7 @@ test('a write has a result only after it ended', async () => {
 // Risk: a cloud Worker merges into the default branch without the User's yes.
 test('a merge into the default branch is refused, and another one goes on', async () => {
   const [first, second] = ['a'.repeat(40), 'b'.repeat(40)];
+  let stop: AbortController | undefined;
   let base = 'main';
   let main = 'main';
   let state = 'OPEN';
@@ -195,15 +209,40 @@ test('a merge into the default branch is refused, and another one goes on', asyn
     if (args.includes('get-url'))
       return { code: 0, stdout: 'https://github.com/acorn-books/shop.git\n' };
     if (args[0] === 'repo') return { code: 0, stdout: `${main}\n` };
+    if (args[1] === 'view') stop?.abort();
     if (args[1] === 'view')
       return { code: 0, stdout: `${state} ${base} ${head}\n`, stderr: 'A note.\n' };
     on_merge();
     return { code: state === 'MERGED' ? 0 : 1, stdout: '', stderr: 'GitHub is busy.' };
   });
+  for (const [command, read, write] of [
+    ['code take lamps', 'fetch', 'merge'],
+    ['code pull-request open lamps --base staging --title Lamps', 'list', 'create'],
+  ] as const) {
+    const cut = new AbortController();
+    const local = setup((args) => {
+      if (args.includes(read)) cut.abort();
+      return {
+        code: 0,
+        stdout: args.includes('get-url') ? 'https://github.com/acorn-books/shop.git' : '',
+      };
+    });
+    expect(await local.ask(command, read === 'list' ? 'Lamps.' : null, 1, cut.signal)).toContain(
+      'did not run',
+    );
+    expect(local.ran.some(({ args }) => args.includes(write))).toBe(false);
+  }
   const merges = () => ran.filter(({ args }) => args[1] === 'merge').map(({ args }) => args.at(-1));
   let place = 0;
   const merge = (option = '') => ask(`code pull-request merge 7${option}`, null, (place += 1));
   expect(await merge()).toContain('Ask your Manager to merge this.');
+  base = 'staging';
+  stop = new AbortController();
+  expect(await ask('code pull-request merge 7', null, ++place, stop.signal)).toContain(
+    'did not run',
+  );
+  expect(merges()).toEqual([]);
+  stop = undefined;
   base = '';
   expect(await merge()).toMatch(/^Refused/);
   base = 'feature/lamps';
@@ -231,8 +270,12 @@ test('a merge into the default branch is refused, and another one goes on', asyn
   on_merge = () => {};
   expect(await merge()).toBe('Nothing was merged. GitHub said: GitHub is busy.');
   expect(changed()).toBe(false);
-  on_merge = merge_now;
-  expect(await merge(` --head ${second}`)).toBe(
+  const sent = new AbortController();
+  on_merge = () => {
+    sent.abort();
+    merge_now();
+  };
+  expect(await ask(`code pull-request merge 7 --head ${second}`, null, ++place, sent.signal)).toBe(
     `It is merged into feature/lamps, with the commit ${second}.`,
   );
   expect(changed()).toBe(true);
@@ -275,6 +318,9 @@ test('a request cannot leave its table or its artifacts', async () => {
   await ask('file add page.html 2', ' two</p>', 3);
   await ask('file add page.html 2', ' 2</p>', 4);
   expect(readFileSync(join(artifacts, 'page.html'), 'utf8')).toBe('<p>One 2</p>');
+  await ask('file put page.html', 'New', 7);
+  expect(await ask('file add page.html 3', ' end', 8)).toContain('part 2 is missing');
+  expect(readFileSync(join(artifacts, 'page.html'), 'utf8')).toBe('New');
   await ask('ticket create', '{"title":"One", "title":"T\\u0077o"}', 6);
   expect(ran.splice(0).map(({ input }) => input)).toEqual(['{"title":"Two"}']);
   symlinkSync(join(root, 'chat'), join(artifacts, 'out'));

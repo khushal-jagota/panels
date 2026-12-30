@@ -43,7 +43,8 @@ export function plan_live_activity(
   if (device.last_attempt_at !== null && now - device.last_attempt_at < LIVE_ACTIVITY_RETRY_SECONDS)
     return null;
   const generation = is_possible_generation(device.generation, now) ? device.generation : 0;
-  // An end does not wait, because the service permits 50 of them above its limit.
+  // An end waits only for the answer to an earlier end. The service permits 50 ends above the limit
+  // that holds back an update.
   const waits = device.next_attempt_at !== null && now < device.next_attempt_at;
   const content: ReviewActivityContent = {
     count: cards.length,
@@ -55,7 +56,9 @@ export function plan_live_activity(
       device.phase === 'ending' ||
       (device.started_at !== null && now - device.started_at >= LIVE_ACTIVITY_LIFETIME_SECONDS)
     )
-      return { kind: 'end', token: device.update_token, content, generation };
+      return device.phase === 'ending' && waits
+        ? null
+        : { kind: 'end', token: device.update_token, content, generation };
     if (waits) return null;
     const known = device.last_cards;
     const shown = cards.map(shown_card);

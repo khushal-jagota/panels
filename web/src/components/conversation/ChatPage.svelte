@@ -126,7 +126,7 @@
 <div class="chat-page" class:small bind:this={box} data-chat-page data-small={small ? "" : undefined} data-answers-scope={owner && kind ? scope : undefined} data-answered={answered ? "" : undefined}>
   <!-- A press sends the answer, and a message that still arrives has nowhere to send it. -->
   <div inert={kind === "press" && !key}>
-    {#if wasMeasured}<LivePage bind:this={live} {height} {small} {onsettled} {id} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} file={page.html === undefined ? address : undefined} {bar} />{/if}
+    {#if wasMeasured}<LivePage bind:this={live} {height} {small} {onsettled} {id} {address} html={address ? undefined : page.html} read={address ? read : undefined} isClosed={() => closed} name={page.name} {answered} file={page.html === undefined ? address : undefined} {bar} />{/if}
   </div>
   {#if hasSend}
     <div class="send"><Button variant="primary" disabled={closed || !key || !!answered || sending || !answers.text || answers.waits}

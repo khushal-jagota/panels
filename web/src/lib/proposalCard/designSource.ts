@@ -7,7 +7,7 @@ import { designPicture } from "./picturePreview";
 import { appearance } from "../appearance.svelte";
 import { fillDesign } from "./design";
 import { runs_closed_scripts } from "../../../../server/shared/closedPages.ts";
-import { filedHtml, isClosedPage } from "./filedHtml";
+import { filedHtml, isClosedPage, pageFilms } from "./filedHtml";
 import { frameDocument, frameThemeCss } from "./frame";
 import { cardPictures } from "./pictures";
 import { cardValue, type CardValues, type ProposalCard, type ProposalPart } from "./layout";
@@ -39,6 +39,9 @@ export async function designSource(card: ProposalCard, design: string, previews:
     readAll(pictures, address => designPicture(files.get(address)!, signal)),
     readAll(pages(structure, values), filedHtml),
   ]);
+  // Each saved page has its own media permissions. Use separate frames in the standard layout.
+  if (pages(structure, values).some(address => pageFilms(address, html(address))))
+    throw new Error("Show the media in each part of the standard card.");
   // A part is a frame with scripts of ours, and they do not run there. The standard look has the same parts.
   if (isClosedDesign(card, design) && pages(structure, values).length && !runs_closed_scripts(navigator.userAgent))
     throw new Error("The design of this proposal opens in the Mac app or in a new version of Chrome.");

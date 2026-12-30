@@ -115,9 +115,9 @@ import WebKit
             // A long page needs more time before it can answer.
             limit += html.utf8.count / 1_000_000
             isWholePage = holds == .page && SealedPage.isWholePage(html)
-            let document = await page.document(html, title: title, theme: theme, holds: holds == .page && !isWholePage ? .part : holds, isClosed: isClosed)
+            let document = await page.document(html, title: title, theme: theme, holds: holds == .page && !isWholePage ? .part : holds, isClosed: isClosed, films: filed.films)
             if isPart { try await LiveHTMLQueue.scrollEnds() }
-            let view = try await makeView(isClosed: isClosed)
+            let view = try await makeView(isClosed: isClosed, films: filed.films)
             try Task.checkCancellation()
             guard !isAsleep else { return }
             self.theme = theme
@@ -214,11 +214,22 @@ import WebKit
         webView?.callAsyncJavaScript("panelsHold(held)", arguments: ["held": isHeld], in: nil, in: Self.world)
     }
 
+    #if os(iOS)
+    @ObservationIgnored private var hasPictures = false
+
+    func showPictures(at y: CGFloat) {
+        guard hasPictures, let webView, let window = webView.window else { return }
+        webView.callAsyncJavaScript(
+            "document.querySelector('iframe')?.contentWindow.postMessage({panelsWindow:[start,end]}, '*')",
+            arguments: ["start": -y, "end": window.bounds.height - y], in: nil, in: Self.world)
+    }
+    #endif
+
     func touchBegan() { takesDrag = nil; touched = .now }
 
-    private func makeView(isClosed: Bool) async throws -> WKWebView {
+    private func makeView(isClosed: Bool, films: [String]) async throws -> WKWebView {
         guard let store = WKContentRuleListStore.default(),
-              let blocks = try await store.compileContentRuleList(forIdentifier: isClosed ? "closed-page" : "proposal-card-home", encodedContentRuleList: SealedPage.blockList(home: home, isClosed: isClosed))
+              let blocks = try await store.compileContentRuleList(forIdentifier: isClosed ? "closed-page" : "proposal-card-home", encodedContentRuleList: SealedPage.blockList(home: home, isClosed: isClosed, films: films))
         else { throw CocoaError(.featureUnsupported) }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -231,6 +242,10 @@ import WebKit
         content.addUserScript(WKUserScript(source: SealedPage.relay(home: home), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
         content.addUserScript(WKUserScript(source: SealedPage.touches, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
         #if os(iOS)
+        hasPictures = isPart && films.contains { $0.contains("/page-pictures/") }
+        if hasPictures {
+            content.addUserScript(WKUserScript(source: SealedPage.picturesInWindow, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: Self.world))
+        }
         configuration.allowsInlineMediaPlayback = true
         #endif
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 340, height: 120), configuration: configuration)

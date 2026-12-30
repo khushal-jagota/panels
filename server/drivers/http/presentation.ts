@@ -40,6 +40,7 @@ function driver_presentation(driver: CardDriver): DriverPresentation {
   return {
     driver_kind: driver.driver_kind,
     label: driver.client.label,
+    ...(driver.client.worker_only ? { worker_only: true } : {}),
     ...(driver.client.machine_named ? { machine_named: true } : {}),
     ...(driver.client.account_name ? { account_name: driver.client.account_name } : {}),
     ...(driver.client.first_in_setup ? { first_in_setup: true } : {}),

@@ -59,6 +59,7 @@ struct ArtifactWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> ArtifactWebContainer {
         let configuration = WKWebViewConfiguration()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.allowsInlineMediaPlayback = true
         if let source { configuration.setURLSchemeHandler(source, forURLScheme: ArtifactPageSource.scheme) }
         // It runs in the app's own script world, so the page cannot see or call it.
         configuration.userContentController.addUserScript(WKUserScript(

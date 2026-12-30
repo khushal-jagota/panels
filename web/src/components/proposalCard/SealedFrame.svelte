@@ -11,7 +11,7 @@
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
   import { queueHtml } from "../../lib/proposalCard/htmlQueue";
   import { CLOSED_PAGE_ADDRESS } from "../../../../server/shared/closedPages.ts";
-  import { isClosedPage } from "../../lib/proposalCard/filedHtml";
+  import { isClosedPage,pageFilms } from "../../lib/proposalCard/filedHtml";
   import { askOutside } from "../../lib/outsideLink.svelte";
   import { readAnswersMessage, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
   import { hearAnswers, placeAnswers } from "../../lib/htmlAnswersKept.svelte";
@@ -112,7 +112,7 @@
   /** The page is too long for a text, so its frame has the address. */
   let source = $state<string | null>(null);
   /** The page of an agent that asks first runs in a page of the home, which asks for it. */
-  let closedPage = $state.raw<{ attributes: string; styles: string; inside: string; html: string } | null>(null);
+  let closedPage = $state.raw<{ frameUrl:string; attributes: string; styles: string; inside: string; html: string } | null>(null);
   /** The height of the line over a closed page. */
   let above = 0;
   const placed = $derived(page !== null || source !== null || closedPage !== null);
@@ -195,8 +195,9 @@
       wholePage = inText && hasMargins;
       const theme = themeCss(appearance.theme);
       const holds = wholePage ? "page" : part || inside !== undefined ? "part" : "design";
-      if (isClosed()) closedPage = { ...frameStart(theme, holds), inside: inside ?? "", html };
-      else page = frameDocument((inside ?? "") + html, theme, holds);
+      const films = pageFilms(address, html);
+      if (isClosed()) closedPage = { frameUrl: films ? CLOSED_PAGE_ADDRESS+"?films="+films.id:CLOSED_PAGE_ADDRESS, ...frameStart(theme, holds), inside: inside ?? "", html };
+      else page = frameDocument((inside ?? "") + html, theme, holds, Object.values(films?.urls ?? {}));
     }
     // Without this, HTML that does not answer would run on.
     const wait = setTimeout(() => { if (!answered) { stop(); stopped = "did not answer"; } },
@@ -447,7 +448,7 @@
       </div>
     {:else}
       {#if placed}
-        <iframe bind:this={frame} class="sp-frame" class:waits={!shown} {title} sandbox={FRAME_SEAL} srcdoc={page ?? undefined} src={closedPage ? CLOSED_PAGE_ADDRESS : source ?? undefined}
+        <iframe bind:this={frame} class="sp-frame" class:waits={!shown} {title} sandbox={FRAME_SEAL} srcdoc={page ?? undefined} src={closedPage ? closedPage.frameUrl : source ?? undefined}
           onload={() => { if (source) { answered = true; settleHeight(); } }} style:color-scheme={appearance.theme}
           style:height={inside !== undefined ? `${100 / scale}%` : frameHeight === null ? undefined : `${frameHeight}px`}
           style:width={inside !== undefined ? `${100 / scale}%` : undefined} style:transform={scale === 1 ? undefined : `scale(${scale})`}></iframe>

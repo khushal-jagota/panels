@@ -747,7 +747,18 @@ export class ServerServices {
     this.assert_startup_open();
     const clean_proposal_files = () =>
       remove_unnamed_proposal_files(
-        () => context.database.read(stored_proposal_files),
+        () =>
+          context.database.read(
+            (sql) =>
+              new Set([
+                ...stored_proposal_files(sql),
+                ...sql
+                  .all<{ sha256: string }>(
+                    'SELECT sha256 FROM ticket_filed_html UNION SELECT sha256 FROM manager_page_html',
+                  )
+                  .map((row) => row.sha256),
+              ]),
+          ),
         context.config.db_path,
       );
     this.attachment_cleanup_timer = setInterval(() => {
