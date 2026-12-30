@@ -9,7 +9,7 @@ import { local_time } from '../night.ts';
 import { checked_set, hash, type CheckedSet } from './checked_set.ts';
 import { each, finish, page_title, plan_import, unchanged, type Plan } from './import_plan.ts';
 import { LearnedPages } from './pages.ts';
-import { entries, read_remark } from './page_check.ts';
+import { entries, native_page, read_remark } from './page_check.ts';
 import type { Learning } from './learning.ts';
 
 interface Options {
@@ -483,6 +483,9 @@ export class PastWork {
       ) {
         kept.add(c.slug);
         retain_sources(current.content);
+        if (native_page(c.slug))
+          for (const note of c.added ?? [])
+            if (current.content.includes('[[' + note + ']]')) kept.add(note);
       }
     });
     // The weekly join can move a remark to a page outside this load.

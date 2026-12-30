@@ -1,3 +1,4 @@
+import { AGENT_FOLDERS } from '../brain/page_types.ts';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
 import type { MemoryTools } from '../agents/tools.ts';
@@ -177,9 +178,13 @@ function wrong_changes(
   return wrong;
 }
 
+export const native_page = (slug: string) =>
+  AGENT_FOLDERS.some((prefix) => slug.startsWith(prefix));
 const links = (slug: string) => slug.startsWith('taste/links/');
 const available = (slug: string) =>
-  guides(slug) && !slug.includes(IS_JOINED) && /^[-a-z0-9_]+(?:\/[-a-z0-9_]+)+$/.test(slug);
+  (guides(slug) || native_page(slug)) &&
+  !slug.includes(IS_JOINED) &&
+  /^[-a-z0-9_]+(?:\/[-a-z0-9_]+)+$/.test(slug);
 const fail = (text: string) => ({ is_error: true, text, notices: [] });
 const reply = (value: unknown) => ({ is_error: false, text: JSON.stringify(value), notices: [] });
 
@@ -192,7 +197,7 @@ export function link_tools(
   const targets = new Map<string, Set<string>>();
   for (const line of missing) {
     const [slug, target] = line.split(' <- ');
-    if (!slug || !target || !available(slug) || links(slug)) continue;
+    if (!slug || !target || !available(slug)) continue;
     if (!targets.has(slug)) targets.set(slug, new Set());
     targets.get(slug)!.add(target);
   }
@@ -215,7 +220,7 @@ export function link_tools(
       return fail('revision_conflict: read the page again.');
     const before = page.content.trimEnd();
     if (
-      !before.includes(TIMELINE) ||
+      (guides(slug) && !before.includes(TIMELINE)) ||
       typeof input.content !== 'string' ||
       !input.content.startsWith(before + '\n') ||
       clean_text(input.content) !== input.content
@@ -306,7 +311,29 @@ async function add_links(
   return reply({ slug, revision: (await pages.current(slug))?.revision });
 }
 
-/** Searches only supply pointers. Open a page separately to check its origin. */
+const schema = ['schema_graph', 'schema_explain_type', 'get_active_schema_pack'];
+const searches = [
+  'search',
+  'search_exact',
+  'query',
+  'list_pages',
+  'find_pages',
+  'entity',
+  'get_links',
+  'get_backlinks',
+  'get_timeline',
+];
+export const filing_commands = [
+  ...schema,
+  ...searches,
+  'get_page',
+  'put_page',
+  'get_write_request',
+  'add_timeline_entry',
+  'add_link',
+];
+
+/** Use only the default source. Keep GBrain's cursor, notices and refusal intact. */
 async function read_for_filing(
   use: MemoryTools['use'],
   name: string,
@@ -314,55 +341,49 @@ async function read_for_filing(
   note: string,
   own_words: OwnWordsOf,
 ) {
-  if (name === 'get_page') {
-    const { slug } = input;
+  if (schema.includes(name)) return use(name, input);
+  if (!searches.includes(name) && name !== 'get_page') return fail('Use list_commands.');
+  const { slug } = input;
+  if (name === 'get_page' || name.startsWith('get_')) {
     if (typeof slug !== 'string' || (slug !== note && !available(slug)))
       return fail('This page is not available.');
-    const answer = await use(name, { slug, source_id: 'default', include_content: true });
-    if (answer.is_error) return fail('page_not_found');
-    const page = JSON.parse(answer.text);
-    if (page.slug !== slug || page.source_id !== 'default')
-      return fail('This page is not available.');
-    if (!links(slug) && (page.from_outside || page.trust_tier === 'external_untrusted'))
-      return fail('This page is not available.');
-    const remark_times = newest_first(
-      page.content.split(TIMELINE).slice(1).join('\n').split('\n'),
-      own_words,
-    ).flatMap(({ words, message }) =>
-      message ? [{ words, utc: new Date(message.at * 1000).toISOString() }] : [],
-    );
-    if (links(slug))
-      return reply({
-        remark_times,
-        revision: page.revision,
-        addresses: addresses(page.content),
-        quotations: proved_links(page.content, own_words),
-      });
-    return reply({
-      slug,
-      title: page.title,
-      revision: page.revision,
-      content: page.content,
-      remark_times,
-    });
   }
-  if (!['list_pages', 'search', 'search_exact', 'find_pages'].includes(name))
-    return fail('Use list_pages, search, get_page or put_page.');
-  const result = await use(name, { ...input, source_ids: undefined, source_id: 'default' });
-  if (result.is_error) return fail('The lookup failed.');
-  const rows = JSON.parse(result.text);
-  if (!Array.isArray(rows)) return reply([]);
-  return reply(
-    rows.flatMap((row) =>
-      is_record(row) &&
-      row.source_id === 'default' &&
-      typeof row.slug === 'string' &&
-      available(row.slug) &&
-      (links(row.slug) || (!row.from_outside && row.trust_tier !== 'external_untrusted'))
-        ? [{ slug: row.slug }]
-        : [],
-    ),
-  );
+  const result = await use(name, {
+    ...input,
+    source_ids: undefined,
+    source_id: 'default',
+    include_deleted: false,
+    ...(name === 'get_page' &&
+    !input.body &&
+    !input.cursor &&
+    !input.bytes &&
+    !input.lines &&
+    !input.around_chunk_id
+      ? { body: 'window', view: 'markdown', include_content: false }
+      : {}),
+  });
+  if (result.is_error) return result;
+  const data = JSON.parse(result.text);
+  if (name === 'get_page') {
+    if (data.error) return fail(result.text);
+    if (data.slug !== slug || data.source_id !== 'default')
+      return fail('This page is not available.');
+    if (typeof data.content === 'string') {
+      data.remark_times = newest_first(entries(data.content), own_words).flatMap(
+        ({ words, message }) =>
+          message ? [{ words, utc: new Date(message.at * 1000).toISOString() }] : [],
+      );
+    }
+  }
+  const scoped = Array.isArray(data)
+    ? data.filter(
+        (row) =>
+          is_record(row) &&
+          (!row.source_id || row.source_id === 'default') &&
+          (!row.slug || row.slug === note || (typeof row.slug === 'string' && available(row.slug))),
+      )
+    : data;
+  return { ...result, text: JSON.stringify(scoped) };
 }
 /** Validate a single replacement before GBrain commits it. Another filing can change the same page. */
 export function filing_tools(

@@ -3,7 +3,6 @@
  * stay word for word, and add only what GBrain cannot know.
  */
 import type { WorkerTypeDefinition } from '../../worker_types/contracts.ts';
-import { WORDS_AROUND_A_LINK } from './page_check.ts';
 
 /** The folder of a remark about the model or the effort for a Worker type. */
 export const MODEL_FOLDER = 'model';
@@ -135,7 +134,7 @@ export const link_instruction = (
 ) => `Links are missing in the memory. Each line has the page that needs a link, then the page that it must name:
 ${missing.map((line) => `- ${line}`).join('\n')}
 
-Add each link below \`<!-- timeline -->\`, as the format for back-links in \`skills/_brain-filing-rules.md\`, with at most ${WORDS_AROUND_A_LINK} words around it. ${TOOLS} Change nothing else, and nothing above that line.`;
+Add each link below \`<!-- timeline -->\`, as the format for back-links in \`skills/_brain-filing-rules.md\`. ${TOOLS} Change nothing else, and nothing above that line.`;
 
 export const JOIN_INSTRUCTION = `Do \`skills/concept-synthesis/SKILL.md\` for idea pages (type \`concept\`), Phases 1 to 4. ${TOOLS}
 

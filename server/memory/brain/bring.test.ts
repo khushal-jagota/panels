@@ -20,7 +20,9 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
     brought: ['an old page'],
     brought_today: [],
   };
-  expect((await bring_pages(ask, talk, true))!.text).toMatch(/^\[From the memory\].*THE CARDS/s);
+  expect((await bring_pages(ask, talk, true))!.text).toMatch(
+    /^Check GBrain first.*idea-ingest.*\[From the memory\].*THE CARDS/s,
+  );
   expect(asked[1]).toEqual(['context_pack', { entities: ['lessons/red'], session_id: 'c' }]);
   cards_fail = true;
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -30,7 +32,10 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
   logged.mockRestore();
   pages = [];
   asked.length = 0;
-  expect(await bring_pages(ask, talk, false)).toBeNull();
+  expect(await bring_pages(ask, talk, false)).toMatchObject({
+    pages: 0,
+    text: expect.stringContaining('query for questions'),
+  });
   expect(asked).toEqual([
     [
       'volunteer_context',
@@ -73,5 +78,8 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
     expect(result?.text.split('[/From the memory]')).toHaveLength(2);
   }
   for (const project_id of [null, 'project_missing'])
-    expect(await bring_pages(read, { ...project, project_id }, true)).toBeNull();
+    expect(await bring_pages(read, { ...project, project_id }, true)).toMatchObject({
+      pages: 0,
+      text: expect.stringContaining('query for questions'),
+    });
 });

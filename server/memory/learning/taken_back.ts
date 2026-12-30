@@ -24,6 +24,7 @@ export function with_free_addresses(use: Use): Use {
       ...{ slug, source_id: 'default', include_content: true },
       ...(include_deleted ? { include_deleted } : {}),
     });
+    if (is_error && !text.includes('page_not_found')) throw new Error(text);
     return is_error ? null : (JSON.parse(text) as { content: string; revision: string });
   };
   return async (name, input) => {
