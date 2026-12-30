@@ -206,13 +206,19 @@ textarea {
   display: block;
   width: 100%;
 }
-/* A separate label leaves the block field itself next to the action. */
+/* Leave one gap after the last choice or a field with a separate label. */
 :where(form, fieldset):not([class], [style])
-  > :is(input:not([type]), input[type="text"], textarea):not([class], [style]:not([style=""])):has(
+  > :is(
+    input:not([type]), input[type="text"], textarea,
+    label:has(> input:is([type=checkbox], [type=radio]):not([class], [style], [hidden], [role=switch]))
+  ):not([class], [style]:not([style=""])):has(
     + button:where(:not([class]), .main, .quiet, .danger):not([style]),
     + p:not([class], [style]) > button:first-child:where(:not([class]), .main, .quiet, .danger):not([style])
   ) {
   margin-bottom: 12px;
+  & + button {
+    display: block;
+  }
 }
 p:has(> :is(input, textarea, progress, meter), > label > :is(input, textarea)) {
   max-width: none;
@@ -272,7 +278,27 @@ label:where(:not([class], [style], [class] > *, [style] > *)) {
       margin-top: 12px;
     }
   }
-  &:not(:has(> span)):has(> :is([type=checkbox], [type=radio])) {
+  /* Flex separates text nodes into columns and ignores the line break. */
+  &:has(> input:is([type=checkbox], [type=radio]):not([class], [style], [hidden], [role=switch])):has(> br) {
+    display: block;
+    position: relative;
+    padding-inline-start: 28px;
+    line-height: 22px;
+    cursor: pointer;
+    > input:is([type=checkbox], [type=radio]) {
+      position: absolute;
+      inset-inline-start: 0;
+      top: 11px;
+      translate: 0 -50%;
+    }
+    > input + :is(b, strong) {
+      margin-inline-start: 0;
+    }
+    & + label:not([class], [style]) {
+      margin-top: 12px;
+    }
+  }
+  &:not(:has(> span, > br)):has(> :is([type=checkbox], [type=radio])) {
     display: inline-flex;
     align-items: center;
     gap: 8px;
