@@ -302,3 +302,7 @@ body:has(#embedded-app-root>main>.toolbar-item[data-toolbar-placement=cancellati
 /* Preserve the positions and widths returned by Swift Layout.placeSubviews. */
 #embedded-app-root .layout-item>.push-button[data-testid^="connection-permission."]{width:100%!important;justify-content:center!important}
 #embedded-app-root .list-view .section-row button.push-button.button-bordered-prominent{padding:0 15px!important;min-height:34px!important;border-radius:20px!important;background:var(--ink)!important;color:white!important}
+/* Only the icon buttons have a square proposal. A title gets a capsule. */
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]:has(>.push-button>span:not(.symbol-icon,.icon-label)){width:max-content!important;height:44px!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]>.push-button:has(>span:not(.symbol-icon,.icon-label)){position:relative;width:auto!important;min-width:max-content!important;height:44px!important;min-height:44px!important;padding-inline:16px!important;background:transparent!important;box-shadow:none!important;border:none!important;white-space:nowrap!important;color:var(--ink)!important}
+#embedded-app-root .list-view .section-row summary>.backdrop-layer>.frame-box:has(>.hstack>.symbol-icon:first-child+.passthrough,>.hstack>.symbol-icon:first-child+span+.symbol-icon){padding-inline:12px!important}

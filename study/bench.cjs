@@ -6,7 +6,7 @@ const status=()=>JSON.parse(fs.readFileSync(dir+'/status.json'))
 const first='SettingsPlaces.swift',second='SettingsRows.swift'
 const originals=Object.fromEntries([first,second].map(name=>[name,fs.readFileSync('ios/Panels/Features/More/'+(name===first?'':'Settings/')+name,'utf8')]))
 const changes=[
- ['Text',first,'"Settings"','"Preferences"','Preferences'],
+ ['Text',first,'"Appearance"','"Preferences"','Preferences'],
  ['Detail',first,'"Connected"','"Online"','Online, demo.example.org'],
  ['Color',second,'var titleColor = RegularStaffTheme.text','var titleColor = RegularStaffTheme.accent','rgb(71, 97, 160)'],
  ['Spacing',second,'HStack(spacing: RegularStaffTheme.Space.md)','HStack(spacing: 21)','21px'],
@@ -17,7 +17,6 @@ const changes=[
  ['Layout',second,'spacing: 21','spacing: 7','7px'],
  ['Order',first,'            place("Quick tasks"','            place("My devices", symbol: "iphone", route: .devices)\n            place("Quick tasks"','My devices']
 ]
-changes[0][2]='"Appearance"'
 const results=[]
 async function main(){
  fs.mkdirSync(edits,{recursive:true})
@@ -71,6 +70,8 @@ async function main(){
    driver.stdin.end()
    await new Promise(resolve=>driver.once('exit',resolve))
    await browser.close()
+   const restored=require('node:child_process').spawnSync('python3',['study/watch.py','--once'],{stdio:'inherit'})
+   if(restored.status!==0)throw Error('Restoring baseline failed')
  }
 }
 main().catch(e=>{console.error(e.message.slice(0,320));process.exitCode=1})

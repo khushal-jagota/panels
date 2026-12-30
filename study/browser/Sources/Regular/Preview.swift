@@ -21,6 +21,7 @@ struct RegularPreview: BrowserApp {
                         switch route {
                         case .settings: SettingsView()
                         case .settingsPage(.machines): MachinesView()
+                        case .settingsPage(.backends): BackendsView()
                         case .settingsPage(.memory): MemoryPage()
                         case .settingsPage(.memoryChannels(let account)): MemoryChannelsPage(account:account)
                         case .settingsPage(.connections): ConnectionsView()

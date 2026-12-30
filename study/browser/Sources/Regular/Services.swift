@@ -44,6 +44,8 @@ extension APIClient {
         var payload=Data()
         if url.path.hasPrefix("/api/connections/accounts/"),let key=url.path.split(separator:"/").dropFirst(3).first,["park","lake"].contains(String(key)) {
             payload=try await accessResponse(String(key),method:request.httpMethod,body:request.httpBody)
+        } else if url.path=="/api/conversation/backends" {
+            payload=Data(#"{"backends":[{"backendKey":"Birch","installed":true,"version":"1.0","identity":{"status":"authenticated","accountLabel":"Lake studio"},"availableModels":[{"modelId":"Birch"}],"diagnoses":[],"canSignIn":false},{"backendKey":"Cedar","installed":true,"version":"2.0","availableModels":[{"modelId":"Cedar"}],"diagnoses":[],"canSignIn":false}]}"#.utf8)
         } else if url.path.hasPrefix("/api/machines/"),request.httpMethod=="PATCH",let body=request.httpBody {
             try await editLocalMachine(String(url.path.dropFirst("/api/machines/".count)),body)
         } else if url.path=="/api/memory/sources/lake/channels" {

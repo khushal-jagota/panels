@@ -77,3 +77,10 @@ More/Machines/MachinesView.swift
 Machines/WorkMove.swift
 Machines/WorkMoveEverythingSheet.swift
 Machines/WorkMoveSheet.swift
+../Models/AgentAccounts.swift
+More/Backends/AccountSheets.swift
+More/Backends/BackendModels.swift
+More/Backends/BackendSignInRun.swift
+More/Backends/BackendSignInSheet.swift
+More/Backends/BackendsModel.swift
+More/Backends/BackendsView.swift

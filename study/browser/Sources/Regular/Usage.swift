@@ -1,16 +1,6 @@
 import SwiftUI
 import Foundation
 
-typealias AgentAccounts=Accounts
-extension Accounts {func several(_ key:String)->Bool {false}}
-extension TicketBackend {
-    typealias Account=DemoAccount
-    func accountRefusal(machine:String)->String? {nil}
-}
-extension DemoAccount {
-    struct Usage {let windows:[UsageAccounts.Window]}
-    var cachedUsage:Usage? {nil}
-}
 extension Undelivered {static func note(_ title:String,_ reason:String)->String {title+" • "+reason}}
 extension URLComponents { var string:String? {url?.absoluteString ?? path} }
 extension RegularStaffTheme.TypeScale {static let title=Font.title}

@@ -19,30 +19,14 @@ extension RegularStaffTheme { static let recessed = surface }
 extension RegularStaffTheme.Radius { static let sm: CGFloat = 5 }
 struct APIClient {
     func driverIcon(_ url: URL) async throws -> Data { throw APIError(status: 404) }
-    func saveNextConversation(_ next: EmployeeConfiguration, for id: String) async throws { throw APIError(status: 501) }
-}
-struct DemoAccount { let name: String, accountId: String }
-struct Accounts {
-    func of(_ key: String) -> [DemoAccount] { [] }
-    func removedName(_ id: String?) -> String? { nil }
-    func shownName(_ id: String?, of program: String) -> String? { nil }
 }
 extension AppStore {
     var client: APIClient { .init() }
-    var agentAccounts: Accounts? { nil }
+    var agentAccounts: AgentAccounts? { nil }
     func machineName(_ id: String?) -> String { "Demo" }
     func savedChoice(_ owner: ConversationOwner) -> EmployeeConfiguration? { nil }
     func refreshSavedChoice(_ owner: ConversationOwner) async {}
     func modelCatalog(_ owner: ConversationOwner, machineID: String?) -> ResourceHandle<TicketBackendCatalog> { modelCatalog(machineID: machineID) }
-}
-extension ConversationOwner {
-    var savesNextAccount: Bool { false }
-    var launchDefaultsID: String? { nil }
-}
-extension TicketBackend {
-    var backendKey: String { id }
-    var account: Account? { nil }
-    func accountToSend(replacing: String?, of: String, in accounts: Accounts?) -> String? { nil }
 }
 extension SettingsModelWords {
     var employeeLaunchModel: String? { model }
@@ -52,13 +36,9 @@ extension SettingsModelWords {
         self.init(model: employeeLaunchModel ?? employeeBackend, effort: employeeLaunchReasoningEffort, account: employeeAccountId)
     }
 }
-enum DriverCatalog { static func composerBackend(_ id: String?, in drivers: [String]?) -> String? { "Birch" } }
+typealias DriverCatalog=[String]
+extension Array where Element==String { static func composerBackend(_ id: String?, in drivers: [String]?) -> String? { "Birch" } }
 struct ModelChoice { var backend = "", model = "", effort = "" }
-extension TicketBackendCatalog {
-    func row(_ program: String, account: String?, in accounts: Accounts?) -> String { program }
-    func card(_ program: String, account: String?, in accounts: Accounts?) -> TicketBackend? { nil }
-    func newConversationStart(chosen: EmployeeConfiguration?, saved: EmployeeConfiguration?, standard: String?, known: Accounts?, cards: [TicketBackend]) -> ModelChoice { .init() }
-}
 @Observable final class ConversationModel {
     var presentedMachineId: String?
     var conversationID: String?
@@ -70,26 +50,13 @@ extension TicketBackendCatalog {
 }
 extension AppStore {var pickerDrivers:[String]? {drivers}}
 extension DemoDriver {var workerOnly:Bool {false}}
-extension DemoAccount.Usage {func leftText()->String? {nil}}
-extension TicketBackend:Identifiable {
-    struct Readiness {let reason:String?}
-    var selectable:Bool {true}
-    var readiness:Readiness? {nil}
-    func modelNote(drivers:[String]?)->String? {nil}
-}
-enum PickerRow {
-    static func account(_ key:String)->String? {nil}
-    static func program(_ key:String)->String {key}
-}
+extension TicketBackend.Account.Usage {func leftText()->String? {nil}}
 enum ModelListNote {
     case loading,unavailable
     static func of(loaded:Bool,failed:Bool,selected:TicketBackend?)->Self? {
         if selected != nil || failed {return nil}
         return loaded ? .unavailable : .loading
     }
-}
-extension TicketBackendCatalog {
-    func pickerChoices(saved:String?=nil,byAccount:Bool=true,worker:Bool=false,drivers:[String]?=nil)->[TicketBackend]{backends}
 }
 extension ModelChoice {
     struct Row:Identifiable {let id:String;var name:String {id}}
@@ -106,7 +73,7 @@ extension LaunchModelOwner {func refresh(_ resources:Resources)async {}}
     enum Refusal:Error {case changedElsewhere}
     let owner:LaunchModelOwner,opened:EmployeeConfiguration
     init(_ owner:LaunchModelOwner,opened:EmployeeConfiguration){self.owner=owner;self.opened=opened}
-    func next(_ picks:ModelChoice,on card:TicketBackend,accounts:Accounts?)->EmployeeConfiguration? {
+    func next(_ picks:ModelChoice,on card:TicketBackend,accounts:AgentAccounts?)->EmployeeConfiguration? {
         guard picks.usable(in:card) else{return nil}
         return .init(model:picks.model,effort:picks.effort.isEmpty ? nil : picks.effort)
     }
