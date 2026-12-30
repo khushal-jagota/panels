@@ -59,7 +59,7 @@ function place(root: HTMLElement, apply: () => boolean, finish: () => void) {
   };
   const observer = new MutationObserver(() => { frame ||= requestAnimationFrame(check); });
   observer.observe(root, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ["aria-busy", "data-page-body-waiting", "data-review-loaded", "data-conversation-dock-state"] });
+    attributeFilter: ["aria-busy", "data-page-body-waiting", "data-review-loaded", "data-conversation-dock-state", "data-rest-measured"] });
   const unlisten = listenForUserScroll(window, event => {
     if (event.type === "wheel") {
       const wheel = event as WheelEvent & { momentum?: boolean };
@@ -112,7 +112,12 @@ export function createArrival(page: HTMLElement, uncover: () => void) {
     const mine = revision;
     setReturningPlace(target);
     const limit = setTimeout(uncover, ARRIVAL_WAIT_MS);
-    stop = place(page, () => target ? restore(pageScroll(page), target.scroll, pageLoads(page, target.conversation?.state === "opened")) : !pageLoads(page), () => {
+    stop = place(page, () => {
+      if (!target) return !pageLoads(page);
+      if (target.scroll > 0 && target.conversation?.state === "rest" &&
+          page.querySelector(".conversation-layer [data-conversation-state='rest']:not([data-rest-measured])")) return false;
+      return restore(pageScroll(page), target.scroll, pageLoads(page, target.conversation?.state === "opened"));
+    }, () => {
       clearTimeout(limit);
       if (revision !== mine) return;
       stop = null;

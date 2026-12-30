@@ -617,6 +617,7 @@
   data-conversation-read-only={readOnly ? "true" : undefined}
   data-conversation-read-only-boundary={readOnly ? "true" : undefined}
   data-conversation-state={conversationState}
+  data-rest-pending={conversationState === "rest" && transcriptLoading && !reader?.status ? "" : undefined}
   data-conversation-lens={lens}
   bind:this={paneElement}
 >
