@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parentPort } from 'node:worker_threads';
 import { getConnectorAssetDirectory } from '@oomol-lab/open-connector';
+import { PERSONAL_WHATSAPP } from '../../shared/message_replies.ts';
+import { message_tools } from '../messages/tools.ts';
 import { service_catalog } from '../catalog/index.ts';
 import { service_is_shown } from '../catalog/shown.ts';
 import { check_tools } from '../connector/checks.ts';
@@ -24,10 +26,21 @@ const folder = join(getConnectorAssetDirectory(), 'catalog');
 const { services, categories, suggested, groups } = service_catalog();
 const meta = new Map(services.map((service) => [service.service, service]));
 const known = [...new Set([...suggested, ...groups.flatMap((group) => group.first)])];
-const custom = [circleback.definition, google_contacts.definition].map(({ service, actions }) => ({
-  service,
-  actions,
-}));
+const custom: Provider[] = [circleback.definition, google_contacts.definition].map(
+  ({ service, actions }) => ({
+    service,
+    actions,
+  }),
+);
+custom.push({
+  service: PERSONAL_WHATSAPP,
+  actions: message_tools.map(({ tool, description, effect, input_schema }) => ({
+    name: tool,
+    description,
+    operationType: effect === 'change' ? 'write' : effect,
+    inputSchema: input_schema,
+  })),
+});
 function tools(provider: Provider, only: string | null = null): Match[] {
   const actions = provider.actions
     .filter((a) => !only || a.name === only)
@@ -82,7 +95,8 @@ function build() {
     const service = provider.service,
       m = meta.get(service);
     if (!m) continue;
-    const service_words = tokens(m.name);
+    // A service ID keeps a name like WhatsApp together when its capitals split it into words.
+    const service_words = tokens(service + ' ' + m.name);
     const available = tools(provider);
     counts.set(service, available.length);
     for (const action of available) {

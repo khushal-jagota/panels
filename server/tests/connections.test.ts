@@ -1,3 +1,6 @@
+import { OlderMessages } from '../connections/messages/older.ts';
+import { History, type Entry } from '../connections/messages/history.ts';
+import type { OpenDevice, DeviceEvents } from '../connections/messages/index.ts';
 import { subagent_key } from '../agent_identity/subagents.ts';
 import { SourceDispatcher } from '../measure_sources/dispatcher.ts';
 import { create_source, submit_script } from '../measure_sources/actions.ts';
@@ -13,11 +16,12 @@ import * as watches from '../watches/data.ts';
 import { edit_ticket } from '../tickets/data/index.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { TestClock } from '../core/clock.ts';
-import { rmSync, statSync } from 'node:fs';
+import { rmSync, statSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
 import { create_connections } from '../connections/compose.ts';
+import { reconcile_running_actions } from '../connections/cards/data.ts';
 import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
@@ -68,7 +72,7 @@ afterEach(async () => {
 const KEY = 'invented-key';
 const ADDRESS = 'https://invented.example/mcp';
 
-async function home(programs: Record<string, ServiceProgram> = {}) {
+async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDevice) {
   const f = setup();
   const ticket = create(f.database);
   const conversation_id = 'connections-conversation';
@@ -116,6 +120,7 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
     runtime,
     programs,
     (settings) => (connector = new InventedConnector(settings)),
+    open,
   );
   const app = await createApp(config, {
     database: f.database,
@@ -165,7 +170,9 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
 
 test('an action reaches the service only as the permissions of its account say', async () => {
   check_request_words();
-  const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
+  const phone = invented_phone();
+  const fixture = await home({}, phone.open);
+  const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = fixture;
   {
     // Search must not run a tool, request access or reveal a hidden service before sign-in.
     const results = (await call('GET', '/search?query=what+is+on+my+calendar')).json();
@@ -196,6 +203,8 @@ test('an action reaches the service only as the permissions of its account say',
     expect(connector.calls).toEqual([]);
     expect(connector.logins.size).toBe(0);
   }
+  await check_personal_replies(fixture, phone);
+  sent.mockClear();
   connector.accepts = false;
   expect((await connect()).json().error.message).toBe(
     'The service did not answer, or it did not accept this. Check what you entered.',
@@ -1948,4 +1957,269 @@ async function check_login_of_a_decision() {
   );
   expect(pushed).toEqual(['new-of-sam']);
   expect((await card(second)).card.outcome).toBe('done');
+}
+
+// An approval for another version of a message, or a duplicate press, must never reach the phone.
+async function check_personal_replies(
+  { call, agent, card, operations, f, config, ticket_id }: Awaited<ReturnType<typeof home>>,
+  phone: ReturnType<typeof invented_phone>,
+) {
+  const { send, close } = phone;
+  const link = async () => {
+    const start = await call('POST', '/sign-ins', { service: 'whatsapp_personal' });
+    expect(start.json().user_code).toBe('invented');
+    const connected = await call('GET', '/sign-ins/' + start.json().attempt_id);
+    expect(connected.json().state).toBe('connected');
+    return connected.json().account_id as string;
+  };
+  const discover = async (query: string) => {
+    const matches = (await call('GET', '/search?query=' + encodeURIComponent(query))).json();
+    return matches.find((hit: { service: string }) => hit.service === 'whatsapp_personal');
+  };
+  const preview = await discover('whatsapp');
+  expect(preview.accounts).toEqual([]);
+  expect(preview.tools).toContainEqual(
+    expect.objectContaining({ tool: 'read_chat', effect: 'read' }),
+  );
+  expect(
+    (await call('GET', '/accounts/whatsapp_personal/tools?tool=write_answer')).json(),
+  ).toMatchObject({
+    account: null,
+    tools: [{ tool: 'write_answer', effect: 'change', input_schema: expect.any(Object) }],
+  });
+  const account = await link();
+  const after = await discover('read my chats');
+  expect(after.accounts).toMatchObject([{ account_id: account }]);
+  expect(after.tools).toContainEqual(expect.objectContaining({ tool: 'read_chat' }));
+  const peer = { chat: 'chat-a', recipient: '+12025550111', name: 'Alex', unread: 2 };
+  const question = {
+    chat: peer.chat,
+    message: 'first',
+    original: 'Morning or afternoon?',
+    fromMe: false,
+    at: 1,
+  };
+  const group = { chat: 'group', group: true, name: 'Team', recipient: 'group' };
+  const contact = { chat: 'contact', contactOnly: true, name: 'Pat', recipient: '+12025550122' };
+  const me = { chat: 'own', self: true, recipient: phone.number, name: 'Message yourself' };
+  const history = () =>
+    phone.events().save({
+      contacts: [peer, group, contact, me],
+      messages: [
+        question,
+        { ...question, message: 'followup', original: 'Afternoon', fromMe: true, at: 3 },
+        { ...question, chat: group.chat, message: 'group-message', sender: 'Alex', at: 2 },
+      ],
+    });
+  history();
+  history();
+  const run = async (tool: string | null, input: object = {}) =>
+    agent('/run', { account, tool, input });
+  const read = async () => (await run('read_chat', { chat: question.chat })).json();
+  const write = async (text: string) =>
+    (await run('write_answer', { chat: question.chat, message: question.message, text })).json()
+      .card_id as string;
+  const answer = async (id: string, value = 'once') =>
+    call('POST', '/cards/' + id + '/answer', { answer: value });
+  expect((await run('list_chats')).json().result.chats).toMatchObject([me, peer, group]);
+  expect((await run('list_contacts', { query: 'PAT' })).json().result.chats).toMatchObject([
+    contact,
+  ]);
+  // A phone can sleep through the first history request. A delayed result must still count.
+  const fetch = vi.fn(async () => {});
+  let first = question;
+  const older = new OlderMessages(() => first, fetch);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    phone.older.mockImplementation(async (item) => older.request(item));
+    const page = (await read()).result;
+    expect(page.messages).toMatchObject([{ fromMe: true }, question]);
+    expect(page.older).toContain('have not arrived yet');
+    vi.advanceTimersByTime(4 * 60 * 60 * 1000);
+    const before = fetch.mock.calls.length;
+    expect(before).toBeGreaterThan(1);
+    older.available();
+    expect(fetch).toHaveBeenCalledTimes(before + 1);
+    first = { ...question, message: 'older', original: 'Before', at: 0 };
+    phone.events().save({ messages: [first] });
+    older.available();
+    vi.advanceTimersByTime(12 * 60 * 60 * 1000);
+    expect(fetch).toHaveBeenCalledTimes(before + 1);
+  } finally {
+    phone.older.mockReset();
+    older.close();
+    vi.useRealTimers();
+  }
+  expect((await read()).result.messages.at(-1)).toMatchObject(first);
+  expect(send).not.toHaveBeenCalled();
+  expect((await run('search_messages', { query: 'morning' })).json().result.messages).toMatchObject(
+    [{ chat: group.chat }, question],
+  );
+  expect((await run(null, { method: 'POST' })).statusCode).toBe(400);
+  expect(
+    (await run('write_answer', { chat: 'unknown', message: 'first', text: 'Hi' })).statusCode,
+  ).toBe(400);
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'custom' });
+  await call('PATCH', '/accounts/' + account + '/permissions', { choices: { read_chat: 'off' } });
+  expect((await run('read_chat', { chat: question.chat })).statusCode).toBe(400);
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'changes' });
+  const canceled = await write('Cancel this.');
+  await answer(canceled, 'decline');
+  await answer(canceled);
+  expect(send).not.toHaveBeenCalled();
+  const directory = connection_paths(config.db_path).directory;
+  const fileId = '0'.repeat(32) + '.jpg';
+  mkdirSync(directory + '/files', { recursive: true });
+  const path = directory + '/files/' + fileId;
+  writeFileSync(path, 'before');
+  f.database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_files(file_id,owner_kind,owner_id,name,created_at) VALUES(?,'ticket',?,'example.jpg',100)",
+      [fileId, ticket_id],
+    ),
+  );
+  const photo = (await run('write_answer', { chat: group.chat, fileId, format: 'photo' })).json()
+    .card_id;
+  expect(JSON.parse((await card(photo)).card.input)).toMatchObject({
+    name: group.name,
+    filename: 'example.jpg',
+    format: 'photo',
+    fileId,
+  });
+  writeFileSync(path, 'after');
+  await answer(photo);
+  await operations.cards.settled();
+  expect(send).not.toHaveBeenCalled();
+  const previous = await write('Morning.');
+  const next = await write('Afternoon.');
+  expect(next).not.toEqual(previous);
+  expect(await write('Afternoon.')).toEqual(next);
+  expect(JSON.parse((await card(next)).card.input)).toMatchObject({
+    from: phone.number,
+    to: peer.recipient,
+    name: peer.name,
+    original: question.original,
+    reply: 'Afternoon.',
+  });
+  expect((await agent('/cards/' + next + '/answer', { answer: 'once' })).statusCode).toBe(400);
+  expect((await card(previous)).state).toBe('pending');
+  await answer(previous);
+  await operations.cards.settled();
+  expect(send).not.toHaveBeenCalled();
+  await Promise.all([answer(next), answer(next)]);
+  await operations.cards.settled();
+  expect(send.mock.calls).toMatchObject([
+    [question.chat, 'Afternoon.', peer.recipient, { quote: question }],
+  ]);
+  const stale = await write('One.');
+  question.original = 'Changed';
+  history();
+  await answer(stale);
+  await operations.cards.settled();
+  expect(send).toHaveBeenCalledTimes(1);
+  send.mockResolvedValueOnce('unknown').mockRejectedValueOnce(Error('Device stopped during send'));
+  for (const text of ['Two.', 'Another.']) {
+    const uncertain = await write(text);
+    await answer(uncertain);
+    await operations.cards.settled();
+    await answer(uncertain);
+    expect((await card(uncertain)).card.outcome).toBe('unknown');
+  }
+  phone.running = false;
+  expect((await read()).message).toContain('link and chat history are saved');
+  expect(operations.accounts.show(account).state).toBe('active');
+  expect(operations.accounts.show(account).unavailable).toBe(true);
+  await operations.accounts.check();
+  expect(operations.accounts.show(account).unavailable).toBeFalsy();
+  expect((await read()).result.messages.at(-1)).toMatchObject(first);
+  expect(send).toHaveBeenCalledTimes(3);
+  // Restore exactly the row left by a crash after the approval commit, before dispatch.
+  const interrupted = await write('Before restart.');
+  f.database.write((tx) => {
+    tx.run(
+      "UPDATE connection_cards SET body=json_set(body,'$.state','allowed_once','$.card.outcome','running') WHERE card_id=?",
+      [interrupted],
+    );
+    reconcile_running_actions(tx);
+  });
+  await answer(interrupted);
+  expect((await card(interrupted)).card.outcome).toBe('unknown');
+  const expired = await write('Before a new link.');
+  expect(await link()).toBe(account);
+  history();
+  await answer(expired);
+  await operations.cards.settled();
+  expect(send).toHaveBeenCalledTimes(3);
+  const draft = (chat: string) => run('write_answer', { chat, text: 'Test' });
+  const pending = (await draft(group.chat)).json().card_id;
+  await call('PUT', '/dangerous-mode', { enabled: true });
+  await operations.cards.settled();
+  expect((await card(pending)).card.outcome).toBe('done');
+  expect((await draft(me.chat)).json().result.sent).toBe(true);
+  await call('PUT', '/dangerous-mode', { enabled: false });
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'custom' });
+  await call('PATCH', '/accounts/' + account + '/permissions', {
+    choices: { write_answer: 'allow' },
+  });
+  expect((await draft(contact.chat)).json().result.sent).toBe(true);
+  expect(send.mock.calls.slice(-3).map((call) => call[0])).toEqual(['group', 'own', 'contact']);
+  await call('PATCH', '/accounts/' + account + '/permissions', {
+    choices: { write_answer: 'off' },
+  });
+  expect((await draft(me.chat)).statusCode).toBe(400);
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'changes' });
+  const lost = await write('Three.');
+  phone.events().lost();
+  await answer(lost);
+  await operations.cards.settled();
+  expect(operations.accounts.show(account).state).toBe('signed_out');
+  expect(send).toHaveBeenCalledTimes(6);
+  phone.number = '+12025550155';
+  const second = await link();
+  expect(second).not.toBe(account);
+  await call('DELETE', '/accounts/' + second);
+  expect(close).toHaveBeenCalledWith(true);
+  await call('DELETE', '/accounts/' + account);
+  expect(operations.accounts.list()).toHaveLength(0);
+  expect(readdirSync(directory + '/history')).toEqual([]);
+  await call('PUT', '/dangerous-mode', { enabled: false });
+}
+
+function invented_phone() {
+  let events!: DeviceEvents;
+  const send = vi.fn(
+    async (_chat: string, _text: string, _recipient: string): Promise<'sent' | 'unknown'> => 'sent',
+  );
+  const close = vi.fn(async (_unlink: boolean) => true);
+  const older = vi.fn(async (_item: Entry) => 'unavailable');
+  const open: OpenDevice = async (_saved, sink, store) => {
+    events = sink;
+    sink.qr('invented');
+    const linked = phone.number;
+    const history = new History(store.directory, store.id, store.key);
+    return {
+      account: () => (phone.running ? linked : null),
+      check: () => {
+        phone.running = true;
+      },
+      save: () => 'fictional',
+      send,
+      older,
+      search: async (...args) => history.read(...args),
+      close: async (unlink) => {
+        history.close(false, () => {});
+        return close(unlink);
+      },
+    };
+  };
+  const phone = {
+    running: true,
+    number: '+12025550144',
+    events: () => events,
+    open,
+    send,
+    close,
+    older,
+  };
+  return phone;
 }

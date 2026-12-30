@@ -71,7 +71,6 @@
   import { installKeyboardLayer, keyboardOverlay, registerShortcut } from "./lib/keyboard/layer.svelte";
   import { isTextBox } from "./lib/keyboard/shortcuts";
   import { pageBox, pressDecision } from "./lib/keyboard/pageBox";
-  import { startPlaces } from "./lib/keyboard/places";
   import { scrollPage } from "./lib/keyboard/scrollPage";
   import { enterSidebar } from "./lib/keyboard/sidebar";
   import HeldKeys from "./components/keyboard/HeldKeys.svelte";
@@ -411,7 +410,6 @@
       registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),
       registerShortcut({ id: "focus", run: cycleRailFocus }),
       registerShortcut({ id: "box", available: () => route.name !== "review" && pageBox() !== null, run: () => pageBox()?.focus({ preventScroll: true }) }),
-      startPlaces(),
       registerShortcut({ id: "previous", available: () => wideLayout.current && route.name !== "review", run: () => { enterSidebar(); } }),
       ...(["approve", "sendBack"] as const).map((id) => {
         // Review has its own. On a task page the keys work on the proposal that waits there.

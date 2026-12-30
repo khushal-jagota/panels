@@ -1,7 +1,7 @@
 import { untrack } from "svelte";
 import { parseShellDestination, type ShellDestination } from "../shellDestination";
 import { opensInPlace } from "../workspaceRailInteraction";
-import { rememberPlace } from "./returnPlace";
+import { leftPage, rememberPlace } from "./returnPlace";
 import { lookAtPhoneHistory, phonePlace, replaceAddress } from "./travel.svelte";
 import { visit } from "./visit";
 
@@ -23,21 +23,43 @@ function followLink(event: MouseEvent): void {
   visit(link.hash);
 }
 
+type BeforeChange = (from: string, to: string, back: boolean, key?: string) => void;
+let prepare: BeforeChange | undefined;
+export function beforePageChange(listener: BeforeChange): () => void {
+  prepare = listener;
+  return () => { prepare = undefined; };
+}
+
 export function followPages(show: (page: ShellDestination) => void): () => void {
   let hash = location.hash;
+  type Entries = EventTarget & { currentEntry: { key: string } | null };
+  const entries = (window as Window & { navigation?: Entries }).navigation;
+  const previous = history.scrollRestoration;
+  history.scrollRestoration = "manual";
   const changed = (event: Event) => {
+    if (event.type === "currententrychange" && phonePlace.on) return;
     // Layer steps can keep the same address. A traversal can send both events.
     lookAtPhoneHistory(event);
     if (location.hash === hash) return;
+    leftPage(hash, location.hash);
     window.dispatchEvent(new Event("page-leave"));
+    const type = (event as Event & { navigationType?: string }).navigationType;
+    const back = type ? type === "traverse" : event.type === "popstate" && !!history.state?.pageMove;
+    if (!entries && !phonePlace.on && !history.state?.pageMove) history.replaceState({ ...history.state, pageMove: true }, "");
+    prepare?.(hash, location.hash, back, entries?.currentEntry?.key);
+    hash = location.hash;
     const page = currentPage();
     hash = page.hash;
     show(page);
   };
+  if (!entries && !phonePlace.on) history.replaceState({ ...history.state, pageMove: true }, "");
+  entries?.addEventListener("currententrychange", changed);
   window.addEventListener("click", followLink);
   window.addEventListener("popstate", changed);
   window.addEventListener("hashchange", changed);
   return () => {
+    history.scrollRestoration = previous;
+    entries?.removeEventListener("currententrychange", changed);
     window.removeEventListener("click", followLink);
     window.removeEventListener("popstate", changed);
     window.removeEventListener("hashchange", changed);
