@@ -4,8 +4,9 @@ import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts'
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { CanonicalSkillSnapshot } from '../../wire.generated.ts';
-import type { SkillInstallation, SkillReply, SkillRequest } from './contracts.ts';
+import type { PersonalUpdate, SkillInstallation, SkillReply, SkillRequest } from './contracts.ts';
 export class MachineSkillsPublisher {
+  issues: string[] = [];
   private readonly on_failure: (error: Error) => void;
   private worker: Worker | undefined;
   private closed = false;
@@ -33,11 +34,19 @@ export class MachineSkillsPublisher {
     snapshot: CanonicalSkillSnapshot,
     options: Omit<SkillInstallation, 'snapshot'>,
   ): Promise<string> {
+    return this.enqueue({ install: { snapshot: structuredClone(snapshot), ...options } });
+  }
+  update_personal(root: string, homes: PersonalUpdate['homes'], copies: PersonalUpdate['copies']) {
+    return this.enqueue({ update: { root, homes, copies } });
+  }
+  private enqueue(
+    input: { install: SkillInstallation } | { update: PersonalUpdate },
+  ): Promise<string> {
     if (this.closed)
       return Promise.reject(
         this.failure ?? new ServerLifecycleError('Skill publication is stopped.'),
       );
-    const input: SkillInstallation = { snapshot: structuredClone(snapshot), ...options };
+
     const task = this.tail.then(async () => {
       if (this.closed)
         throw this.failure ?? new ServerLifecycleError('Skill publication is stopped.');
@@ -52,7 +61,7 @@ export class MachineSkillsPublisher {
         const id = ++this.sequence;
         this.pending = { id, resolve, reject };
         try {
-          worker.postMessage({ id, install: input } satisfies SkillRequest);
+          worker.postMessage({ id, ...input } satisfies SkillRequest);
         } catch (error) {
           this.fault(error);
         }
@@ -80,8 +89,10 @@ export class MachineSkillsPublisher {
         return;
       }
       this.pending = undefined;
-      if ('generation' in reply) pending.resolve(reply.generation);
-      else {
+      if ('generation' in reply) {
+        this.issues = reply.issues;
+        pending.resolve(reply.generation);
+      } else {
         const error =
           reply.error.name === 'BackendSpawnFailed'
             ? new BackendSpawnFailed(reply.error.message)

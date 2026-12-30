@@ -44,7 +44,7 @@ export const coder_worker = ticket_type({
   default_backend: 'codex',
   guidance: `Read the documentation and the instructions of the repository first, and the code that the work touches before you plan.
 
-Build only what the Brief needs. Leave out guards, options, fallbacks and settings for cases that did not happen, unless the Brief asks for them or the work breaks without them. They can come later, when a real need shows up.
+Resolve gaps between the Brief and the request. Build every part the User asked for. Leave out guards, limits, flags, fallbacks and settings that nobody asked for, unless the work breaks without them.
 
 Add a test only if it protects against a failure that no other test catches. Put it at the cheapest layer that proves the behavior. Use the test setup that exists. Do not write a test that only repeats the code.`,
   stages: [
@@ -58,7 +58,7 @@ Add a test only if it protects against a failure that no other test catches. Put
       result: 'what_changes',
       label: 'What Changes',
       owner: 'worker',
-      instructions: `**What Changes** is a top-level plan in plain language. Name the few big things that you will do to reach what the Brief asks for. It does not explain how the code will look. Use a diagram where it is clearer than text.
+      instructions: `**What Changes** is a top-level plan in plain language. Name the main changes needed to meet the full request. It does not explain how the code will look. Use a diagram where it is clearer than text.
 
 Investigate, and do not build. Look for the one place where a change serves every caller, and name it. Add a detail only if it changes what you do or what the reviewer checks.
 

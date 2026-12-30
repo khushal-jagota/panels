@@ -105,6 +105,7 @@ export interface MachineNativeChildrenOptions {
   readonly message_files: ConversationMessageFiles;
   readonly files: Pick<FilesService, 'open_directory' | 'close_directory'>;
   /** This owner closes publication before it joins native starts during shutdown. */
+  readonly skill_transfer?: import('../skills/transfer.ts').SkillTransfer;
   readonly skills: Pick<
     MachineSkillsPublisher,
     'install_native_skill_snapshot' | 'stop' | 'settled'

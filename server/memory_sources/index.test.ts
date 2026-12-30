@@ -1,3 +1,7 @@
+import { OWNER, CHIEF } from '../core/contracts.ts';
+import Fastify from 'fastify';
+import type { AreaServices } from '../core/authority/register.ts';
+import { create_memory_source_routes } from './routes.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { create_connections } from '../connections/compose.ts';
 import type { Connector } from '../connections/connector/process.ts';
@@ -8,6 +12,7 @@ import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import type { OutsidePage, OutsideSource } from '../memory/contracts.ts';
 import { saved_keys_at } from '../testing/saved_keys.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
+import { source_id } from './logic/gbrain_sources.ts';
 import { MemorySources } from './index.ts';
 import { failed_items, read_service, ServiceRefused } from './readers/index.ts';
 import type { AskService } from './readers/index.ts';
@@ -95,7 +100,7 @@ function home(answers: Answers) {
 
 // Risk: the memory reads a channel that the person did not choose, or the channels of the person
 // who was signed in before.
-test('a person chooses accounts, channels and links, and a new person starts again', async () => {
+test('a person chooses accounts, channels, calendars and links, and a new person starts again', async () => {
   const channel = (channelId: string, isMember = true) => ({
     ...{ channelId, isMember, name: channelId.toLowerCase(), isPrivate: channelId === 'C2' },
   });
@@ -194,7 +199,92 @@ test('a person chooses accounts, channels and links, and a new person starts aga
   expect(new Set(saved.slice(before)).size).toBe(1);
   expect(saved.at(-1)).not.toBe(saved[0]);
   await sources.close();
+  await check_calendars();
 });
+
+async function check_calendars() {
+  const person = 'mira@northwind.example';
+  const holiday = 'en.uk#holiday@group.v.calendar.google.com';
+  const shared = { id: 'team@northwind.example', summary: 'Team' };
+  const items = [{ id: holiday, summary: 'Holidays' }];
+  const { sources, connect, wait } = home((_, { endpoint, query }) => {
+    if (endpoint !== '/users/me/calendarList') throw new Error('Unexpected request');
+    const page = (query as Record<string, string>).pageToken
+      ? { items }
+      : {
+          items: [
+            { id: person, primary: true, summary: 'Home' },
+            { id: 'busy', accessRole: 'freeBusyReader' },
+          ],
+          nextPageToken: 'more',
+        };
+    return { status: 200, data: page };
+  });
+  const account = await connect('googlecalendar', person);
+  const { account_id } = account;
+  await sources.change({ account_id, learns: true });
+  let failure: number | null = null;
+  const read: string[][] = [];
+  sources.start(() => ({
+    time_zone: 'UTC',
+    read: async ({ id, from }) => {
+      if ('options' in from) {
+        read.push([id, ...from.options]);
+        if (failure && from.options.includes(holiday)) throw new ServiceRefused('refused', failure);
+      }
+    },
+  }));
+  await wait(1);
+  expect(read).toHaveLength(2);
+  expect(read[0]![0]).toBe(source_id('googlecalendar', person));
+  expect(read[0]).not.toContain('--calendar-id');
+  expect(read[1]!.slice(-2)).toEqual(['--calendar-id', holiday]);
+  expect(read[1]![0]).not.toBe(read[0]![0]);
+  items.push(shared);
+  await wait(5);
+  expect(read[4]!.slice(-2)).toEqual(['--calendar-id', shared.id]);
+  const app = Fastify();
+  let principal = CHIEF;
+  app.register(create_memory_source_routes(sources), {
+    identity: () => ({ principal, conversationId: null }),
+  } as Pick<AreaServices, 'identity'> as AreaServices);
+  const url = '/memory/sources';
+  const list = () => app.inject({ method: 'GET', url: `${url}/${account_id}/calendars` });
+  const pick = (calendars: string[] | 'all') =>
+    app.inject({ method: 'PATCH', url, payload: { account_id, calendars } });
+  expect((await list()).body).toContain('Only the User');
+  expect((await pick([holiday])).body).toContain('Only the User');
+  principal = OWNER;
+  expect((await list()).json().calendars).toHaveLength(3);
+  expect((await pick([holiday])).json().accounts[0].calendars).toBe(1);
+  await expect(sources.change({ account_id, calendars: ['missing'] })).rejects.toThrow('changed');
+  expect(
+    (await sources.calendars(account_id)).calendars.filter((c) => c.chosen).map((c) => c.name),
+  ).toEqual(['Holidays']);
+  await wait(5);
+  expect(read.slice(5)).toEqual([read[1]]);
+  expect((await pick('all')).json().accounts[0].calendars).toBe('all');
+  await app.close();
+  await wait(5);
+  expect(read.slice(6)).toEqual(read.slice(2, 5));
+  failure = 404;
+  await wait(5);
+  expect(sources.view().accounts[0]!.unreadable).toBe(true);
+  await wait(5);
+  expect(read.slice(12)).toEqual([read[0], read[4]]);
+  failure = null;
+  await wait(5);
+  expect(read.slice(14)).toEqual(read.slice(2, 5));
+  expect(sources.view().accounts[0]!.unreadable).toBe(false);
+  failure = 401;
+  await wait(5);
+  await wait(5);
+  expect(read.slice(17)).toEqual([read[0], read[1]]);
+  await sources.change({ account_id, learns: false });
+  await wait(5);
+  expect(read).toHaveLength(19);
+  await sources.close();
+}
 
 // Risk: a post or a message is lost when a page was not saved, or comes again and again, or the
 // memory asks a service that said "slow down" or that the person turned off.

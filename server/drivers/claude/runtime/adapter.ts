@@ -11,6 +11,7 @@ import type {
   SDKUserMessage,
   Settings,
 } from '@anthropic-ai/claude-agent-sdk';
+import { portable_history, relocate_output } from './portable_history.ts';
 import * as B from '../../../conversation/backends/contracts.ts';
 import type {
   ResolvedConversationStart,
@@ -89,6 +90,7 @@ import {
   display_text,
   error_text,
   normalized_failure_summary,
+  account_history_refusal,
 } from '../../../conversation/backends/failure_summary.ts';
 
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
@@ -103,7 +105,18 @@ export interface ClaudeAgentSdkChildLaunch {
   environment_overrides?: readonly (readonly [string, string])[];
   home_sign_in?: HomeSignInOnMachine;
 }
+export function session_format(cursor: string): B.SavedSessionFormat {
+  return {
+    folder: 'projects',
+    directories: [/^.+$/],
+    matches: (file) => file === `${cursor}.jsonl`,
+    session_id: (entry) => entry.sessionId,
+    portable_history,
+    relocate_output,
+  };
+}
 interface ChildOptions {
+  prepare_session?: B.PrepareSession;
   child_processes: OwnedChildProcesses;
   one_shot_children: OwnedOneShotChildren;
   worker_supervision: WorkerSupervisionRuntime;
@@ -130,6 +143,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   private readonly launch: ClaudeAgentSdkChildLaunch;
   private resolved_start: ResolvedConversationStart;
   private readonly sink: B.BackendEventSink;
+  private readonly prepare_session?: B.PrepareSession;
   private readonly message_files: ConversationMessageFiles;
   private readonly client_factory: ClaudeSdkClientFactory;
   private readonly child_processes: OwnedChildProcesses;
@@ -170,6 +184,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     this.launch = options.launch;
     this.resolved_start = options.resolved_start;
     this.sink = options.event_sink;
+    this.prepare_session = options.prepare_session;
     this.message_files = options.message_files;
     this.client_factory = options.client_factory ?? claude_sdk_client;
     this.events = new ClaudeEvents(this.sink);
@@ -202,16 +217,26 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       throw new B.BackendSpawnFailed('executor workspace requires native resolution');
     this.resolved_start = resolved_start;
     const cursor = options.vendor_session_cursor;
+    const session =
+      cursor === null ? undefined : await this.prepare_session?.(cursor, session_format(cursor));
     const minted = cursor === null ? randomUUID() : null;
     const access = await this.access_now(resolved_start);
-    const client = this.client_factory(
-      this.options(resolved_start, access, cursor, minted, options.notice?.text),
-    );
+    const client = this.client_factory({
+      ...this.options(
+        resolved_start,
+        access,
+        session?.path ?? cursor,
+        minted,
+        options.notice?.text,
+      ),
+      ...(session?.commit ? { extraArgs: { 'allow-account-switch': null } } : {}),
+    });
     this.wire_broken = true;
     this.client = client;
     try {
       await client.connect();
     } catch (error) {
+      await session?.discard?.();
       const why = this.with_standard_error(error_text(error));
       this.break_wire(why, error);
       if (
@@ -259,6 +284,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       this.available_command_names = new Set(catalog.map((entry) => entry.display_text.slice(1)));
       await this.sink.report(null, new B.ComposerCatalogReported({ composer_catalog: catalog }));
     }
+    await session?.commit?.();
     options.notice?.delivered();
   }
   private async access_now({ asks_first, mode }: B.ChangedAccess): Promise<ClaudeAccess> {
@@ -1076,6 +1102,14 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   }
   private result_error_summary(message: Record<string, unknown>): string {
     const status = typeof message.api_error_status === 'number' ? message.api_error_status : null;
+    if (
+      this.resolved_start.previous_account_id &&
+      (status === 403 ||
+        /(?:another|different) organi[sz]ation|invalid .?signature.? in .?thinking/i.test(
+          display_text(message.result ?? message.errors ?? ''),
+        ))
+    )
+      return account_history_refusal();
     if (status === 401)
       return this.launch.home_sign_in === undefined
         ? normalized_failure_summary(null, status)

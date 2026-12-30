@@ -446,6 +446,7 @@ struct ConversationConfiguration: Decodable, Sendable {
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
     }
     struct SelectionChange: Equatable, Decodable, Sendable {
+        var accountId: String? = nil
         let model: String
         let reasoningEffort: String?
     }
