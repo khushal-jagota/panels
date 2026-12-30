@@ -19,9 +19,45 @@ export const media_file = (name: string) => {
   return !!pictures[ext] || ['.pdf', '.docx', '.xlsx', '.pptx'].includes(ext);
 };
 
+/**
+ * Whether a page that Poppler wrote as SVG holds more than words. Many PDFs paint a white sheet
+ * and lines under words or around a table, and these are no drawing.
+ */
+function has_drawing(svg: string): boolean {
+  const shapes = svg
+    .replace(/<defs>[\s\S]*?<\/defs>/g, '')
+    .match(/<(?:image|path|rect|use)\b[^>]*>/g);
+  return (shapes ?? []).some((shape) => {
+    if (/^<(?:image|use)/.test(shape)) return !shape.includes('"#glyph');
+    const paints = [...shape.matchAll(/ (?:fill|stroke)="([^"]+)"/g)].map(([, paint]) => paint);
+    if (paints.every((paint) => paint === 'none' || paint === 'rgb(100%, 100%, 100%)'))
+      return false;
+    const sides = [
+      { from: Infinity, to: -Infinity },
+      { from: Infinity, to: -Infinity },
+    ];
+    const line = / d="([^"]+)"/.exec(shape)?.[1];
+    if (!line) return true;
+    let index = 0;
+    for (const [number] of line.matchAll(/-?[\d.]+/g)) {
+      const side = sides[index++ % 2]!;
+      side.from = Math.min(side.from, Number(number));
+      side.to = Math.max(side.to, Number(number));
+    }
+    const [short, long] = sides.map(({ from, to }) => to - from).sort((a, b) => a - b);
+    return short! > long! / 100;
+  });
+}
+
 /** No credential, upload or shared database until the converted text has passed the secret check. */
 export async function read_media(
-  { children, program, signal, folder, home_environment }: GBrainAccess,
+  {
+    children,
+    program,
+    signal,
+    folder,
+    home_environment,
+  }: Pick<GBrainAccess, 'children' | 'program' | 'signal' | 'folder' | 'home_environment'>,
   path: string,
   read_picture: ReadPicture,
 ): Promise<string> {
@@ -53,11 +89,18 @@ export async function read_media(
       const text = await run(['pdftotext', '-layout', path, '-']);
 
       const pages = text.split('\f');
-      // A scan can have selectable page numbers or a footer.
       if (pages.at(-1) === '') pages.pop();
+      const photos = new Set(
+        [...(await run(['pdfimages', '-list', path])).matchAll(/^ *(\d+) /gm)].map(([, n]) => n),
+      );
+      const drawing = join(home, 'page.svg');
       for (const index of pages.keys()) {
-        if (pages[index]!.replace(/\s/g, '').length >= 40) continue;
         const n = String(index + 1);
+        // A page with so few words can hold them in a form that Poppler cannot read.
+        if (pages[index]!.replace(/\s/g, '').length >= 40 && !photos.has(n)) {
+          await run(['pdftocairo', '-svg', '-f', n, '-l', n, path, drawing]);
+          if (!has_drawing(await readFile(drawing, 'utf8'))) continue;
+        }
         await run([
           'pdftoppm',
           '-png',

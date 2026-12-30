@@ -20,6 +20,7 @@ import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { MemoryFolder } from '../folder.ts';
 import { Brain } from './brain.ts';
+import { read_media } from './media.ts';
 import { renew_copy } from './copy.ts';
 import { MemoryPostgres } from './postgres.ts';
 import { FIRST_START_BYTES, LATER_START_BYTES } from './configuration.ts';
@@ -334,7 +335,54 @@ test('a reading adds its source once, and a stop ends it', async () => {
   await brain.stop();
   await reading;
   expect(brain.activity).toBe('off');
+  await a_pdf_page_keeps_its_picture();
 });
+
+/** Risk: an ad with words loses its photo, or each page of a long text goes to the model as a picture. */
+async function a_pdf_page_keeps_its_picture() {
+  const words =
+    'BT /F 14 Tf 72 700 Td (Warm tea for cold hills. Packed by hand in small tins, and ready in ' +
+    'four minutes at any height that you climb.) Tj ET\n';
+  const white_sheet_and_lines =
+    '1 g 0 0 612 792 re f 0 g 72 690 m 500 690 l S 72 680 400 0.8 re f\n';
+  const contents = [
+    words + 'q 300 0 0 200 72 300 cm /Photo Do Q',
+    white_sheet_and_lines + words,
+    words + '1 0.4 0 rg 100 200 m 300 500 l 500 200 l f',
+  ];
+  const stream = (values: string, data: string) =>
+    `<<${values}/Length ${data.length}>>stream\n${data}\nendstream`;
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    '<</Type/Pages/Count 3/Kids[5 0 R 7 0 R 9 0 R]>>',
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+    stream(
+      '/Type/XObject/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/ASCIIHexDecode',
+      'C85A14>',
+    ),
+    ...contents.flatMap((content, index) => [
+      `<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents ${6 + index * 2} 0 R/Resources<</Font<</F 3 0 R>>/XObject<</Photo 4 0 R>>>>>>`,
+      stream('', content),
+    ]),
+  ];
+  const { folder } = home();
+  mkdirSync(folder.temporary, { recursive: true });
+  const path = join(folder.temporary, 'ad.pdf');
+  const body = objects.map((object, index) => `${index + 1} 0 obj\n${object}\nendobj\n`).join('');
+  writeFileSync(path, `%PDF-1.4\n${body}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\n%%EOF`);
+  const pictures: Buffer[] = [];
+  const text = await read_media(
+    {
+      ...{ children: new ChildProcesses(), folder, program: 'gbrain' },
+      ...{ signal: new AbortController().signal, home_environment: { PATH: process.env.PATH! } },
+    },
+    path,
+    async ({ data }) => void pictures.push(Buffer.from(data, 'base64')),
+  );
+  expect(text.match(/Warm tea for cold hills/g)).toHaveLength(3);
+  // The photo and the drawing. The page of words with a white sheet and lines stays text.
+  expect(pictures.map((picture) => picture.subarray(1, 4).toString())).toEqual(['PNG', 'PNG']);
+}
 
 // Risk: a new GBrain changes the only database, so the older Regular Staff cannot open it any more.
 // Risk: the notes from after the update are gone on the way back.
