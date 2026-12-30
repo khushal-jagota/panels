@@ -15,6 +15,10 @@ const CHANGE_SCHEMA = {
   oneOf: [
     one({ account_id: id, learns: { type: 'boolean' } }),
     one({ account_id: id, channels: { type: 'array', maxItems: 1000, items: id } }),
+    one({
+      account_id: id,
+      calendars: { anyOf: [{ const: 'all' }, { type: 'array', minItems: 1, items: id }] },
+    }),
     one({ add_link: { type: 'string', minLength: 1, maxLength: 2000 } }),
     one({ remove_link: id }),
   ],
@@ -38,6 +42,13 @@ export function create_memory_source_routes(
         // The names of private channels.
         only_the_user(request);
         return { channels: await sources.channels(request.params.account_id) };
+      },
+    );
+    app.get<{ Params: { account_id: string } }>(
+      '/memory/sources/:account_id/calendars',
+      async (request) => {
+        only_the_user(request);
+        return sources.calendars(request.params.account_id);
       },
     );
     app.patch('/memory/sources', { schema: { body: CHANGE_SCHEMA } }, async (request) => {
