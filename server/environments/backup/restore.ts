@@ -1,21 +1,26 @@
 import { fsync_path } from '../../core/fsync.ts';
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { verifyDatabaseIntegrity } from '../../core/database/index.ts';
 import { assert_test_database_path } from '../../core/test_paths.ts';
 import {
   live_logins_work,
   mark_before_restore,
   mark_restored,
+  restored_mark,
 } from '../../connections/home_files.ts';
 import { memory_backup } from '../../memory/backup.ts';
 import type { ManagedFilesEvidence, ManagedRootName, RestoreOptions } from './contracts.ts';
-import { copy_managed_tree, managed_file_roots } from './capture.ts';
+import { copy_managed_tree, managed_file_roots, sync_tree } from './capture.ts';
+import {
+  present,
+  replace_together,
+  sibling,
+  undo_unfinished_restore,
+} from './unfinished_restore.ts';
 import {
   expand_path,
   resolved_path,
-  is_symlink,
   check_snapshot,
   snapshot_version,
   missing,
@@ -31,15 +36,6 @@ async function exists(path: string): Promise<boolean> {
     throw error;
   }
 }
-async function present(path: string): Promise<boolean> {
-  return (await exists(path)) || (await is_symlink(path));
-}
-function sibling(path: string, kind: 'tmp' | 'old'): string {
-  return join(
-    dirname(path),
-    `.${basename(path)}.restore-${kind}-${randomUUID().replaceAll('-', '')}`,
-  );
-}
 async function make_owner_writable_tree(root: string): Promise<void> {
   await fs.chmod(root, (await fs.stat(root)).mode | 0o700);
   for (const entry of await fs.readdir(root)) {
@@ -50,27 +46,33 @@ async function make_owner_writable_tree(root: string): Promise<void> {
     else await fs.chmod(path, info.mode | 0o600);
   }
 }
-async function restore_managed_files(
+function managed_target(roots: Record<ManagedRootName, string>, name: string): string {
+  const target = roots[name as ManagedRootName];
+  if (target === undefined) throw new Error(`unknown managed root: ${name}`);
+  return target;
+}
+async function stage_managed_tree(source: string, name: string, staged: string): Promise<void> {
+  await copy_managed_tree(join(source, name), staged);
+  await make_owner_writable_tree(staged);
+  if (name === 'connections') await mark_restored(staged);
+}
+async function return_managed_files(
   source: string,
   recorded: readonly string[],
   destination: string,
-  failed_update: boolean,
 ): Promise<void> {
   const roots = await managed_file_roots(destination);
   // The live memory is newer than the snapshot, and it returns to an older version by itself.
-  const names = recorded.filter((name) => !(failed_update && name === 'memory'));
+  const names = recorded.filter((name) => name !== 'memory');
   const replaced: { target: string; old?: string }[] = [];
   try {
     for (const name of names) {
-      const target = roots[name as ManagedRootName];
-      if (target === undefined) throw new Error(`unknown managed root: ${name}`);
+      const target = managed_target(roots, name);
       await fs.mkdir(dirname(target), { recursive: true });
       const staged = sibling(target, 'tmp');
       let old: string | undefined;
       try {
-        await copy_managed_tree(join(source, name), staged);
-        await make_owner_writable_tree(staged);
-        if (name === 'connections') await mark_restored(staged);
+        await stage_managed_tree(source, name, staged);
         if (await present(target)) {
           old = sibling(target, 'old');
           await fs.rename(target, old);
@@ -85,7 +87,6 @@ async function restore_managed_files(
       }
       replaced.push({ target, old });
     }
-    if (names.includes('memory')) await memory_backup(destination).restored();
     for (const { old } of replaced)
       if (old !== undefined)
         await fs.rm(old, { recursive: true, force: true }).catch((cleanup: unknown) => {
@@ -99,6 +100,52 @@ async function restore_managed_files(
       if (old !== undefined) await fs.rename(old, target);
     }
     throw error;
+  }
+}
+
+/** Everything is ready beside the home before the first file changes. */
+async function restore_by_hand(
+  snapshot: string,
+  recorded: readonly string[],
+  destination: string,
+  database_copy: string,
+  keep_live_logins: boolean,
+): Promise<void> {
+  const roots = await managed_file_roots(destination);
+  const keep_logins = keep_live_logins && live_logins_work(destination);
+  const names = recorded.filter((name) => !(keep_logins && name === 'connections'));
+  const memory = memory_backup(destination);
+  const folders: { target: string; staged: string }[] = [];
+  try {
+    await fsync_path(database_copy);
+    for (const name of names) {
+      const target = managed_target(roots, name);
+      await fs.mkdir(dirname(target), { recursive: true });
+      const staged = sibling(target, 'tmp');
+      folders.push({ target, staged });
+      await stage_managed_tree(join(snapshot, 'files'), name, staged);
+      await sync_tree(staged);
+    }
+    const logs: { target: string; staged: null }[] = [];
+    for (const target of [destination + '-wal', destination + '-shm'])
+      if (await present(target)) logs.push({ target, staged: null });
+    await replace_together(
+      destination,
+      snapshot,
+      [...logs, { target: destination, staged: database_copy }, ...folders],
+      [roots.connections, restored_mark(roots.connections), memory.load_copy_mark],
+      {
+        before: () => mark_before_restore(roots.connections),
+        after: async () => {
+          if (names.includes('memory')) await memory.restored();
+        },
+      },
+    );
+  } finally {
+    for (const { staged } of folders)
+      await fs.rm(staged, { recursive: true, force: true }).catch((cleanup: unknown) => {
+        console.warn('backup restore could not remove its staged copy', staged, cleanup);
+      });
   }
 }
 
@@ -131,6 +178,7 @@ export async function restore_database_snapshot(
   const admitted = assert_test_database_path(expand_path(destinationDatabase));
   const destination = await resolved_path(admitted);
   snapshot = expand_path(snapshot);
+  if (!options.failed_update) await undo_unfinished_restore(destination);
   const checked = await check_snapshot(snapshot);
   if (!checked) throw new Error('snapshot is not verified');
   const managed = checked.managed;
@@ -156,10 +204,16 @@ export async function restore_database_snapshot(
         throw new Error('the restored copy is not complete');
       verifyDatabaseIntegrity(temporary);
     }
-    if (options.failed_update) await fsync_path(temporary);
+    const recorded = (managed as ManagedFilesEvidence | undefined)?.roots ?? [];
+    if (!options.failed_update) {
+      const keep_logins = options.keep_live_logins === true;
+      await restore_by_hand(snapshot, recorded, destination, temporary, keep_logins);
+      return;
+    }
+    await fsync_path(temporary);
     // The step above can close the last connection to the database, which removes these files.
     const aside = set_aside_path(destination, snapshot);
-    const kept = !!options.failed_update && (await set_aside(destination, aside));
+    const kept = await set_aside(destination, aside);
     for (const suffix of ['-wal', '-shm']) {
       const original = destination + suffix;
       // The log holds the last changes of the database that is set aside.
@@ -176,20 +230,16 @@ export async function restore_database_snapshot(
       unmark();
       throw error;
     }
-    if (options.failed_update) await fsync_path(dirname(destination));
+    await fsync_path(dirname(destination));
     for (const { old } of sidecars) if (old !== aside + '-wal') await fs.rm(old, { force: true });
   } finally {
     for (const path of [temporary, temporary + '-wal', temporary + '-shm'])
       await fs.rm(path, { force: true });
   }
-  const keep_logins = options.keep_live_logins === true && live_logins_work(destination);
   if (managed != null)
-    await restore_managed_files(
+    await return_managed_files(
       join(snapshot, 'files'),
-      (managed as ManagedFilesEvidence).roots.filter(
-        (name) => !(keep_logins && name === 'connections'),
-      ),
+      (managed as ManagedFilesEvidence).roots,
       destination,
-      options.failed_update ?? false,
     );
 }
