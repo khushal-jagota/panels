@@ -243,6 +243,12 @@ export class LearnedPages {
       )
         await this.keep_original(slug, row.source, {});
   }
+  /** The original goes first, because a retry skips a note that is gone. */
+  async remove_note(slug: string): Promise<void> {
+    if ((await this.current(slug)) === null) return;
+    await this.clear_original(slug);
+    await this.remove(slug);
+  }
   async keep_original(slug: string, source: string, data: Record<string, unknown>): Promise<void> {
     await this.#ask('put_raw_data', { slug, source, data });
   }

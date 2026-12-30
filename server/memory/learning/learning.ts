@@ -445,7 +445,8 @@ export class Learning {
     let left_out = this.#queue.left_out(subject_id);
     let reading;
     for (;;) {
-      if (left_out.some(is_whole_ticket)) return { work, note, points: [] };
+      if (left_out.some(is_whole_ticket))
+        return { work, note: work.note ?? note, points: [], is_left_out: true };
       reading = await read_once(left_out);
       if (reading === null) return { work, points: [], note: null };
       if (!reading.result?.left_out.length) break;
@@ -475,7 +476,14 @@ export class Learning {
         console.warn('The memory could not record what slowed the Worker.');
       }
     }
-    if (!result) return { work, note, delays, points: [] };
+    if (!result)
+      return {
+        work,
+        note: work.note ?? note,
+        delays,
+        points: [],
+        is_left_out: kind === 'day' && left_out.length > 0 && !found.said.length,
+      };
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
     const existing = !is_new && note ? await this.#pages.current(slug) : null;
@@ -515,6 +523,7 @@ export class Learning {
     delays,
     points,
     draft,
+    is_left_out,
   }: Awaited<ReturnType<Learning['read_note']>>): Promise<void> {
     if (delays) {
       try {
@@ -524,6 +533,10 @@ export class Learning {
       } catch {
         console.warn('The memory could not record what slowed the Worker.');
       }
+    }
+    if (is_left_out && note) {
+      await this.#pages.remove_note(note);
+      this.#queue.remove_note(note);
     }
     if (!draft) return this.#queue.done(work, this.#now, note ?? undefined);
     const { slug, page, own_words, raw, files, has_older_lines, results } = draft;
