@@ -591,7 +591,16 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   const pages = new Map<string, string>();
   const writes: string[] = [];
   const asked = vi.spyOn(memory, 'use_for_learning').mockImplementation(async (op, value) => {
-    const data = value as Record<string, string>;
+    const data = value as {
+      source_id?: string;
+      slug_prefix?: string;
+      where?: { source_id?: string; meeting_id?: string };
+      updated_after?: string;
+      slug?: string;
+      content?: string;
+      request_id?: string;
+      content_origin?: string;
+    };
     const ok = (result: unknown) => ({
       text: JSON.stringify(result),
       notices: [],
@@ -603,7 +612,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         expect(data.slug_prefix).toBe('meetings/');
         expect([{ source_id: 'FF-47' }, { meeting_id: 'FF-47' }]).toContainEqual(data.where);
         return ok(
-          Object.hasOwn(data.where!, 'source_id') ? [{ slug: meeting, source_id: 'default' }] : [],
+          data.where?.source_id === 'FF-47' ? [{ slug: meeting, source_id: 'default' }] : [],
         );
       }
       expect(data.source_id).toBe(source);
