@@ -72,6 +72,10 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
 export type FramePress = {
   /** The person pressed Escape. Then nothing else is here. */
   close?: true;
+  /** ⌘ or Ctrl went down or up. Then nothing else is here. */
+  hold?: { key: "Meta" | "Control"; type: "keydown" | "keyup" };
+  /** A key that the card had no use for. Then nothing else is here. */
+  key?: { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; repeat: boolean };
   /** How long ago the press was, in milliseconds. */
   age: number;
   /** The link under the press. `direct` then says that a pointer went down and up on that link. */

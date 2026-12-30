@@ -162,7 +162,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     };
     requestAnimationFrame(tick);
   });
-  await page.keyboard.press('s');
+  await page.keyboard.press('ArrowRight');
   await expect(title).toHaveText(next.title);
   await expect(first.locator('[data-accept]')).toBeVisible();
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
@@ -252,7 +252,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     requestAnimationFrame(tick);
   });
   try {
-    await page.keyboard.press('s');
+    await page.keyboard.press('ArrowRight');
     await expect(reviewFront(page).locator('[data-review-return]')).toBeVisible();
     await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
   } finally {
@@ -493,7 +493,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await settleAnimations(page);
   await captureSuccess(page, 'late-parts-4-replied.png');
   // The question is the top part now. The key does not approve the proposal below it.
-  await expect(front.locator('.review-keys')).not.toContainText('send back');
+  await expect(front.locator('.review-keys')).not.toContainText('decide');
   await page.keyboard.press('ControlOrMeta+Enter');
   await expect(page.locator('[data-ceiling-picker-choice]:visible')).toHaveCount(0);
   await question.locator('[data-review-ask-choice="Composer"]').click();
@@ -503,7 +503,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await expect(question).toHaveCount(0);
   await expect(page.locator('[data-deck-part][data-deck-leaving]')).toHaveCount(0);
   await expect(accept).toBeVisible();
-  await expect(front.locator('.review-keys')).toContainText('send back');
+  await expect(front.locator('.review-keys')).toContainText('decide');
 
   // A form in a late proposal gives its answer to the decision, while a message still stands above it.
   const form = await reviewTicket(server, String(project.id), 'Late form');

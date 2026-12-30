@@ -40,7 +40,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await page.setViewportSize({ width: 1280, height: 800 });
   const title = () => page.locator(`${CARD} .review-ticket-title`).first();
   const shot = async (name: string) => { if (SHOTS) await page.waitForTimeout(1200); if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
-  const skip = async () => { const was = await title().textContent(); await page.keyboard.press('s'); await expect(title()).not.toHaveText(was ?? ''); };
+  const skip = async () => { const was = await title().textContent(); await page.keyboard.press('ArrowRight'); await expect(title()).not.toHaveText(was ?? ''); };
 
   const text = async () => ((await title().textContent()) ?? '').trim();
   const first = await text();
@@ -66,7 +66,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(2);
   await startReviewNew(page);
   await expect(title()).toHaveText(third);
-  await page.keyboard.press('s');
+  await page.keyboard.press('ArrowRight');
   await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toBeVisible();
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('3 skipped');
   await expect(reviewFront(page).locator('[data-review-return="new"]')).toHaveCount(0);
@@ -88,15 +88,17 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(title()).toHaveText(first);
   await shot('4-changed-item-is-new-again');
 
-  await page.keyboard.press('Shift+S');
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.type('Review skipped');
+  await page.keyboard.press('Enter');
   await expect(page.locator(`${TOP_LINE} [data-review-pass]`).first()).toHaveText('Review new');
   await expect(title()).not.toHaveText(first);
   await shot('5-skipped-pass-band-button');
-  await page.keyboard.press('s');
+  await page.keyboard.press('ArrowRight');
   await expect(title()).not.toHaveText(first);
-  await page.keyboard.press('s');
+  await page.keyboard.press('ArrowRight');
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('1 new, 2 skipped');
-  await expect(reviewFront(page).locator('[data-review-return="new"]')).toHaveText('Review new');
+  await expect(reviewFront(page).locator('[data-review-return="new"]')).toHaveAccessibleName('Review new');
   await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toHaveText('Review skipped');
   await expect.poll(() => seamColour(page)).toBe('colour-steel-lit');
   await shot('6-final-both-buttons');
@@ -118,7 +120,7 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await startReviewNew(other);
   await other.locator('[data-review-card][data-review-loaded="true"]').first().waitFor();
   await settleAnimations(other);
-  await other.keyboard.press('s');
+  await other.keyboard.press('ArrowRight');
   await expect(reviewFront(other).locator('[data-review-final-status]')).toContainText('3 skipped');
   await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(3);
   await expect(title()).toHaveText(first);
@@ -255,7 +257,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
       await expect(cards.filter({ hasText: behindTheFile })).toHaveCount(1);
     }
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.keyboard.press('s');
+    await page.keyboard.press('ArrowRight');
   };
   await arrivesWhileOpen(page, server, conversation, ticket, `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md) again.`);
   await page.reload();
@@ -274,7 +276,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   const readOnItsPage = async (text: string) => {
     await startReviewNew(page);
     await expect(page.locator(FRONT).getByText(text)).toBeVisible();
-    await page.keyboard.press('o');
+    await page.keyboard.press('ControlOrMeta+o');
     await page.locator('[data-conversation-expand]').first().click();
     await expect.poll(async () => latestSequence(await api.get(server, '/api/review/queue'), conversation), { timeout: WAIT_MS }).toBe(0);
   };
