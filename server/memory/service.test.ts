@@ -288,11 +288,11 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     working_text: () => working_text,
   } as unknown as MemoryServiceOptions);
   let reads = 0;
-  const brings = (moment: Talk['moment']) =>
+  const brings = (moment: Talk['moment'], turns: Talk['turns'] = []) =>
     memory
       .bring(() => {
         reads++;
-        const talk = { conversation_id: 'c', moment, turns: [], brought: [], brought_today: [] };
+        const talk = { conversation_id: 'c', moment, turns, brought: [], brought_today: [] };
         return { caller: CHIEF, talk, still_has: [] };
       })
       .then((brought) => brought?.text ?? null);
@@ -335,13 +335,18 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     expect(reads).toBe(0);
     expect(folder.read_choices()?.saves_during_chat).toBe(false);
     choose({ brings_at_start: false, brings_with_messages: false, saves_during_chat: true });
-    for (const notice of await all()) expect(notice).toContain('get_memory_settings');
+    const chat = () => brings('message', [{ by: 'user', text: 'I prefer June.' }]);
+    expect(await chat()).toContain('get_memory_settings');
+    expect(await chat()).toMatch(
+      /correction-pipeline.*correct.*forget.*revert_version.*restore_page/,
+    );
+    expect(await brings('message', [{ by: 'assistant', text: 'A draft.' }])).toBeNull();
     memory.importing = true;
     memory.import_read_only = true;
     expect(await all()).toEqual([null, null, null]);
     memory.importing = false;
     memory.import_read_only = false;
-    expect(await brings('message')).toContain('signal-detector');
+    expect(await chat()).toContain('signal-detector');
     choose({});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     hangs = true;

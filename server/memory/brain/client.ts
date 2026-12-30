@@ -26,7 +26,11 @@ export class GBrainClient {
       const response = await fetch(`${this.#address}/token`, {
         method: 'POST',
         signal,
-        body: new URLSearchParams({ grant_type: 'client_credentials', ...this.#login }),
+        body: new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: this.#login.client_id,
+          client_secret: this.#login.client_secret,
+        }),
       });
       if (!response.ok) throw new Error(`GBrain gave no pass: ${await response.text()}`);
       const pass = (await response.json()) as { access_token: string; expires_in: number };

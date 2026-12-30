@@ -36,15 +36,6 @@ test('slow cards leave the pages, and an unsure GBrain brings nothing', async ()
     pages: 0,
     text: expect.stringContaining('query for questions'),
   });
-  expect(
-    (
-      await bring_pages(
-        async () => ({ is_error: false, text: '{"pages":[]}', notices: [] }),
-        talk,
-        false,
-      )
-    )?.text,
-  ).toMatch(/correction-pipeline.*correct.*forget.*revert_version.*restore_page/);
   expect(asked).toEqual([
     [
       'volunteer_context',

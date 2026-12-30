@@ -319,6 +319,9 @@ test('a note has only the words of the User, and work that failed is done later'
   }
   expect(visible.filter((text) => clean_text(text) !== text)).toEqual([]);
   const key = hidden[0]!;
+  for (const name of ['correct', 'forget', 'revert_version']) {
+    expect(clean_write(name, { reason: key })).toEqual({ reason: 'NAME_API_KEY=[secret removed]' });
+  }
   expect(clean_write('edit_page', { edits: [{ old_text: key, new_text: key }] })).toEqual({
     edits: [{ old_text: key, new_text: 'NAME_API_KEY=[secret removed]' }],
   });
