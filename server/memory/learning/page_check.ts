@@ -1,3 +1,4 @@
+import { AGENT_FOLDERS } from '../brain/page_types.ts';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
 import type { MemoryTools } from '../agents/tools.ts';
@@ -177,6 +178,8 @@ function wrong_changes(
   return wrong;
 }
 
+export const native_page = (slug: string) =>
+  AGENT_FOLDERS.some((prefix) => slug.startsWith(prefix));
 const links = (slug: string) => slug.startsWith('taste/links/');
 const available = (slug: string) =>
   guides(slug) && !slug.includes(IS_JOINED) && /^[-a-z0-9_]+(?:\/[-a-z0-9_]+)+$/.test(slug);
