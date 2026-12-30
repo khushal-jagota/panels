@@ -1,10 +1,12 @@
 <script lang="ts">
+  import type { ChatExports } from "../../../../server/memory/contracts";
   import { readChatExport, type ExportChat } from "../../lib/memory/chatExport";
   import { mutateJson } from "../../lib/mutate";
   import { errorMessage } from "../../lib/ui";
   import SettingsSection from "../settings/SettingsSection.svelte";
   import Button from "../Button.svelte";
 
+  let { formats }: { formats: ChatExports } = $props();
   type Preview = { confirmation: string; planned: number; pages: number; removed: number; redactions: number; destinations: string[] };
   type Receipt = { imported: number; unchanged: number; remaining: number; pending: number };
   let file = $state<HTMLInputElement>();
@@ -28,7 +30,7 @@
     try {
       const chats = await readChatExport(exportFile);
       if (!chats.length) throw new Error("No conversations found in this export.");
-      if (chats.some(chat => chat.format !== chats[0].format)) throw new Error("Choose one provider’s export at a time.");
+      if (chats.some(chat => chat.layout !== chats[0].layout)) throw new Error("Choose one provider’s export at a time.");
       rows = chats;
     } catch (error) {
       message = error instanceof SyntaxError ? "This export is not valid JSON." : errorMessage(error);
@@ -40,7 +42,7 @@
     try {
       const result = await mutateJson<Preview | Receipt>("/api/memory/chats", {
         method: "POST", limitMs: 1_230_000,
-        body: { chats: checked.map(i => rows[i].row), format: rows[0].format, confirmation: preview?.confirmation }
+        body: { chats: checked.map(i => rows[i].row), format: formats[rows[0].layout].format, confirmation: preview?.confirmation }
       });
       if ("confirmation" in result) preview = result;
       else {
@@ -54,7 +56,7 @@
   }
 </script>
 
-<SettingsSection title="Old chats" note="Choose a ChatGPT or Claude export. Only the chats you select go to this home for preview. Nothing syncs automatically.">
+<SettingsSection title="Old chats" note="Choose a {formats.mapping.label} or {formats.chat_messages.label} export. Only the chats you select go to this home for preview. Nothing syncs automatically.">
   <div class="chats">
     <input hidden type="file" accept=".json,.zip" bind:this={file} onchange={event => {
       const selected = event.currentTarget.files?.[0];
@@ -63,7 +65,7 @@
     }} />
     <div class="actions">
       <Button disabled={!!busy} onclick={() => file?.click()}>Choose export</Button>
-      {#if rows.length}<span>{name} · {rows[0].format === "chatgpt" ? "ChatGPT" : "Claude"}</span>{/if}
+      {#if rows.length}<span>{name} · {formats[rows[0].layout].label}</span>{/if}
     </div>
     {#if rows.length}
       <div class="actions">

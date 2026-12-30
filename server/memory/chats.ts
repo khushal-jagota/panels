@@ -1,3 +1,4 @@
+import type { CHAT_EXPORTS } from '../drivers/built_in.ts';
 import { createHash } from 'node:crypto';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
@@ -5,7 +6,7 @@ import { clean_record } from './secrets.ts';
 import { with_media_file } from './brain/media.ts';
 import type { GBrain } from './brain/gbrain.ts';
 
-export type ChatFormat = 'chatgpt' | 'claude-export';
+export type ChatFormat = (typeof CHAT_EXPORTS)[keyof typeof CHAT_EXPORTS]['format'];
 export interface ChatSelection {
   format: ChatFormat;
   chats: Record<string, unknown>[];
@@ -93,7 +94,7 @@ export async function selected_chats(
         (format === 'chatgpt' ? is_record(chat.mapping) : Array.isArray(chat.chat_messages)),
     )
   )
-    throw new PlannerError('validation', 'Choose conversations from a ChatGPT or Claude export.');
+    throw new PlannerError('validation', 'Choose conversations from one supported export.');
   const cleaned = clean_record(chats);
   const digest = createHash('sha256')
     .update(JSON.stringify([format, cleaned]))

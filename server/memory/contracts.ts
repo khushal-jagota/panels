@@ -212,7 +212,9 @@ export interface PastLoad {
   kept: string[];
   stages_without_lessons?: string[];
 }
+export type ChatExports = Record<'mapping' | 'chat_messages', { label: string; format: string }>;
 export interface MemoryPage extends MemoryView {
+  readonly chat_exports: ChatExports;
   readonly past?: PastLoad[];
   readonly learning: LearningView;
 }

@@ -407,6 +407,10 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       return { statusCode, activity, problem };
     };
     expect(await change_memory({})).toEqual({ statusCode: 200, activity: 'on', problem: null });
+    expect((await app.inject('/api/memory')).json().chat_exports).toEqual({
+      mapping: { label: 'ChatGPT', format: 'chatgpt' },
+      chat_messages: { label: 'Claude', format: 'claude-export' },
+    });
     const preview = await app.inject({ method: 'POST', url: '/api/memory/voice', payload: voice });
     expect(preview.json()).toEqual({ preview: 'Shared with staff' });
     expect(saved).toBe('');

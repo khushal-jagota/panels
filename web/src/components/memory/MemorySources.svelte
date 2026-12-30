@@ -83,7 +83,7 @@
 
 {#if setup}<div class="memory-card">{@render rows()}</div>
 {:else}<SettingsSection title="Learn from these accounts" note={WHAT_IT_LEARNS}>{@render rows()}</SettingsSection>{/if}
-{#if !setup && memory.data?.activity === "on"}<VoiceNote /><OldChats />{/if}
+{#if !setup && memory.data?.activity === "on"}<VoiceNote /><OldChats formats={memory.data.chat_exports} />{/if}
 {#if memory.data}<MacSourceSheet bind:this={macSheet} view={memory.data} changed={() => memory.refetch()} />{/if}
 
 <style>

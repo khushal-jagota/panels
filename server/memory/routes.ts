@@ -1,3 +1,4 @@
+import { CHAT_EXPORTS } from '../drivers/built_in.ts';
 import type { ChatSelection } from './chats.ts';
 import type { VoiceNote } from './voice.ts';
 import { file_part, requested_part } from '../files/routes.ts';
@@ -119,6 +120,7 @@ export function create_memory_routes({
     const view = async () => ({
       ...(await memory.view()),
       learning: learning.view(),
+      chat_exports: CHAT_EXPORTS,
       past: past?.view(),
     });
     app.get('/memory', view);
@@ -134,7 +136,7 @@ export function create_memory_routes({
             additionalProperties: false,
             required: ['format', 'chats'],
             properties: {
-              format: { enum: ['chatgpt', 'claude-export'] },
+              format: { enum: Object.values(CHAT_EXPORTS).map(({ format }) => format) },
               chats: {
                 type: 'array',
                 minItems: 1,
