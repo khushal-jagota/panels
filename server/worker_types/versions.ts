@@ -140,8 +140,15 @@ export function keep_versions(
     else add_version(tx, worker_type, stage.id, version, now, text_of(stage), change);
     follow_locks(tx, worker_type, before, stage);
     // The memory wrote the waiting text from the old one, so using it would undo this change.
-    if (change?.by.kind !== 'memory' && read_stage_learning(tx, worker_type, stage.id).waiting)
+    if (change?.by.kind !== 'memory' && read_stage_learning(tx, worker_type, stage.id).waiting) {
       write_waiting_guidance(tx, worker_type, stage.id, null);
+      // A hand edit invalidates the draft, even if it adds no new evidence.
+      tx.run(
+        `INSERT OR REPLACE INTO learning_work(kind,subject_id,moment,state,next_try_at,created_at,updated_at)
+         VALUES('guidance',?,?,'read',0,?,?)`,
+        [`${worker_type}/${stage.id}`, `replace:${version}:${now}`, now, now],
+      );
+    }
   }
 }
 /** The lock of a question stays on it when somebody changes its words. */

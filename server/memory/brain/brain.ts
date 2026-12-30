@@ -1,4 +1,5 @@
 import type { ReadPicture } from './media.ts';
+import { search_answer } from './stage_results.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -203,7 +204,8 @@ export class Brain {
     const { agents_client, stopping } = this.#ready();
     if (!AGENT_COMMANDS.includes(name))
       throw new PlannerError('not_found', 'There is no such command');
-    return agents_client.use(name, input, stopping.signal);
+    const result = await agents_client.use(name, input, stopping.signal);
+    return ['query', 'search', 'search_exact'].includes(name) ? search_answer(result) : result;
   }
   /** On every page. */
   async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {

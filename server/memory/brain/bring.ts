@@ -1,3 +1,4 @@
+import { stage_results } from './stage_results.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../../worker_types/guidance.ts';
 import type { BroughtPages, MemoryCommandAnswer, Talk } from '../contracts.ts';
 
@@ -37,7 +38,7 @@ async function general_pages(
     ...(talk.brought.length ? { prior_context: talk.brought.join('\n\n') } : {}),
     session_id,
   });
-  const pages = suggested;
+  const pages = stage_results(suggested);
   if (pages.length === 0) return null;
   const list = pages
     .map(
