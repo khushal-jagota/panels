@@ -84,6 +84,17 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   expect(answersIn(scope).text).toBe(text.replace("One\n  Two", "Three"));
   close();
 
+  // The page marks the pressed button itself, before Regular Staff hears the press.
+  const own = "proposal:t_1:options:1";
+  close = await open(own, `<form data-answers><button name="Size" value="S" aria-pressed="true">S</button><button name="Size" value="L">L</button></form>`);
+  const sizes = [...document.querySelectorAll("button")];
+  for (const button of sizes) button.onclick = () => { for (const other of sizes) other.setAttribute("aria-pressed", String(other === button)); };
+  sizes[1]!.click();
+  await settle();
+  expect(answersIn(own).text).toBe("Answers in “Settings”:\n- Size: L");
+  close();
+  forgetAnswers(own);
+
   expect(noteWithAnswers("", text)).toBe(text);
 
   // The agent writes the same file again with another question under one of the old names.

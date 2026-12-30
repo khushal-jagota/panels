@@ -150,8 +150,10 @@ test('a committed append wakes an idle sender and shutdown retains a transient i
 test('transient HTTP and retry_later failures keep bounded backoff and real diagnostics', async () => {
   fake_time();
   let calls = 0;
+  let offline = false;
   const f = fixture(async (_, batch) => {
     calls++;
+    if (offline) throw new Error('offline');
     if (calls === 1) throw new ExecutorHttpError(502, 'bad_gateway', 'upstream unavailable');
     if (calls === 2) throw new ExecutorHttpError(503, 'unavailable', 'server busy');
     if (calls === 3)
@@ -187,6 +189,30 @@ test('transient HTTP and retry_later failures keep bounded backoff and real diag
       expect.stringContaining('retry_later: This item is still being saved; send it again'),
     ]),
   );
+
+  // The home returns during the 32-second wait. A wake must not send early or lose the item.
+  offline = true;
+  f.presence.accepted();
+  f.rows.push(row('restart', 2));
+  f.events.emit('pending');
+  await flush();
+  await vi.advanceTimersByTimeAsync(31_000);
+  await flush();
+  expect(calls).toBe(10);
+  offline = false;
+  await vi.advanceTimersByTimeAsync(9_000);
+  f.presence.accepted();
+  f.events.emit('pending');
+  await flush();
+  await vi.advanceTimersByTimeAsync(22_999);
+  await flush();
+  expect(calls).toBe(10);
+  expect(f.pending().map((item) => item.submission_id)).toEqual(['restart']);
+  await vi.advanceTimersByTimeAsync(1);
+  await flush();
+  expect(calls).toBe(11);
+  expect(f.pending()).toEqual([]);
+  expect(f.receipts.map((receipt) => receipt.id)).toEqual(['message', 'restart']);
   await f.stop();
 });
 
