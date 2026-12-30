@@ -36,7 +36,7 @@ struct ConversationSend: Codable, Sendable {
     var senderLabel = "You"
     var mode = "steer"
     var backendKey: String? = nil
-    /// The account of a new conversation. A conversation keeps its account.
+    /// An explicit account choice for this message. Omit to keep the current account.
     var accountId: String? = nil
     var model: String? = nil
     var reasoningEffort: String? = nil

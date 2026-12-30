@@ -1,6 +1,7 @@
 /** Reads finished work from the records of Regular Staff. A model has no part in who said what. */
 import { pages_of_event } from '../../conversation/message_pages/data.ts';
 import { page_file_id } from '../../shared/message_pages.ts';
+import { event_json } from '../../conversation/record/data/tool_results.ts';
 import { actor_name } from '../../agent_identity/data.ts';
 import { is_record } from '../../core/records.ts';
 import { proposal_text } from './files.ts';
@@ -294,11 +295,12 @@ function decision_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
 function troubles(sql: ReadSql, conversation_id: string): string[] {
   const steps = sql.all<{
     title: string | null;
-    detail: string | null;
+    sequence: number;
+    payload: string;
     failed: number;
     seconds: number;
   }>(
-    `SELECT json_extract(s.payload,'$.title') AS title, json_extract(f.payload,'$.detail') AS detail,
+    `SELECT json_extract(s.payload,'$.title') AS title, f.sequence,f.payload,
        json_extract(f.payload,'$.tool_call_status')='failed' AS failed, f.created_at-s.created_at AS seconds
      FROM conversation_events f JOIN conversation_events s ON s.conversation_id=f.conversation_id
        AND s.kind='tool_call_started'
@@ -308,7 +310,11 @@ function troubles(sql: ReadSql, conversation_id: string): string[] {
      ORDER BY f.sequence LIMIT ?`,
     [conversation_id, LONG_WAIT_SECONDS, TROUBLE_LIMIT],
   );
-  return steps.map(({ title, detail, failed, seconds }) => {
+  return steps.map(({ title, sequence, payload, failed, seconds }) => {
+    const detail = failed
+      ? JSON.parse(event_json(sql, { conversation_id, sequence }, 'tool_call_finished', payload))
+          .detail
+      : null;
     const step = clean_text(title ?? 'a step').slice(0, TROUBLE_TEXT);
     const wait = seconds > LONG_WAIT_SECONDS ? `, ${Math.round(seconds / 60)} minutes` : '';
     return failed

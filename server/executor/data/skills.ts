@@ -1,3 +1,4 @@
+import { MAX_ENVELOPE_BYTES } from '../configuration.ts';
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
@@ -14,6 +15,7 @@ export function read_canonical_skill_snapshot(
   sql: ReadSql,
   owner: ChildOwner,
   personal_skill_machine: string | null,
+  too_large?: string[],
 ): CanonicalSkillSnapshot {
   try {
     const sources = read_all_skill_sources(sql);
@@ -54,15 +56,22 @@ export function read_canonical_skill_snapshot(
       for (const row of sql.all<{
         name: string;
         source_text: string;
-        files: string;
+        files: string | null;
         shared_folder: string | null;
       }>(
-        'SELECT name,source_text,files,CASE WHEN source_machine=? THEN shared_folder END AS shared_folder FROM personal_skills ORDER BY name',
-        [personal_skill_machine],
+        `SELECT p.name,CASE WHEN i.byte_count>? THEN '' ELSE p.source_text END AS source_text,
+        CASE WHEN i.byte_count>? THEN NULL ELSE p.files END AS files,
+        CASE WHEN i.byte_count>? THEN NULL WHEN p.source_machine=? THEN p.shared_folder END AS shared_folder
+        FROM personal_skills p LEFT JOIN personal_skill_index i ON i.name=p.name ORDER BY p.name`,
+        [MAX_ENVELOPE_BYTES, MAX_ENVELOPE_BYTES, MAX_ENVELOPE_BYTES, personal_skill_machine],
       )) {
         if (typeof row.name !== 'string' || names.has(row.name.toLowerCase())) continue;
         try {
-          snapshot.sources.push(personal_source(row));
+          if (row.files === null) {
+            too_large?.push(row.name);
+            continue;
+          }
+          snapshot.sources.push(personal_source({ ...row, files: row.files }));
           names.add(row.name.toLowerCase());
         } catch {
           // A damaged personal copy stays in Settings and cannot veto a start.

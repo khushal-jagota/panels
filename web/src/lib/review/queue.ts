@@ -122,7 +122,7 @@ function partOf(card: ReviewQueueCard, entry: ReviewQueueEntry, page: Pick<Navig
   const { conversation_id } = card;
   if (card.kind === 'message') {
     const latest_sequence = Math.max(...entry.cards.flatMap((each) => each.kind === 'message' && each.conversation_id === conversation_id ? [each.sequence] : []));
-    return { review_item_type: 'message', id, title, waiting_since, ...page, conversation_id, sequence: card.sequence, latest_sequence };
+    return { review_item_type: 'message', id, title, waiting_since, ...page, conversation_id, sequence: card.sequence, sent_at_ms: card.sent_at_ms, latest_sequence };
   }
   const { ask_kind, request_id, pending_ask, also_waiting } = card;
   return { review_item_type: 'ask', id, title, waiting_since, ...page, conversation_id, ask_kind, request_id, pending_ask, also_waiting };

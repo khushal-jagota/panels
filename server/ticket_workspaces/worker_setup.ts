@@ -1,6 +1,10 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 
-export const WORKER_SETUP_STEPS = ['preparing_workspace', 'starting_worker'] as const;
+export const WORKER_SETUP_STEPS = [
+  'preparing_workspace',
+  'waiting_for_skills',
+  'starting_worker',
+] as const;
 export type WorkerSetupStep = (typeof WORKER_SETUP_STEPS)[number];
 export interface WorkerSetup {
   readonly step: WorkerSetupStep;
