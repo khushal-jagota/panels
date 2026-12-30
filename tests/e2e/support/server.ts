@@ -121,7 +121,7 @@ function spawnServer(entry: string, environment: Record<string, string>, logPath
   }
 }
 
-export async function startServer(options: ServerOptions = {}): Promise<ServerHandle> {
+export async function startServer(options: ServerOptions = {}, compileCache?: string): Promise<ServerHandle> {
   const started = performance.now();
   // The server refuses test databases outside the OS temporary folder.
   const root = mkdtempSync(join(tmpdir(), 'panels-browser-'));
@@ -129,10 +129,11 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
   const logPath = join(root, 'server.log');
   const environment = privateEnvironment(root);
   if (options.appRoot) environment.PLAN_APP_ROOT = options.appRoot;
+  const childEnvironment = () => compileCache ? { ...environment, NODE_COMPILE_CACHE: compileCache } : environment;
   const created = spawnSync(
     process.execPath,
     [join(REPO_ROOT, 'server/installation/database_main.ts'), dbPath],
-    { cwd: REPO_ROOT, env: environment, encoding: 'utf8' },
+    { cwd: REPO_ROOT, env: childEnvironment(), encoding: 'utf8' },
   );
   if (created.status !== 0)
     throw new Error(`database_main.ts failed (${created.status}): ${created.stderr}`);
@@ -162,7 +163,7 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
     ...options.environment,
   });
   const entry = options.host === 'test_host' ? 'server/test_host.ts' : 'server/main.ts';
-  const child = spawnServer(join(REPO_ROOT, entry), environment, logPath, listener);
+  const child = spawnServer(join(REPO_ROOT, entry), childEnvironment(), logPath, listener);
   // The listener descriptor belongs to this child alone.
   const { PLAN_SERVER_LISTENER_FD: _listener, ...shared } = environment;
   const handle: ServerHandle = { base, port, root, dbPath, logPath, environment: shared, process: child };
