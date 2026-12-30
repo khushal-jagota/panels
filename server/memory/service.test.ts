@@ -582,7 +582,10 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   const meeting = 'meetings/2026-03-04-quartz';
   const entities = ['people/mira', 'companies/quartz'];
   const sidecar = 'sources/' + meeting + '-transcript';
-  const notice = 'Sam could not be matched to one person.';
+  const unclear = { quote: 'Sam: Tomorrow.', question: 'Which Sam promised the sample?' };
+  const waiting = { question: 'Whose call was this?', waiting_for: ['Sam Red'] };
+  let blocked = false;
+  let changed: string[] = [];
   let transcript = '## Summary\nWaiting for the transcript';
   let revision = 'waiting';
   const dir = join(folder.root, 'meeting-ingestion');
@@ -608,6 +611,12 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
     });
     if (op === 'list_pages') {
       expect(synced).toHaveBeenCalledOnce();
+      if (data.source_id === 'default' && !data.where)
+        return ok(
+          changed
+            .filter((s) => s.startsWith(data.slug_prefix!))
+            .map((s) => ({ slug: s, source_id: 'default', updated_at_iso: 'later' })),
+        );
       if (data.source_id === 'default') {
         expect(data.slug_prefix).toBe('meetings/');
         expect([{ source_id: 'FF-47' }, { meeting_id: 'FF-47' }]).toContainEqual(data.where);
@@ -663,10 +672,17 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       }
       if (!use) {
         expect(commands).not.toContain('put_page');
+        if (blocked) return answer(waiting);
         return answer({
           verified: true,
           plan: transcript,
-          meetings: [{ slug: meeting, unresolved: [notice], entities }],
+          meetings: [
+            {
+              slug: meeting,
+              unresolved: transcript.includes(unclear.quote) ? [unclear] : [],
+              entities,
+            },
+          ],
         });
       }
       await expect(use('put_page', { slug: 'people/other' })).rejects.toThrow('Outside');
@@ -687,7 +703,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         slug: meeting,
         content:
           (source.startsWith('fireflies-') ? '---\nsource_id: FF-47\n---\n' : '') +
-          notice +
+          unclear.question +
           ' ' +
           transcript +
           ' ' +
@@ -727,7 +743,8 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   expect(agent).toHaveBeenCalledTimes(3);
   expect(pages.get(sidecar)).toBe(transcript);
   expect(pages.get(meeting)).toContain(sidecar);
-  expect(pages.get(meeting)).toContain(notice);
+  expect(pages.get(meeting)).toContain(unclear.quote);
+  expect(pages.get(meeting)).toContain(unclear.question);
   expect(pages.has('people/sam')).toBe(false);
   for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
   expect(writes.filter((w) => w === 'add_link')).toHaveLength(4);
@@ -739,6 +756,26 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   expect(pages.get(meeting)).toContain('green');
   expect(pages.get(sidecar)).toBe(transcript);
   for (const entity of entities) expect(pages.get(entity)).toContain('green');
+  expect(draft()).toBeUndefined();
+  // A meeting that cannot be filed at all waits without an end date for the person it names.
+  revision = 'third';
+  blocked = true;
+  agent.mockClear();
+  await sync();
+  expect(JSON.parse(readFileSync(join(dir, draft()!), 'utf8'))).toMatchObject(waiting);
+  expect(readFileSync(join(dir, draft()!), 'utf8')).not.toContain('expires');
+  changed = ['people/mira'];
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(1);
+  blocked = false;
+  changed = ['people/sam-red'];
+  pages.set('people/sam-red', '---\ntitle: Sam Red\n---\n');
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  // The cursor is past this meeting, so only its draft can bring it back.
+  changed = [];
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(4);
   expect(draft()).toBeUndefined();
   // The summary and the renamed full recording have the same provider ID.
   source = 'fireflies-old';
