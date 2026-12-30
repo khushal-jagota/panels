@@ -383,6 +383,7 @@ export function save_learned_guidance(
   database.write((tx) => write_waiting_guidance(tx, worker_type, stage_id, written));
   return 'waits';
 }
+export const quoted = (lines: readonly string[]) => lines.map((line) => `"${line}"`).join(', ');
 /** What the User locked stays, and a newer text that does not fit a lock waits next to it. */
 function put_into_use(
   database: Database,
@@ -401,10 +402,11 @@ function put_into_use(
   const others = written.review_questions.filter((one) => !kept.includes(one));
   const { learned: before, ...rest } = stage;
   const learned = guidance_locked ? before : written.learned;
+  const takes_back = written.hard_facts !== undefined && before !== undefined;
   const next: StageDefinition = {
     ...rest,
     ...(learned ? { learned } : {}),
-    instructions: written.hard_facts ?? stage.instructions,
+    instructions: guidance_locked ? stage.instructions : (written.hard_facts ?? stage.instructions),
     review_questions: [...kept, ...others].slice(0, Math.max(MAX_LEARNED_QUESTIONS, kept.length)),
   };
   const saved = save_worker_type_definition(
@@ -416,7 +418,11 @@ function put_into_use(
       author: null,
       change: {
         by: { kind: 'memory', id: '' },
-        reason: written.reason,
+        reason: !takes_back
+          ? written.reason
+          : guidance_locked
+            ? 'Only the questions changed, because the text is locked.'
+            : `${written.reason.replace(/[.\s]+$/, '')}. You took this back, so it went away: ${quoted(written.left_out ?? [])}`,
         problem: written.problem,
       },
     },
@@ -426,7 +432,7 @@ function put_into_use(
         tx,
         worker_type,
         stage_id,
-        guidance_locked && written.learned !== before ? written : null,
+        guidance_locked && (written.learned !== before || takes_back) ? written : null,
       ),
   );
   return saved.stages.find(({ id }) => id === stage_id)?.version ?? 1;

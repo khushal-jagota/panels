@@ -48,6 +48,7 @@ import type { MemoryService } from '../service.ts';
 import { WorkingTextStore } from '../working_text/store.ts';
 import { LearnedPages } from './pages.ts';
 import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
+import { original_lines } from './guidance.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
 import { filesRoot } from '../../files/logic/paths.ts';
@@ -1648,7 +1649,12 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     await close();
   }
   let significant = true;
-  const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
+  const written = {
+    guidance: 'Show the flow.',
+    questions: ['Is there a picture?'],
+    reason: 'New',
+    taken_back: [] as { line: number; lesson: string; limits: string }[],
+  };
   let while_it_writes = () => {};
   const first_answers: string[] = [];
   const learning = learning_with(async ({ size, text, use }) => {
@@ -1675,14 +1681,31 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       return {
         understanding: 'Across Workers, show the flow. [[lessons/coding/what-changes/flow]]',
         reason: significant ? 'Recurring issue' : 'Another example',
-        evidence: 'The diagram clarified the result.',
+        evidence: '- **2026-03-01** | The diagram clarified the result.',
         significant,
       };
     while_it_writes();
     while_it_writes = () => {};
     const guidance = first_answers.shift() ?? written.guidance;
     const used = ['lessons/coding/what-changes/flow'];
-    return { ...written, guidance, used, hard_facts: 'Use git.' };
+    const numbers = (words: RegExp) =>
+      [...text.matchAll(/^\[(\d+)\] (.*)$/gm)].flatMap(([, n, line]) =>
+        words.test(line!) ? [Number(n)] : [],
+      );
+    // One line is in no list.
+    const lists = {
+      keep: [],
+      in_paragraph: numbers(/By hand/),
+      // The second one loses a number, the third one has a line of the User, and the last one saves
+      // only two words.
+      shorter: [
+        { lines: numbers(/`git`/), rule: 'Use `git`.' },
+        { lines: numbers(/2 notes/), rule: 'Send 12.' },
+        { lines: numbers(/Stop there|Mine/), rule: 'M' },
+        { lines: numbers(/Stop there/), rule: 'Stop.' },
+      ],
+    };
+    return { ...written, guidance, used, ...lists };
   });
   const { database, pages, asked, work_after, options, texts } = learning;
   learning.write_for_managers('Talk softly.');
@@ -1769,6 +1792,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(last_question()).toContain('Across Workers, show the flow.');
   expect(last_question()).not.toContain('Bright colors.');
   expect(pages.get(overall)).toContain('Significant. Recurring issue');
+  expect(pages.get(overall)).toMatch(/\n- \*\*[-\d]+\*\* \| The diagram clarified the result\./);
   expect(pages.get(overall)).toContain('[[lessons/coding/what-changes/flow]]');
   const written_before = asked.filter(({ text }) =>
     text.startsWith('You rewrite the guidance'),
@@ -1803,7 +1827,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   const read_text = () => ({ needs_what_changes: learned().waiting! });
   const first_text = read_text();
-  edit({ instructions: 'By hand. ankle ached' });
+  edit({ instructions: 'Mine. By hand. ankle ached' });
   expect(learned().waiting).toBeNull();
   await work_after();
   expect(learned().waiting?.learned).toBe('Show the flow.');
@@ -1811,15 +1835,22 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     asked.filter(({ text }) => text.startsWith('Update the overall understanding')),
   ).toHaveLength(before_restart);
   use_learned_guidance(database, 'coding', {}, options());
-  expect(stage()).toMatchObject({ instructions: 'By hand. ankle ached', version: 2 });
-  while_it_writes = () => edit({ instructions: 'By hand, again.' });
+  expect(stage()).toMatchObject({ instructions: 'Mine. By hand. ankle ached', version: 2 });
+  while_it_writes = () =>
+    edit(
+      {
+        instructions:
+          'By hand, again. Be clear.\n\n- Work well. You must always use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
+      },
+      { kind: 'manager', id: 'm_garden' },
+    );
   await work_after(DAY);
   expect(
     [...pages.entries()]
       .filter(([slug]) => slug.startsWith('guidance/'))
       .map(([, page]) => page)
       .join(''),
-  ).toContain('By hand. ankle ached');
+  ).toContain('Mine. By hand. ankle ached');
   await work_after(DAY);
   expect(learned().waiting?.learned).toBe('Show the flow.');
   expect(
@@ -1833,15 +1864,26 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   const older = { needs_what_changes: { ...first_text.needs_what_changes, learned: 'Older.' } };
   expect(() => use_learned_guidance(database, 'coding', older, options())).toThrow('newer text');
+  expect(last_question()).toContain('it misses 2\n');
+  expect(last_question()).toContain('the User wrote an old line');
+  expect(last_question()).not.toContain('stands in two of them');
+  // What the User wrote stays, also when the writer forgets it. The User sees each other line that
+  // the new text rewords or that goes away before the yes, also one that the writer forgot.
+  expect(learned().waiting).toMatchObject({
+    hard_facts: '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
+    shorter: [{ rule: 'Use `git`.', lines: ['You must always use `git`.'] }],
+    in_paragraph: ['By hand, again.'],
+    left_out: ['Be clear.', 'Work well.'],
+  });
   use_learned_guidance(database, 'coding', read_text(), options());
   expect(stage()).toMatchObject({
     learned: 'Show the flow.',
-    instructions: 'Use git.',
+    instructions: '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
     version: 4,
   });
   // The Worker reads the learned text with its limit, before the rules that somebody wrote.
   expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
-    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+Use git\./,
+    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+- Use `git`\.\n- Send 2 notes to Ann\.\n- Stop there then\. Mine\./,
   );
 
   await work_after(DAY);
@@ -1886,6 +1928,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
   written.guidance = 'Another text.';
+  // A lesson with no words of the User takes no hard fact away.
+  const FLOW = 'lessons/coding/what-changes/flow';
+  written.taken_back = [{ line: 1, lesson: FLOW, limits: 'nothing' }];
   add_invented_ticket(
     database,
     ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Again no flow.' }] }),
@@ -1899,7 +1944,23 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     /User wrote: \n- Draw it by hand\.\n- My own question\?\n\n## What the User removed: \n(- .*\n)+- Show the flow\./,
   );
   expect(stage().learned).toBe('My own line. Draw it by hand.');
+  expect(last_question()).toContain('no lesson of the User has that address: [1]');
   expect(learned().waiting).toMatchObject({ learned: 'Another text.' });
+  expect(learned().waiting).not.toHaveProperty('left_out');
+  // With the words of the User it can, but a locked text keeps its facts until the User lets the new one in.
+  pages.set(FLOW, lesson('No git.', quiet));
+  add_invented_ticket(
+    database,
+    ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Still no flow.' }] }),
+  );
+  await work_after(60);
+  await work_after(DAY);
+  await work_after(DAY);
+  expect(stage().instructions).toBe(
+    '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
+  );
+  expect(learned().waiting).toMatchObject({ left_out: ['Use `git`.'] });
+  written.taken_back = [];
 
   // The User goes back to an older version, and no Worker gets the newer text any more.
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: false });
@@ -1977,6 +2038,60 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   use_learned_guidance(database, 'coding', read_text(), options());
   await learns(`${OLD} Say why. Keep it small.`);
   expect(stage().learned).toBe(`${OLD} Say why. Keep it small.`);
+
+  // A later text goes live by itself. It takes away what the User took back, but not their own line.
+  // The other lines stay word for word, also a secret that the writer never sees.
+  const facts =
+    'Head.\n\n- Use git. Drop it.\n- Open it.\n\nPara one.\nSet API_KEY=abc12345 first. Mine.';
+  edit({ instructions: facts }, { kind: 'chief', id: 'chief' });
+  const with_all = stage();
+  const takes = (limits: string) => {
+    written.taken_back = [3, 5, 7, 9].map((line) => ({ line, lesson: `[[${FLOW}]]`, limits }));
+  };
+  const key = 'Use it.\n-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\nStop.';
+  expect(original_lines(key)).toMatchObject([
+    { text: key, shown: expect.not.stringMatching(/abc/) },
+  ]);
+  // A line that limits what an agent may do waits for the User.
+  takes('releases');
+  await learns(`${OLD} Say it.`);
+  expect(last_question()).toContain('API_KEY=[secret removed] first.');
+  expect(last_question()).not.toContain('abc12345');
+  expect(stage()).toEqual(with_all);
+  expect(learned().waiting).toMatchObject({
+    reason: 'It takes a limit away: "Drop it.", "Para one."',
+    left_out: ['Drop it.', 'Para one.'],
+  });
+  // A locked text keeps the line and says so, also when the paragraph is the same.
+  takes('nothing');
+  change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
+  await learns(with_all.learned!);
+  expect(stage()).toEqual(with_all);
+  expect(learned().waiting).toMatchObject({ left_out: ['Drop it.', 'Para one.'] });
+  while_it_writes = () => written.questions.push('New?');
+  await learns(with_all.learned!);
+  expect(stage().instructions).toBe(facts);
+  expect(learned().versions[0]!.reason).toBe(
+    'Only the questions changed, because the text is locked.',
+  );
+  expect(learned().waiting).toMatchObject({ left_out: ['Drop it.', 'Para one.'] });
+  change_guidance_lock(database, 'coding', { stage: stage().id, locked: false });
+  const before_it_goes = stage();
+  await learns(`${OLD} No para.`);
+  written.taken_back = [];
+  expect(stage().instructions).toBe(facts.replace(' Drop it.', '').replace('Para one.\n', ''));
+  expect(learned().versions[0]!.reason).toBe(
+    'New. You took this back, so it went away: "Drop it.", "Para one."',
+  );
+  go_back_to_version(
+    database,
+    'coding',
+    { stage: stage().id, version: before_it_goes.version! },
+    { ...options(), by: OWNER },
+  );
+  expect(stage()).toMatchObject({ ...before_it_goes, version: before_it_goes.version! + 2 });
+  await learns(`${OLD} Start small.`);
+  use_learned_guidance(database, 'coding', read_text(), options());
 
   // One empty answer after a wrong one takes nothing away.
   const kept = stage();
