@@ -645,7 +645,8 @@ async function child_with_named_results(
   return { ...live, prompt_uuids, result };
 }
 
-it('requests a written handover only on the first refusal of transferred history', async () => {
+// A refused transfer needs one handover. Later failures must never repeat the prompt.
+async function check_transferred_history_refusal() {
   const { child, prompt, prompt_uuids, result, turn_endings } = await child_with_named_results(
     'account-handover',
     {},
@@ -662,7 +663,7 @@ it('requests a written handover only on the first refusal of transferred history
   } finally {
     await child.stop();
   }
-});
+}
 
 // The old mapper test could not see a new turn or a stop that Claude accepted without
 // removing the task. Exercise both through the existing SDK client and native snapshots.
@@ -814,6 +815,7 @@ function check_account_limits(): void {
 // and the real answer then ran with no turn open, so Regular Staff dropped it.
 it('ends a resumed turn on the result for its prompt, not on the CLI result before it', async () => {
   check_account_limits();
+  await check_transferred_history_refusal();
   const { child, prompt, deliver, turn_endings, reported, prompt_uuids, result } =
     await child_with_named_results('resume-own-turn');
   await prompt(1, 'low');
