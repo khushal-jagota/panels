@@ -1,3 +1,4 @@
+import WebKit
 import SwiftUI
 import SwiftUIWebBrowser
 
@@ -12,10 +13,12 @@ struct RegularPreview: BrowserApp {
                     NavigationLink("Settings", value: AppRoute.settings)
                     NavigationLink("Review", value: AppRoute.review)
                     NavigationLink("Task types", value: AppRoute.settingsPage(.workerTypes))
+                    NavigationLink("Sealed page test", value: AppRoute.sealed)
                 }.navigationTitle("Regular Staff")
                     .navigationDestination(for: AppRoute.self) { route in
                         switch route {
                         case .settings: SettingsView()
+                        case .sealed: SealedBrowserPage("<p>Lake poster proof</p>").frame(width: 300, height: 160)
                         case .settingsPage(.appearance): AppearanceSettingsView()
                         case .settingsPage(.workerTypes): WorkerTypesView()
                         case .settingsPage(.workerType(let name)): WorkerTypeView(workerType: name)
@@ -40,6 +43,6 @@ enum SettingsPage: Hashable {
     case workerType(String), workerTypeStage(type: String, stage: String?), skill(String)
 }
 enum AppRoute: Hashable {
-    case review, usage, vps, settings, updates, devices, settingsPage(SettingsPage)
+    case review, sealed, usage, vps, settings, updates, devices, settingsPage(SettingsPage)
 }
 @Observable final class Routes { var path: [AppRoute] = [] }

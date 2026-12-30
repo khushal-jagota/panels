@@ -3,16 +3,19 @@ const fs=require('node:fs');
 (async()=>{
  const browser=await chromium.launch({executablePath:'/home/vps/.cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell',args:['--disable-dev-shm-usage']})
  try {
- const p=await browser.newPage({viewport:{width:402,height:874}})
+ const p=await browser.newPage({viewport:{width:402,height:874},deviceScaleFactor:3})
  p.on('pageerror',e=>console.log(e.message.slice(0,200)))
  p.on('console',m=>{if(['warning','error'].includes(m.type()))console.log(m.text().slice(0,170))})
  p.setDefaultTimeout(2800)
  await p.goto('http://127.0.0.1:48474/')
  await p.waitForTimeout(1000)
  const capture=async (name)=>{
+ await require('./layout.cjs')(p,name)
+ await require('./measure.cjs')(p,name)
  console.log(name,(await p.locator('body').innerText()).slice(0,380))
  fs.writeFileSync('../build-cache/'+name+'.html',await p.content())
  await p.screenshot({path:'../build-cache/'+name+'.png'})
+ await p.screenshot({path:'../build-cache/'+name+'1.png',scale:'css'})
  }
  await capture('home')
  for(const action of process.argv.slice(2)){
@@ -23,6 +26,7 @@ const fs=require('node:fs');
  else await p.getByText(label,{exact:true}).first().click()
  await p.waitForTimeout(700)
  await capture(name)
+ if(name==='sealed')console.log(await p.locator('iframe').evaluate(f=>[f.sandbox.value,f.contentDocument===null,f.srcdoc.slice(0,100)]),await p.frameLocator('iframe').locator('body').innerText())
  if(name==='appearance')console.log(await p.getByText('Theme',{exact:true}).first().evaluate(e=>{ const r=document.createRange(); r.selectNodeContents(e);const s=getSelection();s.removeAllRanges();s.addRange(r);return [s.toString(),getComputedStyle(e).userSelect] }))
  }
  }finally{await browser.close()}

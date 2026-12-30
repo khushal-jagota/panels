@@ -50,7 +50,7 @@ enum MenuOrder { case fixed }
 enum SectionSpacing { case compact }
 extension View {
     func menuOrder(_ order: MenuOrder) -> Self { self }
-    func listSectionSpacing(_ spacing: SectionSpacing) -> Self { self }
+    func listSectionSpacing(_ spacing: SectionSpacing) -> some View { accessibilityIdentifier("compact-groups") }
 }
 struct FormattedTextEditor: View {
     @Binding var source: String

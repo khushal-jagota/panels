@@ -10,3 +10,4 @@ More/WorkerTypes/WorkerTypeRecord.swift
 More/WorkerTypes/WorkerTypeEditor.swift
 More/WorkerTypes/WorkerTypeStageView.swift
 Conversation/Views/ConversationModelSheet.swift
+Pictures/Logic/PictureSize.swift

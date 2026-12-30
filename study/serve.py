@@ -20,7 +20,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type',mimetypes.guess_type(name)[0] or 'text/plain; charset=utf-8')
         self.send_header('Cache-Control','no-store')
         self.send_header('X-Content-Type-Options','nosniff')
-        self.send_header('Content-Security-Policy',"connect-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; form-action 'none'; base-uri 'none'")
+        self.send_header('Content-Security-Policy',"connect-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; form-action 'none'; base-uri 'self'")
         self.end_headers()
         if name=='index.html':
             self.wfile.write(path.read_bytes().replace(b'</head>', b'<link rel="stylesheet" href="preview.css"><script defer src="preview.js"></script></head>'))
