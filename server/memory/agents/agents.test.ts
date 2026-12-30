@@ -272,7 +272,16 @@ test('an agent that works in the memory has only the commands and the skills', a
     expect(await call('read_skill', { path: 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' })).toMatchObject(
       ok(expect.stringContaining('Compiled Truth + Timeline')),
     );
+    const guide = 'docs/guides/search-modes.md';
+    expect(await call('read_skill', { path: 'docs/guides.txt' })).toMatchObject(
+      ok(expect.stringContaining(guide)),
+    );
+    expect(await call('read_skill', { path: guide })).toMatchObject(
+      ok(expect.stringContaining('# Search Modes')),
+    );
     for (const path of [
+      'docs/guides/setup.md',
+      'docs/guides/../guides/search-modes.md',
       'docs/../secret',
       '../secret',
       'skills/../../secret',
