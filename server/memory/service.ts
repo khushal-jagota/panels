@@ -296,12 +296,7 @@ export class MemoryService {
     if (name === 'get_raw_data') this.#admit_original(caller, input);
     const command = this.#options.brain.use(name, input);
     const answer = await (read_only ? command : this.#track_write(command));
-    if (
-      !answer.is_error &&
-      name === 'get_page' &&
-      is_record(input) &&
-      /^(taste|how-we-work|in-projects|lessons)\//.test(String(input.slug))
-    )
+    if (!answer.is_error && name === 'get_page')
       return { ...answer, notices: [...answer.notices, LEARNED_GIVES_NO_RIGHT] };
     return answer;
   }

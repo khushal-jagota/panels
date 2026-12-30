@@ -211,26 +211,7 @@ async function read_pieces(messages: readonly Message[], ask: Ask): Promise<Writ
   const text = framed_question(question(code), texts.join('\n\n'), '{"pieces":');
   return read_writers(await ask(text), number);
 }
-/** Who wrote each shown piece, when two readings say the same. */
-async function read_twice(messages: readonly Message[], ask: Ask): Promise<Writer[]> {
-  if (!messages.some(({ shown }) => shown.size)) return [];
-  const first = await read_pieces(messages, ask);
-  if (!first.includes('person')) return first;
-  const read_again = () =>
-    read_pieces(messages, ask).catch((error: unknown): null => {
-      // An agent that did not answer at all is asked again later, with the whole work.
-      if (!(error instanceof NoClearAnswer)) throw error;
-      return null;
-    });
-  // One wrong count would take away the words of a whole day.
-  const second = (await read_again()) ?? (await read_again()) ?? [];
-  return first.map((by, at) => (by === second[at] ? by : 'unsure'));
-}
-/**
- * The pieces of each message. Only a piece that two readings give to the person counts as theirs.
- * An unclear second reading is asked for once more, and after another unclear one no word counts.
- * Without a clear first one, or if the agent does not answer, this throws and the work waits.
- */
+// A failed reading leaves the work queued.
 export async function who_wrote(
   said: readonly Said[],
   ask: Ask,
@@ -247,7 +228,9 @@ export async function who_wrote(
   });
   const found: Piece[][] = [];
   for (const together of in_questions(messages)) {
-    const read = (await read_twice(together, ask)).values();
+    const read = (
+      together.some(({ shown }) => shown.size) ? await read_pieces(together, ask) : []
+    ).values();
     for (const { text, pieces, repeated, shown } of together) {
       const agreed = pieces.map((_, at) => (shown.has(at) ? read.next().value! : 'unsure'));
       const in_lines = doubt_in_lines(pieces, agreed, repeated);
