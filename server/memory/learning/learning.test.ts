@@ -48,6 +48,7 @@ import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
 import { cleaned } from './private.ts';
+import { filesRoot } from '../../files/logic/paths.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
 import {
@@ -172,7 +173,10 @@ function learning_with(
         pages.set(input.slug!, page(input.slug!)!.replace(edit.old_text, edit.new_text));
       }
       if (name === 'put_page') origins.set(input.slug!, input.content_origin!);
-      if (name === 'put_page') pages.set(input.slug!, input.content!);
+      if (name === 'put_page') {
+        pages.set(input.slug!, input.content!);
+        return reply({ state: 'committed', status: 'created_or_updated', slug: input.slug });
+      }
       if (name === 'restore_page') pages.set(input.slug!, gone!);
 
       if (name === 'delete_page') {
@@ -225,7 +229,7 @@ function learning_with(
           ? JSON.stringify({
               things: [...work.text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
                 thing: Number(n),
-                did: 'left out',
+                did: 'skip',
                 reason: 'temporary',
                 pages: [],
               })),
@@ -741,28 +745,56 @@ test('markdown windows keep byte offsets and actual failures', async () => {
 // Risk: a completed point repeats after a partial report or a process restart.
 test('filing retries only missing receipts and imports checked pages', async () => {
   const questions: string[] = [];
-  const item = learning_with(({ use, text }) => {
-    if (!use) return { things: [point('Keep blue.'), point('Try green.')] };
+  const words = [
+    'Keep blue.',
+    'Try green.',
+    'Less gray.',
+    'Use red.',
+    'More black.',
+    'Add gold.',
+    'Keep purple.',
+    'Try pink.',
+  ];
+  const item = learning_with(async ({ use, text }) => {
+    if (!use) return { things: words.map(point) };
     questions.push(text);
+    if (questions.length === 1) {
+      await use('put_page', { slug: 'ideas/blocked', content: 'Red.' });
+      await use('put_page', { slug: 'ideas/pink', content: 'Pink.' });
+      return {
+        things: [
+          { thing: 1, did: 'skip', reason: 'duplicate' },
+          { thing: 2, did: 'waiting' },
+          { thing: 3, did: 'error' },
+          { thing: 4, did: 'write', pages: ['ideas/blocked'] },
+          { thing: 5, did: 'write', pages: [] },
+          { thing: 6, did: 'update', pages: ['ideas/unwritten'] },
+          { thing: 7, did: 'unknown' },
+          { thing: 8, did: 'write', pages: ['ideas/pink'] },
+        ],
+      };
+    }
     return {
       things: [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
         thing: Number(n),
-        did: questions.length === 1 && n === '2' ? 'waiting' : 'skip',
+        did: 'skip',
         reason: 'duplicate',
       })),
     };
   });
+  item.heldPages.add('ideas/blocked');
   const id = add_invented_ticket(
     item.database,
-    ticket({ talk: [{ by: 'user', text: 'Keep blue. Try green.' }] }),
+    ticket({ talk: [{ by: 'user', text: words.join(' ') }] }),
   );
   await item.work_after();
   expect(item.state(id)).toMatchObject({ state: 'file', attempts: 1 });
   await item.start_again();
   await item.work_after(60);
   expect(item.state(id)).toMatchObject({ state: 'done' });
-  expect(questions[1]).toContain('### Thing 2');
-  expect(questions[1]).not.toContain('### Thing 1');
+  for (const n of [2, 3, 4, 5, 6, 7]) expect(questions[1]).toContain('### Thing ' + n);
+  expect(questions[1]).not.toContain('### Thing 8');
+  expect(questions[1]).not.toMatch(/^### Thing 1$/m);
   await close();
   await file_past_work();
   await recover_past_work();
@@ -901,6 +933,7 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect([...pages.values()][0]).toContain('Keep the labels.');
   await close();
 
+  let saw_file = false;
   const limited = learning_with(
     ({ use }) =>
       use
@@ -912,6 +945,7 @@ test('private readings finish before authorship and hold only the unfinished ite
           },
     () => 'person',
     ({ size, text }) => {
+      if (text.includes('Document passage.')) saw_file = true;
       if (size === 'middle') return { private: [1] };
       const words = [
         'User felt ill.',
@@ -928,19 +962,27 @@ test('private readings finish before authorship and hold only the unfinished ite
         { by: 'agent', text: 'Other text.' },
         { by: 'user', text: 'sore wrist. '.repeat(5) + 'My knee hurt. Keep the photos.' },
       ],
-      proposals: { what_changes: 'A proposed heading.' },
+      proposals: { what_changes: 'A proposed heading. [Notes](artifacts/notes.md)' },
     }),
   );
+  const folder = join(filesRoot(fixture_path(limited.database), 'ticket'), id, 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'notes.md'), 'Document passage.');
   const queue = new LearningQueue(limited.database);
   queue.add({ kind: 'ticket', subject_id: id, moment: String(START - 3600) }, START);
   const reading = await limited.learning.read_note(queue.next(START)[0]!, 'UTC');
+  expect(saw_file).toBe(true);
   expect(reading.draft?.restricted).toBe(true);
+  expect(reading.points.join(' ')).not.toMatch(/A proposed heading|Document passage/);
   expect(limited.pages.size + limited.originals.size).toBe(0);
   expect(limited.state(id)).toMatchObject({ state: 'read' });
   expect(reading.points.join(' ')).toContain('Keep the photos.');
   expect(JSON.stringify(reading)).not.toMatch(/knee hurt|sore wrist|Other text|User felt ill/);
   limited.originals.set('proposal-earlier-1', { text: 'Older text' });
   await limited.learning.save_note(reading);
+  const pending = queue.pending(reading.draft!.slug).points!.join(' ');
+  expect(pending).toContain('Keep the photos.');
+  expect(pending).not.toMatch(/A proposed heading|Document passage/);
   expect(limited.originals.get('proposal-earlier-1')).toEqual({});
   expect(limited.state(id)).toMatchObject({ state: 'file' });
   limited.database.write((tx) => tx.run("UPDATE learning_notes SET own_words='[]'"));
@@ -952,7 +994,9 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect(stored).not.toMatch(/sore wrist|Other text|A proposed heading|User felt ill/);
   const filing = limited.asked.find((one) => one.use)!.text;
   expect(filing).toContain('Keep the photos.');
-  expect(filing).not.toMatch(/knee hurt|Other text|User felt ill/);
+  expect(filing).not.toMatch(
+    /knee hurt|Other text|User felt ill|A proposed heading|Document passage/,
+  );
   const shorter = add_invented_ticket(
     limited.database,
     ticket({
