@@ -646,7 +646,7 @@ export class Learning {
       }
       const saved = new Set<string>();
       const answer = await this.#options.memory.run_agent({
-        size: 'middle',
+        size: 'large',
         uses_memory: true,
         text: filing_instruction(
           note,
