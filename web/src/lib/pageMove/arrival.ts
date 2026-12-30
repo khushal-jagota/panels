@@ -6,6 +6,11 @@ import { pageScroll, placeOf, setReturningPlace, type PagePlace } from "../pageS
 import { pageLoads } from "../pageSwipe/pageState";
 import { listenForUserScroll } from "../workspaceRailInteraction";
 
+// A transform changes the origin of fixed HTML without resizing its slot.
+export function originChanged(): void {
+  window.dispatchEvent(new Event("page-swipe-origin"));
+}
+
 type Saved = { hash: string; place: PagePlace; copy: PageCopy | null };
 const stores = new WeakMap<HTMLElement, Map<string | number, Saved>>();
 

@@ -51,7 +51,7 @@ function wide(): boolean {
 }
 
 export function viewerFades(): boolean {
-  return wide() && !document.querySelector("[data-page-swipe]") && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  return wide() && !document.querySelector("[data-page-swipe], [data-page-swipe-plain]") && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
     && typeof (document as DocumentWithTransitions).startViewTransition === "function";
 }
 

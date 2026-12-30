@@ -14,7 +14,7 @@ import { blockScroll } from "../pageKit/blockScroll.svelte";
 import { phonePlace } from "./travel.svelte";
 import { move, release } from "../motion/engine";
 import { wideLayout } from "../stage/frame.svelte";
-import { createArrival, keptPages } from "./arrival";
+import { createArrival, keptPages, originChanged } from "./arrival";
 import { beforePageChange } from "./window";
 import { GIVE_PX, GIVE_SOFTNESS_PX, PRESS_SLACK_PX, SHORT_REACH_PX, SHORT_SHIFT_PX } from "../pageSwipe/config";
 import { depth } from "../pageSwipe/logic/depth";
@@ -95,12 +95,6 @@ export function startPageReturns(parts: {
     node.style.removeProperty("opacity");
   }
 
-  // Adding or removing the transform changes the origin of fixed HTML without resizing its slot.
-  function originChanged(): void {
-    window.dispatchEvent(new Event("page-swipe-origin"));
-  }
-
-  /** Back to the page alone, or to the page with the copy that stands over it. */
   function rest(): void {
     settle = null;
     for (const node of [...layer.children]) if (node !== cover?.node) node.remove();
