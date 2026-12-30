@@ -1746,8 +1746,13 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   const all_questions = asked.map(({ text }) => text).join('\n');
   expect(all_questions).not.toContain('The User wants every merge at once.');
   expect(pages.get(overall)).toContain('Across Workers, show the flow.');
-  const rewritten = asked.filter(({ text }) => text.startsWith('You rewrite the guidance')).length;
-  expect(rewritten).toBeGreaterThan(written_before);
+  const to_writer = () => asked.filter(({ text }) => text.startsWith('You rewrite the guidance'));
+  const rewritten = to_writer().length;
+  // The first answer puts a line in no list, so the writer gets one more question, and then no other.
+  expect(rewritten).toBe(written_before + 2);
+  expect(to_writer().at(-1)!.text).toContain('in no list');
+  for (const wait of [60, 600, DAY]) await work_after(wait);
+  expect(to_writer()).toHaveLength(rewritten);
   pages.set('taste/colors', lesson('A taste change alone.'));
   const before_restart = asked.filter(({ text }) =>
     text.startsWith('Update the overall understanding'),
