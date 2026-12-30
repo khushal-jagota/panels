@@ -3551,14 +3551,29 @@ If this restored home will replace the old one, stop all other copies and follow
    ```
 
 5. Install Regular Staff on the new server.
-6. Copy `regular-staff-backup.tar.gz` to the new server.
-7. On the new server, run the line with your names from [the part above](#keep-a-copy-for-a-new-computer). Then, in the same window, paste all of these lines at once:
+6. Copy your file to the new server. It is `regular-staff-backup.tar.gz`, or `regular-staff.tar` if you made it with an earlier version of this page.
+7. On the new server, run the line with your names from [the part above](#keep-a-copy-for-a-new-computer). Then, in the same window, name the one file that you want to use. For `regular-staff-backup.tar.gz`, run this line:
+
+   ```sh
+   COPY=regular-staff-backup.tar.gz
+   ```
+
+   For `regular-staff.tar`, run this line instead. That older file has no check of its own, so the next step can miss damage in it.
+
+   ```sh
+   COPY=regular-staff.tar
+   ```
+
+8. In the same window, paste all of these lines at once. They use only the file that you named, and do not change it.
 
    ```sh
    (
    set -eu
-   : "$NAME" "$FOLDER" "$SERVICE"
+   : "$NAME" "$FOLDER" "$SERVICE" "$COPY"
    units() { sudo systemctl --user -M "$NAME@" "$@"; }
+   if ! test -f "$COPY"; then echo "There is no file $COPY here. Nothing was changed."; exit 1; fi
+   case $COPY in *.gz) unzip=-z ;; *) unzip= ;; esac
+   echo "This uses the file $COPY."
    now=$(date +%Y%m%d-%H%M%S)
    new=$FOLDER.new-$now
    old=$FOLDER.before-$now
@@ -3575,8 +3590,8 @@ If this restored home will replace the old one, stop all other copies and follow
    sudo test ! -e "$old"
    sudo mkdir -m 700 "$new"
    trap finish EXIT
-   sudo tar -C "$new" -xpzf - < regular-staff-backup.tar.gz
-   sudo tar -C "$new" -dzf - < regular-staff-backup.tar.gz
+   sudo tar -C "$new" $unzip -xpf - < "$COPY"
+   sudo tar -C "$new" $unzip -df - < "$COPY"
    sudo test -s "$new/data/planner.db"
    sudo test -x "$new/app/bin/panels-launcher"
    if sudo test -e "$new/data/unfinished-restore.json"; then
@@ -3600,11 +3615,9 @@ If this restored home will replace the old one, stop all other copies and follow
    )
    ```
 
-8. If you see **Your folder is in place**, go on with [the machines](#take-over-machines). That part also starts Regular Staff.
+9. If you see **Your folder is in place**, go on with [the machines](#take-over-machines). That part also starts Regular Staff.
 
 The commands unpack and check the copy beside the present folder. A damaged copy changes nothing. If the change of the two folders fails, the folder from before comes back. After a failure, the commands start again only what they stopped. So a home that waits for its takeover stays stopped, also when you try again. An older folder from an earlier try stays too, because each one has the time in its name.
-
-If your copy has the name `regular-staff.tar`, you made it with an earlier version of this page. Run `gzip -k regular-staff.tar`, and then `mv -n regular-staff.tar.gz regular-staff-backup.tar.gz`. Such a copy has no check of its own, so these steps can miss damage in it.
 
 ### If the new server has another name
 
@@ -3637,7 +3650,7 @@ After a minute, open your address. At the same address, your joined machines con
 
 ## Go back to the folder from before
 
-Use this if the restored folder does not work, or if the server stopped in the middle of step 7. If it stopped between the two changes, there is no folder in the usual place. Regular Staff then cannot start, because its program is in that folder too. So it does not start an empty home. Run the line with your names again, and then paste all of these lines at once. Run them only once, because they take the newest folder from before.
+Use this if the restored folder does not work, or if the server stopped in the middle of step 8. If it stopped between the two changes, there is no folder in the usual place. Regular Staff then cannot start, because its program is in that folder too. So it does not start an empty home. Run the line with your names again, and then paste all of these lines at once. Run them only once, because they take the newest folder from before.
 
 ```sh
 (
