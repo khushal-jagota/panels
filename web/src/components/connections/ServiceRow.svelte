@@ -50,7 +50,7 @@
   .accounts { margin:0 -10px; }
   .service-foot { margin-top:var(--space-3); }
   .service-key { display:flex; }
-  .account-notice { font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; }
+  .account-notice { font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:45vw; }
   /* The open card shows the key on the account that needs it. */
   :global(.expanding.open > .head > .service-key.many) { display:none; }
 </style>

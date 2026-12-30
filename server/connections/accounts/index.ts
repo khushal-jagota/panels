@@ -339,6 +339,7 @@ export class Accounts {
     mcp_headers?: readonly { readonly name: string; readonly prefix: string }[];
     mcp_sealed_endpoint?: string;
     mcp_no_auth?: boolean;
+    person?: string;
     service_name?: string;
   }): Promise<ConnectionAccount> {
     const order = ++this.last_order;
@@ -483,7 +484,7 @@ export class Accounts {
     const known = this.runtime.service(service);
     const login = login_id === null ? null : await client.login(login_id);
     if (login && mcp_address) await client.read_mcp_tools(connector_service, login.id);
-    const provider_account_id = login ? own_account_id(login) : (person ?? null);
+    const provider_account_id = (login ? own_account_id(login) : null) ?? person ?? null;
     const next = {
       connector_service,
       mcp_address,
@@ -491,8 +492,11 @@ export class Accounts {
       provider_account_id,
       // People and agents choose between accounts of a program by the name that the service knows.
       name:
-        provider_account_id &&
-        (login && own_login === null ? login.displayName : provider_account_id),
+        provider_account_id && !provider_account_id.startsWith('mcp-key:')
+          ? login && own_login === null
+            ? login.displayName
+            : provider_account_id
+          : null,
       auth_type: auth_type ?? login!.authType,
       sealed_setup: setup && this.runtime.seal(JSON.stringify(setup)),
       sealed_login: own_login && this.runtime.seal(own_login),

@@ -100,6 +100,7 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
       mcp_headers,
       mcp_sealed_endpoint,
       mcp_no_auth,
+      person,
     }) {
       if (mcp_address && mcp_no_auth) {
         const connector_service = await client.mcp_service(mcp_address, { auth: 'none' });
@@ -111,6 +112,7 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
           mcp_address,
           setup: null,
           login_id: null,
+          ...(person ? { person } : {}),
           auth_type: 'no_auth',
           own_login: null,
         };
@@ -150,7 +152,7 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
         sealed && mcp_address ? new URL(mcp_address).origin + '/' : mcp_address;
       return {
         ...{ connector_service, mcp_address: stored_mcp_address, setup: null },
-        ...{ login_id: login.id, auth_type: null, own_login: null },
+        ...{ login_id: login.id, ...(person ? { person } : {}), auth_type: null, own_login: null },
       };
     },
     async works(row: AccountRow) {

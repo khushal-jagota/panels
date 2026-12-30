@@ -34,10 +34,24 @@ export async function copyFoundConnection(
   });
 }
 
+export function copyErrorDetail(cause: unknown): { code?: string; mcp_address?: string } | null {
+  if (!cause || typeof cause !== "object") return null;
+  const detail = (cause as { detail?: { code?: unknown; mcp_address?: unknown } }).detail;
+  if (!detail || typeof detail !== "object") return null;
+  return {
+    code: typeof detail.code === "string" ? detail.code : undefined,
+    mcp_address: typeof detail.mcp_address === "string" ? detail.mcp_address : undefined,
+  };
+}
+
 export function isMissingEnvError(cause: unknown): boolean {
-  if (!cause || typeof cause !== "object") return false;
-  const detail = (cause as { detail?: { code?: unknown } }).detail;
-  return detail?.code === "missing_env";
+  return copyErrorDetail(cause)?.code === "missing_env";
+}
+
+export function needsSignInDetail(cause: unknown): { mcpAddress?: string } | null {
+  const detail = copyErrorDetail(cause);
+  if (detail?.code !== "needs_sign_in") return null;
+  return { mcpAddress: detail.mcp_address };
 }
 
 export function foundDisplayName(item: FoundConnectionView): string {
@@ -47,13 +61,15 @@ export function foundDisplayName(item: FoundConnectionView): string {
 }
 
 export function foundWhere(item: FoundConnectionView): string {
+  const programs = item.programs.length ? item.programs.join(", ") : item.program;
+  const computers = item.computers.length ? item.computers.join(", ") : item.computer;
   const scope =
     item.projects.length === 1
-      ? `${item.program}, only in ${item.projects[0]}`
+      ? `${programs}, only in ${item.projects[0]}`
       : item.projects.length > 1
-        ? `${item.program}, only in ${item.projects.length} projects`
-        : item.program;
-  return `${scope}, ${item.computer}`;
+        ? `${programs}, only in ${item.projects.length} projects`
+        : programs;
+  return `${scope}, ${computers}`;
 }
 
 export function foundReason(item: FoundConnectionView): string {
@@ -78,7 +94,7 @@ export function foundReason(item: FoundConnectionView): string {
 export function canOfferConnect(item: FoundConnectionView): boolean {
   if (item.copyable) return false;
   if (item.known_service) return true;
-  return item.kind === "remote" && item.clean_address !== null;
+  return item.kind === "remote" && item.host !== null;
 }
 
 /** Detect old MCP tool references (such as `mcp__linear__list_issues`) in a saved skill. */
@@ -95,7 +111,12 @@ export function oldToolWarningForSkill(
     for (const svc of services) {
       const s = normalize(svc.service);
       const n = normalize(svc.name);
-      if (norm === s || norm === n || (s.length >= 4 && norm.endsWith(s)) || (n.length >= 4 && norm.endsWith(n))) {
+      if (
+        norm === s ||
+        norm === n ||
+        (s.length >= 4 && norm.endsWith(s)) ||
+        (n.length >= 4 && norm.endsWith(n))
+      ) {
         return { name: svc.name };
       }
     }
@@ -108,6 +129,8 @@ export class ConnectionChoice {
   picked = $state(false);
   copied = $state(false);
   needsPrompt = $state(false);
+  promptAddress = $state<string | undefined>(undefined);
+  promptWay = $state<"sign_in" | "key">("sign_in");
   problem = $state<string | null>(null);
 
   constructor(item: FoundConnectionView) {
@@ -139,6 +162,7 @@ export class ConnectionChoice {
     this.needsPrompt = false;
     if (!this.item.copyable) {
       this.needsPrompt = true;
+      this.promptWay = this.item.key_state === "elsewhere" ? "key" : "sign_in";
       return null;
     }
     try {
@@ -148,6 +172,14 @@ export class ConnectionChoice {
     } catch (cause) {
       if (isMissingEnvError(cause)) {
         this.needsPrompt = true;
+        this.promptWay = "key";
+        return null;
+      }
+      const signIn = needsSignInDetail(cause);
+      if (signIn) {
+        this.needsPrompt = true;
+        this.promptAddress = signIn.mcpAddress;
+        this.promptWay = "sign_in";
         return null;
       }
       this.problem = errorMessage(cause);

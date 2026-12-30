@@ -4,7 +4,7 @@ export type FoundConnectionKind = 'remote' | 'local' | 'account_tool' | 'plugin_
 
 export type FoundKeyState = 'in_file' | 'in_env' | 'in_address' | 'elsewhere' | 'none' | 'stays';
 
-/** Secret-free summary returned by a computer scan. Never holds keys, header values, or secret URLs. */
+/** Secret-free summary returned by a computer scan. Never holds keys, header values, or full URLs. */
 export interface FoundConnectionItem {
   readonly id: string;
   readonly name: string;
@@ -13,8 +13,8 @@ export interface FoundConnectionItem {
   readonly kind: FoundConnectionKind;
   readonly key_state: FoundKeyState;
   readonly revision: string;
-  /** Safe address without query, userinfo, or key — present only for remote servers with no key in the URL. */
-  readonly clean_address: string | null;
+  /** One-way SHA-256 fingerprint of (host + normalized key/endpoint) for deduplication across programs and reloads. */
+  readonly key_hash?: string;
   /** Project folder names when scoped to one or more projects (e.g. ["garden-site"]). */
   readonly projects?: readonly string[];
   /** Account provider name for account tools ("Claude" or "ChatGPT"). */
@@ -23,6 +23,7 @@ export interface FoundConnectionItem {
 
 export interface MachineFoundConnections {
   readonly items: readonly FoundConnectionItem[];
+  readonly unreadable_programs: readonly string[];
 }
 
 export interface ObservedRuntimeTool {
@@ -50,6 +51,7 @@ export interface ConnectionCopySecretPayload {
   readonly host: string;
   readonly endpoint: string;
   readonly endpoint_has_secret: boolean;
+  readonly key_hash: string;
   readonly headers: readonly HeaderCopyEntry[];
   readonly no_auth: boolean;
 }
@@ -58,25 +60,36 @@ export interface FoundConnectionView {
   readonly id: string;
   readonly machine_id: string;
   readonly computer: string;
+  /** All computers where this exact server+key was found (deduplicated). */
+  readonly computers: readonly string[];
   readonly name: string;
   readonly program: string;
+  /** All programs where this exact server+key was found (deduplicated). */
+  readonly programs: readonly string[];
   readonly host: string | null;
   readonly kind: FoundConnectionKind;
   readonly key_state: FoundKeyState;
   readonly revision: string;
-  readonly clean_address: string | null;
   readonly projects: readonly string[];
   readonly account: string | null;
   /** Matched catalog service if Regular Staff has a built-in connector for this server. */
   readonly known_service: { readonly service: string; readonly name: string } | null;
   /** Whether the User can press Copy directly on this row. */
   readonly copyable: boolean;
+  /** True when an active connection with the same key fingerprint is already saved. */
+  readonly connected: boolean;
   /** Whether this row is GitHub (always uses our GitHub sign-in, never copies a key from file). */
   readonly is_github: boolean;
+}
+
+export interface UnreadableProgramNotice {
+  readonly program: string;
+  readonly computer: string;
 }
 
 export interface FoundConnectionsResponse {
   readonly items: readonly FoundConnectionView[];
   readonly away: readonly string[];
+  readonly unreadable: readonly UnreadableProgramNotice[];
   readonly account_notices: Readonly<Record<string, string>>;
 }

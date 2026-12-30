@@ -24,6 +24,12 @@ export const claude_manifest: DriverManifest = {
     format: 'json',
     server_paths: ['mcpServers'],
     project_servers: { root: 'projects', nested_key: 'mcpServers' },
+    project_dir_files: {
+      dirs_root: 'projects',
+      files: ['.mcp.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+    },
     headers_helper_field: 'headersHelper',
     env_syntax: 'dollar_brace',
     strip_login_keys: ['oauth'],

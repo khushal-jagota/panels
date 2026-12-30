@@ -374,14 +374,18 @@ export class MachineHostService {
       discover_skills: async (request) => {
         const account_home = expand_executor_path('~', adapters.environment);
         if (request.operation === 'list_connections') {
+          const found = list_found_connections(
+            { account_home, environment: adapters.environment },
+            { include_runtime_tools: request.include_runtime_tools },
+          );
           return {
-            connections: list_found_connections(
-              { account_home, environment: adapters.environment },
-              { include_runtime_tools: request.include_runtime_tools },
-            ).map(({ projects, ...rest }) => ({
+            connections: found.items.map(({ projects, ...rest }) => ({
               ...rest,
               ...(projects ? { projects: [...projects] } : {}),
             })),
+            ...(found.unreadable_programs.length
+              ? { unreadable_programs: [...found.unreadable_programs] }
+              : {}),
           };
         }
         if (request.operation === 'copy_connection') {
@@ -404,6 +408,7 @@ export class MachineHostService {
             host: read.host,
             endpoint: read.endpoint,
             endpoint_has_secret: read.endpoint_has_secret,
+            key_hash: read.key_hash,
             headers: read.headers,
             no_auth: read.no_auth,
           });

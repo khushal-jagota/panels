@@ -121,7 +121,7 @@
       readFoundConnections(joinedMachine, { setup: true }).catch(() => null),
     ]);
     if (skillScan) choices = skillChoices(skillScan);
-    if (connScan) connectionChoices = connScan.items.map(item => new ConnectionChoice(item));
+    if (connScan) connectionChoices = connScan.items.filter(item => !item.connected).map(item => new ConnectionChoice(item));
     away = [...new Set([...(skillScan?.away ?? []), ...(connScan?.away ?? [])])];
   }
   async function offerSkills() {

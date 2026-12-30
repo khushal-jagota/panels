@@ -61,17 +61,16 @@
       connectService({
         service: item.known_service.service,
         name: item.known_service.name,
+        ...(choice.promptWay === "key" ? { initialWay: "key" } : {}),
       });
       return;
     }
-    if (item.clean_address) {
-      connectService({
-        service: null,
-        name: foundDisplayName(item),
-        mcpAddress: item.clean_address,
-        initialWay: item.key_state === "elsewhere" || item.key_state === "in_env" ? "key" : "sign_in",
-      });
-    }
+    connectService({
+      service: null,
+      name: foundDisplayName(item),
+      mcpAddress: choice.promptAddress ?? (item.host ? `https://${item.host}/` : ""),
+      initialWay: choice.promptWay,
+    });
   }
 
   async function bring(skillsList: SkillChoice[], connsList: ConnectionChoice[]) {

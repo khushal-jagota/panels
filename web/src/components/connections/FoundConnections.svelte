@@ -9,6 +9,7 @@
     foundReason,
     foundWhere,
     isMissingEnvError,
+    needsSignInDetail,
   } from "../../lib/connections/found.svelte";
   import { kept } from "../../lib/keptPage.svelte";
   import { queries } from "../../lib/queryCatalogue";
@@ -36,7 +37,12 @@
   const keyOf = (item: FoundConnectionView) => `${item.machine_id}:${item.id}`;
   const visible = $derived(
     items.filter((item) => {
-      if (item.kind === "account_tool" && item.known_service && connectedServices.has(item.known_service.service)) {
+      if (item.connected) return false;
+      if (
+        item.kind === "account_tool" &&
+        item.known_service &&
+        connectedServices.has(item.known_service.service)
+      ) {
         return false;
       }
       return true;
@@ -45,23 +51,24 @@
   const copyable = $derived(visible.filter((item) => item.copyable && !copiedIds[keyOf(item)]));
   const uncopyable = $derived(visible.filter((item) => !item.copyable));
 
-  function openConnect(item: FoundConnectionView, askKey = false): void {
+  function openConnect(
+    item: FoundConnectionView,
+    options: { askKey?: boolean; mcpAddress?: string } = {},
+  ): void {
     if (item.known_service) {
       connectService({
         service: item.known_service.service,
         name: item.known_service.name,
-        ...(askKey ? { initialWay: "key" } : {}),
+        ...(options.askKey ? { initialWay: "key" } : {}),
       });
       return;
     }
-    if (item.clean_address) {
-      connectService({
-        service: null,
-        name: foundDisplayName(item),
-        mcpAddress: item.clean_address,
-        initialWay: askKey || item.key_state === "elsewhere" ? "key" : "sign_in",
-      });
-    }
+    connectService({
+      service: null,
+      name: foundDisplayName(item),
+      mcpAddress: options.mcpAddress ?? (item.host ? `https://${item.host}/` : ""),
+      initialWay: options.askKey || item.key_state === "elsewhere" ? "key" : "sign_in",
+    });
   }
 
   async function doCopy(item: FoundConnectionView): Promise<void> {
@@ -77,9 +84,14 @@
       oncopied?.();
     } catch (cause) {
       if (isMissingEnvError(cause)) {
-        openConnect(item, true);
+        openConnect(item, { askKey: true });
       } else {
-        errors = { ...errors, [key]: errorMessage(cause) };
+        const signIn = needsSignInDetail(cause);
+        if (signIn) {
+          openConnect(item, { askKey: false, mcpAddress: signIn.mcpAddress });
+        } else {
+          errors = { ...errors, [key]: errorMessage(cause) };
+        }
       }
     } finally {
       busy = { ...busy, [key]: false };
@@ -98,7 +110,7 @@
         <div class="info">
           <span class="name">{foundDisplayName(item)}</span>
           <span class="meta">
-            {foundWhere(item)}{#if item.projects.length} · Copy makes it work for all agents.{/if}
+            {foundWhere(item)}{#if item.projects.length}{" · Copy makes it work for all agents."}{/if}
           </span>
           {#if errors[key]}<span class="error" role="alert">{errors[key]}</span>{/if}
         </div>

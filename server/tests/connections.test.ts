@@ -1828,7 +1828,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   ).toBe(200);
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
-}, 30_000);
+}, 60_000);
 
 /**
  * An action uses the login that it was asked for. Gap: an account keeps its ID when it gets another

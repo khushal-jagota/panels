@@ -51,7 +51,7 @@
     try {
       foundConnections = await readFoundConnections();
     } catch {
-      foundConnections = { items: [], away: [], account_notices: {} };
+      foundConnections = { items: [], away: [], unreadable: [], account_notices: {} };
     } finally {
       lookingConnections = false;
     }
@@ -90,9 +90,16 @@
   const simpleSkills = $derived(skillChoices.filter(choice => choice.simple));
   const reviewedSkills = $derived(simpleSkills.every(choice => choice.picked));
   const awayComputers = $derived([...new Set([...(foundSkills?.away ?? []), ...(foundConnections?.away ?? [])])]);
+  const unreadableNotices = $derived(foundConnections?.unreadable ?? []);
   const lookingAny = $derived((foundSkills?.looking ?? true) || lookingConnections);
   const foundConnectionItems = $derived(foundConnections?.items ?? []);
-  const hasAnyFound = $derived(skillChoices.length > 0 || foundConnectionItems.length > 0 || awayComputers.length > 0);
+  const visibleFoundConnections = $derived(foundConnectionItems.filter(item => !item.connected));
+  const hasAnyFound = $derived(
+    skillChoices.length > 0 ||
+      visibleFoundConnections.length > 0 ||
+      awayComputers.length > 0 ||
+      unreadableNotices.length > 0,
+  );
   // "Add a service" opens by itself only when nothing is connected and nothing was found.
   const isAddOpen = $derived(
     addOpen.value !== null
@@ -237,9 +244,10 @@
               {/if}
             </div>
           {/if}
-          <FoundConnections items={foundConnectionItems} connectedServices={connected} />
+          <FoundConnections items={foundConnectionItems} connectedServices={connected} oncopied={() => void lookConnections()} />
+          {#each unreadableNotices as notice}<p class="about">Could not read the MCP file of {notice.program} on {notice.computer}.</p>{/each}
           {#each awayComputers as computer}<p class="about">{computer} did not answer. What it has shows when it is back.</p>{/each}
-          {#if awayComputers.length || skillChoices.some(choice => choice.problem || choice.versions.some(item => item.error))}
+          {#if awayComputers.length || unreadableNotices.length || skillChoices.some(choice => choice.problem || choice.versions.some(item => item.error))}
             <div class="retry"><Button variant="ghost" disabled={copyingSkills || lookingAny} onclick={lookAll}>Look again</Button></div>
           {/if}
         {/if}

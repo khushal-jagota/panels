@@ -299,9 +299,9 @@ export type ConversationRoleMaterials = {
 export type ConversationTurnEnding = 'completed' | 'failed' | 'interrupted';
 export type DiscoveredConnection = {
   account?: string;
-  clean_address: string | null;
   host: string | null;
   id: string;
+  key_hash?: string;
   key_state: 'in_file' | 'in_env' | 'in_address' | 'elsewhere' | 'none' | 'stays';
   kind: 'remote' | 'local' | 'account_tool' | 'plugin_server';
   name: string;
@@ -333,6 +333,7 @@ export type DiscoveryResult = {
   shared_folder?: string;
   skills?: DiscoveredSkill[];
   text?: string;
+  unreadable_programs?: string[];
 };
 export type DurableAnswer = {
   accepted_at_vps_ms: number;

@@ -35,6 +35,13 @@ export interface DriverMcpConfig {
   readonly server_paths: readonly string[];
   /** Project-scoped servers under a map keyed by project directory path. */
   readonly project_servers?: { readonly root: string; readonly nested_key: string };
+  /** Project-local MCP files (such as .mcp.json) inside project folders listed by this program. */
+  readonly project_dir_files?: {
+    readonly dirs_root: string;
+    readonly files: readonly string[];
+    readonly format: DriverMcpFormat;
+    readonly server_paths: readonly string[];
+  };
   /** Per-agent server lists (e.g. Letta agents[].mcpServers). */
   readonly agent_list_servers?: {
     readonly list_key: string;

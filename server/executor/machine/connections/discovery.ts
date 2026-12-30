@@ -2,17 +2,19 @@
  * Machine-side reader for MCP servers across all supported agent programs.
  *
  * Security invariants:
- * - Scan (`list_found_connections`) NEVER returns keys, header values, or secret-bearing URLs.
+ * - Scan (`list_found_connections`) NEVER returns keys, header values, or full URLs (host only).
+ * - Safe-by-default URL sealing: any URL not in our catalog and not made purely of plain short
+ *   path words (such as `mcp` or `sse`) is treated as secret-bearing and sealed.
  * - Inline login fields (`oauth`, `oauth_client_secret`, etc.) are dropped immediately on read.
  * - Command helpers (`headersHelper`, `!command`) are never executed.
  * - Environment variables are NEVER read during scan; during copy, only the single named variable
  *   for that specific server is read.
- * - Errors never include any part of a config file's contents.
+ * - Symlinks on parent folders (e.g. ~/.claude, ~/.config) and files are resolved strictly within
+ *   account_home. Unreadable files report only the program name, never any file contents.
  */
 import { createHash } from 'node:crypto';
 import { constants, fstatSync, lstatSync, readdirSync, readSync, realpathSync } from 'node:fs';
-import { basename, join } from 'node:path';
-import { without_known_keys } from '../../../conversation/backends/known_keys.ts';
+import { basename, join, relative } from 'node:path';
 import { path_is_within } from '../../../core/path_containment.ts';
 import { BUILT_IN_MANIFESTS } from '../../../drivers/built_in_manifests.ts';
 import type {
@@ -21,10 +23,12 @@ import type {
   DriverManifest,
 } from '../../../drivers/core/manifest.ts';
 import { home_path } from '../../../drivers/core/paths.ts';
+import { SIGN_IN_ADDRESSES } from '../../../connections/catalog/sign_in_addresses.ts';
 import type {
   FoundConnectionItem,
   FoundKeyState,
   HeaderCopyEntry,
+  MachineFoundConnections,
   ObservedRuntimeTool,
 } from '../../../connections/found_contracts.ts';
 import {
@@ -38,6 +42,18 @@ import { parse_mcp_config_text } from './parsers.ts';
 
 const MAX_CONFIG_BYTES = 2 * 1024 * 1024;
 const UNPROVEN_VAR_HINT = /\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[^}]+\})|\{env:[^}]+\}/;
+/** Plain short path words allowed in an unsealed MCP URL (no UUIDs, no base64, no mixed-case tokens). */
+const SAFE_PATH_SEGMENT = /^(?:[a-z]{1,12}|v[0-9]{1,2})$/;
+const KNOWN_CATALOG_URLS = new Set(
+  Object.values(SIGN_IN_ADDRESSES).map((addr) => {
+    try {
+      const u = new URL(addr);
+      return u.origin + u.pathname.replace(/\/+$/, '');
+    } catch {
+      return addr;
+    }
+  }),
+);
 
 interface ExtractedServer {
   readonly id: string;
@@ -47,12 +63,13 @@ interface ExtractedServer {
   readonly kind: 'remote' | 'local';
   readonly key_state: FoundKeyState;
   readonly revision: string;
-  readonly clean_address: string | null;
+  readonly key_hash?: string;
   readonly project?: string;
   /** Secret fields kept strictly in machine memory during a copy operation; never returned by list. */
   readonly secret?: {
     readonly endpoint: string;
     readonly endpoint_has_secret: boolean;
+    readonly key_hash: string;
     readonly raw_headers: readonly { name: string; value: string; env_var?: string }[];
     readonly bearer_env_var?: string;
     readonly env_syntax: DriverMcpEnvSyntax;
@@ -68,6 +85,7 @@ export interface ConnectionCopyReadResult {
   readonly host: string;
   readonly endpoint: string;
   readonly endpoint_has_secret: boolean;
+  readonly key_hash: string;
   readonly headers: readonly HeaderCopyEntry[];
   readonly no_auth: boolean;
 }
@@ -85,20 +103,54 @@ export interface DiscoveryEnvironment {
   readonly observed_tools?: readonly ObservedRuntimeTool[];
 }
 
+type SafeReadResult =
+  | { readonly status: 'missing' }
+  | { readonly status: 'unreadable' }
+  | { readonly status: 'ok'; readonly text: string };
+
 function is_obj(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function read_safe_file(account_home: string, file_path: string): string | null {
+/**
+ * Resolve symlinks on both parent directories (e.g. ~/.claude, ~/.config) and the target file,
+ * staying strictly inside `account_home`. Never includes file contents in errors.
+ */
+function read_safe_file(account_home: string, file_path: string): SafeReadResult {
+  let canonical_home: string;
   try {
-    const canonical_home = realpathSync.native(account_home);
-    const stat = lstatSync(file_path);
-    const resolved = stat.isSymbolicLink() ? realpathSync.native(file_path) : file_path;
-    if (!path_is_within(canonical_home, resolved)) return null;
-    const rel = resolved.slice(canonical_home.length + 1);
-    const parts = rel.split('/').filter(Boolean);
-    const name = parts.pop();
-    if (!name) return null;
+    canonical_home = realpathSync.native(account_home);
+  } catch {
+    return { status: 'missing' };
+  }
+
+  let resolved: string;
+  try {
+    resolved = realpathSync.native(file_path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      // Check if a broken symlink exists at file_path itself.
+      try {
+        lstatSync(file_path);
+        return { status: 'unreadable' };
+      } catch {
+        return { status: 'missing' };
+      }
+    }
+    return { status: 'unreadable' };
+  }
+
+  if (!path_is_within(canonical_home, resolved) || resolved === canonical_home) {
+    return { status: 'unreadable' };
+  }
+
+  const rel = relative(canonical_home, resolved);
+  const parts = rel.split('/').filter(Boolean);
+  const name = parts.pop();
+  if (!name) return { status: 'unreadable' };
+
+  try {
     const home_fd = open_directory_descriptor(canonical_home);
     try {
       const parent_fd = parts.length ? open_directory_components(home_fd, parts) : home_fd;
@@ -110,7 +162,9 @@ function read_safe_file(account_home: string, file_path: string): string | null 
         );
         try {
           const file_stat = fstatSync(fd);
-          if (!file_stat.isFile() || file_stat.size > MAX_CONFIG_BYTES) return null;
+          if (!file_stat.isFile() || file_stat.size > MAX_CONFIG_BYTES) {
+            return { status: 'unreadable' };
+          }
           const buf = Buffer.alloc(file_stat.size);
           let offset = 0;
           while (offset < buf.length) {
@@ -118,7 +172,7 @@ function read_safe_file(account_home: string, file_path: string): string | null 
             if (!n) break;
             offset += n;
           }
-          return buf.subarray(0, offset).toString('utf8');
+          return { status: 'ok', text: buf.subarray(0, offset).toString('utf8') };
         } finally {
           close_native_descriptor(fd);
         }
@@ -129,7 +183,7 @@ function read_safe_file(account_home: string, file_path: string): string | null 
       close_native_descriptor(home_fd);
     }
   } catch {
-    return null;
+    return { status: 'unreadable' };
   }
 }
 
@@ -202,14 +256,18 @@ function get_dot_path(obj: Record<string, unknown>, path: string): unknown {
   return cur;
 }
 
-function has_secret_in_url(url: URL): boolean {
-  if (url.search || url.username || url.password) return true;
-  if (without_known_keys(url.pathname) !== url.pathname) return true;
-  // Detect high-entropy token-like path segments (e.g. /mcp/tok_abc123... or 32+ char hex/token).
-  for (const segment of url.pathname.split('/')) {
-    if (/^(?:sk|pk|tok|key|pat|ghp|gho|xox[baprs]|Bearer)[_-][A-Za-z0-9_-]{8,}$/i.test(segment))
-      return true;
-    if (/^[A-Fa-f0-9]{32,}$/.test(segment)) return true;
+/**
+ * Safe-by-default check: an MCP URL is plain ONLY if it has no query, fragment, or userinfo, AND
+ * either matches a known catalog address or has only plain short path words (e.g. `mcp`, `sse`, `v1`).
+ * Everything else (UUIDs, base64 tokens, mixed-case IDs, query params, userinfo) is sealed.
+ */
+export function url_needs_sealing(url: URL): boolean {
+  if (url.search || url.hash || url.username || url.password) return true;
+  const normalized = url.origin + url.pathname.replace(/\/+$/, '');
+  if (KNOWN_CATALOG_URLS.has(normalized)) return false;
+  const segments = url.pathname.split('/').filter(Boolean);
+  for (const segment of segments) {
+    if (!SAFE_PATH_SEGMENT.test(segment)) return true;
   }
   return false;
 }
@@ -330,6 +388,30 @@ function split_header_prefix(name: string, value: string): HeaderCopyEntry {
   return { name, prefix: '', value };
 }
 
+/** One-way fingerprint of a server's endpoint + credentials for cross-program/reload deduplication. */
+function compute_key_hash(
+  host: string,
+  endpoint: string,
+  headers: readonly { name: string; value: string; env_var?: string }[],
+  bearer_env_var?: string,
+): string {
+  const normalized_headers = [...headers]
+    .map((h) => [h.name.toLowerCase(), h.value, h.env_var ?? ''])
+    .sort((a, b) => a[0]!.localeCompare(b[0]!));
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        'rs-mcp-fp',
+        host.toLowerCase(),
+        endpoint,
+        normalized_headers,
+        bearer_env_var ?? '',
+      ]),
+    )
+    .digest('hex')
+    .slice(0, 24);
+}
+
 function extract_one_server(
   name: string,
   raw_entry: Record<string, unknown>,
@@ -354,7 +436,6 @@ function extract_one_server(
 
   if (source.disabled === true || source.enabled === false) return null;
 
-  // Managed gateway / account-bound server (e.g. Qoder qoder_url, Antigravity authProviderType).
   const is_managed_gateway = Boolean(
     mcp.managed_gateway_field && source[mcp.managed_gateway_field],
   );
@@ -368,7 +449,6 @@ function extract_one_server(
     }
   }
 
-  // Local stdio server (has command, no URL).
   if (!raw_url) {
     if (!source.command && !is_managed_gateway) return null;
     const rev = createHash('sha256')
@@ -389,12 +469,10 @@ function extract_one_server(
       kind: 'local',
       key_state: is_managed_gateway ? 'stays' : 'elsewhere',
       revision: rev,
-      clean_address: null,
       ...(project ? { project } : {}),
     };
   }
 
-  // Validate URL (never leak raw_url if invalid).
   let parsed_url: URL;
   try {
     parsed_url = new URL(raw_url);
@@ -406,13 +484,8 @@ function extract_one_server(
   const host = parsed_url.host;
   const url_var = analyze_value(raw_url, mcp.env_syntax, mcp.bang_command_values);
   const endpoint_has_secret =
-    !url_var.has_var && !url_var.has_unproven_var && has_secret_in_url(parsed_url);
-  const clean_address =
-    !endpoint_has_secret && !url_var.has_var && !url_var.has_unproven_var
-      ? parsed_url.origin + parsed_url.pathname
-      : null;
+    !url_var.has_var && !url_var.has_unproven_var && url_needs_sealing(parsed_url);
 
-  // Inspect headers and auth fields.
   const headers_field = mcp.headers_field ?? 'headers';
   const raw_headers: { name: string; value: string; env_var?: string }[] = [];
   let has_command_helper = Boolean(mcp.headers_helper_field && source[mcp.headers_helper_field]);
@@ -431,7 +504,6 @@ function extract_one_server(
     }
   }
 
-  // Dedicated env-var fields (Codex bearer_token_env_var / env_http_headers, Kimi, Vibe, fx).
   let bearer_env_var: string | undefined;
   const bearer_raw = mcp.bearer_env_field ? source[mcp.bearer_env_field] : undefined;
   if (typeof bearer_raw === 'string' && bearer_raw.trim()) {
@@ -448,7 +520,6 @@ function extract_one_server(
     }
   }
 
-  // Determine key_state.
   let key_state: FoundKeyState;
   if (had_inline_login || is_managed_gateway) {
     key_state = 'stays';
@@ -464,7 +535,8 @@ function extract_one_server(
     key_state = 'none';
   }
 
-  // Revision hashes the full entry so any change between scan and Copy is detected without exposing secrets.
+  const key_hash = compute_key_hash(host, raw_url, raw_headers, bearer_env_var);
+
   const revision = createHash('sha256')
     .update(
       JSON.stringify([
@@ -485,8 +557,11 @@ function extract_one_server(
     .digest('hex')
     .slice(0, 24);
 
-  const can_hold_secret =
-    key_state === 'in_file' || key_state === 'in_env' || key_state === 'in_address';
+  const can_copy =
+    key_state === 'in_file' ||
+    key_state === 'in_env' ||
+    key_state === 'in_address' ||
+    key_state === 'none';
 
   return {
     id,
@@ -496,17 +571,18 @@ function extract_one_server(
     kind: 'remote',
     key_state,
     revision,
-    clean_address,
+    key_hash,
     ...(project ? { project } : {}),
-    ...(can_hold_secret
+    ...(can_copy
       ? {
           secret: {
             endpoint: raw_url,
             endpoint_has_secret,
+            key_hash,
             raw_headers,
             bearer_env_var,
             env_syntax: mcp.env_syntax,
-            no_auth: false,
+            no_auth: key_state === 'none',
           },
         }
       : {}),
@@ -516,23 +592,27 @@ function extract_one_server(
 function collect_servers_from_doc(
   doc: Record<string, unknown>,
   mcp: DriverMcpConfig,
+  account_home: string,
+  unreadable_programs: Set<string>,
+  override_project?: string,
+  override_paths?: readonly string[],
 ): ExtractedServer[] {
   const out: ExtractedServer[] = [];
   const seen_names = new Set<string>();
+  const paths = override_paths ?? mcp.server_paths;
 
-  for (const path of mcp.server_paths) {
+  for (const path of paths) {
     const container = get_dot_path(doc, path);
     if (mcp.list_entries && Array.isArray(container)) {
       for (const item of container) {
         if (!is_obj(item) || typeof item.name !== 'string' || !item.name.trim()) continue;
-        const server = extract_one_server(item.name.trim(), item, mcp);
+        const server = extract_one_server(item.name.trim(), item, mcp, override_project);
         if (server) out.push(server);
       }
       continue;
     }
     if (!is_obj(container)) continue;
     for (const [name, value] of Object.entries(container)) {
-      // Skip nested container key `servers` when reading fallback v1 `mcp` in OpenCode.
       if (
         name === 'servers' &&
         path === 'mcp' &&
@@ -543,13 +623,12 @@ function collect_servers_from_doc(
         continue;
       if (!is_obj(value) || seen_names.has(name)) continue;
       seen_names.add(name);
-      const server = extract_one_server(name, value, mcp);
+      const server = extract_one_server(name, value, mcp, override_project);
       if (server) out.push(server);
     }
   }
 
-  // Project-scoped servers (e.g. Claude Code projects.<folder>.mcpServers).
-  if (mcp.project_servers) {
+  if (!override_project && mcp.project_servers) {
     const projects = get_dot_path(doc, mcp.project_servers.root);
     if (is_obj(projects)) {
       for (const [folder_path, project_config] of Object.entries(projects)) {
@@ -566,8 +645,40 @@ function collect_servers_from_doc(
     }
   }
 
-  // Per-agent server lists (e.g. Letta agents[].mcpServers).
-  if (mcp.agent_list_servers) {
+  // Project-local MCP files (such as `.mcp.json` or `.codex/config.toml`) in folders listed by the program.
+  if (!override_project && mcp.project_dir_files) {
+    const dirs = get_dot_path(doc, mcp.project_dir_files.dirs_root);
+    if (is_obj(dirs)) {
+      for (const folder_path of Object.keys(dirs)) {
+        const folder_label = basename(folder_path) || folder_path;
+        for (const rel of mcp.project_dir_files.files) {
+          const read = read_safe_file(account_home, join(folder_path, rel));
+          if (read.status === 'missing') continue;
+          if (read.status === 'unreadable') {
+            unreadable_programs.add(mcp.program_name);
+            continue;
+          }
+          const subdoc = parse_mcp_config_text(read.text, mcp.project_dir_files.format);
+          if (!subdoc) {
+            unreadable_programs.add(mcp.program_name);
+            continue;
+          }
+          out.push(
+            ...collect_servers_from_doc(
+              subdoc,
+              mcp,
+              account_home,
+              unreadable_programs,
+              folder_label,
+              mcp.project_dir_files.server_paths,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  if (!override_project && mcp.agent_list_servers) {
     const list = doc[mcp.agent_list_servers.list_key];
     if (Array.isArray(list)) {
       for (const agent of list) {
@@ -590,20 +701,36 @@ function collect_servers_from_doc(
   return out;
 }
 
-function scan_all_servers(env: DiscoveryEnvironment): ExtractedServer[] {
+function scan_all_servers(env: DiscoveryEnvironment): {
+  readonly servers: ExtractedServer[];
+  readonly unreadable_programs: string[];
+} {
   const manifests = env.manifests ?? BUILT_IN_MANIFESTS.map((d) => d.manifest);
   const merged = new Map<string, ExtractedServer & { projects_list: string[] }>();
+  const unreadable_programs = new Set<string>();
 
   for (const manifest of manifests) {
     const mcp = manifest.mcp_config;
     if (!mcp) continue;
     const files = resolve_driver_files(manifest, env.account_home, env.environment);
     for (const file_path of files) {
-      const text = read_safe_file(env.account_home, file_path);
-      if (text === null) continue;
-      const doc = parse_mcp_config_text(text, mcp.format);
-      if (!doc) continue;
-      for (const server of collect_servers_from_doc(doc, mcp)) {
+      const read = read_safe_file(env.account_home, file_path);
+      if (read.status === 'missing') continue;
+      if (read.status === 'unreadable') {
+        unreadable_programs.add(mcp.program_name);
+        continue;
+      }
+      const doc = parse_mcp_config_text(read.text, mcp.format);
+      if (!doc) {
+        unreadable_programs.add(mcp.program_name);
+        continue;
+      }
+      for (const server of collect_servers_from_doc(
+        doc,
+        mcp,
+        env.account_home,
+        unreadable_programs,
+      )) {
         const existing = merged.get(server.id);
         if (existing) {
           if (server.project && !existing.projects_list.includes(server.project)) {
@@ -619,30 +746,46 @@ function scan_all_servers(env: DiscoveryEnvironment): ExtractedServer[] {
     }
   }
 
-  return [...merged.values()].map(({ projects_list, ...rest }) => ({
-    ...rest,
-    ...(projects_list.length ? { project: projects_list.join(', ') } : {}),
-  }));
+  return {
+    servers: [...merged.values()].map(({ projects_list, ...rest }) => ({
+      ...rest,
+      ...(projects_list.length ? { project: projects_list.join(', ') } : {}),
+    })),
+    unreadable_programs: [...unreadable_programs].sort(),
+  };
 }
 
 /** Secret-free list of MCP servers and observed runtime account/plugin tools on this machine. */
 export function list_found_connections(
   env: DiscoveryEnvironment,
   options: { include_runtime_tools?: boolean } = {},
-): FoundConnectionItem[] {
+): MachineFoundConnections {
   const manifests = env.manifests ?? BUILT_IN_MANIFESTS.map((d) => d.manifest);
   const merged = new Map<string, { item: FoundConnectionItem; projects: string[] }>();
+  const unreadable_programs = new Set<string>();
 
   for (const manifest of manifests) {
     const mcp = manifest.mcp_config;
     if (!mcp) continue;
     const files = resolve_driver_files(manifest, env.account_home, env.environment);
     for (const file_path of files) {
-      const text = read_safe_file(env.account_home, file_path);
-      if (text === null) continue;
-      const doc = parse_mcp_config_text(text, mcp.format);
-      if (!doc) continue;
-      for (const server of collect_servers_from_doc(doc, mcp)) {
+      const read = read_safe_file(env.account_home, file_path);
+      if (read.status === 'missing') continue;
+      if (read.status === 'unreadable') {
+        unreadable_programs.add(mcp.program_name);
+        continue;
+      }
+      const doc = parse_mcp_config_text(read.text, mcp.format);
+      if (!doc) {
+        unreadable_programs.add(mcp.program_name);
+        continue;
+      }
+      for (const server of collect_servers_from_doc(
+        doc,
+        mcp,
+        env.account_home,
+        unreadable_programs,
+      )) {
         const existing = merged.get(server.id);
         if (existing) {
           if (server.project && !existing.projects.includes(server.project)) {
@@ -659,7 +802,7 @@ export function list_found_connections(
             kind: server.kind,
             key_state: server.key_state,
             revision: server.revision,
-            clean_address: server.clean_address,
+            ...(server.key_hash ? { key_hash: server.key_hash } : {}),
           },
           projects: server.project ? [server.project] : [],
         });
@@ -687,13 +830,15 @@ export function list_found_connections(
         kind: tool.kind,
         key_state: 'stays',
         revision: id,
-        clean_address: null,
         ...(tool.account ? { account: tool.account } : {}),
       });
     }
   }
 
-  return items;
+  return {
+    items,
+    unreadable_programs: [...unreadable_programs].sort(),
+  };
 }
 
 /**
@@ -705,7 +850,7 @@ export function read_connection_for_copy(
   id: string,
   expected_revision: string,
 ): ConnectionCopyReadResult | ConnectionCopyReadError {
-  const servers = scan_all_servers(env);
+  const { servers } = scan_all_servers(env);
   const match = servers.find((s) => s.id === id);
   if (!match || match.revision !== expected_revision) {
     return {
@@ -724,7 +869,6 @@ export function read_connection_for_copy(
 
   const { endpoint, raw_headers, bearer_env_var, env_syntax } = match.secret;
 
-  // Resolve URL variables if any.
   const resolved_url_res = resolve_env_value(endpoint, env_syntax, env.environment);
   if (!resolved_url_res.ok) {
     return {
@@ -744,9 +888,8 @@ export function read_connection_for_copy(
       message: 'This connection address could not be read.',
     };
   }
-  const endpoint_has_secret = has_secret_in_url(parsed_endpoint);
+  const endpoint_has_secret = url_needs_sealing(parsed_endpoint);
 
-  // Resolve headers and dedicated env-var fields.
   const headers: HeaderCopyEntry[] = [];
   if (bearer_env_var) {
     const val = env.environment[bearer_env_var];
@@ -791,6 +934,7 @@ export function read_connection_for_copy(
     host: parsed_endpoint.host,
     endpoint: resolved_endpoint,
     endpoint_has_secret,
+    key_hash: match.secret.key_hash,
     headers,
     no_auth: headers.length === 0 && !endpoint_has_secret,
   };

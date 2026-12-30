@@ -17,6 +17,12 @@ export const codex_manifest: DriverManifest = {
     files: ['config.toml'],
     format: 'toml',
     server_paths: ['mcp_servers'],
+    project_dir_files: {
+      dirs_root: 'projects',
+      files: ['.codex/config.toml'],
+      format: 'toml',
+      server_paths: ['mcp_servers'],
+    },
     headers_field: 'http_headers',
     bearer_env_field: 'bearer_token_env_var',
     header_env_field: 'env_http_headers',

@@ -49,6 +49,8 @@ export interface FieldsEntered {
   readonly mcp_sealed_endpoint?: string;
   /** True when the MCP server accepts requests with no authentication. */
   readonly mcp_no_auth?: boolean;
+  /** Optional one-way fingerprint for deduplicating copied MCP accounts across reloads and machines. */
+  readonly person?: string;
 }
 export interface WaysToSignIn {
   /** Those of the connector's ways that fit this service. */
