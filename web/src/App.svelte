@@ -80,7 +80,7 @@
   import Tooltip from "./components/Tooltip.svelte";
   import SettingsSectionList from "./components/settings/SettingsSectionList.svelte";
   import { closeSidebar, phonePlace, startPhoneTravel } from "./lib/pageMove/travel.svelte";
-  import { linuxDesktop } from "./desktop/computer";
+  import { computer, linuxDesktop } from "./desktop/computer";
   import { desktopBridge } from "./desktop/bridge";
   import { answerCapture } from "./lib/capture/send";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
@@ -228,17 +228,18 @@
   $effect(() => saveUpdateSession(updateSession));
   let confirmDialog: UpdateConfirm;
   let macAvailable = $state(false);
+  let canUpdateApp = $state(!linuxDesktop);
   /** A shell from this version on keeps a picture of the screen for the confirm, and its update
    *  page can retry a failed update. Older shells lack the call. */
   const shellKeepsPicture = () =>
     typeof (desktopBridge() as { desktopUpdatePage?: unknown } | undefined)?.desktopUpdatePage === "function";
-  /** In the Mac app, the bundled update page confirms and runs the update. False in a browser. */
+  /** In the desktop app, the bundled update page confirms and runs the update. False in a browser. */
   async function openUpdatePage(): Promise<boolean> {
     updateError = null;
-    const route = await updateRoute(linuxDesktop ? undefined : desktopBridge());
-    // A failed bridge call stays in the Mac app. Pressing Update again asks the bridge again.
+    const route = await updateRoute(desktopBridge());
+    // A failed bridge call stays in the desktop app. Pressing Update again asks the bridge again.
     if (route === "bridge_failed") {
-      updateError = "Regular Staff could not open the Mac update. Try again.";
+      updateError = `Regular Staff could not open the ${computer} update. Try again.`;
       return true;
     }
     if (route === "web") return false;
@@ -356,7 +357,7 @@
     if (programs && !(route.name === "settings" && route.params.detail === "agent-programs")) cards.push(programs);
     const news = releasePageCard(updates.data, state);
     if (news) cards.push(news);
-    else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, !linuxDesktop));
+    else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, canUpdateApp));
     if (health) cards.push({ id: "navigation", kind: "notice", size: "slim", health,
       title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
     sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
@@ -433,8 +434,9 @@
   onMount(() => {
     const stopHandoff = startUpdateHandoff();
     const bridge = desktopBridge();
+    if (linuxDesktop) void bridge?.supportsDesktopUpdate?.().then(value => { canUpdateApp = value; }).catch(() => {});
     let macOfferTimer: number | undefined;
-    if (!linuxDesktop && location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
+    if (location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
       const readMacOffer = () => { void bridge.macUpdateAvailable().then(value => { macAvailable = value; }).catch(() => {}); };
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
@@ -456,7 +458,7 @@
       // "Open it" is for one visit. The next one opens where the owner left Review.
       if (route.name !== "review") reviewRequest = null;
     });
-    const updateFailed = () => { if (!linuxDesktop) updateError = "Regular Staff could not open the Mac update. Try again."; };
+    const updateFailed = () => { updateError = `Regular Staff could not open the ${computer} update. Try again.`; };
     window.addEventListener("panels-update-open-failed", updateFailed);
     startChangeStream();
     startReleaseMonitor();

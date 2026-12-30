@@ -10,8 +10,7 @@ const AGENT_TEXT = 1500;
 
 const LINK = /https?:\/\//i;
 const USERS_WORDS = heading(2, 'What the User said');
-/** GBrain makes no facts from a note, because nothing checks them against the words of the User. */
-const NOTE_FIELDS = { type: 'source', facts_backstop: 'off' } as const;
+const NOTE_FIELDS = { type: 'source' } as const;
 export const stage_name = ({ label, version }: WorkStage) =>
   version === null ? `stage ${label}` : `stage ${label}, version ${version}`;
 
