@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
 import { resolve, sep } from 'node:path';
 import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
@@ -38,10 +40,40 @@ const TOOLS = [
   },
   {
     name: 'read_skill',
-    description: 'Reads one file of the skills of GBrain, such as skills/ingest/SKILL.md.',
+    description:
+      'Reads an installed GBrain skill or a guide by path. See docs/guides.txt for guide paths.',
     inputSchema: { type: 'object', required: ['path'], properties: { path: text } },
   },
 ];
+
+/** Guide paths index the packaged texts. They never select a file on the home machine. */
+export class GuideNotShipped extends Error {
+  constructor(path: string) {
+    super('This guide is not shipped with Regular Staff: ' + path);
+  }
+}
+let guides: Record<string, string> | undefined;
+export async function read_skill(folder: string | null, path: string): Promise<string> {
+  if (path.startsWith('docs/')) {
+    try {
+      if (path === 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' || path === 'docs/guides.txt')
+        return await readFile(new URL(path, import.meta.url), 'utf8');
+      if (!guides) {
+        const data = await readFile(new URL('docs/guides.json.gz', import.meta.url));
+        guides = JSON.parse((await promisify(gunzip)(data)).toString()) as Record<string, string>;
+      }
+      if (!Object.hasOwn(guides, path)) throw new GuideNotShipped(path);
+      return guides[path]!;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new GuideNotShipped(path);
+      throw error;
+    }
+  }
+  const root = resolve(folder ?? '');
+  const file = resolve(root, path.replace(/^skills\//, ''));
+  if (folder === null || !file.startsWith(root + sep)) throw new Error('There is no such skill');
+  return readFile(file, 'utf8');
+}
 
 async function use_tool(
   tools: MemoryTools,
@@ -49,13 +81,8 @@ async function use_tool(
   given: Readonly<Record<string, unknown>>,
 ): Promise<MemoryCommandAnswer> {
   const answer = (value: string) => ({ is_error: false, text: value, notices: [] });
-  if (name === 'read_skill') {
-    const root = resolve(tools.skills_folder ?? '');
-    const path = resolve(root, String(given.path).replace(/^skills\//, ''));
-    if (tools.skills_folder === null || !path.startsWith(root + sep))
-      throw new Error('There is no such skill');
-    return answer(await readFile(path, 'utf8'));
-  }
+  if (name === 'read_skill')
+    return answer(await read_skill(tools.skills_folder, String(given.path)));
   const commands = (await tools.commands()).filter((one) =>
     MEMORY_AGENT_COMMANDS.includes(one.name),
   );

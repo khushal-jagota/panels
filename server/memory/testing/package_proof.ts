@@ -607,6 +607,7 @@ const installed = join(m.memory, 'programs', programs()[0]!, 'gbrain', 'skills')
 const catalog = JSON.parse((await use(m, 'list_skills', {})).text);
 const names = catalog.skills.map((skill: { name: string }) => skill.name);
 const missing_files: string[] = [];
+const references = new Set<string>();
 let opened = 0;
 for (const entry of readdirSync(installed, { recursive: true, withFileTypes: true })) {
   if (!entry.isFile()) continue;
@@ -618,12 +619,37 @@ for (const entry of readdirSync(installed, { recursive: true, withFileTypes: tru
   const result = await use(m, 'get_skill', { name });
   if (!listed || result.is_error || result.text !== readFileSync(file, 'utf8'))
     missing_files.push(path);
-  if (skill) opened++;
+  if (skill) {
+    opened++;
+    for (const [doc] of readFileSync(file, 'utf8').matchAll(/\bdocs\/[\w./-]+\.md\b/g))
+      references.add(doc);
+  }
 }
 note(
   'Each installed skill and supporting file opens unchanged',
   opened > 0 && !missing_files.length && names.length === new Set(names).size,
   { opened, missing_files },
+);
+const { read_skill } = await at('memory/agents/tools.ts');
+const bad_guides: string[] = [];
+for (const name of [...references, 'docs/absent-example.md']) {
+  const result = await use(m, 'get_skill', { name });
+  try {
+    const text = await read_skill(installed, name);
+    if (!text || result.is_error || result.text !== text) bad_guides.push(name);
+  } catch (error) {
+    if (
+      !result.is_error ||
+      !result.text.includes('not shipped') ||
+      !String(error).includes('not shipped')
+    )
+      bad_guides.push(name);
+  }
+}
+note(
+  'A skill reference opens its guide or explains that it is not shipped',
+  references.has('docs/protocol/MEMORY_VERBS_v1.md') && !bad_guides.length,
+  bad_guides,
 );
 /** All that the login of the agents can run in GBrain itself, with skills and advice on. */
 const in_gbrain = async (h: Home): Promise<string[]> => {

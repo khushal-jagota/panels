@@ -319,6 +319,10 @@ test('a reading adds its source once, and a stop ends it', async () => {
   });
   expect((await list({ schema_version: 2 })).count).toBe(1);
   expect((await read_skill('skills/garden-plans/hardening.md')).text).toBe('More instructions.\n');
+  expect(await read_skill('docs/absent-example.md')).toMatchObject({
+    is_error: true,
+    text: expect.stringContaining('not shipped'),
+  });
   expect((await read_skill('published')).text).toBe('Published revision');
   expect((await read_skill('garden-plans')).text).toBe('Bundled instructions');
   for (const name of [

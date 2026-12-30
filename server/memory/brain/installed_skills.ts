@@ -2,6 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { parse } from 'yaml';
 import { is_record } from '../../core/records.ts';
+import { GuideNotShipped, read_skill } from '../agents/tools.ts';
 import type { MemoryCommandAnswer } from '../contracts.ts';
 
 const SECTION = 'Installed skills';
@@ -33,8 +34,9 @@ export async function with_installed_skills(
       Object.keys(input).some((key) => key !== 'name' && key !== 'schema_version')
     )
       return answer;
+    const guide = input.name.startsWith('docs/');
     const asset = input.name.startsWith('skills/') && !input.name.endsWith('/SKILL.md');
-    if (!asset && input.name.includes('/')) return answer;
+    if (!asset && !guide && input.name.includes('/')) return answer;
     // The shared catalog accepts names only. A path is never a revision request.
     let code: unknown;
     try {
@@ -42,7 +44,16 @@ export async function with_installed_skills(
     } catch {
       return answer;
     }
-    if (code !== 'skill_not_found' && !(asset && code === 'invalid_params')) return answer;
+    if (code !== 'skill_not_found' && !((asset || guide) && code === 'invalid_params'))
+      return answer;
+    if (guide) {
+      try {
+        return { text: await read_skill(root, input.name), is_error: false, notices: [] };
+      } catch (error) {
+        if (error instanceof GuideNotShipped) return { ...answer, text: error.message };
+        throw error;
+      }
+    }
     const file = (await installed_files(root)).get(
       asset ? input.name : 'skills/' + input.name + '/SKILL.md',
     );
@@ -72,6 +83,6 @@ export async function with_installed_skills(
   catalog.count = catalog.skills.length;
   catalog.installed_files = assets;
   catalog.installed_file_help =
-    'Read a supporting file with get_skill using its full skills/ path as name.';
+    'Read a supporting file with get_skill using its full skills/ or docs/ path as name. See docs/guides.txt for guide paths.';
   return { ...answer, text: JSON.stringify(catalog) };
 }
