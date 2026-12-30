@@ -2,11 +2,12 @@
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 
+import DesktopSetup from "../src/desktop/DesktopSetup.svelte";
 import OfficeSteps from "./fixtures/OfficeSteps.svelte";
 
 // Risk: the old step ends its motion after the new one stands there. When both use the same way
 // back, the old step then removes Back, and a person who chose wrongly cannot leave.
-it("keeps Back for the new step after the old one has left", async () => {
+it("keeps Back on the next step and clears the opening message on failure", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {} }));
   const moves: { onfinish: (() => void) | null }[] = [];
@@ -27,11 +28,42 @@ it("keeps Back for the new step after the old one has left", async () => {
   flushSync();
   await vi.advanceTimersByTimeAsync(10);
   expect(names()).toEqual(["first", "second"]);
-  for (let turn = 0; turn < 4; turn += 1) {
-    for (const move of moves.splice(0)) move.onfinish?.();
-    await vi.advanceTimersByTimeAsync(400);
+  async function finishTransitions() {
+    for (let turn = 0; turn < 4; turn += 1) {
+      for (const move of moves.splice(0)) move.onfinish?.();
+      await vi.advanceTimersByTimeAsync(400);
+    }
   }
+  await finishTransitions();
   expect(names()).toEqual(["second"]);
   expect(back()).toBe(1);
-  void unmount(component);
+  await unmount(component);
+
+  // Installation finishes before the app knows whether it can open the home.
+  let finish!: (view: { phase: string; problem: string }) => void;
+  let report!: (view: { phase: string }) => void;
+  vi.stubGlobal("panels", {
+    storedServerAddress: () => null,
+    thisMacSetup: () => ({ phase: "running", step: "install" }),
+    homeSharingStart: () => null,
+    serverSetup: () => ({ phase: "idle" }),
+    thisMacQuestion: () => null,
+    onThisMacSetup: (notify: typeof report) => { report = notify; },
+    setUpThisMac: () => new Promise(resolve => { finish = resolve; }),
+  });
+  const setup = mount(DesktopSetup, { target: document.body });
+  const opening = "Opening Regular Staff.";
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(document.body.textContent).toContain("Still at work.");
+  expect(document.body.textContent).not.toContain(opening);
+  report({ phase: "done" });
+  flushSync();
+  expect(document.body.textContent).toContain(opening);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(document.body.textContent).toContain(opening);
+  finish({ phase: "failed", problem: "Cannot connect." });
+  await finishTransitions();
+  expect(document.body.textContent).toContain("Setup stopped.");
+  expect(document.body.textContent).not.toContain(opening);
+  await unmount(setup);
 });

@@ -5,7 +5,7 @@ Your staff can work in more than 1,700 services: your mail, your calendar, your 
 
 Say a customer asks by mail where their order is. With your mail and your shop connected, an agent reads the question, looks up the order and writes the answer. You do not copy anything from one app to the other. [[Connections]] shows how to connect an account, and how you choose what must ask you first.
 
-The list has {{count}} services today. To find yours, search this page. In the app, it is in **Settings**, **Connections**, under **Add a service**.
+The list has {{count}} services today. To find yours, search this page. In the app, it is in **Settings**, **Skills and connections**, under **Add a service**.
 
 ## The best known ones
 
@@ -34,7 +34,7 @@ Each service stands here once, under its main kind of work, in the order of the 
 
 ## Not in the list
 
-Many services have an MCP server, which is a door for AI agents. Look for "MCP" in the help pages of the service, and copy the address. In **Settings**, **Connections**, press **Something else** and paste it. Then you sign in, or you use a key.
+Many services have an MCP server, which is a door for AI agents. Look for "MCP" in the help pages of the service, and copy the address. In **Settings**, **Skills and connections**, press **Something else** and paste it. Then you sign in, or you use a key.
 
 If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar.
 

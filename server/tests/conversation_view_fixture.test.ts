@@ -1,3 +1,4 @@
+import { compact_results } from '../conversation/record/data/compact_results.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { compact_commands } from '../conversation/record/data/compact_commands.ts';
 import { FACTS_VERSION } from '../conversation/record/data/facts.ts';
@@ -93,6 +94,7 @@ test('raw and saved conversation histories match both lens pages, paging and lat
 async function compare_history() {
   const database = database_fixture();
   const id = 'orchard';
+  const late = 'late 🌿'.repeat(160);
   let n = 0;
   database.write((tx) => {
     tx.run(
@@ -125,7 +127,7 @@ async function compare_history() {
         add('tool_call_finished', {
           tool_call_id,
           tool_call_status: i === 25 ? 'failed' : 'completed',
-          detail: 'result',
+          detail: i === 21 || i === 25 ? 'lost connection'.repeat(100) : 'result',
         });
     }
     for (let i = 0; i < HISTORY_PAGE_ITEMS + 1; i++) add('system_notice', { notice_text: 'Water' });
@@ -180,7 +182,7 @@ async function compare_history() {
     add('tool_call_finished', {
       tool_call_id: 'tree10',
       tool_call_status: 'failed',
-      detail: 'late',
+      detail: late,
     });
     tx.run('UPDATE conversations SET latest_sequence=? WHERE conversation_id=?', [n, id]);
   });
@@ -219,13 +221,42 @@ async function compare_history() {
         expect(changes?.upserts).toContainEqual(
           expect.objectContaining({
             key: 'e22',
-            body: expect.objectContaining({ value: expect.objectContaining({ detail: 'late' }) }),
+            body: expect.objectContaining({ value: expect.objectContaining({ detail: late }) }),
           }),
         );
         return { pages, changes };
       }),
     );
   const raw = pages();
+  // A changed result must cancel the entire batch, even after an earlier result was ready.
+  const race = compact_results({
+    ...database,
+    write(work, options) {
+      database.write((tx) =>
+        tx.run(`UPDATE conversation_events SET payload=payload||' '
+      WHERE kind='tool_call_finished' AND json_extract(payload,'$.tool_call_id')='tree25'`),
+      );
+      return database.write(work, options);
+    },
+  });
+  expect(race).toThrow('changed during compression');
+  expect(
+    database.read((sql) => sql.get('SELECT 1 FROM conversation_tool_results')),
+  ).toBeUndefined();
+  expect(database.read((sql) => sql.get('SELECT 1 FROM tool_result_progress'))).toBeUndefined();
+  database.write((tx) => tx.run('DELETE FROM navigation_dirty WHERE id=?', [id]));
+  const batch = compact_results(database);
+  expect(batch()).toBe(true);
+  expect(pages()).toEqual(raw);
+  const resumed = compact_results(database);
+  while (resumed()) {}
+  expect(
+    database.read((sql) => sql.get('SELECT count(*) n FROM conversation_tool_results')),
+  ).toEqual({ n: 3 });
+  expect(
+    database.read((sql) => sql.get('SELECT 1 FROM navigation_dirty WHERE id=?', [id])),
+  ).toBeUndefined();
+  expect(pages()).toEqual(raw);
   expect(database.write((tx) => build_facts_batch(tx, id))).toBe(true);
   expect(pages()).toEqual(raw);
   while (database.write((tx) => build_facts_batch(tx, id))) {}

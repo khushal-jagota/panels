@@ -19,7 +19,7 @@ export interface RecordKey {
 export type { PrincipalValue };
 
 export interface WorkerSetup {
-  step: 'preparing_workspace' | 'starting_worker';
+  step: 'preparing_workspace' | 'waiting_for_skills' | 'starting_worker';
   began_at: number;
   machine_id: string;
   /** The machine has no copy of this code yet, so the first one can take minutes. */
