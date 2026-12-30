@@ -210,11 +210,21 @@ GBrain ──► local address ──► home end ══► machine end ──�
 
 GBrain Helper must carry our signature, because macOS ties the access to it. [Take in a new GBrain](../ops/runbooks/gbrain-update.md#sign-gbrain-helper) says how. Without a signed helper in `release.json`, the release has no helper, and the page shows nothing about iMessage and Apple Contacts.
 
+## Pictures and documents
+
+After a Worker finishes or a Manager’s day ends, the memory reads attached PNG, JPEG, GIF, WebP, PDF, DOCX, PPTX and XLSX files. It also reads the Worker’s artifacts, saved proposal files and embedded pictures. A failed conversion retries separately from the work note. Identical bytes in the same work have one page.
+
+The selected agent reads GBrain’s `media-ingest` skill and opens the supplied picture with `view_picture`. It has no write commands. GBrain converts Office documents with `capture --file` in a temporary offline brain. PDF reading needs Poppler’s `pdftotext` and `pdftoppm` on the home. The agent reads scanned pages as pictures.
+
+Search finds the description, visible words, document text and a link to the work note when one exists. GBrain treats the media page as outside material. If the secret check finds a key or password, the page says why the original is missing. A secret that the reader misses can remain visible. Anyone who can read the page can open its original with `panels file get` and the page’s link.
+
+GBrain stores pictures with `files upload-raw --no-pointer` and documents with `files upload` in its local store. A managed checkout refuses raw sidecars for small documents. Worker cleanup leaves these copies in place.
+
 ## Files, backup and restore
 
 Everything is in `data/memory`. The pages are in `pages`, the database is in `database`, and `logs` holds the last night.
 
-- A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, the choices and the GBrain version. It has no password, token or search key, so the owner enters the search key again after a restore. Panels keeps a copy only if GBrain can load it: GBrain takes over no database with unfinished work, so a copy that caught a save is made again, for up to three minutes. Only the moment when the copy starts to read the database must be quiet, so saves can go on. After a large import, GBrain can have unfinished work for many minutes, and there is no new copy until it ends. Without a new copy, the backup goes on with the older one, and the page names its day until the next good copy. A move of the home stops instead. One copy is made or read at a time.
+- A [backup](backups.md) and a [move of the home](environments.md) hold only `data/memory/copy`: a database dump, the pages, media originals, the choices and the GBrain version. It omits the database password, login token and search key, so the owner enters the search key again after a restore. Panels keeps a copy only if GBrain can load it: GBrain takes over no database with unfinished work, so a copy that caught a save is made again, for up to three minutes. Only the moment when the copy starts to read the database must be quiet, so saves can go on. After a large import, GBrain can have unfinished work for many minutes, and there is no new copy until it ends. Without a new copy, the backup goes on with the older one, and the page names its day until the next good copy. A move of the home stops instead. One copy is made or read at a time.
 - After a restore or a way back, the learning does all work again that ended after the time of the copy (`copied_at`). A note keeps its address, so it does not come twice.
 - After a failed update, the live memory stays as it is, with each note from before the update. Only a restore that a person asks for loads the copy.
 - An update prepares its backup while the home still runs, possibly hours before. So the backup of an update can hold an older memory than its database. After a restore by hand, normal filing reads work completed since the copy again, including imported pieces. The queue uses the time of import for this check. The original completion time or Manager day still sets the boundary for later words. The import report describes the original load. What agents saved themselves in that time is gone.

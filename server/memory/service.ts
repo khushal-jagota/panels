@@ -415,6 +415,24 @@ export class MemoryService {
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
   }
+  read_media(path: string) {
+    return this.#options.brain.read_media(path);
+  }
+  store_media(path: string, slug: string) {
+    return this.#options.brain.store_media(path, slug);
+  }
+  async original(caller: Principal, name: string) {
+    const id = /^([0-9a-f]{64})\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx)$/.exec(name)?.[1];
+    if (id) {
+      const slug = 'media/' + id;
+      const page = await this.use(caller, 'get_page', { source_id: 'default', slug });
+      if (!page.is_error && JSON.parse(page.text).slug === slug) {
+        const path = join(this.#options.folder.files, slug, name);
+        if (existsSync(path)) return path;
+      }
+    }
+    throw new PlannerError('not_found', 'This original is not available.');
+  }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
   }

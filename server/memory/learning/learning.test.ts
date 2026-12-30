@@ -10,8 +10,8 @@ import {
 } from './testing/past.ts';
 import { hidden, visible } from './testing/remembered_text.ts';
 import { clean_text, clean_write } from '../secrets.ts';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { OWNER, type Principal } from '../../core/contracts.ts';
 import type { Database } from '../../core/database/index.ts';
@@ -99,6 +99,15 @@ function learning_with(
   const missing_links: string[] = [];
   let only_my_taste = false;
   const memory = {
+    read_media: async (path: string) =>
+      path.endsWith('.png')
+        ? { text: '', pictures: [{ mimeType: 'image/png', data: readFileSync(path, 'base64') }] }
+        : { text: readFileSync(path, 'utf8'), pictures: [] },
+    store_media: async (path: string, slug: string) => {
+      const folder = join(new MemoryFolder(fixture_path(database)).files, slug);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'kept'), readFileSync(path));
+    },
     import_limit: START - DAY,
     settled: async () => {},
     get enabled() {
@@ -1505,6 +1514,7 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect(proposal_text('<script type="text/plain">' + 'a_b-'.repeat(500_000) + '</script>')).toBe(
     '<script type="text/plain">[packed data]</script>',
   );
+  await media_after_cleanup();
   const image = 'data:image/png;base64,' + 'AbC1'.repeat(8000);
   expect(proposal_text('<img src="' + image + '">')).toBe(
     '<img src="data:image/png;base64,[a picture or a font]">',
@@ -2360,3 +2370,52 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(stage()).toMatchObject({ instructions: before.instructions });
   expect(stage()).not.toHaveProperty('learned');
 });
+
+// Risk: a message photo disappears with the work or an Office password survives in the original.
+async function media_after_cleanup() {
+  const { database, work_after, pages, origins, learning } = learning_with(({ text, picture }) => {
+    if (picture) return 'Slideshow ad with a ' + Buffer.from(picture.data, 'base64').toString();
+    if (text.includes('media-ingest')) return 'Rain forecast';
+    return READING;
+  });
+  const db = fixture_path(database),
+    folder = new MemoryFolder(db);
+  folder.make();
+  const id = add_invented_ticket(
+    database,
+    ticket({
+      talk: [{ by: 'user', text: 'Keep the rain.', image: 'f_picture' }],
+      proposals: {
+        what_changes:
+          '<img src="data:image/png;base64,' + Buffer.from('yellow sun').toString('base64') + '">',
+      },
+    }),
+  );
+  const conversation = database.read((sql) =>
+    sql.get<{ conversation_id: string }>('SELECT conversation_id FROM tickets WHERE id=?', [id]),
+  )!.conversation_id;
+  const photos = join(dirname(db), 'files', 'conversations', conversation),
+    artifacts = join(dirname(db), 'files', 'tickets', id, 'artifacts');
+  mkdirSync(photos, { recursive: true });
+  mkdirSync(artifacts, { recursive: true });
+  writeFileSync(join(photos, 'f_picture'), 'blue umbrella');
+  writeFileSync(join(artifacts, 'notes.docx'), 'password: Garden1234');
+  writeFileSync(join(artifacts, 'forecast.pdf'), 'The weather on Tuesday');
+  await work_after();
+  await learning.drain();
+  const entries = [...pages].filter(([slug]) => slug.startsWith('media/'));
+  expect(entries).toHaveLength(4);
+  expect(entries.some(([, p]) => p.includes('yellow sun'))).toBe(true);
+  const [slug, photo] = entries.find(([, page]) => page.includes('blue umbrella'))!;
+  expect(origins.get(slug)).toBe('tool_output');
+  expect(photo).toContain('/files/memory/');
+  expect(photo).toContain('[[sources/notes/');
+  expect([...pages.values()].some((p) => p.includes('Keep the rain.'))).toBe(true);
+  expect(entries.some(([, p]) => p.includes('The weather on Tuesday'))).toBe(true);
+  const [hidden_slug, hidden_page] = entries.find(([, p]) => p.includes('withheld'))!;
+  expect(hidden_page).not.toContain('Garden1234');
+  expect(() => readFileSync(join(folder.files, hidden_slug, 'kept'))).toThrow();
+  rmSync(photos, { recursive: true });
+  rmSync(artifacts, { recursive: true });
+  expect(readFileSync(join(folder.files, slug, 'kept'), 'utf8')).toBe('blue umbrella');
+}

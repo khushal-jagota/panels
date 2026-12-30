@@ -18,12 +18,16 @@ import {
   UserInputRequestedEventPayload,
   type ConversationEventPayload,
 } from '../../../conversation/events.ts';
-import { MessageText } from '../../../conversation/message_content.ts';
+import { MessageText, MessageImage } from '../../../conversation/message_content.ts';
 import type { Principal } from '../../../shared/identity.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 
 export type InventedLine =
-  | { readonly by: 'user' | 'manager' | 'boss' | 'agent'; readonly text: string }
+  | {
+      readonly by: 'user' | 'manager' | 'boss' | 'agent';
+      readonly text: string;
+      readonly image?: string;
+    }
   /** The agent sends it with the command for messages. */
   | { readonly to: Principal; readonly text: string }
   /** The label of the proposal. Without a text, only the Ticket can have it. */
@@ -137,7 +141,12 @@ function add_talk(
       add(new ProposalFiledEventPayload({ ...names, text }), at);
       continue;
     }
-    const content = [new MessageText({ text: line.text })];
+    const content = [
+      new MessageText({ text: line.text }),
+      ...('image' in line && line.image
+        ? [new MessageImage({ stored_file_id: line.image, media_type: 'image/png' })]
+        : []),
+    ];
     if ('to' in line) {
       const sent = { content, sender_label: 'agent', sender: recipient, recipient: line.to };
       add(

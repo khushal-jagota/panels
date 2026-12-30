@@ -209,6 +209,14 @@ export class Brain {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
   }
+  read_media(path: string) {
+    const running = this.#ready();
+    return this.#until_stop(running, running.gbrain.read_media(path));
+  }
+  store_media(path: string, slug: string) {
+    const running = this.#ready();
+    return this.#until_stop(running, running.gbrain.store_media(path, slug));
+  }
   async save_copy() {
     await renew_copy(this.#options.folder, this.#ready().postgres);
   }

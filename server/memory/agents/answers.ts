@@ -8,7 +8,7 @@ import {
 } from '../../drivers/core/question.ts';
 import { private_requests, read_body } from '../private_requests.ts';
 import { answer_message, question_text, type ChatRequest } from './chat.ts';
-import { answer_tools, type MemoryTools, type ToolRequest } from './tools.ts';
+import { answer_tools, type MemoryTools, type Picture, type ToolRequest } from './tools.ts';
 
 /** GBrain gives its own Claude call this long too. */
 const ANSWER_LIMIT_SECONDS = 600;
@@ -32,17 +32,24 @@ export class MemoryAnswers {
   readonly #ask: (question: Omit<AgentQuestion, 'folder'>) => Promise<AgentAnswer>;
   readonly #tools: MemoryTools;
   readonly #sessions = new Map<string, MemoryTools>();
-  session(use: MemoryTools['use'], allowed?: readonly string[]) {
+  session(use: MemoryTools['use'], allowed?: readonly string[], picture?: Picture) {
     const pass = randomUUID();
+    let viewed = false;
     this.#sessions.set(pass, {
       ...this.#tools,
+      ...(picture && {
+        picture: () => {
+          viewed = true;
+          return picture;
+        },
+      }),
       use,
       commands: async () => {
         const all = await this.#tools.commands();
         return allowed ? all.filter(({ name }) => allowed.includes(name)) : all;
       },
     });
-    return { pass, close: () => this.#sessions.delete(pass) };
+    return { pass, viewed: () => viewed, close: () => this.#sessions.delete(pass) };
   }
   readonly #stopping = new AbortController();
   readonly #server: Server;

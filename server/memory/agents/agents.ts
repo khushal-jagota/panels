@@ -19,7 +19,7 @@ import type {
 import { MemoryAnswers } from './answers.ts';
 import { ask_agent } from './ask.ts';
 import { newest_of_family } from './models.ts';
-import type { MemoryTools } from './tools.ts';
+import type { MemoryTools, Picture } from './tools.ts';
 
 /** An agent can need some time to start. */
 const CHECK_LIMIT_SECONDS = 120;
@@ -44,6 +44,7 @@ export interface AgentWork {
   readonly uses_memory: boolean;
   readonly use?: MemoryTools['use'];
   readonly commands?: readonly string[];
+  readonly picture?: Picture;
   readonly signal: AbortSignal;
 }
 interface FoundModel {
@@ -171,12 +172,18 @@ export class MemoryAgents {
     const question = { model: found.model_id, text: work.text, folder, signal: work.signal };
     if (!work.uses_memory) return ask_agent(host, found.option.backend_key, question);
     const answers = await this.#open();
-    const session = answers.session(work.use ?? this.#options.tools.use, work.commands);
+    const session = answers.session(
+      work.use ?? this.#options.tools.use,
+      work.commands,
+      work.picture,
+    );
     try {
-      return await ask_agent(host, found.option.backend_key, {
+      const answer = await ask_agent(host, found.option.backend_key, {
         ...question,
         tools: { address: answers.tools_address, pass: session.pass },
       });
+      if (work.picture && !session.viewed()) throw new Error('The model did not open the picture.');
+      return answer;
     } finally {
       session.close();
     }

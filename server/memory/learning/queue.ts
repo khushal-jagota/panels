@@ -15,6 +15,7 @@ import type { OwnWords } from './contracts.ts';
 export type WorkKind =
   | 'ticket'
   | 'day'
+  | 'media'
   | 'version'
   | 'guidance'
   | 'advice'
@@ -185,7 +186,7 @@ export class LearningQueue {
     );
     const held = this.#database.read((sql) =>
       sql.all<QueuedWork>(
-        "SELECT * FROM learning_work WHERE state='set_aside' AND note IS NULL AND kind IN ('ticket','day','version')",
+        "SELECT * FROM learning_work WHERE state='set_aside' AND note IS NULL AND kind IN ('ticket','day','version','media')",
       ),
     );
     return rows
@@ -208,8 +209,8 @@ export class LearningQueue {
         `UPDATE learning_work SET attempts=0,next_try_at=0,
            state=CASE WHEN kind='remove' AND note IS NOT NULL THEN 'file' ELSE 'read' END
          WHERE updated_at>=? AND (
-           (kind IN ('version','join','remove') AND state='done')
-           OR (kind IN ('ticket','day','version') AND note IS NOT NULL))`,
+           (kind IN ('version','join','remove','media') AND state='done')
+           OR (kind IN ('ticket','day','version','media') AND note IS NOT NULL))`,
         [done_after],
       ),
     );
@@ -255,7 +256,7 @@ export class LearningQueue {
   view(now: number) {
     return this.#database.read((sql) => {
       const { waiting, set_aside } = sql.get<{ waiting: number; set_aside: number }>(
-        `SELECT coalesce(sum(kind IN ('ticket','day','version') AND state IN ('read','file') AND next_try_at<=?),0) AS waiting,
+        `SELECT coalesce(sum(kind IN ('ticket','day','version','media') AND state IN ('read','file') AND next_try_at<=?),0) AS waiting,
            coalesce(sum(state='set_aside'),0) AS set_aside FROM learning_work`,
         [now + RETRY_SECONDS.at(-1)!],
       )!;
