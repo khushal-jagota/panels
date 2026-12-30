@@ -1,5 +1,5 @@
 import { requestOrigin } from './origin.ts';
-import { open, readFile, stat, realpath } from 'node:fs/promises';
+import { open, readFile, stat, realpath, type FileHandle } from 'node:fs/promises';
 import { createReadStream, type BigIntStats } from 'node:fs';
 import { resolve, sep, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -108,12 +108,15 @@ export async function sendFile(
     precompressed?: boolean;
     conditional?: boolean;
     rangeErrorHeaders?: readonly string[];
-    singleRange?: boolean;
+    /** An open file that the caller has checked. Only stream from that handle. */
+    opened?: FileHandle;
   } = {},
 ): Promise<void> {
   let info;
   try {
-    info = await stat(file, { bigint: true });
+    info = options.opened
+      ? await options.opened.stat({ bigint: true })
+      : await stat(file, { bigint: true });
   } catch (error) {
     if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? ''))
       console.error('static file could not be read', file, error);
@@ -156,6 +159,7 @@ export async function sendFile(
     let parts;
     try {
       parts = ranges(range, size);
+      if (options.opened && parts.length !== 1) throw new RangeError('One range at a time');
     } catch (error) {
       for (const name of ['content-length', 'etag', 'last-modified', 'accept-ranges'])
         reply.removeHeader(name);
@@ -182,9 +186,16 @@ export async function sendFile(
         .send(
           request.method === 'HEAD' || end === start
             ? Buffer.alloc(0)
-            : !options.singleRange && end - start <= FILE_CHUNK_BYTES
-              ? await readSlice(file, start, end)
-              : createReadStream(file, { start, end: end - 1, highWaterMark: FILE_CHUNK_BYTES }),
+            : options.opened
+              ? options.opened.createReadStream({
+                  start,
+                  end: end - 1,
+                  highWaterMark: FILE_CHUNK_BYTES,
+                  autoClose: false,
+                })
+              : end - start <= FILE_CHUNK_BYTES
+                ? await readSlice(file, start, end)
+                : createReadStream(file, { start, end: end - 1, highWaterMark: FILE_CHUNK_BYTES }),
         );
       await reply;
       return;
@@ -210,9 +221,11 @@ export async function sendFile(
   await reply.send(
     request.method === 'HEAD'
       ? Buffer.alloc(0)
-      : !options.singleRange && size < FILE_CHUNK_BYTES
-        ? await readFile(file)
-        : createReadStream(file, { highWaterMark: FILE_CHUNK_BYTES }),
+      : options.opened
+        ? options.opened.createReadStream({ highWaterMark: FILE_CHUNK_BYTES, autoClose: false })
+        : size < FILE_CHUNK_BYTES
+          ? await readFile(file)
+          : createReadStream(file, { highWaterMark: FILE_CHUNK_BYTES }),
   );
 }
 export async function mountStatic(

@@ -538,23 +538,28 @@ export function createConversationRoutes(
               found,
               closed,
             );
-            return closed && !checked.closed
-              ? checked
-              : film_part(services, request, checked, kept_films(path + '.films'), () =>
-                  readFile(path, 'utf8'),
-                );
+            return film_part(
+              services,
+              request,
+              checked,
+              kept_films(path + '.films'),
+              () => readFile(path, 'utf8'),
+              closed,
+            );
           }
           // A sent file has no media type of its own, so the address says that this is a page.
           if (page && SEALED_PAGE_QUERY in (request.query as object)) {
-            const links = film_links(services, request, kept_films(path + '.films'));
-            if (links) {
-              const html = show_films(await readFile(path, 'utf8'), links);
+            const films = kept_films(path + '.films');
+            if (films.size) {
+              const source = await readFile(path, 'utf8');
+              const links = film_links(services, request, films, source);
+              const html = show_films(source, links);
               return closed
                 ? send_closed_page(
                     request,
                     reply,
                     { html, misses: false },
-                    Object.values(links.urls),
+                    Object.values(links?.urls ?? {}),
                   )
                 : send_sealed_page(reply, [html]);
             }

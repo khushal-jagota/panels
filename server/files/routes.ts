@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import { film_links, film_part, film_route, frame_films, show_films } from './page_films.ts';
 import { film_folder, kept_films, type Films } from './film_copies.ts';
 import { requestOrigin } from '../core/http/origin.ts';
@@ -151,7 +152,7 @@ async function send_closed_file(
   const page = await packed_page(address, html, (needed) =>
     path_of(needed.split('/').slice(below).map(decodeURIComponent).join('/')),
   );
-  const links = page.films && film_links(services, request, page.films);
+  const links = page.films && film_links(services, request, page.films, page.html);
   return send_closed_page(
     request,
     reply,
@@ -190,6 +191,21 @@ const kept_part = (
   { bytes, size }: { bytes: Uint8Array; size: number },
   version: string,
 ): FilePart => ({ base64: Buffer.from(bytes).toString('base64'), size, version });
+// Reuse the requested part for small pages. For a longer page, yield between bounded reads.
+async function page_text(
+  first: { bytes: Uint8Array; size: number },
+  start: number,
+  read: (offset: number) => { bytes: Uint8Array } | null,
+) {
+  const chunks: Uint8Array[] = [];
+  for (let offset = 0; offset < first.size; offset += FILE_PART_BYTES) {
+    if (offset !== start) await setImmediate();
+    const part = offset === start ? first : read(offset);
+    if (!part) throw new PlannerError('not_found', 'page not found', {});
+    chunks.push(part.bytes);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 /** The same for a design. */
 function text_part(text: string, start: string): FilePart {
   const bytes = Buffer.from(text);
@@ -224,7 +240,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     closed: boolean,
     films: Films = new Map(),
   ) => {
-    const links = film_links(services, request, films);
+    const links = film_links(services, request, films, html);
     const text = show_films(html, links);
     return closed
       ? send_closed_page(
@@ -245,7 +261,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     read: () => Promise<string>,
   ) => {
     const checked = html_part(request, part, closed);
-    return closed && !checked.closed ? checked : film_part(services, request, checked, films, read);
+    return film_part(services, request, checked, films, read, closed);
   };
   const html_part = (request: FastifyRequest, part: FilePart, closed: boolean) =>
     part_of_page(request, services.identity(request).principal, part, closed);
@@ -269,9 +285,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         : send_kept_html(request, reply, html, closed(), filmsFor(manager_id, sha256));
     }
     const from = part_start(part);
-    const found = services.database.read((sql) =>
-      page_html_part(sql, manager_id, path, from, FILE_PART_BYTES),
-    );
+    const read = (offset: number) =>
+      // Short read: one Manager page by its key, at most one file part.
+      services.database.read((sql) =>
+        page_html_part(sql, manager_id, path, offset, FILE_PART_BYTES),
+      );
+    const found = read(from);
     return (
       found &&
       withFilms(
@@ -279,7 +298,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         kept_part(found, found.sha256),
         closed(),
         filmsFor(manager_id, sha256),
-        async () => services.database.read((sql) => page_html(sql, manager_id, path))!,
+        () => page_text(found, from, read),
       )
     );
   };
@@ -319,9 +338,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             );
           if (stored_id !== null && part !== undefined && !preview) {
             const from = part_start(part);
-            const html = services.database.read((sql) =>
-              read_filed_html_part(sql, owner, stored_id, from, FILE_PART_BYTES),
-            );
+            const read = (offset: number) =>
+              // Short read: one filed part of this Ticket, at most FILE_PART_BYTES.
+              services.database.read((sql) =>
+                read_filed_html_part(sql, owner, stored_id, offset, FILE_PART_BYTES),
+              );
+            const html = read(from);
             // The stored ID of HTML is its SHA-256.
             if (html)
               return withFilms(
@@ -329,15 +351,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
                 kept_part(html, stored_id),
                 closed(),
                 filmsFor(owner, stored_id),
-                async () =>
-                  services.database.read(
-                    (sql) =>
-                      (
-                        read_filed_file(sql, services.config.db_path, owner, stored_id) as {
-                          html: string;
-                        }
-                      ).html,
-                  ),
+                () => page_text(html, from, read),
               );
           }
           const filed =
