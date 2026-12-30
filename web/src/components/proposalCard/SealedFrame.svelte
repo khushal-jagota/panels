@@ -387,6 +387,7 @@
   let openInApp: ((url: URL) => void) | null = null;
   const opened: OpenPage = {
     target: untrack(() => pageTarget(file, name)),
+    source: () => html,
     enter(slot, open) {
       if (!box) return;
       turn?.first();

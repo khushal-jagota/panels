@@ -644,6 +644,12 @@ After an update, Regular Staff can rebuild these facts in the background. Each c
 
 _Last verified: 2026-12-22._
 
+## Saving an open file
+
+The full file viewer puts Download beside Close on the web and Mac. The app saves the whole file even when the preview only shows its beginning. A running app preview has no file.
+
+For HTML, the app saves a single offline page. The home reads the original source or the copy kept with the message or proposal. It includes local pictures, styles and films before the viewer adds its frame or temporary links. The page keeps its existing permissions. Inline HTML with no saved file comes from the message itself. If a local file is unavailable or exceeds the packing limit, the app asks before saving an incomplete copy. Online services and remote sites still need a connection.
+
 ## Pictures and films in HTML pages
 
 When a page names a film, the home keeps the film with the saved page. It sends the player the address of that copy. The browser asks for the bytes it needs to play or seek. A closed page can load only the films for which it has exact addresses. Each read needs the access of the User and the page. The addresses last six hours. Opening the page again gives it new addresses. The same rule applies to pictures. The browser loads pictures near the screen. The home reserves space when it knows the dimensions and keeps pictures of up to 512 bytes in the page. Earlier readers still get the files in the HTML. A Mac app without support for closed frames gets only the players and pictures on a new closed card. A custom web card with media in separate HTML parts uses the standard layout so each page has its own file list. Old copies keep their original content.
