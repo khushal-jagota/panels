@@ -6,6 +6,7 @@
   import Button from './Button.svelte';
   import ReviewTopLine from './ReviewTopLine.svelte';
   import { shortcutAttributes } from '../lib/keyboard/shortcuts';
+  import KeyMark from './keyboard/KeyMark.svelte';
   import type { ReviewPassAction } from '../lib/review/pass';
   import { reviewFinalStatus } from '../lib/review/return';
   import type { ReviewSummary } from '../lib/navigation/contracts';
@@ -57,11 +58,11 @@
         <div class="review-final-return">
           {#if reviewNew}
             <Button variant="primary" class="review-final-return-button" data-review-return="new"
-              {...shortcutAttributes(reviewNew.shortcut, reviewNew.label)} disabled={reviewNew.disabled} onclick={reviewNew.run}>{reviewNew.label}</Button>
+              {...shortcutAttributes(reviewNew.shortcut, reviewNew.label)} disabled={reviewNew.disabled} onclick={reviewNew.run}>{reviewNew.label}<KeyMark glyph="↩" /></Button>
           {/if}
           {#if reviewSkipped}
             <Button variant="secondary" class="review-final-return-button" data-review-return="skipped"
-              {...shortcutAttributes(reviewSkipped.shortcut, reviewSkipped.label)} disabled={reviewSkipped.disabled} onclick={reviewSkipped.run}>{reviewSkipped.label}</Button>
+              {...shortcutAttributes(reviewSkipped.shortcut, reviewSkipped.label)} disabled={reviewSkipped.disabled} onclick={reviewSkipped.run}>{reviewSkipped.label}{#if !reviewNew}<KeyMark glyph="↩" />{/if}</Button>
           {/if}
         </div>
       {/if}

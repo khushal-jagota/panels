@@ -101,7 +101,7 @@ for (const queue of ['empty', 'items'] as const) {
         const scroll = page.locator('[data-deck-scroll]');
         const title = await page.locator('.review-ticket-title').innerText();
         await scroll.evaluate((node) => { node.scrollTop = 300; });
-        await page.keyboard.press('o');
+        await page.keyboard.press('ControlOrMeta+o');
         await expect(scroll).toHaveCount(0);
         await page.evaluate(() => { (window as unknown as { __shown: Shown[] }).__shown.length = 0; });
         await page.goBack();
@@ -109,6 +109,27 @@ for (const queue of ['empty', 'items'] as const) {
         await expect.poll(() => scroll.evaluate((node) => node.scrollTop)).toBe(300);
         const returned = await page.evaluate(() => (window as unknown as { __shown: Shown[] }).__shown);
         expect(Math.max(...returned.map((frame) => frame.items)), 'the card alone on every frame').toBe(1);
+
+        // Risk: ↑ and ↓ leave the page before the person went to the sidebar, or the walk there loses the card.
+        const inSidebar = () => page.evaluate(() => document.activeElement!.closest('.workspace-rail, [data-stage-bottom-card]') !== null);
+        await page.keyboard.press('ArrowDown');
+        await expect(page.locator('.review-ticket-title')).toHaveText(title);
+        expect(await inSidebar()).toBe(false);
+        await page.keyboard.press('ArrowLeft');
+        await expect.poll(inSidebar).toBe(true);
+        await page.keyboard.press('Home');
+        await expect(page).not.toHaveURL(/#\/review/);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.review-ticket-title')).toHaveText(title);
+        expect(await inSidebar()).toBe(false);
+
+        // Risk: a shortcut opens Review, but Enter and the arrows still work on the row in the sidebar.
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('Home');
+        await expect(page).not.toHaveURL(/#\/review/);
+        await page.keyboard.press('ControlOrMeta+i');
+        await expect(page.locator('.review-ticket-title')).toHaveText(title);
+        expect(await inSidebar()).toBe(false);
 
         await review.click();
         await expect(finalCount.first()).toBeVisible();

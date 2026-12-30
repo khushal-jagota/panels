@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   /** The setup that a new home opens in. docs/home-setup.md says how a home knows that it is new. */
   import { onDestroy, onMount, untrack } from "svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -94,7 +95,7 @@
   async function finish(task: string): Promise<void> {
     const setup = await mutateJson<HomeSetup>("/api/home-setup/finish", { method: "POST", body: task ? { first_task: task } : {} });
     setupJustFinished.here = true;
-    window.location.hash = "#/workspace/chief-of-staff";
+    visit("#/workspace/chief-of-staff");
     void client.invalidateQueries({ queryKey: queries.firstTask().queryKey });
     keep(setup);
   }

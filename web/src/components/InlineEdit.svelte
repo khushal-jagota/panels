@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { linkLabels } from "../lib/markdownLinks";
   import { onDestroy, untrack } from "svelte";
   import {
@@ -169,7 +170,7 @@
     const page = anchor.getAttribute("href")!;
     if (page.startsWith("#/")) {
       event.preventDefault();
-      location.hash = page;
+      visit(page);
       return;
     }
     if (!["http:", "https:"].includes(anchor.protocol) || (anchor.origin === location.origin && !anchor.target)) return;
