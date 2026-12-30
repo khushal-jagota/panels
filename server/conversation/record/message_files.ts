@@ -1,3 +1,4 @@
+import { link_films } from '../../files/film_copies.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { constants } from 'node:fs';
@@ -113,6 +114,7 @@ export class ConversationMessageFiles implements MessageFilesContract {
         await rename(temporary, join(folder, stored_file_id + MEDIA_TYPE_SUFFIX));
       }
       await copyFile(source, temporary, constants.COPYFILE_FICLONE);
+      link_films(source + '.films', join(folder, stored_file_id + '.films'));
       await rename(temporary, join(folder, stored_file_id));
     }
   }

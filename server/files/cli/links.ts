@@ -158,7 +158,7 @@ function placed_html_links(html: string): PlacedLink[] {
   let at = 0;
   for (;;) {
     at = html.indexOf('<', at);
-    if (at < 0) return links;
+    if (at < 0) return links.sort((a, b) => a.start - b.start);
     if (html.startsWith('<!--', at)) {
       const end = html.indexOf('-->', at + 4);
       if (end < 0) return links;

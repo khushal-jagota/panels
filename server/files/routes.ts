@@ -1,3 +1,5 @@
+import { film_links, film_part, film_route, frame_films, show_films } from './page_films.ts';
+import { film_folder, kept_films, type Films } from './film_copies.ts';
 import { requestOrigin } from '../core/http/origin.ts';
 import { file_type, is_playlist } from './mime.ts';
 import { preview_missing } from './chat_previews.ts';
@@ -136,6 +138,7 @@ async function serve(
 }
 /** `path_of` finds a file beside this one that the reader can open, by its path in the same folder. */
 async function send_closed_file(
+  services: AreaServices,
   request: FastifyRequest,
   reply: FastifyReply,
   file: string,
@@ -148,7 +151,13 @@ async function send_closed_file(
   const page = await packed_page(address, html, (needed) =>
     path_of(needed.split('/').slice(below).map(decodeURIComponent).join('/')),
   );
-  return send_closed_page(request, reply, page);
+  const links = page.films && film_links(services, request, page.films);
+  return send_closed_page(
+    request,
+    reply,
+    { ...page, html: show_films(page.html, links) },
+    Object.values(links?.urls ?? {}),
+  );
 }
 /**
  * One part of a file as JSON, for `panels file get`. Machine code relays an agent's reads as JSON
@@ -213,10 +222,31 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     reply: FastifyReply,
     html: string,
     closed: boolean,
-  ) =>
-    closed
-      ? send_closed_page(request, reply, { html, misses: false })
-      : send_sealed_page(reply, [html]);
+    films: Films = new Map(),
+  ) => {
+    const links = film_links(services, request, films);
+    const text = show_films(html, links);
+    return closed
+      ? send_closed_page(
+          request,
+          reply,
+          { html: text, misses: false },
+          Object.values(links?.urls ?? {}),
+        )
+      : send_sealed_page(reply, [text]);
+  };
+  const filmsFor = (holder: string, id: string) =>
+    kept_films(film_folder(services.config.db_path, holder, id));
+  const withFilms = (
+    request: FastifyRequest,
+    part: FilePart,
+    closed: boolean,
+    films: Films,
+    read: () => Promise<string>,
+  ) => {
+    const checked = html_part(request, part, closed);
+    return closed && !checked.closed ? checked : film_part(services, request, checked, films, read);
+  };
   const html_part = (request: FastifyRequest, part: FilePart, closed: boolean) =>
     part_of_page(request, services.identity(request).principal, part, closed);
   /** The copy of HTML that a page shows, or null for any other file. */
@@ -234,16 +264,30 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (part === undefined) {
       const html = services.database.read((sql) => page_html(sql, manager_id, path));
       // A reply has a then, so a database read refuses it.
-      return html === null ? null : send_kept_html(request, reply, html, closed());
+      return html === null
+        ? null
+        : send_kept_html(request, reply, html, closed(), filmsFor(manager_id, sha256));
     }
     const from = part_start(part);
     const found = services.database.read((sql) =>
       page_html_part(sql, manager_id, path, from, FILE_PART_BYTES),
     );
-    return found && html_part(request, kept_part(found, found.sha256), closed());
+    return (
+      found &&
+      withFilms(
+        request,
+        kept_part(found, found.sha256),
+        closed(),
+        filmsFor(manager_id, sha256),
+        async () => services.database.read((sql) => page_html(sql, manager_id, path))!,
+      )
+    );
   };
   // The page around the HTML of a card. The card gives it the HTML.
-  app.get(CLOSED_PAGE_ADDRESS, (request, reply) => send_closed_page(request, reply, null));
+  film_route(app, services);
+  app.get(CLOSED_PAGE_ADDRESS, (request, reply) =>
+    send_closed_page(request, reply, null, frame_films(services, request)),
+  );
   for (const family of ['tickets', 'managers', 'sprint-items'] as const) {
     const kind: OwnerKind = family === 'tickets' ? 'ticket' : 'manager';
     const parameter = kind === 'ticket' ? 'ticket_id' : 'manager_id';
@@ -279,7 +323,22 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
               read_filed_html_part(sql, owner, stored_id, from, FILE_PART_BYTES),
             );
             // The stored ID of HTML is its SHA-256.
-            if (html) return html_part(request, kept_part(html, stored_id), closed());
+            if (html)
+              return withFilms(
+                request,
+                kept_part(html, stored_id),
+                closed(),
+                filmsFor(owner, stored_id),
+                async () =>
+                  services.database.read(
+                    (sql) =>
+                      (
+                        read_filed_file(sql, services.config.db_path, owner, stored_id) as {
+                          html: string;
+                        }
+                      ).html,
+                  ),
+              );
           }
           const filed =
             stored_id === null
@@ -288,7 +347,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
                   read_filed_file(sql, services.config.db_path, owner, stored_id),
                 );
           if (filed && 'html' in filed && !preview)
-            return send_kept_html(request, reply, filed.html, closed());
+            return send_kept_html(
+              request,
+              reply,
+              filed.html,
+              closed(),
+              filmsFor(owner, stored_id!),
+            );
           // Admission lets a Worker read only the artifacts of its own Manager.
           const folder =
             kind === 'manager' && services.identity(request).principal.kind === 'ticket'
@@ -316,11 +381,26 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           if (!preview && part !== undefined) {
             const found = await file_part(file, part);
             return file_type(file).mime === 'text/html'
-              ? html_part(request, found, closed())
+              ? filed
+                ? withFilms(request, found, closed(), filmsFor(owner, stored_id!), () =>
+                    readFile(file, 'utf8'),
+                  )
+                : html_part(request, found, closed())
               : found;
           }
           if (!preview) {
-            if (closed()) return send_closed_file(request, reply, file, path_of);
+            if (filed && file_type(file).mime === 'text/html') {
+              const films = filmsFor(owner, stored_id!);
+              if (films.size)
+                return send_kept_html(
+                  request,
+                  reply,
+                  await readFile(file, 'utf8'),
+                  closed(),
+                  films,
+                );
+            }
+            if (closed()) return send_closed_file(services, request, reply, file, path_of);
             if (filed && file_type(file).mime === 'text/html')
               return send_sealed_page(
                 reply,
@@ -411,7 +491,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         }
         if (!preview)
           return is_closed(() => [writer])
-            ? send_closed_file(request, reply, file, (needed) =>
+            ? send_closed_file(services, request, reply, file, (needed) =>
                 resolveChiefFile(services.config.db_path, needed),
               )
             : serve(request, reply, file, false);

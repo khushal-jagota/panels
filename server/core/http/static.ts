@@ -108,6 +108,7 @@ export async function sendFile(
     precompressed?: boolean;
     conditional?: boolean;
     rangeErrorHeaders?: readonly string[];
+    singleRange?: boolean;
   } = {},
 ): Promise<void> {
   let info;
@@ -181,7 +182,7 @@ export async function sendFile(
         .send(
           request.method === 'HEAD' || end === start
             ? Buffer.alloc(0)
-            : end - start <= FILE_CHUNK_BYTES
+            : !options.singleRange && end - start <= FILE_CHUNK_BYTES
               ? await readSlice(file, start, end)
               : createReadStream(file, { start, end: end - 1, highWaterMark: FILE_CHUNK_BYTES }),
         );
@@ -209,7 +210,7 @@ export async function sendFile(
   await reply.send(
     request.method === 'HEAD'
       ? Buffer.alloc(0)
-      : size < FILE_CHUNK_BYTES
+      : !options.singleRange && size < FILE_CHUNK_BYTES
         ? await readFile(file)
         : createReadStream(file, { highWaterMark: FILE_CHUNK_BYTES }),
   );

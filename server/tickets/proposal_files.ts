@@ -3,6 +3,8 @@
  * messages use. Regular Staff then keeps its own copies under `files/proposal-files/`, outside the Ticket
  * folder, so an approved card stays as it was when that folder is cleared.
  */
+import { createHash } from 'node:crypto';
+import { film_folder, keep_films, link_films } from '../files/film_copies.ts';
 import { linkSync, mkdirSync, readFileSync } from 'node:fs';
 import { readdir, rm, rmdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -48,22 +50,34 @@ export function sent_files(
     throw new PlannerError('validation', 'files must give an upload ID for each path');
   const uploads = upload_service();
   const files = new Map<string, SentFile | null>();
+  const films = new Map<string, string>();
+  const folderFor = (id: string) => film_folder(uploads.db_path, ticket_id, id);
   for (const [path, upload_id] of Object.entries(raw) as [string, string | null][]) {
     if (upload_id === null) {
       files.set(path, null);
       continue;
     }
     const upload = ready_upload(tx, uploads, path, upload_id);
+    if (path.startsWith('page-film:')) {
+      films.set(path, upload.path);
+      continue;
+    }
     files.set(path, {
       media_type: upload.media_type,
       byte_count: upload.byte_count,
       writers: () => named_writers(tx, uploads.db_path, { kind: 'ticket', id: ticket_id }, path),
-      text: () => readFileSync(upload.path, 'utf8'),
+      text: () => {
+        const html = readFileSync(upload.path, 'utf8');
+        if (films.size)
+          keep_films(folderFor(createHash('sha256').update(html).digest('hex')), path, films);
+        return html;
+      },
       keep(stored_file_id, name) {
         const folder = proposal_file_folder(uploads.db_path, ticket_id, stored_file_id);
         mkdirSync(folder, { recursive: true });
         // A second name for the same bytes. The upload leaves at the next cleanup.
         linkSync(upload.path, join(folder, name));
+        keep_films(folderFor(stored_file_id), path, films);
       },
     });
   }
@@ -104,6 +118,10 @@ function add_kept_files(
         const folder = proposal_file_folder(db_path, ticket_id, stored_file_id);
         mkdirSync(folder, { recursive: true });
         linkSync(source, join(folder, name));
+        link_films(
+          film_folder(db_path, ticket_id, file.stored_file_id),
+          film_folder(db_path, ticket_id, stored_file_id),
+        );
       },
     });
   }

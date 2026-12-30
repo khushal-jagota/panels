@@ -632,3 +632,7 @@ After an update, Regular Staff can rebuild these facts in the background. Each c
 - `web/src/components/conversation/` and `web/src/lib/conversation/`: the pane and composer.
 
 _Last verified: 2026-12-22._
+
+## Films in HTML pages
+
+When a page names a film, the home keeps the film with the saved page. It sends the player the address of that copy. The browser asks for the bytes it needs to play or seek. A closed page can load only the films for which it has exact addresses. Each read needs the access of the User and the page. The addresses last six hours. Opening the page again gives it new addresses. The older readers still get the film in the HTML. Old copies keep their original content.

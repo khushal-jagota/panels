@@ -10,17 +10,23 @@ import type { Invocation } from './contracts.ts';
 const DEPTH = 4;
 
 /** A file in this Worker's own `artifacts/`, or a copy from the home. */
+export function local_page_file(inv: Invocation, ticket_id: string, address: string) {
+  const own = inv.environment.PLAN_TICKET_ARTIFACTS_DIR;
+  const [, owner, folder, ...path] = address_names(address);
+  return own &&
+    address.startsWith('/files/tickets/') &&
+    owner === ticket_id &&
+    folder === ARTIFACTS_DIRECTORY
+    ? file_inside(own, path.join('/'))
+    : null;
+}
 export async function read_page_file(
   inv: Invocation,
   ticket_id: string,
   address: string,
 ): Promise<Buffer | null> {
-  const own = inv.environment.PLAN_TICKET_ARTIFACTS_DIR;
-  const [, owner, folder, ...path] = address_names(address);
-  if (own && address.startsWith('/files/tickets/') && owner === ticket_id) {
-    const file = folder === ARTIFACTS_DIRECTORY && file_inside(own, path.join('/'));
-    if (file) return readFile(file);
-  }
+  const file = local_page_file(inv, ticket_id, address);
+  if (file) return readFile(file);
   return read_served_file(inv, address).catch(() => null);
 }
 
@@ -39,6 +45,7 @@ export async function pack_page(
   html: string,
   missing: Set<string>,
   { most, too_large }: PackLimit = { most: Infinity, too_large: missing },
+  film?: (address: string, room: number) => Promise<string | null | 'too_large'>,
 ): Promise<string> {
   const packed = new Map<string, string | null>();
   let added = 0;
@@ -65,6 +72,20 @@ export async function pack_page(
     );
   const data_address = async (needed: string, depth: number) => {
     const name = address_names(needed).at(-1)!;
+    if (
+      film &&
+      depth === 0 &&
+      /\.(?:mp4|mov|webm|m4v|ogv|avi|mpeg|mpg)$/i.test(name) &&
+      file_type(name).mime.startsWith('video/')
+    ) {
+      const kept = await film(needed, Math.floor((most - added) / 4) * 3);
+      if (kept === 'too_large') {
+        too_large.add(name);
+        return null;
+      }
+      if (!kept) missing.add(name);
+      return kept;
+    }
     const start = `data:${file_type(needed).mime};base64,`;
     // Base64 writes each three bytes as four characters.
     const room = () => Math.floor((most - added - start.length) / 4) * 3;
