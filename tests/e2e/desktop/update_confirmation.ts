@@ -127,7 +127,6 @@ export async function checkDismissals(workspace: Page, evidence: string,
     });
     await checkFrame(workspace, evidence, action + '-dialog', reference, modal, true);
     assertIdle();
-    const closed = modal.waitForEvent('close');
     if (action === 'save-failure') {
       await workspace.evaluate(() => {
         const put = IDBObjectStore.prototype.put;
@@ -137,10 +136,35 @@ export async function checkDismissals(workspace: Page, evidence: string,
           throw new DOMException('Proof storage full', 'QuotaExceededError');
         };
       });
+      // The bridge is frozen. Observe the page's actual replies without changing their order.
+      await modal.evaluate(() => {
+        const all = Promise.all;
+        let failed = false;
+        Promise.all = new Proxy(all, {
+          apply(target, receiver, args) {
+            const result = Reflect.apply(target, receiver, args);
+            void result.then(([reply]: [{ phase?: string }]) => {
+              if (reply?.phase === 'failed') failed = true;
+              else if (failed && reply?.phase === 'offer') {
+                Promise.all = all;
+                document.documentElement.dataset.offerAfterFailure = 'yes';
+              }
+            }, () => {});
+            return result;
+          },
+        });
+      });
       await dialog.getByRole('button', { name: 'Update', exact: true }).click();
-      await modal.getByText(/could not save edits/).waitFor();
-      await modal.getByRole('button', { name: 'Continue' }).click();
-    } else if (action === 'cancel' || action === 'normal') await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await modal.waitForFunction(() => document.documentElement.dataset.offerAfterFailure === 'yes');
+      log('The status reply offered the update again after the save failure.');
+      await modal.screenshot({ path: join(evidence, 'save-failure-status.png'), scale: 'css', animations: 'disabled' });
+      assert.equal(await dialog.isVisible(), false, 'The old offer replaced the failure');
+      assert(await modal.getByText(/could not save edits/).isVisible());
+      assert(await modal.getByRole('button', { name: 'Continue' }).isVisible());
+    }
+    const closed = modal.waitForEvent('close');
+    if (action === 'save-failure') await modal.getByRole('button', { name: 'Continue' }).click();
+    else if (action === 'cancel' || action === 'normal') await dialog.getByRole('button', { name: 'Cancel' }).click();
     else await modal.keyboard.down('Escape').catch(error => { if (!modal.isClosed()) throw error; });
     await closed;
     await checkReturned(action);
