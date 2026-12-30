@@ -54,6 +54,12 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     PLAN_FAKE_NOW: '2026-11-11T10:00:00+00:00',
   });
   installMiddleware(app, config);
+  const voice = {
+    id: '12345678-1234-4234-8234-123456789abc',
+    transcript: 'Um, blue.  Blue.\npassword = "Cloud9-example"',
+  };
+  const slug = 'voice-notes/blue';
+  let saved = '';
   let memory_agent_is_there = true;
   let memory_activity: MemoryActivity = 'off';
   let ticket_without_memory = '';
@@ -71,7 +77,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
       use: async (name) => ({ is_error: false, text: name, notices: [] }),
-      use_for_learning: async (name) => ({ is_error: false, text: name, notices: [] }),
+      use_for_learning: async (name) => ({
+        is_error: false,
+        text: name === 'get_page' && saved ? JSON.stringify({ content: saved, slug }) : name,
+        notices: [],
+      }),
       bring: async () => null,
       night: async () => null,
       read: async () => {},
@@ -121,7 +131,15 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       did_not_answer: (agent_label) => ({ kind: 'did_not_answer', agent_label }),
       start: async () => ({ address: '', key: '' }),
       stop: async () => {},
-      run: async () => ({ text: '', input_tokens: 0, output_tokens: 0 }),
+      run: async (_, work) => {
+        expect(work.uses_memory).toBe(true);
+        expect(work.text).toContain('voice-note-ingest/hardening.md');
+        expect(work.text).not.toContain('Cloud9-example');
+        const text = JSON.parse(work.text.split('Transcript as a JSON string: ').at(-1)!);
+        expect(text).toBe('Um, blue.  Blue.\npassword = [secret removed]');
+        saved = 'source_id: voice-' + voice.id + '\n> ' + text.replaceAll('\n', '\n> ');
+        return { text: JSON.stringify({ slug }), input_tokens: 0, output_tokens: 0 };
+      },
     },
     agent_tokens: { add: () => {}, totals: () => ({ day: 0, week: 0, month: 0, quarter: 0 }) },
     search: {
@@ -285,6 +303,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       return { statusCode, activity, problem };
     };
     expect(await change_memory({})).toEqual({ statusCode: 200, activity: 'on', problem: null });
+    const sent = await app.inject({ method: 'POST', url: '/api/memory/voice', payload: voice });
+    expect(sent.json()).toMatchObject({ slug });
     memory_agent_is_there = false;
     expect(await change_memory({ only_my_taste: true })).toMatchObject({
       statusCode: 200,
@@ -305,6 +325,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       }
       for (const [method, url] of [
         ['PUT', '/api/memory'],
+        ['POST', '/api/memory/voice'],
         ['POST', '/api/memory/try-again'],
         ['POST', '/api/memory/allow-removal'],
         ['POST', '/api/memory/past-work/example/add'],
@@ -318,11 +339,13 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
           url,
           headers,
           ...(method !== 'GET' && {
-            payload: url.endsWith('judge')
-              ? { claims: [7], accepted: true }
-              : url.endsWith('working-text')
-                ? { locked: true }
-                : choices,
+            payload: url.endsWith('/voice')
+              ? voice
+              : url.endsWith('judge')
+                ? { claims: [7], accepted: true }
+                : url.endsWith('working-text')
+                  ? { locked: true }
+                  : choices,
           }),
         });
         expect(refused.json().error.code).toBe('agent_forbidden');

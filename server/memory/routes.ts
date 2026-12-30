@@ -1,3 +1,4 @@
+import type { VoiceNote } from './voice.ts';
 import { Transfers } from './transfers.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -120,6 +121,27 @@ export function create_memory_routes({
     app.get('/memory', view);
     app.get('/memory/past-work/:id', async (request) =>
       past!.report(caller(request), (request.params as { id: string }).id),
+    );
+    app.post(
+      '/memory/voice',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['id', 'transcript'],
+            properties: {
+              id: { type: 'string', format: 'uuid' },
+              transcript: { type: 'string' },
+              approval: { type: 'string' },
+            },
+          },
+        },
+      },
+      async (request) => {
+        only_the_user(request);
+        return memory.voice(request.body as VoiceNote);
+      },
     );
     const transfers = new Transfers();
     app.post('/memory/past-work', async (request) => {

@@ -1,3 +1,4 @@
+import { file_voice, type VoiceNote } from './voice.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -412,6 +413,11 @@ export class MemoryService {
   }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
+  }
+  async voice(note: VoiceNote) {
+    this.#require_writable();
+    if (!this.ready) throw new PlannerError('validation', 'Wait for memory to be ready.');
+    return this.#track_write(file_voice(this, note));
   }
   async run_agent(work: Omit<AgentWork, 'signal'>): Promise<AgentAnswer> {
     const { agents, agent_tokens } = this.#options;

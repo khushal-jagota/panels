@@ -295,3 +295,9 @@ It has the same setup, page and rows as the web, in `ios/Panels/Features/More/Me
 `claims.ts` holds the claims that wait and the answers on their way, for the front. `brain/copy.ts` makes each copy. From outside `brain/`, only `backup.ts` uses it. `server/conversation/runtime/memories.ts` is the one place in a conversation that asks for pages, for a prompt and for a steer. `private_requests.ts` answers for each private address of the memory on this machine. `composition.ts` puts the parts together, `routes.ts` is the HTTP door, and `release_programs.ts` puts the programs in a package. `web/src/components/settings/MemorySettings.svelte` is the page, and `web/src/components/memory/MemorySetup.svelte` is the setup.
 
 `server/memory_sources/` holds the accounts, the Slack channels and the public links. It has five ways in: `view`, `channels`, `change`, `start` and `close`. It gives its pages and accounts to the memory only through `reading()` of the front. `web/src/components/memory/MemorySources.svelte` is its list, for the setup and the page. `MacSources.svelte` puts the two rows of the Mac there.
+
+## Voice notes
+
+In memory settings, record a note, choose an audio file or paste an existing transcript. Only audio needs the speech service configured for messages. If transcription fails, the same tab keeps the recording for Retry. Check or correct the words before sending. The memory receives text only.
+
+Only the User can send a note. The memory agent uses the packaged GBrain voice-note-ingest skill and its hardening guide. The same message ID follows a retry. The skill checks visibility and asks for approval when needed. Staff can read shared pages. Regular Staff removes recognized secrets and checks the quoted words and message ID on the saved page before it reports success.

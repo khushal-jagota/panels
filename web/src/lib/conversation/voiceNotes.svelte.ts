@@ -123,6 +123,16 @@ class VoiceNote {
   }
 
   /** A new recording must not replace one that a reload left behind. */
+  async transcribeFile(file: File): Promise<void> {
+    await this.#recalled;
+    if (this.state.phase !== "idle") return;
+    const recording = { blob: file, mediaType: file.type === "audio/x-m4a" ? "audio/mp4" : file.type, keptMs: 0 };
+    this.#owned = this.#key;
+    this.#store(() => saveVoiceRecording(this.#key, recording));
+    this.capture.restore(recording, "Ready to transcribe.");
+    this.capture.retry();
+  }
+
   async start(): Promise<void> {
     await this.#recalled;
     await this.capture.startRecording();
@@ -168,6 +178,7 @@ export function voiceNoteInBox(key: () => string | null, draft?: { text: string 
     get state(): VoiceCaptureState { return note?.state ?? { phase: "idle" }; },
     available,
     start: () => void note?.start(),
+    transcribeFile: (file: File) => void note?.transcribeFile(file),
     cancel: () => note?.capture.cancel(),
     stop: () => note?.capture.stopRecording(),
     retry: () => note?.capture.retry()
