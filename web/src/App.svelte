@@ -501,7 +501,7 @@
 
 {#snippet destinationPane()}
   {#key route.key}
-    <div class="destination-pane" class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen} class:screen-enter={true}>
+    <div class="destination-pane" class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
           {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
