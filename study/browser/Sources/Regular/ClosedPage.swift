@@ -4,7 +4,6 @@ import Foundation
 
 // Only the offline sample can supply content. No request goes to an app server.
 extension EnvironmentValues {
-    @Entry var artifactDock: ArtifactDock? = nil
 }
 extension APIClient {
     func messagePage(_ link: MessagePageLink) async throws -> FiledHTML {
@@ -13,16 +12,26 @@ extension APIClient {
     }
 }
 @Observable final class SealedFrame {
-    enum Kind { case form }
+    enum Kind { case form, press }
+    var press: PageAnswers.Press?
+    var loadsAtOnce=1
+    var onAnswers:(()->Void)?
+    var onReview:(()->Void)?
+    var onShown:(()->Void)?
+    init(){}
+    init(page:SealedPage,home:URL,address:String,firstHeight:CGFloat){height=firstHeight;self.home=home}
+    func sleep(){isAsleep=true}
+    func wake(){isAsleep=false;wakes+=1}
+    func close(){sleep();document="";phase = .loading}
     var answersKind: Kind? = nil
     var offersForm: Bool { answersKind != nil }
-    var lockedAnswers: [String]?
+    var lockedAnswers: [PageAnswers.Field]?
     var height: CGFloat = 132
     enum Phase { case loading, ready, stopped(String), standard }
     var phase: Phase = .loading
     var document = ""
     var webView: SealedFrame? { document.isEmpty ? nil : self }
-    var home: URL { URL(string:"https://demo.example.org")! }
+    var home=URL(string:"https://demo.example.org")!
     var placeHeight: CGFloat { height + 22 }
     var isShown: Bool { !document.isEmpty }
     var isPart = false
@@ -69,36 +78,8 @@ extension APIClient {
             let parts = html.hasPrefix("<!doctype html><html data-panels-parts") ? "parts:" : "plain:"
             document = parts + Data(fragment.utf8).base64EncodedString() + ":" + css
             phase = .ready
+            onShown?()
         } catch { phase = .stopped("is unavailable offline"); throw error }
-    }
-}
-@Observable final class ChatPage {
-    enum Place { case away, near, onScreen }
-    static let firstHeight: CGFloat = 132
-    let link: MessagePageLink
-    let frame = SealedFrame()
-    let scope = AnswersScope(server:"demo",ticketID:"demo",proposal:TicketProposal(field:"sketch",body:"",proposedBy:"Worker",createdAt:0,proposalID:1))
-    var views: [UUID] = []
-    var inReview = false
-    var place = Place.away
-    var answered: [String]?
-    var answersTo: (ConversationOwner,APIClient)?
-    var error: String?
-    var isSaved: Bool { false }
-    var form = false
-    init(_ link:MessagePageLink,pages:ChatPages) {
-        self.link=link
-    }
-    func readSaved(_ client:APIClient) async { answered=frame.lockedAnswers }
-    func offerForm(_ active:Bool){ form=active }
-}
-extension ChatPages {
-    enum Location { case bundled }
-    func page(_ link:MessagePageLink,home:URL,in location:Location)->ChatPage {
-        if let page=opened[link.address] {return page}
-        let page=ChatPage(link,pages:self)
-        opened[link.address]=page
-        return page
     }
 }
 struct LiveHTMLHead:View {

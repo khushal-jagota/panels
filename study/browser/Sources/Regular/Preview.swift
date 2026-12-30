@@ -71,6 +71,15 @@ struct RegularPreview: BrowserApp {
                         }
                     }
             }.environment(\.conversationModels, shelf).environment(RowActions()).environment(store).environment(\.openRoute, { route in routes.path.append(route) })
+            .task {
+                // A fixture answers locally. Let the app leave its immediate
+                // reconnect loop before a conversation requests its first tail.
+                let connection=store.serverConnection
+                guard !connection.isConnected else{return}
+                connection.begin()
+                let trial=await connection.nextTry(server:store.baseURL)
+                connection.connected(trial)
+            }
         }
     }
 }

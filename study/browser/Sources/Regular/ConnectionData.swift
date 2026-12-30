@@ -1,10 +1,5 @@
 import Foundation
 import SwiftUI
-struct ConnectionCard:Equatable,Codable {
-    let service:String
-    let accountId:String
-    let serviceName:String
-}
 struct ASWebAuthenticationSessionError:Error {
     enum Code {case canceledLogin}
     var code=Code.canceledLogin
@@ -33,7 +28,6 @@ extension String {
     func localizedStandardCompare(_ other:String)->Order {lowercased()==other.lowercased() ? .orderedSame : (lowercased()<other.lowercased() ? .orderedAscending : .orderedDescending)}
 }
 extension APIClient {
-    func responseData(_ path:String,query:[URLQueryItem]=[])async throws->(Data,URLResponse){throw APIError(status:501,message:"⚠ No account access in the preview.")}
 }
 extension UserDefaults {
     func data(forKey:String)->Data? {nil}
@@ -44,7 +38,6 @@ extension PageFrame {enum Place {case settings};var place:Place {.settings}}
 enum AccessibilityNotification {
     struct Announcement {init(_ message:String){};func post(){}}
 }
-extension ServerActionFailure {static func readMessage(_ error:Error)->String {message(error)}}
 extension EmbeddedDecoder {
     struct Items {
         let list:[EmbeddedJSONValue]
@@ -64,11 +57,8 @@ extension EmbeddedDecoder {
 }
 struct Meta {let selfImprovingStaffIsShown:Bool}
 extension Resources {
-    func handle<T>(_ entry:ResourceRegistration<T>)->ResourceHandle<T>{.init(value:nil)}
 }
 extension String {func localizedCaseInsensitiveContains(_ text:String)->Bool {lowercased().contains(text.lowercased())}}
-extension ResourceHandle where T==MemorySources {func accept(_ data:T){}}
-extension ResourceHandle where T==MemoryView {func accept(_ data:T){}}
 enum MemorySetup {static let couldNotStart="⚠ First setup is unavailable in this preview."}
 extension MemoryPatch.Key:Encodable {func _embeddedJSONValue()throws->EmbeddedJSONValue {throw APIError(status:501,message:"⚠ No account access in this preview.")}}
 extension String {func localizedCaseInsensitiveContains(_ text:Substring)->Bool {localizedCaseInsensitiveContains(String(text))}}

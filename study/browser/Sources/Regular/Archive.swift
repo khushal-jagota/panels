@@ -1,13 +1,7 @@
 import SwiftUI
 import Foundation
 
-enum ManagerResources {}
 extension StageHeaderFit {static let sheetFaceSize:CGFloat=24}
-extension ServerActionFailure {static let notConfirmed="Change unconfirmed"}
-struct ConfirmedAction {
-    let unconfirmed=false
-    func run(recorded:()async throws->Bool,send:()async throws->Void)async throws -> String?? {try await send();return nil}
-}
 enum ContainerPlacement {case navigation}
 extension View {func containerBackground(_ color:Color,for placement:ContainerPlacement)->some View {background(color)}}
 extension Date.FormatStyle {

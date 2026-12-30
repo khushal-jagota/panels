@@ -2,8 +2,6 @@ import SwiftUI
 import Foundation
 
 extension APIError {init(status:Int){self.init(status:status,message:"Offline sample")}}
-typealias EmployeeConfiguration = SettingsModelWords
-extension SettingsModelWords { var employeeBackend: String { model } }
 extension AppStore { var drivers: DriverCatalog? {
     // Match the two installed cards in the offline service response.
     DriverCatalog(drivers:["Birch","Cedar"].map {
@@ -12,9 +10,9 @@ extension AppStore { var drivers: DriverCatalog? {
 } }
 extension SettingsResources {
     static var saved=[String:WorkerTypeRecord]()
-    static func workerType(_ name: String) -> WorkerTypeRecord {
+    static func sampleWorkerType(_ name: String) -> WorkerTypeRecord {
         if let saved=saved[name] {return saved}
-        let names = SettingsWorker.samples.first { $0.label == name }?.stages ?? []
+        let names = SampleType.samples.first { $0.label == name }?.stages ?? []
         let stages: [PageJSON] = names.map { label in
             .object(["id": .string("needs_" + label.lowercased()), "label": .string(label),
                      "instructions": .string("Complete " + label.lowercased() + " for the lake poster."),
@@ -24,7 +22,6 @@ extension SettingsResources {
                                     "profile": .object(["specialist_skill":.string(name.lowercased())])]))
     }
 }
-enum LaunchModelOwner:Hashable { case boss, manager, workerType(String) }
 extension EnvironmentValues {
     @Entry var openRoute: (AppRoute) -> Void = { _ in }
 }
@@ -33,13 +30,15 @@ enum RegularStaffTiming {
     var animation: Animation { .easeInOut(duration: 0.25) }
 }
 func BarIcon(_ name: String, systemImage: String) -> some View { Image(systemName: systemImage).accessibilityLabel(name) }
-extension ServerActionFailure {
-    static func mayBeDone(_ error: Error) -> Bool { false }
-    static func message(_ error: Error) -> String { String(describing:error) }
-}
 enum MenuOrder { case fixed }
 enum SectionSpacing { case compact }
 extension View {
     func menuOrder(_ order: MenuOrder) -> Self { self }
     func listSectionSpacing(_ spacing: SectionSpacing) -> some View { accessibilityIdentifier("compact-groups") }
+}
+extension ResourceOwner {
+    func handle(_ key:ResourceRegistration<WorkerTypeRecord>)->ResourceHandle<WorkerTypeRecord>{
+        let name=String(key.key.split(separator:"/").last ?? "")
+        return .init(value:SettingsResources.sampleWorkerType(name.removingPercentEncoding ?? name),resourceKey:key.key)
+    }
 }

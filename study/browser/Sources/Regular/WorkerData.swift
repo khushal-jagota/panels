@@ -3,14 +3,8 @@ import SwiftUI
 import Foundation
 
 
-extension ViewOwner {init(kind:String,id:String){self.init()}}
 extension View {func navigationDemand(_ key:String,selected:ViewOwner)->Self{self}}
 extension PageFrame {var inReview:Bool{false}}
-extension ReviewWords {static func passed(_ approval:FieldApproval,label:String?)->String{label ?? "Approved"}}
-extension TicketDetail {
-    var isCommandStage:Bool{false}
-    func restarted(since earlier:TicketDetail?,rerun:Bool)->Bool{false}
-}
 @Observable final class WorkerSample {
     static let shared=WorkerSample()
     nonisolated static let workflow:TicketWorkerType = {
@@ -23,16 +17,9 @@ extension TicketDetail {
     }
     var results=["brief":"Draw a **lake poster** with a white boat and a red stripe."]
 }
-struct TicketPresentation {
-    let ticket:TicketDetail,manifest:TicketWorkerType,live:DemoPresentation.TaskRow?
-    var currentField:String? {manifest.stages.first{$0.id==ticket.stage}?.gatingField}
-    var runsCommand:Bool{false}
-    func isComplete(_ field:String)->Bool {ticket.fieldApprovals[field] != nil}
-    func currentMark(health:ExecutorHealth?)->TicketRowMark?{nil}
-}
 extension Resources {
     func handle(_ entry: ResourceRegistration<TicketRead>) -> ResourceHandle<TicketRead> {
-        let wire = #"{"locale":"vps","machineId":"studio","machineName":"Studio","id":"poster","title":"Lake poster","workerType":"design","employeeBackend":"Birch","employeeLaunchModel":"Birch","employeeConfigurationEditable":false,"stage":"sketch","ticketStatus":"assigned","isBacklogged":false,"blocked":false,"ceiling":"sketch","ceilingHolder":{"kind":"chief","id":"chief"},"manager":{"kind":"manager","id":"lake"},"managerId":"lake","managerTitle":"Lake studio","conversationId":"demo","recap":"Check the lake poster.","recordSha256":"sample","fieldValues":{"brief":"Draw a **lake poster** with a white boat and a red stripe."},"fieldApprovals":{"brief":{"method":"approved","displayLabel":"Approved"}}}"#
+        let wire = #"{"locale":"vps","machineId":"studio","machineName":"Studio","id":"poster","title":"Lake poster","workerType":"design","employeeBackend":"Birch","employeeLaunchModel":"Birch","employeeConfigurationEditable":false,"stage":"sketch","ticketStatus":"assigned","isBacklogged":false,"blocked":false,"ceiling":"sketch","ceilingHolder":{"kind":"chief","id":"chief"},"manager":{"kind":"manager","id":"lake"},"managerId":"lake","managerTitle":"Lake studio","conversationId":"demo","recap":"Check the lake poster.","recordSha256":"sample","fieldValues":{"brief":"Draw a **lake poster** with a white boat and a red stripe."},"fieldApprovals":{"brief":{"method":"approved","principal":{"kind":"chief","id":"chief"},"displayLabel":"Approved"}}}"#
         return .init(value:try! APIClient.decoder().decode(TicketRead.self, from:Data(wire.utf8)))
     }
     func handle(_ entry: ResourceRegistration<TicketWorkerTypes>) -> ResourceHandle<TicketWorkerTypes> {
@@ -49,40 +36,20 @@ extension Resources {
     }
 }
 extension APIClient {
-    @MainActor func ticketField(_ id:String,field:String)async throws->TicketFieldBody {
-        WorkerSample.fieldBody(field)
-    }
-}
-struct WorkerErrorPresentation {
-    let reason:String,feedback:[TicketDetail.DecisionFeedback],machine:String
-    var explanation:String {reason}
-    var line:String{reason}
-    let uncertain=false
-}
-struct CommandErrorPresentation {
-    let reason:String
-    struct File {let href:String,label:String}
-    var file:File?,ends:String?
-    var explanation:String {reason}
-    var line:String{reason}
 }
 @Observable final class TicketDecisionState {let noteAttachments=ComposerDraft();let noteFocused=false,pending=false;var busyAction:String?}
 struct TicketDecisionHost:ViewModifier {
     let presentation:TicketPresentation,decision:TicketDecisionState,refresh:()async->Void
     func body(content:Content)->some View{content}
 }
-struct AnswersScope {let server:String,ticketID:String,proposal:TicketProposal}
 extension EnvironmentValues {
-    @Entry var answersScope: AnswersScope? = nil
 }
-struct DecisionScopeChange {func save(api:APIClient,ticket:TicketDetail,holder:Principal?,note:String)async throws {throw APIError(status:501)}}
-func ReviewMoveSheet(ticket:TicketDetail,save:(TicketDetail,Principal?,String)async throws->Void,found:(TicketDetail,Principal?)async->Void)->some View {Unsupported("Review move")}
+func ReviewMoveSheet(ticket:TicketDetail,save:(TicketDetail,Principal,String)async throws->Void,found:(TicketDetail,Principal?)async->Void)->some View {Unsupported("Review move")}
 func StageReviewerSheet(ticket:TicketDetail,stage:String,save:(TicketDetail,Principal?)async throws->Void,found:(TicketDetail,Principal?)async->Void)->some View {Unsupported("Reviewer change")}
 func TicketActionsSheet(ticketID:String,ticket:TicketDetail,manifest:TicketWorkerType?,client:APIClient,onDeleted:()->Void,refresh:()async->Void)->some View {Unsupported("Worker actions")}
 func CommandApprovalStep(ticket:TicketDetail)->some View {Group{if ticket.isCommandStage {Unsupported("Command approval")}}}
 func TicketDecisionDock(presentation:TicketPresentation,proposal:TicketProposal,decision:TicketDecisionState)->some View {Unsupported("Worker decision")}
 func TicketWorkerSetup(ticket:TicketDetail,refresh:()async->Void)->some View {Unsupported("Worker setup")}
-extension ResourceEntry {var revision:String? {"demo"}}
 extension View {
     func selectionDisabled(_ disabled:Bool)->some View {self.disabled(disabled)}
     func textLink()->some View {foregroundStyle(RegularStaffTheme.accent)}

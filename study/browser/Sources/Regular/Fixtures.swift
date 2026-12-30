@@ -3,6 +3,8 @@ import Foundation
 
 @Observable
 final class AppStore {
+    @MainActor lazy var serverConnection = ServerConnection(server:URL(string:"https://demo.example.org")!)
+    var reviewSkipStores=[String:ReviewSkipStore]()
     var restartingWorkers=Set<String>()
     enum Status { case opening, reopening, current }
     struct Update {
@@ -24,10 +26,11 @@ final class AppStore {
         baseURL = home
         return .changed
     }
-    let resources = Resources()
+    @MainActor lazy var resources = Resources(api:APIClient())
+    nonisolated static var configuredBaseURL:URL? {URL(string:"https://demo.example.org")}
     @MainActor private lazy var editors = WorkerTypeEditors()
     @MainActor func workerTypeEditor(_ name: String) -> WorkerTypeEditor {
-        editors.editor(name) { .init(read: { SettingsResources.workerType(name) }, save: { record,_ in SettingsResources.saved[name]=record;return record }) }
+        editors.editor(name) { .init(read: { SettingsResources.sampleWorkerType(name) }, save: { record,_ in SettingsResources.saved[name]=record;return record }) }
     }
     func backendLabel(_ backend: String) -> String { backend }
     func modelCatalog(machineID: String?) -> ResourceHandle<TicketBackendCatalog> { .init(value: .init()) }
@@ -36,39 +39,6 @@ enum Haptics { case warning, success, error, tap, snap, selection, press
     static func play(_ value: Self) {}
 }
 enum HomeCheck { static func name(_ url: URL) -> String { url.absoluteString } }
-enum SettingsServerAddress {
-    static func typed(_ text: String) -> URL? {
-        var address = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !address.contains("://") { address = "https://" + address }
-        guard address.hasPrefix("https://") else { return nil }
-        if address.last == "/" { address.removeLast() }
-        let host = address.dropFirst(8)
-        guard !host.isEmpty, !host.contains(where: { $0.isWhitespace || "/@?#".contains($0) }) else { return nil }
-        return URL(string: address)
-    }
-}
-enum ServerActionFailure {
-    static func unsaved(_ text: String, mark: String = " • ") -> String { "Not saved" + mark + text }
-}
-struct SettingsModelWords:Equatable {
-    let model: String
-    let effort: String?
-    var account: String? = nil
-    var text: String { [model, effort, account].compactMap { $0 }.joined(separator: " ") }
-    static func matches(_ search: String, in values: [String]) -> Bool {
-        let text = values.joined(separator: " ").lowercased()
-        return search.lowercased().split(whereSeparator: { $0.isWhitespace }).allSatisfy { text.contains($0) }
-    }
-}
-enum TaskTypeName { static func shown(_ name: String) -> String { name } }
-struct ResourceHandle<T> {
-    let value: T?
-    var error: String? { nil }
-    var resourceKey:String? = nil
-    var refreshAction:(()->Void)? = nil
-    func refreshNow() async { refreshAction?() }
-}
-struct Resources { func handle<T>(_ data: T) -> ResourceHandle<T> { .init(value: data) } }
 extension TicketBackendCatalog {
     init() {
         self.init(backends:["Birch","Cedar","Ember"].map {
@@ -78,23 +48,41 @@ extension TicketBackendCatalog {
         })
     }
 }
-struct SettingsWorkers { let workers = SettingsWorker.samples }
-struct SettingsWorkerTypes { let workerTypes = SettingsWorker.samples }
-enum SettingsResources {
-    static let workers = SettingsWorkers()
-    static let workerTypes = SettingsWorkerTypes()
-}
-extension SettingsWorker { @MainActor var launchDefaults: SettingsModelWords { StaffData.shared.models[.workerType(label)] ?? words } }
-struct SettingsWorker: Identifiable {
-    let label: String
-    let stages: [String]
-    let words: SettingsModelWords
-    var workerType: String { label }
-    var id: String { label }
 
-    static let samples = [
-        SettingsWorker(label: "Writing", stages: ["Brief", "Draft", "Publish"], words: SettingsModelWords(model: "Ember", effort: "high")),
-        SettingsWorker(label: "Research", stages: ["Brief", "Findings"], words: SettingsModelWords(model: "Cedar", effort: nil)),
-        SettingsWorker(label: "Design", stages: ["Brief", "Sketch", "Test", "Deliver"], words: SettingsModelWords(model: "Birch", effort: nil))
+struct SampleType {
+    let label:String, stages:[String], model:String
+    var effort:String?=nil
+    static let samples:[SampleType] = [
+        .init(label:"Writing",stages:["Brief","Draft","Publish"],model:"Ember",effort:"high"),
+        .init(label:"Research",stages:["Brief","Findings"],model:"Cedar"),
+        .init(label:"Design",stages:["Brief","Sketch","Test","Deliver"],model:"Birch")
     ]
+}
+extension EmployeeConfiguration {
+    static func sample(_ model:String,_ effort:String?=nil) -> Self {
+        .init(employeeBackend:model,employeeLaunchModel:model,employeeLaunchReasoningEffort:effort)
+    }
+}
+@MainActor extension Resources {
+    func handle(_ key:ResourceRegistration<SettingsWorkers>) -> ResourceHandle<SettingsWorkers> {
+        let data=StaffData.shared
+        let people=SampleType.samples.map { item in
+            SettingsWorker(workerType:item.label,label:item.label,specialistSkillName:item.label.lowercased(),
+                launchDefaults:data.models[.workerType(item.label)] ?? .sample(item.model,item.effort))
+        }
+        let boss=ChiefDetail(employeeId:"chief",label:"The Boss",recap:"",skill:data.skills[0],launchDefaults:data.models[.boss] ?? .sample("Birch"))
+        return .init(value:.init(workers:people,chiefOfStaff:boss))
+    }
+    func handle(_ key:ResourceRegistration<SettingsWorkerTypes>) -> ResourceHandle<SettingsWorkerTypes> {
+        .init(value:.init(workerTypes:SampleType.samples.map { t in .init(workerType:t.label,stages:t.stages.map{ _ in .init() }) }))
+    }
+    func handle(_ key:ResourceRegistration<EmployeeConfiguration>) -> ResourceHandle<EmployeeConfiguration> {
+        .init(value:StaffData.shared.models[.manager] ?? .sample("Cedar"))
+    }
+    func handle(_ key:ResourceRegistration<SettingsSkills>) -> ResourceHandle<SettingsSkills> {
+        .init(value:.init(skills:StaffData.shared.skills))
+    }
+    func handle(_ key:ResourceRegistration<SettingsNotifications>) -> ResourceHandle<SettingsNotifications> {
+        .init(value:StaffData.shared.preferences)
+    }
 }

@@ -36,7 +36,6 @@ extension View {
     func systemCopyText(_ text: String) -> some View {
         textSelection(.enabled).accessibilityHint("Copy • " + text)
     }
-    func resourceDemand<T>(_ resource: ResourceHandle<T>, active: Bool = true) -> some View { self }
     func regularStaffRefreshable(_ action: @escaping () async -> Void) -> some View { refreshable { await action() } }
 }
 struct ServerConnectionBannerInset: ViewModifier {
@@ -45,4 +44,10 @@ struct ServerConnectionBannerInset: ViewModifier {
 
 extension UIColor {
     static let placeholderText = UIColor(.secondary)
+}
+enum CompactAdaptation {case popover}
+extension View {
+    func presentationCompactAdaptation(_ kind:CompactAdaptation)->some View {
+        accessibilityIdentifier("preview-popover")
+    }
 }

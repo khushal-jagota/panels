@@ -121,6 +121,8 @@ if '--workspace' in args:
                 result=result.replace(m[0],'        typealias '+typ+' = APIClient.'+key,1)
                 result+='\nextension APIClient {\n'+m[0].replace('struct '+typ,'struct '+key)+'\n}\n'
                 result=result.replace(extension,'extension APIClient.'+key+' {',1)
+                if 'struct ' in m[0].split('{',1)[1]:
+                    result=result.replace('APIClient.'+typ+'.','APIClient.'+key+'.')
         # The generated memberwise decoder loses property-wrapped collections.
         # Include them in declaration order and retain only decodable rows.
         for m in re.finditer(r'struct (\w+): Embedded(?:Codable|Decodable)[^\n]*\{(.*?)(?:\n\}|\} *\n(?=\n|struct ))',code,re.S):
@@ -138,9 +140,9 @@ if '--workspace' in args:
                     if after:args=args.replace(after+': try _embeddedField',arg+', '+after+': try _embeddedField')
                     else:args+=(', ' if args else '')+arg
                 return match[1]+'(let object)'+match[2]+args+match[4]
-            result=re.sub(rule,include,result,1,re.S)
+            result=re.sub(rule,include,result,count=1,flags=re.S)
         # Resolve local coding extensions declared inside types other than APIClient.
-        for m in re.finditer(r'^        struct (\w+): Embedded(?:Decodable|Encodable)(?:, Sendable)? \{[^\n]*\}$',result,re.M):
+        for m in re.finditer(r'^        +struct (\w+): Embedded(?:Decodable|Encodable)(?:, Sendable)? \{[^\n]*\}$',result,re.M):
             typ=m[1]
             ext=re.search(r'extension (\w+)\.'+typ+r' \{',result)
             if not ext or ext[1]=='APIClient':continue
@@ -159,6 +161,11 @@ if '--workspace' in args:
         result=result.replace('action: #selector(Coordinator.tapped)','action: coordinator.tapped').replace('selector: #selector(stepReturn)','selector: self.stepReturn').replace('@objc func ','func ')
         if 'UIViewRepresentable where' in result:
             result=re.sub(r'(struct [^\n]+: UIViewRepresentable where [^\n]+ \{)(?=[\s\S]*?func makeUIView\(context: Context\) -> (\w+))',r'\1\n    typealias UIViewType = \2',result)
+        # Restore weak reference semantics. A generated Published setter here
+        # invalidates the enclosing view even when it only asks for a resource.
+        result=re.sub(r'@Published\(memberID: \d+\) private var owner: ResourceOwner\? = nil', 'private weak var owner: ResourceOwner?',result)
+        result=result.replace('private var pages: ChatPages?', 'private weak var pages: ChatPages?')
+        result=result.replace('    var reviewComposer: ComposerDraft?', '    weak var reviewComposer: ComposerDraft?')
         # Keep subclassing and weak-self patterns lost during lowering. The app always supplies its store.
         if "class ConversationThreadListLayout:" in result:
             result=result.replace("[self]","[weak self]")
@@ -170,8 +177,8 @@ if '--workspace' in args:
         for name in re.findall(r"static let (\w+) = UIImage\(systemName:[^\n]+\.map \{ Image\(",result):
             result=re.sub(r"(?m)^( +)Self\."+name+r"$",r"\1if let image = Self."+name+" { image }",result)
         # Keep a hand-written nested decoder when synthesis emits a second one.
-        for name in re.findall(r"extension ([\w.]+) \{\s+(?:private enum [^\n]+\n\s*)?init\(from decoder: EmbeddedDecoder\)",result):
-            result=re.sub(r"(extension "+re.escape(name)+r" \{\s+public static func _embeddedDecodeJSONValue[^\n]*\n(?:  [^\n]+\n)+?)  public init\(from decoder: EmbeddedDecoder\) throws [^\n]+",r"\1",result)
+        for name in re.findall(r"extension ([\w.]+) \{\s+(?://[^\n]*\n\s*)*(?:private enum [^\n]+\n\s*)?init\(from decoder: EmbeddedDecoder\)",result):
+            result=re.sub(r"(extension "+re.escape(name)+r" \{\s+(?:public func _embeddedJSONValue[^\n]+\n  )?public static func _embeddedDecodeJSONValue[^\n]*\n(?:  [^\n]+\n)+?)  public init\(from decoder: EmbeddedDecoder\) throws [^\n]+",r"\1",result)
         # Nested comparison extensions inherit the enclosing type's access.
         result=re.sub(r"(?m)^extension (\w+)\.(\w+) \{(?=\n  static var _comparesInputs)",r"fileprivate extension \1.\2 {",result)
         if 'struct AvatarColour:' in result:
@@ -220,6 +227,51 @@ if '--workspace' in args:
         result=result.replace('    typealias Coordinator = Coordinator\n','')
         # DOMViewRepresentable is the framework's bridge for bitmap drawing.
         result=result.replace('Image(decorative: ', 'BrowserBitmap(decorative: ')
+        result=result.replace('import CoreGraphics','import SwiftUI')
+        result=re.sub(r'^import (os|Network|CoreImage)$', '// Browser platform adapters',result,flags=re.M)
+        if 'NSMutableString(string:' in result:
+            for name in re.findall(r'(\w+) = NSMutableString\(string:',result):
+                result=result.replace(name+' as String',name+'.string')
+        if 'proof.number' in result and 'var left: [String: Int]?' in result:
+            result=result.replace('left: [String: Int]?', 'left: [String: Int64]?').replace('Optional<[String: Int]>.self, object, "left"', 'Optional<[String: Int64]>.self, object, "left"')
+        result=re.sub(r'Task \{ \[self\] in(?=[^\n]*\n[^\n]*\n\s*guard let self,)', 'Task { [weak self] in',result)
+        # WebFoundation uses a value for the configuration. Route every URLSession
+        # operation into the local transport. It cannot reach the real home.
+        result=result.replace('let configuration = URLSessionConfiguration.default','var configuration = URLSessionConfiguration.default')
+        for operation in ['data','download','upload','bytes','webSocketTask']:
+            result=result.replace('session.'+operation+'(for:', 'session.offline'+operation.capitalize()+'(for:')
+        result=result.replace('session.webSocketTask(with:', 'session.offlineWebSocket(with:').replace('let task: URLSessionWebSocketTask','let task: OfflineWebSocket')
+        result=result.replace("URLSession.shared.data(for:", "URLSession.shared.offlineData(for:")
+        result=result.replace("entry.restoring = Task { [self] in", "entry.restoring = Task { [weak self] in")
+        result=result.replace("entry.fallback = Task { [self] in", "entry.fallback = Task { [weak self] in").replace("if let clock = self.fallbackClock", "if let clock = self?.fallbackClock")
+        # Preserve visibility of generated local decoders.
+        result=re.sub(r'(extension \w+ \{\n)  fileprivate static func _embeddedDecodeJSONValue',r'\1  static func _embeddedDecodeJSONValue',result)
+        result=result.replace('frame.onAnswers = { [self] in self.sendPress()', 'frame.onAnswers = { [weak self] in self?.sendPress()')
+        result=result.replace('frame.onShown = { [self] in self.follow()', 'frame.onShown = { [weak self] in self?.follow()')
+        result=result.replace('fileprivate struct AnyDetail:', 'struct AnyDetail:')
+        # Evaluate actor-isolated default values inside their actor.
+        result=result.replace("init(composer: ComposerDraft = ComposerDraft(), savedWork:", "init(composer supplied: ComposerDraft? = nil, savedWork:").replace("self.composer = composer\n        self.savedWork = savedWork", "let composer = supplied ?? ComposerDraft()\n        self.composer = composer\n        self.savedWork = savedWork")
+        result=result.replace('reads: ReviewMessageReads = ReviewMessageReads()) async {','reads given: ReviewMessageReads? = nil) async {\n        let reads = given ?? ReviewMessageReads()')
+        if 'import SwiftData' in result:
+            result=result.replace('import SwiftData','// In-memory browser store')
+            result=re.sub(r'@Attribute\([^)]*\) |@Model ', '',result)
+            result=result.replace('#Predicate', 'Predicate')
+            result=re.sub(r'^\s*#Index[^\n]*', '',result,flags=re.M)
+            if 'PersistentModel' in result:
+                result=re.sub(r'@Published\(memberID: \d+\) ', '', result)
+                result=re.sub(r'_([A-Za-z0-9]+) = Published\(wrappedValue: (.*?), memberID: \d+\)',r'self.\1 = \2',result)
+        result=re.sub(r'\[self\](?=[^\n]*\n(?:[^\n]*\n){0,2}[^\n]*\b(?:guard|if)[^\n]*let self\b)', '[weak self]',result)
+        result=result.replace('skipStores: @escaping (AppStore,','skipStores: @escaping @MainActor (AppStore,').replace('let skipStores: (AppStore,','let skipStores: @MainActor (AppStore,')
+        result=result.replace('import ImageIO','// Image identification uses the browser adapter')
+        result=re.sub(r'Task \{ \[self\] in(?=(?:(?!\n        \}).){0,360}?guard let self\b)', 'Task { [weak self] in',result,flags=re.S)
+        # Reuse the custom encoder's row expression, which the embedded
+        # synthesizer dropped together with the original encode method.
+        if 'extension ReviewSkipList {' in result:
+            original=(Path(args[args.index('--root')+1])/'Sources/Regular'/f.name).read_text()
+            rows=re.search(r'(let rows = keys\.map \{ key in.*?\n        \})\n        try c.encode\(rows, forKey: \.entries\)',original,re.S)
+            if rows:
+                result=result.replace('{ .object(["entries": try self.entries._embeddedJSONValue()]) }','{\n        '+rows[1]+'\n        return .object(["entries": try rows._embeddedJSONValue()])\n    }')
+            result=re.sub(r'extension ReviewSkipList \{\n  fileprivate enum CodingKeys:[^\n]*\n\}', '',result)
         # WebFoundation does not supply the Objective-C error bridge. Without it
         # the type check passes but the Swift backend aborts when emitting SIL.
         result=re.sub(r'\b(\w+) as NSError\b',r'browserNSError(\1)',result)

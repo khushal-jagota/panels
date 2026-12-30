@@ -4,12 +4,12 @@ import SwiftUI
     static let shared=StudioMachines()
     var rows=[MachineCatalog.Machine(machineId:"studio",name:"Studio",icon:"server",available:true,isHome:true,color:"jade",runningWorkers:2),MachineCatalog.Machine(machineId:"laptop",name:"Sketchbook",icon:"laptop",available:false,isHome:false,color:"orchid",runningWorkers:0,waitingTickets:1)]
 }
-enum ChiefResources {
+enum DemoMachines {
     @MainActor static var machines:MachineCatalog {.init(machines:StudioMachines.shared.rows)}
     static func executorHealth(_ id:String)->ExecutorHealth {.init(mode:id=="studio" ? "home":"remote",identity:nil,connectionState:"ready",lastContactAtMs:nil,presence:id=="studio" ? nil:"asleep")}
 }
 extension AppStore {
-    @MainActor var machines:[MachineCatalog.Machine]{ChiefResources.machines.machines}
+    @MainActor var machines:[MachineCatalog.Machine]{DemoMachines.machines.machines}
     struct Chief {let machineId="studio"}
     var chief:Chief? {.init()}
 }
@@ -20,9 +20,6 @@ extension Resources {
 }
 extension APIClient {
 }
-enum ViewTicketValue {struct StageDisplay:Codable {let title:String}}
-extension APIClient {func ticket(_ id:String)async throws->TicketDetail {throw APIError(status:501)}}
-extension SettingsServerAddress {static func validated(_ value:String)->URL? {typed(value)}}
 extension UserDefaults {
     func dictionary(forKey key:String)->[String:Any]? {nil}
     func set(_ value:[String:String],forKey key:String){}

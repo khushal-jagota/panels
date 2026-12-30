@@ -1,9 +1,6 @@
 import SwiftUI
 import Foundation
 
-struct ConnectionCardWords:Codable,Equatable {let title:String;var settled:String?,line:String?}
-enum OutgoingStore {struct Summary:Equatable {let state:String,possiblyArrived:Bool}}
-struct LiveEvent {let kind:String,data:Data}
 extension NSRange {
     init(_ r:PartialRangeFrom<String.Index>,in s:String){
         location=r.lowerBound.utf16Offset(in:s)

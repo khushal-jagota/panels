@@ -42,7 +42,7 @@ struct CGGradient {
     }
 }
 enum CGGradientDrawingOptions {case drawsBeforeStartLocation,drawsAfterEndLocation}
-enum CGImageAlphaInfo:UInt32 {case premultipliedLast=1}
+enum CGImageAlphaInfo:UInt32 {case none=0,premultipliedLast=1,premultipliedFirst=2,noneSkipLast=5,noneSkipFirst=6}
 struct CGBitmapInfo {let rawValue:UInt32}
 struct CGDataProvider {
     let data:Data

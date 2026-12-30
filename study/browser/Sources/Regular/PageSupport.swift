@@ -2,10 +2,6 @@ import SwiftUI
 import Foundation
 
 // Network messages never enter the offline frame. It has only the local answer port.
-enum PageAnswers {
-    struct Press: Equatable { let name: String, value: String, words: String }
-    struct Message: Equatable { init?(_ data: Any) { return nil } }
-}
 func escapedHTML(_ text: String) -> String {
     text.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;")
         .replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;")
@@ -23,9 +19,6 @@ extension PageAccess {
     func heard(_ key:String)->AgentsAskFirst?{nil}
 }
 enum CardDesignSource {struct StandardLook: Error {}}
-extension AnswersScope: Equatable {
-    static func ==(a: Self, b: Self) -> Bool { a.server == b.server && a.ticketID == b.ticketID }
-}
 extension PageReply: View {
     var body: some View { Unsupported("Reply below the card in the conversation") }
 }

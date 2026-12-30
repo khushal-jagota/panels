@@ -133,7 +133,7 @@ fs.mkdirSync(dir,{recursive:true})
     return (await read()).slice(-130)
  })
  await test('return',async()=>{
-    await start('Files')
+    await start('Files'); await seen('white boat')
     for(const t of ['Lake studio','The Boss']){
      await back()
      await click(t)

@@ -23,7 +23,6 @@ struct SmallPictures {
 }
 extension AppStore { var smallPictures: SmallPictures { .init() } }
 extension APIClient {
-    var baseURL: URL { URL(string:"https://demo.example.org")! }
     func pictureURL(_ picture: StripPicture) throws -> URL { URL(string:baseURL.absoluteString+picture.key)! }
     func smallPicture(_ picture:StripPicture,scale:CGFloat,isCover:Bool) async throws -> SmallPicture { throw APIError(status:404) }
 }
@@ -44,12 +43,6 @@ struct FocusSlice<Content:View>:View {
 }
 extension View {
     func fileWait(_ wait: Binding<FileWait>,place: FileWait.Place?,name:String,quietInLoss:Bool=false,covers:Bool=false,retry:@escaping ()->Void) -> Self { self }
-}
-@Observable final class ChatPages {
-    var opened:[String:ChatPage]=[:]
-    var recording=false
-    private(set) var replyRequest = 0
-    func requestReply() { replyRequest += 1 }
 }
 
 enum TextLink { static let ink=Color(hex:0xaa3463), underline=Color(hex:0xaa3463).opacity(0.45); static func styled(_ text:String) -> String { text } }

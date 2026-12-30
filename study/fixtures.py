@@ -23,14 +23,7 @@ def prepare(support,choice):
                          .init(accountId:"print",program:"Birch",name:"Print shop",isDefault:false)])
     }''')
     if choice=='pair':
-        # Feed the same wire format to both revisions. Only the newer
-        # ConversationBody.Piece knows the optional caption key.
-        replace('ReviewData','''Piece(piece:"image",text:nil,fileName:"Lake poster",storedFileId:"lake",mediaType:"image/svg+xml")''','''Self.picture("lake","Compare before"),Self.picture("dusk","Compare after")''')
-        replace('ReviewData','    let pieces=[Piece(','''    private static func picture(_ key:String,_ caption:String)->Piece {
-        let data=Data(#"{"piece":"image","fileName":"Lake","storedFileId":"\\#(key)","mediaType":"image/svg+xml","caption":"\\#(caption)"}"#.utf8)
-        return try! APIClient.decoder().decode(Piece.self,from:data)
-    }
-    let pieces=[Piece(''')
+        replace('ReviewData','let pictures=[["piece":"image","fileName":"Lake poster","storedFileId":"lake","mediaType":"image/svg+xml"]]', 'let pictures=[["piece":"image","fileName":"Lake","storedFileId":"lake","mediaType":"image/svg+xml","caption":"Compare before"],["piece":"image","fileName":"Lake","storedFileId":"dusk","mediaType":"image/svg+xml","caption":"Compare after"]]')
         replace('Media','key.hasSuffix("/lake") ? .init() : nil','key.hasSuffix("/lake") ? .init() : (key.hasSuffix("/dusk") ? .init(image:UIImage(local:"dusk.svg")) : nil)')
     if choice=='busy':
         replace('Holders','var workingTickets:[Work]? {[]}', 'var workingTickets:[Work]? {[.init(parentKind:"chief",parentId:"chief",group:"agent")]}')
@@ -62,7 +55,6 @@ def prepare(support,choice):
     }''')
         replace('ThreadData','The new lake poster is ready in Review.', 'Choose the lake color.\\n\\n[Colors.html](/api/conversation/conversations/demo/files/page_1_0)')
     if choice=='answer':
-        replace('ReviewData','func waitingCard(_ id:String)->ReviewItem? { nil }','func waitingCard(_ id:String)->ReviewItem? {page.first}')
         replace('ReviewData','The lake poster is ready. Does the sky need more color?', 'Choose the lake color.\\n\\n[Colors.html](/api/conversation/conversations/demo/files/page_1_0)')
 
 def theme_names(support,sources):

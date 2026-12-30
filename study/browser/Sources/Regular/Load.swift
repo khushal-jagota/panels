@@ -1,8 +1,6 @@
 import SwiftUI
 import Foundation
 
-struct ViewOwner {}
-struct ViewWindowRequest {}
 extension AppStore {
     func setNavigationDemand(_ name:String,selected:ViewOwner,windows:[ViewWindowRequest]) {}
     func setNavigationDemand(_ name:String,_ windows:[ViewWindowRequest]) {}

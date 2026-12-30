@@ -14,13 +14,6 @@ func loadArtifact(_ target: ArtifactTarget, client: APIClient,shown: ArtifactDoc
     arriving()
     try await display(ArtifactDocument())
 }
-enum NotificationDestination {case ticket(String),orchestrator(String),chief,settings,review}
-enum NotificationRouting {
-    static func origin(_ url:String)->String? {url}
-    static func linkDestination(_ path:String)->NotificationDestination? {nil}
-}
-struct NotificationOpen {let id:UUID,serverURL:String,destination:NotificationDestination}
-extension DemoConnection {enum State {case connected,lost};var state:State{.connected}}
 struct ArtifactBrowser {
     let canGoBack=false,canGoForward=false
     func goBack(){}
@@ -41,13 +34,7 @@ extension APIClient {
     func refreshPageCopy(_ target:ArtifactTarget,files:[URL])async->Bool {false}
     func savedArtifactDocument(_ target:ArtifactTarget)async->ArtifactDocument? {nil}
 }
-struct AnswersGo {
-    enum File {case artifact(ConversationOwner)}
-    let scope:String=""
-    init?(_ dock:ArtifactDock,file:File,session:ReviewSession?,store:AppStore,conversationID:String?){return nil}
-}
-extension KeptAnswers {func hear(_ message:String,in scope:String,page:String,name:String)->String?{nil}}
-func ArtifactWebView(url:URL,baseURL:URL,browser:ArtifactBrowser,source:ArtifactPageSource?,desktopPreview:Bool,reloadSignal:Int,failed:(String)->Void,arriving:()->Void,textReady:()->Void,ready:()->Void,reload:()->Void,navigated:(URL)->Void,openExternal:(URL)->Void,edgeSwipe:()->Void,pageFailed:(Error)->Void,otherFailed:(Error)->Void,processEnded:()->Void,loaded:(URL,[URL])->Void,heard:(String,URL)->String?,asksToOpen:(URL)->Void)->some View {Unsupported("Remote HTML and offline copies")}
+func ArtifactWebView(url:URL,baseURL:URL,browser:ArtifactBrowser,source:ArtifactPageSource?,desktopPreview:Bool,reloadSignal:Int,failed:(String)->Void,arriving:()->Void,textReady:()->Void,ready:()->Void,reload:()->Void,navigated:(URL)->Void,openExternal:(URL)->Void,edgeSwipe:()->Void,pageFailed:(Error)->Void,otherFailed:(Error)->Void,processEnded:()->Void,loaded:(URL,[URL])->Void,heard:(PageAnswers.Message,URL)->[PageAnswers.Field]?,asksToOpen:(URL)->Void)->some View {Unsupported("Remote HTML and offline copies")}
 func ArtifactURLShareSheet(url:URL)->some View {Unsupported("Sharing")}
 func TicketArtifactDecision(ticketID:String,source:TicketProposal)->some View {Unsupported("File decision")}
 struct ReviewArtifactDock:ViewModifier {
@@ -73,6 +60,5 @@ extension URL {
     var user:String? {credentials?.split(separator:":").first.map(String.init)}
     var password:String? {credentials?.split(separator:":").dropFirst().first.map(String.init)}
 }
-extension ServerReadFailure {static func isPassing(_ error:Error)->Bool{false}}
 extension UIApplication {func open(_ url:URL){print("Unsupported in preview • external links")}}
 extension AppStore {func conversationID(of owner:ConversationOwner)async throws->String {"demo"}}

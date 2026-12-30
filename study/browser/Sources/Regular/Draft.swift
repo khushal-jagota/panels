@@ -4,25 +4,6 @@ import UIKit
 import UniformTypeIdentifiers
 
 enum ConversationTypography { static let body = Font.subheadline }
-protocol ConversationDraftEditor: AnyObject { @MainActor func displayDraft(_ value: String) }
-@Observable final class ComposerDraft {
-    @ObservationIgnored weak var focusedEditor: ConversationDraftEditor?
-    var draft = ""
-    var editCount = 0
-    var commandQuery: String?
-    var attachments: [ConversationSend.Piece] = []
-    var sendError: String?
-    var hasDraft: Bool { !draft.isEmpty || !attachments.isEmpty }
-    var voiceDraftID: String? { "sample" }
-    let hasPendingVoice = false, preparingPhoto = false, preparingDraftPhotos = false, sending = false
-    let importsInFlight = 0
-    var failedAttachment: String? { nil }
-    var filesInPreparation: [LocalStore.FilePreparation] { [] }
-    func removeInPreparation(_ id: UUID) {}
-    func refreshPendingVoice() {}
-    func attach(_ data: Data, type: UTType, fileName: String) async { sendError = "⚠ Attachments are unavailable in preview" }
-    func attachPhoto(fileName: String, type: UTType, tileOnFailure: Bool, load: () async throws -> Data?) async { sendError = "⚠ File drops are unavailable in preview" }
-}
 @Observable final class VoiceRecorder {
     enum Phase { case saved, recording, failed, idle }
     var error: String?
@@ -34,47 +15,11 @@ protocol ConversationDraftEditor: AnyObject { @MainActor func displayDraft(_ val
     func preserve() {}
     func finishRecordingForStop() {}
     func cancel() { error=nil }
-    func restore(api: APIClient, draftID: String, savedWork: [String]) {}
+    func restore(api: APIClient, draftID: String, savedWork: [PendingWork]) {}
     func transcribe(api: APIClient) async -> Bool { false }
     func start(api: APIClient, draftID: String) async { error = "⚠ Voice recording is unavailable in preview" }
 }
-struct Outbox {
-    static let shared = Self(), noSpeechNote = "No speech"
-    func entries(_ server: String,draftID: String) -> [String] { [] }
-}
-struct LocalStore {
-    static let shared = Self()
-    static func server(_ url: URL) -> String { url.absoluteString }
-    func outgoingRevision(_ server: String) -> Int { 0 }
-    struct FilePreparation: Identifiable {
-        enum Kind { case photo, video, file }
-        var id: UUID, kind: Kind, fileName: String, progress: Double
-    }
-}
-struct PressedWords {
-    private var held: String?
-    mutating func press(_ pressed: Bool, words: String) { if pressed { held=words } }
-    mutating func take(shown: String, now: String) -> Bool { defer { held=nil }; return shown==now && (held ?? shown)==now }
-}
-struct ReplyAnswers {
-    struct Tile { var page: String, scope: String; func remove() {} }
-    var tiles: [Tile] { [] }
-    var text: String { "" }
-    func including(_ draft: String) -> String { draft }
-}
-struct KeptAnswers {
-    struct Summary { let text="", changed=false, count=0 }
-    static let shared = Self()
-    func summary(_ scope: String,page: String) -> Summary { .init() }
-}
 func AnswersTile(current: @escaping () -> KeptAnswers.Summary?) -> some View { Unsupported("Saved answers") }
-struct Undelivered: Equatable {
-    enum Place{case chat,history}
-    var place=Place.chat,offersNewConversation=false
-    enum Action { case chooseModel, copyError, dismiss, sendAgain, copyMessage, edit, newConversation, tryAgain }
-    let error: String
-}
-func UndeliveredSign(undelivered: Undelivered,open: Binding<Bool>,run: @escaping (Undelivered.Action) -> Void = { _ in }) -> some View { Unsupported(undelivered.error) }
 struct AttachmentPicking {}
 struct AttachmentPickers: ViewModifier {
     @Binding var picking: AttachmentPicking
@@ -121,13 +66,8 @@ extension ConversationModel {
 }
 extension APIClient {
 }
-struct DemoConnection {
-    struct Banner { var voiceWaitSubtitle: String? }
-    var banner: Banner? { nil }
-}
 extension AppStore {
     var connectionSession: Int { 0 }
-    var serverConnection: DemoConnection { .init() }
 }
 extension NSItemProvider {
     var registeredContentTypes: [UTType] { [.image] }
@@ -147,5 +87,3 @@ struct CardErrors: PreferenceKey {
     static var defaultValue: [String] { [] }
     static func reduce(value: inout [String],nextValue: ()->[String]) { value += nextValue() }
 }
-
-extension LocalStore {static var directory:URL {URL(fileURLWithPath:"/offline-demo")}}

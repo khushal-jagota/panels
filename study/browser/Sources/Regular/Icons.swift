@@ -17,4 +17,3 @@ enum AvatarResources {
     static let shared=AvatarDrafts()
     func shown(_ owner:AvatarOwner,in response:AvatarsResponse?)->AvatarLook? {drafts[owner] ?? saved[owner] ?? response?.entry(owner)?.look}
 }
-extension ServerReadFailure {var message:String {note}}

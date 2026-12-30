@@ -1,7 +1,6 @@
 import SwiftUI
 import Foundation
 
-extension Undelivered {static func note(_ title:String,_ reason:String)->String {title+" • "+reason}}
 extension URLComponents { var string:String? {url?.absoluteString ?? path} }
 extension Resources {
     func handle(_ entry:ResourceRegistration<UsageAccounts>)->ResourceHandle<UsageAccounts> {

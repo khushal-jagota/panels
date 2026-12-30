@@ -1,23 +1,6 @@
 import Foundation
 import SwiftUI
 
-enum ResourceLimits {static let fallbackSeconds=30.0}
-struct ResourceRegistration<T> {
-    let key:String
-
-    var versioned=true,signalRefreshInterval:Double?=nil,decode:((Data)throws->T)?=nil
-    var discardOnFailure:((Error)->Bool)?=nil
-    var read:((APIClient,String)async throws->ResourceRead)?=nil
-}
-typealias ResourceOwner=Resources
-extension Resources {
-    var server:String {"demo"}
-    func invalidate(_ keys:[String]) {}
-}
-extension ResourceHandle {
-    var key:String {resourceKey ?? String(describing:T.self)}
-    var failure:ServerReadFailure? {nil}
-}
 extension View {func listSectionSpacing(_ gap:CGFloat)->some View {accessibilityIdentifier("compact-groups")}}
 extension CharacterSet {
     func union(_ rhs:Self)->Self {
@@ -26,21 +9,17 @@ extension CharacterSet {
     }
 }
 extension APIClient {
-    static func decoder()->JSONDecoder {JSONDecoder()}
-    func url(_ path:String,query:[URLQueryItem]=[]) throws ->URL {
-        guard var parts=URLComponents(url:baseURL,resolvingAgainstBaseURL:false) else {throw URLError(.badURL)}
-        parts.path=path
-        if !query.isEmpty {parts.queryItems=query}
-        guard let url=parts.url else {throw URLError(.badURL)}
-        return url
-    }
-    func request(_ url:URL)throws->URLRequest {URLRequest(url:url)}
     // No transport. All reads and writes stay inside this WASM instance.
+    init(){self.init(baseURL:URL(string:"https://demo.example.org")!)}
     static var removed=Set<String>()
-    func data(for request:URLRequest) async throws->(Data,URLResponse) {
+    func offlineResponse(for request:URLRequest) async throws->(Data,URLResponse) {
         guard let url=request.url else{throw URLError(.badURL)}
         var payload=Data()
-        if url.path.hasPrefix("/api/tickets/"),request.httpMethod=="PATCH",let data=request.httpBody,
+        if url.path=="/api/meta" {
+            payload=Data(#"{"ios_home_compatibility_level":2}"#.utf8)
+        } else if url.path=="/api/conversation/conversations/demo/unread-messages" {
+            payload=try sampleReviewRun()
+        } else if url.path.hasPrefix("/api/tickets/"),request.httpMethod=="PATCH",let data=request.httpBody,
            let edit=try JSONSerialization.jsonObject(with:data) as? [String:[String:String]],
            let fields=edit["field_values"] ?? edit["filed_texts"] {
             await MainActor.run { WorkerSample.shared.results.merge(fields) { _, value in value } }
@@ -77,9 +56,6 @@ extension APIClient {
             throw APIError(status:501,message:"⚠ This action is offline.")
         }
         return (payload,HTTPURLResponse(url:url,statusCode:200,httpVersion:"HTTP/1.1",headerFields:[:])!)
-    }
-    static func validate(_ response:URLResponse,data:Data)throws {
-        guard (response as? HTTPURLResponse)?.statusCode==200 else{throw APIError(status:500)}
     }
     func get(_ path:String) async throws->DevicesList {
         let now=Date().timeIntervalSince1970
@@ -141,32 +117,14 @@ extension AppStore {
     var updateFailure:String? {nil}
     var updateResource:ResourceHandle<RegularStaffUpdateStatus> {ResourceHandle(value:updateStatus) { self.updateStatus = .init(state:"up_to_date",allowedActions:[],available:nil,attempt:nil,appSha:"",deadlineAt:nil,writesAdmitted:true,writePauseReason:nil,interruption:nil,machines:[],card:nil) }}
 }
-struct ServerReadFailure {
-    let note:String
-    init(_ error:Error){note=String(describing:error)}
-    static func note(_ error:Error)->String? {String(describing:error)}
-}
-struct ResourceRead: Sendable {
-    let data:Data
-    var epoch:String?,revision:String?
-}
-extension APIClient {
-    func modelCatalogData(ticketID:String?,query:[URLQueryItem]) async throws -> Data {
-        throw APIError(status:501, message:"⚠ Live model catalog is offline")
-    }
-}
-
-extension APIClient {
-    // All reads use the same in-memory response table as writes.
-    func get<T:Decodable>(_ path:String,query:[URLQueryItem]=[]) async throws -> T {
-        let (bytes,response)=try await data(for:request(url(path,query:query)))
-        try Self.validate(response,data:bytes)
-        return try Self.decoder().decode(T.self,from:bytes)
-    }
-    func liveEvents<T:Sendable>(kind:String,conversationID:String?=nil,params:[String:String]=[:],
-                               transform:@escaping @Sendable (LiveEvent)throws->T?) -> AsyncThrowingStream<T,Error> {
-        AsyncThrowingStream { stream in
-            stream.finish(throwing:APIError(status:501,message:"⚠ Live events need the iPhone app."))
-        }
+typealias Resources = ResourceOwner
+extension ResourceHandle {
+    convenience init(value: Value?, resourceKey:String? = nil, refreshAction:(()->Void)? = nil){
+        let key = resourceKey ?? String(describing:Value.self)
+        let entry = ResourceEntry(key:key,server:"demo",versioned:false)
+        let owner = ResourceOwner(api:APIClient())
+        if let value {entry.decoded[String(reflecting:Value.self)] = value}
+        entry.confirmedAt=Date()
+        self.init(entry:entry,owner:owner,registration:.init(key:key))
     }
 }

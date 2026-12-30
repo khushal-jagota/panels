@@ -16,13 +16,10 @@ extension AppStore {
     var followsChanges:Bool {true}
 }
 extension APIClient {
-    func currentConversation(_ owner:ConversationOwner)async throws->String? {"demo"}
 }
 func AfterSidebarClose<C:View>(room:CGFloat,@ViewBuilder _ content:()->C)->C {content()}
-extension DemoConnection {var isConnected:Bool {true};var lastFailure:APIError? {nil}}
 struct ConversationTailWaits {let statusUnknown=false;func next(applied:Bool,failed:Bool)->Duration{.seconds(3600)}}
 extension PageFrame {func select(_ item:PageHolder){}}
-extension ComposerDraft {func reloadDraft(){};var persistenceOwner:ConversationOwner? {nil}}
 extension ConversationModel {
     var readerGeneration:Int {0}
     var scopeRevision:Int {0}
@@ -54,7 +51,6 @@ extension ConversationModel {
     func changeQueue(_ held:ConversationConfiguration.HeldPrompt,_ change:ConversationQueueChange,owner:ConversationOwner,using client:APIClient,done:()->Void)async {}
     func editQueued(_ held:ConversationConfiguration.HeldPrompt,owner:ConversationOwner,using client:APIClient,done:()->Void)async {}
 }
-extension Undelivered {var unconfirmed:Bool {false};enum Cause{case refused};var cause:Cause{.refused}}
 extension APIClient {
     func conversationTail(_ id:String,lens:ConversationLens,transcript:Bool,ranges:[Int],after:Int?)async->AsyncThrowingStream<Int,Error>{
         AsyncThrowingStream { stream in stream.yield(1);stream.finish() }
@@ -69,29 +65,8 @@ extension ConversationModel.Status {
     var stoppedWithoutEnding:Bool {false}
 }
 extension AnyTransition {static var queueFold:Self{.opacity}}
-enum ReviewAskState {
-    struct Question {let questionId:String,takesWords:Bool}
-    struct Input {var questions:[Question];var requestId:String}
-}
-final class ReviewAskDecision {
-    let editors=[String:ComposerDraft]()
-    var userInput:ReviewAskState.Input?,permission:String?,error:String?
-    var loaded=false,saved=false,started=false,canDecline=false,unconfirmed=false,complete=false,available=false,chatQuestionIndex=0
-    func loadChat(_ request:ConversationStatus.RequestIdentity,id:String,owner:ConversationOwner,api:APIClient)async{}
-    func refreshOperation(){}
-    struct Link {let isRunning:Bool,pendingPermissionAsk:String,pendingUserInput:String?}
-    func loadConnection(_ link:Link,id:String,owner:ConversationOwner,api:APIClient){}
-    func filesRefused(for question:ReviewAskState.Question)->Bool {false}
-    func submitAnswer(api:APIClient,current:()->Bool,resolved:()->Void){}
-    func boxSign(_ question:ReviewAskState.Question)->Undelivered?{nil}
-    func wordsChanged(in question:ReviewAskState.Question){}
-}
-func AgentAskForm(decision:ReviewAskDecision,textLimit:CGFloat,recording:Bool=false,current:()->Bool,reload:()async->Void,resolved:()->Void,optionsMeasured:(CGFloat)->Void)->some View {Unsupported("Permission form")}
 func ConversationQueueTray(model:ConversationModel,backend:TicketBackend?,keyboardUp:Bool,card:Bool,changingID:String?,change:(ConversationConfiguration.HeldPrompt,ConversationQueueChange)->Void,edit:(ConversationConfiguration.HeldPrompt)->Void)->some View {Unsupported("Queue")}
-extension ResourceHandle {func acquire(){};func release(){}}
-extension AppStore.Chief {var launchDefaults:EmployeeConfiguration {.init(model:"Birch",effort:nil)}}
-extension ManagerDetail.Agent {var launchConfiguration:EmployeeConfiguration {.init(model:"Birch",effort:nil)}}
-extension ChiefResources {static let settings=ChiefRoster()}
+extension AppStore.Chief {var launchDefaults:EmployeeConfiguration {.sample("Birch")}}
 extension VoiceRecorder {var transcribing:Bool {false}}
 final class FocusReplyLayouts {
     struct Request:Hashable {let sources:Set<String>,baseURL:URL,conversationID:String?,width:CGFloat,scale:CGFloat}
@@ -106,7 +81,6 @@ extension ConversationModel {
     var threadLayout:ConversationThreadLayout {.init(rows:rows,lens:lens)}
     var projectionBuildCount:Int {rows.count}
 }
-extension Undelivered {var title:String {error}}
 enum UIResponder {case keyboardWillShowNotification,keyboardWillHideNotification}
 extension NotificationCenter {func publisher(for event:UIResponder)->UIResponder{event}}
 extension View {func onReceive(_ event:UIResponder,perform:(UIResponder)->Void)->Self{self}}
@@ -133,9 +107,6 @@ enum SampleChat {
     ]
     static var rows:[ConversationRow] {lines.enumerated().map { ConversationRow(id:"lake-\($0.offset)",text:$0.element,own:$0.offset%2==0,note:nil) }}
 }
-extension ConnectionWait {var line:String {"Waiting"}}
-extension ChatPages {func close(){recording=false}}
-extension ConversationBody {var connectionPermission:String? {nil}}
 extension ConversationModel.Status {
     var liveToolKey:String? {nil}
     var liveToolProgress:ConversationBodyReference? {nil}
@@ -192,7 +163,6 @@ extension ConversationModel {
 }
 extension APIClient {
 }
-extension ReplyAnswers {static func split(_ source:String)->(words:String,tiles:[KeptAnswers.Summary]){(source,[])}}
 extension ArrivingReply {var hasPage:Bool {MessagePageLink.isIn(words)}}
 extension ConversationTypography {static var metadataFont:UIFont{.preferredFont(forTextStyle:.footnote)}}
 
@@ -201,18 +171,8 @@ extension ConversationTypography {static var metadataFont:UIFont{.preferredFont(
     Group {if model.rows.contains(where: { $0.body?.kind == "proposal_filed" }) {Unsupported("Filed proposal actions")}}
 }
 func ConversationFiledProposal(filed:FiledProposal)->some View {Unsupported("Filed proposal")}
-func ConversationConnectionRow(row:ConversationBody,model:ConversationModel,readOnly:Bool,open:Binding<Bool>)->some View {Unsupported("Connection request")}
 func ConversationFileTile(piece:ConversationBody.Piece,conversationID:String?)->some View {Unsupported(piece.fileName ?? "File")}
 func CardHold(excludingLinks:Bool,present:@escaping()->Void)->some Gesture {LongPressGesture().onEnded{_ in present()}}
-struct UndeliveredMark:ViewModifier {
-    let undelivered:Undelivered?,message:String,signed:Bool
-    @Binding var open:Bool
-    let run:(Undelivered.Action)->Void
-    func body(content:Content)->some View {
-        content.overlay {if let undelivered,signed {UndeliveredSign(undelivered:undelivered,open:$open,run:run)}}
-    }
-}
 extension EnvironmentValues {
     @Entry var wholeMessageCopy: (() -> Void)? = nil
 }
-extension Resources {func read(_ manager:ManagerDetail)async throws->ManagerDetail {manager}}

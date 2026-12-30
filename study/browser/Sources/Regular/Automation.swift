@@ -19,7 +19,6 @@ extension SavedSchedule.Timing.Repeat {
     }
 }
 extension Resources {
-    var admissionGeneration:Int {0}
     @MainActor func handle(_ entry:ResourceRegistration<[ScheduleGroup]>)->ResourceHandle<[ScheduleGroup]>{.init(value:LocalSchedules.shared.groups)}
     func handle(_ entry:ResourceRegistration<WatchList>)->ResourceHandle<WatchList>{.init(value:.init(groups:[],reads:[]))}
 }

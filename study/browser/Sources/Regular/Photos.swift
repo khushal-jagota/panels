@@ -3,12 +3,11 @@ import SwiftUI
 import Foundation
 
 struct ConversationMediaFile { let url:URL }
-enum DownloadArrival {typealias Report = () -> Void}
 extension APIClient {
     func pictureFile(_ picture:StripPicture,arriving:DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
         let image=picture.key.hasSuffix("/dusk") ? "dusk" : "lake"
         guard picture.key.hasSuffix("/"+image) else { throw APIError(status:404) }
-        arriving()
+        await arriving()
         return .init(url:URL(string:"https://demo.example.org/"+image+".svg")!)
     }
 }

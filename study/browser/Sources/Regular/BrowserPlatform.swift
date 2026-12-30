@@ -79,7 +79,7 @@ struct SHA256 {
     }
 }
 
-enum URLResourceKey { case fileSizeKey }
+enum URLResourceKey { case fileSizeKey,volume }
 struct URLResourceValues { let fileSize:Int? }
 extension URL {
     func resourceValues(forKeys keys:Set<URLResourceKey>) throws -> URLResourceValues {
@@ -88,7 +88,7 @@ extension URL {
     }
 }
 struct CocoaError:Error {
-    enum Code {case fileWriteUnknown,fileReadUnknown,fileReadCorruptFile}
+    enum Code {case fileReadNoSuchFile,fileWriteUnknown,fileReadUnknown,fileReadCorruptFile}
     let code:Code
     init(_ code:Code){self.code=code}
 }
@@ -152,5 +152,38 @@ extension CharacterSet {
     func subtracting(_ other:Self) -> Self {
         let ascii=(0...127).compactMap { UnicodeScalar($0) }
         return .init(charactersIn:String(String.UnicodeScalarView(ascii.filter { contains($0) && !other.contains($0) })))
+    }
+}
+
+extension URLComponents {
+    var percentEncodedQuery: String? {
+        get { query }
+        set { query = newValue }
+    }
+}
+
+// Decode a nested object in an unkeyed JSON container without consuming
+// the following element. Use the same embedded decoder for all fields.
+private struct NestedObject:EmbeddedDecodable {
+    let value:EmbeddedJSONValue
+    static func _embeddedDecodeJSONValue(_ value:EmbeddedJSONValue) throws -> Self { .init(value:value) }
+}
+extension EmbeddedUnkeyedDecodingContainer {
+    mutating func nestedContainer<Key:EmbeddedCodingKey>(keyedBy type:Key.Type)throws -> EmbeddedKeyedDecodingContainer<Key> {
+        try EmbeddedDecoder(decode(NestedObject.self).value).container(keyedBy:type)
+    }
+}
+typealias NSDictionary = [String:Any]
+final class NSMutableString {
+    var string:String
+    init(string:String){self.string=string}
+    func replaceCharacters(in range:NSRange,with text:String) {
+        if let r=Range(range,in:string) {string.replaceSubrange(r,with:text)}
+    }
+}
+extension Data {mutating func append(_ bytes:Data){append(contentsOf:bytes)}}
+extension CharacterSet {
+    static var controlCharacters:Self {
+        .init(charactersIn:String(String.UnicodeScalarView(((0...31).map{$0}+(127...159).map{$0}).compactMap{UnicodeScalar($0)})))
     }
 }
