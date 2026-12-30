@@ -68,7 +68,7 @@ export async function run_backend_request(
       const perform = (signal?: AbortSignal) => snapshots.update_backend(key, { signal });
       const result =
         updates && signal && request.allow_queue
-          ? await updates.start(key, signal, perform)
+          ? await updates.start(key, signal, perform, undefined, request.update_id)
           : await perform(signal);
       return { ...result };
     }

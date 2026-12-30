@@ -1,3 +1,6 @@
+import { AgentProgramUpdates, program_targets } from './agent_programs.ts';
+import type { BackendHttpRuntime } from '../../conversation/snapshot/contracts.ts';
+import type { BackendRequest } from '../../executor/wire.generated.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -232,6 +235,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     // A page that loses the server during preparation shows Updating only while the status
     // carries a deadline, so the press sets one.
     expect(Date.parse(pressed.deadline_at!)).toBe((now + press_deadline_seconds(0)) * 1000);
+    expect(pressed.extra.agent_programs).toEqual([{ machine_id: machine.machine_id }]);
     expect(attempt_body(pressed).interruption).toEqual({
       stops_agents: true,
       agents: ['Agent that started after the offer'],
@@ -433,8 +437,17 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     expect([waits(), waits('f'.repeat(40))]).toEqual([true, false]);
     service.release_page_seen(third.attempt_id);
     expect(waits()).toBe(false);
-    attempts.create({ ...third, attempt_id: 'next', state: 'done' });
+    const current = { ...machine, state: 'current' as const, changed: false, present: true };
+    const away = { ...current, machine_id: 'away', present: false };
+    const machines = [current, away];
+    attempts.create({
+      ...third,
+      attempt_id: 'next',
+      state: 'done',
+      extra: { agent_programs: program_targets(machines) },
+    });
     expect(waits()).toBe(true);
+    await check_programs(attempts, machines);
   } finally {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -442,3 +455,80 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// A single-tool update cannot prove that a repeat, a restart or one failure leaves other computers alone.
+async function check_programs(attempts: FileUpdateAttemptStore, machines: MachineUpdateState[]) {
+  const calls: string[] = [],
+    refreshed: string[] = [];
+  const runtime = {
+    database: { read: () => [] },
+    backend_ids: ['first', 'second', 'missing'],
+    driver_of: () => null,
+    machine_catalog: (id: string) => ({
+      async snapshot(key: string, options: { after_change?: boolean }) {
+        if (options.after_change) refreshed.push(id + key);
+        return {
+          installed: key !== 'missing',
+          update_advisory: {
+            update_command: ['stand-in'],
+            latest_version: null,
+            update_available: false,
+          },
+        };
+      },
+    }),
+    machine_backends: (id: string) => ({
+      available: true,
+      async request(request: BackendRequest) {
+        const name = id + request.backend_key;
+        const fail = calls.length === 0;
+        calls.push(name);
+        return {
+          outcome: fail ? 'failed' : 'succeeded',
+          detail: '',
+          output_tail: 'private output',
+        };
+      },
+    }),
+  } as unknown as BackendHttpRuntime;
+  const accepted = attempts.read()!;
+  const signal = new AbortController().signal;
+  const work: Promise<void>[] = [];
+  let updates = new AgentProgramUpdates(attempts, runtime);
+  const check = (attempt = attempts.read()!, sha = accepted.to_sha) =>
+    updates.advance(
+      attempt,
+      sha,
+      () => machines,
+      signal,
+      (task) => work.push(task),
+    );
+  check({ ...accepted, state: 'installing' });
+  check(accepted, accepted.from_sha);
+  machines[0].state = 'updating';
+  check();
+  expect(work).toHaveLength(0);
+  machines[0].state = 'current';
+  check();
+  check();
+  await Promise.all(work);
+  const report = updates.report(attempts.read(), machines);
+  expect(report.map((m) => m.state)).toEqual(['done', 'away']);
+  expect(report[0].programs.map((p) => p.state)).toEqual(['failed', 'updated']);
+  expect(JSON.stringify(report)).not.toContain('private output');
+  const id = machines[0].machine_id;
+  expect(refreshed).toEqual([id + 'second']);
+  const retry = report[0].programs[0].retry_id!;
+  updates.retry(accepted.attempt_id, retry);
+  expect(() => updates.retry(accepted.attempt_id, retry)).toThrow();
+  check();
+  await Promise.all(work);
+  expect(calls).toEqual([id + 'first', id + 'second', id + 'first']);
+  updates = new AgentProgramUpdates(new FileUpdateAttemptStore(attempts.path, () => {}), runtime);
+  machines[1].present = true;
+  check();
+  await Promise.all(work);
+  expect(calls.slice(3)).toEqual(['awayfirst', 'awaysecond']);
+  expect(attempts.read()?.state).toBe('done');
+  expect(check()).toBe(false);
+}

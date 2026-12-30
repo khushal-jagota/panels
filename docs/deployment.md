@@ -90,9 +90,15 @@ The previous release makes and restores the copy. The first update into a releas
 
 **Service files.** One description in the code says how the operating system starts and stops the home. While the home is stopped, the new release writes its own version over the installed files. It keeps the environment of each file, which holds the ports, paths and keys of that home. It does not touch systemd drop-in files. The old files are saved first, and they come back if the new home does not start. A machine update does the same for the service of its machine. The previous release runs the installer, so a change to this process works from the update after it.
 
-An update treats running work as a restart does. Every agent runs through machine code, including the Chief, the Managers and the Tickets of the server's own machine. Agents therefore keep their processes and deliver results after the home returns. If a Chief or Manager turn did not survive, startup gives that conversation one recovery prompt. An interrupted Ticket gets a resume step, and a lost background task gets its notice ([Conversations](conversations.md)).
+The home can restart while agents work on their computers. Each [machine](executor.md#updates-and-health) then updates on its own. The confirmation names the work that a machine restart interrupts. Regular Staff resumes interrupted turns after the restart. [Conversations](conversations.md) describes how each type of work recovers.
 
-Each machine then updates on its own, with its own state and retry ([Executor](executor.md#updates-and-health)). The [Mac app](desktop.md#app-updates) has a separate build workflow and can update from the same button.
+A busy computer can restart without a gap between turns. A program write can delay the restart for up to ten minutes. At the limit, the computer stays on its current code and reports a failure. The write can finish. The User can then retry that computer.
+
+The [desktop app](desktop.md#app-updates) keeps its own update sequence.
+
+The same press covers [installed agent programs](conversations.md#update-a-backend) on the home and every registered computer. The home must pass its health check and accept writes first. Each computer starts as soon as its machine code is current. A computer that needs no new machine code still checks its programs. An offline computer catches up when it reconnects.
+
+A failed program leaves the home and the other updates intact. The sidebar links to the results under Settings → Devices → Agent programs. On iPhone, open Updates. Each computer lists the programs that changed, stayed the same or need attention. **Try again** retries just that item. If only the model list failed, Regular Staff reads it again without another program update.
 
 A first install on a Mac home follows the [Mac procedure](../ops/mac-home/installation.md).
 

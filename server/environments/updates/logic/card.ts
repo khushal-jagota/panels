@@ -10,7 +10,7 @@ import type {
 export const update_copy = {
   confirm: {
     title: 'Update Regular Staff?',
-    lead: "Regular Staff restarts and can't be used until it's back.",
+    lead: 'Regular Staff restarts, then updates agent programs on each computer.',
     interruption: 'Active work stops, then resumes.',
     cancel: 'Cancel',
     action: 'Update',
