@@ -1326,13 +1326,38 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     expect(asked).toEqual([]);
     await close();
   }
+  let significant = true;
   const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
   let while_it_writes = () => {};
   const first_answers: string[] = [];
   const learning = learning_with(
-    ({ size, text }) => {
+    async ({ size, text, use }) => {
       if (size === 'small') return READING;
-      if (text.includes('the line DONE') || text.includes('File these items')) return 'DONE';
+      if (text.startsWith('File these items') && use) {
+        const slug = 'lessons/coding/what-changes/flow';
+        const topic = 'concepts/flow';
+        const note = /^Saved source: (.*)$/m.exec(text)![1]!;
+        await use('put_page', { slug: topic, content: 'Flow [[' + slug + ']]' });
+        await use('put_page', {
+          slug,
+          content: pages.get(slug) + '\n[[' + topic + ']] [[' + note + ']]\n',
+        });
+        return {
+          things: [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
+            thing: Number(n),
+            did: 'update',
+            pages: [slug, topic],
+          })),
+        };
+      }
+      if (text.includes('the line DONE')) return 'DONE';
+      if (text.startsWith('Update the overall understanding'))
+        return {
+          understanding: 'Across Workers, show the flow. [[lessons/coding/what-changes/flow]]',
+          reason: significant ? 'Recurring issue' : 'Another example',
+          evidence: 'The diagram clarified the result.',
+          significant,
+        };
       while_it_writes();
       while_it_writes = () => {};
       const guidance = first_answers.shift() ?? written.guidance;
@@ -1408,6 +1433,12 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   for (let n = 0; n < 41; n++) pages.set('how-we-work/long-' + n, lesson('Long. '.repeat(700)));
   add_invented_ticket(database, ticket({ talk: [{ by: 'user', text: 'Show me the flow.' }] }));
   await work_after();
+  expect(learned().waiting?.learned).toBe('Show the flow.');
+  expect(asked.find(({ text }) => text.startsWith('File these items'))?.text).toContain(
+    'lessons/coding/what-changes/',
+  );
+  expect(pages.get('concepts/flow')).toContain('[[lessons/coding/what-changes/flow]]');
+  expect(pages.get('lessons/coding/what-changes/flow')).toContain('[[concepts/flow]]');
   await work_after(DAY);
   expect(reported).toHaveBeenCalledWith('Memory guidance pages', {
     omitted: expect.any(Number),
@@ -1417,11 +1448,42 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
   // The same day brings the text for The Boss and the Managers, and it waits too.
   expect(texts.read()).toMatchObject({ text: '', waiting: { text: 'Talk softly.' } });
-  expect(last_question()).toContain('Keep answers short.');
-  expect(last_question()).not.toMatch(/A copy from a join|A link to a poster|Plant seeds together/);
-  expect(last_question()).toContain(
-    `## taste/colors\n### Remarks\n${quiet}\n${shiny}\n\n### Summary\n---\ntype: lesson\ntitle: "Alerts"\n---\n\nBright colors.\n${link}`,
+  const overall = 'guidance/coding/what-changes--evidence';
+  const synthesis = asked.find(({ text }) =>
+    text.startsWith('Update the overall understanding'),
+  )!.text;
+  expect(synthesis).toContain('Bright colors.');
+  expect(synthesis).not.toMatch(
+    /Keep answers short|A copy from a join|A link to a poster|Plant seeds together/,
   );
+  expect(last_question()).toContain('Across Workers, show the flow.');
+  expect(last_question()).not.toContain('Bright colors.');
+  expect(pages.get(overall)).toContain('Significant. Recurring issue');
+  const written_before = asked.filter(({ text }) =>
+    text.startsWith('You rewrite the guidance'),
+  ).length;
+  significant = false;
+  pages.set(elsewhere, pages.get(elsewhere)! + 'Another example.\n');
+  await learning.learning.imported(options().now);
+  await work_after();
+  expect(pages.get(overall)).toContain('No significant change. Another example');
+  expect(pages.get(overall)).toContain('Significant. Recurring issue');
+  expect(asked.filter(({ text }) => text.startsWith('You rewrite the guidance'))).toHaveLength(
+    written_before,
+  );
+  const before_restart = asked.filter(({ text }) =>
+    text.startsWith('Update the overall understanding'),
+  ).length;
+  await learning.start_again();
+  await learning.learning.imported(options().now);
+  await work_after();
+  expect(
+    asked.filter(({ text }) => text.startsWith('Update the overall understanding')),
+  ).toHaveLength(before_restart);
+  expect(asked.filter(({ text }) => text.startsWith('You rewrite the guidance'))).toHaveLength(
+    written_before,
+  );
+  significant = true;
   expect(pages.get(elsewhere)).toContain('state: "no version"');
   expect(pages.get('lessons/coding/what-changes/flow')).toContain(
     '\nstate: "not in the guidance yet"\n---\n\nShow the flow.',
@@ -1441,7 +1503,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       .join(''),
   ).toContain('By hand. […]');
   await work_after(DAY);
-  expect(learned().waiting).toBeNull();
+  expect(learned().waiting?.learned).toBe('Show the flow.');
   expect(
     [...pages.entries()]
       .filter(([slug]) => slug.startsWith('guidance/'))
@@ -1497,7 +1559,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   // The model leaves out the User's sentence two times.
   await work_after(DAY);
-  expect(asked.at(-1)!.text).toContain('gone. Put each one back word for word');
+  expect(last_question()).toContain('gone. Put each one back word for word');
   expect(stage().learned).toBe('My own line. Draw it by hand.');
   expect(learned().waiting).toMatchObject({
     learned: 'Show the flow.',
@@ -1510,8 +1572,8 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     database,
     ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Again no flow.' }] }),
   );
-  await work_after(60);
   while_it_writes = () => edit({ review_questions: ['My own question?'] });
+  await work_after(60);
   await work_after(DAY);
   expect(stage().review_questions).toEqual(['My own question?']);
   await work_after(DAY);
@@ -1608,7 +1670,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   // The model has nothing left to say, two times. Only what the User wrote stays, and without it no text.
   await learns('');
-  expect(asked.at(-1)!.text).toContain('The paragraph is empty.');
+  expect(last_question()).toContain('The paragraph is empty.');
   expect(stage()).toMatchObject({
     learned: 'Draw it by hand.',
     review_questions: ['My own question?'],
