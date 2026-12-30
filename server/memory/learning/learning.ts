@@ -1,6 +1,7 @@
 import { question_group } from '../agents/agents.ts';
 import { dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
+import { is_whole_ticket, type LeftOut } from './left_out.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
@@ -389,39 +390,58 @@ export class Learning {
     if (work.state !== 'read' || (work.kind !== 'ticket' && work.kind !== 'day'))
       throw new Error('Expected unread work');
     const { kind, subject_id, moment } = work;
-    const source = this.#read((sql): Work | null => {
-      const table = kind === 'ticket' ? 'tickets' : 'managers';
-      if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])) return null;
-      return kind === 'ticket'
-        ? read_ticket_work(sql, subject_id, time_zone)
-        : read_day_work(sql, subject_id, moment, time_zone);
-    });
-    if (source === null) return { work, points: [], note: null };
+    const read = (left_out: readonly LeftOut[]) =>
+      this.#read((sql): Work | null => {
+        const table = kind === 'ticket' ? 'tickets' : 'managers';
+        if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])) return null;
+        return kind === 'ticket'
+          ? read_ticket_work(sql, subject_id, time_zone, left_out)
+          : read_day_work(sql, subject_id, moment, time_zone, left_out);
+      });
     const ask = this.#ask.bind(this);
-    const { found, files } = clean_record({
-      found: source,
-      files: source.proposals.map((p) => read_proposal_files(this.#options, source.id, p)),
-    });
     // A Ticket that opened again has one note. New words of the User change it.
     const { read_until, note } =
       kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
-    const is_new = found.said.some(({ at }) => read_until === null || at > read_until);
-    const results =
-      kind === 'ticket' &&
-      found.proposals.length > 0 &&
-      (read_until === null ||
-        this.#read((sql) =>
-          sql.get<{ done_at: number }>('SELECT done_at FROM tickets WHERE id=?', [subject_id]),
-        )?.done_at === Number(moment));
-    const pieces =
-      is_new || (results && found.said.length)
-        ? await who_wrote(found.said, (text) => ask('middle', text))
-        : [];
-    const result = is_new
-      ? await extract(found, pieces, time_zone, ask)
-      : results
-        ? { pieces, remarks: [], points: [] }
-        : null;
+    const is_new = read([])?.said.some(({ at }) => read_until === null || at > read_until);
+    const read_once = async (left_out: readonly LeftOut[]) => {
+      const source = read(left_out);
+      if (source === null) return null;
+      const { found, files } = clean_record({
+        found: source,
+        files: source.proposals.map((p) => read_proposal_files(this.#options, source.id, p)),
+      });
+      const results =
+        kind === 'ticket' &&
+        found.proposals.length > 0 &&
+        (read_until === null ||
+          this.#read((sql) =>
+            sql.get<{ done_at: number }>('SELECT done_at FROM tickets WHERE id=?', [subject_id]),
+          )?.done_at === Number(moment));
+      const has_words = found.said.length > 0;
+      const pieces =
+        has_words && (is_new || results)
+          ? await who_wrote(found.said, (text) => ask('middle', text))
+          : [];
+      const result =
+        is_new && has_words
+          ? await extract(found, pieces, time_zone, ask)
+          : results || (is_new && note)
+            ? { pieces, remarks: [], points: [], left_out: [] }
+            : null;
+      return { found, files, results, pieces, result };
+    };
+    let left_out = this.#queue.left_out(subject_id);
+    let reading;
+    for (;;) {
+      if (left_out.some(is_whole_ticket)) return { work, note, points: [] };
+      reading = await read_once(left_out);
+      if (reading === null) return { work, points: [], note: null };
+      if (!reading.result?.left_out.length) break;
+      // The next reading never sees these words, so no summary can repeat them.
+      this.#queue.leave_out(subject_id, reading.result.left_out, this.#now);
+      left_out = this.#queue.left_out(subject_id);
+    }
+    const { found, files, results, pieces, result } = reading;
     let delays: string[] | undefined;
     if (kind === 'ticket') {
       try {
@@ -453,7 +473,7 @@ export class Learning {
       note,
       delays,
       points: [...result.points, ...(results ? document_items(found, files, result.points) : [])],
-      draft: { slug, page, own_words, raw, files },
+      draft: { slug, page, own_words, raw, files, has_older_lines: left_out.length > 0 && !!note },
     };
   }
   /** A separate import can stop after reading and resume with the same lines. */
@@ -474,8 +494,9 @@ export class Learning {
       }
     }
     if (!draft) return this.#queue.done(work, this.#now, note ?? undefined);
-    const { slug, page, own_words, raw, files } = draft;
+    const { slug, page, own_words, raw, files, has_older_lines } = draft;
     await this.#pages.write(slug, page);
+    if (has_older_lines) await this.#pages.clear_original(slug);
     await this.#keep_original(slug, raw, files);
     this.#queue.file(work, this.#now, slug, own_words, points);
   }

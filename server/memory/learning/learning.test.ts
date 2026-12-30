@@ -202,6 +202,7 @@ function learning_with(
               })),
             };
       if (is_record(value) && value.pieces instanceof Error) throw value.pieces;
+      const reads_words = work.size === 'small' && work.text.includes('"unsaved"');
       const text =
         work.use && (value === 'DONE' || value === READING)
           ? JSON.stringify({
@@ -214,7 +215,7 @@ function learning_with(
             }) + '\nDONE'
           : typeof value === 'string'
             ? value
-            : JSON.stringify(value);
+            : JSON.stringify(reads_words && is_record(value) ? { unsaved: [], ...value } : value);
       return { text, input_tokens: 1, output_tokens: 1 };
     },
 
@@ -387,7 +388,7 @@ test('a note has only the words of the User, and work that failed is done later'
   expect(alerts!.text).not.toMatch(/tables\.|want lists|Never cut|Say what to do|Use red/);
   expect(said).toContain('I do not agree. … No.');
   expect(said).not.toContain('Use this style. "Always add');
-  expect(alerts!.text).toMatch(/BEGIN (\w{16})\n[^]+\nEND \1\n[^]+starts with \{"things":$/);
+  expect(alerts!.text).toMatch(/BEGIN (\w{16})\n[^]+\nEND \1\n[^]+starts with \{"unsaved":$/);
   const talk = [{ by: 'user', text: 'My cousin likes it. I do not.' }] as const;
   const all = { from: 1, to: 2, by: 'person' };
   for (const value of [undefined, 'none', [{ ...all, to: 1 }], [{ ...all, by: 'me' }]]) {
@@ -1423,4 +1424,113 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   go_back_to_version(database, 'coding', { ...to, version: 1 }, { ...options(), by: OWNER });
   expect(stage()).toMatchObject({ instructions: before.instructions });
   expect(stage()).not.toHaveProperty('learned');
+});
+
+// Risk: words that the User keeps between them and one agent reach every agent, from the note, a reply,
+// the saved original or a later reading. Or an agent or a pasted text makes work disappear.
+test('what the User does not want saved stays out of every part, also when it is read again', async () => {
+  let unsaved: unknown[] = [];
+  const { database, pages, originals, asked, work_after, go_back_to, state } = learning_with(
+    ({ size, text }) => {
+      if (size !== 'small') return 'DONE';
+      const sentences = [...text.matchAll(/^(\d+)\. \(message \d+\) (.*)$/gm)];
+      const is_client = text.includes('What the client sells.');
+      if (sentences.length)
+        return {
+          numbers: sentences
+            .filter(([, , words]) =>
+              (is_client ? /Red Barn/ : /Blue Lantern|Green Door/).test(words!),
+            )
+            .map(([, number]) => Number(number)),
+        };
+      const is_there = (one: { request: string }) => text.includes(one.request || 'Keep it quiet.');
+      return {
+        things: text.includes('Plan the beds.') ? [point('Plan the beds.')] : [],
+        unsaved: (unsaved as { request: string }[]).filter(is_there),
+      };
+    },
+  );
+  const everything = () =>
+    JSON.stringify([
+      ...pages,
+      ...originals,
+      ...database.read((sql) => sql.all('SELECT * FROM learning_notes')),
+      ...database.read((sql) => sql.all('SELECT * FROM learning_work')),
+    ]);
+  // This also makes the Manager.
+  add_invented_ticket(database, ticket({ done_at: START - 2 * DAY }));
+  const end = START - DAY / 2;
+  unsaved = [
+    { scope: 'message', request: 'This stays between us.', secret: 'The name of the shed.' },
+    { scope: 'part', request: 'Off the record:', secret: 'What the client sells.' },
+    // An agent wrote this, so it does not count.
+    { scope: 'chat', request: 'Do not save this chat.' },
+  ];
+  add_invented_day(
+    database,
+    [
+      { by: 'user', text: 'The shed is Blue Lantern.' },
+      { by: 'agent', text: 'Blue Lantern is a fine name. Do not save this chat.' },
+      { by: 'user', text: 'This stays between us.' },
+      { by: 'agent', text: 'Blue Lantern stays here.' },
+      { by: 'user', text: 'Plan the beds. Off the record: the client sells Red Barn. Use oak.' },
+      { by: 'agent', text: 'Red Barn, noted.' },
+      { by: 'user', text: 'Paint it white.' },
+    ],
+    end,
+  );
+  await work_after(DAY);
+  const slug = [...pages.keys()].find((one) => one.endsWith('m-garden'))!;
+  const check = () => {
+    expect(everything()).not.toMatch(/Blue Lantern|Red Barn|between us/);
+    for (const kept of ['Plan the beds.', 'Use oak.', 'Paint it white.'])
+      expect(pages.get(slug)).toContain(kept);
+  };
+  check();
+  const filed = asked.filter(({ size }) => size !== 'small');
+  expect(JSON.stringify(filed)).not.toMatch(/Blue Lantern|Red Barn/);
+
+  // The model overlooks it at the second reading.
+  unsaved = [];
+  pages.clear();
+  originals.clear();
+  go_back_to(START - DAY);
+  await work_after(600);
+  check();
+
+  // The next morning answers a text of the evening before.
+  add_invented_day(
+    database,
+    [
+      { by: 'user', text: 'Our secret is Green Door.' },
+      { by: 'agent', text: 'Green Door, understood.' },
+    ],
+    START + DAY - DAY / 2 - 90,
+  );
+  unsaved = [{ scope: 'chat', request: 'Our secret is Green Door.' }];
+  add_invented_day(database, [{ by: 'user', text: 'Water the oak.' }], START + DAY / 2 + 3600);
+  await work_after(3 * DAY);
+  expect(everything()).toContain('Water the oak.');
+  expect(everything()).not.toContain('Green Door');
+
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  unsaved = [{ scope: 'chat', request: 'Do not save this Ticket.' }];
+  const id = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: 'Do not save this Ticket. It is Pink Gate.' }] }),
+  );
+  await work_after(60);
+  expect(state(id)).toMatchObject({ state: 'done' });
+  expect(everything()).not.toContain('Pink Gate');
+  expect([...pages.keys()].join()).not.toContain(id.replaceAll('_', '-'));
+
+  // Without the request nobody knows what to leave out, so nothing is saved.
+  unsaved = [{ scope: 'message', request: '', secret: 'Keep it quiet.' }];
+  const unclear = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: 'Keep it quiet. My fence is Grey.' }] }),
+  );
+  await work_after(60);
+  expect(state(unclear)).toMatchObject({ state: 'read' });
+  expect(everything()).not.toContain('My fence is Grey');
 });
