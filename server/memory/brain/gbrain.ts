@@ -100,6 +100,8 @@ export class GBrain {
         'codex',
         '--shape',
         'personal',
+        '--gbrain-bin',
+        this.#access.program,
         '--no-hooks',
         '--no-instructions',
         '--yes',
