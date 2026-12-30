@@ -8,6 +8,8 @@ import { expect, test, vi } from 'vitest';
 import { ALLOWED_STAFF_COMMANDS } from '../../../agent_access/allowed_commands.ts';
 import { profile_arguments, write_allowed_command_rules } from './access.ts';
 import { READ_ONLY_NAMES } from '../../../agent_access/program_settings.ts';
+import * as questions from '../../core/question.ts';
+import { answer_codex_question } from './question.ts';
 import { plain_command } from './asks.ts';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
 import { decode_notification } from './protocol.ts';
@@ -226,6 +228,27 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
 
 test('Codex starts in its sandbox and asks in plain words, or does not start if it cannot ask first', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'codex-asks-first-'));
+  const ask_program = vi.spyOn(questions, 'ask_program').mockResolvedValue({
+    code: 0,
+    out: '{"item":{"type":"agent_message","text":"ok"}}\n{"type":"turn.completed","usage":{}}',
+    err: '',
+  });
+  try {
+    for (const tools of [undefined, { address: 'http://memory.invalid', pass: 'test' }]) {
+      await answer_codex_question({ executable: '/never/run/codex' } as never, {
+        model: 'test',
+        text: 'Question',
+        folder,
+        signal: new AbortController().signal,
+        tools,
+      });
+      const args = ask_program.mock.calls.at(-1)![1];
+      expect(args[args.indexOf('agents.enabled=false') - 1]).toBe('-c');
+      expect(args[args.indexOf('multi_agent') - 1]).toBe('--disable');
+    }
+  } finally {
+    ask_program.mockRestore();
+  }
   const [, profile] = profile_arguments();
   for (const name of READ_ONLY_NAMES) expect(profile).toContain(`"${name}"="read"`);
   await expect(
