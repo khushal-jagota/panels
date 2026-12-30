@@ -3,7 +3,7 @@
   let audio = $state.raw<{ words: string; recording: VoiceRecording }>();
   let keep = $state(true);
   let link = $state("");
-  const draft = $state({ recorded(words: string, recording: VoiceRecording) { audio = { words, recording }; keep = true; }, text: "", id: crypto.randomUUID(), busy: false, preview: "", message: "" });
+  const draft = $state({ recorded(words: string, recording: VoiceRecording) { audio = { words, recording }; keep = true; }, text: "", id: crypto.randomUUID(), busy: false, message: "" });
 </script>
 
 <script lang="ts">
@@ -19,7 +19,6 @@
   let file = $state<HTMLInputElement>();
   function changed() {
     link = "";
-    draft.preview = "";
     draft.message = "";
     draft.id = crypto.randomUUID();
   }
@@ -33,16 +32,15 @@
     draft.busy = true;
     draft.message = "";
     try {
-      const result = await mutateJson<{ preview?: string; problem?: string; slug?: string; receipt?: string; audioMessage?: string; audioPath?: string; retry?: boolean }>("/api/memory/voice", {
+      const result = await mutateJson<{ problem?: string; slug?: string; audioMessage?: string; audioPath?: string; retry?: boolean }>("/api/memory/voice", {
         method: "POST", limitMs: 1_830_000,
-        body: { id: draft.id, transcript: draft.text, approval: draft.preview || undefined,
+        body: { id: draft.id, transcript: draft.text,
           recording: keep && audio ? { audio: await blobToBase64(audio.recording.blob), media_type: audio.recording.mediaType, original: audio.words } : undefined }
       });
-      draft.preview = result.preview ?? "";
       if (result.slug) {
         if (!result.retry) clear();
         link = result.audioPath ?? "";
-        draft.message = [`Saved in ${result.slug}.`, result.audioMessage, result.receipt].filter(Boolean).join("\n");
+        draft.message = ["Saved.", result.audioMessage].filter(Boolean).join(" ");
       } else draft.message = result.problem ?? "";
     } catch (error) {
       draft.message = errorMessage(error);
@@ -56,9 +54,8 @@
       <textarea aria-label="Voice note transcript" rows="4" placeholder="Record a note, choose audio or paste a transcript"
         bind:value={draft.text} disabled={draft.busy} oninput={changed}></textarea>
       {#if audio && draft.text.trim()}
-        <label><input type="checkbox" bind:checked={keep} disabled={draft.busy} onchange={() => draft.preview = ""} /> Keep the original recording on this home, including words you edit out.</label>
+        <label><input type="checkbox" bind:checked={keep} disabled={draft.busy} /> Keep the original recording on this home, including words you edit out.</label>
       {/if}
-      {#if draft.preview}<p>{draft.preview}</p>{/if}
       <div class="actions">
         {#if !draft.text.trim()}
           {#if voice.available}<Button onclick={() => { clear(); voice.start(); }}>Record</Button>{/if}
@@ -70,7 +67,7 @@
           <Button onclick={() => file?.click()}>Choose audio</Button>
         {:else}
           <Button disabled={draft.busy} onclick={clear}>Discard</Button>
-          <Button variant="primary" disabled={draft.busy} onclick={send}>{draft.busy ? "Filing…" : draft.preview ? "Approve and save" : "Send to memory"}</Button>
+          <Button variant="primary" disabled={draft.busy} onclick={send}>{draft.busy ? "Filing…" : "Send to memory"}</Button>
         {/if}
       </div>
       {#if voice.state.startError}<p>Allow microphone access or choose an audio file.</p>{/if}

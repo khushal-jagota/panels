@@ -58,7 +58,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   installMiddleware(app, config);
   const voice = {
     id: '12345678-1234-4234-8234-123456789abc',
-    transcript: 'Um, blue.  Blue.\npassword = "Cloud9-example"',
+    transcript: 'Um, blue.  Blue.\n\npassword = "Cloud9-example"',
   };
   const slug = 'voice-notes/blue';
   let saved = '';
@@ -68,6 +68,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   const export_body = {
     format: 'chatgpt',
     chats: ['Lanterns', 'Kites'].map((title) => ({
+      id: title,
       title,
       mapping: { a: { message: { content: { parts: ['password = "Cloud9-example"'] } } } },
     })),
@@ -108,7 +109,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
               expect(data).not.toContain('Cloud9-example');
               const rows = JSON.parse(data) as { title?: string; name?: string }[];
               const slugs = rows.map((row) => 'conversations/' + (row.title ?? row.name));
+              const found = slugs.filter((slug) => !slug.endsWith('Empty'));
               imports.push((preview ? 'preview ' : 'save ') + slugs.join(','));
+              if (slugs.includes('conversations/Damaged')) return { code: 1, err: '', out: '' };
               return {
                 code: 0,
                 err: '',
@@ -117,21 +120,21 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
                   files: [
                     {
                       path,
-                      sessions: slugs.map((baseSlug) => ({
-                        baseSlug,
+                      sessions: found.map((sessionId) => ({
+                        sessionId: sessionId.replace('conversations/', ''),
                         statuses: [preview ? 'planned' : 'imported'],
                       })),
                     },
                   ],
                   pages: {
-                    imported: preview ? 0 : rows.length,
-                    planned: preview ? rows.length : 0,
+                    imported: preview ? 0 : found.length,
+                    planned: preview ? found.length : 0,
                     skipped: 0,
                     pending: 0,
                     errored: 0,
                   },
                   redactions: 0,
-                  slugsTouched: preview ? [] : slugs,
+                  slugsTouched: preview ? [] : found,
                 }),
               };
             },
@@ -227,16 +230,14 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         expect(work.text).toContain('voice-note-ingest/hardening.md');
         expect(work.text).not.toContain('Cloud9-example');
         const text = JSON.parse(work.text.split('Transcript as a JSON string: ').at(-1)!);
-        expect(['Um, blue.  Blue.', 'Um, blue.  Blue.\npassword = [secret removed]']).toContain(
+        expect(['Um, blue.  Blue.', 'Um, blue.  Blue.\n\npassword = [secret removed]']).toContain(
           text,
         );
-        if (!work.text.includes('The User approved only'))
-          return {
-            text: JSON.stringify({ preview: 'Shared with staff' }),
-            input_tokens: 0,
-            output_tokens: 0,
-          };
-        saved = 'source_id: voice-' + voice.id + '\n> ' + text.replaceAll('\n', '\n> ');
+        saved =
+          'source_id: voice-' +
+          voice.id +
+          '\n> ' +
+          text.replaceAll('\n', '\n> ').replace('> \n', '>\n');
         return { text: JSON.stringify({ slug }), input_tokens: 0, output_tokens: 0 };
       },
     },
@@ -411,15 +412,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       mapping: { label: 'ChatGPT', format: 'chatgpt' },
       chat_messages: { label: 'Claude', format: 'claude-export' },
     });
-    const preview = await app.inject({ method: 'POST', url: '/api/memory/voice', payload: voice });
-    expect(preview.json()).toEqual({ preview: 'Shared with staff' });
-    expect(saved).toBe('');
-    const sent = await app.inject({
-      method: 'POST',
-      url: '/api/memory/voice',
-      payload: { ...voice, approval: preview.json().preview },
-    });
-    expect(sent.json()).toMatchObject({ slug });
+    const sent = await app.inject({ method: 'POST', url: '/api/memory/voice', payload: voice });
+    expect(sent.json()).toEqual({ slug });
     expect(stored).toEqual([]);
     memory_folder.make();
     const clean = 'Um, blue.  Blue.';
@@ -431,7 +425,6 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
           payload: {
             ...voice,
             transcript,
-            approval: preview.json().preview,
             recording: {
               original,
               media_type: 'audio/webm',
@@ -447,34 +440,30 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     expect(stored).toEqual(['pretend sound']);
     const chats = async (payload: object) =>
       app.inject({ method: 'POST', url: '/api/memory/chats', payload });
-    const plan = (await chats(export_body)).json();
-    expect(plan).toMatchObject({ planned: 2, removed: 2 });
-    expect(imports).toEqual(['preview conversations/Lanterns,conversations/Kites']);
-    const approved = { ...export_body, confirmation: plan.confirmation };
-    expect((await chats({ ...approved, chats: approved.chats.slice(1) })).statusCode).toBe(400);
+    // Risk: one damaged or empty chat stops the others, or the page names the wrong one.
+    const [good, other] = export_body.chats;
+    const chat_named = (id: string) => ({ ...good, id, title: id });
+    const mixed = [good, chat_named('Empty'), chat_named('Damaged'), other];
+    const plan = (await chats({ ...export_body, chats: mixed })).json();
+    expect(plan).toEqual({ pages: 2, unchanged: 0, secrets: 4, unreadable: [1, 2] });
+    expect(imports.every((one) => one.startsWith('preview '))).toBe(true);
     missing = true;
-    expect((await chats(approved)).json().remaining).toBe(2);
-    expect(imports.slice(1)).toEqual([
-      'save conversations/Lanterns',
-      'read conversations/Lanterns',
-    ]);
+    expect((await chats({ ...export_body, save: true })).statusCode).toBe(400);
     missing = false;
-    expect((await chats(approved)).json()).toMatchObject({ imported: 2, remaining: 0 });
-    expect(imports.slice(-4)).toEqual([
-      'save conversations/Lanterns',
+    expect((await chats({ ...export_body, save: true })).json()).toMatchObject({
+      pages: 2,
+      unreadable: [],
+    });
+    expect(imports.slice(-2)).toEqual([
+      'save conversations/Lanterns,conversations/Kites',
       'read conversations/Lanterns',
-      'save conversations/Kites',
-      'read conversations/Kites',
     ]);
     const claude = {
       format: 'claude-export',
       chats: [{ name: 'Orchard', chat_messages: [{ sender: 'human', text: 'Pear trees' }] }],
+      save: true,
     };
-    const { confirmation } = (await chats(claude)).json();
-    expect((await chats({ ...claude, confirmation })).json()).toMatchObject({
-      imported: 1,
-      remaining: 0,
-    });
+    expect((await chats(claude)).json()).toMatchObject({ pages: 1, secrets: 0 });
     for (const letter of ['a', 'b']) {
       const id = letter.repeat(64),
         root = join(memory_folder.files, 'media', id);

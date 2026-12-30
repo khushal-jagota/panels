@@ -1,5 +1,5 @@
 import type { CHAT_EXPORTS } from '../drivers/built_in.ts';
-import { createHash } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { clean_record } from './secrets.ts';
@@ -10,25 +10,27 @@ export type ChatFormat = (typeof CHAT_EXPORTS)[keyof typeof CHAT_EXPORTS]['forma
 export interface ChatSelection {
   format: ChatFormat;
   chats: Record<string, unknown>[];
-  confirmation?: string;
+  save?: boolean;
 }
 
+interface Session {
+  sessionId: string;
+  statuses: string[];
+  error?: string;
+  skipped?: string;
+  pending?: string[];
+  redactions?: number;
+}
 interface Receipt {
   source_id: string;
-  files: {
-    path: string;
-    error?: string;
-    sessions: {
-      baseSlug: string;
-      statuses: string[];
-      error?: string;
-      skipped?: string;
-      pending?: string[];
-    }[];
-  }[];
+  files: { path: string; error?: string; sessions: Session[] }[];
   pages: { imported: number; skipped: number; planned: number; pending: number; errored: number };
   slugsTouched: string[];
-  redactions: number;
+}
+class UnreadableChats extends PlannerError {
+  constructor() {
+    super('validation', 'These chats could not be read. Check the export and try again.');
+  }
 }
 
 export async function ingest_chats(
@@ -54,11 +56,7 @@ export async function ingest_chats(
         '--json',
         ...(preview ? ['--dry-run'] : []),
       ]);
-      const failed = () =>
-        new PlannerError(
-          'validation',
-          'GBrain could not read this selection. Check the export and try again.',
-        );
+      const failed = () => new UnreadableChats();
       let receipt: Receipt;
       try {
         receipt = JSON.parse(out);
@@ -80,12 +78,34 @@ export async function ingest_chats(
   );
 }
 
+const good = ({ error, skipped, pending, statuses }: Session) =>
+  !error &&
+  !skipped &&
+  !pending &&
+  statuses.length > 0 &&
+  statuses.every((status) => ['planned', 'imported', 'skipped'].includes(status));
+
+/** GBrain keeps the order and leaves out a chat without messages. */
+function sessions_of(chats: Record<string, unknown>[], sessions: Session[]) {
+  if (sessions.length === chats.length) return sessions;
+  const ids = chats.map(({ conversation_id, id, uuid }) =>
+    [conversation_id, id, uuid].find((one) => typeof one === 'string' && one),
+  );
+  let next = 0;
+  return ids.map((id) => {
+    const session = sessions[next];
+    if (!session || (id ? id !== session.sessionId : ids.includes(session.sessionId))) return null;
+    next++;
+    return session;
+  });
+}
+
+/** One part of an export. The page sends the next part after the answer. */
 export async function selected_chats(
-  input: ChatSelection,
+  { format, chats, save = false }: ChatSelection,
   ingest: (chats: unknown[], preview: boolean) => Promise<Receipt>,
   read: (slug: string) => Promise<boolean>,
 ) {
-  const { format, chats, confirmation } = input;
   if (
     !chats.length ||
     !chats.every(
@@ -95,57 +115,43 @@ export async function selected_chats(
     )
   )
     throw new PlannerError('validation', 'Choose conversations from one supported export.');
-  const cleaned = clean_record(chats);
-  const digest = createHash('sha256')
-    .update(JSON.stringify([format, cleaned]))
-    .digest('hex');
-  if (!confirmation) {
-    const receipt = await ingest(cleaned, true);
-    const sessions = receipt.files[0]!.sessions;
-    const planned = sessions.filter(
-      (s) => s.statuses.includes('planned') && !s.error && !s.skipped,
-    );
-    const removed = cleaned.filter(
-      (chat, i) => JSON.stringify(chat) !== JSON.stringify(chats[i]),
-    ).length;
-    return {
-      confirmation: digest,
-      planned: planned.length,
-      pages: receipt.pages.planned,
-      removed,
-      redactions: receipt.redactions,
-      destinations: planned.map((s) => s.baseSlug),
-    };
+  const cleaned: Record<string, unknown>[] = [];
+  const secrets = new Set<number>();
+  for (const [index, chat] of chats.entries()) {
+    const clean = clean_record(chat);
+    if (JSON.stringify(clean) !== JSON.stringify(chat)) secrets.add(index);
+    cleaned.push(clean);
+    // A long text takes time to clean, and the server must answer others too.
+    await setImmediate();
   }
-  if (confirmation !== digest)
-    throw new PlannerError('validation', 'The selection changed. Preview it again.');
-  let imported = 0,
-    unchanged = 0,
-    pending = 0,
-    verified = 0;
-  // Read the first published conversation before handing GBrain the rest.
-  for (const batch of [cleaned.slice(0, 1), cleaned.slice(1)]) {
-    if (!batch.length) continue;
+  const unreadable: number[] = [];
+  let pages = 0;
+  let unchanged = 0;
+  const send = async (from: number, to: number): Promise<void> => {
+    const part = cleaned.slice(from, to);
+    let receipt: Receipt;
     try {
-      const result = await ingest(batch, false);
-      imported += result.pages.imported;
-      unchanged += result.pages.skipped;
-      pending += result.pages.pending;
-      const first = result.slugsTouched[0];
-      if (!first || !(await read(first))) break;
-      const complete = result.files[0]!.sessions.filter(
-        (s) =>
-          !s.error &&
-          !s.pending &&
-          !s.skipped &&
-          s.statuses.length &&
-          s.statuses.every((status) => status === 'imported' || status === 'skipped'),
-      );
-      verified += complete.length;
-      if (complete.length !== batch.length) break;
-    } catch {
-      break;
+      receipt = await ingest(part, !save);
+    } catch (error) {
+      if (!(error instanceof UnreadableChats)) throw error;
+      if (part.length === 1) return void unreadable.push(from);
+      // One damaged chat can end the whole run of GBrain.
+      const middle = from + Math.ceil(part.length / 2);
+      await send(from, middle);
+      return send(middle, to);
     }
-  }
-  return { imported, unchanged, pending, remaining: cleaned.length - verified };
+    pages += save ? receipt.pages.imported : receipt.pages.planned;
+    for (const [at, session] of sessions_of(part, receipt.files[0]!.sessions).entries()) {
+      if (!session || !good(session)) unreadable.push(from + at);
+      else {
+        if (session.redactions) secrets.add(from + at);
+        if (session.statuses.every((status) => status === 'skipped')) unchanged++;
+      }
+    }
+    const first = receipt.slugsTouched[0];
+    if (save && first && !(await read(first)))
+      throw new PlannerError('validation', 'The saved chats could not be read. Try again.');
+  };
+  await send(0, cleaned.length);
+  return { pages, unchanged, secrets: secrets.size, unreadable };
 }
