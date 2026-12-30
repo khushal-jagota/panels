@@ -61,17 +61,38 @@ function document_items(
   work: Work,
   files: ReturnType<typeof read_proposal_files>[],
   points: readonly string[],
+  previous: readonly unknown[],
 ) {
   let n = points.reduce(
     (last, p) => Math.max(last, Number(/^### Thing (\d+)/.exec(p)?.[1] ?? 0)),
     0,
   );
   const items: string[] = [];
+  const saved = new Map(
+    previous.flatMap((row) =>
+      is_record(row) && typeof row.source === 'string' && is_record(row.data)
+        ? [[row.source, row.data] as const]
+        : [],
+    ),
+  );
   for (const [index, proposal] of work.proposals.entries()) {
-    for (const { path, text } of [
+    for (const [file, { path, text }] of [
       { path: proposal.field, text: proposal.text },
       ...(files[index] ?? []),
-    ]) {
+    ].entries()) {
+      const prefix = `proposal-${proposal.field}-${file + 1}-`;
+      const original = text_parts(text);
+      if (
+        original.length &&
+        original.every((part, i) => {
+          const old = saved.get(prefix + (i + 1));
+          return (
+            old?.text === part && old.path === (file ? path : null) && old.label === proposal.label
+          );
+        }) &&
+        !saved.has(prefix + (original.length + 1))
+      )
+        continue;
       const parts = text.match(/[\s\S]{1,64000}/gu) ?? [];
       for (const [i, part] of parts.entries()) {
         const document = {
@@ -352,8 +373,11 @@ export class Learning {
         await this.#writer.write_stage_page(worker_type, stage_id, this.#ask.bind(this));
         return this.#take_edit(work, worker_type, stage_id, ready);
       case 'guidance':
-        if (!ready.only_my_taste && !(await this.#writer.rewrite_stage(worker_type, stage_id)))
-          this.#queue.stage(subject_id, this.#now);
+        if (
+          !ready.only_my_taste &&
+          !(await this.#writer.rewrite_stage(worker_type, stage_id, moment.startsWith('replace:')))
+        )
+          return; // Keep the work pending if a hand edit won the race.
         break;
       case 'advice':
         if (!ready.only_my_taste) await this.#writer.rewrite_advice(worker_type);
@@ -475,13 +499,12 @@ export class Learning {
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
     if (!result) return { work, note, delays, points: [] };
-    const { page, own_words } = note_page(
-      found,
-      result.remarks,
-      result.pieces,
-      time_zone,
-      restricted,
-    );
+    const existing = !is_new && note && !restricted ? await this.#pages.current(slug) : null;
+    const retained = existing ? this.#queue.pending(slug) : null;
+    const { page, own_words } =
+      existing && retained
+        ? { page: existing.content, own_words: retained.words }
+        : note_page(found, result.remarks, result.pieces, time_zone, restricted);
     const raw = restricted
       ? {
           proposals: [],
@@ -496,11 +519,26 @@ export class Learning {
       work,
       note,
       delays,
-      points: [
+      points: retained?.points ?? [
         ...result.points,
-        ...(results && !restricted ? document_items(found, files, result.points) : []),
+        ...(results && !restricted
+          ? document_items(
+              found,
+              files,
+              result.points,
+              existing ? await this.#pages.originals(slug) : [],
+            )
+          : []),
       ],
-      draft: { slug, page, own_words, raw, files: restricted ? [] : files, restricted },
+      draft: {
+        preserve: !!existing,
+        slug,
+        page,
+        own_words,
+        raw,
+        files: restricted ? [] : files,
+        restricted,
+      },
     };
   }
   /** A separate import can stop after reading and resume with the same lines. */
@@ -522,7 +560,9 @@ export class Learning {
     }
     if (!draft) return this.#queue.done(work, this.#now, note ?? undefined);
     const { slug, page, own_words, raw, files, restricted } = draft;
-    await this.#pages.write(slug, page);
+    // A restart while replacing the originals must not hide a changed document.
+    if (draft.preserve) this.#queue.remember_revision(slug, own_words, points);
+    else await this.#pages.write(slug, page);
     if (restricted) await this.#pages.clear_original(slug);
     await this.#keep_original(slug, raw, files);
     this.#queue.file(work, this.#now, slug, own_words, points);
@@ -768,16 +808,7 @@ export class Learning {
     )
       this.#plan_rewrite('working_text', HOME, ready);
     const definitions = this.#read(read_definitions);
-    const taste_changed =
-      withdrawn.some((s) => s.startsWith('taste/') && !s.startsWith(LINKS_FOLDER)) ||
-      (await this.#pages.list('taste', 'taste/', changed_after - 1)).some(
-        (s) => !s.startsWith(LINKS_FOLDER),
-      );
-    const lessons = await this.#pages.list(
-      'lesson',
-      'lessons/',
-      taste_changed ? undefined : changed_after - 1,
-    );
+    const lessons = await this.#pages.list('lesson', 'lessons/', changed_after - 1);
     const scheduled = new Set<string>();
     for (const slug of new Set([
       ...lessons,
