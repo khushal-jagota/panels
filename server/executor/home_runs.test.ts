@@ -119,7 +119,21 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     machine_id: ORIGINAL_MAC_MACHINE_ID,
     changes: new ChangeSignal(),
   });
-  const runs = new MachineRuns(database, presence, mailbox);
+  let damaged = true;
+  const runs = new MachineRuns(database, presence, mailbox, () => {
+    if (damaged) throw SyntaxError('private text');
+    return true;
+  });
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    expect(runs.memory_choice()).toEqual({});
+    expect(runs.memory_choice()).toEqual({});
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warning.mock.calls)).not.toContain('private text');
+  } finally {
+    warning.mockRestore();
+  }
+  damaged = false;
   const identity = {
     protocol_version: PROTOCOL_VERSION,
     spool_format_version: SPOOL_FORMAT_VERSION,
@@ -211,6 +225,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
         kind: 'start',
         previous_manager_id: 'si_existing',
         vendor_session_cursor: 'retained-provider-session',
+        memory_enabled: true,
         manager_frame: 'Grow ferns.',
       },
     ]);

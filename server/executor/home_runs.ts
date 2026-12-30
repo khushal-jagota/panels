@@ -81,6 +81,8 @@ export class MachineRuns {
   revoked_agent_gone: (() => void) | null = null;
   readonly children = new Map<string, MachineRemoteChild>();
   private readonly database: Database;
+  private readonly memory_enabled: () => boolean;
+  private warned_about_memory = false;
   private readonly drains = new Map<string, Drain>();
   private readonly tasks = new Set<Promise<unknown>>();
   private readonly failures = new Set<unknown>();
@@ -90,7 +92,13 @@ export class MachineRuns {
   private readonly actual_settlement: Promise<void>;
   private resolve_settlement!: () => void;
   private reject_settlement!: (error: unknown) => void;
-  constructor(database: Database, presence: MachinePresenceService, mailbox: SqliteCommandMailbox) {
+  constructor(
+    database: Database,
+    presence: MachinePresenceService,
+    mailbox: SqliteCommandMailbox,
+    memory_enabled: () => boolean = () => false,
+  ) {
+    this.memory_enabled = memory_enabled;
     this.database = database;
     this.presence = presence;
     this.mailbox = mailbox;
@@ -297,6 +305,20 @@ export class MachineRuns {
       return { kind: 'conversation', id: start.conversation_id };
     throw new BackendSpawnFailed('The conversation identity does not match its owner');
   }
+  memory_choice(): { memory_enabled?: boolean } {
+    try {
+      const memory_enabled = this.memory_enabled();
+      this.warned_about_memory = false;
+      return { memory_enabled };
+    } catch {
+      if (!this.warned_about_memory)
+        console.warn(
+          'Cannot read the saved memory choice. Existing problem lists will stay unchanged.',
+        );
+      this.warned_about_memory = true;
+      return {};
+    }
+  }
   private make_child(
     reference: ChildReference,
     options: ConstructorParameters<typeof MachineRemoteChild>[3] = {},
@@ -304,7 +326,10 @@ export class MachineRuns {
     return new MachineRemoteChild(reference, this, this.read_skill_snapshot, {
       initial_history_complete: false,
       workspace_repository_supplier: this.read_workspace_repository,
-      ticket_files_supplier: this.awaited_files,
+      ticket_files_supplier: (start) => ({
+        ...this.awaited_files(start),
+        ...this.memory_choice(),
+      }),
       ...options,
     });
   }
