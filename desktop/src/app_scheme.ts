@@ -92,7 +92,7 @@ export function handleAppScheme(comparison: ServerComparison): void {
       if (presentation.serverUpdate) return packedFile(url.pathname, serverUpdateFile);
       return packedFile(url.pathname, screensFile, presentation.root, presentation.appSha);
     }
-    if (url.host === DESKTOP_UPDATE_HOST) return packedFile(url.pathname, screensFile, PACKED, null, true);
+    if (url.host === DESKTOP_UPDATE_HOST || url.host === 'capture') return packedFile(url.pathname, screensFile, PACKED, null, true);
     if (url.host === SCREEN_RECOVERY_HOST) return packedFile(url.pathname, screenRecoveryFile);
     if (url.host === OPENING_HOST) return packedFile(url.pathname, openingFile);
     if (url.host === ADDRESS_PAGE_HOST) return packedFile(url.pathname, screensFile);

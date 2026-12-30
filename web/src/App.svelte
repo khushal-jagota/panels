@@ -83,6 +83,7 @@
   import { closeSidebar, phonePlace, startPhoneTravel } from "./lib/pageMove/travel.svelte";
   import { linuxDesktop } from "./desktop/computer";
   import { desktopBridge } from "./desktop/bridge";
+  import { answerCapture } from "./lib/capture/send";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
   import { officeLater } from "./lib/homeSetup/officeLater.svelte";
   import { joinedMachine } from "./lib/homeSetup/address";
@@ -315,6 +316,8 @@
   /** The setup of the memory has the whole pane. */
   const memorySetupOpen = $derived(route.hash === SETUP_HREF);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
+  onMount(() => desktopBridge()?.onCapture?.(request =>
+    answerCapture(request, sidebarRead ? presented?.ticketsById.values() ?? [] : [], ticketPage)));
   let connectionCard: SidebarCard | null = null;
   /** Review shows this Ticket's card. `at` makes each press a new request. */
   let reviewRequest = $state.raw<{ ticketId: string; at: number } | null>(null);

@@ -93,7 +93,7 @@
   });
   $effect(() => { intakeBusy = uploads.some((attachment) => attachment.phase !== "ready"); });
 
-  function intake(chosen: readonly File[]): void {
+  function intake(chosen: readonly File[], local = false): void {
     if (chosen.length === 0 || disabled || attachmentDisabled || attachmentsHidden || attachmentUnavailable) return;
     intakeError = "";
     onError?.(null);
@@ -103,11 +103,12 @@
       try {
         const current = liveAttachmentDrafts.get(key) ?? uploads;
         let attachment = $state(transfers.create(file, Math.max(0, ...current.map((entry) => entry.id)) + 1, uploadDestination));
+        if (local) attachment.phase = "local";
         const replaced = current.filter((entry) => (entry.phase === "interrupted" || (entry.phase === "failed" && !entry.file)) && entry.fileName === file.name);
         for (const previous of replaced) transfers.remove(previous);
         const replacement = current.filter((entry) => !replaced.includes(entry));
         publishAttachmentDraft(key, [...replacement, attachment]);
-        void transfers.start(attachment);
+        if (!local) void transfers.start(attachment);
         void transfers.measure(attachment);
       } catch (problem) {
         intakeError = problem instanceof Error ? problem.message : "The attachment could not be read.";
@@ -126,6 +127,7 @@
     return { ...round, disabled: round.disabled || (intakeBusy && !allowWhileIntake) };
   });
   function uploadProgress(attachment: PendingAttachment): string {
+    if (attachment.phase === "local") return "Ready";
     return attachment.phase === "uploading" ? `Uploading ${Math.floor(attachment.receivedBytes / Math.max(1, attachment.byteCount) * 100)}%`
       : attachment.phase === "validating" ? "Checking file…" : attachment.phase === "ready" ? byteSizeText(attachment.byteCount)
       : attachment.error || "Select the file again.";
@@ -148,7 +150,7 @@
   attachmentProgress={uploadProgress}
   attachmentsDisabled={attachmentDisabled || attachmentsHidden}
   addHidden={Boolean(attachmentUnavailable) || attachmentsHidden}
-  onFiles={intake}
+  deferCapture={!!send?.allowWhileIntake} onFiles={intake}
   onRemoveAttachment={remove}
   onRetryAttachment={(attachment) => void attachmentTransfersFor(registryKey, attachmentUploadAdapter).start(attachment)}
   {voice}
