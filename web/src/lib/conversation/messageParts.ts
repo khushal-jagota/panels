@@ -153,7 +153,7 @@ function filePart(piece: Extract<DrawnPiece, { piece: "file" }>, at: number, con
   const kind = target ? resolvePreview(target).kind : "download";
   if (kind === "image" || kind === "video") {
     return { part: "media", items: [{ ...media(href, kind, piece.file_name, sent ? null : mediaSizeOf(piece)), at, fileName: piece.file_name,
-      chatSvg: !sent && /\.svg$/i.test(piece.file_name) }] };
+      caption: sent ? undefined : piece.caption, chatSvg: !sent && /\.svg$/i.test(piece.file_name) }] };
   }
   return { part: "card", card: {
     icon: "file", title: piece.file_name, fileName: piece.file_name,
@@ -174,7 +174,7 @@ function piecePart(piece: Exclude<DrawnPiece, { piece: "text" }>, at: number, co
     return { part: "media", items: [{
       ...media("data" in piece ? `data:${piece.media_type};base64,${piece.data}` : conversationFileHref(conversationId, piece.stored_file_id),
         "image", label, "data" in piece ? null : mediaSizeOf(piece)),
-      at, outgoing: "data" in piece
+      at, caption: "data" in piece ? undefined : piece.caption, outgoing: "data" in piece
     }] };
   }
   return { part: "upload" };

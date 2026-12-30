@@ -290,6 +290,17 @@ On iPhone, chat, Review and the open page use the same reply field. Each tile sh
 
 `web/src/components/PictureStrip.svelte` draws the pictures and films of a text in one row that scrolls sideways. Messages, proposals of free text and the picture part of a proposal card all use it. A Markdown file that opens as a document keeps its pictures in place.
 
+To compare two versions in a message to the User or a standard proposal, write the following lines together in one place that takes pictures. Each pair gets its own slider. A picture without its partner stays in the strip.
+
+```markdown
+![Compare before](artifacts/old.png)
+![Compare after](artifacts/new.png)
+```
+
+For these short paths, the message command attaches the originals. Give each a different file name. The home keeps the captions with the pictures, even when a large picture counts as a file. Older homes and apps can still show the two pictures separately.
+
+The web and iPhone apps align the top left corners and use one scale. If sizes differ, the reader sees both sizes in pixels. Drag across the pictures to move the divider. On the web, the arrow keys also move it. Press either picture to open it.
+
 - **Where it stands.** Under the words, or above them in the User's own message. `web/src/lib/pictureText.ts` takes each Markdown image out of the words, also from a sentence, a list or a table. If the words just before a picture say its name, that name becomes a link to it. If they do not and more words follow, a link stands in its place. A press on the link opens that picture in the full view. A plain link to a picture stays a link and adds nothing to the strip.
 - **Size.** `web/src/lib/pictureSize.ts` holds the one rule for a picture or film among text: at most 160 pixels high, or 240 if it is upright, never wider than the text and never larger than itself. The strip, a picture that keeps its place in a Markdown text, and a picture part inside an author's design all use it. Only a very long picture is cut: it shows its top and, in a strip, **See all**. If a strip has more pictures than fit, `web/src/lib/pictureStrip.ts` makes them a little smaller until the edge cuts one, so the reader sees that there is more. A picture part in a grid wraps and does not scroll. The picture of an item is 160 high and cut to one shape, so that items stand level.
 - **Moving.** A swipe, a sideways wheel, the arrow keys when the strip has the focus, or the arrows that show under a mouse. An ordinary wheel scrolls the page.
@@ -632,6 +643,12 @@ After an update, Regular Staff can rebuild these facts in the background. Each c
 - `web/src/components/conversation/` and `web/src/lib/conversation/`: the pane and composer.
 
 _Last verified: 2026-12-22._
+
+## Saving an open file
+
+The full file viewer puts Download beside Close on the web and Mac. The app saves the whole file even when the preview only shows its beginning. A running app preview has no file.
+
+For HTML, the app saves a single offline page. The home reads the original source or the copy kept with the message or proposal. It includes local pictures, styles and films before the viewer adds its frame or temporary links. The page keeps its existing permissions. Inline HTML with no saved file comes from the message itself. If a local file is unavailable or exceeds the packing limit, the app asks before saving an incomplete copy. Online services and remote sites still need a connection.
 
 ## Pictures and films in HTML pages
 

@@ -196,6 +196,7 @@
     send({ panels: "height", height });
   };
   for (const type of ["pointerdown", "keydown", "input"]) addEventListener(type, () => { changes = 0; }, true);
+  addEventListener("input", (event) => { if (event.isTrusted) sayPressed({ edited: true }); }, true);
   for (const type of ["pointerdown", "pointerup"])
     addEventListener(type, (event) => { if (event.isTrusted) sayPressed({ age: now() - timeOf(event) }); }, true);
   addEventListener("DOMContentLoaded", () => {
@@ -226,6 +227,7 @@
     if (data.panels === "start" && ports[0] && !started.has(source)) {
       started.add(source);
       ports[0].onmessage = ({ data: press }) => {
+        if (press.edited) return;
         if (press.close) sayPressed({ close: true });
         else if (press.hold) sayPressed({ hold: press.hold });
         else if (press.key) { if (isPressed()) sayPressed({ key: press.key }); }

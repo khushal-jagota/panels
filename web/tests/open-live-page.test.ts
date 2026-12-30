@@ -34,6 +34,10 @@ it("opens HTML in the file viewer as the same page, and gives it back", async ()
     press();
     expect([viewer() !== null, isShown()]).toEqual([true, true]);
     expect(viewer()!.querySelector("[data-ticket-artifact-page]")!.textContent).toContain("Ferns");
+    const save = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:page");
+    viewer()!.querySelector<HTMLElement>("[download]")!.click();
+    expect((await (save.mock.calls[0][0] as Blob).text()).trim()).toBe("<input name=fern>");
+    save.mockRestore();
     expect(document.querySelector("[popover]")).toBeNull();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(viewer()).toBeNull());

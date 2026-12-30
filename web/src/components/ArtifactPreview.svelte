@@ -1,7 +1,8 @@
 <script lang="ts">
+  import FileBar from "../components/FileBar.svelte";
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
-  import { previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
+  import { targetFromHref, isManagedFile, previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
   import { appPageHash, appPreview, regularStaffOrigin } from "../lib/appPreview";
   import { parseShellDestination } from "../lib/shellDestination";
   import { connectDesktopPreview } from "../lib/desktopPreview";
@@ -105,6 +106,16 @@
   let canGoBack = $derived(containedHref !== null || frameState.canGoBack || Boolean(history?.canGoBack));
   let canGoForward = $derived(frameState.canGoForward || Boolean(history?.canGoForward));
   // The viewer cannot read a sealed page, but such a page also cannot leave.
+  const downloadFile = $derived.by(() => {
+    if (target.kind === "app-preview") return null;
+    if (live) return { ...resolved, kind: "html", source: live.source?.() };
+    const current = frameState.url;
+    if (current && !frameState.outside) {
+      const shown = targetFromHref(current.pathname);
+      if (isManagedFile(shown)) return resolvePreview(shown);
+    }
+    return resolved;
+  });
   let page = $derived(frameState.outside && target.kind !== "conversation-file" ? "outside page"
     : framePageLabel(new URL(resolved.href, window.location.href), frameState.url));
 
@@ -289,7 +300,7 @@
   data-artifact-waiting={revealed ? undefined : ""}
   inert={!revealed}
 >
-  <div class="ticket-artifact-bar">
+  <FileBar file={downloadFile} {onClose}>
     <div class="ticket-artifact-history">
       <button type="button" class="ticket-artifact-step" aria-label="Back" title="Back" disabled={!canGoBack}
         data-ticket-artifact-back onclick={back}>
@@ -303,14 +314,13 @@
     <span class="ticket-artifact-name" data-ticket-artifact-page>
       <span class="ticket-artifact-opened">{resolved.label}</span>{#if page}<span class="ticket-artifact-separator" aria-hidden="true">{" › "}</span><span class="ticket-artifact-page">{page}</span>{/if}
     </span>
-    <div class="ticket-artifact-actions">
+    {#snippet actions()}
       {#if resolved.kind === "html"}
         <button type="button" class="ticket-artifact-action" data-ticket-artifact-refresh onclick={() => (live ? live.refresh() : onRefresh())}>Refresh</button>
       {/if}
       {#if target.kind !== "live-page"}<button type="button" class="ticket-artifact-action" data-ticket-artifact-outside onclick={openOutside}>Open outside</button>{/if}
-      <button type="button" class="ticket-artifact-action" data-ticket-artifact-close onclick={onClose}>Close</button>
-    </div>
-  </div>
+    {/snippet}
+  </FileBar>
   <div class="ticket-artifact-body">
     <div class="ticket-artifact-slot" use:containLinks>
       {#each bodies as body, index (body.id)}

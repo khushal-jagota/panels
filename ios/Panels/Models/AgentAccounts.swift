@@ -58,6 +58,12 @@ struct AgentAccounts: Decodable, Sendable {
     static func typed(_ text: String) -> String {
         String(text.filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" }.prefix(nameLimit))
     }
+    static func email(_ login: String?, under names: [String]) -> String? {
+        guard let login, login.contains("@"), !names.isEmpty,
+              !names.contains(where: { trimmed($0).lowercased() == login.lowercased() }) else { return nil }
+        return login
+    }
+
     static func trimmed(_ name: String) -> String { name.trimmingCharacters(in: .whitespaces) }
     func isTaken(_ name: String, in program: String, except id: String? = nil) -> Bool {
         of(program).contains { $0.accountId != id && $0.name.lowercased() == Self.trimmed(name).lowercased() }
@@ -211,6 +217,11 @@ extension TicketBackend {
     /// first one on a cloud computer, whose cards show no account.
     func accountToSend(replacing saved: String?, of program: String, in known: AgentAccounts?) -> String? {
         account == nil && known?.removedName(saved) == nil ? nil : accountToSave(replacing: saved, of: program, in: known)
+    }
+
+    var signInEmail: String? {
+        guard let account, selectable else { return nil }
+        return AgentAccounts.email(account.identity?.accountLabel, under: [account.name])
     }
 
     /// Why this account cannot be chosen, below its name.
