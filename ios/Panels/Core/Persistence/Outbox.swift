@@ -443,7 +443,7 @@ import os
 
     @discardableResult
     func retry(_ id: String, api: APIClient, content: [ConversationSend.Piece]? = nil, pages: [AnsweredPage]? = nil,
-               imageWorkStarted: @escaping @Sendable () -> Void = {}) async -> String? {
+               switchTo: String? = nil, imageWorkStarted: @escaping @Sendable () -> Void = {}) async -> String? {
         let server = LocalStore.server(api.baseURL)
         guard let work = work(server, id: id) else { return nil }
         do {
@@ -464,6 +464,10 @@ import os
             // A message saved without a conversation only borrowed the one its first message
             // created, which a later refusal of that start can retire. It goes out without one.
             if let composed = try store.outgoing.composedMessage(server: server, id: id), composed.conversationId == nil { message = composed }
+            if original?.refused == true, let switchTo, message.conversationId != nil {
+                message.accountId = switchTo
+                message.mode = "queue"
+            }
             let replacementContent: [ConversationSend.Piece]
             if let content { replacementContent = content }
             else {

@@ -69,23 +69,23 @@ export function with_stored_selection_change<T extends Record<string, unknown>>(
 }
 
 /**
- * Complete a partial run choice against the row with the last held change applied, so it does not
- * undo a waiting change.
+ * A later model change without an account keeps the account of the last queued switch.
  */
 export function read_next_run_choice(sql: ReadSql, conversation_id: string): RunChoice | null {
   const running = read_conversation_run_choice(sql, conversation_id);
   if (running === null) return null;
   const held = sql.all<{ payload: string }>(
-    "SELECT payload FROM messages WHERE conversation_id=? AND state='waiting' AND queue_order IS NOT NULL ORDER BY queue_order DESC",
+    "SELECT payload FROM messages WHERE conversation_id=? AND state='waiting' AND queue_order IS NOT NULL ORDER BY queue_order",
     [conversation_id],
   );
+  let next = running;
   for (const row of held) {
     const change = with_stored_selection_change(
       sql,
       conversation_id,
       JSON.parse(row.payload),
     ).selection_change;
-    if (change !== null) return { ...running, ...change };
+    if (change !== null) next = { ...next, ...change };
   }
-  return running;
+  return next;
 }
