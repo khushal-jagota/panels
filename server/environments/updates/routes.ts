@@ -102,6 +102,7 @@ export function create_update_routes(
       return {
         ...facts,
         card: update_card(facts),
+        agent_programs: service.programs?.report(result.attempt, result.machines),
         release_page: release_page_view(release_page, result.attempt, result.app_sha),
       };
     });
@@ -117,6 +118,14 @@ export function create_update_routes(
         throw error;
       }
     };
+    app.post<{ Params: { attempt_id: string; id: string } }>(
+      '/updates/attempts/:attempt_id/programs/:id/retry',
+      async ({ params }) =>
+        act(() => {
+          if (!service.programs) throw new UpdateConflict('Program updates are unavailable.');
+          service.programs.retry(params.attempt_id, params.id);
+        }),
+    );
     app.post('/updates/install', async (request) => {
       const value = install_body(request.body);
       return act(() => service.install(value.app_sha, pressing_client(request)));

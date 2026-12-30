@@ -19,7 +19,7 @@ import type { TransferHandle } from '../file_worker_contracts.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import * as settings from '../configuration.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
-import type { MachineMaintenanceContract } from '../runner/maintenance_contracts.ts';
+import type { MachineRunner } from '../runner/index.ts';
 import { atomic_record, read_record } from '../runtime/records.ts';
 import { handoff_record } from '../runtime/handoff.ts';
 import { HttpSessions, read_bounded } from '../transport/sessions.ts';
@@ -56,8 +56,11 @@ export interface MachineUpdateRuntimeSettings {
 export interface MachineUpdateControllerOptions {
   paths: ExecutorPaths;
   runner: Pick<
-    MachineMaintenanceContract,
-    'planned_update_replay' | 'finish_planned_replay' | 'resume_after_cancelled_update'
+    MachineRunner,
+    | 'planned_update_replay'
+    | 'finish_planned_replay'
+    | 'pause_for_update'
+    | 'resume_after_cancelled_update'
   >;
   presence: { readonly identity: ExecutorIdentity; leased(): boolean };
   outbox: { pending_count(): number };
@@ -534,19 +537,30 @@ export class MachineUpdateController {
       archive_sha256: target.archive_sha256,
     };
     this.signal.throwIfAborted();
-    if (check.trial_authorization && !(await this.authorize_trial(session, target))) return;
-    this.signal.throwIfAborted();
-    await atomic_record(
-      this.options.files,
-      join(this.root, 'handoff.json'),
-      handoff_record(
-        { ...identity, executor_incarnation: randomUUID(), connection_generation: 0 },
-        true,
-      ),
-    );
-    await atomic_record(this.options.files, join(this.root, 'pending.json'), selection);
-    this.signal.throwIfAborted();
-    this.options.request_exit();
+    // Seal new starts in the same turn that checks for work, before authorization can yield.
+    if (!this.options.runner.pause_for_update()) {
+      await this.report(session, target, 'waiting');
+      return;
+    }
+    let exiting = false;
+    try {
+      if (check.trial_authorization && !(await this.authorize_trial(session, target))) return;
+      this.signal.throwIfAborted();
+      await atomic_record(
+        this.options.files,
+        join(this.root, 'handoff.json'),
+        handoff_record(
+          { ...identity, executor_incarnation: randomUUID(), connection_generation: 0 },
+          true,
+        ),
+      );
+      await atomic_record(this.options.files, join(this.root, 'pending.json'), selection);
+      this.signal.throwIfAborted();
+      this.options.request_exit();
+      exiting = true;
+    } finally {
+      if (!exiting && !this.signal.aborted) this.options.runner.resume_after_cancelled_update();
+    }
   }
   async release_runtime_admission(): Promise<void> {
     this.signal.throwIfAborted();

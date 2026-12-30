@@ -257,6 +257,9 @@ test('agent turn start waits for its durable receipt and installs the allocated 
     expect(confirm).not.toHaveBeenCalled();
     expect(store.pending_count()).toBe(0);
     presence.accepted(true);
+    state.seal_admission();
+    expect(await sink.start_agent_turn!('During update')).toBeNull();
+    state.resume_admission();
     let settled = false;
     const started = sink.start_agent_turn!('Sub-agent finished').then((value) => {
       settled = true;

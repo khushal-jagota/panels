@@ -32,6 +32,24 @@ export class BackendLaunchGuard {
     return keys;
   }
   private readonly writes = new Map<string, Promise<void>>();
+  private program_changes = 0;
+  private restarting = false;
+
+  begin_program_change(): (() => void) | null {
+    if (this.restarting) return null;
+    this.program_changes++;
+    return () => {
+      this.program_changes--;
+    };
+  }
+  pause_program_changes(): boolean {
+    if (this.program_changes) return false;
+    this.restarting = true;
+    return true;
+  }
+  resume_program_changes(): void {
+    this.restarting = false;
+  }
 
   private retain(backend: string): () => void {
     const active = this.readers.get(backend) ?? { count: 0, idle: Promise.withResolvers<void>() };

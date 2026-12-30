@@ -29,6 +29,7 @@
   import { selfImprovingStaffIsShown } from "./lib/memory/shown";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { offerWrapped, openMonth } from "./lib/wrapped/month.svelte";
+  import { agentProgramCard } from "./lib/updates/agentPrograms.svelte";
   import { releasePageCard } from "./lib/updates/releasePage.svelte";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ConnectionLine from "./components/phone/ConnectionLine.svelte";
@@ -344,6 +345,8 @@
       });
     }
     if (connectionCard) cards.push(connectionCard);
+    const programs = agentProgramCard(updates.data);
+    if (programs && !(route.name === "settings" && route.params.detail === "agent-programs")) cards.push(programs);
     const news = releasePageCard(updates.data, state);
     if (news) cards.push(news);
     else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, !linuxDesktop));

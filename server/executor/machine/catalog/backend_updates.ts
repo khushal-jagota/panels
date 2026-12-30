@@ -8,7 +8,7 @@ import type { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 
 interface Job {
   readonly id: string;
-  /** The installs that a page asked for and this job answers. */
+  /** Requests for the same program while this job runs. */
   readonly asked: Set<string>;
   readonly install: boolean;
   readonly cancel: AbortController;
@@ -70,6 +70,20 @@ export class BackendUpdates {
     job.cancel.abort();
     return true;
   }
+  async change_program(change: () => Promise<BackendUpdateResult>): Promise<BackendUpdateResult> {
+    const finish = this.guard.begin_program_change();
+    if (!finish)
+      return {
+        outcome: 'failed',
+        detail: 'The machine must restart for an update. Try again after the restart.',
+        output_tail: '',
+      };
+    try {
+      return await change();
+    } finally {
+      finish();
+    }
+  }
   async start(
     key: BackendInstanceId,
     signal: AbortSignal,
@@ -80,17 +94,19 @@ export class BackendUpdates {
     /** The page's own number for an install. Asked again with it, the machine answers for that
      * install and starts no second one. So a page that lost an answer only repeats its question. */
     install_id?: string,
+    update_id?: string,
   ): Promise<BackendUpdateResult> {
     const install = install_id !== undefined;
-    const known = install ? this.status(key, install_id) : undefined;
+    const request_id = install_id ?? update_id;
+    const known = request_id ? this.status(key, request_id) : undefined;
     if (known) return known;
     const active = this.status(key);
     if (active) {
-      if (install) this.jobs.get(key)!.asked.add(install_id);
+      if (request_id) this.jobs.get(key)!.asked.add(request_id);
       return active;
     }
     const job: Job = {
-      id: install_id ?? randomUUID(),
+      id: request_id ?? randomUUID(),
       asked: new Set(),
       install,
       cancel: new AbortController(),
@@ -103,9 +119,11 @@ export class BackendUpdates {
     const task = (async () => {
       let result: BackendUpdateResult;
       try {
-        result = await update(AbortSignal.any([signal, job.cancel.signal]), (value) => {
-          job.progress = value;
-        });
+        result = await this.change_program(() =>
+          update(AbortSignal.any([signal, job.cancel.signal]), (value) => {
+            job.progress = value;
+          }),
+        );
       } catch {
         result = job.cancel.signal.aborted
           ? cancelled

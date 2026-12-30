@@ -11,6 +11,21 @@ struct RegularStaffUpdateStatus: Decodable, Sendable {
     let writePauseReason: String?
     let interruption: Interruption?
     let machines: [Machine]
+    let agentPrograms: [ProgramReport]?
+
+    struct ProgramReport: Decodable, Sendable {
+        let machineId: String
+        let name: String
+        let note: String?
+        let programs: [Program]
+
+        struct Program: Decodable, Sendable {
+            let name: String
+            let result: String
+            let step: String?
+            let retryId: String?
+        }
+    }
     /// A server older than the card sends none, so the legacy fallback must stay.
     let card: Card?
 

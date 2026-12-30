@@ -162,6 +162,7 @@ function machine_fixture(platform = 'darwin') {
     ready_release: () => release,
     emit_change: () => {},
     machines: () => machines,
+    machine_busy: vi.fn((_machine_id: string) => false),
     platform_for: (machine_id: string) =>
       machines.find((machine) => machine.machine_id === machine_id)?.platform ?? platform,
   };
@@ -355,10 +356,17 @@ test('a durable trial keeps its exact offer across replacement and releases the 
   expect(() =>
     f.service.authorize({ ...authorization, archive_sha256: '0'.repeat(64) }, predecessor),
   ).toThrow();
+  f.context.machine_busy.mockImplementation((id) => id === ORIGINAL_MAC_MACHINE_ID);
+  expect(f.service.check().target?.activate).toBe(false);
+  expect(f.service.for_machine(other_id).check().target?.activate).toBe(true);
+  expect(() => f.service.authorize(authorization, predecessor)).toThrow('work in progress');
+  f.context.machine_busy.mockReturnValue(false);
   const original_remaining = f.service.authorize(authorization, predecessor);
 
   f.attempts.create({ ...second, state: 'preparing' });
   const restarted = new MachineUpdateService(f.context);
+  expect(restarted.replacing(f.identity.executor_incarnation)).toBe(true);
+  f.context.machine_busy.mockReturnValueOnce(true);
   expect(restarted.authorize(authorization, predecessor)).toBeLessThanOrEqual(original_remaining);
   expect(restarted.for_machine(other_id).check().target).toMatchObject({
     request_id: second.mac_attempt_id + '-' + other_id,
@@ -393,6 +401,7 @@ test('a durable trial keeps its exact offer across replacement and releases the 
   const current = { ...readiness, phase: 'current' } as const;
   expect(restarted.report(current, fresh).request_id).toBe(first.request_id);
   expect(restarted.report(current, fresh).request_id).toBe(first.request_id);
+  expect(restarted.replacing(f.identity.executor_incarnation)).toBe(false);
   expect(restarted.status()?.request_id).toBe(second.mac_attempt_id);
   f.cache();
   expect(restarted.check().target?.request_id).toBe(second.mac_attempt_id);

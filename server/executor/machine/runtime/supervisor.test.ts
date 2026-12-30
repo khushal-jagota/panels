@@ -254,6 +254,7 @@ if(rows.length===1){fs.writeFileSync(join(root,'updates/pending.json'),JSON.stri
         runner: {
           planned_update_replay: false,
           finish_planned_replay() {},
+          pause_for_update: () => true,
           resume_after_cancelled_update() {},
         },
         presence: {

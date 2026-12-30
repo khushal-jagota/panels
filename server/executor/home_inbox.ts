@@ -166,6 +166,7 @@ export class MachineInbox {
   /** The registry shares one receiver slot with every machine's inbox. */
   command_runs: CommandRunReceiverSlot = new CommandRunReceiverSlot();
   conversations!: MachineInboxConversations;
+  replacing?: (incarnation: string) => boolean;
   private readonly conversation_locks = new Map<string, FifoLock>();
   private readonly still_settling = new Map<string, Promise<Receipt>>();
   private readonly operations = new Set<Promise<unknown>>();
@@ -549,6 +550,12 @@ export class MachineInbox {
     const accepted = await this.conversations.take_backend_event(event.turn, decoded, {
       in_commit: (tx, take) =>
         this.record_event(envelope, identity, tx, () => {
+          // Older machines can request a native turn even after authorization to restart.
+          if (
+            decoded instanceof AgentTurnStarted &&
+            this.replacing?.(event.child.executor_incarnation)
+          )
+            return { applied: false, turn: null };
           const result = take();
           if (decoded instanceof AgentTurnStarted && result.applied === true)
             record_agent_turn_in_transaction(

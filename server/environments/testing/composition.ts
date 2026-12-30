@@ -35,6 +35,7 @@ export function create_test_environment_operations(
             settled: () => Promise.resolve(),
             prepare: async () => unavailable(),
             check: unavailable,
+            replacing: unavailable,
             status: () => null,
             authorize: unavailable,
             report: unavailable,

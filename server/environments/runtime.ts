@@ -101,6 +101,10 @@ export async function createEnvironmentRuntime(
     machine_id: ORIGINAL_MAC_MACHINE_ID,
     platform_for: (machine_id) =>
       context.database.read((sql) => executor_platform(sql, machine_id)),
+    machine_busy: (id) =>
+      !context.conversationSystem ||
+      context.database.read((sql) => !!read_presence(sql, id)?.lease?.working_turns.length) ||
+      context.conversationSystem.update_interrupted_work([id]).length > 0,
     machines: () =>
       context.database.read((sql) =>
         list_all_machines(sql)
@@ -149,6 +153,7 @@ export async function createEnvironmentRuntime(
     staging: operations.staging,
     installer: operations.installer,
     machine_updates: machine_updates.operations,
+    backends: context.backendServices,
     write_admission,
     install_refusal: () => move.coordinator.update_refusal(),
     // A test-mode server must never instantiate a provider transport.

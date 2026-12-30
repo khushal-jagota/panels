@@ -13,6 +13,7 @@ import {
   insert_child_command,
   insert_model_list_request,
   insert_work_move_request,
+  is_waiting,
   read_fetch_rows,
   prepare_fetch,
   fetch,
@@ -90,6 +91,10 @@ test('a poll keeps the order of work whose number the machine passed, and a chil
   });
   const identity = { executor_incarnation: incarnation } as Parameters<typeof mailbox.poll>[0];
   const passed = command.command_sequence;
+  mailbox.replacing = (current) => current === incarnation;
+  expect((await mailbox.poll(identity, passed, 0)).commands).toEqual([]);
+  expect(database.read((sql) => is_waiting(sql, command.command_id))).toBe(true);
+  mailbox.replacing = () => false;
   const polled = await mailbox.poll(identity, passed, 0);
   expect(polled.commands).toEqual([
     { ...command, command_sequence: passed + 2 },

@@ -118,6 +118,7 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
     finish_planned_replay: vi.fn(() => {
       replay = false;
     }),
+    pause_for_update: vi.fn(() => true),
     resume_after_cancelled_update: vi.fn(),
   };
   const on_failure = vi.fn();
@@ -357,6 +358,11 @@ test('a capable home must acknowledge the verified trial before the executor rec
   const f = fixture();
   const offer = { ...f.check({ ...f.target, activate: true }), trial_authorization: true };
   const pending = join(f.root, 'updates', 'pending.json');
+  f.runner.pause_for_update.mockReturnValueOnce(false);
+  await f.controller.apply(offer);
+  expect(f.phases).toEqual(['downloading', 'waiting']);
+  expect(f.authorizations).toEqual([]);
+  expect(existsSync(pending)).toBe(false);
   f.refuse_authorization();
   await f.controller.apply(offer);
   expect(existsSync(pending)).toBe(false);
@@ -379,6 +385,7 @@ test('a capable home must acknowledge the verified trial before the executor rec
     },
   };
   expect(f.authorizations).toEqual([authorization, authorization, authorization]);
+  expect(f.runner.resume_after_cancelled_update).toHaveBeenCalledTimes(2);
   expect(f.downloads()).toBe(1);
   expect(JSON.parse(readFileSync(pending, 'utf8'))).toMatchObject({
     request_id: f.target.request_id,

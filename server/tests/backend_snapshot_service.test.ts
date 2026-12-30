@@ -425,6 +425,7 @@ test('an update uses only its recording environment and distinguishes changed, u
   const second = await guard.begin_launch('codex', signal);
   const queued = await control('update_backend');
   expect(queued).toMatchObject({ outcome: 'queued', workers: 2 });
+  expect(guard.pause_program_changes()).toBe(false);
   const held = guard.begin_launch('codex', signal);
   first();
   expect(await control('capabilities')).toMatchObject({ update: { workers: 1 } });
@@ -435,7 +436,7 @@ test('an update uses only its recording environment and distinguishes changed, u
   await updates.settled();
   expect(environment.calls).toHaveLength(3);
   resumed();
-  const next = await control('update_backend');
+  const next = await control('update_backend', 'from-home');
   expect(next).toMatchObject({ outcome: 'queued', workers: 1 });
   expect(await control('update_backend')).toEqual(next);
   expect(await control('cancel_update', String(queued.update_id))).toMatchObject({
@@ -443,6 +444,8 @@ test('an update uses only its recording environment and distinguishes changed, u
   });
   second();
   await updates.settled();
+  // The home can lose the reply and ask again after the job ends.
+  expect(await control('update_backend', 'from-home')).toMatchObject({ outcome: 'failed' });
   expect(environment.calls).toHaveLength(4);
   expect(changed).toHaveBeenCalledOnce();
   expect(await control('capabilities', String(next.update_id))).toMatchObject({
@@ -467,6 +470,7 @@ test('an update uses only its recording environment and distinguishes changed, u
     );
   const failed = { outcome: 'failed', detail: 'The disk is full.', output_tail: '' } as const;
   expect(await ask('i1')).toMatchObject({ outcome: 'queued', detail: 'Installing…' });
+  expect(guard.pause_program_changes()).toBe(false);
   expect(await ask('i1')).toMatchObject({ outcome: 'queued', update_id: 'i1' });
   expect(await ask('i2')).toMatchObject({ outcome: 'queued', update_id: 'i1' });
   // The number reaches the page. A wrong one, or a machine that sends none, leaves the rest as it is.

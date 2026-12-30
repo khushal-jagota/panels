@@ -51,7 +51,11 @@ export class MachineRunnerEvents implements MachineRunnerEventsContract {
     return {
       start_agent_turn: async (reason, signal, options) => {
         // Older homes cannot decode this event, so their native reader must stay unblocked.
-        if (this.dependencies.supports_agent_turns?.() !== true) return null;
+        if (
+          this.dependencies.state.admission_stopped ||
+          this.dependencies.supports_agent_turns?.() !== true
+        )
+          return null;
         const confirm = this.dependencies.confirm_agent_turn;
         if (confirm === undefined)
           throw new ExecutorValidationError('agent turn receipt channel is unavailable');
