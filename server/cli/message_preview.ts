@@ -100,7 +100,8 @@ export async function preview_message(inv: Invocation, source: string) {
         const file = join(preview.out, name + '.png');
         // Capture the visible phone screen. A full-page capture in Chromium can
         // reset touch emulation and change button sizes before the test press.
-        await page.screenshot({ path: file, fullPage: !mobile });
+        // Hiding the caret adds inline styles that opt plain fields out of their spacing.
+        await page.screenshot({ path: file, fullPage: !mobile, caret: 'initial' });
         let pressed = '',
           answer = '';
         if (press.length || fill.length) {
@@ -114,7 +115,7 @@ export async function preview_message(inv: Invocation, source: string) {
             answer = 'Test stopped. ' + String(error).split('\n')[0];
           }
           pressed = join(preview.out, name + '-pressed.png');
-          await page.screenshot({ path: pressed, fullPage: !mobile });
+          await page.screenshot({ path: pressed, fullPage: !mobile, caret: 'initial' });
         }
         results.push({ file, pressed, answer });
         await context.close();
