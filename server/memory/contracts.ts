@@ -172,6 +172,23 @@ export interface MacSourceView {
   readonly on: boolean;
   readonly state: MacSourceState;
 }
+export interface MemoryBrowserView {
+  /** Whether a browser was downloaded by Regular Staff into the memory folder. */
+  readonly downloaded: boolean;
+  /** Disk size in bytes of Regular Staff's own downloaded browser folder (0 when not downloaded). */
+  readonly bytes: number;
+  readonly state: 'none' | 'existing' | 'downloading' | 'ready' | 'unavailable';
+  /** Download progress while downloading, null otherwise. */
+  readonly download: {
+    readonly total_bytes: number;
+    readonly downloaded_bytes: number;
+  } | null;
+  /** Only the last true reason when no browser can run. */
+  readonly reason: string | null;
+  /** Single command that installs missing Linux system libraries, when known. */
+  readonly install_command: string | null;
+}
+
 /** What the page shows. */
 export interface MemoryView {
   readonly available: boolean;
@@ -186,6 +203,8 @@ export interface MemoryView {
     /** Null while no download runs. */
     readonly downloaded_bytes: number | null;
   } | null;
+  /** On-demand browser status for reading JavaScript web links. */
+  readonly browser?: MemoryBrowserView;
   readonly night_runs: boolean;
   readonly next_night: string | null;
   readonly last_night: MemoryNight | null;

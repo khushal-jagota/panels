@@ -75,6 +75,8 @@ export type LinkFetchOutcome =
       readonly status: 'fetch_failed';
       readonly url: string;
       readonly reason: string;
+      /** True when a browser download is running or missing system libraries can be fixed and retried. */
+      readonly retry_after_browser?: boolean;
     };
 
 export type ConnectionLinkReader = (url: URL) => Promise<LinkFetchOutcome | null>;
@@ -98,6 +100,8 @@ export interface LinkFetchOptions extends PublicFetchOptions {
   readonly service_bases?: ServiceBases;
   /** Override or disable headless Chromium JS fallback (defaults to sandboxed `render_js_page`). */
   readonly render_js?: JsRenderer | false;
+  /** On-demand browser discovery, closed-network probing, and download manager. */
+  readonly browser_manager?: JsRenderOptions['browser_manager'];
   /** Test hook forwarded to `render_js_page` (e.g. `null` to simulate a home without Chromium). */
   readonly chromium_executable?: JsRenderOptions['chromium_executable'];
   /** Test hook forwarded to `render_js_page` to inspect the launched process and endpoint. */
@@ -1199,11 +1203,17 @@ export async function fetch_link(
         connect_override: options.connect_override,
         temp_root: options.temp_root,
         path_env: options.path_env,
+        browser_manager: options.browser_manager,
         chromium_executable: options.chromium_executable,
         on_launch: options.on_launch,
       });
       if (!rendered.ok) {
-        return { status: 'fetch_failed', url: raw_url, reason: rendered.reason };
+        return {
+          status: 'fetch_failed',
+          url: raw_url,
+          reason: rendered.reason,
+          ...(rendered.retry_after_browser ? { retry_after_browser: true } : {}),
+        };
       }
       if (rendered.status >= 400) {
         return {
@@ -1453,6 +1463,8 @@ export interface EnrichedPoint {
   readonly raws: readonly { readonly url: string; readonly raw: RawLinkSource }[];
   /** True when this point is one part of a multi-part link and must run in its own question. */
   readonly own_question?: boolean;
+  /** True when a link is waiting for browser download or missing libraries and retries later without blocking other points. */
+  readonly deferred_for_browser?: boolean;
 }
 
 /** Splits long text into whole-text slices without discarding any characters. */
@@ -1516,6 +1528,15 @@ export async function expand_point_with_links(
       }),
     );
     for (const [url, outcome] of settled) cache.set(url, outcome);
+  }
+
+  if (
+    urls.some((url) => {
+      const outcome = cache.get(url);
+      return outcome?.status === 'fetch_failed' && outcome.retry_after_browser;
+    })
+  ) {
+    return [{ point, thing_n, raws: [], deferred_for_browser: true }];
   }
 
   // Fast path: all URLs in this point fit together inside a single question part.

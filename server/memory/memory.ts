@@ -7,12 +7,12 @@ import type { WorkingTextStore } from './working_text/store.ts';
 /** What the server holds: the front, the learning that uses only the front, and the text for Managers. */
 export class Memory {
   readonly front: MemoryService;
-  readonly learning: Omit<Learning, 'drain' | 'imported'>;
+  readonly learning: Omit<Learning, 'drain' | 'imported' | 'wake_for_browser'>;
   readonly working_text: Pick<WorkingTextStore, 'read' | 'change'>;
   readonly past?: PastWork;
   constructor(
     front: MemoryService,
-    learning: Omit<Learning, 'drain' | 'imported'>,
+    learning: Omit<Learning, 'drain' | 'imported' | 'wake_for_browser'>,
     working_text: Pick<WorkingTextStore, 'read' | 'change'>,
     past?: PastWork,
   ) {

@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Browser, BrowserServer, Route } from 'playwright-core';
+import type { BrowserAcquireResult } from './link_browser_manager.ts';
 import {
   fetch_public,
   GENERAL_USER_AGENT,
@@ -34,11 +35,13 @@ const STRIPPED_RESPONSE_HEADERS = new Set([
   'connection',
 ]);
 
-/** Keep Chromium's own sandbox on; cut off all direct DNS, proxy bypass, WebRTC UDP, and background traffic. */
+/** Keep Chromium's own sandbox on; cut off all direct DNS, proxy bypass, WebRTC UDP, extensions, and background traffic. */
 export const ISOLATED_BROWSER_ARGS = [
   '--mute-audio',
   '--use-mock-keychain',
   '--password-store=basic',
+  '--disable-extensions',
+  '--no-default-browser-check',
   '--host-resolver-rules=MAP * ~NOTFOUND',
   '--proxy-server=http://127.0.0.1:1',
   '--proxy-bypass-list=<-loopback>',
@@ -65,6 +68,7 @@ export type JsRenderResult =
   | {
       readonly ok: false;
       readonly reason: string;
+      readonly retry_after_browser?: boolean;
     };
 
 export interface BrowserLaunchInfo {
@@ -73,11 +77,17 @@ export interface BrowserLaunchInfo {
   readonly cmdline: readonly string[];
 }
 
+export interface BrowserAcquirer {
+  acquire_browser(): Promise<BrowserAcquireResult>;
+}
+
 export interface JsRenderOptions extends PublicFetchOptions {
   readonly temp_root?: string;
   readonly path_env?: string;
   readonly max_requests?: number;
   readonly max_total_bytes?: number;
+  /** On-demand browser discovery, probing, and download manager for memory link reading. */
+  readonly browser_manager?: BrowserAcquirer;
   /** Test hook: force missing or alternate Chromium without touching the machine's browser cache. */
   readonly chromium_executable?: string | null;
   /** Test hook: inspect the real launched browser process and server endpoint. */
@@ -138,7 +148,7 @@ export function classify_browser_launch_error(error: unknown): string {
   return 'browser failed to start';
 }
 
-function read_process_cmdline(pid: number | null): readonly string[] {
+export function read_process_cmdline(pid: number | null): readonly string[] {
   if (!pid || !Number.isSafeInteger(pid) || pid <= 1) return [];
   try {
     return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
@@ -196,7 +206,28 @@ async function render_js_page_once(
     return { ok: false, reason: 'not opened (action link)' };
   }
 
-  const resolved = await resolve_chromium_binary(options.chromium_executable);
+  let resolved: {
+    readonly browsers_path: string | null;
+    readonly use_shell: boolean;
+    readonly executable_path?: string;
+  } | null = null;
+
+  if (options.chromium_executable === undefined && options.browser_manager) {
+    const acquired = await options.browser_manager.acquire_browser();
+    if (acquired.status === 'downloading') {
+      return { ok: false, reason: acquired.reason, retry_after_browser: true };
+    }
+    if (acquired.status === 'unavailable') {
+      return {
+        ok: false,
+        reason: acquired.reason,
+        ...(acquired.retryable ? { retry_after_browser: true } : {}),
+      };
+    }
+    resolved = { browsers_path: null, use_shell: false, executable_path: acquired.executable_path };
+  } else {
+    resolved = await resolve_chromium_binary(options.chromium_executable);
+  }
   if (!resolved) return { ok: false, reason: NO_BROWSER_REASON };
 
   const timeout_ms = options.timeout_ms ?? BROWSER_TIMEOUT_MS;

@@ -214,6 +214,19 @@ export class LearningQueue {
     else this.#change(work, 'attempts=attempts+1,next_try_at=?', [now + wait]);
     return wait === undefined;
   }
+  /** Defers filing without consuming failure attempts (used while a browser downloads or waits for libraries). */
+  defer(work: QueuedWork, next_try_at: number): void {
+    this.#change(work, 'next_try_at=?', [next_try_at]);
+  }
+  /** Immediately wakes filing items that are waiting to retry after a browser becomes ready. */
+  wake_browser_waiting(now: number): void {
+    this.#database.write((tx) => {
+      tx.run("UPDATE learning_work SET next_try_at=? WHERE state='file' AND next_try_at>?", [
+        now,
+        now,
+      ]);
+    });
+  }
   /** The memory shows this list and waits for a yes. */
   ask_first(work: WorkName, list: string): void {
     this.#change(work, "state='file',note=?,next_try_at=?", [list, NEVER]);

@@ -21,6 +21,7 @@ import type { MemoryService } from '../service.ts';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { Work } from './contracts.ts';
 import { read_proposal_files } from './files.ts';
+import type { BrowserAcquirer } from './link_browser.ts';
 import {
   expand_point_with_links,
   fetch_link,
@@ -106,6 +107,8 @@ function document_items(
   return items;
 }
 const CHECK_SECONDS = 60;
+const BROWSER_WAIT_RETRY_SECONDS = 60;
+class WaitingForBrowser extends Error {}
 /** The agent has no use left, or somebody must sign in. The work itself did not fail. */
 const AGENT_WAIT_SECONDS = 900;
 const RESTART_WAIT_SECONDS = 60;
@@ -121,6 +124,7 @@ export interface LearningOptions {
   readonly working_text: WorkingTextStore;
   readonly own_origin?: string | null;
   readonly children?: OwnedChildProcesses;
+  readonly browser_manager?: BrowserAcquirer;
   readonly read_with_connection?: ConnectionLinkReader;
   readonly fetch_link?: LinkFetcher;
   now(): Date;
@@ -182,6 +186,11 @@ export class Learning {
   try_again(): void {
     this.#wait_until = 0;
     this.#queue.try_again();
+    this.#check();
+  }
+  /** Wakes queued links immediately when an on-demand browser download finishes. */
+  wake_for_browser(): void {
+    this.#queue.wake_browser_waiting(this.#now);
     this.#check();
   }
   /** The User read the list of the first removal and said yes. */
@@ -281,7 +290,9 @@ export class Learning {
       await this.#do(work, ready);
     } catch (error) {
       if (this.#closed || this.#options.memory.ready === null) return;
-      if (error instanceof AgentAnswerRefused && error.refusal !== 'failed')
+      if (error instanceof WaitingForBrowser) {
+        this.#queue.defer(work, this.#now + BROWSER_WAIT_RETRY_SECONDS);
+      } else if (error instanceof AgentAnswerRefused && error.refusal !== 'failed')
         this.#wait_until = this.#now + AGENT_WAIT_SECONDS;
       else if (error instanceof PlannerError && error.code === 'memory_not_ready')
         this.#wait_until = this.#now + RESTART_WAIT_SECONDS;
@@ -658,6 +669,7 @@ export class Learning {
         own_origin: this.#options.own_origin,
         temp_root,
         children: this.#options.children,
+        browser_manager: this.#options.browser_manager,
         read_with_connection: this.#options.read_with_connection,
       });
   }
@@ -666,6 +678,8 @@ export class Learning {
     const { words, points } = this.#queue.pending(note);
     if (points === null) return this.#queue.reread(work);
     const remaining: string[] = [];
+    let deferred_for_browser = false;
+    let non_browser_failure = false;
     const projects = this.#projects(work);
     const fetch_one = this.#fetch_one_link();
     const link_cache = new Map<string, LinkFetchOutcome>();
@@ -754,6 +768,12 @@ export class Learning {
       while (start < points.length && batch.length < 10) {
         const point = points[start]!;
         const parts = await expand_point_with_links(point, fetch_one, link_cache);
+        if (parts.some((p) => p.deferred_for_browser)) {
+          remaining.push(point);
+          deferred_for_browser = true;
+          start++;
+          continue;
+        }
         if (parts.length > 1 || parts[0]?.own_question) {
           if (batch.length) break;
           multi_parts = { original: point, parts };
@@ -778,15 +798,20 @@ export class Learning {
         }
         if (failed_from === 0) {
           remaining.push(multi_parts.original);
+          non_browser_failure = true;
         } else if (failed_from > 0) {
+          non_browser_failure = true;
           for (let i = failed_from; i < multi_parts.parts.length; i++) {
             remaining.push(multi_parts.parts[i]!.point);
           }
         }
-      } else {
+      } else if (batch.length) {
         const failed = await run_question(batch);
         for (const item of batch) {
-          if (failed.has(item.original)) remaining.push(item.original);
+          if (failed.has(item.original)) {
+            remaining.push(item.original);
+            non_browser_failure = true;
+          }
         }
       }
       if (start < points.length)
@@ -794,7 +819,12 @@ export class Learning {
     }
     await this.#plan_guidance(work.updated_at, ready);
     this.#queue.filed(work, this.#now, words, remaining);
-    if (remaining.length) throw new Error('Some points are still waiting for a page');
+    if (remaining.length) {
+      if (deferred_for_browser && !non_browser_failure) {
+        throw new WaitingForBrowser('Some links are waiting for the browser');
+      }
+      throw new Error('Some points are still waiting for a page');
+    }
   }
   #rewrite_working_text(): Promise<boolean> {
     return rewrite_working_text({

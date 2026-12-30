@@ -55,6 +55,10 @@ export class MemoryFolder {
   get programs() {
     return join(this.root, 'programs');
   }
+  /** Headless Chromium downloaded on demand for reading JS web links. Removed with the memory. */
+  get browser() {
+    return join(this.root, 'browser');
+  }
   /** Each file as it came. Apart from the unpacked ones, because the backup takes the first of those. */
   get packed_programs() {
     return join(this.root, INSTALLED_NAMES.memory_packed_programs_folder.newest);

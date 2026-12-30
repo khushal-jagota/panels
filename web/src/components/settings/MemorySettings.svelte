@@ -145,6 +145,23 @@
         <SettingsRow label="Key for better search" rowId="memory:key" error={view.search_key_refused && savedService ? `${savedService.name} refused the last search. The key can be wrong, or the account has no credit. Until it works again, your staff searches by exact words.` : null}>
           {#snippet control()}<Button variant="ghost" onclick={openKey}>{savedService ? "Change key" : "Add key"}</Button>{/snippet}
         </SettingsRow>
+        {#if view.browser && (view.browser.downloaded || view.browser.state === "downloading" || view.browser.reason)}
+          {@const browser = view.browser}
+          {@const sizeText = browser.bytes > 0 ? `${Math.max(1, Math.round(browser.bytes / 1e6))} MB` : null}
+          <SettingsRow
+            label="Browser for web links"
+            rowId="memory:browser"
+            danger={browser.state === "unavailable"}
+            description={browser.state === "downloading" && browser.download
+              ? `Downloading headless Chromium, ${Math.floor((browser.download.downloaded_bytes / Math.max(1, browser.download.total_bytes)) * 100)}%`
+              : browser.state === "unavailable"
+                ? [browser.downloaded && sizeText ? `Added for web links (${sizeText}).` : null, browser.reason].filter(Boolean).join(" ")
+                : `Added for web links${sizeText ? ` (${sizeText})` : ""}. Removed if you delete the memory.`}
+          >
+            {#snippet control()}{#if browser.state === "downloading"}<StageMark state="current-running" aria-hidden="true" />{/if}{/snippet}
+            {#snippet after()}{#if browser.state === "unavailable" && browser.install_command}<pre class="memory-browser-cmd">{browser.install_command}</pre>{/if}{/snippet}
+          </SettingsRow>
+        {/if}
         <SettingsRow label="How often the night runs" description="Regular Staff picks a quiet time. Your staff still learns from finished work each day." rowId="memory:interval" error={intervalError}>
           {#snippet control()}<ChoiceMenu label="How often the night runs" variant="ghost" options={NIGHT_INTERVALS.map(days => ({ value: String(days), label: INTERVALS[days] }))}
             value={String(choices.days_between_nights)} onchange={value => void chooseInterval(value)} />{/snippet}
@@ -181,6 +198,7 @@
 <style>
   .memory-error { margin:0 0 var(--space-3); color:var(--accent-error); font-size:var(--type-small); }
   .memory-removal { margin:0; color:var(--tone-secondary); font:inherit; font-size:var(--type-small); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .memory-browser-cmd { margin:0; padding:var(--space-2); border-radius:6px; background:var(--surface-sunken, var(--surface-subtle)); color:var(--tone-strong); font-family:var(--font-mono, monospace); font-size:var(--type-small); white-space:pre-wrap; overflow-wrap:anywhere; }
   .memory-tokens { display:grid; gap:2px; padding:var(--page-card-pad); }
   .memory-tokens strong { color:var(--tone-strong); font-size:var(--page-reading); font-weight:var(--weight-page-title); line-height:1.2; font-variant-numeric:tabular-nums; }
   .memory-tokens span { color:var(--tone-tertiary); font-size:var(--type-small); }

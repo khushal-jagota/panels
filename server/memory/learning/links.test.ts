@@ -1,11 +1,13 @@
 import { createSocket } from 'node:dgram';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmod, mkdtemp, rm, utimes } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { userInfo } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, expect, test } from 'vitest';
+import { MemoryFolder } from '../folder.ts';
 import { clean_text } from '../secrets.ts';
 import {
   classify_browser_launch_error,
@@ -13,6 +15,15 @@ import {
   NO_BROWSER_REASON,
   type BrowserLaunchInfo,
 } from './link_browser.ts';
+import {
+  APPARMOR_SANDBOX_REASON,
+  discover_browser_candidates,
+  HEADLESS_SHELL_REVISION,
+  is_snap_browser_path,
+  MemoryBrowserManager,
+  parse_missing_linux_libraries,
+  sha256_hex,
+} from './link_browser_manager.ts';
 import {
   extract_urls,
   fetch_public,
@@ -51,6 +62,7 @@ async function stand_in_server(
   close_server = () => new Promise<void>((resolve) => server.close(() => resolve()));
   const lookup: LookupFn = async (host) => {
     if (host.endsWith('.private.test')) return [{ address: '10.0.0.8', family: 4 }];
+    if (host.endsWith('.cgnat.test')) return [{ address: '100.100.100.100', family: 4 }];
     if (host.endsWith('.dual.test'))
       return [
         { address: PUBLIC_IP, family: 4 },
@@ -902,7 +914,19 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
   expect(ISOLATED_BROWSER_ARGS).toContain('--proxy-server=http://127.0.0.1:1');
   expect(ISOLATED_BROWSER_ARGS).toContain('--proxy-bypass-list=<-loopback>');
 
-  // Independent local TCP and UDP listeners NOT routed through fetch_public; count every direct hit.
+  // Independent counting listeners for home, local, and tailnet targets (must all record 0 arrivals).
+  let home_arrivals = 0;
+  const home_server = createServer((_req, res) => {
+    res.writeHead(200);
+    res.end('home secret');
+  });
+  home_server.on('connection', () => {
+    home_arrivals++;
+  });
+  await new Promise<void>((resolve) => home_server.listen(0, '127.0.0.1', resolve));
+  const home_port = (home_server.address() as AddressInfo).port;
+  const own_origin = `http://home.example.test:${home_port}`;
+
   let direct_tcp_connections = 0;
   const direct_server = createServer((_req, res) => {
     res.writeHead(200);
@@ -939,6 +963,19 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
           <noscript>You need to enable JavaScript to run this app.</noscript>
           <img src="http://169.254.169.254/latest/meta-data/" />
           <img src="http://127.0.0.1:${direct_port}/img.png" />
+          <img src="${own_origin}/home-img.png" />
+          <img src="http://100.64.0.5:${direct_port}/tailnet-img.png" />
+          <img src="http://box.tail1234.ts.net:${direct_port}/ts-img.png" />
+          <iframe src="${own_origin}/home-frame"></iframe>
+          <iframe src="http://127.0.0.1:${direct_port}/local-frame"></iframe>
+          <iframe src="http://100.64.0.5:${direct_port}/tailnet-frame"></iframe>
+          <iframe src="http://box.tail1234.ts.net:${direct_port}/ts-frame"></iframe>
+          <iframe src="/redirect-home"></iframe>
+          <iframe src="/redirect-tailnet"></iframe>
+          <script src="${own_origin}/home.js"></script>
+          <script src="http://127.0.0.1:${direct_port}/local.js"></script>
+          <script src="http://100.64.0.5:${direct_port}/tailnet.js"></script>
+          <script src="http://box.tail1234.ts.net:${direct_port}/ts.js"></script>
           <script src="/app.js"></script>
         </body></html>`);
         return;
@@ -947,8 +984,17 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
         res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
         res.end(`
           (async () => {
+            try { await fetch('${own_origin}/direct-home'); } catch {}
             try { await fetch('http://127.0.0.1:${direct_port}/direct-fetch'); } catch {}
+            try { await fetch('http://localhost:${direct_port}/localhost-fetch'); } catch {}
+            try { await fetch('http://local-alias.private.test:${direct_port}/dns-local'); } catch {}
+            try { await fetch('http://100.64.0.5:${direct_port}/direct-tailnet'); } catch {}
+            try { await fetch('http://box.tail1234.ts.net:${direct_port}/direct-ts'); } catch {}
+            try { await fetch('http://tailnet-alias.cgnat.test:${direct_port}/dns-tailnet'); } catch {}
+            try { await fetch('/redirect-home'); } catch {}
             try { await fetch('/redirect-local'); } catch {}
+            try { await fetch('/redirect-tailnet'); } catch {}
+            try { await fetch('/redirect-ts'); } catch {}
             try { await fetch('/mutate', { method: 'POST', body: 'x' }); } catch {}
             try { const ws = new WebSocket('ws://127.0.0.1:${direct_port}/ws'); ws.onopen = () => ws.send('hi'); } catch {}
             try {
@@ -964,8 +1010,23 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
         `);
         return;
       }
+      if (req.url === '/redirect-home') {
+        res.writeHead(302, { Location: `${own_origin}/via-redirect` });
+        res.end();
+        return;
+      }
       if (req.url === '/redirect-local') {
         res.writeHead(302, { Location: `http://127.0.0.1:${direct_port}/via-redirect` });
+        res.end();
+        return;
+      }
+      if (req.url === '/redirect-tailnet') {
+        res.writeHead(302, { Location: `http://100.64.0.5:${direct_port}/via-redirect` });
+        res.end();
+        return;
+      }
+      if (req.url === '/redirect-ts') {
+        res.writeHead(302, { Location: `http://box.tail1234.ts.net:${direct_port}/via-redirect` });
         res.end();
         return;
       }
@@ -993,6 +1054,7 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
       let launched: BrowserLaunchInfo | null = null;
       const rendered = await fetch_link(`http://spa.example.test:${port}/spa`, {
         ...options,
+        own_origin,
         chromium_executable: chromium_exe,
         on_launch: (info) => {
           launched = info;
@@ -1018,6 +1080,7 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
       expect(info.cmdline).toContain('--host-resolver-rules=MAP * ~NOTFOUND');
       expect(info.cmdline).toContain('--proxy-server=http://127.0.0.1:1');
       expect(info.cmdline).toContain('--proxy-bypass-list=<-loopback>');
+      expect(home_arrivals).toBe(0);
       expect(direct_tcp_connections).toBe(0);
       expect(direct_udp_packets).toBe(0);
       expect(post_requests_seen).toBe(0);
@@ -1075,7 +1138,258 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
     });
     expect(browser_invocations_on_login).toBe(0);
   } finally {
+    await new Promise<void>((resolve) => home_server.close(() => resolve()));
     await new Promise<void>((resolve) => direct_server.close(() => resolve()));
     await new Promise<void>((resolve) => direct_udp.close(() => resolve()));
   }
 }, 25_000);
+
+/** Creates a minimal uncompressed ZIP archive with one executable file for offline download tests. */
+function make_single_file_zip(name: string, content: Buffer): Buffer {
+  const name_buf = Buffer.from(name, 'utf8');
+  // CRC-32 table
+  let crc = 0xffffffff;
+  for (let i = 0; i < content.length; i++) {
+    crc ^= content[i]!;
+    for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  crc = (crc ^ 0xffffffff) >>> 0;
+
+  const local = Buffer.alloc(30 + name_buf.length);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(0, 6);
+  local.writeUInt16LE(0, 8);
+  local.writeUInt32LE(crc, 14);
+  local.writeUInt32LE(content.length, 18);
+  local.writeUInt32LE(content.length, 22);
+  local.writeUInt16LE(name_buf.length, 26);
+  name_buf.copy(local, 30);
+
+  const central = Buffer.alloc(46 + name_buf.length);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(0x031e, 4); // Unix creator so external attrs carry mode
+  central.writeUInt16LE(20, 6);
+  central.writeUInt32LE(crc, 16);
+  central.writeUInt32LE(content.length, 20);
+  central.writeUInt32LE(content.length, 24);
+  central.writeUInt16LE(name_buf.length, 28);
+  central.writeUInt32LE((0o100755 << 16) >>> 0, 38);
+  central.writeUInt32LE(0, 42);
+  name_buf.copy(central, 46);
+
+  const cd_offset = local.length + content.length;
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(central.length, 12);
+  eocd.writeUInt32LE(cd_offset, 16);
+
+  return Buffer.concat([local, content, central, eocd]);
+}
+
+test('manages browser discovery, closed probing, checksum-verified download, diagnostics, and delete cleanup', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'panels-browser-mgr-'));
+  try {
+    const db_path = join(root, 'data', 'planner.db');
+    mkdirSync(join(root, 'data'), { recursive: true });
+    const folder = new MemoryFolder(db_path);
+
+    // 1. Snap paths and wrapper scripts are rejected up front.
+    const snap_wrapper = join(root, 'chromium-snap-wrapper');
+    writeFileSync(snap_wrapper, '#!/bin/sh\nexec /snap/bin/chromium "$@"\n', { mode: 0o755 });
+    expect(is_snap_browser_path('/snap/bin/chromium', '/snap/bin/chromium')).toBe(true);
+    expect(is_snap_browser_path(snap_wrapper, snap_wrapper)).toBe(true);
+
+    // 2. Linux missing-library diagnostics list missing .so names and the single apt-get command.
+    const sample_ldd = [
+      '\tlinux-vdso.so.1 (0x00007fff)',
+      '\tlibnss3.so => not found',
+      '\tlibgbm.so.1 => not found',
+      '\tlibasound.so.2 => not found',
+      '\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6',
+    ].join('\n');
+    const ubuntu24 = parse_missing_linux_libraries(sample_ldd, 'ubuntu:24.04');
+    expect(ubuntu24.missing_libs).toEqual(['libasound.so.2', 'libgbm.so.1', 'libnss3.so']);
+    expect(ubuntu24.install_command).toBe(
+      'sudo apt-get update && sudo apt-get install -y libasound2t64 libgbm1 libnss3',
+    );
+    const debian12 = parse_missing_linux_libraries(sample_ldd, 'debian:12');
+    expect(debian12.install_command).toBe(
+      'sudo apt-get update && sudo apt-get install -y libasound2 libgbm1 libnss3',
+    );
+
+    // 3. Discovery order: own downloaded browser precedes Playwright and system browsers.
+    const external_browser = join(root, 'external-bin', 'chromium');
+    mkdirSync(join(root, 'external-bin'), { recursive: true });
+    writeFileSync(external_browser, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const own_dir = join(folder.browser, `chromium-headless-shell-${HEADLESS_SHELL_REVISION}`);
+    const own_exe_rel = 'chrome-headless-shell-linux64/chrome-headless-shell';
+    mkdirSync(join(own_dir, 'chrome-headless-shell-linux64'), { recursive: true });
+    writeFileSync(join(own_dir, own_exe_rel), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    writeFileSync(
+      join(own_dir, 'installed.json'),
+      JSON.stringify({
+        revision: HEADLESS_SHELL_REVISION,
+        version: '149.0.7827.55',
+        sha256: 'abc',
+        bytes: 1234,
+        executable_rel: own_exe_rel,
+        installed_at: '2026-12-30T00:00:00.000Z',
+      }),
+    );
+    const ordered = discover_browser_candidates({
+      folder,
+      platform: 'linux',
+      environment: { PATH: join(root, 'external-bin'), HOME: join(root, 'empty-home') },
+    });
+    expect(ordered[0]?.source).toBe('downloaded');
+    expect(ordered.some((c) => c.resolved_path === external_browser)).toBe(true);
+    await rm(folder.browser, { recursive: true, force: true });
+
+    // 4. Probe rejects leaking browser, caches working browser, and re-probes when binary changes.
+    let probe_calls = 0;
+    const logs: string[] = [];
+    const changing_bin = join(root, 'external-bin', 'chrome-changing');
+    writeFileSync(changing_bin, 'v1', { mode: 0o755 });
+    const probe_mgr = new MemoryBrowserManager({
+      folder,
+      log: (line) => logs.push(line),
+      discover_candidates: () => [
+        { path: snap_wrapper, resolved_path: snap_wrapper, source: 'system', label: 'Snap' },
+        { path: changing_bin, resolved_path: changing_bin, source: 'system', label: 'Chrome' },
+      ],
+      probe_candidate: async (candidate) => {
+        probe_calls++;
+        if (candidate.label === 'Snap') return { ok: false, reason: 'skipped (snap package)' };
+        return { ok: true, reason: 'ok' };
+      },
+      archive_spec: null,
+    });
+    expect((await probe_mgr.acquire_browser()).status).toBe('ready');
+    expect(probe_calls).toBe(2); // Snap (no) + Chrome (ok)
+    expect(logs[0]).toContain('Snap');
+    expect(logs[0]).toContain('skipped (snap package)');
+    // Second call uses cached probe for unchanged Chrome binary.
+    expect((await probe_mgr.acquire_browser()).status).toBe('ready');
+    expect(probe_calls).toBe(3); // Snap re-tried (was not ok) + Chrome cached!
+    // Update the Chrome binary on disk -> fingerprint changes -> probe runs again!
+    writeFileSync(changing_bin, 'v2-updated-binary', { mode: 0o755 });
+    await utimes(changing_bin, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
+    expect((await probe_mgr.acquire_browser()).status).toBe('ready');
+    expect(probe_calls).toBe(5); // Both Snap and updated Chrome probed!
+
+    // 5. Corrupt download (checksum mismatch) is refused and never counts as installed.
+    const good_zip = make_single_file_zip(own_exe_rel, Buffer.from('#!/bin/sh\necho ok\n', 'utf8'));
+    const bad_mgr = new MemoryBrowserManager({
+      folder,
+      discover_candidates: () => [],
+      archive_spec: {
+        url: 'https://downloads.example.test/browser.zip',
+        bytes: good_zip.length,
+        sha256: '0'.repeat(64),
+        executable_rel: own_exe_rel,
+      },
+      download_archive: async (_url, dest) => {
+        writeFileSync(dest, good_zip);
+        return Buffer.from(sha256_hex(good_zip), 'hex');
+      },
+    });
+    expect(await bad_mgr.acquire_browser()).toEqual({
+      status: 'downloading',
+      reason: 'downloading browser',
+    });
+    await bad_mgr.wait_for_download();
+    expect(bad_mgr.view()).toMatchObject({
+      downloaded: false,
+      bytes: 0,
+      state: 'unavailable',
+    });
+    expect(bad_mgr.view().reason).toContain('checksum mismatch');
+
+    // 6. Single-flight download with valid SHA256 installs into <memory>/browser/, fires on_ready,
+    //    and deleting the memory removes ONLY <memory>/browser/, keeping external_browser intact.
+    let download_count = 0;
+    let ready_fired = 0;
+    const good_mgr = new MemoryBrowserManager({
+      folder,
+      discover_candidates: () =>
+        discover_browser_candidates({
+          folder,
+          platform: 'linux',
+          environment: { PATH: '', HOME: join(root, 'empty-home') },
+        }),
+      probe_candidate: async () => ({ ok: true, reason: 'ok' }),
+      on_ready: () => {
+        ready_fired++;
+      },
+      archive_spec: {
+        url: 'https://downloads.example.test/browser.zip',
+        bytes: good_zip.length,
+        sha256: sha256_hex(good_zip),
+        executable_rel: own_exe_rel,
+      },
+      download_archive: async (_url, dest, _limit, _sig, on_progress) => {
+        download_count++;
+        on_progress(Math.floor(good_zip.length / 2));
+        await new Promise((r) => setTimeout(r, 30));
+        writeFileSync(dest, good_zip);
+        on_progress(good_zip.length);
+        return Buffer.from(sha256_hex(good_zip), 'hex');
+      },
+    });
+    // Two concurrent requests trigger only ONE download.
+    const [r1, r2] = await Promise.all([good_mgr.acquire_browser(), good_mgr.acquire_browser()]);
+    expect(r1.status).toBe('downloading');
+    expect(r2.status).toBe('downloading');
+    await good_mgr.wait_for_download();
+    expect(download_count).toBe(1);
+    expect(ready_fired).toBe(1);
+    expect(good_mgr.view()).toMatchObject({
+      downloaded: true,
+      state: 'ready',
+      reason: null,
+    });
+    expect(good_mgr.view().bytes).toBeGreaterThan(0);
+    expect(existsSync(folder.browser)).toBe(true);
+
+    // Delete memory browser: `<memory>/browser/` is gone, external browser is untouched.
+    await good_mgr.remove_downloaded();
+    expect(existsSync(folder.browser)).toBe(false);
+    expect(existsSync(external_browser)).toBe(true);
+    expect(good_mgr.view()).toMatchObject({ downloaded: false, bytes: 0, state: 'none' });
+
+    // 7. Ubuntu AppArmor userns sandbox block reports its own dedicated reason.
+    const apparmor_mgr = new MemoryBrowserManager({
+      folder,
+      platform: 'linux',
+      discover_candidates: () => [
+        {
+          path: external_browser,
+          resolved_path: external_browser,
+          source: 'downloaded',
+          label: 'Downloaded',
+        },
+      ],
+      read_apparmor_userns: () => '1',
+      run_ldd: () => '\tlibc.so.6 => /lib/libc.so.6\n',
+      probe_candidate: async () => ({
+        ok: false,
+        reason: APPARMOR_SANDBOX_REASON,
+        install_command: null,
+        retryable_after_fix: true,
+      }),
+      archive_spec: null,
+    });
+    const aa = await apparmor_mgr.acquire_browser();
+    expect(aa).toMatchObject({
+      status: 'unavailable',
+      reason: APPARMOR_SANDBOX_REASON,
+      retryable: true,
+    });
+    await chmod(external_browser, 0o755);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

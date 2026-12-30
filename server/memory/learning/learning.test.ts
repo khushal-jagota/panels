@@ -1860,3 +1860,119 @@ test('sends long link text in sequential parts across questions without cutting 
     expect(prompt.length).toBeLessThan(100_000);
   }
 });
+
+test('defers JS link while browser downloads, files other points immediately, and reads waiting link when ready', async () => {
+  const filing_prompts: string[] = [];
+  let browser_ready = false;
+  const { database, learning, pages, work_after } = learning_with(
+    async (asked) => {
+      if (asked.text.includes('You pull out the things')) {
+        return {
+          things: [
+            point('Read https://spa.example.test/js-app'),
+            point('Read https://plain.example.test/static-article'),
+          ],
+        };
+      }
+      if (!asked.use) return 'DONE';
+      filing_prompts.push(asked.text);
+      const thing_ids = [...asked.text.matchAll(/^### Thing (\d+)/gm)].map((m) => Number(m[1]));
+      if (asked.text.includes('https://plain.example.test/static-article')) {
+        await asked.use('put_page', {
+          slug: 'concepts/static-article',
+          content: '---\ntype: concept\n---\nStatic article filed right away.\n',
+        });
+        return {
+          things: thing_ids.map((thing) => ({
+            thing,
+            did: 'write',
+            pages: ['concepts/static-article'],
+          })),
+        };
+      }
+      if (asked.text.includes('Rendered JS guide content')) {
+        await asked.use('put_page', {
+          slug: 'concepts/js-app-guide',
+          content: '---\ntype: concept\n---\nRendered JS guide content.\n',
+        });
+        return {
+          things: thing_ids.map((thing) => ({
+            thing,
+            did: 'write',
+            pages: ['concepts/js-app-guide'],
+          })),
+        };
+      }
+      return {
+        things: thing_ids.map((thing) => ({ thing, did: 'skip', pages: [], reason: 'other' })),
+      };
+    },
+    () => 'person',
+    () => ({ private: [] }),
+    {
+      fetch_link: async (url) => {
+        if (url.includes('js-app')) {
+          if (!browser_ready) {
+            return {
+              status: 'fetch_failed',
+              url,
+              reason: 'downloading browser',
+              retry_after_browser: true,
+            };
+          }
+          return {
+            status: 'fetched',
+            url,
+            final_url: url,
+            kind: 'article',
+            title: 'JS App Guide',
+            author: null,
+            published: null,
+            site: null,
+            notice: null,
+            text: 'Rendered JS guide content from the downloaded browser.',
+          };
+        }
+        return {
+          status: 'fetched',
+          url,
+          final_url: url,
+          kind: 'article',
+          title: 'Static Article',
+          author: null,
+          published: null,
+          site: null,
+          notice: null,
+          text: 'Plain static article body.',
+        };
+      },
+    },
+  );
+
+  add_invented_ticket(
+    database,
+    ticket({
+      talk: [
+        { by: 'user', text: 'Read https://spa.example.test/js-app' },
+        { by: 'user', text: 'Read https://plain.example.test/static-article' },
+      ],
+    }),
+  );
+
+  // Pass 1: plain article files right away; JS link defers without blocking or writing a fetch_failed stub.
+  await work_after();
+  await learning.drain();
+  expect(pages.has('concepts/static-article')).toBe(true);
+  expect(pages.has('concepts/js-app-guide')).toBe(false);
+  expect(filing_prompts).toHaveLength(1);
+  expect(filing_prompts[0]).not.toContain('js-app');
+  expect(learning.view().set_aside).toBe(0);
+
+  // Browser download finishes -> wake_for_browser() reads the waiting link automatically!
+  browser_ready = true;
+  learning.wake_for_browser();
+  await learning.drain();
+  expect(pages.has('concepts/js-app-guide')).toBe(true);
+  expect(filing_prompts).toHaveLength(2);
+  expect(filing_prompts[1]).toContain('Rendered JS guide content');
+});

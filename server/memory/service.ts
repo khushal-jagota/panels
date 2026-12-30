@@ -1,5 +1,6 @@
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { PlannerError, type Principal } from '../core/contracts.ts';
@@ -36,6 +37,7 @@ import {
   type WaitingClaim,
 } from './contracts.ts';
 import type { MemoryFolder } from './folder.ts';
+import type { MemoryBrowserManager } from './learning/link_browser_manager.ts';
 import type { MacSources } from './mac/home.ts';
 import type { MemorySearch } from './search/search.ts';
 import { days_after, first_night, is_time_zone, local_time, night_is_due } from './night.ts';
@@ -60,6 +62,7 @@ export interface MemoryServiceOptions {
   readonly agent_tokens: Pick<AgentTokens, keyof AgentTokens>;
   readonly search: Pick<MemorySearch, keyof MemorySearch>;
   readonly mac: Pick<MacSources, keyof MacSources>;
+  readonly browser?: Pick<MemoryBrowserManager, 'view' | 'close' | 'remove_downloaded'>;
   readonly has_mac_helper: boolean;
   agents_work(): boolean;
   /** The User can let one Ticket work without the memory. */
@@ -172,6 +175,7 @@ export class MemoryService {
       search_key_refused: Boolean(state?.search_key) && search.refused,
       activity: brain.activity,
       programs_download: brain.programs_download,
+      ...(this.#options.browser ? { browser: this.#options.browser.view() } : {}),
       night_runs: this.#night !== null,
       next_night: choices?.enabled ? (state?.next_night ?? null) : null,
       last_night: state?.last_night ?? null,
@@ -448,11 +452,32 @@ export class MemoryService {
     clearInterval(this.#timer);
     this.#watches.clear();
     this.#claims.drop_answers();
-    const { brain, agents, search, mac } = this.#options;
+    const { brain, agents, search, mac, browser } = this.#options;
+    browser?.close();
     mac.close();
     await Promise.all([brain.stop(stop), agents.stop(), search.stop()]);
     await this.#night;
     await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
+  }
+  /** Permanently deletes the memory folder, including any browser Regular Staff downloaded into it. Never touches external browsers. */
+  async delete_memory(): Promise<void> {
+    this.#working.abort(new Error('The memory was deleted'));
+    this.#working = new AbortController();
+    this.#getting_programs.abort(new Error('The memory was deleted'));
+    this.#watches.clear();
+    this.#claims.drop_answers();
+    const { brain, agents, search, mac, browser, folder, announce } = this.#options;
+    mac.close();
+    await Promise.all([
+      brain.stop(),
+      agents.stop(),
+      search.stop(),
+      browser?.remove_downloaded() ?? Promise.resolve(),
+    ]);
+    await rm(folder.root, { recursive: true, force: true });
+    this.#start_problem = null;
+    this.#setup_problem = null;
+    announce();
   }
   async settled(): Promise<void> {
     await this.#work;

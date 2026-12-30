@@ -22,6 +22,7 @@ import { free_ram } from './brain/ram.ts';
 import { MemoryFolder } from './folder.ts';
 import type { ConnectionOperations } from '../connections/service.ts';
 import { Learning } from './learning/learning.ts';
+import { MemoryBrowserManager } from './learning/link_browser_manager.ts';
 import { create_connection_link_reader } from './learning/links.ts';
 import { MacSources } from './mac/home.ts';
 import { Memory } from './memory.ts';
@@ -57,9 +58,16 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
   });
   const now = () => new Date();
   const working_text = new WorkingTextStore(database, now);
+  let wake_learning_for_browser: (() => void) | null = null;
+  const browser = new MemoryBrowserManager({
+    folder,
+    announce: context.announce,
+    on_ready: () => wake_learning_for_browser?.(),
+  });
   const front = new MemoryService({
     folder,
     brain,
+    browser,
     agents: new MemoryAgents(
       {
         backend_ids: backends.backend_ids,
@@ -109,12 +117,14 @@ export function create_memory(context: MemoryContext, question_limit: 4 | 12 = 4
     working_text,
     own_origin: config.trusted_ingress_canonical_origin,
     children: context.child_processes,
+    browser_manager: browser,
     ...(context.connections && {
       read_with_connection: create_connection_link_reader(context.connections),
     }),
     now,
     announce: context.announce,
   });
+  wake_learning_for_browser = () => learning.wake_for_browser();
   const past = new PastWork({
     database,
     memory: front,
