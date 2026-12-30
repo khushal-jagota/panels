@@ -27,10 +27,10 @@ function browser(first: string) {
   return { view, step, hears: (listener: () => void) => { arrived = listener; }, hashes: () => entries.map(({ hash }) => hash) };
 }
 
-function phone(first = "#/review") {
+function phone(first = "#/review", dropped?: () => void) {
   const web = browser(first);
   const moves: PhoneMove[] = [];
-  const open = () => createPhoneHistory(web.view, (move) => moves.push(move));
+  const open = () => createPhoneHistory(web.view, (move) => moves.push(move), dropped);
   let travel = open();
   web.hears(() => travel.look(true));
   const settled = () => vi.advanceTimersByTime(50);
@@ -45,27 +45,6 @@ describe("a phone's way through the pages", () => {
   afterEach(() => { vi.useRealTimers(); });
 
   // Risk: Back leaves the app, or shows the sidebar or a layer again after the reader left it.
-  it("groups an initial conversation but honors a later press and releases a dropped Back", () => {
-    const web = browser(TICKET);
-    const moves: PhoneMove[] = [];
-    const dropped = vi.fn();
-    const travel = createPhoneHistory(web.view, move => moves.push(move), dropped);
-    web.hears(() => travel.look());
-    travel.open("conversation", true);
-    expect(moves.at(-1)?.slides).toBe(false);
-    travel.close("conversation");
-    vi.advanceTimersByTime(10);
-    travel.open("conversation");
-    expect(moves.at(-1)?.slides).toBe(true);
-    web.view.history.back = () => {};
-    travel.close("conversation");
-    travel.open("sheet");
-    vi.advanceTimersByTime(1001);
-    expect(dropped).toHaveBeenCalledOnce();
-    expect(travel.at.layer).toBe("sheet");
-    travel.end();
-  });
-
   it("gives the sidebar one entry, which the chosen page takes", () => {
     const app = phone();
     app.travel.open("sidebar");
@@ -157,7 +136,8 @@ describe("a phone's way through the pages", () => {
   });
 
   it("waits for a step that is on its way, and keeps the stamp of an address that is corrected", () => {
-    const app = phone(MANAGER);
+    const dropped = vi.fn();
+    const app = phone(MANAGER, dropped);
     app.travel.open("conversation");
     app.travel.close("conversation");
     app.travel.open("sidebar");
@@ -170,15 +150,25 @@ describe("a phone's way through the pages", () => {
     app.settled();
     expect(app.travel.at).toMatchObject({ n: 0, hash: BOSS });
     expect(app.moves.at(-1)?.kind).toBe("same");
+
+    app.travel.open("conversation");
+    app.view.history.back = () => {};
+    app.travel.close("conversation");
+    app.travel.open("sheet");
+    vi.advanceTimersByTime(1001);
+    expect(dropped).toHaveBeenCalledOnce();
+    expect(app.travel.at.layer).toBe("sheet");
   });
 
   it("does not move a page that the browser has moved, but moves for its own buttons", () => {
     const app = phone(MANAGER);
-    app.travel.open("conversation");
+    app.travel.open("conversation", true);
+    expect(app.moves.at(-1)?.slides).toBe(false);
     app.step(-1);
     app.settled();
     expect(app.moves.at(-1)?.slides).toBe(false);
     app.travel.open("conversation");
+    expect(app.moves.at(-1)?.slides).toBe(true);
     app.travel.close("conversation");
     app.settled();
     expect(app.moves.at(-1)?.slides).toBe(true);
