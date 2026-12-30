@@ -89,6 +89,8 @@ function learning_with(
   const pages = new Map<string, string>();
   const deleted = new Map<string, string>();
   const heldPages = new Set<string>();
+  /** Notes that somebody changed after their filing. */
+  const changed_notes = new Set<string>();
   const origins = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
   const asked: Asked[] = [];
@@ -190,6 +192,12 @@ function learning_with(
         return reply(
           [...pages.keys()]
             .filter((slug) => slug.startsWith(input.slug_prefix ?? input.type!))
+            .filter(
+              (slug) =>
+                !input.updated_after ||
+                !slug.startsWith('sources/notes/') ||
+                changed_notes.has(slug),
+            )
             .slice(Number(input.offset), Number(input.offset) + Number(input.limit))
             .map((slug) => ({ slug })),
         );
@@ -265,6 +273,7 @@ function learning_with(
     deleted,
     originals,
     heldPages,
+    changed_notes,
     origins,
     asked,
     texts,
@@ -307,6 +316,132 @@ const ticket = (change: Partial<InventedTicket>): InventedTicket => ({
   proposals: { what_changes: 'A list of texts.' },
   ...change,
 });
+
+/** Risk: an update loses remarks, files a note two times, or holds up the work of today. */
+async function earlier_work_is_filed_again() {
+  const old_lesson = 'lessons/coding/what-changes/orchard';
+  const trial = learning_with(({ size, text }) => {
+    if (size === 'small') return { things: [point('Pick orchard 0.')] };
+    if (text.startsWith('Update the overall'))
+      return {
+        understanding: `One orchard. [[${old_lesson}]]`,
+        evidence: 'A note.',
+        significant: false,
+        reason: 'Known.',
+        used: [old_lesson],
+      };
+    // The agent rewrites the old page and forgets a remark.
+    if (text.includes('Pages that name this source') && text.includes(old_lesson))
+      trial.pages.set(old_lesson, lesson_with([]));
+    return 'DONE';
+  });
+  const { database, pages, asked, work_after, state, start_again, changed_notes } = trial;
+  const talk = [{ by: 'user', text: 'Pick orchard 0.' }] as const;
+  const ids = ['with words', 'without words', 'changed note'].map((title, i) =>
+    add_invented_ticket(
+      database,
+      ticket({
+        title,
+        done_at: START - 7200 + i,
+        talk: i === 1 ? [] : talk,
+        proposals: { what_changes: i ? title : 'See [the plan](artifacts/plan.md).' },
+      }),
+    ),
+  );
+  const note_of = (id: string) => `sources/notes/2026-03-02-${id.replaceAll('_', '-')}`;
+  const [words, silent, edited] = ids as [string, string, string];
+  const remark = (note: string) =>
+    `- **2026-03-02** | [[${note}]] (version 1) — "Pick orchard 0." [Source: User]`;
+  const lesson_with = (lines: string[]) =>
+    ['---\ntype: lesson\ntitle: Orchard\n---\n\nPick it.', '<!-- timeline -->', ...lines].join(
+      '\n\n',
+    );
+  pages.set(old_lesson, lesson_with([remark(note_of(words)), remark(note_of(edited))]));
+  pages.set(note_of(words), '---\ntype: source\n---\n\nWords taken out.');
+  pages.set(
+    note_of(edited),
+    '---\ntype: source\nfacts_backstop: "off"\ntitle: Pears\n---\n\nAdded by hand.',
+  );
+  changed_notes.add(note_of(edited));
+  database.write((tx) => {
+    for (const [i, id] of ids.entries()) {
+      const note = i === 1 ? null : note_of(id);
+      tx.run(
+        `INSERT INTO learning_work(kind,subject_id,moment,state,created_at,updated_at,note,again)
+         VALUES('ticket',?,?,'read',?,?,?,1)`,
+        [id, String(START - 7200 + i), START - 7000, START - 7000, note],
+      );
+      if (note)
+        tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
+          note,
+          JSON.stringify([{ text: 'Pick orchard 0.', at: START, answers: '', answered: null }]),
+        ]);
+    }
+    // Its Ticket is gone, but the note has the words.
+    tx.run(
+      `INSERT INTO learning_work(kind,subject_id,moment,state,created_at,updated_at,note,again)
+       VALUES('ticket','t_gone','7','read',7,7,'sources/notes/2026-01-01-t-gone',1)`,
+    );
+    tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
+      'sources/notes/2026-01-01-t-gone',
+      JSON.stringify([{ text: 'Keep the seeds.', at: START, answers: '', answered: null }]),
+    ]);
+  });
+  const queue = new LearningQueue(database);
+  queue.stage('coding/needs_what_changes', START, 1);
+  expect(queue.view(START)).toMatchObject({ waiting: 0, again: { left: 4, total: 4 } });
+  const today = add_invented_ticket(
+    database,
+    ticket({ title: 'today', done_at: START, talk: [{ by: 'user', text: 'Pick orchard 9.' }] }),
+  );
+  queue.add({ kind: 'ticket', subject_id: today, moment: String(START) }, START);
+  expect(queue.next(START).map(({ subject_id }) => subject_id)).toEqual([
+    today,
+    't_gone',
+    ...ids.slice(0, 2),
+  ]);
+  // The memory goes off, and Regular Staff starts again. Nothing starts from the beginning.
+  await start_again();
+  await work_after();
+  await work_after(60);
+  const filings = () => asked.filter(({ text }) => text.startsWith('File these items'));
+  const filing_of = (text: string) => filings().filter((one) => one.text.includes(text));
+  for (const id of [...ids, 't_gone', today])
+    expect(state(id)).toEqual({ state: 'done', attempts: 0 });
+  expect(filings()).toHaveLength(5);
+  expect(filing_of('Keep the seeds.')).toHaveLength(1);
+  expect(filing_of('without words')[0]!.text).toContain('Pages that name this source: []');
+  expect(filing_of(today)[0]!.text).not.toContain('An earlier version filed');
+  // Nothing on an old page is lost, no remark stands there two times, and a change by hand stays.
+  for (const id of [words, edited])
+    expect(pages.get(old_lesson)!.split(remark(note_of(id)))).toHaveLength(2);
+  expect(pages.get(note_of(words))).toContain('> Pick orchard 0.');
+  expect(pages.get(note_of(edited))).toContain('Added by hand.');
+  expect(pages.get(note_of(edited))).not.toContain('facts_backstop');
+  expect([...pages.keys()].filter((slug) => slug.includes(silent.replaceAll('_', '-')))).toEqual([
+    note_of(silent),
+  ]);
+  // The work of today changes the page of its stage at once. The four earlier ones change it together.
+  const steps = asked.flatMap(({ text }) =>
+    text.startsWith('Update the overall')
+      ? ['stage']
+      : text.startsWith('File these')
+        ? ['file']
+        : [],
+  );
+  expect(steps).toEqual(['file', 'stage', 'file', 'file', 'file', 'file', 'stage']);
+  expect(queue.view(START + DAY).again).toBeNull();
+  expect(
+    database.read((sql) =>
+      sql.get('SELECT files_gone FROM learning_work WHERE subject_id=?', [words]),
+    ),
+  ).toEqual({ files_gone: 1 });
+  const calls = asked.length;
+  await start_again();
+  await work_after(60);
+  expect(asked).toHaveLength(calls);
+  await close();
+}
 
 /** Risk: a saved original looks like a filed result, so the last text never reaches GBrain. */
 async function revised_results_reach_filing() {
@@ -1113,7 +1248,12 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect(saved_view.set_aside).toBeGreaterThan(0);
   malformed.set_enabled(false);
   expect(malformed.not_used()).toEqual([]);
-  expect(malformed.learning.view()).toEqual({ waiting: 0, set_aside: 0, first_removal: null });
+  expect(malformed.learning.view()).toEqual({
+    waiting: 0,
+    set_aside: 0,
+    first_removal: null,
+    again: null,
+  });
   malformed.set_enabled(true);
   expect(malformed.learning.view()).toEqual(saved_view);
   await close();
@@ -1202,6 +1342,7 @@ test('later words, and work from after a restored copy, are read once, in one no
   await overlap_with_script();
   await split_manager_day();
   await revised_results_reach_filing();
+  await earlier_work_is_filed_again();
   for (const script of [false, true]) {
     const { database, memory, learning, pages, work_after, asked, go_back_to } = learning_with(
       ({ size }) => (size === 'small' ? READING : 'DONE'),

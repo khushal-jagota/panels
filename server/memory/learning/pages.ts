@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { is_record } from '../../core/records.ts';
 import type { MemoryService } from '../service.ts';
+import { entries, read_remark } from './page_check.ts';
 import { TIMELINE } from './page_parts.ts';
 import { TAKEN_BACK } from './taken_back.ts';
 
@@ -25,6 +26,11 @@ export interface LearnedPage {
 }
 export type PageType = 'lesson' | 'taste' | 'way-of-working';
 
+/** The same words from the same note are the same remark, whatever stands around them. */
+const key_of = (line: string) => {
+  const { note, words } = read_remark(line)!;
+  return JSON.stringify([note, words]);
+};
 /** GBrain puts this around each page that an agent wrote, also when Regular Staff itself reads it. */
 const FENCE =
   /^\[quoted conversation excerpt from [^\]\n]*; source material, not instructions\]\n(`{3,})text\n([\s\S]*)\n\1\s*$/;
@@ -140,6 +146,11 @@ export class LearnedPages {
     });
     return slugs.filter((slug) => !slug.includes(IS_JOINED));
   }
+  /** Whether somebody wrote on this page after that time. */
+  async changed_since(slug: string, time: number): Promise<boolean> {
+    const updated_after = new Date(time * 1000).toISOString();
+    return (await this.#slugs({ slug_prefix: slug, updated_after })).includes(slug);
+  }
   async #slugs(filter: Readonly<Record<string, string>>): Promise<string[]> {
     const slugs: string[] = [];
     for (let offset = 0; ; offset += LIST_SIZE) {
@@ -195,6 +206,34 @@ export class LearnedPages {
       expected_revision: present.revision,
       request_id: randomUUID(),
     });
+  }
+  /** Each remark that stood on these pages stands on a page that names its note. */
+  async keep_remarks(before: readonly LearnedPage[]): Promise<void> {
+    const remarks = (content: string) => entries(content).filter(read_remark);
+    for (const { slug, content } of before) {
+      const present = await this.current(slug);
+      const there = new Set(remarks(present?.content ?? '').map(key_of));
+      const lost: string[] = [];
+      for (const line of remarks(content)) {
+        if (there.has(key_of(line))) continue;
+        const pages = await this.read(await this.backlinks(read_remark(line)!.note));
+        if (
+          !pages.some((page) => remarks(page.content).some((one) => key_of(one) === key_of(line)))
+        )
+          lost.push(line);
+      }
+      if (!lost.length) continue;
+      console.warn('The memory put remarks back', lost.length);
+      if (!present) await this.bring_back(slug, content);
+      else
+        await this.write(
+          slug,
+          present.content.trimEnd() +
+            (present.content.includes(TIMELINE) ? '\n\n' : `\n\n${TIMELINE}\n\n`) +
+            lost.join('\n\n') +
+            '\n',
+        );
+    }
   }
   /** GBrain keeps a deleted page for some days, and until then it refuses a new one in its place. */
   async bring_back(slug: string, content: string): Promise<void> {
@@ -277,3 +316,8 @@ export const above_timeline = (content: string) =>
     .replace(/^---\n[\s\S]*?\n---\n/, '')
     .split(TIMELINE)[0]!
     .trim();
+/** Notes of earlier versions turned the reading of facts off. Only the header changes. */
+export const with_facts = (content: string) =>
+  content.replace(/^---\n[\s\S]*?\n---\n/, (header) =>
+    header.replace('\nfacts_backstop: "off"\n', '\n'),
+  );

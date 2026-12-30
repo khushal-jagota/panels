@@ -1030,8 +1030,9 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: {
         work: works.map(([, subject_id, state, note], index) => ({
           subject_id,
-          state: index < 2 ? 'read' : state,
-          attempts: index < 2 ? 0 : 2,
+          // A later step reads finished work again.
+          state: index < 3 ? 'read' : state,
+          attempts: index < 3 ? 0 : 2,
           note,
         })),
         notes: [],
@@ -2249,6 +2250,46 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: [
         'SEARCH conversations USING COVERING INDEX idx_conversations_machine_program (machine_id=?)',
       ],
+    };
+  },
+  ts_20270305_file_again(tx) {
+    // One row for each Ticket goes on with its one note, and a day too. Other work stays as it was.
+    const has_work = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_work'");
+    const note = 'sources/notes/2026-01-01-t-pear';
+    if (has_work)
+      for (const row of [
+        ['ticket', 't_pear', '100', 'done', note],
+        ['ticket', 't_pear', '200', 'done', null],
+        ['ticket', 't_plum', '100', 'done', null],
+        ['day', 'm_pear', '2026-01-01', 'done', null],
+        ['version', 'pear/needs_soil', '2', 'done', null],
+        ['join', 'pears', '2026-01-04', 'done', null],
+      ])
+        tx.run(
+          `INSERT INTO learning_work(kind,subject_id,moment,state,note,attempts,created_at,updated_at)
+           VALUES(?,?,?,?,?,0,7,7)`,
+          row,
+        );
+    const row = (
+      subject_id: string,
+      moment: string,
+      again: number,
+      note: string | null = null,
+    ) => ({ subject_id, moment, state: again ? 'read' : 'done', note, again });
+    return {
+      read: (sql) =>
+        sql.all(
+          'SELECT subject_id,moment,state,note,again FROM learning_work WHERE updated_at=7 ORDER BY rowid',
+        ),
+      expected: has_work
+        ? [
+            row('t_pear', '200', 1, note),
+            row('t_plum', '100', 1),
+            row('m_pear', '2026-01-01', 1),
+            row('pear/needs_soil', '2', 0),
+            row('pears', '2026-01-04', 0),
+          ]
+        : [],
     };
   },
   ts_20270304_skill_index(tx) {

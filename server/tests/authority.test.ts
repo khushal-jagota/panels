@@ -199,7 +199,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
                 close: async () => {},
                 try_again: () => {},
                 allow_removal: () => {},
-                view: () => ({ waiting: 0, set_aside: 0, first_removal: null }),
+                view: () => ({ waiting: 0, set_aside: 0, first_removal: null, again: null }),
                 not_used: () => [],
                 read_note: async () => {
                   throw new Error('No work');

@@ -33,6 +33,8 @@ export interface QueuedWork {
   /** The address of the note in the memory, or the list of the first removal. */
   readonly note: string | null;
   readonly updated_at: number;
+  /** 1 for work that an earlier version filed. It is read one more time, after all new work. */
+  readonly again: 0 | 1;
 }
 type WorkName = Pick<QueuedWork, 'kind' | 'subject_id' | 'moment'>;
 
@@ -64,14 +66,17 @@ export class LearningQueue {
       );
     });
   }
-  stage(subject_id: string, now: number): void {
+  stage(subject_id: string, now: number, again: 0 | 1 = 0): void {
     const queued = this.#read((sql) =>
-      sql.get(
-        "SELECT 1 FROM learning_work WHERE kind='guidance' AND subject_id=? AND state='read' AND attempts=0 AND next_try_at<=?",
+      sql.get<QueuedWork>(
+        "SELECT * FROM learning_work WHERE kind='guidance' AND subject_id=? AND state='read' AND attempts=0 AND next_try_at<=? ORDER BY again",
         [subject_id, now],
       ),
     );
-    if (!queued) this.add({ kind: 'guidance', subject_id, moment: randomUUID() }, now);
+    const work = queued ?? { kind: 'guidance' as const, subject_id, moment: randomUUID() };
+    if (!queued) this.add(work, now);
+    // New work does not wait until all earlier work is filed again.
+    if (!queued || queued.again > again) this.#change(work, 'again=?', [again]);
   }
   next(now: number): QueuedWork[] {
     const rows = this.#database.read((sql) =>
@@ -79,8 +84,11 @@ export class LearningQueue {
         `SELECT * FROM learning_work AS w WHERE state IN ('read','file') AND next_try_at<=?
            AND (kind<>'ticket' OR NOT EXISTS (
              SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
-             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid))
-         ORDER BY (kind='guidance'),created_at,rowid LIMIT 4`,
+             AND older.subject_id=w.subject_id AND older.state<>'done'
+             AND (older.again<w.again OR (older.again=w.again AND older.rowid<w.rowid))))
+         ORDER BY again,(kind='guidance'),
+           CASE WHEN again THEN coalesce(substr(note,15,10),date(created_at,'unixepoch')) END,
+           created_at,rowid LIMIT 4`,
         [now],
       ),
     );
@@ -109,8 +117,9 @@ export class LearningQueue {
   } {
     return this.#read((sql) =>
       sql.get<{ read_until: number | null; note: string | null }>(
-        `SELECT max(CAST(moment AS INTEGER)) AS read_until, max(note) AS note
-         FROM learning_work WHERE kind='ticket' AND subject_id=? AND state='done' AND moment<>?`,
+        `SELECT max(CASE WHEN state='done' THEN CAST(moment AS INTEGER) END) AS read_until,
+           max(CASE WHEN state='done' OR again THEN note END) AS note
+         FROM learning_work WHERE kind='ticket' AND subject_id=? AND moment<>?`,
         [work.subject_id, work.moment],
       ),
     )!;
@@ -247,6 +256,10 @@ export class LearningQueue {
       );
     });
   }
+  /** Regular Staff clears the files of a finished Ticket after seven days. */
+  files_gone(work: WorkName, count: number): void {
+    this.#change(work, 'files_gone=?', [count]);
+  }
   /** After the last failure the work waits for the User, and the next work goes on. Then it is true. */
   failed(work: QueuedWork, now: number): boolean {
     const wait = RETRY_SECONDS[work.attempts];
@@ -288,7 +301,7 @@ export class LearningQueue {
   view(now: number) {
     return this.#database.read((sql) => {
       const { waiting, set_aside } = sql.get<{ waiting: number; set_aside: number }>(
-        `SELECT coalesce(sum(kind IN ('ticket','day','version') AND state IN ('read','file') AND next_try_at<=?),0) AS waiting,
+        `SELECT coalesce(sum(NOT again AND kind IN ('ticket','day','version') AND state IN ('read','file') AND next_try_at<=?),0) AS waiting,
            coalesce(sum(state='set_aside'),0) AS set_aside FROM learning_work`,
         [now + RETRY_SECONDS.at(-1)!],
       )!;
@@ -296,7 +309,17 @@ export class LearningQueue {
         "SELECT note FROM learning_work WHERE kind='remove' AND next_try_at=?",
         [NEVER],
       );
-      return { waiting, set_aside, first_removal: removal?.note ?? null };
+      const again = sql.get<{ left: number; total: number; files_gone: number }>(
+        `SELECT coalesce(sum(state IN ('read','file')),0) AS left, count(*) AS total,
+           coalesce(sum(files_gone),0) AS files_gone
+         FROM learning_work WHERE again AND kind<>'guidance'`,
+      )!;
+      return {
+        waiting,
+        set_aside,
+        first_removal: removal?.note ?? null,
+        again: again.left ? again : null,
+      };
     });
   }
   #read<T>(read: (sql: ReadSql) => T | undefined): T | null {

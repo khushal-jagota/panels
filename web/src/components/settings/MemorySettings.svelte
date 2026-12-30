@@ -128,6 +128,10 @@
       {/if}
       <SettingsSection first={!view.problem && !view.learning.set_aside && !view.learning.first_removal}>
         {#if setup === "starting" || view.activity === "starting"}<SettingsRow label={view.programs_download?.downloaded_bytes != null ? downloadWords(view)! : setup === "starting" ? "Turning on" : "Starting"}>{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>{/if}
+        {#if view.learning.again}
+          {@const { left, total, files_gone } = view.learning.again}
+          <SettingsRow label={`Filing earlier work again: ${total - left} of ${total}`} description={`Your staff now files by topic. New work goes first.${files_gone ? ` ${files_gone === 1 ? "One file was" : `${files_gone} files were`} cleared already, so the text of that work counts.` : ""}`} rowId="memory:again">{#snippet control()}<StageMark state="current-running" aria-hidden="true" />{/snippet}</SettingsRow>
+        {/if}
         <SettingsSwitchRow label="Learn from my work" description="Off stops the whole memory. Your staff then cannot search it. What it has stays." rowId="memory:on" checked={choices.enabled} save={enabled => save({ enabled })} />
         <SettingsSwitchRow label="Only my taste" description="Makes no lessons about jobs and does not change the guidance. It still keeps notes of finished work." rowId="memory:taste" checked={choices.only_my_taste} save={only_my_taste => save({ only_my_taste })} />
         <WorkingText />

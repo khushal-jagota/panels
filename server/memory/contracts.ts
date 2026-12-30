@@ -223,6 +223,12 @@ export interface LearningView {
   readonly set_aside: number;
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
+  /** Work of an earlier version that the new filing reads again. Null when none is left. */
+  readonly again: {
+    readonly left: number;
+    readonly total: number;
+    readonly files_gone: number;
+  } | null;
 }
 /** Earlier homes can also hold the first three reasons. */
 export type WhyNotUsed = 'meaning' | 'permission' | 'one_case' | 'not_filed';

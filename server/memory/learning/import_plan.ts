@@ -4,7 +4,7 @@ import type { Database, ReadSql, TransactionSql } from '../../core/database/cont
 import { local_time } from '../night.ts';
 import { entries, native_page, read_remark } from './page_check.ts';
 import { TIMELINE } from './page_parts.ts';
-import { type LearnedPages } from './pages.ts';
+import { with_facts, type LearnedPages } from './pages.ts';
 import { hash, type CheckedSet, type Item } from './checked_set.ts';
 
 export interface Change {
@@ -157,9 +157,7 @@ export async function plan_import(
     const added = new Set<string>();
     if (slug.startsWith('sources/notes/')) {
       // Older exports disabled fact extraction. Only the checked note header changes on import.
-      next = content.replace(/^---\n[\s\S]*?\n---\n/, (header) =>
-        header.replace('\nfacts_backstop: "off"\n', '\n'),
-      );
+      next = with_facts(content);
     } else {
       const base = set.bases.get(slug);
       const full = old && base === hash(old.content);
