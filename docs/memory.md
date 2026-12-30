@@ -231,7 +231,7 @@ GBrain's list of claims in the night is off until the owner turns on "Suggest cl
 
 **Facts and themes help agents find evidence.**
 
-- When an eligible source note changes, GBrain queues fact extraction. An agent uses `recall` for facts. The result names the write in `provenance` and the note in `context`. Old notes keep their opt-out until rewritten.
+- When an eligible source note changes, GBrain queues fact extraction. An agent uses `recall` for facts. The result names the write in `provenance` and the note in `context`. After the past work importer verifies the file checksums, it removes the old `facts_backstop: "off"` line only from the note header it sends to GBrain. Existing notes keep the opt-out until rewritten.
 - Regular Staff sets `dream.patterns.enabled` to `true`. Each night, `dream.patterns.source_slug_prefix` selects `sources/notes` in place of reflections. GBrain considers up to 100 recently updated notes from the last 30 days. It needs new evidence and at least three distinct origins. Without `raw_source`, GBrain uses a trailing six-digit hexadecimal hash when present and otherwise the address of the note.
 - Search shows `provenance: generated` and `origin: derive:patterns` for themes under `wiki/personal/patterns/`. Open the page for `dream_generated`, the date and links to the notes. GBrain checks quotations by default. It sets aside quotes it cannot verify. An unquoted conclusion can still be wrong. Open the sources before relying on it.
 
