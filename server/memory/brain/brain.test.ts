@@ -67,8 +67,13 @@ case "$name $1" in
       let body = "";
       for await (const part of request) body += part;
       if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
-      const tools = ["search", "search_by_image", "new_in_gbrain"].map((name) => ({ name }));
+      const tools = ["search", "search_by_image", "new_in_gbrain", "get_skill"].map((name) => ({ name }));
       if (body && JSON.parse(body).method === "tools/list") return response.end(JSON.stringify({ result: { tools } }));
+      if (body && JSON.parse(body).params.name === "get_skill") {
+        const published = JSON.parse(body).params.arguments.name === "published";
+        const text = published ? "Published revision" : JSON.stringify({code:"skill_not_found"});
+        return response.end(JSON.stringify({ result: { isError: !published, content: [{ type: "text", text }] } }));
+      }
       const text = body && JSON.parse(body).params.name + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
@@ -120,6 +125,11 @@ function home() {
       mkdirSync(dirname(join(unpacked, name)), { recursive: true });
       const text = PROGRAM.replace('\n', `\nMARKS=${programs}\n# ${version}\n`);
       writeFileSync(join(unpacked, name), text, { mode: 0o700 });
+    }
+    for (const name of ['garden-plans', 'published']) {
+      const path = join(unpacked, 'gbrain/skills', name);
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, 'SKILL.md'), 'Bundled instructions');
     }
     mkdirSync(join(app, 'server/memory'), { recursive: true });
     const packed = join(unpacked, '../packed');
@@ -194,6 +204,7 @@ test('a program that ends starts again, and the memory works without a model', a
     'search',
     'search_by_image',
     'new_in_gbrain',
+    'get_skill',
   ]);
   expect((await brain.use('search_by_image', { image_data: 'YWJj' })).text).toContain(
     'client_id=gbrain_agents',
@@ -294,6 +305,21 @@ test('a reading adds its source once, and a stop ends it', async () => {
   const brain = await make('1');
   await brain.run(SETTINGS);
   expect(calls()).toContain('gbrain config set memory.auto_writeback off');
+  const read_skill = (name: string) => brain.use('get_skill', { name });
+  expect((await read_skill('published')).text).toBe('Published revision');
+  expect((await read_skill('garden-plans')).text).toBe('Bundled instructions');
+  for (const name of ['missing', '../skills/garden-plans'])
+    expect((await read_skill(name)).is_error).toBe(true);
+  expect((await brain.use('get_skill', { name: 'garden-plans', revision: 'old' })).is_error).toBe(
+    true,
+  );
+  const hidden = vi.spyOn(brain, 'commands').mockResolvedValueOnce([]);
+  await expect(read_skill('garden-plans')).rejects.toThrow('no such command');
+  hidden.mockRestore();
+  const applied = folder.read_state()!.applied_settings;
+  folder.change_state({ applied_settings: { ...applied, 'mcp.publish_skills': 'false' } });
+  expect((await read_skill('garden-plans')).is_error).toBe(true);
+  folder.change_state({ applied_settings: applied });
   expect(calls().find((line) => line.includes('register-client'))).not.toContain(
     'bound-slug-prefixes',
   );

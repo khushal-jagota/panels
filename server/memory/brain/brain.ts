@@ -206,18 +206,23 @@ export class Brain {
       name === 'get_skill' &&
       answer.is_error &&
       answer.text.includes('skill_not_found') &&
+      this.#state?.applied_settings['mcp.publish_skills'] === 'true' &&
       input &&
       typeof input === 'object' &&
       'name' in input &&
       Object.keys(input).length === 1 &&
       typeof input.name === 'string' &&
-      ['brain-ops', 'signal-detector', 'correction-pipeline', 'idea-ingest'].includes(input.name)
+      /^[a-zA-Z0-9_-]+$/.test(input.name)
     ) {
-      const text = await readFile(
-        join(this.#options.programs!.skills, input.name, 'SKILL.md'),
-        'utf8',
-      );
-      return { text, is_error: false, notices: [] };
+      try {
+        const text = await readFile(
+          join(this.#options.programs!.skills, input.name, 'SKILL.md'),
+          'utf8',
+        );
+        return { text, is_error: false, notices: [] };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
     }
     return answer;
   }
