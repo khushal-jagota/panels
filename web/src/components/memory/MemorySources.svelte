@@ -43,12 +43,13 @@
 </script>
 
 {#snippet nowLearns(accountId: string)}<NowLearns {accountId} {setup} slack={false} />{/snippet}
+{#snippet nowCalendars(accountId: string)}<NowLearns {accountId} {setup} slack={false} calendar />{/snippet}
 {#snippet nowChoose(accountId: string)}<NowLearns {accountId} {setup} slack />{/snippet}
 
 {#snippet offered(service: typeof OFFERED[number])}
-  <SettingsRow label={nameOf(service)} description={costOf(service) ?? undefined} rowId={`memory:connect:${service}`}>
+  <SettingsRow label={nameOf(service)} description={service === "googlecalendar" ? "Reads all calendars of the account. You can choose after you connect." : costOf(service) ?? undefined} rowId={`memory:connect:${service}`}>
     {#snippet lead()}<ServiceIcon {service} name={nameOf(service)} size={20} />{/snippet}
-    {#snippet control()}<Button variant="ghost" aria-label={`Connect ${nameOf(service)}`} onclick={() => connectSource(service, nameOf(service), service === "slack" ? nowChoose : nowLearns)}>Connect</Button>{/snippet}
+    {#snippet control()}<Button variant="ghost" aria-label={`Connect ${nameOf(service)}`} onclick={() => connectSource(service, nameOf(service), service === "slack" ? nowChoose : service === "googlecalendar" ? nowCalendars : nowLearns)}>Connect</Button>{/snippet}
   </SettingsRow>
 {/snippet}
 
@@ -68,7 +69,7 @@
       {:else}
         <SettingsSwitchRow label={account.service_name} switchLabel={`Learn from ${account.service_name}${account.name ? `, ${account.name}` : ""}`} {lead} rowId={`memory:${account.account_id}`}
           checked={account.learns} save={learns => changeSources({ account_id: account.account_id, learns })}>
-          {#snippet description()}{@const about = [account.unreadable && COULD_NOT_READ, failedItems(account), costOf(account.service)].filter(Boolean).join(" ")}{account.name ?? ""}{#if account.channels !== null && account.learns}{account.name ? ", " : ""}<ChannelsButton {account} />{/if}{#if about}{account.name || account.channels !== null ? ". " : ""}{about}{/if}{/snippet}
+          {#snippet description()}{@const about = [account.unreadable && COULD_NOT_READ, failedItems(account), costOf(account.service)].filter(Boolean).join(" ")}{account.name ?? ""}{#if (account.channels !== null || account.service === "googlecalendar") && account.learns}{account.name ? ", " : ""}<ChannelsButton {account} />{/if}{#if about}{account.name || (account.channels !== null || account.service === "googlecalendar") ? ". " : ""}{about}{/if}{/snippet}
         </SettingsSwitchRow>
       {/if}
     {/each}
