@@ -205,6 +205,19 @@ test('an action reaches the service only as the permissions of its account say',
       404,
     );
     expect((await call('GET', '/accounts/googlecontacts/tools')).statusCode).toBe(404);
+    const chats = (await call('GET', '/search?query=imessage')).json();
+    expect(chats.find((hit: { service: string }) => hit.service === 'imessage')).toMatchObject({
+      accounts: [],
+      tools: expect.arrayContaining([
+        expect.objectContaining({ tool: 'read_chat', effect: 'read' }),
+      ]),
+    });
+    const preview = (await call('GET', '/accounts/imessage/tools?tool=write_answer')).json();
+    expect(preview).toMatchObject({
+      account: null,
+      tools: [{ tool: 'write_answer', effect: 'change', input_schema: expect.any(Object) }],
+    });
+    expect(preview.tools[0].input_schema.properties).not.toHaveProperty('message');
     expect(operations.accounts.list()).toEqual([]);
     expect(connector.calls).toEqual([]);
     expect(connector.logins.size).toBe(0);
