@@ -1,4 +1,5 @@
 import { question_group } from '../agents/agents.ts';
+import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
@@ -38,7 +39,7 @@ import {
 import { edit_page, note_page, original_parts, reading_questions, text_parts } from './note.ts';
 import { PageCheck } from './page_check.ts';
 import { LearnedPages } from './pages.ts';
-import { LearningQueue, type QueuedWork } from './queue.ts';
+import { LearningQueue, type QueuedResults, type QueuedWork } from './queue.ts';
 import {
   read_day_work,
   read_ticket_work,
@@ -60,38 +61,24 @@ function document_items(
   work: Work,
   files: ReturnType<typeof read_proposal_files>[],
   points: readonly string[],
-  previous: readonly unknown[],
+  queued: QueuedResults,
 ) {
   let n = points.reduce(
     (last, p) => Math.max(last, Number(/^### Thing (\d+)/.exec(p)?.[1] ?? 0)),
     0,
   );
   const items: string[] = [];
-  const saved = new Map(
-    previous.flatMap((row) =>
-      is_record(row) && typeof row.source === 'string' && is_record(row.data)
-        ? [[row.source, row.data] as const]
-        : [],
-    ),
-  );
+  const results: Record<string, string> = {};
   for (const [index, proposal] of work.proposals.entries()) {
     for (const [file, { path, text }] of [
       { path: proposal.field, text: proposal.text },
       ...(files[index] ?? []),
     ].entries()) {
-      const prefix = `proposal-${proposal.field}-${file + 1}-`;
-      const original = text_parts(text);
-      if (
-        original.length &&
-        original.every((part, i) => {
-          const old = saved.get(prefix + (i + 1));
-          return (
-            old?.text === part && old.path === (file ? path : null) && old.label === proposal.label
-          );
-        }) &&
-        !saved.has(prefix + (original.length + 1))
-      )
-        continue;
+      const key = `${proposal.field}-${file + 1}`;
+      results[key] = createHash('sha256')
+        .update(JSON.stringify([proposal.label, path, text]))
+        .digest('hex');
+      if (queued[key] === results[key]) continue;
       const parts = text.match(/[\s\S]{1,64000}/gu) ?? [];
       for (const [i, part] of parts.entries()) {
         const document = {
@@ -115,7 +102,7 @@ function document_items(
       }
     }
   }
-  return items;
+  return { items, results };
 }
 const CHECK_SECONDS = 60;
 /** The agent has no use left, or somebody must sign in. The work itself did not fail. */
@@ -478,11 +465,18 @@ export class Learning {
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
     const existing = !is_new && note && !restricted ? await this.#pages.current(slug) : null;
-    const retained = existing ? this.#queue.pending(slug) : null;
-    const { page, own_words } =
-      existing && retained
-        ? { page: existing.content, own_words: retained.words }
-        : note_page(found, result.remarks, result.pieces, time_zone, restricted);
+    const { page, own_words } = existing
+      ? { page: existing.content, own_words: this.#queue.own_words(slug) }
+      : note_page(found, result.remarks, result.pieces, time_zone, restricted);
+    const documents =
+      results && !restricted
+        ? document_items(
+            found,
+            files,
+            result.points,
+            existing ? this.#queue.queued_results(slug) : {},
+          )
+        : null;
     const raw = restricted
       ? {
           proposals: [],
@@ -497,17 +491,7 @@ export class Learning {
       work,
       note,
       delays,
-      points: retained?.points ?? [
-        ...result.points,
-        ...(results && !restricted
-          ? document_items(
-              found,
-              files,
-              result.points,
-              existing ? await this.#pages.originals(slug) : [],
-            )
-          : []),
-      ],
+      points: [...result.points, ...(documents?.items ?? [])],
       draft: {
         preserve: !!existing,
         slug,
@@ -516,6 +500,7 @@ export class Learning {
         raw,
         files: restricted ? [] : files,
         restricted,
+        results: documents?.results,
       },
     };
   }
@@ -537,13 +522,11 @@ export class Learning {
       }
     }
     if (!draft) return this.#queue.done(work, this.#now, note ?? undefined);
-    const { slug, page, own_words, raw, files, restricted } = draft;
-    // A restart while replacing the originals must not hide a changed document.
-    if (draft.preserve) this.#queue.remember_revision(slug, own_words, points);
-    else await this.#pages.write(slug, page);
+    const { slug, page, own_words, raw, files, restricted, results } = draft;
+    if (!draft.preserve) await this.#pages.write(slug, page);
     if (restricted) await this.#pages.clear_original(slug);
     await this.#keep_original(slug, raw, files);
-    this.#queue.file(work, this.#now, slug, own_words, points);
+    this.#queue.file(work, this.#now, slug, own_words, points, results);
   }
   async #keep_original(
     slug: string,
