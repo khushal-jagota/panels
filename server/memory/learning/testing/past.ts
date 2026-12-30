@@ -329,6 +329,11 @@ async function stop_during_load(undo: boolean) {
   const night = vi.fn();
   const source = Promise.withResolvers<void>();
   const read = vi.fn(() => source.promise);
+  const token = Promise.withResolvers<void>();
+  const use = vi.fn(async (name: string, input: unknown) => {
+    await token.promise;
+    return memory.use_for_learning(name, input);
+  });
   const service = new MemoryService({
     folder,
     brain: {
@@ -339,6 +344,7 @@ async function stop_during_load(undo: boolean) {
       run: async () => void (activity = 'on'),
       stop: async () => void (activity = 'off'),
       read,
+      use,
       use_for_learning: memory.use_for_learning,
       night,
     },
@@ -352,6 +358,7 @@ async function stop_during_load(undo: boolean) {
     mac: { settle: async () => {}, macs: () => [], close: () => {} },
     now: () => new Date('2026-12-30T03:00:00Z'),
     agents_work: () => false,
+    works_without: () => false,
     announce: () => {},
   } as unknown as MemoryServiceOptions);
   const resumed = make(service);
@@ -409,8 +416,21 @@ async function stop_during_load(undo: boolean) {
     await restarted.settled();
     expect(resumed.view()[0]?.state).toBe(undo ? 'removed' : 'added');
     expect(pages.size).toBe(undo ? 0 : 4);
-    if (!undo) expect(pages.get(slug)?.match(/Pick orchard 0/g)).toHaveLength(1);
-    else {
+    if (!undo) {
+      expect(pages.get(slug)?.match(/Pick orchard 0/g)).toHaveLength(1);
+      const content = pages.get(slug) + '\nA later edit.';
+      const writing = service.use(boss, 'put_page', { slug, content });
+      expect(use).toHaveBeenCalledOnce();
+      resumed.decide(OWNER, preview.id!, 'undo');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      token.resolve();
+      expect(pages.size).toBe(4);
+      await writing;
+      await restarted.settled();
+      expect(resumed.view()[0]?.state).toBe('removed');
+      expect(pages.get(slug)).toBe(content);
+      expect(pages.has(note)).toBe(true);
+    } else {
       const next = await resumed.preview(manager, invented());
       const reading = service.reading()!.read({ id: 'mail', from: { pages: [] } });
       expect(read).toHaveBeenCalledOnce();

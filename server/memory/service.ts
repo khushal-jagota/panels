@@ -142,7 +142,7 @@ export class MemoryService {
   readonly #source_states = new Map<MacSource, MacSourceState>();
   /** When a source was last read, or only looked at while the memory is off. */
   readonly #looked_at = new Map<MacSource, number>();
-  readonly #source_reads = new Set<Promise<void>>();
+  readonly #writes = new Set<Promise<unknown>>();
   readonly #looks = new Map<MacSource, Promise<void>>();
   /** The last wish for each source. An older one stops. */
   readonly #watches = new Map<MacSource, object>();
@@ -280,12 +280,11 @@ export class MemoryService {
     return this.#options.brain.commands();
   }
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
-    if (
-      this.import_read_only &&
-      !/^(get_|list_|search$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
+    const read_only =
+      /^(get_|list_|search$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
         name,
-      )
-    )
+      );
+    if (this.import_read_only && !read_only)
       return { text: 'The memory is open for reading only.', is_error: true, notices: [] };
     if (this.importing && !this.import_read_only)
       return {
@@ -295,7 +294,8 @@ export class MemoryService {
       };
     this.#admit(caller);
     if (name === 'get_raw_data') this.#admit_original(caller, input);
-    const answer = await this.#options.brain.use(name, input);
+    const command = this.#options.brain.use(name, input);
+    const answer = await (read_only ? command : this.#track_write(command));
     if (
       !answer.is_error &&
       name === 'get_page' &&
@@ -366,6 +366,15 @@ export class MemoryService {
       quarter: asked.quarter + worked.quarter,
     };
   }
+  // The client can still be waiting for a token when an import starts.
+  async #track_write<T>(work: Promise<T>): Promise<T> {
+    this.#writes.add(work);
+    try {
+      return await work;
+    } finally {
+      this.#writes.delete(work);
+    }
+  }
   #require_writable(): void {
     if (this.importing)
       throw new PlannerError('validation', 'Wait for the memory to finish updating past work.');
@@ -379,13 +388,7 @@ export class MemoryService {
       time_zone: choices.time_zone,
       read: async (source) => {
         this.#require_writable();
-        const read = brain.read(source);
-        this.#source_reads.add(read);
-        try {
-          await read;
-        } finally {
-          this.#source_reads.delete(read);
-        }
+        await this.#track_write(brain.read(source));
       },
     };
   }
@@ -452,7 +455,7 @@ export class MemoryService {
   }
   async settled(): Promise<void> {
     await this.#work;
-    await Promise.allSettled(this.#source_reads);
+    await Promise.allSettled(this.#writes);
     await this.#night;
     await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
   }
