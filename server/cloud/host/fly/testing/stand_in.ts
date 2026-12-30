@@ -180,5 +180,10 @@ const DELETED: Refusal = { status: 409, body: { error: 'Sprite deleted' } };
 const NOT_FOUND: Refusal = { status: 404, body: { error: 'sprite not found', code: 'not_found' } };
 const key_of = (request: IncomingMessage): string =>
   (request.headers.authorization ?? '').replace('Bearer ', '');
-const body_text = (body: unknown): string =>
-  Array.isArray(body) ? body.map((line) => JSON.stringify(line)).join('\n') : JSON.stringify(body);
+/** A `Buffer` goes out as it is, so a test can send an answer that is cut off. */
+const body_text = (body: unknown): string => {
+  if (Buffer.isBuffer(body)) return body.toString();
+  return Array.isArray(body)
+    ? body.map((line) => JSON.stringify(line)).join('\n')
+    : JSON.stringify(body);
+};

@@ -8,6 +8,7 @@ Facts about Fly that shape this code:
 
 - `402` means "a payment is needed" or "the Free plan is full". The code in the answer tells them apart.
 - `404` also comes for a box of another account. So `gone` is true only if the login belongs to the account that made the box.
+- Status 200 with a body that is empty, cut off or not a JSON object does not say that a box is gone. The look at a box and its deletion then give `busy`, and the home tries again.
 - An open link ends in the second that its key ends. `connect` asks for the longest key that the login permits and says when the link ends. Open a second link before that.
 - The link program is the service `http`, and `connect` uses the address of the box itself, which leads to that service. The address of a service with another name has the box and the organization in its first part. That part can be longer than the 63 characters that a host name permits, and then nothing finds it.
 - A large file goes in pieces, each as the input of one command. 200 MB in one command never arrives.
