@@ -170,6 +170,7 @@ export type BackgroundTaskStarted = {
 };
 export type CancelTurn = { kind?: 'cancel_running_turn' };
 export type CanonicalSkillSnapshot = {
+  personal_version?: string;
   required_skill_names: string[];
   sources: CanonicalSkillSource[];
 };
@@ -273,6 +274,7 @@ export type CommandRunRequest = {
   bring_ticket_files?: boolean;
   command_text: string;
   context: JsonObject;
+  memory_enabled?: boolean;
   move_id?: string;
   move_note?: string;
   ticket_id: string;
@@ -308,8 +310,9 @@ export type DiscoveredSkill = {
 };
 export type DiscoveryRequest = {
   id?: string;
-  operation: 'list' | 'preview' | 'copy';
+  operation: 'list' | 'preview' | 'copy' | 'issues';
   revision?: string;
+  transfer_id?: string;
 };
 export type DiscoveryResult = {
   error?: string;
@@ -456,9 +459,11 @@ export type LeaseReply = {
   mailbox_high_sequence: number;
   native_timers?: boolean;
   server_move?: ServerMoveNotice | null;
+  skill_version?: string;
   update: MacUpdateCheck;
 };
 export type LeaseRequest = {
+  account_switch?: boolean;
   admission_stopped: boolean;
   agent_access?: boolean;
   agent_accounts?: boolean;
@@ -475,6 +480,7 @@ export type LeaseRequest = {
   going_to_sleep?: boolean;
   holds_old_server?: boolean;
   identity: ExecutorIdentity;
+  installed_skills?: string;
   legacy_cleanup_notice?: string | null;
   mac_sources?: boolean;
   mac_wall_clock_ms: number;
@@ -488,6 +494,7 @@ export type LeaseRequest = {
   recorded_usage?: boolean;
   removes_itself?: boolean;
   simulator_public_key?: string;
+  skill_issues?: boolean;
   staff_command?: boolean;
   starts_reviewers?: boolean;
   starts_subagents?: boolean;
@@ -663,6 +670,7 @@ export type ResolvedConversationStart = {
   dangerous_mode?: boolean;
   mode?: string;
   model: string;
+  previous_account_id?: string;
   reasoning_effort: string | null;
   role_materials: ConversationRoleMaterials | null;
   workspace_folder: string;
@@ -688,6 +696,7 @@ export type StartRun = {
   home_list?: HomeList;
   kind?: 'start';
   manager_frame?: string;
+  memory_enabled?: boolean;
   move_id?: string;
   move_note?: string;
   previous_manager_id?: string;
@@ -825,7 +834,7 @@ export type WorkerCleanupUncertainty = {
 };
 export type WorkerSetupReport = {
   child: ChildReference;
-  step: 'preparing_workspace' | 'starting_worker';
+  step: 'preparing_workspace' | 'waiting_for_skills' | 'starting_worker';
 };
 export type WorkingTurn = { child: ChildReference; tool_running: boolean; turn: TurnToken };
 export type WorkspaceIdentity = { machine_id: string; workspace_id: string };

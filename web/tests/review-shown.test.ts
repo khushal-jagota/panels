@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { noteServerTime } from "../src/lib/serverClock";
-import { earlierWaits, finishParts, withNews, type PagePart, type ReviewPage } from "../src/lib/review/arrivals";
+import { earlierWaits, finishParts, withNews, withPositions, type PagePart, type ReviewPage } from "../src/lib/review/arrivals";
 import type { ReviewPart } from "../src/lib/navigation/contracts";
 import type { WebReviewCard } from "../src/lib/review/queue";
 import { shownAsk } from "../src/lib/review/asks";
@@ -37,9 +37,9 @@ function part(name: string): ReviewPart {
   return { review_item_type: "message", ...each, ...owner, conversation_id: kind, sequence: number, latest_sequence: number };
 }
 /** The page of one person with these parts, in the order of the queue. */
-function card(parts: string[]): WebReviewCard {
+function card(parts: string[], sentAt: Record<string, number> = {}): WebReviewCard {
   return { key: "ticket:t", manager_id: null, skipped: false, skippedParts: new Set(), skipTarget: { kind: "ticket", id: "t", marks: {} }, item: {
-    review_item_type: "page", ...owner, conversation_id: null, title: "T", waiting_since: 1, recap: "", parts: parts.map(part),
+    review_item_type: "page", ...owner, conversation_id: null, title: "T", waiting_since: 1, recap: "", parts: parts.map(id => ({ ...part(id), sent_at_ms: sentAt[id] })),
   } };
 }
 const name = ({ id, ended }: PagePart) => id + (ended ? " ended" : "");
@@ -48,12 +48,13 @@ const name = ({ id, ended }: PagePart) => id + (ended ? " ended" : "");
 it("lets the queue only add parts or mark them as ended, and the owner take them away one by one", () => {
   const acted = new Set<string>();
   let page: ReviewPage | null = null;
-  const news = (next: string[] | null | undefined, openedAt = page?.visibleSince ?? 0, readStartedAt?: number) => {
-    page = withNews(page, next ? card(next) : next, ({ id }) => acted.has(id), () => true, openedAt, readStartedAt);
+  const news = (next: string[] | null | undefined, openedAt = page?.visibleSince ?? 0, readStartedAt?: number, sentAt?: Record<string, number>) => {
+    page = withNews(page, next ? card(next, sentAt) : next, ({ id }) => acted.has(id), () => true, openedAt, readStartedAt);
     return page?.groups.map((group) => group.map(name)) ?? null;
   };
   // What came in later stands below, also when the queue names it first.
   expect(news(["v1", "b1"])).toEqual([["v1", "b1"]]);
+  page = withPositions(page!, { b: 1 });
   expect(news(["?1", "v1", "c1", "b1"])).toEqual([["v1", "b1"], ["?1", "c1"]]);
   expect(page!.groups.flat().map(({ late }) => late)).toEqual([false, false, true, true]);
   const reread: ReviewPage = page!;
@@ -97,6 +98,7 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   page = null;
   // The first read is still in flight at opening. The next one mixes an old message with a live one.
   news(["a5"], 7000);
+  page = withPositions(page!, { a: 6, b: 7 });
   expect(news(["a5", "b7"], 7000, 6999)).toEqual([["a5", "b7"]]);
   // The HTTP header for 6.8 seconds reports 6. This must not make a6 look current.
   noteServerTime(6000, "header", 6800);
@@ -111,10 +113,20 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   page = finishParts(page!, ["a6"]);
   expect(news(["a5", "a6", "a8"])).toEqual([["a5"], ["a8"]]);
   // On return the live message joins the opening group, without reviving the finished reply.
-  expect(news(["a5", "a6", "a8", "a9"], 10000)).toEqual([["a5", "a8", "a9"]]);
+  expect(news(["a5", "a6", "a8", "a9"], 10300)).toEqual([["a5", "a8", "a9"]]);
   expect(page!.groups.flat().some(part => part.late)).toBe(false);
   expect(page!.sharesDraft.a).toBe("a5");
-  page = finishParts(page!, ["a9"]);
+  // The queue answers first. A late opening read must split the mixed batch without a false heading.
+  news(["a5", "a8", "a9", "b10", "c10"], 10300, 10500, { b10: 10299, c10: 10301 });
+  expect(page!.groups.flat().some(part => part.late)).toBe(false);
+  page = withPositions(page!, { a: 9, b: 10 });
+  const delayed = page.groups.map(group => group.map(name));
+  expect(delayed).toEqual([["a5", "a8", "a9", "b10"], ["c10"]]);
+  expect(page!.groups.flat().filter(part => part.late).map(name)).toEqual(["c10"]);
+  // A later message in b has the same recorded time as the one that was waiting.
+  news(["a5", "a8", "a9", "b10", "c10", "b11"], 10300, 10600, { b10: 10299, b11: 10299 });
+  expect(page!.groups.flat().filter(part => part.late).map(name)).toEqual(["c10", "b11"]);
+  page = finishParts(page!, ["a9", "b10", "c10", "b11"]);
   page = finishParts(page!, ["a5"]);
   expect(news(["a8"])).toEqual([["a8"]]);
   expect(earlierWaits(page!, message("a8"))).toBe(false);

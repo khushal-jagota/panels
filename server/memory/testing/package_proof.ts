@@ -127,7 +127,6 @@ const environment = ({ root }: Home, port: number) => ({
   DATABASE_URL: 'postgres://false',
   OPENAI_API_KEY: 'false-key',
   PLAN_APP_ROOT: app,
-  PLAN_SHOW_SELF_IMPROVING_STAFF: '1',
   NODE_OPTIONS: `--import=${pathToFileURL(own_answer)}`,
   PLAN_CONFIG_PATH: join(root, 'config.yaml'),
   PLAN_DB_PATH: database_of({ root } as Home),

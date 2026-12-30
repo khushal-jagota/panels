@@ -1,3 +1,5 @@
+import { compact_results } from '../../conversation/record/data/compact_results.ts';
+import { read_ticket_work } from './records.ts';
 import { write_waiting_guidance } from '../../worker_types/versions.ts';
 import { PastWork } from './past_work.ts';
 import { invented } from './testing/invented.ts';
@@ -352,8 +354,17 @@ test('a note has only the words of the User, and work that failed is done later'
   );
   const quiet = add_invented_ticket(
     database,
-    ticket({ title: 'Tool list', talk: [{ failed: 'git push', detail: 'no key', seconds: 900 }] }),
+    ticket({
+      title: 'Tool list',
+      talk: [{ failed: 'git push', detail: 'no key ' + ' '.repeat(1300), seconds: 900 }],
+    }),
   );
+  const troubles = () => database.read((sql) => read_ticket_work(sql, quiet, 'UTC').troubles);
+  const before = troubles();
+  expect(before[0]).toContain('no key');
+  const batch = compact_results(database);
+  while (batch()) {}
+  expect(troubles()).toEqual(before);
   await work_after();
 
   const note = [...pages].find(([slug]) => slug.endsWith(id.replaceAll('_', '-')));

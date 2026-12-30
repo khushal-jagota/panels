@@ -91,7 +91,7 @@ The native side does what the install command does, with no terminal and no Pyth
 4. It takes the one sealed archive out of the ZIP, checks its SHA256 against the publication and unpacks it. The app's temporary folder names the app's process, and the installer's too before the installer gets its request. The installer unpacks into a hidden folder next to the home, which names the installer's process. The app at its start, and each installer before it unpacks, remove such a folder when none of its processes runs. A folder from an older version names no process, and goes when it is older than the last start of the computer.
 5. It reads the environment of the person's login shell, so the installer finds agent programs as a terminal install does. An app opened from the Dock has only launchd's short PATH.
 6. The release's own Node runs the release's own installer, `server/installation/home_main.ts`. It uses `~/Library/Application Support/RegularStaff` and the service `com.regularstaff.home`. Earlier installs keep `~/Library/Application Support/PanelsHome` and `com.panels.home`. If the socket path exceeds 103 bytes, a new install uses `PanelsHome` with `com.regularstaff.home`. If both paths exceed the limit, setup stops before the download. It listens on port 8767 and starts the home and machine code under launchd. The installer prints one line as each step starts, and setup shows the latest line. The lines after its last step are for a terminal, so the app stops reading there.
-7. When the home answers, the app stores its address and opens the screens.
+7. When the home answers, the app stores its address and opens the screens. While the screens open, setup shows "Opening Regular Staff." below the three checks.
 
 #### The early download
 

@@ -160,6 +160,7 @@ export class ResolvedConversationStart {
   readonly backend_key: BackendInstanceId;
   /** Absent: the first account of the program, never the default one. */
   readonly account_id?: string;
+  readonly previous_account_id?: string;
   readonly model: string;
   readonly reasoning_effort: string | null;
   readonly role_materials: ConversationRoleMaterials | null;
@@ -179,6 +180,7 @@ export class ResolvedConversationStart {
     conversation_id: string;
     backend_key: BackendInstanceId;
     account_id?: string;
+    previous_account_id?: string;
     model: string;
     reasoning_effort: string | null;
     role_materials: ConversationRoleMaterials | null;
@@ -193,6 +195,8 @@ export class ResolvedConversationStart {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
     if (values.account_id !== undefined) this.account_id = values.account_id;
+    if (values.previous_account_id !== undefined)
+      this.previous_account_id = values.previous_account_id;
     this.model = values.model;
     this.reasoning_effort = values.reasoning_effort;
     this.role_materials = values.role_materials;

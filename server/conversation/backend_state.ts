@@ -200,6 +200,7 @@ export class BackendStateStore {
     backend_key: BackendInstanceId,
     model_id: string,
     conversation_id: string,
+    account_id?: string,
   ): string | null {
     return this.database.read((sql) =>
       model_refusal(
@@ -207,7 +208,7 @@ export class BackendStateStore {
         backend_key,
         model_id,
         conversation_machine_id(sql, conversation_id) ?? home_machine_id(sql),
-        read_conversation_account(sql, conversation_id),
+        account_id ?? read_conversation_account(sql, conversation_id),
       ),
     );
   }
