@@ -1452,14 +1452,20 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
         return {
           understanding: 'Across Workers, show the flow. [[lessons/coding/what-changes/flow]]',
           reason: significant ? 'Recurring issue' : 'Another example',
-          evidence: 'The diagram clarified the result.',
+          evidence: '- **2026-03-01** | The diagram clarified the result.',
           significant,
         };
       while_it_writes();
       while_it_writes = () => {};
       const guidance = first_answers.shift() ?? written.guidance;
       const used = ['lessons/coding/what-changes/flow'];
-      return { ...written, guidance, used, hard_facts: 'Use git.' };
+      const numbers = (words: RegExp) =>
+        [...text.matchAll(/^\[(\d+)\] (.*)$/gm)].flatMap(([, n, line]) =>
+          words.test(line!) ? [Number(n)] : [],
+        );
+      // One line is in no list.
+      const lists = { keep: numbers(/Use git|Stop there/), in_paragraph: numbers(/By hand/) };
+      return { ...written, guidance, used, ...lists };
     },
     () => 'person',
     ({ size, text }) => ({
@@ -1556,6 +1562,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(last_question()).toContain('Across Workers, show the flow.');
   expect(last_question()).not.toContain('Bright colors.');
   expect(pages.get(overall)).toContain('Significant. Recurring issue');
+  expect(pages.get(overall)).toMatch(/\n- \*\*[-\d]+\*\* \| The diagram clarified the result\./);
   expect(pages.get(overall)).toContain('[[lessons/coding/what-changes/flow]]');
   const written_before = asked.filter(({ text }) =>
     text.startsWith('You rewrite the guidance'),
@@ -1599,7 +1606,8 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   ).toHaveLength(before_restart);
   use_learned_guidance(database, 'coding', {}, options());
   expect(stage()).toMatchObject({ instructions: 'By hand. ankle ached', version: 2 });
-  while_it_writes = () => edit({ instructions: 'By hand, again.' });
+  while_it_writes = () =>
+    edit({ instructions: 'By hand, again. Be clear.\n\n- Work well. Use git.\n- Stop there.' });
   await work_after(DAY);
   expect(
     [...pages.entries()]
@@ -1620,15 +1628,20 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   const older = { needs_what_changes: { ...first_text.needs_what_changes, learned: 'Older.' } };
   expect(() => use_learned_guidance(database, 'coding', older, options())).toThrow('newer text');
+  // The User sees each line that goes away before the yes, also one that the writer forgot.
+  expect(learned().waiting).toMatchObject({
+    hard_facts: '- Use git.\n- Stop there.',
+    left_out: ['Be clear.', 'Work well.'],
+  });
   use_learned_guidance(database, 'coding', read_text(), options());
   expect(stage()).toMatchObject({
     learned: 'Show the flow.',
-    instructions: 'Use git.',
+    instructions: '- Use git.\n- Stop there.',
     version: 4,
   });
   // The Worker reads the learned text with its limit, before the rules that somebody wrote.
   expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
-    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+Use git\./,
+    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+- Use git\.\n- Stop there\./,
   );
 
   await work_after(DAY);

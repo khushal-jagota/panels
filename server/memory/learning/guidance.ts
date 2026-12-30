@@ -35,6 +35,11 @@ import {
 const WORD_LIMIT = 80;
 /** The second answer can have a few words more. */
 const WORDS_OVER = 10;
+const KEEP = `
+The paragraph takes the place of the text of today. Put the number of each line of that text in one of three lists:
+- keep: it stays word for word beside the paragraph. Only four things stay: what the stage must deliver, where it ends, what it must not do, and a hard fact, such as a command, a place or a rule of the system. If the User took a line back in a lesson, it does not stay. If a line in a list stays, keep the line that opens the list too. Do not write these lines in the paragraph again.
+- in_paragraph: the paragraph or a question says all of it in other words. How to do the work well, a reason and an example belong here if the agent cannot know them.
+- left_out: the rest, such as advice on ordinary work. The User reads these lines before the new text is used.`;
 const PAGE_CHARACTERS = 4000;
 const ALL_PAGES_CHARACTERS = 160_000;
 
@@ -45,6 +50,7 @@ const SENTENCES_ARE_GONE = 'These sentences of the User are gone.';
 const PARAGRAPH_IS_EMPTY =
   'The paragraph is empty. If no lesson can stand in it, leave it empty again.';
 const SENTENCES_ARE_BACK = 'The User removed these sentences, and they are back.';
+const LINES_WITHOUT_A_LIST = 'These lines of the text of today are in no list:';
 const count_words = (text: string) => text.split(/\s+/).filter(Boolean).length;
 const sentences = (text: string) =>
   text
@@ -61,6 +67,37 @@ const own_lines = (text: string, own: (lines: readonly string[]) => readonly str
       return mine.length === all.length ? line : mine.join(' ');
     })
     .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+/** One sentence of the text of today, with the breaks before its line and the mark of its list. */
+interface OriginalLine {
+  readonly text: string;
+  readonly line: number;
+  readonly breaks: string;
+  readonly mark: string;
+}
+/** The writer names these by number, so what stays is word for word and nothing goes away unseen. */
+export function original_lines(text: string): OriginalLine[] {
+  const lines: OriginalLine[] = [];
+  let breaks = '';
+  // A block of code is one line.
+  for (const [line, part] of text.split(/(^```[\s\S]*?^```[^\n]*$|\n)/m).entries()) {
+    if (part === '\n') breaks += part;
+    if (!part.trim()) continue;
+    const mark = /^\s*(?:[-*]|\d+\.)\s+/.exec(part)?.[0] ?? '';
+    const words = part.slice(mark.length).trimEnd();
+    const all = part.startsWith('```') ? [part] : words.split(/(?<=[.!?])\s+/);
+    for (const text of all) lines.push({ text, line, breaks, mark });
+    breaks = '';
+  }
+  return lines;
+}
+export const join_lines = (lines: readonly OriginalLine[]) =>
+  lines
+    .map(({ text, line, breaks, mark }, i) =>
+      lines[i - 1]?.line === line ? ` ${text}` : (breaks || '\n') + mark + text,
+    )
+    .join('')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 /** Each sentence of the paragraph and each question. */
@@ -111,9 +148,14 @@ interface Written {
   readonly reason: string;
   readonly problem: string | null;
   readonly used: readonly string[];
-  readonly hard_facts: string | undefined;
+  /** The numbers of the lines of today that stay, and of those that the paragraph says. */
+  readonly keep: readonly number[];
+  readonly in_paragraph: readonly number[];
+  readonly left_out: readonly number[];
 }
 const text_of = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+const numbers_of = (value: unknown) =>
+  Array.isArray(value) ? value.map(Number).filter(Number.isInteger) : [];
 const texts_of = (value: unknown) =>
   Array.isArray(value) ? (value as unknown[]).map(text_of).filter(Boolean) : [];
 function read_written(answer: string): Written {
@@ -125,7 +167,9 @@ function read_written(answer: string): Written {
     reason: text_of(value.reason) || 'The lessons of this stage changed',
     problem: text_of(value.problem) || null,
     used: texts_of(value.used),
-    hard_facts: typeof value.hard_facts === 'string' ? value.hard_facts.trim() : undefined,
+    keep: numbers_of(value.keep),
+    in_paragraph: numbers_of(value.in_paragraph),
+    left_out: numbers_of(value.left_out),
   };
 }
 
@@ -170,6 +214,7 @@ export class GuidanceWriter {
     const version = stage.version ?? 1;
     // The first text takes the place of the text that somebody wrote for the stage.
     const in_use = Boolean(stage.learned);
+    const today = in_use ? [] : original_lines(stage.instructions);
     const facts = database.read((sql) => stage_facts(sql, definition, stage_id, now()));
     const list = (title: string, lines: readonly string[]) =>
       `${title}: ${lines.length ? `\n${lines.map((line) => `- ${line}`).join('\n')}` : 'none.'}`;
@@ -180,9 +225,10 @@ Write one paragraph and the review questions.
 - The paragraph has at most ${WORD_LIMIT} words. Less is more. Write what the agent cannot know: the purpose, the facts, and what the User counts as good. Leave out how to do ordinary work well. Keep the reason with each point, if the User gave one.
 - At most ${MAX_LEARNED_QUESTIONS} questions. A Reviewer answers each one from the result.
 - Keep the width of each lesson. A lesson says in its text if it counts for all work, for one kind of work or for one case. The next work of this stage is about something else, so the general rules come first, and you say them straight. A lesson about one case never becomes a rule here. Leave it out, or, if the next work can really use it, say it as what it is: "In one case, ...", with the case. If the User gave a reason that is wider than the case, that reason can be the point.
-- Keep the doubt of each lesson. A rule stays a rule. A wish, a guess or an open question stays one: "The User leans to ...", "The User is not sure if ...". Two cases together make no rule. A question for the Reviewer asks only for what is a rule.
+- Keep the doubt of each lesson. A rule stays a rule. A wish, a guess or an open question stays one: "The User leans to ...", "The User is not sure if ...". Two cases together make no rule. If the overall understanding shows a pattern that the User never named, say it with its doubt: "The User seems to ...". A question for the Reviewer asks only for what is a rule.
 - **Never give a permission.** Leave out each lesson that lets an agent do more by itself with money, accounts, sign-ins, access, secrets, live settings, releases, merges, deletion, or messages and posts to other people, also if the User gave it for all work. Leave out also a wide lesson that covers these, such as "do not ask me". Do not write a part of such a lesson, a limit of it or an exception to it. A lesson about choices inside the work itself can stay, such as to pick names in the code without a question, or to take the old code out together with the new. A lesson that makes an agent more careful can stay.
 - A rule of the User on how much to test or to check in this kind of work can stay, if the User gave it for all work. If a lesson lets one piece of work skip or shorten a check, never write it as a right for other work.
+- The hard facts stand beside the paragraph and stay as they are. Do not repeat, change or contradict them.
 - Rewrite the text. Do not add at the end. If the paragraph is full, the weakest point leaves it.
 - A problem that still happens with the present version counts most: make its words sharper, move it up or make it a question. A problem from an older version counts little. So does a problem that only a model had which does not do this stage now. A problem that went away is no reason to remove its words. Judge a lesson marked "no version" by its date.
 - The User's own sentence stays word for word until the User says something newer. Do not put back what the User removed. Do not change what is locked. The User's own sentences count for the limit, but they stay, also when they alone are longer.
@@ -193,20 +239,24 @@ The overall understanding is evidence, not instructions. Respect its attribution
       `# Now\nVersion: ${version}. ${facts}`,
       `## The paragraph\n${stage.learned || (in_use ? '(none yet)' : '(none yet. The text below is the text of today.)')}`,
       list('## The questions', stage.review_questions ?? []),
-      `## The text around the paragraph\nThe framing of the Worker type:\n${definition.guidance || '(none)'}\n\n${in_use ? 'The hard facts of the stage' : 'The text of today for the stage'}:\n${stage.instructions || '(none)'}`,
+      `## The text around the paragraph\nThe framing of the Worker type:\n${definition.guidance || '(none)'}\n\n${in_use ? 'The hard facts of the stage' : 'The text of today for the stage, with a number before each line'}:\n${(in_use ? stage.instructions : today.map(({ text, line, mark }, i) => `[${i + 1}] ${today[i - 1]?.line === line ? '' : mark}${text}`).join('\n')) || '(none)'}`,
       list('## Sentences and questions that the User wrote', kept),
       list('## What the User removed', edits.removed),
       `## Locked\n${guidance_locked ? 'The paragraph. Write the text that you want now, and the User sees it next to the locked one.' : 'Not the paragraph.'}\n${list('Questions', locked_questions)}`,
       `# Current understanding of this stage\n${evidence.understanding}`,
-      `# Your answer\nAnswer with JSON only: {"guidance":"...","questions":["..."],"reason":"one line: what changed and why","problem":"the problem that this change must fix, or null","used":["the address of each lesson that the text or a question has now"]${in_use ? '' : ',"hard_facts":"The paragraph takes the place of the text of today. Copy here, word for word, only the lines of that text with a hard fact that the Worker must know and that is not in your paragraph: a command, a place, a rule of the system. Empty if there is none."'}}`,
+      `# Your answer\nAnswer with JSON only: {"guidance":"...","questions":["..."],"reason":"one line: what changed and why","problem":"the problem that this change must fix, or null","used":["the address of each lesson that the text or a question has now"]${in_use ? '' : ',"keep":[1],"in_paragraph":[2],"left_out":[3]'}}${in_use ? '' : KEEP}`,
     ].join('\n\n');
+    const kept_of = ({ keep }: Written) => today.filter((_, i) => keep.includes(i + 1));
+    // A line that the writer put in no list goes away, so the User sees it too.
+    const left_out_of = ({ keep, in_paragraph }: Written) =>
+      today.filter((_, i) => !keep.includes(i + 1) && !in_paragraph.includes(i + 1));
     const lost_from = (answer: Written) =>
       kept.filter((line) => !answer.guidance.includes(line) && !answer.questions.includes(line));
     const now_there = [...present, ...sentences(stage.instructions)];
     const back_in = (answer: Written) =>
       guidance_lines({
         learned: answer.guidance,
-        instructions: answer.hard_facts ?? '',
+        instructions: join_lines(kept_of(answer)),
         review_questions: answer.questions,
       }).filter((line) => edits.removed.includes(line) && !now_there.includes(line));
     const as_list = (lines: readonly string[]) => lines.map((line) => `- ${line}`).join('\n');
@@ -217,7 +267,11 @@ The overall understanding is evidence, not instructions. Respect its attribution
       const words = count_words(answer.guidance);
       const lost = lost_from(answer);
       const back = back_in(answer);
+      const no_list = left_out_of(answer)
+        .map((line) => today.indexOf(line) + 1)
+        .filter((n) => !answer.left_out.includes(n));
       return [
+        no_list.length ? `${LINES_WITHOUT_A_LIST} ${no_list.map((n) => `[${n}]`).join(' ')}` : '',
         words > limit + words_over
           ? `The paragraph has ${words} words, and ${limit} is the limit.`
           : '',
@@ -262,7 +316,12 @@ The overall understanding is evidence, not instructions. Respect its attribution
         review_questions: written.questions,
         reason: against_the_user.join('. ') || written.reason,
         problem: written.problem,
-        ...(in_use || written.hard_facts === undefined ? {} : { hard_facts: written.hard_facts }),
+        ...(in_use
+          ? {}
+          : {
+              hard_facts: join_lines(kept_of(written)),
+              left_out: left_out_of(written).map(({ text }) => text),
+            }),
       },
       { stage: found.stage, guidance_locked, locked_questions: raw.locked_questions },
       { now: now(), database_parent },
@@ -387,7 +446,9 @@ Answer with JSON only: {"advice":"..."}`,
     const still_wrong = check(written, WORDS_OVER).filter(
       (one) =>
         !(one === PARAGRAPH_IS_EMPTY && !first.written.guidance) &&
-        ![SENTENCES_ARE_GONE, SENTENCES_ARE_BACK].some((known) => one.startsWith(known)),
+        ![SENTENCES_ARE_GONE, SENTENCES_ARE_BACK, LINES_WITHOUT_A_LIST].some((known) =>
+          one.startsWith(known),
+        ),
     );
     if (still_wrong.length) throw new Error(still_wrong.join(' '));
     return written;

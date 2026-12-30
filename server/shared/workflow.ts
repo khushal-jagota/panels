@@ -135,6 +135,8 @@ export interface WaitingGuidance {
   readonly problem: string | null;
   /** What stays of the text of today, word for word, when the User says yes. */
   readonly hard_facts?: string;
+  /** The lines of the text of today that go away with the yes, word for word. */
+  readonly left_out?: readonly string[];
 }
 export interface StageLearning {
   /** The memory does not change what is locked. */
