@@ -22,16 +22,17 @@ export function read_proposal_files(
   context: { database: Database; db_path: string },
   ticket_id: string,
   { field, text }: WorkProposal,
-  media?: Pick<import('./media.ts').Media, 'add' | 'inline' | 'saved'>,
+  media?: import('./media.ts').Media,
 ) {
   const { database, db_path } = context;
+  const review = media?.reviewed.get(field);
   const texts: { path: string; text: string }[] = [];
   const add = (path: string, read: () => Buffer) => {
     const kind = extname(path).toLowerCase();
     try {
       if (TEXTS.has(kind)) {
         const contents = read().toString('utf8');
-        media?.inline(contents);
+        if (review) media?.scan(contents, review + ' in ' + path);
         texts.push({
           path: clean_text(path),
           text: clean_text(proposal_text(contents)),
@@ -50,9 +51,9 @@ export function read_proposal_files(
     const found = database.read((sql) => read_filed_file(sql, db_path, ticket_id, id));
     if (found) {
       saved.add(path);
-      media?.saved.add(path);
+      if (review) media?.saved.add(path);
     }
-    if (found && !('html' in found)) media?.add(path, found.file);
+    if (review && found && !('html' in found)) media?.add(path, found.file, review, text);
     if (found)
       add('html' in found && !extname(path) ? `${path}.html` : path, () =>
         'html' in found ? Buffer.from(found.html) : readFileSync(found.file),

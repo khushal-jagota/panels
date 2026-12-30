@@ -64,6 +64,8 @@ export type Attachment = {
   stored_file_id: string;
   name: string;
   packed?: true;
+  where: string;
+  words: string;
   at: number;
 };
 interface TalkLine extends Line {
@@ -72,8 +74,15 @@ interface TalkLine extends Line {
   readonly question?: Line;
   /** The stage whose proposal is decided with this line. */
   readonly settles?: string;
+  readonly reviewed_field?: string;
 }
-const plain_line = ({ proposal: _, question: __, settles: ___, ...line }: TalkLine): Line => line;
+const plain_line = ({
+  proposal: _,
+  question: __,
+  settles: ___,
+  reviewed_field: _field,
+  ...line
+}: TalkLine): Line => line;
 interface EventRow {
   readonly kind: string;
   readonly payload: string;
@@ -87,7 +96,7 @@ function conversation_lines(
   from = 0,
   until = Number.MAX_SAFE_INTEGER,
   attachments?: Attachment[],
-  shared?: (text: string, at: number) => void,
+  shared?: (text: string, at: number, where: string) => void,
 ): TalkLine[] {
   const rows = sql.all<EventRow & { sequence: number }>(
     `SELECT sequence,kind,payload,created_at FROM conversation_events
@@ -108,17 +117,26 @@ function conversation_lines(
       (event.kind === 'message_to_owner' ||
         (event.kind === 'prompt' && !event.system_generated && speaker(event.sender) === 'user'))
     ) {
+      const where =
+        (event.kind === 'prompt' ? 'From the User' : 'To the User') +
+        ' in message ' +
+        conversation_id +
+        '/' +
+        sequence;
+      const words = message_content_text(event.content);
+      shared?.(words, at, where);
       for (const piece of event.content as MessageContent)
         if (!(piece instanceof MessageText))
           attachments.push({
             conversation_id,
             stored_file_id: piece.stored_file_id,
+            where,
+            words,
             name: piece.file_name || 'image.' + piece.media_type.split('/')[1],
             at,
           });
     }
     if (event.kind === 'message_to_owner') {
-      shared?.(message_content_text(event.content), at);
       if (attachments)
         for (const place of pages_of_event(event).keys())
           attachments.push({
@@ -126,6 +144,8 @@ function conversation_lines(
             stored_file_id: page_file_id({ sequence, place }),
             name: 'message.html',
             packed: true,
+            where: 'To the User in message ' + conversation_id + '/' + sequence,
+            words: message_content_text(event.content),
             at,
           });
     }
@@ -260,6 +280,7 @@ function decision_lines(sql: ReadSql, ticket: Ticket): TalkLine[] {
       : !sent_back && !decisions.slice(index + 1).some((later) => later.field === field);
     return {
       at: row.created_at,
+      reviewed_field: field,
       by: speaker({ kind: row.actor_kind, id: row.actor_id }),
       text: typeof command.message === 'string' ? command.message : '',
       about: `review of ${stage?.label ?? field}, ${is_sent_back ? 'sent back' : 'approved'}`,
@@ -336,7 +357,7 @@ export function read_ticket_work(
   ticket_id: string,
   time_zone: string,
   attachments?: Attachment[],
-  inline?: (text: string) => void,
+  inline?: (text: string, at: number, where: string, field?: string) => void,
 ): Work {
   const ticket = read_ticket(sql, ticket_id);
   const { workflow, worker_type, field_values } = ticket;
@@ -358,21 +379,35 @@ export function read_ticket_work(
     const id = stage_id ?? steps.findLast(({ opened_at }) => opened_at <= at)?.stage;
     return stages.find((stage) => stage.id === id) ?? null;
   };
+  const filed = filed_lines(sql, ticket);
+  const decisions = decision_lines(sql, ticket);
+  for (const decision of decisions) {
+    if (decision.by !== 'user' || !decision.settles) continue;
+    const previous = filed.findLast(
+      (line) => line.at <= decision.at && line.proposal_for === decision.settles,
+    );
+    const text = previous?.text || decision.proposal;
+    if (text)
+      inline?.(
+        text,
+        decision.at,
+        decision.about!,
+        text === decision.proposal ? decision.reviewed_field : undefined,
+      );
+  }
   const lines: TalkLine[] = [
     ...clean_record(
-      filed_lines(sql, ticket).map((line) => {
-        inline?.(line.text);
+      filed.map((line) => {
         return { ...line, text: proposal_text(line.text) };
       }),
     ),
     ...conversations.flatMap(({ conversation_id }) =>
       conversation_lines(sql, conversation_id, 'worker', 0, undefined, attachments, inline),
     ),
-    ...clean_record(decision_lines(sql, ticket)),
+    ...clean_record(decisions),
   ].sort((a, b) => a.at - b.at);
   const proposals = workflow.stages.flatMap(({ gating_field: field, label, id, version }) => {
     const text = field === null ? undefined : field_values[field];
-    if (text) inline?.(text);
     return text
       ? [
           clean_record({
@@ -513,7 +548,7 @@ export function read_day_work(
   date: string,
   time_zone: string,
   attachments?: Attachment[],
-  inline?: (text: string) => void,
+  inline?: (text: string, at: number, where: string, field?: string) => void,
 ): Work {
   const { from, until } = day_bounds(date, time_zone);
   const own: Speaker = manager_id === CHIEF_ID ? 'boss' : 'manager';
@@ -528,8 +563,8 @@ export function read_day_work(
         from - EARLIER_SECONDS,
         until,
         attachments,
-        (text, at) => {
-          if (at >= from) inline?.(text);
+        (text, at, where) => {
+          if (at >= from) inline?.(text, at, where);
         },
       ),
     )

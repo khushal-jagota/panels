@@ -114,7 +114,7 @@
       {#if view.learning.set_aside > 0 || view.learning.first_removal}
         <SettingsSection first={!view.problem}>
           {#if view.learning.set_aside > 0}
-            <SettingsRow label={view.learning.set_aside === 1 ? "One piece of learning failed" : `${view.learning.set_aside} pieces of learning failed`} description="Regular Staff tried five times. Nothing is lost." rowId="memory:set-aside" error={errorOf("notes")}>
+            <SettingsRow label={view.learning.set_aside === 1 ? "One piece of learning failed" : `${view.learning.set_aside} pieces of learning failed`} description={view.learning.missing_poppler ? "A PDF is waiting. Install Poppler on the home machine (poppler-utils on Ubuntu or brew install poppler on Mac), then choose Try again." : "Regular Staff tried five times. Nothing is lost."} rowId="memory:set-aside" error={errorOf("notes")}>
               {#snippet control()}<Button disabled={trying} onclick={() => void send("notes")}>Try again</Button>{/snippet}
             </SettingsRow>
           {/if}

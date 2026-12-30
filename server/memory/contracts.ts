@@ -221,6 +221,7 @@ export interface LearningView {
   readonly waiting: number;
   /** Work that failed five times. */
   readonly set_aside: number;
+  readonly missing_poppler?: boolean;
   /** The list of the first removal of weak ideas, while it waits for the yes of the User. */
   readonly first_removal: string | null;
 }
