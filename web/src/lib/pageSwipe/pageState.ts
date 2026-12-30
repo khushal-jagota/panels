@@ -1,3 +1,5 @@
+import { pageScroll } from "./pagePlace.svelte";
+
 /** Every kind of dialog and menu, whatever element draws it. A tooltip or a hover preview is not one. */
 const LAYER = "dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true'], [role='menu'], :popover-open:not([role='tooltip'], [data-tooltip], .rail-hover-panel)";
 export const layerIsOpen = () => [...document.querySelectorAll(LAYER)].some((layer) => layer.checkVisibility({ visibilityProperty: true }));
@@ -22,6 +24,12 @@ export function pageLoads(page: HTMLElement, conversation = false): boolean {
   if (page.querySelector("[data-page-body-waiting]")) return true;
   if (conversation) return !page.querySelector("[data-conversation-dock-state='opened']") ||
     !!page.querySelector("[data-conversation-pane] [aria-busy='true']");
-  if (page.querySelector("[data-page-scroll]")) return false;
+  // The outer module can finish before the inner page mounts. Only loaders
+  // inside the reading area can change its height. The hidden dock cannot.
+  const reading = pageScroll(page);
+  if (reading) {
+    if (reading.classList.contains("skeleton-content") && !reading.firstElementChild) return true;
+    return !!reading.querySelector(".skeleton-region[aria-busy='true']");
+  }
   return !!page.querySelector(".skeleton-region--fill[aria-busy='true'], [data-review-loaded='false']");
 }
