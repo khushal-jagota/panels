@@ -20,6 +20,7 @@ import {
   LINKS_FOLDER,
   MODEL_FOLDER,
   guided_stages,
+  stage_address,
   stage_folder,
   type_folder,
 } from './instructions.ts';
@@ -142,7 +143,7 @@ export class GuidanceWriter {
     this.#context = context;
   }
   /** False when somebody changed the stage while the model wrote. Then nothing is saved. */
-  async rewrite_stage(worker_type: string, stage_id: string): Promise<boolean> {
+  async rewrite_stage(worker_type: string, stage_id: string, replace = false): Promise<boolean> {
     const { database, pages, now, database_parent } = this.#context;
     const found = this.#find(worker_type, stage_id);
     if (found === null) return true;
@@ -154,10 +155,14 @@ export class GuidanceWriter {
     const lessons = await pages.read(
       await pages.list('lesson', `lessons/${type_folder(worker_type)}/${stage_folder(stage_id)}/`),
     );
-    const taste = await pages.read(
-      (await pages.list('taste', 'taste/')).filter((s) => !s.startsWith(LINKS_FOLDER)),
+    const evidence = await stage_evidence(
+      this.#context,
+      worker_type,
+      stage_id,
+      lessons,
+      replace,
+      newest_pages_that_fit,
     );
-    const evidence = await stage_evidence(this.#context, worker_type, stage_id, lessons, taste);
     if (!evidence) return true;
     const edits = edits_of_the_user(versions);
     const present = [...sentences(stage.learned ?? ''), ...(stage.review_questions ?? [])];
@@ -303,7 +308,7 @@ Answer with JSON only: {"advice":"..."}`,
     const { versions, guidance_locked, locked_questions } = learning.stages[stage_id]!;
     const date = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
     await pages.write(
-      `guidance/${type_folder(worker_type)}/${stage_folder(stage_id)}`,
+      stage_address(worker_type, stage_id),
       await cleaned(
         render_page(
           {
@@ -428,6 +433,7 @@ export const general_pages = async (pages: LearnedPages) => pages.read(await gen
 export function newest_pages_that_fit(
   pages: readonly LearnedPage[],
   own_words: OwnWordsOf,
+  included_slugs?: string[],
 ): string {
   let left = ALL_PAGES_CHARACTERS;
   const included: string[] = [];
@@ -441,6 +447,7 @@ export function newest_pages_that_fit(
     if (left < 0) break;
     if (page.length < text.length) shortened++;
     included.push(page);
+    included_slugs?.push(slug);
   }
   const omitted = pages.length - included.length;
   if (omitted || shortened) console.warn('Memory guidance pages', { omitted, shortened });
