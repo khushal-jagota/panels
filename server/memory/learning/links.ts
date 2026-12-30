@@ -15,7 +15,7 @@ import type { ConnectionOperations } from '../../connections/service.ts';
 import { is_record } from '../../core/records.ts';
 import { run_command } from '../command.ts';
 import { local_time } from '../night.ts';
-import { clean_text, clean_text_async } from '../secrets.ts';
+import { clean_text, clean_text_async, is_secret_clean_async } from '../secrets.ts';
 import { written_after } from './answered.ts';
 import type { Piece, Work } from './contracts.ts';
 import { cut } from './json_question.ts';
@@ -278,11 +278,6 @@ async function extract_pdf_text(
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}
-
-async function is_secret_clean_async(text: string): Promise<boolean> {
-  const cleaned = await clean_text_async(text);
-  return cleaned === text && !/\[secret removed\]|<REDACTED:/i.test(cleaned);
 }
 
 async function sanitize_outcome_async(outcome: LinkFetchOutcome): Promise<LinkFetchOutcome> {
