@@ -632,8 +632,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     },
   );
   app.get('/review', async () => services.database.read(review_body));
-  app.get('/review/message-positions', async () =>
-    services.database.read(review_message_positions),
+  app.get<{ Params: { kind: string; id: string } }>(
+    '/review/message-positions/:kind/:id',
+    async ({ params }) =>
+      // Short read: one card by the owner index and one indexed last message per unread conversation.
+      services.database.read((sql) => review_message_positions(sql, params.kind, params.id)),
   );
   app.get('/review/queue', async () => services.database.read(read_review_queue));
   app.get<{ Params: { conversation_id: string }; Querystring: { from?: string } }>(

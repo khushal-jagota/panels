@@ -17,7 +17,7 @@ const reads = new Set([
   '/api/resource-body',
   '/api/review',
   '/api/review/queue',
-  '/api/review/message-positions',
+  '/api/review/message-positions/:kind/:id',
   '/api/review/unanswered-messages/:conversation_id',
   '/api/review-skips',
   '/api/attention/summary',

@@ -248,15 +248,20 @@
   });
   const shownNow = $derived(now.shown);
   const currentPage = $derived(now.page);
+  const currentCard = $derived(currentPage?.card ?? null);
+  const currentItem = $derived<ReviewItem | null>(currentCard?.item ?? null);
   const visitKey = $derived(currentPage?.card.key);
   const visitStart = $derived(currentPage?.visibleSince);
   $effect.pre(() => {
     const key = visitKey, start = visitStart;
-    if (!key || start == null || key === "claims") return;
+    if (!key || start == null) return;
+    const owner = untrack(() => currentItem);
+    if (!owner || owner.review_item_type === "claims") return;
     const controller = new AbortController();
     const { signal } = controller;
     // Start before paint. A late answer belongs only to this visible visit.
-    void fetchJson<Record<string, number>>("/api/review/message-positions", { signal, cache: "no-store" })
+    const path = `/api/review/message-positions/${owner.owner_kind}/${encodeURIComponent(owner.owner_id)}`;
+    void fetchJson<Record<string, number>>(path, { signal, cache: "no-store" })
       .catch(() => ({}))
       .then(positions => {
         if (!signal.aborted && heldPage?.card.key === key && heldPage.visibleSince === start) {
@@ -265,8 +270,6 @@
       });
     return () => controller.abort();
   });
-  const currentCard = $derived(currentPage?.card ?? null);
-  const currentItem = $derived<ReviewItem | null>(currentCard?.item ?? null);
   const showFinal = $derived(queueLoaded && !landing && shownNow.kind === 'end');
   $effect.pre(() => {
     const { shown: next, page } = now;
