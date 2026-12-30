@@ -667,28 +667,22 @@
 
   let rootElement = $state<HTMLElement | null>(null);
   let cardScroll = 0;
-  $effect.pre(() => { void viewKey; cardScroll = 0; });
-  // The key can open the task before the browser delivers the last scroll event.
-  $effect(() => {
-    const save = () => {
-      const card = rootElement?.querySelector("[data-deck-place]:not(:has([data-deck-leaving])) [data-deck-scroll]");
-      if (card) cardScroll = card.scrollTop;
-    };
-    window.addEventListener("page-leave", save);
-    return () => window.removeEventListener("page-leave", save);
-  });
-  let stopReturn: (() => void) | null = null;
   let lastView: string | null = null;
   $effect(() => {
     if (viewKey === 'none') return;
-    untrack(() => {
-      stopReturn?.();
-      stopReturn = back?.place.scroll && lastView === null && viewKey === back.place.card?.key ? placeReview(rootElement!, back.place.scroll) : null;
-      lastView = viewKey;
-    });
+    const top = lastView === null && viewKey === back?.place.card?.key ? back.place.scroll : 0;
+    lastView = viewKey;
+    cardScroll = 0;
+    const position = placeReview(rootElement!, top);
+    // The shortcut can leave before the browser delivers the last scroll event.
+    const save = () => { cardScroll = position.read(); };
+    window.addEventListener("page-leave", save);
+    return () => {
+      window.removeEventListener("page-leave", save);
+      position.stop?.();
+    };
   });
   onDestroy(() => {
-    stopReturn?.();
     moveOldNotes(oldVersions);
     leaveReview({ shown: shownNow, card: currentCard, scroll: cardScroll, pass, passKeys, skippedInVisit, page: currentPage, proposalTexts }, keptHere);
   });

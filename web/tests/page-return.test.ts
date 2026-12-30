@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { tick } from "svelte";
 import { expect, it, vi } from "vitest";
-import { createArrival } from "../src/lib/pageMove/arrival";
+import { createArrival, placeReview } from "../src/lib/pageMove/arrival";
 
 it("restores only the last request and yields to the reader during a slow return", async () => {
   const page = document.createElement("main");
@@ -33,6 +33,13 @@ it("restores only the last request and yields to the reader during a slow return
   await tick();
   expect(scroll.scrollTop).toBe(75);
   expect(uncover).toHaveBeenCalledTimes(2);
+
+  page.innerHTML = '<div data-deck-place><div data-deck-scroll><div data-review-loaded="false"></div></div></div>';
+  const position = placeReview(page, 300);
+  await tick();
+  expect(position.read()).toBe(300);
+  window.dispatchEvent(new WheelEvent("wheel", { deltaY: 50 }));
+  expect(position.read()).toBe(0);
 });
 
 it("waits for the Manager and its lower content before clamping a return", async () => {

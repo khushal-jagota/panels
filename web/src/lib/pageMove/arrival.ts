@@ -81,10 +81,13 @@ function restore(scroll: Element | null, top: number, loading: boolean): boolean
 }
 
 export function placeReview(root: HTMLElement, top: number) {
-  return place(root, () => {
-    const card = root.querySelector("[data-deck-scroll]");
+  const active = () => root.querySelector("[data-deck-place]:not(:has([data-deck-leaving])) [data-deck-scroll]");
+  const stop = top ? place(root, () => {
+    const card = active();
     return restore(card, top, !card || !!card.querySelector("[aria-busy='true'], [data-review-loaded='false']"));
-  }, () => {});
+  }, () => {}) : null;
+  // Leaving a short card again must not replace the target with a clamped position.
+  return { stop, read: () => stop && stopPlacement === stop ? top : active()?.scrollTop ?? 0 };
 }
 
 export function scrollToBlock(root: HTMLElement, id: string, done: () => void) {
