@@ -1,8 +1,9 @@
 <script lang="ts">
+  import SourceArchive from "./SourceArchive.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import type { MemoryAccount } from "../../../../server/memory_sources/contracts";
   import { signInAgain } from "../../lib/connections/connect";
-  import { changeSources, connectSource, costOf, COULD_NOT_READ, failedItems, FIRST_OFFERED, OFFERED, signInWithoutKey, WHAT_IT_LEARNS } from "../../lib/memory/sources";
+  import { summaryFallback, changeSources, connectSource, costOf, COULD_NOT_READ, failedItems, FIRST_OFFERED, OFFERED, signInWithoutKey, WHAT_IT_LEARNS } from "../../lib/memory/sources";
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
@@ -69,7 +70,7 @@
       {:else}
         <SettingsSwitchRow label={account.service_name} switchLabel={`Learn from ${account.service_name}${account.name ? `, ${account.name}` : ""}`} {lead} rowId={`memory:${account.account_id}`}
           checked={account.learns} save={learns => changeSources({ account_id: account.account_id, learns })}>
-          {#snippet description()}{@const about = [account.unreadable && COULD_NOT_READ, failedItems(account), costOf(account.service)].filter(Boolean).join(" ")}{account.name ?? ""}{#if (account.channels !== null || account.service === "googlecalendar") && account.learns}{account.name ? ", " : ""}<ChannelsButton {account} />{/if}{#if about}{account.name || (account.channels !== null || account.service === "googlecalendar") ? ". " : ""}{about}{/if}{/snippet}
+          {#snippet description()}{@const about = [account.unreadable && COULD_NOT_READ, failedItems(account), summaryFallback(account), costOf(account.service)].filter(Boolean).join(" ")}{account.name ?? ""}{#if (account.channels !== null || account.service === "googlecalendar") && account.learns}{account.name ? ", " : ""}<ChannelsButton {account} />{/if}{#if about}{account.name || (account.channels !== null || account.service === "googlecalendar") ? ". " : ""}{about}{/if}{" "}<SourceArchive source={account.account_id} name={account.name ?? account.service_name} />{/snippet}
         </SettingsSwitchRow>
       {/if}
     {/each}
