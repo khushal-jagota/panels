@@ -75,9 +75,21 @@
       asks the list for packages when you open them. The packages page of this site asks
       the list too.</p>
 
+    <h2>Our push service</h2>
+    <p>If your home has no Apple key of its own, its iPhone notifications go through our
+      push service at Cloudflare. It cannot read their words. It sees which phone gets one,
+      when, its size and if it is urgent, and the numbers on the Lock Screen card.</p>
+    <p>The service keeps no notifications. It keeps the tokens with which Apple reaches your
+      iPhone, and daily counts of what it sent. We delete the tokens when the app removes them,
+      or after 90 days without use, and the counts after a day. The restore history of our
+      database at Cloudflare can still hold them for up to 30 days after that.</p>
+    <p>When your iPhone asks the service to confirm it and Apple refuses, we keep a hash of
+      your network address in memory for at most one hour, only to limit such requests.
+      We never write it to a log or a database.</p>
+
     <h2>Website and support</h2>
-    <p>Cloudflare hosts this site and the list of packages. Cloudflare processes
-      visitor IP addresses for delivery and security.
+    <p>Cloudflare hosts this site, the list of packages and the push service. Cloudflare
+      processes the IP addresses that reach them, for delivery and security.
       See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</p>
     <p>For support or privacy questions, use
       <a href="https://github.com/regularstaff/regular-staff/issues">Regular Staff on GitHub Issues</a>.
