@@ -1,3 +1,4 @@
+import { Worker } from 'node:worker_threads';
 import { providers } from './gitleaks.ts';
 
 const REMOVED = '[secret removed]';
@@ -60,7 +61,7 @@ const field_name = new RegExp('^' + label.source + '$', 'i');
 const assignment = new RegExp(
   '(' +
     label.source +
-    String.raw`["']?\s{0,16}(?::|=(?!=|>)|\bis\b|['’]s\b)\s{0,16})(?:"([^"\n]{1,512})"|'([^'\n]{1,512})'|([^\s"'<>;,]{1,512}))`,
+    String.raw`["']?\s*(?::|=(?!=|>)|\bis\b|['’]s\b)\s*)(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"'<>;,]+))`,
   'gi',
 );
 function literal(value: string): boolean {
@@ -122,87 +123,164 @@ function clean_url(url: string): string {
     return REMOVED + (url.match(/[.,;!?)\]]+$/)?.[0] ?? '');
   return url.replace(/\/\/[^/?#@\s:]+:[^/?#@\s]+@/, '//' + REMOVED + '@');
 }
-function clean_text_body(text: string): string {
-  const result = text
-    .replace(/\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s<>"'\x60]{1,2048}/gi, clean_url)
-    .replace(/([?&#](?:code|state|key)=)[^&#\s"'<>]{12,512}/gi, '$1' + REMOVED)
-    .replace(
-      /\b(Bearer|Authorization:[ \t]{0,8}Basic)([ \t]{1,16})[\w+./~=-]{8,2048}/gi,
+
+const HAS_LABEL_WORD = /(?:key|token|pass|pwd|pw|secret)/i;
+
+export function clean_text(text: string): string {
+  let result = remove_private_key_blocks(text);
+  if (result.includes('://')) {
+    result = result.replace(/\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s<>"'\x60]+/gi, clean_url);
+  }
+  if (result.includes('=')) {
+    result = result.replace(/([?&#](?:code|state|key)=)[^&#\s"'<>]{12,}/gi, '$1' + REMOVED);
+  }
+  if (/bearer|basic/i.test(result)) {
+    result = result.replace(
+      /\b(Bearer|Authorization:[ \t]*Basic)([ \t]+)[\w+./~=-]{8,}/gi,
       '$1$2' + REMOVED,
-    )
-    .replace(
-      /\b(ak_[\w-]{8,256}|(?:sk|pk|rk|whsec|sess)[_-][\w-]{16,256}|tskey-[\w-]{12,256}|\d{5,16}:A[\w-]{34})/g,
-      REMOVED,
-    )
-    .replace(
-      /(\buser[ \t]{1,16}\S{1,128}[ \t]{1,16}pass[ \t]{1,16}|(?<![\w.+/@-])[\w.+-]{1,64}@(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}(?:[ \t]{0,8}[:|,;/–—-][ \t]{0,8}|[ \t]{1,16}))([^\s,;]{1,256})/gi,
+    );
+  }
+  result = result.replace(
+    /\b(ak_[\w-]{8,}|(?:sk|pk|rk|whsec|sess)[_-][\w-]{16,}|tskey-[\w-]{12,}|\d{5,16}:A[\w-]{34})/g,
+    REMOVED,
+  );
+  if (result.includes('@') || /pass/i.test(result)) {
+    result = result.replace(
+      /(\buser[ \t]+\S+[ \t]+pass[ \t]+|(?<![\w.+/@-])[\w.+-]{1,64}@[\w.-]+\.[a-z]{2,}(?:[ \t]*[:|,;/–—-][ \t]*|[ \t]+))([^\s,;]+)/gi,
       (all, prefix, value) => (password(value) ? prefix + REMOVED : all),
-    )
-    .replace(assignment, assignment_text)
-    .replace(
-      /((?<!\[)\b(?:(?:password|pw)\s{1,8}for\s{1,8}(?:[\w.-]{1,64}[ \t]{1,8}){1,4}is|api[ _-]?key|key|password|pw|passwd|passphrase|token|secret)["'\x60*]{0,6}\s{1,16}(?:(?:is|was)\s{1,16}|for\s{1,8}(?:[\w.-]{1,64}[ \t]{1,8}){0,3}[\w.-]{1,64}:\s{0,16})?["'\x60*]{0,6})([^\s"'\x60,;<>]{1,256})/gi,
-      (all, prefix, value) => {
-        if (/^[a-z]+[.:,?)]$/i.test(value)) return all;
-        return literal(value) && (password(value) || /^\d{6,}$|^[\w-]{16,}$/.test(value))
-          ? prefix + REMOVED
-          : all;
-      },
-    )
-    .replace(
-      /(\buse\s{1,16}["'\x60]?)([^\s"'\x60,;<>]{1,256})(?=["'\x60]?\s{1,16}as\s{1,16}(?:the\s{1,16})?password\b)/gi,
+    );
+  }
+  if (HAS_LABEL_WORD.test(result)) {
+    result = result
+      .replace(assignment, assignment_text)
+      .replace(
+        /((?<!\[)\b(?:(?:password|pw)\s+for\s+(?:[\w.-]+[ \t]+){1,4}is|api[ _-]?key|key|password|pw|passwd|passphrase|token|secret)["'\x60*]*\s+(?:(?:is|was)\s+|for\s+(?:[\w.-]+[ \t]+){0,3}[\w.-]+:\s*)?["'\x60*]*)([^\s"'\x60,;<>]+)/gi,
+        (all, prefix, value) => {
+          if (/^[a-z]+[.:,?)]$/i.test(value)) return all;
+          return literal(value) && (password(value) || /^\d{6,}$|^[\w-]{16,}$/.test(value))
+            ? prefix + REMOVED
+            : all;
+        },
+      );
+  }
+  if (/password/i.test(result)) {
+    result = result.replace(
+      /(\buse\s+["'\x60]?)([^\s"'\x60,;<>]+)(?=["'\x60]?\s+as\s+(?:the\s+)?password\b)/gi,
       (all, prefix, value) =>
         literal(value) && (password(value) || /^\d{6,}$/.test(value)) ? prefix + REMOVED : all,
-    )
-    .replace(/\b[A-Za-z0-9_-]{18,512}\b/g, (value) =>
-      /[a-z]/.test(value) &&
-      /[A-Z]/.test(value) &&
-      /\d/.test(value) &&
-      !/^[a-f0-9]+$|^[a-f0-9-]{36}$/i.test(value)
-        ? REMOVED
-        : value,
     );
+  }
+  result = result.replace(/\b[A-Za-z0-9_-]{18,}\b/g, (value) =>
+    /[a-z]/.test(value) &&
+    /[A-Z]/.test(value) &&
+    /\d/.test(value) &&
+    !/^[a-f0-9]+$|^[a-f0-9-]{36}$/i.test(value)
+      ? REMOVED
+      : value,
+  );
   return provider_keys(result);
 }
 
-export function clean_text(text: string): string {
-  return clean_text_body(remove_private_key_blocks(text));
+const WORKER_THRESHOLD = 16 * 1024;
+const WORKER_IDLE_MS = 15_000;
+
+interface PendingJob {
+  readonly resolve: (value: string | boolean) => void;
+  readonly reject: (error: Error) => void;
 }
 
-const ASYNC_CLEAN_CHUNK = 64 * 1024;
+let clean_worker: Worker | null = null;
+let clean_worker_idle: ReturnType<typeof setTimeout> | null = null;
+let next_job_id = 1;
+const pending_jobs = new Map<number, PendingJob>();
+
+function schedule_worker_idle(): void {
+  if (clean_worker_idle) {
+    clearTimeout(clean_worker_idle);
+    clean_worker_idle = null;
+  }
+  if (pending_jobs.size > 0 || !clean_worker) return;
+  clean_worker_idle = setTimeout(() => {
+    clean_worker_idle = null;
+    if (pending_jobs.size === 0 && clean_worker) {
+      const w = clean_worker;
+      clean_worker = null;
+      void w.terminate();
+    }
+  }, WORKER_IDLE_MS);
+  clean_worker_idle.unref();
+}
+
+function get_clean_worker(): Worker {
+  if (clean_worker) return clean_worker;
+  const worker = new Worker(new URL('./secrets_worker.ts', import.meta.url), { execArgv: [] });
+  worker.unref();
+  worker.on(
+    'message',
+    (msg: { id: number; ok: boolean; text?: string; safe?: boolean; error?: string }) => {
+      const job = pending_jobs.get(msg.id);
+      if (!job) return;
+      pending_jobs.delete(msg.id);
+      if (msg.ok) {
+        job.resolve(msg.text !== undefined ? msg.text : Boolean(msg.safe));
+      } else {
+        job.reject(new Error(msg.error ?? 'Secret cleaning worker failed'));
+      }
+      schedule_worker_idle();
+    },
+  );
+  const fail_all = (err: Error) => {
+    if (clean_worker === worker) clean_worker = null;
+    if (clean_worker_idle) {
+      clearTimeout(clean_worker_idle);
+      clean_worker_idle = null;
+    }
+    for (const [id, job] of pending_jobs) {
+      pending_jobs.delete(id);
+      job.reject(err);
+    }
+  };
+  worker.on('error', (err) => fail_all(err instanceof Error ? err : new Error(String(err))));
+  worker.on('exit', (code) => {
+    if (pending_jobs.size > 0) fail_all(new Error(`Secret cleaning worker exited (${code})`));
+    if (clean_worker === worker) clean_worker = null;
+  });
+  clean_worker = worker;
+  return worker;
+}
+
+function run_in_worker(op: 'clean' | 'is_clean', text: string): Promise<string | boolean> {
+  if (clean_worker_idle) {
+    clearTimeout(clean_worker_idle);
+    clean_worker_idle = null;
+  }
+  const worker = get_clean_worker();
+  const id = next_job_id++;
+  return new Promise<string | boolean>((resolve, reject) => {
+    pending_jobs.set(id, { resolve, reject });
+    worker.postMessage({ id, op, text });
+  });
+}
 
 /**
- * Yields to the event loop between 64 KB chunks so large fetched web pages never freeze the server
- * while preserving the same redactions as `clean_text`.
+ * Cleans the entire text off the main thread in a Worker thread when large, so the result is
+ * always identical to `clean_text(text)` with zero boundary cuts and without blocking the server.
  */
 export async function clean_text_async(text: string): Promise<string> {
-  if (text.length <= ASYNC_CLEAN_CHUNK) return clean_text(text);
-  const without_pems = remove_private_key_blocks(text);
-  if (without_pems.length <= ASYNC_CLEAN_CHUNK) return clean_text_body(without_pems);
-  const parts: string[] = [];
-  let pos = 0;
-  while (pos < without_pems.length) {
-    let end = Math.min(pos + ASYNC_CLEAN_CHUNK, without_pems.length);
-    if (end < without_pems.length) {
-      // Split at whitespace/newline outside an `=` or `:` assignment continuation.
-      let cut = without_pems.lastIndexOf('\n', end);
-      while (cut > pos + 4096 && /[=:]\s*$/.test(without_pems.slice(Math.max(pos, cut - 4), cut))) {
-        cut = without_pems.lastIndexOf('\n', cut - 1);
-      }
-      if (cut <= pos + 4096) {
-        const sp = without_pems.lastIndexOf(' ', end);
-        if (sp > pos + 4096) cut = sp + 1;
-      } else {
-        cut += 1;
-      }
-      if (cut > pos) end = cut;
-    }
-    parts.push(clean_text_body(without_pems.slice(pos, end)));
-    pos = end;
-    if (pos < without_pems.length) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
+  if (text.length <= WORKER_THRESHOLD) return clean_text(text);
+  return (await run_in_worker('clean', text)) as string;
+}
+
+/**
+ * Returns true only when the whole text contains no secrets or redaction markers, running off
+ * the main thread when large without copying the cleaned string back.
+ */
+export async function is_secret_clean_async(text: string): Promise<boolean> {
+  if (text.length <= WORKER_THRESHOLD) {
+    const cleaned = clean_text(text);
+    return cleaned === text && !/\[secret removed\]|<REDACTED:/i.test(cleaned);
   }
-  return parts.join('');
+  return (await run_in_worker('is_clean', text)) as boolean;
 }
 
 /** Work records and command arguments are JSON. Keep their shape for the next reader. */

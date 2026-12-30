@@ -1,12 +1,13 @@
+import { execFileSync } from 'node:child_process';
 import { createSocket } from 'node:dgram';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { userInfo } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, expect, test } from 'vitest';
-import { clean_text } from '../secrets.ts';
+import { clean_text, clean_text_async } from '../secrets.ts';
 import {
   classify_browser_launch_error,
   ISOLATED_BROWSER_ARGS,
@@ -447,30 +448,57 @@ test('enforces timeout, size limit, and reports true failure reasons', async () 
 });
 
 test('reads PDFs with pdftotext and marks scanned/empty PDFs as no text', async () => {
-  const { port, options } = await stand_in_server((req, res) => {
-    res.writeHead(200, { 'Content-Type': 'application/pdf' });
-    res.end(
-      req.url === '/deck.pdf'
-        ? make_pdf('Slideshow Ad Playbook: three-second hook and crisp caption')
-        : make_pdf(''),
-    );
-  });
-
-  const deck = await fetch_link(`http://files.example.test:${port}/deck.pdf`, options);
-  expect(deck.status).toBe('fetched');
-  if (deck.status === 'fetched') {
-    expect(deck.kind).toBe('pdf');
-    expect(deck.text).toContain('Slideshow Ad Playbook');
-    expect(deck.raw?.ext).toBe('.pdf');
-    expect(deck.raw?.safe).toBe(true);
+  let has_pdftotext = false;
+  try {
+    execFileSync('pdftotext', ['-v'], { stdio: 'ignore' });
+    has_pdftotext = true;
+  } catch {
+    has_pdftotext = false;
   }
+  let fake_bin: string | null = null;
+  if (!has_pdftotext) {
+    fake_bin = join(tmpdir(), `fake-pdftotext-${process.pid}-${Date.now()}`);
+    mkdirSync(fake_bin, { recursive: true });
+    writeFileSync(
+      join(fake_bin, 'pdftotext'),
+      `#!${process.execPath}
+const fs = require('node:fs');
+const pdf = fs.readFileSync(process.argv[3], 'latin1');
+const m = /\\(([^)]*)\\)\\s*Tj/.exec(pdf);
+if (m && m[1]) process.stdout.write(m[1] + '\\n');
+`,
+      { mode: 0o755 },
+    );
+  }
+  try {
+    const { port, options } = await stand_in_server((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/pdf' });
+      res.end(
+        req.url === '/deck.pdf'
+          ? make_pdf('Slideshow Ad Playbook: three-second hook and crisp caption')
+          : make_pdf(''),
+      );
+    });
+    const pdf_opts = fake_bin ? { ...options, path_env: fake_bin } : options;
 
-  const blank = await fetch_link(`http://files.example.test:${port}/scan.pdf`, options);
-  expect(blank).toEqual({
-    status: 'fetch_failed',
-    url: `http://files.example.test:${port}/scan.pdf`,
-    reason: 'no text',
-  });
+    const deck = await fetch_link(`http://files.example.test:${port}/deck.pdf`, pdf_opts);
+    expect(deck.status).toBe('fetched');
+    if (deck.status === 'fetched') {
+      expect(deck.kind).toBe('pdf');
+      expect(deck.text).toContain('Slideshow Ad Playbook');
+      expect(deck.raw?.ext).toBe('.pdf');
+      expect(deck.raw?.safe).toBe(true);
+    }
+
+    const blank = await fetch_link(`http://files.example.test:${port}/scan.pdf`, pdf_opts);
+    expect(blank).toEqual({
+      status: 'fetch_failed',
+      url: `http://files.example.test:${port}/scan.pdf`,
+      reason: 'no text',
+    });
+  } finally {
+    if (fake_bin) rmSync(fake_bin, { recursive: true, force: true });
+  }
 });
 
 test('falls back to a connected account on login wall and enriches batch points as data', async () => {
@@ -839,7 +867,7 @@ test('reads TikTok caption and author from public embed and marks Instagram as l
   });
 });
 
-test('parses a 10 MB page with unclosed tags quickly', () => {
+test('parses a 10 MB page with unclosed tags quickly', async () => {
   const ten_mb_svg = '<svg>'.repeat(2_000_000);
   const start = performance.now();
   const doc = parse_html_document(ten_mb_svg);
@@ -880,7 +908,98 @@ test('parses a 10 MB page with unclosed tags quickly', () => {
   const t_clean = performance.now();
   expect(clean_text(repeated_begin)).toBe(repeated_begin);
   expect(performance.now() - t_clean).toBeLessThan(2000);
-});
+
+  // Point 1: long keys, long spaces, underscore hosts, and deep domains match the whole value
+  // exactly like staging with no part of the key left behind.
+  const long_access = 'TokA9x'.repeat(250); // 1,500 chars
+  const long_quoted_pw = 'My Secret! #42 + '.repeat(42); // > 700 chars with spaces and signs
+  const long_bearer = 'Br7zK9pQ'.repeat(375); // 3,000 chars
+  const jwt_header = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9';
+  const jwt_middle = 'Ab3dEf6hIj9kLmNo'.repeat(94); // 1,504 chars
+  const jwt_sig = 'SigPart9xYz234567890';
+  const long_jwt = `${jwt_header}.${jwt_middle}.${jwt_sig}`;
+  const long_bare = 'Mx9Qa2Zb7'.repeat(78); // 702 mixed chars
+  const pw_val = 'K9#blue-fox!42';
+
+  const long_cases: readonly [string, string, readonly string[]][] = [
+    [
+      'json access_token 1500',
+      `{"access_token":"${long_access}"}`,
+      [long_access.slice(0, 24), long_access.slice(-24)],
+    ],
+    ['quoted password 700+', `password: "${long_quoted_pw}"`, ['My Secret!', '#42 +']],
+    [
+      'Bearer 3000',
+      `Authorization: Bearer ${long_bearer}`,
+      [long_bearer.slice(0, 24), long_bearer.slice(-24)],
+    ],
+    [
+      '3-part token 1500 middle',
+      `token ${long_jwt} end`,
+      [jwt_header, jwt_middle.slice(0, 24), jwt_middle.slice(-24), jwt_sig],
+    ],
+    ['bare key 700', `before ${long_bare} after`, [long_bare.slice(0, 24), long_bare.slice(-24)]],
+    ['password with 40 spaces', `password:${' '.repeat(40)}${pw_val}`, [pw_val]],
+    ['underscore host email + pass', `joe@my_host.example.com : ${pw_val}`, [pw_val]],
+    ['>8 domain parts email + pass', `joe@a.b.c.d.e.f.g.h.i.example.com ${pw_val}`, [pw_val]],
+  ];
+  for (const [label, sample, forbidden] of long_cases) {
+    const cleaned_sync = clean_text(sample);
+    const cleaned_async = await clean_text_async(sample);
+    expect(cleaned_async, label).toBe(cleaned_sync);
+    expect(cleaned_sync, label).toContain('[secret removed]');
+    for (const part of forbidden) {
+      expect(cleaned_sync, `${label} leaked ${part}`).not.toContain(part);
+    }
+  }
+
+  // Point 2: clean_text_async(text) equals clean_text(text) at every boundary position across the
+  // 16 KB worker threshold and 64 KB boundary, both with spaces and with line breaks.
+  const boundary_secret = 'V8_mango-77Qx';
+  const boundary_patterns = [
+    `my password is ${boundary_secret}`,
+    `password: ${boundary_secret}`,
+    `Authorization: Bearer ${boundary_secret}`,
+    `alex@example.org ${boundary_secret}`,
+    `use ${boundary_secret} as the password`,
+  ];
+  for (const sep of [' ', '\n']) {
+    for (const cut of [16 * 1024, 64 * 1024]) {
+      for (const secret_line of boundary_patterns) {
+        const cases: string[] = [];
+        for (let offset = -secret_line.length - 4; offset <= 12; offset += 2) {
+          const pad_len = Math.max(0, cut + offset);
+          cases.push('x'.repeat(pad_len) + sep + secret_line + sep + 'tail');
+        }
+        const cleaned_list = await Promise.all(cases.map((text) => clean_text_async(text)));
+        for (let i = 0; i < cases.length; i++) {
+          const expected = clean_text(cases[i]!);
+          const actual = cleaned_list[i]!;
+          expect(actual).toBe(expected);
+          expect(actual).not.toContain(boundary_secret);
+        }
+      }
+    }
+  }
+
+  // Point 3: fetch_link on a text file with a 1,500-char access_token removes the token from text
+  // AND marks raw.safe = false so the original with the key is never uploaded.
+  const { port: token_port, options: token_opts } = await stand_in_server((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(`{"access_token":"${long_access}"}\nNotes about the API response.`);
+  });
+  const token_res = await fetch_link(
+    `http://docs.example.test:${token_port}/token.txt`,
+    token_opts,
+  );
+  expect(token_res.status).toBe('fetched');
+  if (token_res.status === 'fetched') {
+    expect(token_res.text).toContain('[secret removed]');
+    expect(token_res.text).not.toContain(long_access.slice(0, 24));
+    expect(token_res.text).not.toContain(long_access.slice(-24));
+    expect(token_res.raw?.safe).toBe(false);
+  }
+}, 20_000);
 
 test('blocks action links via clean_text and is_action_url without opening them', async () => {
   const hits: string[] = [];
