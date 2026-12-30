@@ -8,6 +8,8 @@ Setup and Settings → Skills and connections ask the machines for names, descri
 
 A preview shows the instructions and file list. Copy or Bring checks that they still match, reads the supporting files and refuses known key formats. A skill can contain up to 512 KiB. The home keeps the copy in `personal_skills`. Edits and removal affect this copy only. The original does not track it.
 
+In Settings, **Add a skill** also accepts a chosen or dropped SKILL.md, .zip or .skill, a GitHub repository, folder or SKILL.md link, or instructions written here. The home reads archives in memory and uses the GitHub connection for private repositories. It reads GitHub files by their object IDs. The preview lists skipped items and shows the text and files of each chosen skill. Scripts travel with their executable bits and do not run during import. Add saves the reviewed copies together. A replacement needs the saved version that the person saw.
+
 At each start the home checks the standard skills first. If a standard skill has the same name, even with different capitalization, agents get the standard skill. Settings marks the personal copy and keeps it available for reading, editing and removal. A damaged copy stays removable. The home skips it and continues with the other skills. If a copy does not fit in the 1 MiB start message, the home skips it for that start and tries the next copy in name order.
 
 Machines that support personal skills receive their files and executable bits with the next start. A matching local folder stays in place. On the source machine, Codex disables the original shared path for the run while the start includes the copy. A second computer with its own shared copy can still show both.
