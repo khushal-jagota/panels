@@ -207,12 +207,11 @@ it("keeps a refused action in the handoff when renderer replacement aborts its c
   await expect(pending).rejects.toThrow("renderer replaced");
   expect(request).not.toHaveBeenCalled();
   expect(settleRefusedWrite).not.toHaveBeenCalled();
-  // A credential write waits in memory only, because storing it for replay would keep a saved
-  // secret.
+  // A credential or an unchecked skill edit can contain a key.
   vi.mocked(retainRefusedWrite).mockClear();
-  for (const path of ["/api/credentials/requests/r1/save", "/api/credentials", "/api/connections/keys", "/api/connections/sign-ins"]) {
+  for (const path of ["/api/credentials/requests/r1/save", "/api/credentials", "/api/connections/keys", "/api/connections/sign-ins", "/api/personal-skills/notes"]) {
     const secret = new AbortController();
-    const credential = clientFetch(path, { method: "POST", body: "{\"value\":\"secret\"}", signal: secret.signal });
+    const credential = clientFetch(path, { method: path.includes("/personal-skills/") ? "PATCH" : "POST", body: "{\"value\":\"secret\"}", signal: secret.signal });
     await Promise.resolve();
     secret.abort(new Error("renderer replaced"));
     await expect(credential).rejects.toThrow("renderer replaced");

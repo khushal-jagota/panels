@@ -389,7 +389,7 @@ export class PastWork {
         if (current && current.revision !== c.revision)
           await this.#pages.write(c.slug, c.before, { drop_timeline: true });
       } else if (await this.#pages.current(c.slug)) {
-        if (c.slug.startsWith('sources/')) await this.#pages.clear_original(c.slug);
+        if (c.slug.startsWith('sources/notes/')) await this.#pages.clear_original(c.slug);
         await this.#pages.remove(c.slug);
       }
     });
@@ -443,7 +443,7 @@ export class PastWork {
           lines.splice(n, 1);
         }
       c.saved = page.revision;
-      if (c.slug.startsWith('sources/')) {
+      if (c.slug.startsWith('sources/notes/')) {
         const rows = await this.#pages.originals(c.slug);
         require_that(
           p.talks

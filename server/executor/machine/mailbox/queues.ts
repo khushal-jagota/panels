@@ -225,6 +225,7 @@ export class MachineCommandQueues {
     let snapshot: CanonicalCatalogResult | undefined;
     let work_move_result: CommandResult['work_move_result'];
     let preview_result: CommandResult['preview_result'];
+    let discovery_result: CommandResult['discovery_result'];
     let ticket_code_result: CommandResult['ticket_code_result'];
     let mac_sources_result: CommandResult['mac_sources_result'];
     let finished = false;
@@ -233,20 +234,24 @@ export class MachineCommandQueues {
     const { runner, catalog, journal } = this.dependencies;
     try {
       if (!runner.admission_stopped) {
-        const operation = command.preview_request
-          ? 'Open preview'
-          : command.mac_sources_request
-            ? 'Connect messages and contacts'
-            : command.ticket_code_request
-              ? 'Read the code of a Ticket'
-              : command.work_move_request
-                ? 'Inspect work move'
-                : command.backend_request
-                  ? command.backend_request.operation.replaceAll('_', ' ')
-                  : 'List models';
+        const operation = command.discovery_request
+          ? 'Read personal skills'
+          : command.preview_request
+            ? 'Open preview'
+            : command.mac_sources_request
+              ? 'Connect messages and contacts'
+              : command.ticket_code_request
+                ? 'Read the code of a Ticket'
+                : command.work_move_request
+                  ? 'Inspect work move'
+                  : command.backend_request
+                    ? command.backend_request.operation.replaceAll('_', ' ')
+                    : 'List models';
         let reason: string | undefined;
         try {
-          if (command.preview_request != null) {
+          if (command.discovery_request) {
+            discovery_result = await this.dependencies.discover_skills?.(command.discovery_request);
+          } else if (command.preview_request != null) {
             preview_result = (await this.dependencies.previews?.register(
               command.preview_request,
             )) ?? { error: 'Machine code does not support previews.' };
@@ -280,6 +285,7 @@ export class MachineCommandQueues {
         if (
           !snapshot &&
           !preview_result &&
+          !discovery_result &&
           !ticket_code_result &&
           !mac_sources_result &&
           !work_move_result
@@ -294,6 +300,7 @@ export class MachineCommandQueues {
         model_list: null,
         ...(work_move_result === undefined ? {} : { work_move_result }),
         ...(preview_result === undefined ? {} : { preview_result }),
+        ...(discovery_result && { discovery_result }),
         ...(ticket_code_result === undefined ? {} : { ticket_code_result }),
         ...(mac_sources_result === undefined ? {} : { mac_sources_result }),
       };

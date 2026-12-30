@@ -128,7 +128,7 @@ export async function plan_import(
     signal.throwIfAborted();
     const current = await pages.current(slug);
     live.set(slug, current);
-    if (current && slug.startsWith('sources/')) skipped[slug] = 'known';
+    if (current && slug.startsWith('sources/notes/')) skipped[slug] = 'known';
     if (!current) {
       const deleted = await pages.current(slug, true);
       if (deleted && IS_TAKEN_BACK.test(deleted.content)) withdrawn.add(slug);
@@ -137,7 +137,7 @@ export async function plan_import(
   });
   // A deleted destination blocks only the pieces whose own remarks need it.
   for (const [slug, content] of set.pages) {
-    if (skipped[slug] !== 'deleted' || slug.startsWith('sources/')) continue;
+    if (skipped[slug] !== 'deleted' || slug.startsWith('sources/notes/')) continue;
     for (const line of entries(content)) {
       const r = read_remark(line);
       if (r && (!skipped[r.note] || reusable.has(r.note))) {
@@ -155,7 +155,7 @@ export async function plan_import(
     const old = live.get(slug);
     let next = content;
     const added = new Set<string>();
-    if (!slug.startsWith('sources/')) {
+    if (!slug.startsWith('sources/notes/')) {
       const base = set.bases.get(slug);
       const full = old && base === hash(old.content);
       const previous = entries(old?.content ?? '').filter(read_remark);
@@ -181,7 +181,7 @@ export async function plan_import(
         missing.push(line.trim());
         return true;
       });
-      if (native_page(slug)) {
+      if (native_page(slug) || !content.includes(TIMELINE)) {
         const sources = set.links.filter(
           (l) =>
             l.from_page === slug &&

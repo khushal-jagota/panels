@@ -93,7 +93,7 @@ export function checked_set(input: unknown) {
       );
       if (file.base_sha256 !== undefined) {
         check(
-          !slug.startsWith('sources/') &&
+          !slug.startsWith('sources/notes/') &&
             typeof file.base_sha256 === 'string' &&
             /^[a-f0-9]{64}$/.test(file.base_sha256),
         );
@@ -182,7 +182,7 @@ export function checked_set(input: unknown) {
       links.every((l) => pages.has(l.from_page) && pages.has(l.to_page)),
   );
   for (const [slug, content] of pages) {
-    if (slug.startsWith('sources/')) {
+    if (slug.startsWith('sources/notes/')) {
       check(notes.has(slug));
       continue;
     }

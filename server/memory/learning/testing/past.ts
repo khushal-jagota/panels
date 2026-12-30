@@ -120,6 +120,11 @@ function home() {
 }
 
 export async function file_past_work() {
+  const topics = home();
+  await topics.past.preview(manager, invented(2, undefined, false, true));
+  await topics.run();
+  expect(topics.pages.get('wiki/concepts/fruit-0')).toContain('Fresh apples.');
+  expect(topics.pages.get('sources/fruit-1')).toContain('Fresh apples.');
   const { database, past, run, pages, backup, queue, memory, make, extract, imported, raw } =
       home(),
     input = invented();

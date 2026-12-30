@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parentPort } from 'node:worker_threads';
 import { getConnectorAssetDirectory } from '@oomol-lab/open-connector';
-import { PERSONAL_WHATSAPP } from '../../shared/message_replies.ts';
+import { IMESSAGE, PERSONAL_WHATSAPP } from '../../shared/message_replies.ts';
+import { mac_tools } from '../imessage/index.ts';
 import { message_tools } from '../messages/tools.ts';
 import { service_catalog } from '../catalog/index.ts';
 import { service_is_shown } from '../catalog/shown.ts';
@@ -32,15 +33,20 @@ const custom: Provider[] = [circleback.definition, google_contacts.definition].m
     actions,
   }),
 );
-custom.push({
-  service: PERSONAL_WHATSAPP,
-  actions: message_tools.map(({ tool, description, effect, input_schema }) => ({
-    name: tool,
-    description,
-    operationType: effect === 'change' ? 'write' : effect,
-    inputSchema: input_schema,
-  })),
-});
+for (const [service, list] of [
+  [PERSONAL_WHATSAPP, message_tools],
+  [IMESSAGE, mac_tools],
+] as const) {
+  custom.push({
+    service,
+    actions: list.map(({ tool, description, effect, input_schema }) => ({
+      name: tool,
+      description,
+      operationType: effect === 'change' ? 'write' : effect,
+      inputSchema: input_schema,
+    })),
+  });
+}
 function tools(provider: Provider, only: string | null = null): Match[] {
   const actions = provider.actions
     .filter((a) => !only || a.name === only)
