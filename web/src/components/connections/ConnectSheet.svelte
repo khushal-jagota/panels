@@ -1,6 +1,6 @@
 <script lang="ts">
   import MessagesSetup from "./MessagesSetup.svelte";
-  import { IMESSAGE, PERSONAL_WHATSAPP } from "../../../../server/shared/message_replies";
+  import { IMESSAGE, PERSONAL_WHATSAPP, message_service } from "../../../../server/shared/message_replies";
   import { renderSVG } from "uqr";
   import { onDestroy, tick } from "svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -59,7 +59,7 @@
   const title = $derived(other ? "A different account is connected" : phase === "done" ? (again ? `${name} works again` : `${name} is connected`)
     : again ? `Sign in to ${name} again` : request?.service === null ? "Something else" : `Connect ${name}`);
   const line = $derived(other ? `${accounts.data?.accounts.find(item => item.account_id === other)?.name ?? "Another account"} is connected now. ${request?.account?.name ?? "The first one"} still needs a sign-in.`
-    : phase === "done" && request?.service === PERSONAL_WHATSAPP ? "Ask an agent to read a chat or write a reply. Your permissions in Connections control when agents ask before sending."
+    : phase === "done" && message_service(request?.service ?? "") ? "Ask an agent to read a chat or write a reply. Your permissions in Connections control when agents ask before sending."
     : phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
     : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
   const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
