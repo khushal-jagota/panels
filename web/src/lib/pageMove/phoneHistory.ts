@@ -47,7 +47,7 @@ export function replaceAddress(hash: string, view: View = window): void {
   if (stampOf(state)) view.history.replaceState(state, "");
 }
 
-export function createPhoneHistory(view: View, changed: (move: PhoneMove) => void) {
+export function createPhoneHistory(view: View, changed: (move: PhoneMove) => void, dropped = () => {}) {
   const { history, location } = view;
   const write = ({ n, layer, before }: PhonePlace, how: "pushState" | "replaceState") =>
     history[how]({ ...(history.state as object | null), phone: { n, layer, before } }, "");
@@ -64,7 +64,11 @@ export function createPhoneHistory(view: View, changed: (move: PhoneMove) => voi
 
   function stepBack(): void {
     if (step) clearTimeout(step.timer);
-    step = { timer: setTimeout(stepped, STEP_LOST_MS) };
+    const pending = { timer: setTimeout(() => {
+      look();
+      if (step === pending) { goesOut = false; dropped(); stepped(); }
+    }, STEP_LOST_MS) };
+    step = pending;
     history.back();
   }
 
@@ -108,7 +112,7 @@ export function createPhoneHistory(view: View, changed: (move: PhoneMove) => voi
   return {
     get at(): PhonePlace { return at; },
     look,
-    open(layer: PhoneLayer): void {
+    open(layer: PhoneLayer, initial = false): void {
       run(() => {
         if (at.layer === layer || layer === "file" && overFile) return;
         const from = at;
@@ -116,7 +120,7 @@ export function createPhoneHistory(view: View, changed: (move: PhoneMove) => voi
         write(at, "pushState");
         entries = history.length;
         overFile = from.layer === "file" && (layer === "conversation" || layer === "sheet") || overFile && layer === "sheet";
-        changed({ kind: "in", from, to: at, returns: false, slides: true, covers: overFile || layer === "sheet" });
+        changed({ kind: "in", from, to: at, returns: false, slides: !initial, covers: overFile || layer === "sheet" });
       });
     },
     close(layer: PhoneLayer): void { run(() => {

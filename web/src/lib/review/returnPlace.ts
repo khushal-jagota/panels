@@ -1,6 +1,5 @@
 import { get, writable, type Readable } from "svelte/store";
 import type { ReviewMessageItem } from "../navigation/contracts";
-import { listenForUserScroll } from "../workspaceRailInteraction";
 import { finishParts, partsOnPage, type PagePart, type ReviewPage } from "./arrivals";
 import { decisionIdentity, decisions, identityOf } from "./decision";
 import type { TicketDetail } from "../types";
@@ -91,37 +90,4 @@ export function withKeptMessages(cards: WebReviewCard[], kept: KeptMessages | nu
 export function withoutMessages(kept: KeptMessages | null, gone: (message: ReviewMessageItem) => boolean): KeptMessages | null {
   const messages = kept?.messages.filter((message) => !gone(message)) ?? [];
   return !kept || messages.length === kept.messages.length ? kept : messages.length ? { ...kept, messages } : null;
-}
-
-const RETURN_WAIT_MS = 15_000;
-
-/** Scrolls the card to where the owner left it, once it is long enough. It ends when the card has
- *  drawn, or when the owner scrolls or presses. */
-export function scrollBackTo(root: HTMLElement, top: number): () => void {
-  const start = performance.now();
-  let frame = 0, quiet = 0;
-  const stop = () => {
-    cancelAnimationFrame(frame);
-    stopListening();
-    root.removeEventListener("pointerdown", stop);
-  };
-  const stopListening = listenForUserScroll(root, (event) => {
-    // The swipe that brought Review back can still run on sideways.
-    if (event instanceof WheelEvent && Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-    stop();
-  });
-  root.addEventListener("pointerdown", stop);
-  const look = () => {
-    const scroll = root.querySelector("[data-deck-scroll]");
-    quiet = scroll && !scroll.querySelector("[aria-busy='true'], [data-review-loaded='false']") ? quiet + 1 : 0;
-    const drawn = quiet >= 2;
-    if (scroll) {
-      const most = scroll.scrollHeight - scroll.clientHeight;
-      if (drawn || most >= top) scroll.scrollTop = Math.min(most, top);
-    }
-    if (drawn || performance.now() - start > RETURN_WAIT_MS) stop();
-    else frame = requestAnimationFrame(look);
-  };
-  frame = requestAnimationFrame(look);
-  return stop;
 }

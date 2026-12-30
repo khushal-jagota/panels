@@ -45,6 +45,7 @@ struct ReviewMessageCard: View {
             }
         } dock: {
             ReviewMessageDock(item: item, isActive: isActive, decision: decision, actions: actions, onSkip: nil, onResolve: onResolve)
+                .id(ObjectIdentifier(pages))
         }
         .environment(\.pageReply, .review(item, isActive, decision, actions, onResolve))
         .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: item.id)))

@@ -221,6 +221,56 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertEqual(said.text(after: .init(name: "Size", value: "L", words: "l"), named: ""), "Answers:\n- Size: L")
         XCTAssertNil(said.text(after: .init(name: "Size", value: "S", words: "Small"), named: "Pick"))
         KeptAnswers.shared.forget(page.scope)
+
+        // The last step creates all five fields. A script cannot offer the draft or send it.
+        let home = URL(string: "https://panels.test")!
+        let steps = ChatPages()
+        let final = steps.page(link, home: home, in: SealedPage(baseCSS: "", script: ours))
+        final.answersTo = (.chief, APIClient(baseURL: home))
+        final.frame.answersScope = final.scope
+        final.place = .onScreen
+        let question = """
+        <form data-answers><button>Review answers</button></form>
+        <script>
+        addEventListener("message", event => {
+          if (event.source !== parent || event.data?.panels !== "fill") return;
+          const form = document.querySelector("form");
+          for (let i = 1; i <= 5; i++) {
+            const field = document.createElement("input");
+            field.type = "hidden"; field.name = "Reply " + i; field.value = "Keep";
+            form.append(field);
+          }
+          form.querySelector("button").click();
+          form.requestSubmit(form.querySelector("button"));
+          parent.postMessage({kind: "review", review: true}, "*");
+        });
+        </script>
+        """
+        let last = Task { try? await final.frame.run(title: "Replies", holds: .page, theme: .init(isDark: false, colors: [:])) { .init(text: question) } }
+        defer { last.cancel(); KeptAnswers.shared.forget(final.scope) }
+        for _ in 0..<200 where final.frame.answersKind == nil || KeptAnswers.shared.summary(final.scope).count != 5 {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual(final.frame.answersKind, .review)
+        XCTAssertFalse(final.frame.offersForm)
+        XCTAssertEqual(steps.replyRequest, 0)
+        let chat = AnswersScope(server: final.scope.server, owner: .chief, conversationID: link.file.conversation)
+        func reply() -> ReplyAnswers { steps.reply(in: chat, conversationID: link.file.conversation) }
+        XCTAssertTrue(reply().tiles.isEmpty)
+        final.frame.hear(.review)
+        XCTAssertTrue(final.frame.offersForm)
+        XCTAssertEqual(steps.replyRequest, 1)
+        XCTAssertEqual(reply().pages.first?.fields.count, 5)
+        reply().tiles.first?.remove()
+        XCTAssertTrue(reply().tiles.isEmpty)
+        final.frame.hear(.review)
+        XCTAssertEqual(reply().pages.count, 1)
+        final.frame.hear(.interaction(edited: true))
+        XCTAssertFalse(final.frame.offersForm)
+        final.frame.lockedAnswers = []
+        final.frame.hear(.review)
+        XCTAssertFalse(final.frame.offersForm)
+        XCTAssertEqual(steps.replyRequest, 2)
     }
 
     /// Risk: a script of an agent that asks first runs on the phone, or its form does not reach the agent.

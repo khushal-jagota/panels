@@ -16,6 +16,7 @@ import Observation
     @ObservationIgnored weak var reviewComposer: ComposerDraft?
     var recording = false
     private(set) var revealAnswer: String?
+    fileprivate(set) var replyRequest = 0
 
     func reviewWork(_ sequence: Int?) -> ReviewQueue.MessageWork {
         var work = ReviewQueue.MessageWork()
@@ -131,6 +132,15 @@ import Observation
         frame.loadsAtOnce = ChatPages.openLimit
         frame.sleep()
         frame.onAnswers = { [weak self] in self?.sendPress() }
+        frame.onReview = { [weak self] in
+            guard let self, self.answersTo != nil, self.answered == nil else { return }
+            // Removing a draft hides those words. Another press can offer the same words again.
+            if KeptAnswers.shared.answers(self.scope, page: self.link.address)?.sent != nil {
+                KeptAnswers.shared.sent(nil, in: self.scope, page: self.link.address)
+            }
+            self.offerForm(true)
+            self.pages?.replyRequest += 1
+        }
         frame.onShown = { [weak self] in self?.follow() }
     }
 

@@ -56,7 +56,7 @@
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
-  import { layoutChangesJump } from "../lib/artifactViewer.svelte";
+  import { layoutChangesJump } from "../lib/pageMove/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
   import { userGroupsSinceLeft } from "../lib/groupsLeft";
   import { startPageReturns } from "../lib/pageMove/pageSwipe";

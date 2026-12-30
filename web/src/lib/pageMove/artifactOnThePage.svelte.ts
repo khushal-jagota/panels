@@ -1,7 +1,7 @@
-import { artifactForPressOnThePage, artifactOriginOfPress } from "./managedArtifactPress";
+import { artifactForPressOnThePage, artifactOriginOfPress } from "../managedArtifactPress";
 import { fadeViewer } from "./artifactViewer.svelte";
-import { previewHashHref, type ViewerTarget } from "./filePreview";
-import type { ConversationState } from "./conversation/conversationState";
+import { previewHashHref, type ViewerTarget } from "../filePreview";
+import type { ConversationState } from "../conversation/conversationState";
 
 type OpenedFrom = { file: string; origin: string };
 /** Kept by page and file, because a reload, Back and a new start of the Mac app open the file again. */

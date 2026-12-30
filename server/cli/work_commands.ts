@@ -981,6 +981,17 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           : { operation: 'simulator.clone', arguments: { source: v.source } },
       );
       return emit(data, as_json, data.udid);
+    case 'message preview': {
+      const { preview_message } = await import('./message_preview.ts');
+      const result = await preview_message(inv, await read_named_file(inv, v.path));
+      return emit(
+        result,
+        as_json,
+        result
+          .map((view) => [view.file, view.pressed, view.answer].filter(Boolean).join('\n'))
+          .join('\n'),
+      );
+    }
     case 'message status':
       data = await send(inv, 'GET', `/api/messages/${quote(v.message_id)}/status`);
       return emit(

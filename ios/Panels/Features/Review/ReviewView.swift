@@ -354,6 +354,9 @@ private struct ReviewPageScreen<Bar: View>: View {
                               onResolve: { coverage, afterExit in resolve(item, afterExit, coverage: coverage) })
                 // A refused reply can return in the same update that completed its send.
                 .id(ObjectIdentifier(decision))
+                .onChange(of: decision.pages.replyRequest) { _, _ in
+                    reader.scrollTo(ObjectIdentifier(decision.pages), anchor: .bottom)
+                }
                 .onChange(of: decision.pages.revealAnswer) { _, target in
                     if let target { reader.scrollTo(target) }
                 }

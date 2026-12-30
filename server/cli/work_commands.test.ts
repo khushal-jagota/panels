@@ -342,7 +342,7 @@ test('machine commands print the credential once and merge ticket destination in
 });
 
 // Risk: the shared text rule reads the wrong source, or reads stdin when a flag was given.
-test('text input takes --message, --body-file, or stdin, and refuses two sources', async () => {
+test('message input takes one source and rejects invalid sends and previews locally', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({ fate: 'delivered' });
   const stdin = vi.fn(async () => Buffer.from('From stdin.\r\n'));
   const file = join(mkdtempSync(join(tmpdir(), 'panels-cli-')), 'message.md');
@@ -376,6 +376,17 @@ test('text input takes --message, --body-file, or stdin, and refuses two sources
     expect(urgent_to_agent.stderr).toContain('--urgent works only with --owner');
     const empty = await run(['send-message', '--owner'], SERVER, async () => Buffer.from(' \n'));
     expect(empty.exit_code).toBe(1);
+
+    const preview = (args: string[], source: string) =>
+      run(['message', 'preview', '-', ...args], SERVER, async () => Buffer.from(source));
+    const bad = await preview(['--inline'], 'No live HTML here.');
+    expect(bad.exit_code).not.toBe(0);
+    expect(bad.stderr).toContain('one inline page');
+    const invalid = await preview(
+      ['--fill', 'City', '--press', 'Review'],
+      '<form data-answers></form>',
+    );
+    expect(invalid.stderr).toContain('NAME=VALUE');
     expect(request).not.toHaveBeenCalled();
   } finally {
     request.mockRestore();
