@@ -3,6 +3,7 @@ import Foundation
 
 @Observable
 final class AppStore {
+    var restartingWorkers=Set<String>()
     enum Status { case opening, reopening, current }
     struct Update {
         var appSha = ""

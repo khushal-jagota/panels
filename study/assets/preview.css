@@ -419,3 +419,15 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
 #embedded-app-root .layout-item>.backdrop-layer>.shape-layer[data-shape=shape] {filter:drop-shadow(0 1px 2px #302c241a)}
 #phone-header .status{pointer-events:auto}
 #embedded-app-root .layout-item [data-shape-geometry=css-radius] {overflow:hidden!important}
+/* A measuring background still has the proposed width. Its ink is hidden. */
+#embedded-app-root .backdrop-layer>.fixed[data-geometry-change][aria-hidden=true][style*="display: none"]{visibility:hidden!important;width:100%!important;inset-inline:0!important}
+/* The stroke is behind the toolbar item, even for an unwrapped Image label. */
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]>.push-button:has(>.symbol-icon){position:relative}
+/* In a layered stack the decoration does not propose a height to the editor. */
+#embedded-app-root .zstack:has(>.vstack [data-testid=conversation-input])>.padding:has(>.hstack>.menu-popup){position:absolute!important;inset:0!important;align-items:end;pointer-events:none}
+#embedded-app-root .zstack:has(>.vstack [data-testid=conversation-input])>.padding>.hstack>:is(button,.overlay-layer,.menu-popup){pointer-events:auto}
+#embedded-app-root .zstack:has(>.vstack [data-testid=conversation-input])>.padding>.hstack>button:has(>.overlay-layer>.shape-layer){height:44px!important;flex-grow:0!important}
+/* A Swift Group passes sibling content to its parent stack. A sheet host
+   must not layer a following control over that content. */
+#embedded-app-root .vstack .presentation-host:has(>.presentation-host+.frame-box>.button-automatic){display:flex!important;flex-direction:column;align-items:flex-start;gap:12px}
+#embedded-app-root .vstack .presentation-host>.presentation-host+.frame-box>.button-automatic{background:none!important;color:var(--tint-color,#007aff)!important;box-shadow:none!important;border:none!important;padding:0!important}

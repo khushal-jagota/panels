@@ -1,31 +1,11 @@
 import SwiftUI
 import Foundation
 
-enum FileOpening: Equatable {
-    case image, video, file
-    static func chat(_ name: String,image: Bool,video: Bool) -> Self { image ? .image : video ? .video : .file }
-    static func sealedPage(_ url: URL?,name:String) -> URL? { url }
-}
 struct ArrivingReply { let words: String; static func words(_ value:String) -> Self { .init(words:value) } }
-struct ArtifactTarget: Equatable {
-    let title: String, id: String
-    static func from(_ url: URL,baseURL: URL,title:String?=nil) -> Self? { nil }
-}
-enum ArtifactLink { static func sameServer(_ a: URL,_ b: URL) -> Bool { a.host==b.host } }
 extension URL {
     init?(string: String,relativeTo base: URL) { self.init(string:string.hasPrefix("/") ? base.absoluteString+string : string) }
     var absoluteURL: URL { self }
     var pathComponents: [String] { ["/"]+path.split(separator:"/").map(String.init) }
-}
-struct ConversationFileLink: Identifiable,Hashable {
-    let label:String
-    let conversation: String, file: String
-    var id: String { StripPicture.path(conversation,file) }
-    init?(_ url: URL,baseURL: URL,label:String) {
-        guard url.host==baseURL.host,url.pathComponents.count==7 else { return nil }
-        self.label=label; conversation=url.pathComponents[4]; file=url.pathComponents[6]
-    }
-    func metadata(_ client: APIClient) async throws -> ConversationItem.LinkedMedia? { nil }
 }
 struct SmallPicture {
     let image=UIImage(local:"lake.svg"), size=CGSize(width:820,height:616)
@@ -43,14 +23,12 @@ extension APIClient {
     func pictureURL(_ picture: StripPicture) throws -> URL { URL(string:baseURL.absoluteString+picture.key)! }
     func smallPicture(_ picture:StripPicture,scale:CGFloat,isCover:Bool) async throws -> SmallPicture { throw APIError(status:404) }
 }
-struct DemoFile { let localURL:URL }
-func loadArtifact(_ target: ArtifactTarget, client: APIClient,shown: URL?,arriving: ()->Void, display:(DemoFile) async throws -> Void) async throws { throw APIError(status:404) }
 struct FileWait {
-    enum Place { case notServed }
+    enum Place { case notServed,ring,noAnswer,failed,lost }
     let place:Place? = nil, load=0, read=0
     func start() {}
     func answer(load: Int) {}
-    func fail(_ error: Error) {}
+    @discardableResult func fail(_ error: Error) -> Bool {false}
     func readAgain() {}
 }
 extension EnvironmentValues {
@@ -64,7 +42,7 @@ final class ReadingPlaceView: UIView {
     func noteReadingPlace(next: CGFloat) {}
 }
 extension View {
-    func fileWait(_ wait: Binding<FileWait>,place: FileWait.Place?,name:String,quietInLoss:Bool=false,retry:@escaping ()->Void) -> Self { self }
+    func fileWait(_ wait: Binding<FileWait>,place: FileWait.Place?,name:String,quietInLoss:Bool=false,covers:Bool=false,retry:@escaping ()->Void) -> Self { self }
 }
 extension RegularStaffTheme.Web { static let border = Color.gray.opacity(0.2) }
 struct LiveMessagePages { let pages: ChatPages, conversationID:String, sequence:Int, owner:ConversationOwner? }

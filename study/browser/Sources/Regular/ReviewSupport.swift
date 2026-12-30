@@ -77,10 +77,6 @@ enum StageHeaderFit {
     static let faceGap:CGFloat=4,buttonFaceSize:CGFloat=24
     static func requiredWidth(label:String,hasMark:Bool,reviewWords:String?,dynamicTypeSize:DynamicTypeSize)->CGFloat { 0 }
 }
-struct StageKeyStyle:ButtonStyle {
-    var reviewer=false,open=false
-    func makeBody(configuration:Configuration)->some View { configuration.label }
-}
 enum ReviewerAvatar { case none; static func forReviewer(_ person:Principal?)->Self { .none } }
 enum DecisionGuidance {
     static func draftIdentity(ticketID:String,proposal:TicketProposal)->String { ticketID }

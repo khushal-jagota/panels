@@ -10,10 +10,6 @@ extension RegularStaffTheme {
     enum Focus {static let paragraphGap:CGFloat=8,lineSpacing:CGFloat=2,ownCodeSurface=well,codeSurface=well,bubbleOwnInk=text}
     enum PageKit {static let plotHeight:CGFloat=160,grid=border;static func seriesColor(_ name:String?,index:Int,composed:Bool)->Color {accent}}
 }
-extension ArtifactTarget {
-    enum Kind {case picture,video,other;var isPicture:Bool{ self == .picture }}
-    var kind:Kind { .other }
-}
 extension View { func holdsPagePlace()->Self {self} }
 extension EnvironmentValues {
     @Entry var focusDocuments: [String:RegularStaffMarkdownMemo.Styled] = [:]
@@ -21,12 +17,6 @@ extension EnvironmentValues {
 struct PreparedSelectableText {let size:CGSize}
 func FocusTextSlice(layout:PreparedSelectableText)->some View { Unsupported("Measured focus text") }
 func LiveHTMLPart(address:String,label:String?,title:String,inText:Bool,home:URL,files:[String])->some View { Unsupported("Live HTML") }
-struct MessagePageLink:Hashable {
-    let file:ConversationFileLink
-    var address:String {file.id}
-    static func isIn(_ text:String)->Bool {text.contains(".htm")}
-    init?(_ file:ConversationFileLink){guard file.label.contains(".htm") else{return nil}; self.file=file}
-}
 extension LiveMessagePages {func holds(_ link:MessagePageLink)->Bool {true}}
 extension ChatPages {
     enum Location {case bundled}

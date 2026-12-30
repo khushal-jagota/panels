@@ -112,3 +112,9 @@ Conversation/Views/FocusBubble.swift
 Conversation/Views/ConversationItemRow.swift
 Conversation/Views/ConversationItemIcon.swift
 ../Core/Theme/SVGPath.swift
+Ticket/TicketView.swift
+Ticket/Models/TicketLifecycle.swift
+Ticket/Views/TicketStepRow.swift
+Ticket/Views/TicketExpandableText.swift
+Artifacts/ArtifactViewerView.swift
+Artifacts/Logic/ArtifactTarget.swift

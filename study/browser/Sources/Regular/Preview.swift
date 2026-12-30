@@ -16,6 +16,7 @@ struct RegularPreview: BrowserApp {
                     NavigationLink("Review", value: AppRoute.review)
                     NavigationLink("Task types", value: AppRoute.settingsPage(.workerTypes))
                     NavigationLink("Chat",value:AppRoute.conversation(owner:.chief,id:"demo"))
+                    NavigationLink("Files", value: AppRoute.artifact(.init(owner:.chief,path:"Lake poster.md",title:"Lake poster"),dock:.conversation(.chief)))
                     NavigationLink("The Boss",value:AppRoute.chief)
                     NavigationLink("Lake studio",value:AppRoute.orchestrator("lake"))
                     NavigationLink("Self-improving staff",value:AppRoute.settingsPage(.memory))
@@ -24,6 +25,8 @@ struct RegularPreview: BrowserApp {
                     .navigationDestination(for: AppRoute.self) { route in
                         switch route {
                         case .conversation(let owner,let id,let linked): ConversationScreen(owner:owner,conversationID:id,linked:linked)
+                        case .file(let file, let owner): ArtifactViewerView(owner:file.owner,path:file.path,title:file.title,dock:.conversation(owner))
+                        case .ticket(let id): TicketView(ticketID:id)
                         case .chief: ChiefView(editOwner:.init())
                         case .orchestrator(let id): OrchestratorView(managerID:id,editOwner:.init())
                         case .settings: SettingsView()
@@ -75,6 +78,8 @@ enum SettingsPage: Hashable {
     case staffMember(StaffMember), workerType(String), workerTypeStage(type: String, stage: String?), skill(String)
 }
 enum AppRoute: Hashable {
+    case file(ArtifactTarget,ConversationOwner), unsupportedFile
+    static func artifact(_ file:ArtifactTarget,dock:ArtifactDock)->Self { if case .conversation(let owner) = dock {return .file(file,owner)}; return .unsupportedFile }
     case chief, orchestrator(String), ticket(String), conversation(owner: ConversationOwner, id: String?, linked: Bool=false)
     case review, sealed, usage, vps, settings, updates, devices, settingsPage(SettingsPage)
 }

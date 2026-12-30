@@ -114,13 +114,8 @@ extension ReviewSavedWork {
 extension Environment where Value == ReviewSavedWork? {
     init(_ type:ReviewSavedWork.Type) {self.init(_embedded:{_ in ReviewSavedWork.sample})}
 }
-struct ArtifactDocument {}
 func ArtifactShareSheet(document:ArtifactDocument)->some View {Unsupported("Sharing")}
 func ArtifactListView(owner:ArtifactOwner,count:Int)->some View {Unsupported("File list")}
-extension ArtifactTarget {
-    static func from(entry:ArtifactEntry,owner:ArtifactOwner,baseURL:URL)->Self? {.init(title:entry.label,id:entry.path)}
-    func previewURL(baseURL:URL)->URL{baseURL}
-}
 extension APIClient {func artifactDocument(_ target:ArtifactTarget)async throws->ArtifactDocument{.init()}}
 extension EnvironmentValues {
     @Entry var selectionMenuAction: UIAction? = nil
@@ -151,7 +146,6 @@ extension AvatarCatalog {
 extension UIPasteboard {
     var url:URL? { get {string.flatMap {URL(string:$0)}} set {string=newValue?.absoluteString} }
 }
-extension ArtifactTarget.Kind {var symbol:String {"doc"}}
 enum ContextShape {case contextMenuPreview}
 extension View {
     func contentShape<S:Shape>(_ kind:ContextShape,_ shape:S)->Self {self}
@@ -160,7 +154,7 @@ extension View {
 extension TicketDetail {var startingBranch:String? {nil}}
 extension ManagerDocumentContent {var key:String {"manager"}}
 extension APIClient {
-    func artifactURL(_ target:ArtifactTarget)throws->URL {throw APIError(status:501)}
+    func artifactURL(_ target:ArtifactTarget)throws->URL {baseURL.appendingPathComponent(target.path)}
     func get(_ path:String)async throws->ManagerDocumentContent {.init()}
     func setTicketBacklogged(_ ticket:TicketDetail,backlogged:Bool)async throws {throw APIError(status:501,message:"Unsupported in preview")}
     func setManagerSettled(_ id:String,settled:Bool)async throws {throw APIError(status:501,message:"Unsupported in preview")}

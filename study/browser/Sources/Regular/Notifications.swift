@@ -3,6 +3,8 @@ import Foundation
 
 extension UIApplication {static let openSettingsURLString="about:blank#device-settings"}
 @Observable final class NotificationController {
+    static let shared=NotificationController()
+    var pendingOpen:NotificationOpen?
     enum Status {case authorized,provisional,ephemeral,denied,undetermined}
     var authorization=Status.undetermined
     var turnedOff=false

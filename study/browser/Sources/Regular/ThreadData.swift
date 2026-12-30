@@ -25,7 +25,7 @@ enum ServerConnectionFailure {case unreachable;init(_ error:APIError){self = .un
 struct ConversationTailWaits {let statusUnknown=false;func next(applied:Bool,failed:Bool)->Duration{.seconds(3600)}}
 extension PageFrame {func select(_ item:PageHolder){}}
 extension RegularStaffTheme {static let dock=surface}
-extension TicketDetail {var managerId:String? {"lake"};var managerTitle:String? {"Lake studio"};var locale:String? {nil}}
+extension TicketDetail {var managerId:String? {"lake"};var managerTitle:String? {"Lake studio"};var locale:String? {"vps"}}
 extension ComposerDraft {func reloadDraft(){};var persistenceOwner:ConversationOwner? {nil}}
 extension ConversationModel {
     var readerGeneration:Int {0}
@@ -218,7 +218,6 @@ extension ConversationRow {func filedProposal(in id:String?)->String?{body?.text
 @Observable final class FiledProposalDecisions {}
 func FiledProposalDecisionHosts(model:ConversationModel,openedRows:ConversationOpenedRows,decisions:FiledProposalDecisions)->some View {EmptyView()}
 func ConversationFiledProposal(filed:String)->some View {Unsupported("Filed proposal")}
-func WorkerRestartButton(ticketID:String,label:String)->some View {Unsupported("Restart")}
 func ConversationCredentialCard(request:ConversationBody,drafts:ConversationModel.Credentials,readOnly:Bool,threadOpen:Binding<Bool>)->some View {Unsupported("Credential request")}
 func ConversationConnectionRow(row:ConversationBody,model:ConversationModel,readOnly:Bool,open:Binding<Bool>)->some View {Unsupported("Connection request")}
 func ConversationFileTile(piece:ConversationBody.Piece,conversationID:String?)->some View {Unsupported(piece.fileName ?? "File")}

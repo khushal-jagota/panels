@@ -24,6 +24,7 @@ if '--workspace' in args:
         result=re.sub(r"(struct \w+: UIViewRepresentable \{)(?=[^{}]*func makeCoordinator\(\) -> (\w+) \{[^{}]+\}\s+func makeUIView\(context: Context\) -> (\w+))",r"\1\n    typealias Coordinator = \2\n    typealias UIViewType = \3",result)
         # WebAssembly has no ObjC runtime. Bind a target action to its Swift method.
         result=result.replace("backgroundColor = UIColor(white:", "backgroundColor = Color(white:")
+        result=re.sub(r"backgroundColor = UIColor\(([^()]+)\)",r"backgroundColor = \1",result)
         result=result.replace("@objc private func", "private func")
         result=re.sub(r"action: #selector\((\w+)\(_:\)\)",r"action: self.\1",result)
         result=re.sub(r"(struct \w+: UIViewRepresentable \{)(?=[^{}]*func makeUIView\(context: Context\) -> (\w+))",r"\1\n    typealias Coordinator = Void\n    typealias UIViewType = \2",result)

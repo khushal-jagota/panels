@@ -1,6 +1,6 @@
 const {chromium}=require('../.study-tools/node_modules/playwright-core')
 const fs=require('node:fs'),path=require('node:path')
-const update=process.argv.includes('--updated'),dir=update?'../artifacts/two':'../artifacts/blind'
+const five=process.argv.includes('--five'),update=process.argv.includes('--updated'),dir=five?(update?'../artifacts/after-five':'../artifacts/blind-five'):(update?'../artifacts/two':'../artifacts/blind')
 fs.mkdirSync(dir,{recursive:true})
 ;(async()=>{
  const b=await chromium.launch({executablePath:'/home/vps/.cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell',args:['--disable-dev-shm-usage']})
@@ -15,7 +15,7 @@ fs.mkdirSync(dir,{recursive:true})
  }
  async function shot(name,...steps){
    for(const step of steps)await click(step)
-   await p.waitForTimeout(280)
+   await p.waitForTimeout(five?4200:280)
    const file=dir+'/'+name
    if(!update&&fs.existsSync(file+'3.png'))throw Error('An existing blind capture must stay unchanged.')
    await p.screenshot({path:file+'.png',scale:'css'})
@@ -36,7 +36,16 @@ fs.mkdirSync(dir,{recursive:true})
    fs.writeFileSync(file+'.txt',data)
  }
  await p.goto('http://127.0.0.1:48474/')
+ if(five) {
+   await shot('chief','The Boss')
+   await shot('worker','Lake poster')
+   for(const [name,title] of [['manager','Lake studio'],['file','Files'],['chat','Chat']]){
+     await p.goto('http://127.0.0.1:48474/')
+     await shot(name,title)
+   }
+ } else {
  await shot('machines','Settings','Machines')
  await shot('backends','Back','Backends')
+ }
  }finally{await b.close()}
 })().catch(e=>{console.error(e.message.slice(0,350));process.exitCode=1})

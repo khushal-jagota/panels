@@ -162,7 +162,7 @@ struct DemoPresentation {
     var managersById:[String:Manager] { [:] }
     var ticketsById:[String:TaskRow] { [:] }
 }
-struct TicketDetail { var stage="",id="";var pendingProposal:TicketProposal? }
+struct TicketDetail { var stage="sketch",id="";var pendingProposal:TicketProposal? }
 struct TicketProposal {
     struct Run { var checkoutChanged=false;func recordPath(ticketID:String)->String { "" } }
     var commandRun:Run? { nil }
@@ -195,7 +195,7 @@ extension ChatPages {
 }
 enum AnsweredPage { static func key(sequence:Int,place:String)->String { place } }
 enum PageReply { case chat(ConversationModel);case review(ReviewItem,Bool,ReviewMessageDecision,ReviewMessageActions,ReviewMessageActions.Resolution) }
-enum ArtifactDock { case conversation(ConversationOwner), reviewMessage(itemID:String) }
+enum ArtifactDock { case ticketProposal(ticketID:String,source:TicketProposal),reviewProposal(itemID:String);case conversation(ConversationOwner), reviewMessage(itemID:String) }
 extension Haptics {
     static func prepare(_ value:Self) {}
     static func playError(shown:String?,now:String?) {}
