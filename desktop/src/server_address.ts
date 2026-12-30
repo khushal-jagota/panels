@@ -120,7 +120,7 @@ async function checkServer(address: string): Promise<CheckedAddress> {
 /** Check that a Regular Staff server answers at a typed address. The caller stores it. */
 export async function checkServerAddress(typed: string): Promise<CheckedAddress> {
   const address = normalize(typed);
-  if (!address) return { ok: false, problem: 'Enter an address such as https://panels.example.ts.net.' };
+  if (!address) return { ok: false, problem: 'Enter an address such as https://staff.example.ts.net.' };
   return checkServer(address);
 }
 

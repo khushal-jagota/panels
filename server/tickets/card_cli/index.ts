@@ -9,7 +9,7 @@ import { read_design_files } from '../../cli/stage_designs.ts';
 import { read_served_file } from '../../files/cli/index.ts';
 import { find_artifact } from '../../cli/proposal_files.ts';
 import { file_type } from '../../files/mime.ts';
-import { design_address } from '../logic/proposal_parts/addresses.ts';
+import { design_address, filed_address } from '../logic/proposal_parts/addresses.ts';
 import { shown_kind } from '../logic/proposal_parts/content.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import {
@@ -155,7 +155,17 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
     },
   });
   if (filing.refusal !== null) return fail_validation(inv, filing.refusal, { keep_lines: true });
-  const address = (path: string) => `/files/preview/${encodeURIComponent(path)}`;
+  const plain_text = !design && is_one_text(structure);
+  const paths = new Map<string, string>();
+  const address = (path: string) => {
+    // Review recognizes live pages in text by their filed address.
+    const url =
+      plain_text && media_type(path) === 'text/html'
+        ? filed_address('t_prev1ew0', String(paths.size), path)
+        : `/files/preview/${encodeURIComponent(path)}`;
+    paths.set(url, path);
+    return url;
+  };
   const DESIGN = 'design/card.html';
   if (design && 'html' in design) files.set(DESIGN, Buffer.from(design.html));
   const card: ProposalCard = {
@@ -173,9 +183,11 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
     { title: 'Preview', label: 'Proposal', card },
     {
       name: 'card',
+      measure_live_pages: plain_text,
       themes: ['light', 'dark'],
       async read(asked) {
-        const path = decodeURIComponent(asked.slice('/files/preview/'.length));
+        const path = paths.get(asked);
+        if (path === undefined) return null;
         const bytes = files.get(path);
         return bytes ? { bytes, media_type: media_type(path) } : null;
       },

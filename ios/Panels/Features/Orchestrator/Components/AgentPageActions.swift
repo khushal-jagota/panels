@@ -6,7 +6,7 @@ struct AgentPageMenu: View {
     let refresh: () async -> Void
     @State private var open = false
     var body: some View {
-        Button { open = true } label: { BarIcon("Page actions", systemImage: "ellipsis") }.tint(PanelsTheme.text)
+        Button { open = true } label: { BarIcon("Page actions", systemImage: "ellipsis") }.tint(RegularStaffTheme.text)
             .accessibilityLabel("Page actions").accessibilityIdentifier("agent-page-menu")
             .sheet(isPresented: $open) {
                 AgentActionsSheet(target: target, settled: settled, refresh: refresh)
@@ -79,7 +79,7 @@ struct AgentActionsSheet: View {
             retirement = ManagerRetirementModel(managerID: target.id, client: store.client, finish: { [store] in store.managerDeleted(target.id, ticketIDs: $0) })
             askHeight = nil; asks = true
         } label: { Label(item.title, systemImage: item.systemImage) }
-            .foregroundStyle(PanelsTheme.error).accessibilityIdentifier("agent-action-\(item.id)")
+            .foregroundStyle(RegularStaffTheme.error).accessibilityIdentifier("agent-action-\(item.id)")
     }
 
     private var moveRow: some View {
@@ -89,7 +89,7 @@ struct AgentActionsSheet: View {
                 Label(item.title, systemImage: item.systemImage)
                 Spacer()
                 if let name = store.machines.first(where: { $0.machineId == machineID })?.name {
-                    Text(name).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+                    Text(name).foregroundStyle(RegularStaffTheme.muted).lineLimit(1)
                 }
             }.contentShape(Rectangle())
         }.foregroundStyle(.primary).accessibilityIdentifier("agent-action-\(item.id)")

@@ -7,7 +7,7 @@ import UIKit
     let store: AppStore
     let savedWork: ReviewSavedWork
     let updateRequired: Bool
-    let update: PanelsUpdateCover?
+    let update: RegularStaffUpdateCover?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shown: Bool { updateRequired || update != nil || store.homeCompatibility.requiresUpdate || store.serverConnection.isCovered }
@@ -51,12 +51,12 @@ import UIKit
         private var store: AppStore?
         private var savedWork: ReviewSavedWork?
         private var updateRequired = false
-        private var update: PanelsUpdateCover?
+        private var update: RegularStaffUpdateCover?
         private var reduceMotion = false
         private var shown = false
         private var fade: UIViewPropertyAnimator?
 
-        func update(store: AppStore, savedWork: ReviewSavedWork, updateRequired: Bool, update: PanelsUpdateCover?, reduceMotion: Bool, shown: Bool) {
+        func update(store: AppStore, savedWork: ReviewSavedWork, updateRequired: Bool, update: RegularStaffUpdateCover?, reduceMotion: Bool, shown: Bool) {
             let fadeOut = self.update != nil && !updateRequired && !reduceMotion
             self.store = store
             self.savedWork = savedWork
@@ -124,7 +124,7 @@ import UIKit
                 fade.stopAnimation(false)
                 fade.finishAnimation(at: .current)
             }
-            let animator = PanelsTiming.colour.animator()
+            let animator = RegularStaffTiming.colour.animator()
             fade = animator
             animator.addAnimations { window.alpha = alpha }
             animator.addCompletion { [weak self] position in
@@ -153,11 +153,11 @@ import UIKit
 }
 
 private struct ServerConnectionCoverRoot: View {
-    @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
+    @AppStorage(RegularStaffAppearance.key) private var appearance = RegularStaffAppearance.system
     let store: AppStore
     let savedWork: ReviewSavedWork
     let updateRequired: Bool
-    let update: PanelsUpdateCover?
+    let update: RegularStaffUpdateCover?
 
     var body: some View {
         GeometryReader { geometry in
@@ -172,7 +172,7 @@ private struct ServerConnectionCoverRoot: View {
                             MoreUnavailableText(text: "Your drafts and pending messages stay on this device.", secondary: true)
                         } actions: {
                             Link("Open TestFlight", destination: URL(string: "itms-beta://")!)
-                                .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
+                                .buttonStyle(.borderedProminent).foregroundStyle(RegularStaffTheme.ink)
                         }
                         .accessibilityIdentifier("ios-update-required")
                     } else if let update {
@@ -185,10 +185,10 @@ private struct ServerConnectionCoverRoot: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
-            .background(PanelsTheme.surface.ignoresSafeArea())
+            .background(RegularStaffTheme.surface.ignoresSafeArea())
         }
-        .foregroundStyle(PanelsTheme.text)
-        .tint(PanelsTheme.accent)
+        .foregroundStyle(RegularStaffTheme.text)
+        .tint(RegularStaffTheme.accent)
         .preferredColorScheme(appearance.scheme)
     }
 }
@@ -207,13 +207,13 @@ private struct HomeCompatibilityCover: View {
                 if let status = store.updateStatus, status.isOffered, store.updateConnected {
                     if status.phoneIsBehind(Int(NativeBuildGate.build)) {
                         Link(status.copy.phone.testflight, destination: URL(string: "itms-beta://")!)
-                            .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
+                            .buttonStyle(.borderedProminent).foregroundStyle(RegularStaffTheme.ink)
                     }
                     HomeInstallButton(store: store, status: status)
-                        .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
+                        .buttonStyle(.borderedProminent).foregroundStyle(RegularStaffTheme.ink)
                 } else {
                     Button("Check for an update") { Task { await store.pull() } }
-                        .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
+                        .buttonStyle(.borderedProminent).foregroundStyle(RegularStaffTheme.ink)
                 }
                 if let error = store.updateActions.error ?? store.updateResource.error {
                     MoreUnavailableText(text: error, secondary: true)
@@ -241,7 +241,7 @@ private struct TailscaleOffView: View {
         } description: {
             MoreUnavailableText(text: "This iPhone reaches your Regular Staff through Tailscale. Turn it on to carry on.", secondary: true)
             if let saved {
-                Text(saved).fontWeight(.medium).foregroundStyle(PanelsTheme.text).padding(.top, 12)
+                Text(saved).fontWeight(.medium).foregroundStyle(RegularStaffTheme.text).padding(.top, 12)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tailscale-off.saved")
             }
         } actions: {
@@ -249,11 +249,11 @@ private struct TailscaleOffView: View {
                 Button(action: TailscaleApp.open) {
                     Text("Open Tailscale").frame(minHeight: 32)
                 }
-                .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
+                .buttonStyle(.borderedProminent).foregroundStyle(RegularStaffTheme.ink)
                 .accessibilityIdentifier("tailscale-off.open")
                 Button("Continue offline", action: continueOffline)
                     .buttonStyle(.plain)
-                    .foregroundStyle(PanelsTheme.muted)
+                    .foregroundStyle(RegularStaffTheme.muted)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("tailscale-off.offline")
             }
@@ -313,12 +313,12 @@ struct ServerConnectionBanner: View {
                 row("moon.zzz", "Can’t reach \(serverName). It may be asleep, or its internet is down. \(decisions ?? "Work waits until it’s back.")",
                     id: "connection-banner.unreachable") {
                     if connection.tellWhenBack {
-                        Text("We’ll tell you when it’s back.").foregroundStyle(PanelsTheme.faint).fixedSize(horizontal: false, vertical: true)
+                        Text("We’ll tell you when it’s back.").foregroundStyle(RegularStaffTheme.faint).fixedSize(horizontal: false, vertical: true)
                     } else {
                         Button { connection.tellWhenBack = true } label: {
                             Text("Tell me when it’s back").fixedSize(horizontal: false, vertical: true)
                         }
-                            .buttonStyle(.bordered).foregroundStyle(PanelsTheme.strong)
+                            .buttonStyle(.bordered).foregroundStyle(RegularStaffTheme.strong)
                             .accessibilityIdentifier("connection-banner.tell-me")
                     }
                 }
@@ -339,9 +339,9 @@ struct ServerConnectionBanner: View {
     private func row(_ icon: String, _ text: String, id: String, good: Bool = false,
                      @ViewBuilder action: () -> some View = { EmptyView() }) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: icon).foregroundStyle(good ? PanelsTheme.success : PanelsTheme.muted)
+            Image(systemName: icon).foregroundStyle(good ? RegularStaffTheme.success : RegularStaffTheme.muted)
             VStack(alignment: .leading, spacing: 8) {
-                Text(text).foregroundStyle(PanelsTheme.strong).fixedSize(horizontal: false, vertical: true)
+                Text(text).foregroundStyle(RegularStaffTheme.strong).fixedSize(horizontal: false, vertical: true)
                 action()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -349,7 +349,7 @@ struct ServerConnectionBanner: View {
         .font(.subheadline)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .panelsCard(PanelsTheme.raised, radius: 14)
+        .regularStaffCard(RegularStaffTheme.raised, radius: 14)
         .padding(.horizontal, 12).padding(.bottom, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(id)

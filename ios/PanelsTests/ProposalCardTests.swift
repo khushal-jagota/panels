@@ -118,10 +118,10 @@ final class ProposalCardTests: XCTestCase {
     /// Risk: HTML of an agent opens the setup or a file, or opens a page without a touch on the link.
     func testALinkInHTMLOpensOnlyPagesThatShowThemselves() {
         let home = URL(string: "https://panels.test")!
-        func page(_ written: String, inPart: Bool = false, direct: Any = true) -> SealedPage.PanelsPage? {
+        func page(_ written: String, inPart: Bool = false, direct: Any = true) -> SealedPage.RegularStaffPage? {
             let whole = URL(string: written, relativeTo: home)!.absoluteString
             guard case .link(let link)? = SealedPage.Message(["kind": "link", "written": written, "whole": whole, "inPart": inPart, "direct": direct]) else { return nil }
-            return SealedPage.panelsPage(of: link, home: home)
+            return SealedPage.regularStaffPage(of: link, home: home)
         }
         for (written, hash) in ["#/workspace/t_1": "/workspace/t_1", "/#/workspace/manager/m_1": "/workspace/manager/m_1", "https://panels.test/?updated=1#/review": "/review",
                                 "#/ticket/t_1": "/workspace/t_1", "#/workspace/chief-of-staff": "/workspace/chief-of-staff", "#/review?ticket=t_1": "/review?ticket=t_1",
@@ -200,7 +200,8 @@ final class ProposalCardTests: XCTestCase {
             for _ in 0..<200 where KeptAnswers.shared.summary(scope).text != text { try await Task.sleep(for: .milliseconds(25)) }
             XCTAssertEqual(KeptAnswers.shared.summary(scope).text, text)
         }
-        try await open("addEventListener('load', () => setTimeout(() => card.click(), 50));", until: "Answers in “Page”:\n- Layout: Cards")
+        // The page marks its button itself, before our script hears the press.
+        try await open("card.onclick = () => card.setAttribute('aria-pressed', 'true'); addEventListener('load', () => setTimeout(() => card.click(), 50));", until: "Answers in “Page”:\n- Layout: Cards")
         // The page hears its kept answer as a change. It writes later, because the kept answers fill each field in turn.
         try await open("card.addEventListener('change', () => setTimeout(() => document.querySelector('input').setAttribute('value', card.getAttribute('aria-pressed'))));",
                        until: "Answers in “Page”:\n- Layout: Cards\n- Seen: true")

@@ -3,29 +3,29 @@ import SwiftUI
 struct SettingsRow<Lead: View, Ending: View>: View {
     let title: String
     var detail: String?
-    var titleColor = PanelsTheme.text
+    var titleColor = RegularStaffTheme.text
     var detailLines: Int?
     @ViewBuilder let lead: Lead
     @ViewBuilder let ending: Ending
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: PanelsTheme.Space.md) {
+        HStack(spacing: RegularStaffTheme.Space.md) {
             lead
             if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) { words; ending }
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) { words; ending }
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 words.frame(maxWidth: .infinity, alignment: .leading)
                 ending
             }
-        }.padding(.vertical, PanelsTheme.Space.xs)
+        }.padding(.vertical, RegularStaffTheme.Space.xs)
     }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).foregroundStyle(titleColor)
-            if let detail { Text(detail).lineLimit(detailLines).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted) }
+            if let detail { Text(detail).lineLimit(detailLines).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted) }
         }.multilineTextAlignment(.leading)
     }
 }
@@ -48,7 +48,7 @@ extension SettingsRow where Lead == EmptyView {
 
 struct SettingsRowIcon: View {
     let symbol: String
-    var color = PanelsTheme.faint
+    var color = RegularStaffTheme.faint
     @ScaledMetric(relativeTo: .body) private var width: CGFloat = 24
     var body: some View {
         Image(systemName: symbol).foregroundStyle(color).frame(width: width).accessibilityHidden(true)
@@ -57,7 +57,7 @@ struct SettingsRowIcon: View {
 
 struct SettingsChevron: View {
     var body: some View {
-        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(PanelsTheme.faint).accessibilityHidden(true)
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(RegularStaffTheme.faint).accessibilityHidden(true)
     }
 }
 
@@ -70,20 +70,20 @@ struct SettingsActionRow<Lead: View, Words: View, Menu: View, Below: View>: View
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: PanelsTheme.Space.md) {
+            HStack(spacing: RegularStaffTheme.Space.md) {
                 lead.frame(width: leadWidth)
                 VStack(alignment: .leading, spacing: 2) { words }.frame(maxWidth: .infinity, alignment: .leading)
                 menu
             }
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) { below }
-                .padding(.leading, leadWidth + PanelsTheme.Space.md)
-        }.padding(.vertical, PanelsTheme.Space.xs)
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) { below }
+                .padding(.leading, leadWidth + RegularStaffTheme.Space.md)
+        }.padding(.vertical, RegularStaffTheme.Space.xs)
     }
 }
 
 struct SettingsMoreMark: View {
     var body: some View {
-        Image(systemName: "ellipsis").foregroundStyle(PanelsTheme.muted).frame(width: 44, height: 32).contentShape(Rectangle())
+        Image(systemName: "ellipsis").foregroundStyle(RegularStaffTheme.muted).frame(width: 44, height: 32).contentShape(Rectangle())
     }
 }
 
@@ -101,10 +101,10 @@ struct SettingsModelValue: View {
     var backend: String?
     @Environment(AppStore.self) private var store
     var body: some View {
-        HStack(spacing: PanelsTheme.Space.sm) {
+        HStack(spacing: RegularStaffTheme.Space.sm) {
             if let backend { ConversationBackendMark(backend: backend).accessibilityHidden(words.model == store.backendLabel(backend)) }
-            (Text(words.model).foregroundStyle(PanelsTheme.muted)
-                + Text([words.effort, words.account].compactMap { $0 }.map { " " + $0 }.joined()).foregroundStyle(PanelsTheme.faint))
+            (Text(words.model).foregroundStyle(RegularStaffTheme.muted)
+                + Text([words.effort, words.account].compactMap { $0 }.map { " " + $0 }.joined()).foregroundStyle(RegularStaffTheme.faint))
                 .font(.subheadline).multilineTextAlignment(.trailing)
         }
     }
@@ -114,7 +114,7 @@ struct SettingsHeading: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        MoreSelectableText(text, style: .footnote, weight: .medium, color: PanelsTheme.quietLabel)
+        MoreSelectableText(text, style: .footnote, weight: .medium, color: RegularStaffTheme.quietLabel)
     }
 }
 
@@ -132,15 +132,15 @@ private struct SettingsSwitchDetail: View {
             ZStack(alignment: .topLeading) {
                 words
                 if let failure {
-                    VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) { message(failure); retryButton }
-                        .font(PanelsTheme.TypeScale.small)
+                    VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) { message(failure); retryButton }
+                        .font(RegularStaffTheme.TypeScale.small)
                 }
             }
         } else {
             words.overlay(alignment: .topLeading) {
                 if let failure {
-                    HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.sm) { message(failure); retryButton }
-                        .font(PanelsTheme.TypeScale.small)
+                    HStack(alignment: .firstTextBaseline, spacing: RegularStaffTheme.Space.sm) { message(failure); retryButton }
+                        .font(RegularStaffTheme.TypeScale.small)
                 }
             }
         }
@@ -148,14 +148,14 @@ private struct SettingsSwitchDetail: View {
 
     // Full width, so a short description still leaves the failure the whole line.
     private var words: some View {
-        Text(description).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+        Text(description).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(failure == nil ? 1 : 0)
             .accessibilityHidden(failure != nil)
     }
 
     private func message(_ failure: String) -> some View {
-        Text(ServerActionFailure.unsaved(failure)).foregroundStyle(PanelsTheme.error)
+        Text(ServerActionFailure.unsaved(failure)).foregroundStyle(RegularStaffTheme.error)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(ServerActionFailure.unsaved(failure, mark: ". "))
     }
@@ -163,7 +163,7 @@ private struct SettingsSwitchDetail: View {
     // Borderless, so a tap on the rest of the row does not retry.
     private var retryButton: some View {
         Button("Try again") { Task { await retry() } }
-            .buttonStyle(.borderless).foregroundStyle(PanelsTheme.Item.action).fixedSize()
+            .buttonStyle(.borderless).foregroundStyle(RegularStaffTheme.Item.action).fixedSize()
             .accessibilityIdentifier(retryIdentifier)
     }
 }
@@ -172,11 +172,11 @@ private struct SettingsSwitchDetail: View {
 struct SettingsRowTitle: View {
     let title: String
     var tag: String?
-    var color = PanelsTheme.text
+    var color = RegularStaffTheme.text
 
     var body: some View {
         let name = Text(title).foregroundStyle(color)
-        if let tag { Text("\(name)  \(Text(tag).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted))") }
+        if let tag { Text("\(name)  \(Text(tag).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted))") }
         else { name }
     }
 }
@@ -189,8 +189,8 @@ struct SettingsSwitchRow: View {
     var styledDescription: AttributedString?
     /// What is wrong now, under the description.
     var problem: String?
-    var titleColor = PanelsTheme.text
-    var tint = PanelsTheme.accent
+    var titleColor = RegularStaffTheme.text
+    var tint = RegularStaffTheme.accent
     let isOn: Bool
     let failure: String?
     let isSaving: Bool
@@ -200,10 +200,10 @@ struct SettingsSwitchRow: View {
 
     var body: some View {
         Toggle(isOn: Binding(get: { isOn }, set: { save($0) })) {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
                 SettingsRowTitle(title: title, tag: tag, color: titleColor)
                 SettingsSwitchDetail(description: styledDescription ?? AttributedString(description), failure: failure, retryIdentifier: identifier + ".retry", retry: retry)
-                if let problem { Text(problem).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+                if let problem { Text(problem).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
             }
         }
         .tint(tint)

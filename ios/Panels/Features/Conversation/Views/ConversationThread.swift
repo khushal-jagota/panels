@@ -40,16 +40,16 @@ private struct ConversationLatestButton: View {
                 } label: {
                     HStack(spacing: 6) {
                         if scroll.hasNewOutput {
-                            Circle().fill(PanelsTheme.accent).frame(width: 6, height: 6)
+                            Circle().fill(RegularStaffTheme.accent).frame(width: 6, height: 6)
                         }
                         Text("Latest")
                         Self.arrow
                     }
                     .font(ConversationTypography.body)
-                    .foregroundStyle(PanelsTheme.text)
+                    .foregroundStyle(RegularStaffTheme.text)
                     .padding(.horizontal, 14).frame(height: 44)
-                    .background(PanelsTheme.raised, in: Capsule())
-                    .overlay(Capsule().stroke(PanelsTheme.border))
+                    .background(RegularStaffTheme.raised, in: Capsule())
+                    .overlay(Capsule().stroke(RegularStaffTheme.border))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Latest")
@@ -59,7 +59,7 @@ private struct ConversationLatestButton: View {
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: scroll.showLatest && !scroll.editsField)
+        .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: scroll.showLatest && !scroll.editsField)
     }
 }
 
@@ -235,14 +235,14 @@ struct ConversationThread: View {
                     .padding(.bottom, 16).accessibilityIdentifier("conversation-diagnostics-expired")
             case .earlier(let loading):
                 Button("Earlier messages") { olderRead = Task { await model.loadOlder(using: store.client) } }
-                    .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
+                    .conversationMetadata().foregroundStyle(RegularStaffTheme.Item.action)
                     .disabled(loading).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 16)
             case .loading(let failed):
                 ConversationStatusLineView(line: .init(mark: .icon(.info), words: failed ? "Messages did not load. The app tries again." : "Loading messages"))
                     .padding(.bottom, 16)
                     .accessibilityIdentifier("conversation-transcript-loading")
             case .divider:
-                Rectangle().fill(PanelsTheme.muted).frame(width: 28, height: 2)
+                Rectangle().fill(RegularStaffTheme.muted).frame(width: 28, height: 2)
                     .padding(.top, 4)
                     .frame(height: ConversationThreadLayout.dividerHeight, alignment: .top)
                     .accessibilityHidden(true)
@@ -257,10 +257,10 @@ struct ConversationThread: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, model.lens == .focus ? PanelsTheme.Focus.threadInset : 20)
+        .padding(.horizontal, model.lens == .focus ? RegularStaffTheme.Focus.threadInset : 20)
         .font(ConversationTypography.body)
-        .foregroundStyle(PanelsTheme.text)
-        .tint(PanelsTheme.accent)
+        .foregroundStyle(RegularStaffTheme.text)
+        .tint(RegularStaffTheme.accent)
         // Every row that opens is a button in the thread. Each tells the thread before it acts.
         .buttonStyle(ConversationThreadButtonStyle())
         .environment(\.conversationRowTap, ConversationRowTap { scroll.tap() })
@@ -359,14 +359,14 @@ struct ConversationThread: View {
                 else { messageNote(note) }
             }
             if let wait {
-                Text(wait).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, relativeTo: .footnote)
-                    .foregroundStyle(PanelsTheme.Item.system)
+                Text(wait).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize, relativeTo: .footnote)
+                    .foregroundStyle(RegularStaffTheme.Item.system)
                     .padding(.top, 6)
                     .transition(.opacity)
                     .accessibilityIdentifier("conversation.waits")
             }
         }
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: wait)
+        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: wait)
         .frame(maxWidth: .infinity, alignment: row.own ? .trailing : .leading)
     }
 }
@@ -384,7 +384,7 @@ extension ConversationThread {
                 if body.savedSessionMissing == true { ConversationItemWords(ConversationDelivery.savedSessionMissing) }
                 else if !readOnly, case .ticket(let id) = owner {
                     WorkerRestartButton(ticketID: id, label: "Try again")
-                        .foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
+                        .foregroundStyle(RegularStaffTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
                 }
             }
         }
@@ -398,14 +398,14 @@ extension ConversationThread {
             // The dot is part of the words, so it stays beside them when they wrap.
             Group {
                 if line.failed {
-                    Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 6)).foregroundStyle(PanelsTheme.Item.failure).baselineOffset(2))\u{2009}\u{2009}\(line.words)")
+                    Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 6)).foregroundStyle(RegularStaffTheme.Item.failure).baselineOffset(2))\u{2009}\u{2009}\(line.words)")
                 } else { Text(InlineMarkdown.label(line.words)) }
             }
-            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(.trailing)
+            .foregroundStyle(RegularStaffTheme.Item.system).multilineTextAlignment(.trailing)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(InlineMarkdown.label(line.words))
         }
-        .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        .regularStaffScaledFont(size: RegularStaffTheme.Item.metaSize, relativeTo: .footnote)
         .padding(.top, model.lens == .focus ? 6 : 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(line.failed ? "conversation.refused" : "conversation.message-note")

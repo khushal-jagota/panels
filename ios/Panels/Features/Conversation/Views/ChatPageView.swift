@@ -35,9 +35,9 @@ struct ChatPageView: View {
                            read: { _ in try await store.client.messagePage(page.link) }) { EmptyView() }
                 .environment(\.answersScope, owner == nil ? nil : page.scope)
             if page.answered != nil {
-                Label("Sent", systemImage: "checkmark").panelsScaledFont(size: 13)
+                Label("Sent", systemImage: "checkmark").regularStaffScaledFont(size: 13)
             } else if let error = page.error {
-                Text(error).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
+                Text(error).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.error)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

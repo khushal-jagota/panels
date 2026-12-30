@@ -23,7 +23,7 @@ import UIKit
     }
 
     func testCurrentWebCatalogueAndCurveParity() throws {
-        guard let path = ProcessInfo.processInfo.environment["PANELS_PAGE_PARITY_PATH"] else { throw XCTSkip("Run ios/scripts/test-offline.sh for the web oracle") }
+        guard let path = ProcessInfo.processInfo.environment["REGULAR_STAFF_PAGE_PARITY_PATH"] else { throw XCTSkip("Run ios/scripts/test-offline.sh for the web oracle") }
         let corpus = try JSONDecoder().decode(PageJSON.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
         XCTAssertEqual(corpus["cases"].array.count, 132)
         for item in corpus["cases"].array {

@@ -119,16 +119,16 @@ struct PagePlot: View {
     }
     private var ticks: [Double] { bounds.2.filter { !integerTicks || abs($0.rounded() - $0) < 1e-8 } }
     private func color(_ key: String, index: Int, datum: PageChartDatum? = nil) -> Color {
-        if key == "target" { return PanelsTheme.PageKit.reference }
-        if let slot = datum?.seriesSlot { return PanelsTheme.PageKit.seriesColor(nil, index: slot, composed: true) }
+        if key == "target" { return RegularStaffTheme.PageKit.reference }
+        if let slot = datum?.seriesSlot { return RegularStaffTheme.PageKit.seriesColor(nil, index: slot, composed: true) }
         if block["stacked"].bool == true || series.count > 1 || index > 0 || !block["binding"].isNull && block.kind != "bar" {
-            return PanelsTheme.PageKit.seriesColor(series.indices.contains(index) ? series[index]["color"].string : nil, index: index, composed: block.kind == "bar")
+            return RegularStaffTheme.PageKit.seriesColor(series.indices.contains(index) ? series[index]["color"].string : nil, index: index, composed: block.kind == "bar")
         }
         if !block["expectation"].isNull || !block["binding"].isNull {
-            return datum?.comparison.map { $0 ? PanelsTheme.PageKit.chartGood : PanelsTheme.PageKit.chartTone(block["below_target_tone"].string ?? "bad") } ?? PanelsTheme.muted
+            return datum?.comparison.map { $0 ? RegularStaffTheme.PageKit.chartGood : RegularStaffTheme.PageKit.chartTone(block["below_target_tone"].string ?? "bad") } ?? RegularStaffTheme.muted
         }
         let headline = PageChartPresentation.headline(block, data: data, active: datum?.id, range: range)
-        return headline.target == nil ? PanelsTheme.PageKit.chartPrimary : PanelsTheme.PageKit.chartTone(PageChartPresentation.tone(block, headline: headline))
+        return headline.target == nil ? RegularStaffTheme.PageKit.chartPrimary : RegularStaffTheme.PageKit.chartTone(PageChartPresentation.tone(block, headline: headline))
     }
     private func samples(_ key: String) -> (PlotVector, [Bool]) {
         let limits = bounds
@@ -139,7 +139,7 @@ struct PagePlot: View {
     private var lineSeries: [PageLineSeries] {
         keys.enumerated().map { index, key in
             let label = key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : (block["series"].array.first?["name"].string ?? (manual ? "Reading" : "Current"))
-            return PageLineSeries(key: key, label: label, color: manual && key != "target" ? PanelsTheme.PageKit.chartPrimary : key == "target" && manual ? PanelsTheme.faint : color(key, index: index), stops: lineStops(key, index: index), dashed: key == "target", area: index == 0 && key != "target",
+            return PageLineSeries(key: key, label: label, color: manual && key != "target" ? RegularStaffTheme.PageKit.chartPrimary : key == "target" && manual ? RegularStaffTheme.faint : color(key, index: index), stops: lineStops(key, index: index), dashed: key == "target", area: index == 0 && key != "target",
                                   smooth: key != "target" || block["expectation"].isNull, values: data.map { $0.values[key] }, breaks: data.map { key == "target" && $0.breakBefore })
         }
     }
@@ -152,7 +152,7 @@ struct PagePlot: View {
             return actual.indices.compactMap { at -> Gradient.Stop? in
                 guard let value = actual[at] else { return nil }
                 let good = target[at].map { PageChartPresentation.direction(block) == "atmost" ? value <= $0 : value >= $0 } ?? true
-                return .init(color: good ? PanelsTheme.PageKit.chartGood : PanelsTheme.PageKit.chartTone(block["below_target_tone"].string ?? "bad"), location: Double(at) / Double(max(1, actual.count - 1)))
+                return .init(color: good ? RegularStaffTheme.PageKit.chartGood : RegularStaffTheme.PageKit.chartTone(block["below_target_tone"].string ?? "bad"), location: Double(at) / Double(max(1, actual.count - 1)))
             }
         }
         return data.enumerated().map { index, datum in Gradient.Stop(color: color(key, index: 0, datum: datum), location: positions[index]) }
@@ -165,7 +165,7 @@ struct PagePlot: View {
     var body: some View {
         VStack(spacing: 12) {
             if block.kind == "bar" { barPlot.zIndex(1) } else {
-                PageLineChart(data: data, series: lineSeries, hidden: hidden, height: manual ? 196 : CGFloat(block["plot_height"].number ?? Double(PanelsTheme.PageKit.plotHeight)),
+                PageLineChart(data: data, series: lineSeries, hidden: hidden, height: manual ? 196 : CGFloat(block["plot_height"].number ?? Double(RegularStaffTheme.PageKit.plotHeight)),
                               domain: manualDomain ?? { let explicit = PageChartPresentation.domain(block, range: range); return explicit.count == 2 && explicit[1] > explicit[0] ? explicit : nil }(),
                               integerTicks: integerTicks, title: block["title"].string ?? "Reading",
                               formatTick: { PageChartPresentation.axisTick(block, $0) }, formatValue: { PageChartPresentation.format(block, $0) },
@@ -183,15 +183,15 @@ struct PagePlot: View {
                 bars
                 if keys.contains("target") {
                     let target = samples("target")
-                    PlotLine(samples: target.0, valid: target.1).stroke(PanelsTheme.PageKit.reference, style: .init(lineWidth: 1.3, dash: [4, 5])).allowsHitTesting(false)
-                        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: data)
+                    PlotLine(samples: target.0, valid: target.1).stroke(RegularStaffTheme.PageKit.reference, style: .init(lineWidth: 1.3, dash: [4, 5])).allowsHitTesting(false)
+                        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: data)
                 }
                 if let index = data.firstIndex(where: { $0.id == active }) {
                     PageTipPlacement(center: (Double(index) + 0.5) / Double(max(1, data.count))) {
                         // The rows swap at once, so old and new never overlap.
                         inspection(data[index]).transaction { $0.animation = nil }
                     }
-                        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: active)
+                        .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: active)
                         .transition(.opacity)
                         .allowsHitTesting(false)
                 }
@@ -199,23 +199,23 @@ struct PagePlot: View {
             .padding(.trailing, 32).padding(.bottom, 22)
             .contentShape(Rectangle())
             .background(alignment: .bottom) { axisLabels.padding(.trailing, 32) }
-        }.frame(height: CGFloat(block["plot_height"].number ?? Double(PanelsTheme.PageKit.plotHeight)))
+        }.frame(height: CGFloat(block["plot_height"].number ?? Double(RegularStaffTheme.PageKit.plotHeight)))
             .accessibilityElement(children: .contain).accessibilityLabel(block["title"].string ?? "Reading chart")
             .accessibilityIdentifier("page-plot-\(block.id)")
             .onAppear { reveal() }
     }
     private func reveal() {
         guard !revealed else { return }
-        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { revealed = true }
+        withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { revealed = true }
     }
     private var grid: some View {
         GeometryReader { geometry in
             ForEach(ticks, id: \.self) { tick in
                 let fraction = (bounds.1 - tick) / (bounds.1 - bounds.0)
                 Group {
-                    Rectangle().fill(PanelsTheme.PageKit.grid).frame(height: 1).offset(y: geometry.size.height * fraction)
+                    Rectangle().fill(RegularStaffTheme.PageKit.grid).frame(height: 1).offset(y: geometry.size.height * fraction)
                     Text(PageChartPresentation.axisTick(block, tick)).textSelection(.enabled)
-                        .font(.system(size: 9)).foregroundStyle(PanelsTheme.faint).frame(width: 30, alignment: .leading)
+                        .font(.system(size: 9)).foregroundStyle(RegularStaffTheme.faint).frame(width: 30, alignment: .leading)
                         .offset(x: geometry.size.width + 6, y: geometry.size.height * fraction - 6)
                 }
             }
@@ -227,7 +227,7 @@ struct PagePlot: View {
             Spacer()
             if data.count > 2 { Text(InlineMarkdown.label(data[data.count / 2].label)).textSelection(.enabled); Spacer() }
             if data.count > 1 { Text(InlineMarkdown.label(data.last?.label ?? "")).textSelection(.enabled) }
-        }.font(.system(size: 9)).foregroundStyle(PanelsTheme.faint).lineLimit(1)
+        }.font(.system(size: 9)).foregroundStyle(RegularStaffTheme.faint).lineLimit(1)
     }
     private var bars: some View {
         GeometryReader { geometry in
@@ -255,7 +255,7 @@ struct PagePlot: View {
                             HStack(alignment: .bottom, spacing: gaps.series) {
                                 ForEach(Array(barKeys.enumerated()), id: \.element) { index, key in
                                     let value = datum.values[key]
-                                    UnevenRoundedRectangle(topLeadingRadius: (value ?? 0) >= 0 ? 6 : 0, bottomLeadingRadius: (value ?? 0) < 0 ? 6 : 0, bottomTrailingRadius: (value ?? 0) < 0 ? 6 : 0, topTrailingRadius: (value ?? 0) >= 0 ? 6 : 0).fill(value == nil ? PanelsTheme.faint : color(key, index: index, datum: datum))
+                                    UnevenRoundedRectangle(topLeadingRadius: (value ?? 0) >= 0 ? 6 : 0, bottomLeadingRadius: (value ?? 0) < 0 ? 6 : 0, bottomTrailingRadius: (value ?? 0) < 0 ? 6 : 0, topTrailingRadius: (value ?? 0) >= 0 ? 6 : 0).fill(value == nil ? RegularStaffTheme.faint : color(key, index: index, datum: datum))
                                         .frame(height: value == nil || value == 0 ? 2 : height(value, in: geometry.size.height))
                                         .offset(y: -geometry.size.height * (min(0, value ?? 0) - bounds.0) / (bounds.1 - bounds.0))
                                         .opacity(hidden.contains(key) ? 0 : 1)
@@ -271,7 +271,7 @@ struct PagePlot: View {
                         .accessibilityAddTraits(active == datum.id ? .isSelected : [])
                 }
             }.scaleEffect(x: 1, y: revealed || reduceMotion || manual ? 1 : 0, anchor: .bottom)
-                .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: data)
+                .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: data)
                 .overlay {
                     PageColumnHold(count: data.count) { index in
                         active = index.flatMap { data.indices.contains($0) ? data[$0].id : nil }
@@ -301,24 +301,24 @@ struct PagePlot: View {
     private func inspection(_ datum: PageChartDatum) -> some View {
         let rows = PageChartPresentation.inspectionKeys(keys, values: datum.values, hidden: hidden)
         return VStack(alignment: .leading, spacing: 4) {
-            Text(InlineMarkdown.label(datum.label)).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
+            Text(InlineMarkdown.label(datum.label)).font(.system(size: 11)).foregroundStyle(RegularStaffTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
             ForEach(rows, id: \.self) { key in
                 let index = keys.firstIndex(of: key) ?? 0
                 HStack(spacing: 8) {
                     if key == "target" { Capsule().fill(color(key, index: index, datum: datum)).frame(width: 10, height: 2.5) }
                     else { RoundedRectangle(cornerRadius: 2).fill(color(key, index: index, datum: datum)).frame(width: 8, height: 8) }
                     Text(name(key))
-                        .foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail)
+                        .foregroundStyle(RegularStaffTheme.muted).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 8)
-                    Text(PageChartPresentation.format(block, datum.values[key])).fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit().lineLimit(1)
+                    Text(PageChartPresentation.format(block, datum.values[key])).fontWeight(.medium).foregroundStyle(RegularStaffTheme.strong).monospacedDigit().lineLimit(1)
                 }.font(.system(size: 13))
             }
-            if rows.isEmpty { Text("None").font(.system(size: 13)).foregroundStyle(PanelsTheme.muted) }
+            if rows.isEmpty { Text("None").font(.system(size: 13)).foregroundStyle(RegularStaffTheme.muted) }
         }
         .padding(.vertical, 10).padding(.horizontal, 12)
-        .background(PanelsTheme.PageKit.raised, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(PanelsTheme.PageKit.grid))
-        .shadow(color: PanelsTheme.chartShadow, radius: 10, y: 8)
+        .background(RegularStaffTheme.PageKit.raised, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(RegularStaffTheme.PageKit.grid))
+        .shadow(color: RegularStaffTheme.chartShadow, radius: 10, y: 8)
     }
     private var legend: some View {
         ViewThatFits(in: .horizontal) {
@@ -329,7 +329,7 @@ struct PagePlot: View {
     @ViewBuilder private var legendItems: some View {
         ForEach(Array(keys.enumerated()), id: \.element) { index, key in
             Button {
-                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) {
+                withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) {
                     if hidden.contains(key) { hidden.remove(key) } else { hidden.insert(key) }
                 }
             } label: {
@@ -337,7 +337,7 @@ struct PagePlot: View {
                     if block.kind == "bar" { RoundedRectangle(cornerRadius: 3).fill(color(key, index: index)).frame(width: 8, height: 8) }
                     else { Capsule().fill(color(key, index: index)).frame(width: 14, height: 2) }
                     Text(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current")
-                }.font(.system(size: PanelsTheme.TypeScale.smallestSize)).foregroundStyle(PanelsTheme.PageKit.faint).opacity(hidden.contains(key) ? 0.4 : 1)
+                }.font(.system(size: RegularStaffTheme.TypeScale.smallestSize)).foregroundStyle(RegularStaffTheme.PageKit.faint).opacity(hidden.contains(key) ? 0.4 : 1)
             }.buttonStyle(.plain).systemCopyText(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current").accessibilityValue(hidden.contains(key) ? "Hidden" : "Visible")
         }
     }

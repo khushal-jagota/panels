@@ -34,4 +34,4 @@ import PackageDescription
 let package = Package(name: "PanelsOfflineTests", platforms: [.macOS(.v15)], products: [.library(name: "Panels", targets: ["Panels"])], targets: [.target(name: "Panels"), .testTarget(name: "PanelsTests", dependencies: ["Panels"], resources: [.copy("Fixtures")])])
 SWIFT
 node ios/scripts/page-parity.cjs "$build/page-parity.json"
-PANELS_PAGE_PARITY_PATH="$build/page-parity.json" PANELS_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"
+REGULAR_STAFF_PAGE_PARITY_PATH="$build/page-parity.json" PANELS_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"

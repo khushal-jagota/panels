@@ -11,10 +11,10 @@ struct MemoryPage: View {
         List {
             if let view = memory.view { content(view) }
         }
-        .panelsNavigationTitle(MemoryWords.name).panelsScreen()
+        .regularStaffNavigationTitle(MemoryWords.name).regularStaffScreen()
         .scrollDismissesKeyboard(.immediately)
         .screenLoadState(MemoryWords.name.lowercased(), hasContent: memory.view != nil, error: memory.page.error) { await memory.refresh() }
-        .panelsRefreshable { await memory.refresh() }
+        .regularStaffRefreshable { await memory.refresh() }
         .resourceDemand(memory.page)
         .resourceDemand(memory.tokens, active: memory.view?.activity == "on")
         .resourceDemand(memory.lessonsNotUsed)
@@ -28,33 +28,33 @@ struct MemoryPage: View {
         } else if view.agents.isEmpty, view.choices == nil {
             Section {
                 NavigationLink(value: AppRoute.settingsPage(.backends)) {
-                    Text("The machine that runs Regular Staff has no agent for this. Add one there under Backends.").foregroundStyle(PanelsTheme.muted)
+                    Text("The machine that runs Regular Staff has no agent for this. Add one there under Backends.").foregroundStyle(RegularStaffTheme.muted)
                 }
-            }.listRowBackground(PanelsTheme.raised)
+            }.listRowBackground(RegularStaffTheme.raised)
         } else if let choices = view.choices, view.setupState == .done || view.setupState == .starting {
             problems(view)
             work(view, choices)
             Section { MemorySourceRows(sheets: sheets) } header: {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
                     SettingsHeading("Learn from these accounts")
-                    Text(MemoryWords.whatItLearns).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                    Text(MemoryWords.whatItLearns).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 }.textCase(nil)
-            }.listRowBackground(PanelsTheme.raised)
+            }.listRowBackground(RegularStaffTheme.raised)
             Section {
                 MemorySwitchRow(title: "At the start", description: "When a conversation starts, and after it is compacted.",
                                 isOn: choices.bringsAtStart, identifier: "memory.start") { .choices(.init(bringsAtStart: $0)) }
                 MemorySwitchRow(title: "With each message", description: "Up to three pages that fit the message. Each page comes once.",
                                 isOn: choices.bringsWithMessages, identifier: "memory.messages") { .choices(.init(bringsWithMessages: $0)) }
-            } header: { SettingsHeading("What your staff gets without a search") }.listRowBackground(PanelsTheme.raised)
+            } header: { SettingsHeading("What your staff gets without a search") }.listRowBackground(RegularStaffTheme.raised)
             models(view, choices)
             tokens(view, choices)
         } else {
-            Section { MemorySetupOffer(view: view) }.listRowBackground(PanelsTheme.raised)
+            Section { MemorySetupOffer(view: view) }.listRowBackground(RegularStaffTheme.raised)
         }
     }
 
     private func note(_ text: String) -> some View {
-        Section { Text(text).foregroundStyle(PanelsTheme.muted) }.listRowBackground(PanelsTheme.raised)
+        Section { Text(text).foregroundStyle(RegularStaffTheme.muted) }.listRowBackground(RegularStaffTheme.raised)
     }
 
     @ViewBuilder private func problems(_ view: MemoryView) -> some View {
@@ -64,9 +64,9 @@ struct MemoryPage: View {
                 if problem.offersTryAgain {
                     MemoryActionRow(title: title, text: problem.text, isProblem: true, button: "Try again", failed: "Could not try again.", change: .tryAgain)
                 } else {
-                    SettingsRow(title: title, detail: problem.text, titleColor: PanelsTheme.error, lead: { EmptyView() }, ending: { EmptyView() })
+                    SettingsRow(title: title, detail: problem.text, titleColor: RegularStaffTheme.error, lead: { EmptyView() }, ending: { EmptyView() })
                 }
-            }.listRowBackground(PanelsTheme.raised).accessibilityIdentifier("memory.problem")
+            }.listRowBackground(RegularStaffTheme.raised).accessibilityIdentifier("memory.problem")
         }
         if view.learning.setAside > 0 || view.learning.firstRemoval != nil {
             Section {
@@ -78,9 +78,9 @@ struct MemoryPage: View {
                     MemoryActionRow(title: "Remove weak ideas",
                                     text: "Once a month, your staff removes ideas that say nothing. This list is a test on a few of them. Your yes counts for all weak ideas, also in later months.",
                                     button: "Yes, remove", failed: "Could not start this. Nothing is removed.", change: .allowRemoval)
-                    Text(removal).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted).textSelection(.enabled)
+                    Text(removal).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted).textSelection(.enabled)
                 }
-            }.listRowBackground(PanelsTheme.raised)
+            }.listRowBackground(RegularStaffTheme.raised)
         }
     }
 
@@ -93,24 +93,24 @@ struct MemoryPage: View {
                             isOn: choices.enabled, identifier: "memory.on") { .choices(.init(enabled: $0)) }
             MemorySwitchRow(title: "Only my taste", description: "Makes no lessons about jobs and does not change the guidance. It still keeps notes of finished work.",
                             isOn: choices.onlyMyTaste, identifier: "memory.taste") { .choices(.init(onlyMyTaste: $0)) }
-        }.listRowBackground(PanelsTheme.raised)
+        }.listRowBackground(RegularStaffTheme.raised)
     }
 
     private func models(_ view: MemoryView, _ choices: MemoryChoices) -> some View {
         Section {
             ForEach(MemoryModelUse.allCases) { MemoryModelRow(use: $0, view: view) }
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
                 Button { changesKey = true } label: {
                     SettingsRow("Key for better search") {
-                        HStack(spacing: PanelsTheme.Space.sm) {
-                            Text(view.searchService == nil ? "Add key" : "Change key").font(.subheadline).foregroundStyle(PanelsTheme.muted)
+                        HStack(spacing: RegularStaffTheme.Space.sm) {
+                            Text(view.searchService == nil ? "Add key" : "Change key").font(.subheadline).foregroundStyle(RegularStaffTheme.muted)
                             SettingsChevron()
                         }
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("memory.key-row")
                 if view.searchKeyRefused, let service = view.searchService {
                     Text("\(MemorySearchService(rawValue: service)?.name ?? "The service") refused the last search. The key can be wrong, or the account has no credit. Until it works again, your staff searches by exact words.")
-                        .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error)
+                        .font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error)
                 }
             }
             MemoryIntervalRow(days: choices.daysBetweenNights)
@@ -118,7 +118,7 @@ struct MemoryPage: View {
                             description: "After each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Accept claims on the web. Uses more tokens.",
                             isOn: choices.suggestsClaims, identifier: "memory.claims") { .choices(.init(suggestsClaims: $0)) }
             MemoryLessonsRow()
-        }.listRowBackground(PanelsTheme.raised)
+        }.listRowBackground(RegularStaffTheme.raised)
     }
 
     private func tokens(_ view: MemoryView, _ choices: MemoryChoices) -> some View {
@@ -126,7 +126,7 @@ struct MemoryPage: View {
             MemoryTokensRow(counts: view.activity == "on" ? memory.tokens.value?.tokens : nil,
                             note: view.activity == "on" ? "Not part of your normal usage. Failed calls and search are not counted."
                                 : choices.enabled ? "The count shows when it has started." : "The count shows when it is on.")
-        } header: { SettingsHeading("Tokens") }.listRowBackground(PanelsTheme.raised)
+        } header: { SettingsHeading("Tokens") }.listRowBackground(RegularStaffTheme.raised)
     }
 }
 
@@ -140,11 +140,11 @@ private struct MemorySetupOffer: View {
         case .unfinished: ("Setup is not finished", "Nothing is read yet.", "Continue")
         default: ("Give your staff a memory", "It remembers what you like, so you do not have to say it twice.", "Set up")
         }
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
             SettingsRow(title, detail: text) { EmptyView() }
             Button(button) { Haptics.play(.press); store.memory.setupIsOpen = true }.buttonStyle(ConnectionButtonStyle())
                 .accessibilityIdentifier("memory.set-up")
-        }.padding(.vertical, PanelsTheme.Space.xs)
+        }.padding(.vertical, RegularStaffTheme.Space.xs)
     }
 }
 
@@ -154,18 +154,18 @@ private struct MemoryIntervalRow: View {
     @State private var failure: String?
     private static let names = [(1, "Every night"), (2, "Every second night"), (7, "Once a week")]
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
             SettingsRow("How often the night runs", detail: "Regular Staff picks a quiet time. Your staff still learns from finished work each day.") {
                 Menu {
                     Picker("How often the night runs", selection: Binding(get: { days }, set: { save($0) })) { ForEach(Self.names, id: \.0) { Text($0.1).tag($0.0) } }
                 } label: {
-                    HStack(spacing: PanelsTheme.Space.xs) {
+                    HStack(spacing: RegularStaffTheme.Space.xs) {
                         Text(Self.names.first { $0.0 == days }?.1 ?? "").font(.subheadline)
                         Image(systemName: "chevron.up.chevron.down").font(.footnote)
-                    }.foregroundStyle(PanelsTheme.muted).frame(minHeight: 44)
+                    }.foregroundStyle(RegularStaffTheme.muted).frame(minHeight: 44)
                 }.accessibilityIdentifier("memory.interval")
             }
-            if let failure { Text(failure).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+            if let failure { Text(failure).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
         }
     }
     private func save(_ days: Int) {
@@ -183,16 +183,16 @@ private struct MemoryTokensRow: View {
     @State private var period = 1
     private static let periods = ["24h", "7d", "30d", "90d"]
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
             Picker("Token period", selection: $period) { ForEach(Self.periods.indices, id: \.self) { Text(Self.periods[$0]).tag($0) } }.accessibleSegmentedPicker().labelsHidden()
             VStack(alignment: .leading, spacing: 2) {
                 if let counts {
                     Text([counts.day, counts.week, counts.month, counts.quarter][period].formatted(.number.notation(.compactName).precision(.significantDigits(1...3))))
-                        .font(PanelsTheme.TypeScale.heading).monospacedDigit().foregroundStyle(PanelsTheme.strong).accessibilityIdentifier("memory.tokens")
+                        .font(RegularStaffTheme.TypeScale.heading).monospacedDigit().foregroundStyle(RegularStaffTheme.strong).accessibilityIdentifier("memory.tokens")
                 }
-                Text(note).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                Text(note).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
             }
-        }.padding(.vertical, PanelsTheme.Space.xs)
+        }.padding(.vertical, RegularStaffTheme.Space.xs)
     }
 }
 
@@ -209,7 +209,7 @@ private struct MemoryLessonsRow: View {
                 SheetForm(title: "Lessons not used", cancelTitle: "Done", isFullHeight: true, action: SheetAction()) {
                     Section {
                         Text("A second check stopped these, because they possibly do not say what you mean. Nobody works with them. If one is right, say it again in your next task.")
-                            .foregroundStyle(PanelsTheme.muted)
+                            .foregroundStyle(RegularStaffTheme.muted)
                     }
                     ForEach(Array(lessons.enumerated()), id: \.offset) { _, lesson in Section { MemoryLessonView(lesson: lesson) } }
                 }
@@ -220,15 +220,15 @@ private struct MemoryLessonsRow: View {
 private struct MemoryLessonView: View {
     let lesson: MemoryLessonsNotUsed.Lesson
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             ForEach(Array(lesson.said.enumerated()), id: \.offset) { _, said in
-                if let answered = said.answered { Text("You answered: “\(answered)”").lineLimit(2).foregroundStyle(PanelsTheme.faint) }
+                if let answered = said.answered { Text("You answered: “\(answered)”").lineLimit(2).foregroundStyle(RegularStaffTheme.faint) }
                 Text("You said: “\(said.words)”")
             }
-            Text(lesson.title).fontWeight(.semibold).foregroundStyle(PanelsTheme.strong)
+            Text(lesson.title).fontWeight(.semibold).foregroundStyle(RegularStaffTheme.strong)
             Text(lesson.text)
             Text("Stopped on \(Date(timeIntervalSince1970: lesson.stoppedAt).formatted(.dateTime.day().month(.wide)))")
-                .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                .font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint)
         }.font(.subheadline).textSelection(.enabled)
     }
 }

@@ -82,12 +82,12 @@ struct WorkMoveSheet: View {
                     destination = machine.machineId
                 }.accessibilityIdentifier("work-move-machine-\(machine.machineId)")
             }
-            if choices.isEmpty { Text("No other machine is registered.").foregroundStyle(PanelsTheme.muted) }
-        } header: { PanelsSectionTitle("To") } footer: {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+            if choices.isEmpty { Text("No other machine is registered.").foregroundStyle(RegularStaffTheme.muted) }
+        } header: { RegularStaffSectionTitle("To") } footer: {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
                 Text("Starts a new conversation from its record. Push work before the move.")
                 if lookup.resource.value == nil, let error = lookup.resource.error {
-                    Text(error).foregroundStyle(PanelsTheme.error)
+                    Text(error).foregroundStyle(RegularStaffTheme.error)
                     Text("Progress is unavailable. Reopen this sheet to check it again.")
                 }
             }.textSelection(.enabled).quietOnPaper()
@@ -98,17 +98,17 @@ struct WorkMoveSheet: View {
         let target = name(progress.operation.machineId) ?? "the destination machine"
         Section {
             TimelineView(.animation(minimumInterval: 0.1, paused: !progress.active)) { time in
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
                     ForEach(progress.steps(now: lookup.confirmed(progress) ? time.date.timeIntervalSince1970 * 1000 : nil)) { step in
                         WorkMoveStepRow(step: step, label: WorkMoveProgress.label(step: step.id, destination: target))
                     }
                 }
-            }.padding(.vertical, PanelsTheme.Space.xs)
+            }.padding(.vertical, RegularStaffTheme.Space.xs)
         }
         if let error = progress.error {
             Section {
-                Text(error).foregroundStyle(PanelsTheme.error).accessibilityIdentifier("work-move-error")
-                if let next = progress.nextStep(source: name(source(progress))) { Text(next).foregroundStyle(PanelsTheme.muted) }
+                Text(error).foregroundStyle(RegularStaffTheme.error).accessibilityIdentifier("work-move-error")
+                if let next = progress.nextStep(source: name(source(progress))) { Text(next).foregroundStyle(RegularStaffTheme.muted) }
             }.textSelection(.enabled)
         }
     }
@@ -140,13 +140,13 @@ private struct WorkMoveStepRow: View {
     let label: String
 
     var body: some View {
-        HStack(spacing: PanelsTheme.Space.md) {
+        HStack(spacing: RegularStaffTheme.Space.md) {
             mark.frame(width: 20)
-            Text(label).foregroundStyle(step.state == .pending || step.state == .skipped ? PanelsTheme.faint : PanelsTheme.text)
-            Spacer(minLength: PanelsTheme.Space.sm)
-            if step.slow { Text("longer than usual").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint) }
+            Text(label).foregroundStyle(step.state == .pending || step.state == .skipped ? RegularStaffTheme.faint : RegularStaffTheme.text)
+            Spacer(minLength: RegularStaffTheme.Space.sm)
+            if step.slow { Text("longer than usual").font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint) }
             if let ms = step.ms {
-                Text(WorkMoveProgress.duration(ms)).monospacedDigit().foregroundStyle(PanelsTheme.muted)
+                Text(WorkMoveProgress.duration(ms)).monospacedDigit().foregroundStyle(RegularStaffTheme.muted)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -156,10 +156,10 @@ private struct WorkMoveStepRow: View {
     @ViewBuilder private var mark: some View {
         switch step.state {
         case .active: RingSpinner(size: .compact)
-        case .done: Image(systemName: "checkmark").foregroundStyle(PanelsTheme.success)
-        case .failed: Image(systemName: "xmark").foregroundStyle(PanelsTheme.error)
-        case .skipped: Image(systemName: "minus").foregroundStyle(PanelsTheme.faint)
-        case .pending: Image(systemName: "circle").foregroundStyle(PanelsTheme.faint)
+        case .done: Image(systemName: "checkmark").foregroundStyle(RegularStaffTheme.success)
+        case .failed: Image(systemName: "xmark").foregroundStyle(RegularStaffTheme.error)
+        case .skipped: Image(systemName: "minus").foregroundStyle(RegularStaffTheme.faint)
+        case .pending: Image(systemName: "circle").foregroundStyle(RegularStaffTheme.faint)
         }
     }
     private var spoken: String {
@@ -182,7 +182,7 @@ struct WorkMoveLine: View {
         let lookup = WorkMoveLookup(store: store, owner: owner)
         if let progress = lookup.progress, progress.active || progress.error != nil {
             Button(action: open) {
-                HStack(spacing: PanelsTheme.Space.sm) {
+                HStack(spacing: RegularStaffTheme.Space.sm) {
                     if progress.active {
                         RingSpinner(size: .compact)
                         if lookup.confirmed(progress) {
@@ -196,8 +196,8 @@ struct WorkMoveLine: View {
                     }
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).font(PanelsTheme.TypeScale.small)
-            .foregroundStyle(progress.active ? PanelsTheme.muted : PanelsTheme.error)
+            .buttonStyle(.plain).font(RegularStaffTheme.TypeScale.small)
+            .foregroundStyle(progress.active ? RegularStaffTheme.muted : RegularStaffTheme.error)
             .accessibilityLabel(progress.active ? "Moving to another machine" : "Move needs attention")
             .accessibilityIdentifier("work-move-line")
         }

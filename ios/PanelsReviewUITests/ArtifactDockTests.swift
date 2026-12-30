@@ -3,7 +3,7 @@ import XCTest
 final class ArtifactDockTests: XCTestCase {
     @MainActor func testDocksOnABadConnection() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         func proof(_ name: String) async throws {
             let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/" + name)!)

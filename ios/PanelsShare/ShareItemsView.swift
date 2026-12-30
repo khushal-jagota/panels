@@ -1,6 +1,6 @@
 import SwiftUI
 
-private typealias Palette = PanelsTheme.Web
+private typealias Palette = RegularStaffTheme.Web
 
 struct ShareItemsView: View {
     let model: ShareModel
@@ -105,7 +105,7 @@ private struct ShareItemCard: View {
             Text(InlineMarkdown.label(item.text ?? "")).font(.system(size: 15)).foregroundStyle(Palette.text).lineLimit(6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14).padding(.vertical, 12)
-                .panelsCard(Palette.surface2, radius: 12)
+                .regularStaffCard(Palette.surface2, radius: 12)
         case .link where item.error == nil:
             let address = item.text ?? "", host = Self.host(item.text)
             row(title: item.title.map(InlineMarkdown.label) ?? host, detail: item.title == nil ? address : host, failed: false) {
@@ -129,7 +129,7 @@ private struct ShareItemCard: View {
             Spacer(minLength: 0)
         }
         .padding(10).frame(minHeight: 64)
-        .panelsCard(Palette.surface2, radius: 12)
+        .regularStaffCard(Palette.surface2, radius: 12)
     }
 
     private static func host(_ link: String?) -> String {

@@ -2,6 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CALLER_PREFIX, gh_token } from './contracts.ts';
+import type { CommitAuthor } from './contracts.ts';
 
 const GIT_HOSTS = ['github.com', 'gist.github.com'];
 
@@ -44,6 +45,27 @@ export function git_environment(
     // Without this, cargo has its own Git that reads none of these settings.
     CARGO_NET_GIT_FETCH_WITH_CLI: 'true',
   };
+}
+/** The commits of a cloud computer whose home names no GitHub account. Nobody can own this address. */
+const NO_ACCOUNT: CommitAuthor = { name: 'Regular Staff', email: 'noreply@regular-staff.invalid' };
+/** This takes the place of the person's settings file, because the settings above win over a repository. */
+export async function write_commit_author(
+  file: string,
+  author: CommitAuthor | null,
+  home: string,
+): Promise<Record<string, string>> {
+  const { name, email } = author ?? NO_ACCOUNT;
+  const lines = [
+    '[include]',
+    ...['.config/git/config', '.gitconfig'].map(
+      (own) => `path = ${JSON.stringify(join(home, own))}`,
+    ),
+    '[user]',
+    `name = ${JSON.stringify(name)}`,
+    `email = ${JSON.stringify(email)}`,
+  ];
+  await writeFile(file, lines.join('\n') + '\n', { mode: 0o600 });
+  return { GIT_CONFIG_GLOBAL: file };
 }
 /**
  * `gh` takes the socket only from its settings folder. The login stands in a file there and not in

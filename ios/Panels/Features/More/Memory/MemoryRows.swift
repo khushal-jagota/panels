@@ -13,7 +13,7 @@ struct MemorySwitchRow: View {
     @State private var wanted = false
 
     var body: some View {
-        HStack(spacing: PanelsTheme.Space.md) {
+        HStack(spacing: RegularStaffTheme.Space.md) {
             lead
             SettingsSwitchRow(title: title, description: description.isEmpty && failure != nil ? " " : description, isOn: isOn, failure: failure, isSaving: false, identifier: identifier,
                               save: { on in Task { await save(on) } }, retry: { await save(wanted) })
@@ -39,12 +39,12 @@ struct MemoryActionRow: View {
     @State private var failure: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-            SettingsRow(title: title, detail: text, titleColor: isProblem ? PanelsTheme.error : PanelsTheme.text, lead: { EmptyView() }) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+            SettingsRow(title: title, detail: text, titleColor: isProblem ? RegularStaffTheme.error : RegularStaffTheme.text, lead: { EmptyView() }) {
                 Button(button) { Haptics.play(.press); Task { await send() } }.buttonStyle(ConnectionKeyStyle()).disabled(busy)
                     .accessibilityLabel("\(button): \(title)")
             }
-            if let failure { Text("\(failed) \(failure)").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error) }
+            if let failure { Text("\(failed) \(failure)").font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error) }
         }
     }
     private func send() async {
@@ -64,9 +64,9 @@ struct MemoryModelRow: View {
     var body: some View {
         Button { choosing = true } label: {
             SettingsRow(use.title) {
-                HStack(spacing: PanelsTheme.Space.sm) {
+                HStack(spacing: RegularStaffTheme.Space.sm) {
                     if let backend = view.chosenModel(use)?.backendKey { ConversationBackendMark(backend: backend).accessibilityHidden(true) }
-                    Text(view.modelName(use) ?? "Choose a model").font(.subheadline).foregroundStyle(PanelsTheme.muted).multilineTextAlignment(.trailing)
+                    Text(view.modelName(use) ?? "Choose a model").font(.subheadline).foregroundStyle(RegularStaffTheme.muted).multilineTextAlignment(.trailing)
                     SettingsChevron()
                 }.layoutPriority(1)
             }.contentShape(Rectangle())
@@ -108,11 +108,11 @@ private struct MemoryModelSheet: View {
                     CheckRow(label: item.name, selected: item.modelId == model) { model = item.modelId; Haptics.play(.selection) }
                 }
             }
-            if let error = action.error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
+            if let error = action.error { Text(error).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error) }
             Button(action: save) {
                 Text("Use \(agent?.models.first { $0.modelId == model }?.name ?? "model")").frame(maxWidth: .infinity, minHeight: 44)
             }
-            .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink)
+            .listRowBackground(RegularStaffTheme.accent).foregroundStyle(RegularStaffTheme.ink)
             .disabled(agent?.models.contains { $0.modelId == model } != true).accessibilityIdentifier("memory.model-use")
         }
     }
@@ -131,20 +131,20 @@ private struct MemoryModelSheet: View {
 /// The services that give a key for search by meaning.
 struct MemorySearchServices: View {
     @Binding var service: MemorySearchService
-    var fill = PanelsTheme.Item.control
-    var ring = PanelsTheme.accent
+    var fill = RegularStaffTheme.Item.control
+    var ring = RegularStaffTheme.accent
     var body: some View {
-        FlowRow(spacing: PanelsTheme.Space.sm) {
+        FlowRow(spacing: RegularStaffTheme.Space.sm) {
             ForEach(MemorySearchService.allCases) { item in
                 let isOn = item == service
                 Button { service = item; Haptics.play(.selection) } label: {
                     HStack(spacing: 5) {
-                        Text(item.name).font(.subheadline.weight(.medium)).foregroundStyle(isOn ? PanelsTheme.strong : PanelsTheme.muted)
-                        if item == .voyage { Text("Recommended").font(.caption).foregroundStyle(PanelsTheme.faint) }
+                        Text(item.name).font(.subheadline.weight(.medium)).foregroundStyle(isOn ? RegularStaffTheme.strong : RegularStaffTheme.muted)
+                        if item == .voyage { Text("Recommended").font(.caption).foregroundStyle(RegularStaffTheme.faint) }
                     }
                     .padding(.horizontal, 13).frame(minHeight: 38)
-                    .background(fill, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
-                    .overlay { if isOn { RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg).strokeBorder(ring, lineWidth: 2) } }
+                    .background(fill, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg))
+                    .overlay { if isOn { RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg).strokeBorder(ring, lineWidth: 2) } }
                     .contentShape(Rectangle().inset(by: -4))
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(isOn ? .isSelected : [])
@@ -194,17 +194,17 @@ struct MemoryKeySheet: View {
         SheetForm(title: "Key for better search", confirmTitle: "Save", canConfirm: !typed.isEmpty, isFullHeight: true, action: action,
                   confirm: { save(.save(service, typed)) }) {
             Section {
-                MemorySearchServices(service: $service).padding(.vertical, PanelsTheme.Space.xs)
+                MemorySearchServices(service: $service).padding(.vertical, RegularStaffTheme.Space.xs)
                 Text("Finds pages by meaning, not only by words. It sends the text of the memory to \(service.name), which can charge for it.")
-                    .font(.subheadline).foregroundStyle(PanelsTheme.muted)
+                    .font(.subheadline).foregroundStyle(RegularStaffTheme.muted)
                 if let saved, saved != service {
                     Text("When you change the service, all pages are sent to \(service.name) once. It can charge for that.")
-                        .font(.subheadline).foregroundStyle(PanelsTheme.muted)
+                        .font(.subheadline).foregroundStyle(RegularStaffTheme.muted)
                 }
                 ConnectField(label: "\(service.name) key", text: $key, secret: true, pastes: true).accessibilityIdentifier("memory.key")
             }.listRowSeparator(.hidden)
             if saved != nil {
-                Section { Button("Remove key") { save(.remove) }.frame(maxWidth: .infinity).foregroundStyle(PanelsTheme.error) }
+                Section { Button("Remove key") { save(.remove) }.frame(maxWidth: .infinity).foregroundStyle(RegularStaffTheme.error) }
             }
         }
         .onChange(of: service) { _, _ in key = "" }

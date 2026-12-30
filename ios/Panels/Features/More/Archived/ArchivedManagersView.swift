@@ -15,7 +15,7 @@ struct ArchivedManagersView: View {
         List {
             if let rows {
                 if !rows.isEmpty {
-                    Section { ForEach(rows) { row($0) } }.listRowBackground(PanelsTheme.raised)
+                    Section { ForEach(rows) { row($0) } }.listRowBackground(RegularStaffTheme.raised)
                 }
             } else if let error = resource.error {
                 LoadErrorView(message: error) { await resource.refresh() }.listRowBackground(Color.clear)
@@ -23,15 +23,15 @@ struct ArchivedManagersView: View {
         }
         .overlay {
             if let rows, rows.isEmpty {
-                Text("Nothing is archived.").foregroundStyle(PanelsTheme.faint).transition(.opacity)
+                Text("Nothing is archived.").foregroundStyle(RegularStaffTheme.faint).transition(.opacity)
             } else if rows == nil, resource.error == nil {
                 ScreenLoadingView(title: "archived Managers")
             }
         }
-        .animation((reduceMotion ? PanelsTiming.state : .move).animation, value: rows?.map(\.id))
-        .panelsNavigationTitle("Archived Managers").panelsScreen()
+        .animation((reduceMotion ? RegularStaffTiming.state : .move).animation, value: rows?.map(\.id))
+        .regularStaffNavigationTitle("Archived Managers").regularStaffScreen()
         .resourceDemand(resource)
-        .panelsRefreshable { await resource.refresh() }
+        .regularStaffRefreshable { await resource.refresh() }
         .onChange(of: store.deletedManager) { _, deleted in if let deleted { leave(deleted.id) } }
         .sheet(item: $deleting) { ManagerRetirementSheet(managerID: $0.id, store: store) }
         .accessibilityIdentifier("archived-managers")
@@ -40,34 +40,34 @@ struct ArchivedManagersView: View {
     private func row(_ manager: ArchivedManagers.Row) -> some View {
         let title = InlineMarkdown.label(manager.title)
         return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: PanelsTheme.Space.md) {
+            HStack(spacing: RegularStaffTheme.Space.md) {
                 Button { openRoute(.orchestrator(manager.id)) } label: {
                     HStack(spacing: 11) {
                         FeltAvatarView(owner: .manager(manager.id), size: 32, role: .settled)
-                        Text(title).foregroundStyle(PanelsTheme.strong).lineLimit(2).multilineTextAlignment(.leading)
+                        Text(title).foregroundStyle(RegularStaffTheme.strong).lineLimit(2).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Open \(title)")
-                HStack(spacing: PanelsTheme.Space.xs) {
+                HStack(spacing: RegularStaffTheme.Space.xs) {
                     RestoreManagerButton(restoring: restoring == manager.id) { restore(manager.id) }
                         .accessibilityLabel("Restore \(title)")
                     Menu {
                         Button("Delete…", systemImage: "trash", role: .destructive) { deleting = manager }
                     } label: {
-                        Image(systemName: "ellipsis").foregroundStyle(PanelsTheme.faint).frame(width: 30, height: 44).contentShape(Rectangle())
+                        Image(systemName: "ellipsis").foregroundStyle(RegularStaffTheme.faint).frame(width: 30, height: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Actions for \(title)")
                 }
                 .opacity(restoring == nil || restoring == manager.id ? 1 : 0.4).disabled(restoring != nil)
             }
             Group {
                 if let archivedAt = manager.archivedAt {
-                    Text(ManagerRetirementWords.archived(archivedAt, tickets: manager.tickets)).foregroundStyle(PanelsTheme.faint)
+                    Text(ManagerRetirementWords.archived(archivedAt, tickets: manager.tickets)).foregroundStyle(RegularStaffTheme.faint)
                 }
                 if failure?.id == manager.id, let message = failure?.message {
-                    Text(message).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
+                    Text(message).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error)
                 }
-            }.font(PanelsTheme.TypeScale.small).padding(.leading, 43)
+            }.font(RegularStaffTheme.TypeScale.small).padding(.leading, 43)
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("archived-\(manager.id)")
     }

@@ -103,7 +103,7 @@ struct ReviewArtifactDock: ViewModifier {
     private func notes<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 10) { content() }
             .padding(.horizontal, 18).padding(.top, 12)
-            .background(PanelsTheme.Web.surface)
+            .background(RegularStaffTheme.Web.surface)
     }
 
     private func skip(_ item: ReviewItem, session: ReviewSession, opensNewVersion: Bool = false) {

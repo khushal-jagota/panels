@@ -155,7 +155,7 @@ struct ConversationControls: View {
                 }
                 // The messages end at the box's top edge, so they move with the box.
                 ComposerRoom(card: card, sends: model.ownSends, progress: card ? 1 : 0) { composer }
-                    .animation(reduceMotion || !isPage ? nil : PanelsTiming.move.animation, value: card)
+                    .animation(reduceMotion || !isPage ? nil : RegularStaffTiming.move.animation, value: card)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
             .onGeometryChange(for: CGFloat.self) { [requestScrolls] in

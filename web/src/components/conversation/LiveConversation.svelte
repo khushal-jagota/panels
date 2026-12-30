@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CloudView } from "../../../../server/shared/cloud";
-  import { cloudStatusLine } from "../../lib/cloud/words";
+  import { cloudLineReader, healthIsBehind } from "../../lib/cloud/words";
   import { unreadMessage } from "../../../../server/shared/conversation";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
@@ -203,9 +203,11 @@
   let remote = $derived(locale === EXTERNAL_LOCALE);
   const healthQuery = createQuery(() => ({...queries.executorHealth(destinationMachineId ?? ""), enabled:remote && !!destinationMachineId}), () => queryClient);
   const machineSilent = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
-  const cloudLine = $derived(cloudStatusLine(cloud));
+  const healthBehind = $derived(remote && !healthQuery.isError && healthIsBehind(cloud, healthQuery.data));
+  const readCloudLine = cloudLineReader();
+  const cloudLine = $derived(readCloudLine(destinationMachineId, cloud, healthBehind));
   // A cloud computer that does not run is no fault: its own line says why nobody hears from it.
-  let activityUncertain = $derived(machineSilent && cloudLine === null);
+  let activityUncertain = $derived(machineSilent && !healthBehind && cloudLine === null);
   const pickerQuery = createQuery(() => ({
     ...queries.ticketBackends(pickerTicketId ?? "", machineId, locale, startValues),
     // A Mac Regular Staff cannot reach cannot list its models: the read would only be refused (409)

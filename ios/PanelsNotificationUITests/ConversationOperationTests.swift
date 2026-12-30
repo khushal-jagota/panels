@@ -4,7 +4,7 @@ import UIKit
 final class ConversationOperationTests: XCTestCase {
     @MainActor func testOperationsAgainstLocalStub() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_CONVERSATION_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/reset")!)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)

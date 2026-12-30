@@ -180,21 +180,21 @@ struct SealedPage: Sendable {
         return isWeb(link.whole) ? link.whole : nil
     }
 
-    enum PanelsPage: Equatable {
+    enum RegularStaffPage: Equatable {
         case opens(URL)
         /// The web has this page, and the app opens nothing for it.
         case onlyOnTheWeb
     }
 
-    /// A page of Panels that only shows itself, by the same list as `frameLink` of the web card. The
+    /// A page of Regular Staff that only shows itself, by the same list as `frameLink` of the web card. The
     /// setup changes the home, and a file has its own rule.
-    static func panelsPage(of link: Pressed, home: URL) -> PanelsPage? {
+    static func regularStaffPage(of link: Pressed, home: URL) -> RegularStaffPage? {
         guard link.isDirect, !link.inPart, ArtifactLink.sameServer(link.whole, home),
               let whole = URLComponents(url: link.whole, resolvingAgainstBaseURL: true), ["", "/"].contains(whole.percentEncodedPath),
               let fragment = whole.percentEncodedFragment, fragment.hasPrefix("/") else { return nil }
         let halves = fragment.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
         let path = halves[0].split(separator: "/").map(String.init), query = halves.count > 1 ? "?" + halves[1] : ""
-        func opens(_ page: String) -> PanelsPage? {
+        func opens(_ page: String) -> RegularStaffPage? {
             var address = URLComponents(url: home, resolvingAgainstBaseURL: true)
             address?.percentEncodedPath = "/"
             address?.percentEncodedFragment = page
@@ -305,7 +305,7 @@ struct SealedPage: Sendable {
     }
 
     static let linkDoor = "panelsLink"
-    /// Hears a press on a link to Panels in an HTML file of a message, which the home seals in a frame
+    /// Hears a press on a link to Regular Staff in an HTML file of a message, which the home seals in a frame
     /// of its own page. It runs in the app's own script world, so the HTML cannot see it or speak for it.
     static func fileLinks(home: URL) -> String {
         let base = String(decoding: try! JSONEncoder().encode(home.absoluteString), as: UTF8.self)

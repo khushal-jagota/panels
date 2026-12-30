@@ -6,12 +6,12 @@ import UIKit
 enum ConversationTypography {
     static let body = Font.subheadline
     static var metadataFont: UIFont {
-        UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: PanelsTheme.Item.metaSize))
+        UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: RegularStaffTheme.Item.metaSize))
     }
 }
 extension View {
     func conversationMetadata() -> some View {
-        panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        regularStaffScaledFont(size: RegularStaffTheme.Item.metaSize, relativeTo: .footnote)
     }
 }
 
@@ -46,7 +46,7 @@ struct ConversationFileTile: View {
             .accessibilityLabel("Open \(name)").accessibilityIdentifier("conversation-file")
             if let error = shownError {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(error).foregroundStyle(PanelsTheme.muted)
+                    Text(error).foregroundStyle(RegularStaffTheme.muted)
                     Button("Try again") { Task { await load() } }
                 }.conversationMetadata()
             }
@@ -117,7 +117,7 @@ private struct SealedAttachment: View {
                                 hasForm = true
                                 return KeptAnswers.shared.hear(message, in: answersGo.scope, page: page.path, name: name)
                             }, needsSeal: true, pressed: { link in
-                                switch SealedPage.panelsPage(of: link, home: store.baseURL) {
+                                switch SealedPage.regularStaffPage(of: link, home: store.baseURL) {
                                 case .opens(let url): close(); openURL(url)
                                 case .onlyOnTheWeb: missesPage = true
                                 case nil: break
@@ -175,7 +175,7 @@ struct ConversationMediaViewer: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .fileWait($wait, place: shown ? nil : wait.place, name: name) { wait.readAgain() }
             .modifier(ServerConnectionBannerInset())
-            .background(PanelsTheme.surface)
+            .background(RegularStaffTheme.surface)
             .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {

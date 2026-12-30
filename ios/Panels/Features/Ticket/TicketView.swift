@@ -13,7 +13,7 @@ struct TicketView: View {
         return store.resources.handle(TicketResources.manifest(type))
     }
     private var manifest: TicketWorkerType? { detail?.workflow ?? manifestResource?.value?.workerTypes.first }
-    @ScaledMetric(relativeTo: .title) private var titleSize = PanelsTheme.Web.pageTitleSize
+    @ScaledMetric(relativeTo: .title) private var titleSize = RegularStaffTheme.Web.pageTitleSize
     private var artifactResource: ResourceHandle<ArtifactPage> { store.resources.handle(ArtifactResources.page(owner)) }
     private var codeResource: ResourceHandle<TicketCode> { store.resources.handle(TicketResources.code(ticketID)) }
     private var error: String? { resource.error ?? manifestResource?.error }
@@ -39,7 +39,7 @@ struct TicketView: View {
         // Before the Ticket, so that a cold start restores the list first and its row comes with the page.
         let artifacts = artifactResource.value
         return ScrollView {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xl) {
                 if let detail {
                     masthead(detail)
                     if let presentation {
@@ -50,8 +50,8 @@ struct TicketView: View {
                                     .holdsPagePlace()
                             }
                         }
-                        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: presentation.currentField)
-                        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: detail.pendingProposal?.body)
+                        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: presentation.currentField)
+                        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: detail.pendingProposal?.body)
                         .modifier(TicketDecisionHost(presentation: presentation, decision: decision) {
                             await load(); await store.refresh()
                         })
@@ -63,12 +63,12 @@ struct TicketView: View {
                         LoadErrorView(message: error ?? "This task’s steps can’t load.") { await load() }
                     }
                 } else if let row = store.presentation?.ticketsById[ticketID] {
-                    VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+                    VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
                         mastheadHead(managerId: row.managerId, managerTitle: row.managerTitle, title: row.title, locale: row.locale, machineId: row.machineId, machineName: nil)
                     }
                 }
             }.frame(maxWidth: 720, alignment: .leading)
-                .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.lg)
+                .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, RegularStaffTheme.Space.lg)
                 .frame(maxWidth: .infinity).pagePlaceContent()
         }
         .modifier(KeepsPagePlace())
@@ -81,9 +81,9 @@ struct TicketView: View {
         // Beside the page, the Sidebar shows the way back. A task from a Review card returns to that card.
         .navigationBarBackButtonHidden(frame?.beside == true && (frame?.inReview == false || frame?.openChat != nil))
         .scrollContentBackground(.hidden).textCase(nil)
-        .background(PanelsTheme.Web.surface).foregroundStyle(PanelsTheme.Web.text)
+        .background(RegularStaffTheme.Web.surface).foregroundStyle(RegularStaffTheme.Web.text)
         .conversationNavigation(owner: .ticket(ticketID), conversationID: detail?.conversationId, refreshError: error, retry: { await load() }, textEntry: textEntry)
-        .panelsRefreshable { await load(); await artifactResource.refreshNow(); await codeResource.refreshNow() }
+        .regularStaffRefreshable { await load(); await artifactResource.refreshNow(); await codeResource.refreshNow() }
         .screenLoadState("Task", hasContent: detail != nil, error: error) { await load() }
         .resourceDemand(resource)
         .resourceDemand(codeResource)
@@ -116,12 +116,12 @@ struct TicketView: View {
     }
 
     private var ticketMenu: some View {
-        Button { actionsOpen = true } label: { BarIcon("Task actions", systemImage: "ellipsis") }.tint(PanelsTheme.Web.text)
+        Button { actionsOpen = true } label: { BarIcon("Task actions", systemImage: "ellipsis") }.tint(RegularStaffTheme.Web.text)
             .accessibilityLabel("Task actions").accessibilityIdentifier("ticket-actions")
     }
 
     private func masthead(_ detail: TicketDetail) -> some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
             mastheadHead(managerId: detail.managerId, managerTitle: detail.managerTitle, title: detail.title, locale: detail.locale, machineId: detail.machineId, machineName: detail.machineName)
             WorkMoveLine(owner: mover) { moveOpen = true }
             if detail.recap.isEmpty {
@@ -136,27 +136,27 @@ struct TicketView: View {
             if let wait = detail.githubWait {
                 VStack(alignment: .leading, spacing: 0) {
                     let signIn = wait.contains("sign-in to GitHub")
-                    Text(signIn ? wait + "." : wait + ". It starts by itself after that.").textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
+                    Text(signIn ? wait + "." : wait + ". It starts by itself after that.").textSelection(.enabled).foregroundStyle(RegularStaffTheme.muted)
                     if signIn {
                         NavigationLink("Open Connections", value: AppRoute.settingsPage(.connections)).frame(minHeight: 44)
                             .accessibilityIdentifier("ticket.open-connections")
                     }
-                }.font(PanelsTheme.TypeScale.small)
+                }.font(RegularStaffTheme.TypeScale.small)
             }
             if let blockers = detail.blockerSummary?.blockedBy, !blockers.isEmpty {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-                    Text("Blocked by").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
+                    Text("Blocked by").textSelection(.enabled).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint)
                     ForEach(blockers, id: \.ticketId) { blocker in
                         let title = InlineMarkdown.label(blocker.title)
                         HStack(spacing: 0) {
                             NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(blocker.archived == true ? "\(title) (archived)" : title).multilineTextAlignment(.leading) }
-                                .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
+                                .font(RegularStaffTheme.TypeScale.small).padding(.vertical, RegularStaffTheme.Space.xs)
                                 .pageActionMenu([[.copy], [.removeBlocker]], can: { $0 == .copy || !blockerRemoval.busy }) { action in
                                     if action == .removeBlocker { remove(blocker) }
                                     else { UIPasteboard.general.string = title; Haptics.play(.success) }
                                 }
                             Button { remove(blocker) } label: {
-                                Image(systemName: "xmark").font(.caption).foregroundStyle(PanelsTheme.faint)
+                                Image(systemName: "xmark").font(.caption).foregroundStyle(RegularStaffTheme.faint)
                                     .frame(width: 44, height: 44).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain).disabled(blockerRemoval.busy)
@@ -164,15 +164,15 @@ struct TicketView: View {
                         }
                     }
                     if let error = blockerRemoval.error {
-                        Text(error).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
+                        Text(error).textSelection(.enabled).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.Web.error)
                             .accessibilityIdentifier("remove-blocker-error")
                     }
                 }
             }
             if detail.managerArchivedAt != nil {
-                Text("This task was archived with its Manager.").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                Text("This task was archived with its Manager.").textSelection(.enabled).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint)
             } else if detail.isBacklogged {
-                Text(WorkerGroup.backlogged.title).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                Text(WorkerGroup.backlogged.title).textSelection(.enabled).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint)
             }
         }
     }
@@ -189,16 +189,16 @@ struct TicketView: View {
                 }
             }
             .buttonStyle(.plain)
-            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
-            .foregroundStyle(PanelsTheme.Web.tertiary)
+            .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize)
+            .foregroundStyle(RegularStaffTheme.Web.tertiary)
             .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? RoleName.boss))")
             .accessibilityIdentifier("ticket-owner")
             if let label = manifest?.label {
-                Text(InlineMarkdown.label(label)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.tertiary)
+                Text(InlineMarkdown.label(label)).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.Web.tertiary)
             }
         }
-        PanelsSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
-            color: UIColor(PanelsTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
+        RegularStaffSelectableText(InlineMarkdown.label(title), font: .systemFont(ofSize: titleSize, weight: .semibold),
+            color: UIColor(RegularStaffTheme.Web.strong), lineSpacing: 1, tracking: -0.26)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("ticket-title")
         TicketMachineLabel(locale: locale, machineId: machineId, machineName: machineName, selectable: true)
@@ -255,7 +255,7 @@ private struct WorkerErrorCard: View {
         let large = typeSize.isAccessibilitySize
         let row = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 0) {
-            PanelsTheme.border.frame(height: 1)
+            RegularStaffTheme.border.frame(height: 1)
             row {
                 Text("Account").accessibilityHidden(true)
                 if !large { Spacer() }
@@ -267,13 +267,13 @@ private struct WorkerErrorCard: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: PanelsTheme.Space.xs) {
+                    HStack(spacing: RegularStaffTheme.Space.xs) {
                         Text(shown).multilineTextAlignment(.leading)
                         Image(systemName: "chevron.up.chevron.down").font(.footnote)
-                    }.foregroundStyle(PanelsTheme.accent).frame(minHeight: 44).contentShape(Rectangle())
+                    }.foregroundStyle(RegularStaffTheme.accent).frame(minHeight: 44).contentShape(Rectangle())
                 }.accessibilityLabel("Account, \(shown)").accessibilityIdentifier("ticket-restart-account")
             }
-            PanelsTheme.border.frame(height: 1)
+            RegularStaffTheme.border.frame(height: 1)
         }
     }
 
@@ -282,24 +282,24 @@ private struct WorkerErrorCard: View {
         let restart = self.restart
         let words = WorkerErrorPresentation(reason: reason, feedback: ticket.unresolvedDecisionFeedback ?? [],
             machine: TicketMachine.name(ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName, machines: store.machines))
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             Button { expanded.toggle() } label: {
                 HStack {
                     Text(command?.line ?? words.line).multilineTextAlignment(.leading)
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
                 }.frame(minHeight: 44)
-            }.buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.error)
+            }.buttonStyle(.plain).foregroundStyle(RegularStaffTheme.Web.error)
                 .accessibilityIdentifier("ticket-worker-error")
             if expanded {
                 Text(command?.explanation ?? words.explanation)
                 if let ends = command?.ends {
-                    Text(ends).textSelection(.enabled).font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.Web.strong)
+                    Text(ends).textSelection(.enabled).font(.system(.footnote, design: .monospaced)).foregroundStyle(RegularStaffTheme.Web.strong)
                 }
                 if let file = command?.file, let url = URL(string: file.href, relativeTo: store.baseURL) {
                     Link(file.label, destination: url).textLink().accessibilityIdentifier("ticket-command-file")
                 }
                 if let rerunFailure {
-                    Text(rerunFailure).textSelection(.enabled).foregroundStyle(PanelsTheme.Web.error)
+                    Text(rerunFailure).textSelection(.enabled).foregroundStyle(RegularStaffTheme.Web.error)
                         .accessibilityIdentifier("ticket-rerun-error")
                 }
                 if command == nil, words.uncertain {
@@ -321,7 +321,7 @@ private struct WorkerErrorCard: View {
             }
         }
         .padding(expanded ? 16 : 0)
-        .panelsCard(expanded ? PanelsTheme.Web.cardFill : .clear, radius: PanelsTheme.Web.cardRadius, edge: expanded ? PanelsTheme.cardEdge : .clear)
+        .regularStaffCard(expanded ? RegularStaffTheme.Web.cardFill : .clear, radius: RegularStaffTheme.Web.cardRadius, edge: expanded ? RegularStaffTheme.cardEdge : .clear)
         .resourceDemand(catalog, active: expanded && choosesAccount)
     }
 }

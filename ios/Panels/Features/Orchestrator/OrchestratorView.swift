@@ -25,11 +25,11 @@ struct OrchestratorView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xl) {
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
                     AgentPageTitle(title: detail?.title ?? summary?.title ?? RoleName.manager, owner: .manager(currentManagerID))
                     if let failure = store.archives.failures[currentManagerID] {
-                        Text(failure).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error)
+                        Text(failure).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error)
                             .accessibilityIdentifier("manager-archive-error")
                     }
                     if settled, let detail {
@@ -43,12 +43,12 @@ struct OrchestratorView: View {
                     AfterSidebarClose {
                         HolderContent(holder: .manager(detail.id), editOwner: editOwner)
                         VStack(spacing: 0) {
-                            Divider().overlay(PanelsTheme.border)
+                            Divider().overlay(RegularStaffTheme.border)
                             ArtifactsRow(owner: ArtifactOwner(kind: .manager, id: detail.id), count: detail.artifacts.count)
-                        }.font(PanelsTheme.TypeScale.body)
+                        }.font(RegularStaffTheme.TypeScale.body)
                     }
                 }
-            }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.xl)
+            }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, RegularStaffTheme.Space.xl)
                 .besideWidth(frame?.beside == true).pagePlaceContent()
         }
         .modifier(KeepsPagePlace())
@@ -60,7 +60,7 @@ struct OrchestratorView: View {
                 }
             }
         }
-        .panelsScreen()
+        .regularStaffScreen()
         .modifier(WorkMoveHost(owner: mover, currentMachineID: contentResource.value?.machineId, isPresented: $moveOpen))
         .conversationNavigation(owner: .manager(currentManagerID), conversationID: detail?.manager.conversationId, refreshError: error, retry: { await load() })
         .navigationDemand("manager:\(currentManagerID)", selected: .manager(currentManagerID), windows: [NavigationScope.children(of: .manager(currentManagerID))])
@@ -70,7 +70,7 @@ struct OrchestratorView: View {
         .resourceDemand(contentResource)
         .holderFirstReads(firstReads)
         .reload(onChangeOf: store.managerStamp(currentManagerID)) { await resource.refreshAfterServerChange() }
-        .panelsRefreshable { await load() }
+        .regularStaffRefreshable { await load() }
         .screenLoadState("orchestrator", hasContent: settled, error: error) { await load() }
         .accessibilityIdentifier("orchestrator-screen")
     }
@@ -95,7 +95,7 @@ struct AgentPageTitle: View {
         let font = UIFont.systemFont(ofSize: typeSize.uiFont(.title1).pointSize, weight: .semibold)
         HStack(alignment: .top, spacing: 10) {
             AvatarTitleTrigger(owner: owner, name: title).offset(y: (font.lineHeight - 40) / 2)
-            PanelsSelectableText(title, font: font, color: UIColor(PanelsTheme.strong))
+            RegularStaffSelectableText(title, font: font, color: UIColor(RegularStaffTheme.strong))
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .conversationAccessibility(label: title, signal: nil)

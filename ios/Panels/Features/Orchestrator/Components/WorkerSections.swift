@@ -20,20 +20,20 @@ struct WorkerDisclosure<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded.toggle() }
+                withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { expanded.toggle() }
             } label: {
-                (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.sm))) {
-                    HStack(spacing: PanelsTheme.Space.sm) {
+                (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: RegularStaffTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: RegularStaffTheme.Space.sm))) {
+                    HStack(spacing: RegularStaffTheme.Space.sm) {
                         TicketActivityMark(mark: group.mark, still: !working).accessibilityHidden(true)
-                        Text(group.title).font(PanelsTheme.TypeScale.sectionLabel).multilineTextAlignment(.leading)
+                        Text(group.title).font(RegularStaffTheme.TypeScale.sectionLabel).multilineTextAlignment(.leading)
                     }
-                    if !typeSize.isAccessibilitySize { Spacer(minLength: PanelsTheme.Space.sm) }
-                    Text(!expanded && unreadCount > 0 ? "\(unreadCount) unread" : count.formatted()).font(PanelsTheme.TypeScale.small).monospacedDigit().foregroundStyle(PanelsTheme.faint)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: RegularStaffTheme.Space.sm) }
+                    Text(!expanded && unreadCount > 0 ? "\(unreadCount) unread" : count.formatted()).font(RegularStaffTheme.TypeScale.small).monospacedDigit().foregroundStyle(RegularStaffTheme.faint)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(PanelsTheme.muted)
+                .foregroundStyle(RegularStaffTheme.muted)
                 .padding(.horizontal, AgentPageLayout.rowInset).frame(minHeight: 44)
-                .panelsCard(PanelsTheme.raised, radius: PanelsTheme.Radius.md)
+                .regularStaffCard(RegularStaffTheme.raised, radius: RegularStaffTheme.Radius.md)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityLabel("\(group.title), \(count) \(count == 1 ? "task" : "tasks"), \(unreadCount) unread")
@@ -42,7 +42,7 @@ struct WorkerDisclosure<Content: View>: View {
                 .accessibilityIdentifier("worker-group-\(group.identifierTitle)")
             if expanded {
                 content().transition(.opacity)
-                    .padding(.vertical, PanelsTheme.Space.xs)
+                    .padding(.vertical, RegularStaffTheme.Space.xs)
             }
         }.clipped()
     }
@@ -62,8 +62,8 @@ struct WorkerRows<T: GroupedWorker>: View {
         let decided = decidedTickets
         VStack(spacing: 0) {
             if tickets.isEmpty {
-                Text("No tasks").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.md)
+                Text("No tasks").textSelection(.enabled).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(RegularStaffTheme.Space.md)
             }
             ForEach(tickets) { ticket in
                 let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth(ticket.machineId), decided: decided.contains(ticket.id), stageDisplay: store.presentation?.ticketsById[ticket.id]?.stageDisplay)
@@ -72,13 +72,13 @@ struct WorkerRows<T: GroupedWorker>: View {
                 let title = InlineMarkdown.label(ticket.title)
                 let spoken = repeatsMark ? title : "\(title), \(group.title)"
                 NavigationLink(value: AppRoute.ticket(ticket.id)) {
-                    HStack(alignment: .center, spacing: PanelsTheme.Space.md) {
+                    HStack(alignment: .center, spacing: RegularStaffTheme.Space.md) {
                         TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, machineName: ticket.machineName).labelStyle(.iconOnly).frame(minWidth: 20)
-                        Text(title).font(PanelsTheme.TypeScale.body)
-                            .foregroundStyle((ticket.awaitingApproval || ticket.awaitingAnswer || ticket.assigned || ticket.agentState == "errored" || ticket.conversationSignal?.messageForOwner == true) ? PanelsTheme.strong : PanelsTheme.faint)
+                        Text(title).font(RegularStaffTheme.TypeScale.body)
+                            .foregroundStyle((ticket.awaitingApproval || ticket.awaitingAnswer || ticket.assigned || ticket.agentState == "errored" || ticket.conversationSignal?.messageForOwner == true) ? RegularStaffTheme.strong : RegularStaffTheme.faint)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                         TicketActivityMark(mark: mark)
-                    }.padding(.horizontal, AgentPageLayout.rowInset).padding(.vertical, PanelsTheme.Space.sm)
+                    }.padding(.horizontal, AgentPageLayout.rowInset).padding(.vertical, RegularStaffTheme.Space.sm)
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .accessibilityIdentifier("worker-\(ticket.id)")
@@ -102,17 +102,17 @@ struct TicketActivityMark: View {
         ZStack {
             switch mark {
             case .message, .answer, .permission:
-                Circle().fill(PanelsTheme.Web.accent).frame(width: 8, height: 8)
+                Circle().fill(RegularStaffTheme.Web.accent).frame(width: 8, height: 8)
             case .blocked:
-                Circle().fill(PanelsTheme.Web.error).frame(width: 8, height: 8)
+                Circle().fill(RegularStaffTheme.Web.error).frame(width: 8, height: 8)
             case .backlogged, .done:
                 Image(systemName: mark == .backlogged ? "archivebox" : "checkmark")
-                    .font(.system(size: 12)).foregroundStyle(PanelsTheme.Web.tertiary)
+                    .font(.system(size: 12)).foregroundStyle(RegularStaffTheme.Web.tertiary)
             case .working, .runningCommand, .settingUp:
-                RingSpinner(size: .ticket, color: PanelsTheme.Web.tertiary, still: still)
+                RingSpinner(size: .ticket, color: RegularStaffTheme.Web.tertiary, still: still)
             case .review, .agentReview, .paired, .errored:
                 let agent = mark == .agentReview
-                icon.stroke(mark == .errored ? PanelsTheme.Web.error : agent ? PanelsTheme.Web.tertiary : PanelsTheme.Web.accent,
+                icon.stroke(mark == .errored ? RegularStaffTheme.Web.error : agent ? RegularStaffTheme.Web.tertiary : RegularStaffTheme.Web.accent,
                             style: StrokeStyle(lineWidth: agent ? 1.8 : 2.4, lineCap: .round, lineJoin: .round))
                     .frame(width: 24, height: 24).scaleEffect(14.0 / 24)
             case nil: EmptyView()

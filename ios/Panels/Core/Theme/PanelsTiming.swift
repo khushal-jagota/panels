@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 
 /// The same ease-out curve and durations as web/src/lib/motion/timings.ts.
-struct PanelsTiming {
-    static let state = PanelsTiming(duration: 0.15)
-    static let move = PanelsTiming(duration: 0.25)
-    static let colour = PanelsTiming(duration: 0.35)
+struct RegularStaffTiming {
+    static let state = RegularStaffTiming(duration: 0.15)
+    static let move = RegularStaffTiming(duration: 0.25)
+    static let colour = RegularStaffTiming(duration: 0.35)
 
     let duration: TimeInterval
 

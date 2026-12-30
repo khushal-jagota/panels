@@ -3,11 +3,11 @@ import UIKit
 
 final class ReviewQueueScreensTests: XCTestCase {
     @MainActor func testCardsNeverReadActOffline() async throws {
-        guard ProcessInfo.processInfo.environment["PANELS_REVIEW_QUEUE"] == "1" else {
+        guard ProcessInfo.processInfo.environment["REGULAR_STAFF_REVIEW_QUEUE"] == "1" else {
             throw XCTSkip("Run with the Review queue fixture")
         }
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         func proof(_ name: String) async throws -> Data {
             let (data, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/" + name)!)

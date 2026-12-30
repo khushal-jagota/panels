@@ -70,7 +70,7 @@ struct PictureViewer: View {
             .toolbar {
                 if pictures.count > 1 {
                     ToolbarItem(placement: .topBarLeading) {
-                        Text("\(current + 1) of \(pictures.count)").monospacedDigit().foregroundStyle(PanelsTheme.muted).fixedSize().padding(.horizontal, 6)
+                        Text("\(current + 1) of \(pictures.count)").monospacedDigit().foregroundStyle(RegularStaffTheme.muted).fixedSize().padding(.horizontal, 6)
                             .accessibilityIdentifier("picture-viewer-place")
                     }
                 }

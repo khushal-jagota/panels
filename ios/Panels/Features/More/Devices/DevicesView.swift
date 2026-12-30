@@ -12,37 +12,37 @@ struct DevicesView: View {
         List {
             if let list {
                 Section {
-                    HStack(spacing: PanelsTheme.Space.md) {
+                    HStack(spacing: RegularStaffTheme.Space.md) {
                         SettingsRowIcon(symbol: TicketMachine.symbol(icon: list.home.icon))
                         VStack(alignment: .leading, spacing: 2) {
                             MoreSelectableText(list.home.name)
-                            MoreSelectableText("Your Regular Staff lives here", style: .footnote, color: PanelsTheme.muted)
+                            MoreSelectableText("Your Regular Staff lives here", style: .footnote, color: RegularStaffTheme.muted)
                         }
                     }
-                    .padding(.vertical, PanelsTheme.Space.xs)
+                    .padding(.vertical, RegularStaffTheme.Space.xs)
                     .accessibilityIdentifier("devices.home")
-                } header: { SettingsHeading("Your Regular Staff") }.listRowBackground(PanelsTheme.raised)
+                } header: { SettingsHeading("Your Regular Staff") }.listRowBackground(RegularStaffTheme.raised)
                 Section {
                     ForEach(list.devices) { device in
                         Button { opened = device } label: {
                             SettingsRow(device.title, symbol: device.symbol, detail: device.line()) { SettingsChevron() }.contentShape(Rectangle())
                         }
-                            .foregroundStyle(PanelsTheme.text)
+                            .foregroundStyle(RegularStaffTheme.text)
                             .systemCopyText(device.title + "\n" + device.line())
                             .accessibilityIdentifier("devices.row.\(device.id)")
                     }
                 } header: {
-                    HStack(spacing: PanelsTheme.Space.sm) {
+                    HStack(spacing: RegularStaffTheme.Space.sm) {
                         SettingsHeading("Devices")
                         if let removedName {
-                            Text("\(removedName) removed").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                            Text("\(removedName) removed").font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                                 .accessibilityIdentifier("devices.removed")
                         }
                     }
-                }.listRowBackground(PanelsTheme.raised)
+                }.listRowBackground(RegularStaffTheme.raised)
             } else { ReadPlaceholder(label: "Reading devices…", error: error) { await load() } }
         }
-        .panelsNavigationTitle("Devices").panelsScreen()
+        .regularStaffNavigationTitle("Devices").regularStaffScreen()
         .navigationDestination(item: $opened) { device in
             DeviceDetailView(device: device) { removed in
                 opened = nil
@@ -56,7 +56,7 @@ struct DevicesView: View {
             guard scenePhase == .active else { return }
             await load()
         }
-        .panelsRefreshable { await load() }
+        .regularStaffRefreshable { await load() }
     }
 
     @MainActor private func load() async {
@@ -83,30 +83,30 @@ struct DeviceDetailView: View {
                 MoreSelectableValue("Kind", value: device.kindLabel)
                 MoreSelectableValue("Added", value: DeviceTimes.day(device.added))
                 MoreSelectableValue("Last used", value: device.lastUsedLabel)
-            }.listRowBackground(PanelsTheme.raised)
+            }.listRowBackground(RegularStaffTheme.raised)
             Section {
                 if device.canRemove { removeRow } else {
                     VStack(alignment: .leading, spacing: 2) {
                         MoreSelectableText("Remove")
-                        MoreSelectableText("This is the device you are using. To remove it, open Settings, Devices on another device.", style: .footnote, color: PanelsTheme.muted)
-                    }.padding(.vertical, PanelsTheme.Space.xs)
+                        MoreSelectableText("This is the device you are using. To remove it, open Settings, Devices on another device.", style: .footnote, color: RegularStaffTheme.muted)
+                    }.padding(.vertical, RegularStaffTheme.Space.xs)
                 }
-            }.listRowBackground(PanelsTheme.raised)
+            }.listRowBackground(RegularStaffTheme.raised)
         }
-        .panelsNavigationTitle(device.title).panelsScreen()
+        .regularStaffNavigationTitle(device.title).regularStaffScreen()
     }
 
     /// The explanation always shows. The question changes only the buttons, in their own place.
     private var removeRow: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
             VStack(alignment: .leading, spacing: 2) {
                 MoreSelectableText("Remove")
                 MoreSelectableText("\(device.title) will no longer reach your Regular Staff. When it next connects, it erases what it kept and returns to its start. If you find it, you can add it again.",
-                                   style: .footnote, color: PanelsTheme.muted)
-                if let error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
+                                   style: .footnote, color: RegularStaffTheme.muted)
+                if let error { MoreSelectableText(error, style: .footnote, color: RegularStaffTheme.error) }
             }
             // Borderless and bordered buttons take their own taps, so the row itself does nothing.
-            HStack(spacing: PanelsTheme.Space.sm) {
+            HStack(spacing: RegularStaffTheme.Space.sm) {
                 if confirming {
                     Button("Cancel") { confirming = false }.disabled(removing)
                         .accessibilityIdentifier("devices.remove.cancel")
@@ -119,8 +119,8 @@ struct DeviceDetailView: View {
                 }
             }
             .buttonStyle(.bordered)
-            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: confirming)
-        }.padding(.vertical, PanelsTheme.Space.xs)
+            .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: confirming)
+        }.padding(.vertical, RegularStaffTheme.Space.xs)
     }
 
     @MainActor private func remove() async {

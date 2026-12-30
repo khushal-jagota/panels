@@ -25,8 +25,8 @@ struct FirstConnectionView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PanelsTheme.surface.ignoresSafeArea())
-        .foregroundStyle(PanelsTheme.text)
+        .background(RegularStaffTheme.surface.ignoresSafeArea())
+        .foregroundStyle(RegularStaffTheme.text)
         .sheet(item: $typing) { typed in
             ServerAddressSheet(initialAddress: typed.initial) { connection.connect(to: $0); return nil }
         }
@@ -44,7 +44,7 @@ private struct ScanCodeScreen: View {
             VStack(spacing: 8) {
                 Text("Scan the code on your Mac").font(.title2.weight(.semibold))
                 Text("On your Mac, open Regular Staff, then Settings, and choose Add iPhone.")
-                    .foregroundStyle(PanelsTheme.muted)
+                    .foregroundStyle(RegularStaffTheme.muted)
             }
             .multilineTextAlignment(.center)
             .padding(.horizontal, 24)
@@ -92,14 +92,14 @@ private struct ScanCodeScreen: View {
 
             Text(notACode ? "That is not a Regular Staff code. Scan the code from Add iPhone." : " ")
                 .font(.footnote)
-                .foregroundStyle(PanelsTheme.muted)
+                .foregroundStyle(RegularStaffTheme.muted)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
 
             Spacer(minLength: 0)
             Button("Type an address instead", action: typeAddress)
                 .buttonStyle(.plain)
-                .foregroundStyle(PanelsTheme.muted)
+                .foregroundStyle(RegularStaffTheme.muted)
                 .multilineTextAlignment(.center)
                 .frame(minHeight: 44)
                 .padding(.bottom, 12)
@@ -123,7 +123,7 @@ private struct ConnectingScreen: View {
             HStack(spacing: 8) {
                 ProgressView()
                 Text("Connecting to your Regular Staff on \(HomeCheck.name(home))")
-                    .foregroundStyle(PanelsTheme.muted)
+                    .foregroundStyle(RegularStaffTheme.muted)
             }
         }
         .multilineTextAlignment(.center)
@@ -164,14 +164,14 @@ private struct WaitingScreen: View {
             Text(title).font(.title2.weight(.semibold))
             if let detail {
                 Text(detail)
-                    .foregroundStyle(PanelsTheme.muted)
+                    .foregroundStyle(RegularStaffTheme.muted)
             }
             if problem != .updateNeeded {
                 HStack(spacing: 8) {
                     ProgressView()
                     Text("Regular Staff is waiting, and carries on by itself \(problem == .tailscaleOff ? "when Tailscale is on" : "when it can connect").")
                         .font(.footnote)
-                        .foregroundStyle(PanelsTheme.muted)
+                        .foregroundStyle(RegularStaffTheme.muted)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -181,34 +181,34 @@ private struct WaitingScreen: View {
                     Text("Get Tailscale").frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
-                .foregroundStyle(PanelsTheme.ink)
+                .foregroundStyle(RegularStaffTheme.ink)
                 .accessibilityIdentifier("first-connection.get-tailscale")
             } else if problem == .refused {
                 Button(action: TailscaleApp.open) {
                     Text("Open Tailscale").frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
-                .foregroundStyle(PanelsTheme.ink)
+                .foregroundStyle(RegularStaffTheme.ink)
                 .accessibilityIdentifier("first-connection.open-tailscale")
             } else if problem == .updateNeeded {
                 Link(destination: URL(string: "itms-beta://")!) {
                     Text("Open TestFlight").frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
-                .foregroundStyle(PanelsTheme.ink)
+                .foregroundStyle(RegularStaffTheme.ink)
                 .accessibilityIdentifier("first-connection.open-testflight")
             }
             if problem != .updateNeeded {
                 Text("Waiting for \(HomeCheck.name(home))")
                     .font(.footnote)
-                    .foregroundStyle(PanelsTheme.muted)
+                    .foregroundStyle(RegularStaffTheme.muted)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 24) { otherWays }
                 VStack(spacing: 8) { otherWays }
             }
             .buttonStyle(.plain)
-            .foregroundStyle(PanelsTheme.muted)
+            .foregroundStyle(RegularStaffTheme.muted)
         }
         .multilineTextAlignment(.center)
         .padding(24)

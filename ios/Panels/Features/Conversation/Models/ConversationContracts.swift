@@ -147,7 +147,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var sender: Principal? = nil
     var recipient: Principal? = nil
     var workerStep: WorkerStep? = nil
-    /// Panels added this text from the memory, with so many pages.
+    /// Regular Staff added this text from the memory, with so many pages.
     var memoryPages: Int? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
@@ -280,7 +280,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
         if let sender { return sender.kind == "owner" }
         return otherSenderLabel(senderLabel) == nil
     }
-    var isFromPanels: Bool {
+    var isFromRegularStaff: Bool {
         guard isPrompt, !isOwnerPrompt else { return false }
         if memoryPages != nil { return true }
         if let sender { return sender.kind == "system" }

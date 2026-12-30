@@ -50,7 +50,7 @@ struct ArtifactWebView: UIViewRepresentable {
     /// A page from a message must not run with the access of the User. A home from before this has no
     /// seal for it.
     var needsSeal = false
-    /// A person pressed a link to Panels in a sealed page.
+    /// A person pressed a link to Regular Staff in a sealed page.
     var pressed: (SealedPage.Pressed) -> Void = { _ in }
     /// A link to another site in the page of an agent that asks first.
     var asksToOpen: (URL) -> Void = { _ in }

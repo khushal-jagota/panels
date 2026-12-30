@@ -4,7 +4,7 @@ import UIKit
 struct PageCounter: View {
     let block: PageJSON
     let value: Double?
-    var size: CGFloat = PanelsTheme.PageKit.reading
+    var size: CGFloat = RegularStaffTheme.PageKit.reading
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
     var body: some View {
@@ -12,11 +12,11 @@ struct PageCounter: View {
         let formatted = PageChartPresentation.format(block, value)
         Text(formatted).font(.system(size: font, weight: .medium)).monospacedDigit().lineLimit(1)
             .contentTransition(reduceMotion ? .identity : .numericText(value: value ?? 0))
-            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: formatted)
-            .foregroundStyle(PanelsTheme.strong)
+            .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: formatted)
+            .foregroundStyle(RegularStaffTheme.strong)
             .accessibilityHidden(true)
             .overlay {
-                PanelsSelectableText(formatted, font: .monospacedDigitSystemFont(ofSize: font, weight: .medium), color: .clear, lineLimit: 1)
+                RegularStaffSelectableText(formatted, font: .monospacedDigitSystemFont(ofSize: font, weight: .medium), color: .clear, lineLimit: 1)
             }
     }
 }
@@ -30,24 +30,24 @@ struct PageRangeSwitch: View {
         HStack(spacing: 2) {
             ForEach(choices, id: \.0) { id, label in
                 Button { if selection != id { selection = id; Haptics.play(.selection) } } label: {
-                    Text(InlineMarkdown.label(label)).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .regular).frame(maxWidth: .infinity).frame(minHeight: 36).contentShape(Rectangle())
-                }.buttonStyle(PagePlainPress()).foregroundStyle(selection == id ? PanelsTheme.strong : PanelsTheme.faint)
+                    Text(InlineMarkdown.label(label)).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize, weight: .regular).frame(maxWidth: .infinity).frame(minHeight: 36).contentShape(Rectangle())
+                }.buttonStyle(PagePlainPress()).foregroundStyle(selection == id ? RegularStaffTheme.strong : RegularStaffTheme.faint)
                     .accessibilityAddTraits(selection == id ? .isSelected : [])
             }
         }
         .background(alignment: .leading) {
             GeometryReader { geometry in
                 let width = (geometry.size.width - CGFloat(max(0, choices.count - 1)) * 2) / CGFloat(max(1, choices.count))
-                RoundedRectangle(cornerRadius: 12).fill(PanelsTheme.PageKit.selectedRange)
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PanelsTheme.PageKit.grid))
-                    .shadow(color: PanelsTheme.PageKit.choiceShadow, radius: 1.5, y: 1)
+                RoundedRectangle(cornerRadius: 12).fill(RegularStaffTheme.PageKit.selectedRange)
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(RegularStaffTheme.PageKit.grid))
+                    .shadow(color: RegularStaffTheme.PageKit.choiceShadow, radius: 1.5, y: 1)
                     .frame(width: width, height: geometry.size.height)
                     .offset(x: CGFloat(index) * (width + 2))
-                    .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: index)
+                    .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: index)
             }
         }
-        .padding(4).background(PanelsTheme.PageKit.range, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PanelsTheme.lift.opacity(0.024)))
+        .padding(4).background(RegularStaffTheme.PageKit.range, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(RegularStaffTheme.lift.opacity(0.024)))
         .accessibilityElement(children: .contain).accessibilityLabel("Time range")
     }
 }
@@ -62,7 +62,7 @@ struct PageSaveFailure: View {
         Group {
             if let error = session.saveError {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
+                    Text(error).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error)
                     HStack(spacing: 16) {
                         Button("Retry save") { retry() }
                         Button("Discard edit") { Task { await session.discard() } }
@@ -84,10 +84,10 @@ struct PageSaveFailure: View {
 
 struct PagePanel: ViewModifier {
     var padding: CGFloat = 24
-    var radius: CGFloat = PanelsTheme.PageKit.cardRadius
+    var radius: CGFloat = RegularStaffTheme.PageKit.cardRadius
     func body(content: Content) -> some View {
         content.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
-            .panelsCard(PanelsTheme.PageKit.surface, radius: radius, edge: PanelsTheme.PageKit.border)
+            .regularStaffCard(RegularStaffTheme.PageKit.surface, radius: radius, edge: RegularStaffTheme.PageKit.border)
     }
 }
 

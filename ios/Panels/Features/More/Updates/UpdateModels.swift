@@ -1,6 +1,6 @@
 import Foundation
 
-struct PanelsUpdateStatus: Decodable, Sendable {
+struct RegularStaffUpdateStatus: Decodable, Sendable {
     let state: String
     let allowedActions: [String]
     let available: Available?
@@ -141,7 +141,7 @@ struct PanelsUpdateStatus: Decodable, Sendable {
     }
 }
 
-struct PanelsUpdateCover {
+struct RegularStaffUpdateCover {
     enum Phase: Equatable { case updating, late, failed }
     let phase: Phase
     let title: String
