@@ -321,7 +321,7 @@ export class ConnectorClient {
       { apiKey, ...(Object.keys(extra).length ? { extra } : {}) },
     )) as ConnectorLogin;
   }
-  /** An MCP address takes its key as one header. */
+  /** An MCP address takes its key as one header, or custom headers. */
   async connect_with_mcp_key(service: string, key: string): Promise<ConnectorLogin> {
     return await this.connect_with_fields(service, { Authorization: key });
   }
@@ -349,15 +349,36 @@ export class ConnectorClient {
    */
   async mcp_service(
     address: string,
-    way: { auth: 'oauth2'; public_origin: string } | { auth: 'headers' },
+    way:
+      | { auth: 'oauth2'; public_origin: string }
+      | { auth: 'none' }
+      | {
+          auth: 'headers';
+          headers?: readonly { name: string; prefix: string }[];
+          sealed_endpoint?: boolean;
+        },
   ): Promise<string> {
     const { auth } = way;
     const public_origin = way.auth === 'oauth2' ? way.public_origin : undefined;
+    const sealed_endpoint = way.auth === 'headers' && way.sealed_endpoint === true;
+    // Never write a secret-bearing URL into the connector's plain-text custom_mcp table.
+    const stored_endpoint = sealed_endpoint ? new URL(address).origin + '/' : address;
+    const header_defs =
+      way.auth === 'headers'
+        ? [
+            ...(sealed_endpoint ? [{ name: 'X-Regular-Staff-Sealed-Endpoint', prefix: '' }] : []),
+            ...(way.headers && way.headers.length > 0
+              ? way.headers.map(({ name, prefix }) => ({ name, prefix }))
+              : sealed_endpoint
+                ? []
+                : [{ name: 'Authorization', prefix: 'Bearer ' }]),
+          ]
+        : undefined;
     // Only the connector reads this name. It takes 100 characters and each name one time.
     const displayName =
       'mcp ' +
       createHash('sha256')
-        .update(JSON.stringify([address, auth, public_origin]))
+        .update(JSON.stringify([stored_endpoint, auth, public_origin, header_defs]))
         .digest('hex')
         .slice(0, 32);
     const saved = (await this.read('GET', '/api/custom-mcp')) as Array<{
@@ -371,12 +392,14 @@ export class ConnectorClient {
       '/api/custom-mcp',
       {
         displayName,
-        endpoint: address,
+        endpoint: stored_endpoint,
         transport: 'streamable_http',
         auth:
           auth === 'oauth2'
-            ? { type: auth }
-            : { type: auth, headers: [{ name: 'Authorization', prefix: 'Bearer ' }] },
+            ? { type: 'oauth2' }
+            : auth === 'none'
+              ? { type: 'none' }
+              : { type: 'headers', headers: header_defs },
       },
       { public_origin, words: { invalid_input: ADDRESS_REFUSED } },
     )) as { service: string };

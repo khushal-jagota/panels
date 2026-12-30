@@ -9,6 +9,8 @@ import type { CloudComputers } from '../cloud/index.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
 import { personal_skill_routes } from '../skills/personal_routes.ts';
+import { ConnectionCopyInbox } from '../connections/copy_inbox.ts';
+import { found_connection_routes } from '../connections/found_routes.ts';
 import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
 import { Subagents } from '../subagents/index.ts';
 import { create_subagent_routes } from '../subagents/routes.ts';
@@ -620,6 +622,7 @@ export class ServerServices {
       run: async (operation) => await conversationWrites.run(operation),
       allowance_refresh: { backends: backendServices },
     };
+    const connection_copy_inbox = new ConnectionCopyInbox();
     const app = await createApp(config, {
       own_app: (created) => {
         this.app.own(created);
@@ -636,6 +639,14 @@ export class ServerServices {
       areas: [
         ...areas.areas,
         { prefix: '/api', routes: personal_skill_routes(executor, github_access) },
+        {
+          prefix: '/api',
+          routes: found_connection_routes({
+            executor,
+            connections,
+            copy_inbox: connection_copy_inbox,
+          }),
+        },
         {
           prefix: '/api/conversation',
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
@@ -711,6 +722,7 @@ export class ServerServices {
       executor,
       github: github_access,
       copies: connections?.copies,
+      connection_copy_inbox,
       executorRoutes: environments?.executor_routes,
       httpExposure: options.httpExposure,
     });

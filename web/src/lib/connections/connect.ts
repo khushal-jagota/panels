@@ -17,6 +17,10 @@ export type ConnectRequest = {
   account?: Pick<ConnectionAccount, "account_id" | "name" | "auth_type"> & { state?: ConnectionAccount["state"] };
   /** The caller cannot use an account that is connected with a pasted key. */
   withoutKey?: boolean;
+  /** Pre-filled MCP address when opening from a discovered connection. */
+  mcpAddress?: string;
+  /** Preferred starting way when opening from a discovered connection. */
+  initialWay?: "sign_in" | "key";
   /** Stands above Done when the service is connected, and gets the ID of its account. */
   connected?: Snippet<[string]>;
 };
@@ -48,7 +52,7 @@ export function attemptProblem({ state, message }: Pick<ConnectAttempt, "state" 
     default: return null;
   }
 }
-export const connectWithKey = (body: ConnectTarget & { account_id?: string; auth_type: string; fields: Record<string, string> }): Promise<ConnectionAccount> =>
+export const connectWithKey = (body: ConnectTarget & { account_id?: string; auth_type: string; fields: Record<string, string>; header_name?: string }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/keys`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
 /** `ended` is false when the service did not confirm that the login ended there too. */
 export const disconnect = (accountId: string): Promise<{ ended: boolean | null }> =>

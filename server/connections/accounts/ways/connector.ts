@@ -92,13 +92,51 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
         },
       };
     },
-    async connect({ service, mcp_address, auth_type, fields }) {
+    async connect({
+      service,
+      mcp_address,
+      auth_type,
+      fields,
+      mcp_headers,
+      mcp_sealed_endpoint,
+      mcp_no_auth,
+    }) {
+      if (mcp_address && mcp_no_auth) {
+        const connector_service = await client.mcp_service(mcp_address, { auth: 'none' });
+        if (!(await client.read_mcp_tools(connector_service, null))) {
+          throw new PlannerError('validation', FIELDS_REFUSED);
+        }
+        return {
+          connector_service,
+          mcp_address,
+          setup: null,
+          login_id: null,
+          auth_type: 'no_auth',
+          own_login: null,
+        };
+      }
+      const sealed = Boolean(mcp_sealed_endpoint);
       // A listed service takes a key itself. Only a service that a person added needs its address.
       const connector_service = mcp_address
-        ? await client.mcp_service(mcp_address, { auth: 'headers' })
+        ? await client.mcp_service(mcp_address, {
+            auth: 'headers',
+            headers: mcp_headers,
+            sealed_endpoint: sealed,
+          })
         : service;
+      const mcp_values: Record<string, string> = {};
+      if (sealed && mcp_sealed_endpoint) {
+        mcp_values['X-Regular-Staff-Sealed-Endpoint'] = mcp_sealed_endpoint;
+      }
+      if (mcp_headers && mcp_headers.length > 0) {
+        for (const h of mcp_headers) {
+          if (h.name in fields) mcp_values[h.name] = fields[h.name]!;
+        }
+      } else if (!sealed) {
+        mcp_values.Authorization = fields.apiKey ?? '';
+      }
       const login = await (mcp_address
-        ? client.connect_with_mcp_key(connector_service, fields.apiKey ?? '')
+        ? client.connect_with_fields(connector_service, mcp_values)
         : auth_type === 'api_key'
           ? client.connect_with_key(connector_service, fields)
           : client.connect_with_fields(connector_service, fields));
@@ -107,8 +145,11 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
         await client.disconnect(login, false);
         throw new PlannerError('validation', FIELDS_REFUSED);
       }
+      // Never persist a secret-bearing URL in connection_accounts.mcp_address.
+      const stored_mcp_address =
+        sealed && mcp_address ? new URL(mcp_address).origin + '/' : mcp_address;
       return {
-        ...{ connector_service, mcp_address, setup: null },
+        ...{ connector_service, mcp_address: stored_mcp_address, setup: null },
         ...{ login_id: login.id, auth_type: null, own_login: null },
       };
     },

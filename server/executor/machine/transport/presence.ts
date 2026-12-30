@@ -270,6 +270,7 @@ export class MachineLeaseLoop {
       ticket_previews: true,
       ticket_code: true,
       personal_skills: true,
+      found_connections: true,
       command_runs: true,
       agent_accounts: true,
       agent_access: true,

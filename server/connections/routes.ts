@@ -241,10 +241,19 @@ export function createConnectionRoutes(
       const target = wanted(body);
       if (target.service === IMESSAGE)
         require_owner(request, 'Only the User can connect iMessage.');
+      const entered = fields(body.fields);
+      const header_name = optional_text(body, 'header_name');
+      const mcp_headers =
+        target.mcp_address && header_name ? [{ name: header_name, prefix: '' }] : undefined;
+      const mapped_fields =
+        mcp_headers && header_name && 'apiKey' in entered
+          ? { [header_name]: entered.apiKey! }
+          : entered;
       return await active().accounts.connect_with_fields({
         ...target,
         auth_type: one_of(['api_key', 'custom_credential'], body.auth_type, 'auth_type'),
-        fields: fields(body.fields),
+        fields: mapped_fields,
+        ...(mcp_headers ? { mcp_headers } : {}),
       });
     });
     app.delete<{ Params: { account_id: string } }>(

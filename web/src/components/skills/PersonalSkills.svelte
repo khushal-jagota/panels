@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { PersonalSkills, SavedSkill } from "../../../../server/skills/personal_contracts";
+  import { oldToolWarningForSkill } from "../../lib/connections/found.svelte";
   import { kept } from "../../lib/keptPage.svelte";
   import { readSkills, skillChoices, type SkillChoice } from "../../lib/personalSkills.svelte";
   import { errorMessage } from "../../lib/ui";
@@ -9,6 +10,24 @@
   import AddSkill from "./AddSkill.svelte";
   import FoundSkillRow from "./FoundSkillRow.svelte";
   import SavedSkillRow from "./SavedSkillRow.svelte";
+
+  export type FoundSkillsState = {
+    looking: boolean;
+    choices: SkillChoice[];
+    away: string[];
+    onsaved: (saved: SavedSkill) => void;
+    onlook: () => void;
+  };
+
+  let {
+    connectedServices = [],
+    hideFound = false,
+    onfound,
+  }: {
+    connectedServices?: readonly { service: string; name: string }[];
+    hideFound?: boolean;
+    onfound?: (state: FoundSkillsState) => void;
+  } = $props();
 
   const mine = kept("saved-skill-count", 6);
   const found = kept("found-skill-count", 4);
@@ -19,6 +38,16 @@
   let copying = $state(false);
   let looking = $state(true);
   let problem = $state<string | null>(null);
+
+  $effect(() => {
+    onfound?.({
+      looking,
+      choices,
+      away: skills?.away ?? [],
+      onsaved: (saved) => change(saved.name, saved),
+      onlook: () => void look(),
+    });
+  });
 
   async function look() {
     looking = true;
@@ -63,7 +92,7 @@
   {#if looking && !skills}<RowSkeletons rows={2} icon label="Loading your skills…" />
   {:else if skills}
     {#each skills.mine.slice(0, mine.value) as item (item.name)}
-      <SavedSkillRow {item} onchange={saved => change(item.name, saved)} />
+      <SavedSkillRow {item} oldTool={oldToolWarningForSkill(item.text, connectedServices)} onchange={saved => change(item.name, saved)} />
     {:else}<p>None yet. We recommend as few as possible.</p>{/each}
     {#if skills.mine.length > mine.value}<button type="button" class="disclosure-row more" onclick={() => { mine.value += 12; }}>Show more</button>{/if}
     <AddSkill saved={skills.mine} onadded={added} />
@@ -71,7 +100,7 @@
   {#if problem}<p role="alert">{problem} <Button onclick={() => void look()}>Try again</Button></p>{/if}
 </section>
 
-{#if looking || choices.length || skills?.away.length}
+{#if !hideFound && (looking || choices.length || skills?.away.length)}
   <section>
     <div class="heading">
       <h2>Found on your computers</h2>

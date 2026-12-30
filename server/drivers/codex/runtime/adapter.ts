@@ -1,6 +1,7 @@
 import { BackgroundCommands } from '../../core/background_commands.ts';
 import { conversation_settings } from '../../core/environment.ts';
 import { codex_manifest } from '../manifest.ts';
+import { record_observed_runtime_tools } from '../../../executor/machine/connections/observed_tools.ts';
 import { codex_account_limit } from './account_limit.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -784,12 +785,26 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private async publish_catalog(): Promise<void> {
     const task = this.catalog_publish.then(async () => {
       if (this.coordinator.closed) return;
+      const metadata_apps = [...this.coordinator.metadata.values()]
+        .map(([, app]) => app)
+        .filter((app): app is P.ConnectorMetadata => app !== null);
+      const metadata_by_id = new Map(metadata_apps.map((app) => [app.id, app]));
+      const installed_apps = (this.coordinator.installed?.apps ?? []).filter(
+        (app) => app.enabled && app.callable,
+      );
+      record_observed_runtime_tools(
+        'Codex',
+        installed_apps.map((app) => ({
+          program: 'Codex',
+          account: 'ChatGPT',
+          name: metadata_by_id.get(app.id)?.name ?? app.runtimeName ?? app.id,
+          kind: 'account_tool' as const,
+        })),
+      );
       const snapshot = catalog_snapshot(
         this.coordinator.skills,
         this.coordinator.installed,
-        [...this.coordinator.metadata.values()]
-          .map(([, app]) => app)
-          .filter((app): app is P.ConnectorMetadata => app !== null),
+        metadata_apps,
         this.coordinator.plugins,
       );
       if (isDeepStrictEqual(snapshot.entries, this.published_catalog)) {

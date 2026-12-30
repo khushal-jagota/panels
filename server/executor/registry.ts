@@ -364,7 +364,13 @@ export class HomeExecutorRegistry {
   ): Promise<import('./wire.generated.ts').DiscoveryResult | null> {
     this.admit();
     const endpoint = this.get(machine_id);
-    if (!endpoint?.presence.is_present() || !endpoint.presence.record()?.lease?.personal_skills)
+    const lease = endpoint?.presence.record()?.lease;
+    const needs_connections =
+      request.operation === 'list_connections' || request.operation === 'copy_connection';
+    if (
+      !endpoint?.presence.is_present() ||
+      !(needs_connections ? lease?.found_connections : lease?.personal_skills)
+    )
       return null;
     const command = await endpoint.mailbox.put_discovery_request(request);
     try {

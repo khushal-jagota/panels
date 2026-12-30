@@ -9,7 +9,7 @@
   import StoppedRowKey from "./StoppedRowKey.svelte";
 
   /* One connected service. With two or more accounts, each account is a row of its own inside. */
-  let { accounts, flash = false }: { accounts: readonly ConnectionAccount[]; flash?: boolean } = $props();
+  let { accounts, flash = false, accountNotice = null }: { accounts: readonly ConnectionAccount[]; flash?: boolean; accountNotice?: string | null } = $props();
   const first = $derived(accounts[0]!);
   const lost = $derived(message_service(first.service) ? { state: "Link lost", action: "Reconnect" } : {});
   const many = $derived(accounts.length > 1);
@@ -26,7 +26,10 @@
 <div class="service">
   <ExpandingRow rowId={first.service} name={first.service_name} {meta} {flash}>
     {#snippet icon()}<ServiceIcon service={first.service} name={first.service_name} />{/snippet}
-    {#snippet end()}{#if stopped}<span class="service-key" class:many><StoppedRowKey {...lost} name={first.service_name} onclick={() => signInAgain(stopped)} /></span>{/if}{/snippet}
+    {#snippet end()}
+      {#if stopped}<span class="service-key" class:many><StoppedRowKey {...lost} name={first.service_name} onclick={() => signInAgain(stopped)} /></span>
+      {:else if accountNotice}<span class="account-notice">Also in your {accountNotice} account</span>{/if}
+    {/snippet}
     {#if many}
       <div class="accounts">
         {#each accounts as account (account.account_id)}
@@ -47,6 +50,7 @@
   .accounts { margin:0 -10px; }
   .service-foot { margin-top:var(--space-3); }
   .service-key { display:flex; }
+  .account-notice { font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; }
   /* The open card shows the key on the account that needs it. */
   :global(.expanding.open > .head > .service-key.many) { display:none; }
 </style>

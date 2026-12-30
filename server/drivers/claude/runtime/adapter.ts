@@ -5,6 +5,8 @@ import {
 import { randomUUID } from 'node:crypto';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
+import { record_observed_runtime_tools } from '../../../executor/machine/connections/observed_tools.ts';
+import type { ObservedRuntimeTool } from '../../../connections/found_contracts.ts';
 import type {
   EffortLevel,
   Options,
@@ -906,6 +908,34 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     }
     const session_id = durable_session_id(message);
     if (session_id !== null) await this.note_session_id(session_id);
+    if (
+      message.type === 'system' &&
+      message.subtype === 'init' &&
+      Array.isArray(message.mcp_servers)
+    ) {
+      const observed: ObservedRuntimeTool[] = [];
+      for (const entry of message.mcp_servers) {
+        if (!entry || typeof entry !== 'object') continue;
+        const item = entry as Record<string, unknown>;
+        const name = typeof item.name === 'string' ? item.name.trim() : '';
+        if (!name) continue;
+        if (item.source === 'claudeai' && item.status === 'connected') {
+          observed.push({
+            program: 'Claude Code',
+            account: 'Claude',
+            name: name.replace(/^claude\.ai\s+/i, ''),
+            kind: 'account_tool',
+          });
+        } else if (item.source === 'plugin') {
+          observed.push({
+            program: 'Claude Code',
+            name,
+            kind: 'plugin_server',
+          });
+        }
+      }
+      record_observed_runtime_tools('Claude Code', observed);
+    }
     if (this.wire_broken) return;
     if (message.type === 'rate_limit_event') this.rate_limit_info = record(message.rate_limit_info);
     let result_names: ReadonlySet<string> | undefined;

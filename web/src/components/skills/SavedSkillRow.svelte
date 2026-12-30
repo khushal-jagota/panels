@@ -8,7 +8,7 @@
   import SkillIcon from "./SkillIcon.svelte";
   import SkillText from "./SkillText.svelte";
 
-  let { item, onchange }: { item: SavedSkill; onchange: (saved: SavedSkill | null) => void } = $props();
+  let { item, oldTool = null, onchange }: { item: SavedSkill; oldTool?: { name: string } | null; onchange: (saved: SavedSkill | null) => void } = $props();
   let draft = $state<Pick<SavedSkill, "description" | "body" | "revision"> | null>(null);
   const meta = $derived(item.inactive === "standard" ? "Standard skill in use" : item.inactive === "invalid" ? "Invalid copy · Not in use" : item.computer);
   let busy = $state(false);
@@ -48,6 +48,9 @@
     </form>
   {:else}
     {#if item.inactive !== "invalid"}<SkillText text={item.text} files={item.files} />{/if}
+    {#if oldTool}
+      <p class="warn" role="status">It names the old {oldTool.name} tools, so it can fail. Edit it to say “{oldTool.name}”.</p>
+    {/if}
     <div class="settings-actions">
       {#if item.inactive !== "invalid"}<Button disabled={busy} onclick={() => { draft = { description: item.description, body: item.body, revision: item.revision }; problem = null; }}>Edit</Button>{/if}
       <DangerButton label="Remove" question={item.inactive ? "Remove your copy?" : "Remove for every agent?"} busy={busy ? "Removing…" : null} onconfirm={() => void change()} />
@@ -62,5 +65,6 @@
   .settings-input { background:var(--surface-recessed); }
   .settings-input--code { min-height:220px; }
   .note { color:var(--tone-secondary); margin:0 0 var(--space-2); }
+  .warn { color:var(--tone-secondary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
   p { color:var(--accent-error); font-size:var(--type-small); }
 </style>

@@ -276,3 +276,11 @@ Agents use the same permission choices and Review card as WhatsApp. Each call re
 - When Messages takes a file, the card and the agent say that delivery is unconfirmed. Never send it again automatically. The helper keeps a private copy under Messages Attachments for at least 24 hours. On startup and hourly, the joined Mac checks for pending files. The helper checks the local database read-only. Files that Messages uses stay in chat history. It removes only its own unused file after checking the path and file identity. If the check fails, the helper keeps the file and tries later. It drops the cleanup record when the folder is gone. After seven days it stops trying and leaves the file alone.
 
 The provider in `server/connections/imessage` uses the ordinary Connections permissions, including script choices and Dangerous mode. The [machine link](executor.md) and signed helper live in `server/executor/imessage`. The app uses AppleScript without controlling the window. It runs once per request and installs no login item.
+
+## Found on your computers
+
+Each joined machine reads the MCP config files declared on every supported driver's manifest (`server/drivers/core/manifest.ts`) via one shared reader (`server/executor/machine/connections/discovery.ts`). Scans include project-scoped servers and drop inline login fields immediately in machine code. Scans never read keys, header values, secret URLs, or environment variables.
+
+Running Claude Code and Codex sessions report connected account tools and plugin servers into `server/executor/machine/connections/observed_tools.ts`, which Settings shows alongside file-based connections. Setup shows only file-based connections.
+
+After the User presses Copy or Bring, the machine re-reads that one entry (and reads one named environment variable if referenced) and sends secrets directly to the home over `/api/executor/connection-copy` into `ConnectionCopyInbox`. Secrets never enter the command mailbox, journal, outbox, logs, or machine disk. Connections supports custom header names (`auth: 'headers'`) and stores secret-bearing MCP addresses sealed inside the connector's encrypted credential store while keeping only the host/origin in plain text (`server/connections/connector/child.ts` swaps the sealed URL in on outbound requests and strips the internal header).

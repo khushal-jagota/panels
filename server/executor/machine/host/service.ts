@@ -40,6 +40,7 @@ import {
   mac_agent_process_platform,
 } from '../platform.ts';
 import { FilesService } from '../files.ts';
+import { list_found_connections, read_connection_for_copy } from '../connections/discovery.ts';
 import { MachineSkillsPublisher } from '../skills/index.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
@@ -370,8 +371,46 @@ export class MachineHostService {
       journal,
       catalog: this.catalog,
       previews: this.previews,
-      discover_skills: (request) =>
-        this.files.discover_skills(expand_executor_path('~', adapters.environment), request),
+      discover_skills: async (request) => {
+        const account_home = expand_executor_path('~', adapters.environment);
+        if (request.operation === 'list_connections') {
+          return {
+            connections: list_found_connections(
+              { account_home, environment: adapters.environment },
+              { include_runtime_tools: request.include_runtime_tools },
+            ).map(({ projects, ...rest }) => ({
+              ...rest,
+              ...(projects ? { projects: [...projects] } : {}),
+            })),
+          };
+        }
+        if (request.operation === 'copy_connection') {
+          if (!request.id || !request.revision || !request.copy_token) {
+            return { error: 'Missing connection copy details.', error_code: 'changed' };
+          }
+          const read = read_connection_for_copy(
+            { account_home, environment: adapters.environment },
+            request.id,
+            request.revision,
+          );
+          if (!read.ok) {
+            return { error: read.message, error_code: read.code };
+          }
+          const delivered = await this.client.deliver_connection_copy({
+            copy_token: request.copy_token,
+            id: read.id,
+            revision: read.revision,
+            name: read.name,
+            host: read.host,
+            endpoint: read.endpoint,
+            endpoint_has_secret: read.endpoint_has_secret,
+            headers: read.headers,
+            no_auth: read.no_auth,
+          });
+          return delivered ? {} : { error: 'Try again.', error_code: 'home_away' };
+        }
+        return await this.files.discover_skills(account_home, request);
+      },
       mac_sources: {
         answer: async (request) => {
           if (request.messages) {

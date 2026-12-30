@@ -19,6 +19,14 @@ export const qoder_driver: AgentDriver<null> = {
       isolated_directory_name: 'qoder',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Qoder',
+      files: ['settings.json'],
+      format: 'jsonc',
+      server_paths: ['mcpServers'],
+      env_syntax: 'unproven',
+      managed_gateway_field: 'qoder_url',
+    },
     // The login is in `.auth/user`.
     accounts: 'several',
     launcher_environment_names: ['PLAN_QODER_EXECUTABLE'],

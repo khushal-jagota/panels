@@ -47,12 +47,35 @@ interface Seen {
 const current_call = new AsyncLocalStorage<Seen>();
 /** With these, no request reached the service. */
 const NOT_SENT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']);
+/** Internal header carrying a sealed full MCP URL from the encrypted credential store; stripped before leaving this process. */
+export const SEALED_ENDPOINT_HEADER = 'x-regular-staff-sealed-endpoint';
 watch_addresses();
 const send = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const headers = new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined),
   );
+  const sealed_endpoint = headers.get(SEALED_ENDPOINT_HEADER);
+  if (sealed_endpoint !== null) {
+    headers.delete(SEALED_ENDPOINT_HEADER);
+    const original_href =
+      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const original_url = new URL(original_href);
+    const target_url = new URL(sealed_endpoint);
+    if (target_url.protocol !== original_url.protocol || target_url.host !== original_url.host) {
+      throw new AddressRefused('Sealed MCP endpoint host mismatch.');
+    }
+    if (target_url.username || target_url.password) {
+      if (!headers.has('authorization')) {
+        const credentials = `${decodeURIComponent(target_url.username)}:${decodeURIComponent(target_url.password)}`;
+        headers.set('authorization', `Basic ${Buffer.from(credentials).toString('base64')}`);
+      }
+      target_url.username = '';
+      target_url.password = '';
+    }
+    input = input instanceof Request ? new Request(target_url.href, input) : target_url.href;
+    init = { ...init, headers };
+  }
   const authorization = headers.get('authorization');
   if (authorization && KIND_OF_LOGIN.test(authorization)) {
     headers.set('authorization', authorization.replace(KIND_OF_LOGIN, 'Bearer '));

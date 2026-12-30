@@ -336,6 +336,10 @@ export class Accounts {
     mcp_address: string | null;
     auth_type: 'api_key' | 'custom_credential';
     fields: Record<string, string>;
+    mcp_headers?: readonly { readonly name: string; readonly prefix: string }[];
+    mcp_sealed_endpoint?: string;
+    mcp_no_auth?: boolean;
+    service_name?: string;
   }): Promise<ConnectionAccount> {
     const order = ++this.last_order;
     this.connecting += 1;
@@ -343,7 +347,7 @@ export class Accounts {
       const { service, account_id } = request;
       const mcp_address = request.mcp_address ?? this.saved_address(account_id);
       const login = await this.runtime.ways(service).connect({ ...request, mcp_address });
-      return await this.adopt(service, account_id, order, login);
+      return await this.adopt(service, account_id, order, login, request.service_name);
     });
     return await connected.finally(() => (this.connecting -= 1));
   }
@@ -473,6 +477,7 @@ export class Accounts {
     target: string | null,
     order: number,
     { connector_service, mcp_address, setup, login_id, person, auth_type, own_login }: NewLogin,
+    service_name_override?: string,
   ): Promise<ConnectionAccount> {
     const { client, database, cards, permissions, now } = this.runtime;
     const known = this.runtime.service(service);
@@ -542,7 +547,7 @@ export class Accounts {
       const created = {
         account_id: randomUUID(),
         service,
-        service_name: known.name,
+        service_name: service_name_override || known.name,
         ...next,
         ...permissions.starting(service),
         state: 'active' as const,
