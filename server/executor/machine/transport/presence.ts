@@ -268,6 +268,7 @@ export class MachineLeaseLoop {
       github_relay: true,
       ticket_previews: true,
       ticket_code: true,
+      personal_skills: true,
       command_runs: true,
       agent_accounts: true,
       agent_access: true,

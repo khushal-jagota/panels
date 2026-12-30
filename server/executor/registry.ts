@@ -357,6 +357,24 @@ export class HomeExecutorRegistry {
   }
 
   /** Null when the machine is away or has older code, so nobody can say. */
+  async ask_discovery(
+    machine_id: string,
+    request: import('./wire.generated.ts').DiscoveryRequest,
+    limit_seconds: number,
+  ): Promise<import('./wire.generated.ts').DiscoveryResult | null> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint?.presence.is_present() || !endpoint.presence.record()?.lease?.personal_skills)
+      return null;
+    const command = await endpoint.mailbox.put_discovery_request(request);
+    try {
+      const result = await endpoint.mailbox.wait_result(command.command_id, limit_seconds);
+      return result?.discovery_result ?? null;
+    } finally {
+      await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
+    }
+  }
+
   async ask_ticket_code(
     machine_id: string,
     request: TicketCodeRequest,
