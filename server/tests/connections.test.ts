@@ -1554,10 +1554,60 @@ function setup_addresses_are_taken(): void {
   expect(copied('spotify')).toEqual(['https://home.example.com:8443' + PATH]);
   expect(copied('strava')).toEqual(['home.example.com']);
 }
+// Risk: the account check gets the same refusal as the action, even with a valid login.
+async function check_disabled_google_api(
+  { f, operations, connector, call, agent }: Awaited<ReturnType<typeof home>>,
+  account: string,
+) {
+  const address =
+    'https://console.developers.google.com/apis/api/searchconsole.googleapis.com/overview?project=123456';
+  const refused = (url: string) => ({
+    status: 403,
+    refused: 403,
+    errorCode: 'authorization_failed',
+    message: `Google Search Console API has not been used in project 123456 before or it is disabled. Enable it by visiting ${url} then retry.`,
+  });
+  const run = async () => (await agent('/run', { account, tool: 'list_notes', input: {} })).json();
+  connector.ends = refused(address);
+  f.database.write((tx) =>
+    tx.run('UPDATE connection_accounts SET checked_at=NULL WHERE account_id=?', [account]),
+  );
+  await operations.accounts.check();
+  expect(operations.accounts.read(account).state).toBe('active');
+  const error = await run();
+  expect(error).toMatchObject({ status: 403, message: expect.stringContaining(address) });
+  expect(error.message).toContain('Google Search Console API is off');
+  const listed = async () =>
+    (await call('GET', ''))
+      .json()
+      .accounts.find((row: { account_id: string }) => row.account_id === account);
+  expect((await listed()).google_api?.address).toBe(address);
+  expect((await agent(`/accounts/${account}/check`, {})).statusCode).toBe(400);
+  expect((await call('POST', `/accounts/${account}/check`, {})).json()).toEqual({ checked: true });
+  expect((await listed()).google_api?.address).toBe(address);
+  connector.ends = refused('https://console.cloud.google.com.example.org/off');
+  expect((await run()).message).not.toContain('example.org');
+  expect((await listed()).google_api?.address).toBeNull();
+  connector.ends = null;
+  expect((await call('POST', `/accounts/${account}/check`, {})).statusCode).toBe(200);
+  expect((await listed()).google_api).toBeUndefined();
+  connector.ends = {
+    ...refused(address),
+    message: 'Request had insufficient authentication scopes.',
+  };
+  await run();
+  expect((await listed()).state).toBe('active');
+  connector.ends = null;
+  connector.accepts = false;
+  await run();
+  expect((await listed()).state).toBe('signed_out');
+}
+
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
   setup_addresses_are_taken();
+  const fixture = await home();
   const { ticket_id, f, operations, connector, runtime, config, sent, call, agent, connect, card } =
-    await home();
+    fixture;
   const { account_id: account, service: name } = (await connect()).json();
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
   // Risk: a script that watches a service changes something on an account that allows everything.
@@ -1681,6 +1731,10 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
     state: 'active',
   });
   expect(connector.logins.has('of-nobody')).toBe(false);
+
+  const search = await sign_in('google_search_console', 'ada@invented.example', { setup_of: ada });
+  await check_disabled_google_api(fixture, search);
+  connector.accepts = true;
 
   // A tool that only reads never asks. An update of the connector can bring a wrong mark, so a
   // person looks at each doubtful one: see tools/doubtful_reads.ts.
