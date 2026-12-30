@@ -11,7 +11,8 @@ import {
 } from '../ticket_workspaces/start_failures.ts';
 import { CLOUD_DESTINATION } from '../cloud/bound.ts';
 import { read_machine } from '../machines/data.ts';
-import { list_readings } from '../conversation/account_readings/index.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
+import { read_account, list_readings } from '../conversation/account_readings/index.ts';
 import { machine_takes_accounts } from '../executor/machine_drivers.ts';
 import { is_marked as uses_home_sign_ins } from '../agent_sign_ins/data.ts';
 
@@ -113,6 +114,28 @@ export function account_for_start(
   )
     return { refusal: MACHINE_CODE_OLD };
   return { account_id };
+}
+
+/** Validate both at admission and after a queued message has waited for the previous turn. */
+export function account_switch_refusal(
+  sql: ReadSql,
+  program: string,
+  account_id: string,
+  machine_id: string,
+): string | null {
+  const account = account_for_start(sql, { program, account_id, machine_id });
+  if ('refusal' in account) return account.refusal;
+  if (!built_in_driver_of(program)?.client.offers_add_account)
+    return 'This agent cannot change accounts in a chat.';
+  if (
+    !machine_takes_accounts(sql, machine_id) ||
+    !read_presence(sql, machine_id)?.lease?.account_switch
+  )
+    return MACHINE_CODE_OLD;
+  const reading = read_account(sql, { machine_id, backend_key: program, account_id });
+  if (reading.snapshot?.identity?.status !== 'authenticated')
+    return account_not_signed_in(find_account(sql, account_id)?.name ?? FIRST_NAME);
+  return null;
 }
 
 /**
