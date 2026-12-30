@@ -1,3 +1,5 @@
+import { skill_set } from './skill_transfers.ts';
+import { decode_value } from './protocol_values.ts';
 import type { WireValue } from './contracts.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
@@ -356,22 +358,80 @@ export class HomeExecutorRegistry {
     }
   }
 
-  /** Null when the machine is away or has older code, so nobody can say. */
+  has_skill_issues(id: string) {
+    return this.get(id)?.presence.record()?.lease?.skill_issues;
+  }
+
+  skill_status(id: string) {
+    const endpoint = this.get(id);
+    const lease = endpoint?.presence.record()?.lease;
+    if (!lease) return;
+    const { version, names } = skill_set(this.database, id);
+    if (lease.installed_skills !== undefined) {
+      if (lease.installed_skills !== version)
+        return endpoint?.presence.is_present()
+          ? 'Agents wait for the full skill update.'
+          : 'Skills will update when this computer reconnects.';
+      return;
+    }
+    const missing = lease.personal_skills
+      ? endpoint?.runs.missing_skills.filter((name) => names.includes(name))
+      : names;
+    if (missing?.length)
+      return 'Update this computer. These skills did not arrive: ' + missing.join(', ') + '.';
+  }
+
+  private readonly incoming_skills = new Map<
+    string,
+    { machine_id: string; parts: Buffer[]; size: number }
+  >();
+  accept_skill_part(machine: string, id: string, offset: number, bytes: Buffer) {
+    const upload = this.incoming_skills.get(id);
+    if (!upload || upload.machine_id !== machine || offset !== upload.size)
+      throw new HttpError(409, 'This skill request changed.');
+    upload.parts.push(bytes);
+    upload.size += bytes.length;
+  }
+
   async ask_discovery(
     machine_id: string,
     request: import('./wire.generated.ts').DiscoveryRequest,
     limit_seconds: number,
-  ): Promise<import('./wire.generated.ts').DiscoveryResult | null> {
+    defer_copy = false,
+  ): Promise<(import('./wire.generated.ts').DiscoveryResult & { parts?: Buffer[] }) | null> {
     this.admit();
     const endpoint = this.get(machine_id);
     if (!endpoint?.presence.is_present() || !endpoint.presence.record()?.lease?.personal_skills)
       return null;
-    const command = await endpoint.mailbox.put_discovery_request(request);
+    const id = randomUUID();
+    const separate = endpoint.presence.record()?.lease?.installed_skills !== undefined;
+    const upload = { machine_id, parts: [] as Buffer[], size: 0 };
+    if (separate) this.incoming_skills.set(id, upload);
     try {
-      const result = await endpoint.mailbox.wait_result(command.command_id, limit_seconds);
-      return result?.discovery_result ?? null;
+      const command = await endpoint.mailbox.put_discovery_request(
+        separate ? { ...request, transfer_id: id } : request,
+      );
+      try {
+        let before;
+        do {
+          before = upload.size;
+          const result = await endpoint.mailbox.wait_result(command.command_id, limit_seconds);
+          if (result?.discovery_result && upload.size) {
+            if (defer_copy && request.operation === 'copy') return { parts: upload.parts };
+            const value = JSON.parse(Buffer.concat(upload.parts).toString('utf8'));
+            return (
+              decode_value({ ...result, discovery_result: value }, 'CommandResult')
+                .discovery_result ?? null
+            );
+          }
+          if (result) return result.discovery_result ?? null;
+        } while (upload.size !== before);
+        return null;
+      } finally {
+        await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
+      }
     } finally {
-      await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
+      this.incoming_skills.delete(id);
     }
   }
 

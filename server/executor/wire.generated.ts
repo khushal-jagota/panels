@@ -170,6 +170,7 @@ export type BackgroundTaskStarted = {
 };
 export type CancelTurn = { kind?: 'cancel_running_turn' };
 export type CanonicalSkillSnapshot = {
+  personal_version?: string;
   required_skill_names: string[];
   sources: CanonicalSkillSource[];
 };
@@ -309,8 +310,9 @@ export type DiscoveredSkill = {
 };
 export type DiscoveryRequest = {
   id?: string;
-  operation: 'list' | 'preview' | 'copy';
+  operation: 'list' | 'preview' | 'copy' | 'issues';
   revision?: string;
+  transfer_id?: string;
 };
 export type DiscoveryResult = {
   error?: string;
@@ -457,6 +459,7 @@ export type LeaseReply = {
   mailbox_high_sequence: number;
   native_timers?: boolean;
   server_move?: ServerMoveNotice | null;
+  skill_version?: string;
   update: MacUpdateCheck;
 };
 export type LeaseRequest = {
@@ -477,6 +480,7 @@ export type LeaseRequest = {
   going_to_sleep?: boolean;
   holds_old_server?: boolean;
   identity: ExecutorIdentity;
+  installed_skills?: string;
   legacy_cleanup_notice?: string | null;
   mac_sources?: boolean;
   mac_wall_clock_ms: number;
@@ -490,6 +494,7 @@ export type LeaseRequest = {
   recorded_usage?: boolean;
   removes_itself?: boolean;
   simulator_public_key?: string;
+  skill_issues?: boolean;
   staff_command?: boolean;
   starts_reviewers?: boolean;
   starts_subagents?: boolean;
@@ -829,7 +834,7 @@ export type WorkerCleanupUncertainty = {
 };
 export type WorkerSetupReport = {
   child: ChildReference;
-  step: 'preparing_workspace' | 'starting_worker';
+  step: 'preparing_workspace' | 'waiting_for_skills' | 'starting_worker';
 };
 export type WorkingTurn = { child: ChildReference; tool_running: boolean; turn: TurnToken };
 export type WorkspaceIdentity = { machine_id: string; workspace_id: string };

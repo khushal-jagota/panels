@@ -86,6 +86,10 @@ export function skill_settings_fixture(database: Database) {
       const result = await copy();
       expect(result.statusCode, result.body).toBe(200);
       expect(result.json()).toMatchObject({ name: 'report', text, files: ['scripts/table.sh'] });
+      const listed = await app.inject({ url });
+      expect(listed.json().mine[0]).not.toHaveProperty('text');
+      const detail = await app.inject({ url: url + '/saved/report?revision=' + revision });
+      expect(detail.json()).toMatchObject({ text, files: ['scripts/table.sh'] });
       expect(snapshot(null)).toEqual(before);
       const latest = snapshot();
       expect(snapshot('another-machine').sources.at(-1)?.shared_folder).toBeUndefined();
@@ -149,7 +153,10 @@ export function skill_settings_fixture(database: Database) {
         'report/scripts/table.sh': 'echo table',
       });
       expect(archive.statusCode, archive.body).toBe(200);
-      const [choice, builder, refusedSkill] = archive.json();
+      const {
+        id: review,
+        choices: [choice, builder, refusedSkill],
+      } = archive.json();
       expect(builder).toMatchObject({
         name: 'mcp-builder',
         attachments: [{ path: 'config.json' }],
@@ -161,6 +168,10 @@ export function skill_settings_fixture(database: Database) {
       expect(archive.body).not.toContain(fake_key);
       expect(choice.skipped).toEqual(['.env (hidden)', 'synced/example.txt (synced folder)']);
       expect(choice.attachments).toEqual([
+        { path: 'design-tokens/tokens.json', executable: false },
+        { path: 'scripts/table.sh', executable: false },
+      ]);
+      const expected = [
         {
           path: 'design-tokens/tokens.json',
           content: Buffer.from('{}').toString('base64'),
@@ -171,19 +182,19 @@ export function skill_settings_fixture(database: Database) {
           content: Buffer.from('echo table').toString('base64'),
           executable: false,
         },
-      ]);
+      ];
       expect(snapshot()).toEqual(before);
       const add = (skill: object) =>
         app.inject({
           method: 'POST',
           url: url + '/add',
-          payload: { source: 'file', skills: [skill] },
+          payload: { source: 'file', review, skills: [{ index: 0, ...skill }] },
         });
-      expect((await add({ ...choice, text: text + 'unseen' })).statusCode).toBe(409);
-      expect((await add(choice)).statusCode).toBe(200);
+      expect((await add({ revision: 'unseen' })).statusCode).toBe(409);
+      expect((await add({ revision: choice.revision })).statusCode).toBe(200);
       expect(snapshot('another-machine').sources.at(-1)).toMatchObject({
         source_text: text,
-        files: choice.attachments,
+        files: expected,
       });
       expect((await remove(choice.revision)).statusCode).toBe(200);
     },

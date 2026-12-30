@@ -299,7 +299,7 @@ export class HomeGitHubAccess extends GitHubAccess {
       this.client.call(login, { path: `/repos/${repository}/zipball/${revision}` }),
     );
     if (answer.status !== 302 || !answer.headers.location)
-      return { status: answer.status, bytes: null };
+      return { status: answer.status, stream: null };
     return this.client.download_archive(answer.headers.location);
   }
   /** Null when no connected account can answer. No login of this computer takes its place. */

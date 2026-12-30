@@ -1,9 +1,9 @@
+import { encoded_length, fits_storage, skill_storage_message } from './size.ts';
 import { buffer } from 'node:stream/consumers';
 import { crc32 } from 'node:zlib';
 import yauzl from 'yauzl';
 import { without_known_keys } from '../conversation/backends/known_keys.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { MAX_ENVELOPE_BYTES } from '../executor/configuration.ts';
 import { private_path } from './private_entry.ts';
 import type { SkillFile } from './personal_contracts.ts';
 
@@ -16,7 +16,10 @@ export interface ImportFile {
 }
 
 export async function archive_files(bytes: Buffer): Promise<ImportFile[]> {
-  const zip = await yauzl.fromBufferPromise(bytes, { strictFileNames: true });
+  return zip_files(await yauzl.fromBufferPromise(bytes, { strictFileNames: true }));
+}
+
+export async function zip_files(zip: yauzl.ZipFile): Promise<ImportFile[]> {
   const files: ImportFile[] = [];
   for await (const entry of zip.eachEntry()) {
     const mode = entry.externalFileAttributes >>> 16;
@@ -72,16 +75,14 @@ export function skill_folders(files: ImportFile[]) {
   return folders;
 }
 
-async function read_file(file: ImportFile, remaining: number) {
-  if (file.size > remaining)
-    throw new PlannerError('validation', 'This skill exceeds the 512 KiB limit.');
+async function read_file(file: ImportFile) {
   const bytes = await file.read();
   if (bytes.length !== file.size) throw new Error('Incomplete file');
   return bytes;
 }
 
 export async function read_manifest(file: ImportFile) {
-  const bytes = await read_file(file, MAX_ENVELOPE_BYTES / 2);
+  const bytes = await read_file(file);
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   if (!text.trim()) throw new PlannerError('validation', 'This file is empty.');
   return text;
@@ -90,7 +91,7 @@ export async function read_manifest(file: ImportFile) {
 export async function read_skill_folder(files: ImportFile[], text: string) {
   const attachments: SkillFile[] = [];
   const skipped: string[] = [];
-  let remaining = MAX_ENVELOPE_BYTES / 2 - Buffer.byteLength(text);
+  let length = JSON.stringify(text).length;
   for (const file of files) {
     if (file.link || private_path(file.path)) {
       const reason = file.link
@@ -101,8 +102,9 @@ export async function read_skill_folder(files: ImportFile[], text: string) {
       skipped.push(without_known_keys(file.path) + ' (' + reason + ')');
       continue;
     }
-    const bytes = await read_file(file, remaining);
-    remaining -= bytes.length;
+    length += encoded_length(file.size);
+    if (!fits_storage(length)) throw new PlannerError('validation', skill_storage_message);
+    const bytes = await read_file(file);
     attachments.push({
       path: file.path,
       content: bytes.toString('base64'),

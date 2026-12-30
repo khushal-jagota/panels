@@ -635,7 +635,10 @@ export class ServerServices {
       uploads,
       areas: [
         ...areas.areas,
-        { prefix: '/api', routes: personal_skill_routes(executor, github_access) },
+        {
+          prefix: '/api',
+          routes: personal_skill_routes(executor, github_access, () => changes.emit()),
+        },
         {
           prefix: '/api/conversation',
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
