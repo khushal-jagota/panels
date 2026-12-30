@@ -269,7 +269,15 @@ test('an agent that works in the memory has only the commands and the skills', a
       }),
     ).toEqual(ok('@fern fern@example.org https://example.org/@fern'));
     expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
-    for (const path of ['../secret', 'skills/../../secret', join(folder, 'secret')])
+    expect(await call('read_skill', { path: 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' })).toMatchObject(
+      ok(expect.stringContaining('Compiled Truth + Timeline')),
+    );
+    for (const path of [
+      'docs/../secret',
+      '../secret',
+      'skills/../../secret',
+      join(folder, 'secret'),
+    ])
       expect(await call('read_skill', { path })).toMatchObject({ isError: true });
     expect(await call('list_commands', {})).toEqual(ok('search: Finds'));
     for (const name of ['new_command', 'submit_job', 'put_page'])
