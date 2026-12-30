@@ -581,6 +581,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   const slug = 'circleback/quartz';
   const meeting = 'meetings/2026-03-04-quartz';
   const entities = ['people/mira', 'companies/quartz'];
+  const sidecar = 'sources/' + meeting + '-transcript';
   const transcript = '## Transcript\nMira: We chose blue. Who sends the sample?';
   let revision = 'first';
 
@@ -610,9 +611,10 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
     if (op === 'put_page') {
       expect(data.content_origin).toBe('tool_output');
       pages.set(data.slug!, data.content!);
+      if (data.slug === sidecar) return { ...ok({ code: 'write_pending' }), is_error: true };
     }
     writes.push(op);
-    return ok({ state: 'committed' });
+    return ok(op === 'add_link' ? { status: 'ok' } : { state: 'committed' });
   });
   const agent = vi
     .spyOn(memory, 'run_agent')
@@ -632,6 +634,9 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         });
       }
       await expect(use('put_page', { slug: 'people/other' })).rejects.toThrow('Outside');
+      const pending = await use('put_page', { slug: sidecar, content: transcript });
+      await expect(use('put_page', { slug: meeting })).rejects.toThrow('pending');
+      await use('get_write_request', { request_id: JSON.parse(pending.text).request_id });
       await use('put_page', {
         slug: meeting,
         content: 'Blue. Who sends the sample? ' + entities.map((s) => '[[' + s + ']]').join(' '),
@@ -651,14 +656,12 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
     });
   const sync = async () => {
     synced.mockClear();
-    await memory
-      .reading()!
-      .read({
-        id: source,
-        from: {
-          pages: [{ slug, title: 'Quartz', date: '2026-03-04', type: 'meeting', text: transcript }],
-        },
-      });
+    await memory.reading()!.read({
+      id: source,
+      from: {
+        pages: [{ slug, title: 'Quartz', date: '2026-03-04', type: 'meeting', text: transcript }],
+      },
+    });
   };
   await sync();
   await sync();
@@ -672,7 +675,11 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   expect(agent).toHaveBeenCalledTimes(2);
   await expect(memory.meetings.file(id, 'first', 'entities')).rejects.toThrow('current draft');
   expect(writes).toEqual([]);
-  await memory.meetings.file(id, 'second', 'entities');
+  const filing = memory.meetings.file(id, 'second', 'entities');
+  const repeated = memory.meetings.file(id, 'second', 'entities');
+  await filing;
+  await expect(repeated).rejects.toThrow('current draft');
+  expect(pages.get(sidecar)).toBe(transcript);
   expect(pages.get(meeting)).toContain('Who sends the sample?');
   for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
   expect(writes.filter((w) => w === 'add_link')).toHaveLength(4);

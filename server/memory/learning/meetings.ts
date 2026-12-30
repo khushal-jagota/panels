@@ -81,6 +81,17 @@ export class MeetingIngestion {
     this.#folder = join(folder.root, 'meeting-ingestion');
     this.#now = now;
   }
+  // A new sync and a filing must not replace the same journal or discard a newer draft.
+  readonly #working = new Map<string, Promise<void>>();
+  async #in_turn(id: string, work: () => Promise<void>) {
+    const next = (this.#working.get(id) ?? Promise.resolve()).then(work, work);
+    this.#working.set(id, next);
+    try {
+      await next;
+    } finally {
+      if (this.#working.get(id) === next) this.#working.delete(id);
+    }
+  }
   #next_expiry = 0;
   expire() {
     const now = this.#now().getTime();
@@ -89,6 +100,10 @@ export class MeetingIngestion {
     if (!existsSync(this.#folder)) return;
     for (const entry of readdirSync(this.#folder)) {
       if (!entry.endsWith('.draft.json')) continue;
+      if (this.#working.has(entry.split('.')[0]!)) {
+        this.#next_expiry = 0;
+        continue;
+      }
       const file = join(this.#folder, entry);
       const expires = read<Draft>(file)?.expires ?? Infinity;
       if (expires <= now) unlinkSync(file);
@@ -114,15 +129,16 @@ export class MeetingIngestion {
       for (const row of rows) {
         if (row.source_id !== source || typeof row.slug !== 'string' || !row.updated_at_iso)
           throw new Error('Invalid meeting cursor.');
-        await this.#prepare(source, row.slug, row.updated_at_iso);
+        const id = digest(JSON.stringify([source, row.slug]));
+        await this.#in_turn(id, () => this.#prepare(id, source, row.slug, row.updated_at_iso));
         cursor = { updated_after: row.updated_at_iso, updated_after_slug: row.slug };
         atomic_write_json(checkpoint, cursor);
       }
       if (rows.length < 100) break;
     }
   }
-  async #prepare(source: string, slug: string, updated: string) {
-    const base = join(this.#folder, digest(JSON.stringify([source, slug])));
+  async #prepare(id: string, source: string, slug: string, updated: string) {
+    const base = join(this.#folder, id);
     const journal = read<Journal>(base + '.journal.json');
     if (journal?.updated === updated) return;
     const page = await this.#pages.current(slug, false, source);
@@ -164,12 +180,16 @@ export class MeetingIngestion {
   /** Only a decision outside the model supplies this draft ID and scope. */
   async file(id: string, revision: string, scope: 'meeting' | 'entities') {
     if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('Unknown meeting.');
+    return this.#in_turn(id, () => this.#file(id, revision, scope));
+  }
+  async #file(id: string, revision: string, scope: 'meeting' | 'entities') {
     const base = join(this.#folder, id);
     const path = base + '.journal.json';
     const journal = read<Journal>(path);
     const draft = read<Draft>(base + '.draft.json');
     if (
       !journal ||
+      journal.filed ||
       !draft ||
       draft.question ||
       draft.expires <= this.#now().getTime() ||
@@ -213,9 +233,13 @@ Phase 6. The User approved only the supplied plan, scope ${scope === 'entities' 
         const slug = String(op === 'add_link' ? input.from : input.slug);
         if (!allowed(slug) || (op === 'add_link' && !allowed(String(input.to))))
           throw new Error('Outside the approved meeting.');
+        if (input.source_id !== undefined && input.source_id !== 'default')
+          throw new Error('Outside the approved meeting.');
         const { request_id: ignored, ...args } = input;
         const request_id = 'mi-' + digest(JSON.stringify([id, revision, op, args])).slice(0, 32);
         let effect = journal.effects.find((e) => e.request_id === request_id);
+        if (journal.effects.some((other) => other !== effect && other.state === 'pending'))
+          throw new Error('Check the pending GBrain write before continuing.');
         if (!effect) {
           effect = { op, slug, request_id, state: 'pending' };
           journal.effects.push(effect);
@@ -226,11 +250,18 @@ Phase 6. The User approved only the supplied plan, scope ${scope === 'entities' 
           request_id,
           ...(op === 'put_page' ? { content_origin: 'tool_output' } : {}),
         });
-        if (!response.is_error && json_answer(response.text).state === 'committed') {
+        // GBrain add_link returns only status after it awaits the mutation.
+        const receipt = response.is_error ? null : json_answer(response.text);
+        if (op === 'add_link' ? receipt?.status === 'ok' : receipt?.state === 'committed') {
           effect.state = 'committed';
           atomic_write_json(path, { ...journal });
         }
-        if (response.is_error && !response.text.includes('write_pending')) {
+        if (response.is_error && response.text.includes('write_pending'))
+          return {
+            ...response,
+            text: JSON.stringify({ code: 'write_pending', request_id, detail: response.text }),
+          };
+        if (response.is_error && effect.state === 'pending') {
           journal.effects = journal.effects.filter((other) => other !== effect);
           atomic_write_json(path, { ...journal });
         }
@@ -252,6 +283,7 @@ Phase 6. The User approved only the supplied plan, scope ${scope === 'entities' 
         throw new Error('Missing meeting update.');
     }
     atomic_write_json(path, { ...journal, filed: true });
+    this.#next_expiry = 0;
     unlinkSync(base + '.draft.json');
   }
 }
