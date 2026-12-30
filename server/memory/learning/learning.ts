@@ -287,8 +287,6 @@ export class Learning {
           const note = work.note!;
           const waiting = new Set(this.#queue.pending(note).points?.flatMap(quotations));
           const missing = this.#not_filed(note);
-          if (error instanceof Error && /^(pdftotext|pdftoppm) did not start$/.test(error.message))
-            this.#queue.needs_poppler(note);
           this.#queue.add_not_used(note, {
             ...missing,
             said: missing.said.filter((item) =>
@@ -693,7 +691,6 @@ export class Learning {
     const { words, points } = this.#queue.pending(note);
     if (points === null) return this.#queue.reread(work);
     const remaining: string[] = [];
-    let needs_poppler = false;
     let next = last_number(points);
     const checkpoint = (start: number, pending: string[] = []) =>
       this.#queue.still_waiting(note, [...remaining, ...pending, ...points.slice(start)]);
@@ -720,7 +717,6 @@ export class Learning {
             batch,
           )
         : undefined;
-      if (files?.poppler) needs_poppler = true;
       if (files?.waiting) {
         remaining.push(...batch);
         continue;
@@ -823,7 +819,6 @@ export class Learning {
     }
     await this.#pages_changed(work.updated_at, ready);
     this.#queue.filed(work, this.#now, words, remaining);
-    if (remaining.length && needs_poppler) throw new Error('pdftotext did not start');
     if (remaining.length) throw new Error('Some points are still waiting for a page');
   }
   #rewrite_working_text(): Promise<boolean> {

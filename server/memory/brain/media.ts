@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, extname, basename } from 'node:path';
 import type { GBrainAccess } from './gbrain.ts';
 import { run_command } from '../command.ts';
+import { read_pdf } from '../pdf/pdf.ts';
 
 import type { Picture } from '../agents/tools.ts';
 /** So many pictures of one file go into one question. */
@@ -25,36 +26,6 @@ export const media_file = (name: string) => {
   const ext = extname(name).toLowerCase();
   return !!pictures[ext] || ['.pdf', '.docx', '.xlsx', '.pptx'].includes(ext);
 };
-
-/**
- * Whether a page that Poppler wrote as SVG holds more than words. Many PDFs paint a white sheet
- * and lines under words or around a table, and these are no drawing.
- */
-function has_drawing(svg: string): boolean {
-  const shapes = svg
-    .replace(/<defs>[\s\S]*?<\/defs>/g, '')
-    .match(/<(?:image|path|rect|use)\b[^>]*>/g);
-  return (shapes ?? []).some((shape) => {
-    if (/^<(?:image|use)/.test(shape)) return !shape.includes('"#glyph');
-    const paints = [...shape.matchAll(/ (?:fill|stroke)="([^"]+)"/g)].map(([, paint]) => paint);
-    if (paints.every((paint) => paint === 'none' || paint === 'rgb(100%, 100%, 100%)'))
-      return false;
-    const sides = [
-      { from: Infinity, to: -Infinity },
-      { from: Infinity, to: -Infinity },
-    ];
-    const line = / d="([^"]+)"/.exec(shape)?.[1];
-    if (!line) return true;
-    let index = 0;
-    for (const [number] of line.matchAll(/-?[\d.]+/g)) {
-      const side = sides[index++ % 2]!;
-      side.from = Math.min(side.from, Number(number));
-      side.to = Math.max(side.to, Number(number));
-    }
-    const [short, long] = sides.map(({ from, to }) => to - from).sort((a, b) => a - b);
-    return short! > long! / 100;
-  });
-}
 
 /** No credential, upload or shared database until the converted text has passed the secret check. */
 export async function read_media(
@@ -79,6 +50,16 @@ export async function read_media(
     await read_picture({ mimeType: pictures[ext], data: await readFile(path, 'base64') });
     return { text: '', pictures: 1 };
   }
+  if (ext === '.pdf') {
+    const { shown, ...document } = await read_pdf(
+      { children, signal, temporary: folder.temporary },
+      path,
+      { from, most: PICTURES_AT_ONCE },
+    );
+    for (const data of shown)
+      await read_picture({ mimeType: 'image/png', data: data.toString('base64') });
+    return document;
+  }
   const home = await mkdtemp(join(folder.temporary, 'document-'));
   try {
     const run = async (args: string[]) => {
@@ -98,43 +79,6 @@ export async function read_media(
         throw new Error('Could not read the document with ' + basename(args[0]!));
       return result.out;
     };
-    if (ext === '.pdf') {
-      const text = await run(['pdftotext', '-layout', path, '-']);
-
-      const pages = text.split('\f');
-      if (pages.at(-1) === '') pages.pop();
-      const photos = new Set(
-        [...(await run(['pdfimages', '-list', path])).matchAll(/^ *(\d+) /gm)].map(([, n]) => n),
-      );
-      const drawing = join(home, 'page.svg');
-      for (const index of pages.keys()) {
-        const n = String(index + 1);
-        // A page with so few words can hold them in a form that Poppler cannot read.
-        if (pages[index]!.replace(/\s/g, '').length >= 40 && !photos.has(n)) {
-          await run(['pdftocairo', '-svg', '-f', n, '-l', n, path, drawing]);
-          if (!has_drawing(await readFile(drawing, 'utf8'))) continue;
-        }
-        if (!is_shown()) continue;
-        await run([
-          'pdftoppm',
-          '-png',
-          '-scale-to',
-          '1600',
-          '-singlefile',
-          '-f',
-          n,
-          '-l',
-          n,
-          path,
-          join(home, 'scan'),
-        ]);
-        await read_picture({
-          mimeType: 'image/png',
-          data: await readFile(join(home, 'scan.png'), 'base64'),
-        });
-      }
-      return { text, pictures: count };
-    }
     // capture writes its conversion. Use a disposable offline brain to read it before filing.
     const root = join(home, 'pages');
     await run([

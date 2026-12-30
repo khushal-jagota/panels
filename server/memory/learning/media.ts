@@ -17,6 +17,7 @@ import { cut } from './json_question.ts';
 import { proposal_text } from './files.ts';
 
 import { media_file, with_media_file } from '../brain/media.ts';
+import { PdfNeedsPassword } from '../pdf/pdf.ts';
 import { MemoryFolder } from '../folder.ts';
 import { clean_text } from '../secrets.ts';
 import type { MemoryService } from '../service.ts';
@@ -47,7 +48,8 @@ type Reference = {
   from: number;
   next?: number;
 };
-type Missing = Reference & { line: string; gone: boolean; poppler: boolean };
+/** `is_final`: a new try cannot help. */
+type Missing = Reference & { line: string; is_final: boolean };
 const withheld = 'The original was withheld because the text contains a key or password.';
 export class Media {
   readonly items = new Map<string, Item>();
@@ -210,17 +212,15 @@ export class Media {
         });
       } catch (error) {
         const gone = !item || (is_record(error) && error.code === 'ENOENT');
-        const poppler =
-          error instanceof Error && /^(pdftotext|pdftoppm) did not start$/.test(error.message);
+        const is_locked = error instanceof PdfNeedsPassword;
         const reason = gone
           ? 'is no longer available.'
-          : poppler
-            ? 'waits for Poppler.'
+          : is_locked
+            ? 'needs a password, so it was not read.'
             : 'could not be read yet.';
         unavailable.push({
           ...ref,
-          gone,
-          poppler,
+          is_final: gone || is_locked,
           line:
             (!item && this.#is_private ? 'A file' : ref.name.replace(/[\r\n[\]<>]/g, ' ')) +
             ' ' +
@@ -249,16 +249,17 @@ export class Media {
       data: JSON.stringify({ note, items, unavailable }),
       waiting:
         !batch.length &&
-        unavailable.every((f) => f.target && !f.gone) &&
+        unavailable.every((f) => f.target && !f.is_final) &&
         points.every((p) => p.includes('\nFile only: ')),
-      poppler: unavailable.some((f) => f.poppler),
       later,
       checks: [...batch, ...unavailable],
       async finish(ref: Reference, results: unknown, saved: Set<string>, target: string) {
         const pages = new LearnedPages(memory);
         const missing = unavailable.find((f) => f.key === ref.key);
         if (missing)
-          return missing.gone && !!(await pages.current(target))?.content.includes(missing.line);
+          return (
+            missing.is_final && !!(await pages.current(target))?.content.includes(missing.line)
+          );
         const index = batch.findIndex((f) => f.key === ref.key);
         const item = batch[index]!;
         if (viewed && items[index]!.pictures.some((n) => !viewed!.has(n))) return false;

@@ -332,14 +332,6 @@ export class LearningQueue {
       ]),
     );
   }
-  needs_poppler(note: string): void {
-    this.#database.write((tx) =>
-      tx.run(
-        "UPDATE learning_notes SET own_words=json_set(own_words,'$.missing_poppler',1) WHERE note=?",
-        [note],
-      ),
-    );
-  }
   try_again(): void {
     this.#database.write((tx) => {
       tx.run(
@@ -360,15 +352,10 @@ export class LearningQueue {
         "SELECT note FROM learning_work WHERE kind='remove' AND next_try_at=?",
         [NEVER],
       );
-      const missing =
-        set_aside &&
-        sql.get(`SELECT 1 FROM learning_work JOIN learning_notes USING(note)
-        WHERE state='set_aside' AND json_extract(own_words,'$.missing_poppler')=1 LIMIT 1`);
       return {
         waiting,
         set_aside,
         first_removal: removal?.note ?? null,
-        ...(Boolean(missing) && { missing_poppler: true }),
       };
     });
   }
