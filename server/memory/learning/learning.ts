@@ -28,6 +28,7 @@ import {
   FIRST_REMOVAL_INSTRUCTION,
   guided_stages,
   JOIN_INSTRUCTION,
+  JOIN_USER,
   link_instruction,
   MODEL_FOLDER,
   LINKS_FOLDER,
@@ -36,7 +37,15 @@ import {
   type_folder,
 } from './instructions.ts';
 import { edit_page, note_page, original_parts, reading_questions, text_parts } from './note.ts';
-import { PageCheck, filing_tools, link_tools } from './page_check.ts';
+import {
+  PageCheck,
+  filing_tools,
+  link_tools,
+  filing_commands,
+  user_commands,
+  native_page,
+  join_tools,
+} from './page_check.ts';
 import { LearnedPages } from './pages.ts';
 import { LearningQueue, type QueuedWork } from './queue.ts';
 import {
@@ -320,8 +329,11 @@ export class Learning {
         if (!(await this.#rewrite_working_text())) this.#plan_rewrite('working_text', HOME, ready);
         break;
       case 'join':
-        await this.#work_in_pages({ kind: 'join' }, () => JOIN_INSTRUCTION);
-        await this.#plan_guidance(work.updated_at, ready);
+        if (subject_id === IDEAS) {
+          await this.#work_in_pages({ kind: 'join' }, () => JOIN_USER, true);
+          this.#queue.add({ kind: 'join', subject_id: 'topics', moment }, this.#now);
+          await this.#plan_guidance(work.updated_at, ready);
+        } else await this.#work_in_pages({ kind: 'join' }, () => JOIN_INSTRUCTION);
         break;
       case 'remove':
         if (work.state === 'read' && !this.#queue.removal_allowed()) {
@@ -536,10 +548,28 @@ export class Learning {
     );
   }
 
-  async #work_in_pages(allowed: { kind: 'links' | 'join' }, instruction: () => string) {
+  async #work_in_pages(
+    allowed: { kind: 'links' | 'join' },
+    instruction: () => string,
+    user = false,
+  ) {
     const done = await this.#check_of_pages.run(allowed, async () => {
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
+        commands: user
+          ? [...user_commands, 'delete_page']
+          : [
+              ...filing_commands.filter(
+                (name) => !['add_link', 'get_write_request', 'add_timeline_entry'].includes(name),
+              ),
+              'delete_page',
+            ],
+        use: join_tools(
+          this.#pages,
+          user,
+          (name, input) => this.#options.memory.use_for_learning(name, input),
+          (note) => this.#queue.own_words(note),
+        ),
         text: `${instruction()}\n\n${FINISH}`,
         uses_memory: true,
       });
@@ -566,65 +596,30 @@ export class Learning {
     const remaining = await memory.check_links();
     if (remaining.length) console.warn('Missing memory references', remaining.length);
   }
-  #projects(work: QueuedWork, points: readonly string[]) {
+  #projects(work: QueuedWork) {
     const table = work.kind === 'ticket' ? 'tickets' : 'managers';
-    const { rows, talk } = this.#read((sql) => {
-      const subject = sql.get<{ title: string; project_id: string | null }>(
-        `SELECT title,project_id FROM ${table} WHERE id=?`,
+    return this.#read((sql) => {
+      const current = sql.get<{ project_id: string }>(
+        `SELECT project_id FROM ${table} WHERE id=?`,
         [work.subject_id],
-      );
-      return {
-        rows: sql
-          .all<{ id: string; name: string }>('SELECT id,name FROM projects')
-          .map((row) => ({ ...row, current: row.id === subject?.project_id })),
-        talk: subject?.title.trim().toLowerCase(),
-      };
-    });
-    const folders = rows.map((row) => ({
-      ...row,
-      folder: row.id.slice('project_'.length).replaceAll('_', '-'),
-    }));
-    const current = folders.find((row) => row.current);
-    const named = (wanted: string) =>
-      folders.find(
-        (row) => row.name.toLowerCase() === wanted || row.folder === wanted || row.id === wanted,
-      ) ?? (wanted === talk ? current : undefined);
-    const routes = points.map((point) => {
-      const kind = /^Kind: (\w+)(?:, project (.*))?$/m.exec(point);
-      const case_project = /^Case project: (.+)$/m.exec(point)?.[1];
-      const craft = kind?.[1] === 'craft' || !!case_project;
-      const name = (case_project ?? kind?.[2])?.trim().toLowerCase();
-      const match = name && (named(name) ?? named(name.replace(/^manager /, '')));
-      return {
-        point,
-        words: quotations(point),
-        craft,
-        project: kind?.[1] === 'project' || (!craft && !!name),
-        folder: (match || current)?.folder,
-      };
-    });
-    return {
-      routes,
-      ids: new Set(folders.map((row) => row.folder)),
-      folders: [
-        'Use only these saved project folders. A saved project name fixes the folder. Otherwise use the current project. If there is none, choose one saved project only when the words and their context identify it, even for kind panels or taste. An unsaved product name can be wrong. Use the actual subject in the title. Never turn a project remark into a general one. Read what the User answered to identify the project. If two projects fit or none is certain, report "no project". Do not guess or use a general page.',
-        ...folders.map((row) =>
+      )?.project_id;
+      return sql
+        .all<{ id: string; name: string }>('SELECT id,name FROM projects')
+        .map(({ id, name }) =>
           JSON.stringify({
-            name: row.name,
-            folder: 'in-projects/' + row.folder + '/',
-            current: row.current,
+            name,
+            folder: 'in-projects/' + id.slice('project_'.length).replaceAll('_', '-') + '/',
+            current: current === id,
           }),
-        ),
-      ],
-    };
+        );
+    });
   }
   async #file(work: QueuedWork, ready: Ready): Promise<void> {
     const note = work.note!;
     const { words, points } = this.#queue.pending(note);
     if (points === null) return this.#queue.reread(work);
-    const filed_before = await this.#pages.filed_before(note);
-    const batch_size = 10;
     const remaining: string[] = [];
+    const pending = [...points];
     const open: LessonNotUsed[] = [];
     const summaries = new Map(
       this.#queue
@@ -636,23 +631,33 @@ export class Learning {
       [...summaries.values()].filter((item) =>
         item.said.some(({ words }) => quotes.includes(plain(words))),
       );
-    for (let start = 0; start < points.length; start += batch_size) {
-      const batch = points.slice(start, start + batch_size);
-      const projects = this.#projects(work, batch);
+    while (pending.length) {
+      const topics = pending[0]!.startsWith('Topic ');
+      const batch: string[] = [];
+      while (batch.length < 10 && pending.length && pending[0]!.startsWith('Topic ') === topics) {
+        if (batch.length && batch.join('').length + pending[0]!.length > 100_000) break;
+        batch.push(pending.shift()!);
+      }
+      const routes = batch.map((raw) => {
+        const point = topics ? raw.slice(raw.indexOf('\n') + 1) : raw;
+        const saved: string[] = topics ? JSON.parse(raw.slice(6, raw.indexOf('\n'))) : [];
+        return { raw, point, saved, words: quotations(point) };
+      });
       const tools = filing_tools(
         this.#pages,
         note,
         (from) => this.#queue.own_words(from),
         ready.only_my_taste,
         (name, input) => this.#options.memory.use_for_learning(name, input),
-        projects.routes,
-        projects.ids,
+        routes,
+        topics,
       );
       const text = filing_instruction(
         note,
         this.#read(read_definitions),
         ready.only_my_taste,
-        batch.map((point) => {
+        routes.map(({ point, saved }) => {
+          if (saved.length) point += '\nUser pages: ' + JSON.stringify(saved);
           for (const { title } of repairs(quotations(point)))
             point +=
               '\nUpdate the summary on ' + title + '. The dated remark alone did not update it.';
@@ -665,8 +670,8 @@ export class Learning {
               : line;
           });
         }),
-        filed_before || work.attempts > 0 || start > 0,
-        projects.folders,
+        this.#projects(work),
+        topics,
       );
       let answer;
       try {
@@ -674,6 +679,7 @@ export class Learning {
           size: 'middle',
           text,
           uses_memory: true,
+          commands: topics ? filing_commands : user_commands,
           use: tools.command,
         });
       } finally {
@@ -702,67 +708,66 @@ export class Learning {
             ...summaries.values(),
           ]);
       }
-      const decisions = json_answer(finished_work(answer.text)).things;
+      const decisions = json_answer(answer.text).things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
-      for (const { point, project, words, craft, folder } of projects.routes) {
-        const unfinished = async () => {
-          const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
-          const decision = decisions.find((one) => is_record(one) && one.thing === n);
-          if (!decision || tools.held_for(words) || repairs(words).length) return point;
-          if (decision.did === 'no project') {
-            if (tools.failed(words)) return point;
-            const missing = this.#not_filed(note);
-            this.#queue.add_not_used(note, {
-              ...missing,
-              title: 'No project',
-              text: 'The remark does not identify one saved project.',
-              said: missing.said.filter((item) =>
-                words.some((quote) => plain(item.words).includes(quote)),
-              ),
-            });
-            return null;
+      const next: string[] = [];
+      for (const { raw, point, words, saved } of routes) {
+        const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
+        const decision = decisions.find((one) => is_record(one) && one.thing === n);
+        if (!decision || tools.held_for(words) || repairs(words).length) {
+          remaining.push(raw);
+          continue;
+        }
+        const destinations: string[] = Array.isArray(decision.pages)
+          ? decision.pages.filter((s: unknown) => typeof s === 'string')
+          : [];
+        const proof = new Set<string>();
+        const pages: string[] = [];
+        for (const slug of destinations) {
+          const quotes = await tools.saved_words(slug, true);
+          if (quotes.some((q) => words.includes(q)) || tools.cited.has(slug)) {
+            pages.push(slug);
+            for (const q of quotes) proof.add(q);
           }
-          const omitted = decision.did === 'left out';
-          if (omitted && decision.reason === 'temporary' && !tools.failed(words)) return null;
-          const duplicate = omitted && decision.reason === 'duplicate';
-          if (duplicate && tools.failed(words)) return point;
-          if (!duplicate && decision.did !== 'made' && decision.did !== 'added') return point;
-          if (!Array.isArray(decision.pages) || !decision.pages.length) return point;
-          const saved = new Set<string>();
-          const general = craft || point.includes('\nWidth: general.');
-          const lesson = !ready.only_my_taste && /^Kind: craft\b/m.test(point);
-          let wrong_scope = false;
-          for (const slug of decision.pages) {
-            if (typeof slug !== 'string') continue;
-            const quotes = await tools.saved_words(slug, duplicate);
-            if (!words.some((word) => quotes.includes(word))) continue;
-            const local = slug.startsWith('in-projects/');
-            if (project && (!local || (folder && !slug.startsWith('in-projects/' + folder + '/'))))
-              continue;
-            if (duplicate && general && (local || (lesson && !slug.startsWith('lessons/')))) {
-              wrong_scope = true;
-              continue;
-            }
-            for (const quote of quotes) saved.add(quote);
-          }
-          if (words.every((word) => saved.has(word))) return null;
-          const [heading = '', ...evidence] = point.split('\nTheir words: ');
-          const hint = lesson
-            ? 'Regular Staff rejected the page as proof of this craft wish. Find or write a lesson for this kind of work and stage if the words support the wish.'
-            : 'Regular Staff rejected the project page as proof of this general wish. Find or write a page outside the project if the words support the wish.';
-          const retry = wrong_scope && !heading.endsWith(hint) ? heading + '\n' + hint : heading;
-          return [retry, ...evidence.filter((_, index) => !saved.has(words[index]!))].join(
-            '\nTheir words: ',
-          );
-        };
-        const left = await unfinished();
-        if (left) remaining.push(left);
+        }
+        const complete = words.length && words.every((w) => proof.has(w));
+        const failed = tools.failed(words);
+        if (!topics) {
+          if (
+            complete ||
+            (!failed &&
+              ['skip', 'defer', 'left out'].includes(decision.did) &&
+              decision.reason !== 'duplicate')
+          ) {
+            next.push('Topic ' + JSON.stringify(pages) + '\n' + point);
+          } else if (proof.size) {
+            const [heading, ...parts] = point.split('\nTheir words: ');
+            remaining.push(
+              [heading, ...parts.filter((_, i) => !proof.has(words[i]!))].join('\nTheir words: '),
+            );
+            next.push(
+              'Topic ' +
+                JSON.stringify(pages) +
+                '\n' +
+                [heading, ...parts.filter((_, i) => proof.has(words[i]!))].join('\nTheir words: '),
+            );
+          } else remaining.push(raw);
+          continue;
+        }
+        const covered = saved.length > 0 || !words.length;
+        if (
+          !complete &&
+          !(covered && !failed && (pages.length || (decision.did === 'skip' && decision.reason)))
+        ) {
+          remaining.push(raw);
+          continue;
+        }
+        for (const lesson of saved.filter((s) => s.startsWith('lessons/')))
+          for (const page of pages.filter(native_page)) await this.#pages.link_topic(lesson, page);
       }
-      if (start + batch_size < points.length)
-        this.#queue.filed(work, this.#now, words, [
-          ...remaining,
-          ...points.slice(start + batch_size),
-        ]);
+      pending.push(...next);
+      if (remaining.length || pending.length)
+        this.#queue.filed(work, this.#now, words, [...remaining, ...pending]);
     }
     await this.#plan_guidance(work.updated_at, ready);
     if (remaining.length) {

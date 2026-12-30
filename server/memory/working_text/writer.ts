@@ -34,7 +34,7 @@ export interface WorkingTextContext {
 export async function rewrite_working_text(context: WorkingTextContext): Promise<boolean> {
   const { database, store, pages, own_words, ask } = context;
   const seen = store.read();
-  const found = await general_pages(pages);
+  const found = newest_pages_that_fit(await general_pages(pages), own_words);
   if (!found.length && !seen.versions.length) return true;
   const { text: present, versions } = clean_record(seen);
   const edits = edits_of_the_user(
@@ -82,7 +82,7 @@ ${as_list(edits.removed)}
 ${known.join('\n\n')}
 
 # The pages about the User
-${newest_pages_that_fit(found, own_words) || 'none'}
+${found || 'none'}
 
 # Your answer
 Answer with JSON only: {"text":"...","reason":"one line: what changed and why"}`;

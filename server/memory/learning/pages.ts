@@ -99,15 +99,28 @@ export class LearnedPages {
     }
     return { ...page, content: page.window ? page.content : page.content.replace(FENCE, '$2') };
   }
+  async link_topic(lesson: string, topic: string) {
+    const old = await this.current(lesson);
+    const link = '[[' + topic + ']]';
+    if (!old || old.from_outside || old.trust_tier === 'external_untrusted')
+      throw new Error('Lesson unavailable');
+    if (old.content.includes(link)) return;
+    await this.#ask('put_page', {
+      slug: lesson,
+      source_id: SOURCE,
+      content: old.content.trimEnd() + '\n- ' + link + '\n',
+      request_id: randomUUID(),
+      expected_revision: old.revision,
+      refuse_lowering: true,
+      content_origin: 'inferred',
+    });
+    if (!(await this.current(lesson))?.content.includes(link))
+      throw new Error('Missing topic link');
+  }
   async originals(slug: string) {
     const rows = await this.#ask('get_raw_data', { slug });
     if (!Array.isArray(rows)) throw Error('Missing saved talks');
     return rows;
-  }
-  async filed_before(note: string) {
-    return (await this.backlinks(note)).some((slug) =>
-      GUIDING_FOLDERS.some((prefix) => slug.startsWith(prefix)),
-    );
   }
   async backlinks(note: string): Promise<string[]> {
     const found: string[] = [];

@@ -153,7 +153,8 @@ export class GuidanceWriter {
     const lessons = await pages.read(
       await pages.list('lesson', `lessons/${type_folder(worker_type)}/${stage_folder(stage_id)}/`),
     );
-    if (!lessons.length) return true;
+    const evidence = newest_pages_that_fit(lessons, own_words);
+    if (!evidence) return true;
     const taste = await general_pages(pages);
     const edits = edits_of_the_user(versions);
     const present = [...sentences(stage.learned ?? ''), ...(stage.review_questions ?? [])];
@@ -188,7 +189,7 @@ ${WHOSE_WORDS}`,
       list('## Sentences and questions that the User wrote', kept),
       list('## What the User removed', edits.removed),
       `## Locked\n${guidance_locked ? 'The paragraph. Write the text that you want now, and the User sees it next to the locked one.' : 'Not the paragraph.'}\n${list('Questions', locked_questions)}`,
-      `# The lessons of this stage\n${newest_pages_that_fit(lessons, own_words)}`,
+      `# The lessons of this stage\n${evidence}`,
       `# The taste of the User\n${newest_pages_that_fit(taste, own_words) || 'none yet.'}`,
       `# Your answer\nAnswer with JSON only: {"guidance":"...","questions":["..."],"reason":"one line: what changed and why","problem":"the problem that this change must fix, or null","used":["the address of each lesson that the text or a question has now"]${in_use ? '' : ',"hard_facts":"The paragraph takes the place of the text of today. Copy here, word for word, only the lines of that text with a hard fact that the Worker must know and that is not in your paragraph: a command, a place, a rule of the system. Empty if there is none."'}}`,
     ].join('\n\n');
@@ -270,14 +271,15 @@ ${WHOSE_WORDS}`,
     const lessons = await pages.read(
       await pages.list('lesson', `lessons/${type_folder(worker_type)}/${MODEL_FOLDER}/`),
     );
-    if (!lessons.length) return;
+    const evidence = newest_pages_that_fit(lessons, own_words);
+    if (!evidence) return;
     const { text } = await this.#context.memory.run_agent({
       size: 'middle',
       uses_memory: false,
       text: `Write the advice on which model and effort fit the Worker type ${definition.label}, for the User and for the agent that starts a Worker. It changes no setting. Use only what the User said about it in the pages below, with the reason in the User's own words. A newer remark takes the place of an older one. At most 60 words. If no page has such a remark, the advice is empty. ${WHOSE_WORDS}
 
 # The pages
-${newest_pages_that_fit(lessons, own_words)}
+${evidence}
 
 # Your answer
 Answer with JSON only: {"advice":"..."}`,
@@ -424,18 +426,25 @@ export function newest_pages_that_fit(
 ): string {
   let left = ALL_PAGES_CHARACTERS;
   const included: string[] = [];
-  let shortened = 0;
+  let shortened = 0,
+    rejected = 0,
+    empty = 0;
   for (const { slug, content } of pages) {
-    const { remarks, summary } = remarks_and_summary(content, own_words);
-    const text =
-      '## ' + slug + '\n### Remarks\n' + (remarks || 'none') + '\n\n### Summary\n' + summary;
+    const { remarks, summary, rejected: count } = remarks_and_summary(content, own_words);
+    rejected += count;
+    if (!remarks) {
+      empty++;
+      continue;
+    }
+    const text = '## ' + slug + '\n### Remarks\n' + remarks + '\n\n### Summary\n' + summary;
     const page = text.slice(0, PAGE_CHARACTERS);
     left -= page.length + (included.length ? 2 : 0);
     if (left < 0) break;
     if (page.length < text.length) shortened++;
     included.push(page);
   }
-  const omitted = pages.length - included.length;
+  if (rejected) console.warn('Memory remarks without saved words', { rejected });
+  const omitted = pages.length - included.length - empty;
   if (omitted || shortened) console.warn('Memory guidance pages', { omitted, shortened });
   return included.join('\n\n');
 }
