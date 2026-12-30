@@ -1,3 +1,4 @@
+import type { OpenDevice } from './messages/index.ts';
 import type { Config } from '../core/config.ts';
 import type { RequestCardRuntime } from '../request_cards/service.ts';
 import type { OwnedChildProcesses } from '../lifecycle/contracts.ts';
@@ -20,6 +21,7 @@ export function create_connections(
   programs: ConnectionRuntime['programs'] = {},
   start: (settings: () => ConnectorSettings) => Connector = (settings) =>
     new ConnectorProcess(runtime.child_processes, settings),
+  open_device?: OpenDevice,
 ): ConnectionOperations {
   const { config, database, saved_keys } = runtime;
   const { directory } = connection_paths(config.db_path);
@@ -30,6 +32,7 @@ export function create_connections(
   }));
   return new ConnectionOperations({
     ...runtime,
+    open_device,
     connector,
     vault,
     programs,
