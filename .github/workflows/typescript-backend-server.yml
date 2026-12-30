@@ -65,7 +65,7 @@ jobs:
         if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg poppler-utils
       - name: Install server dependencies
         if: inputs.scope != 'none' && steps.proof.outputs.reuse != 'true'
         run: scripts/dev npm --prefix server ci
