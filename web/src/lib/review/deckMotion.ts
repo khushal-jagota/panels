@@ -84,6 +84,8 @@ export class Deck {
   layerExit: "drop" | "under" = "drop";
   /** How far left a finger took the card that it skips, in px. The next card follows it in. */
   swiped: number | null = null;
+  /** The card before comes back: the card in front goes away to the right, and the one before lies under it. */
+  back = false;
 }
 
 const placeOf = (node: HTMLElement) => node.closest<HTMLElement>("[data-deck-place]")!;
@@ -126,6 +128,10 @@ export function deckItemOut(node: HTMLElement, { deck }: DeckParams): Transition
   if (reducedMotion()) return { duration: readDeckTokens(node).fade, css: (t) => `opacity:${t}` };
   const place = placeOf(node);
   if (deck.swiped !== null) return untilMoved(node, move(place, { x: -place.clientWidth }, "move", { from: { x: -deck.swiped }, hold: true }));
+  if (deck.back) {
+    place.style.zIndex = "1";
+    return untilMoved(node, move(place, { x: depth(0, place.clientWidth).front }, "move", { hold: true }));
+  }
   return goUnder(node, place);
 }
 
@@ -134,6 +140,14 @@ export function deckItemIn(node: HTMLElement, { deck }: DeckParams): TransitionC
   if (deck.swiped !== null) {
     const place = placeOf(node);
     return { duration: move(place, { x: 0 }, "move", { from: { x: place.clientWidth - deck.swiped } }).duration };
+  }
+  if (deck.back) {
+    const start = depth(1, node.clientWidth);
+    const shade = document.createElement("div");
+    shade.className = "page-swipe-shade";
+    node.append(shade);
+    void move(shade, { opacity: 0 }, "move", { from: { opacity: start.shade }, hold: true }).finished.then(() => shade.remove());
+    return { duration: move(node, { x: 0 }, "move", { from: { x: start.under } }).duration };
   }
   // The owner's name passes the actions that keep still, so it shows once it is clear of them.
   const place = node.querySelector("[data-review-place]");
