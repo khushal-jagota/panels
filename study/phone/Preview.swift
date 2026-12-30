@@ -7,9 +7,13 @@ struct PreviewApp: App {
     var body: some Scene {
         WindowGroup {
             NavigationStack {
-                SettingsView(store: store)
+                List {
+                    NavigationLink("Settings", value: AppRoute.settings)
+                    NavigationLink("Review", value: AppRoute.review)
+                    NavigationLink("Task types", value: AppRoute.settingsPage(.workerTypes))
+                }.navigationTitle("Regular Staff")
                     .navigationDestination(for: AppRoute.self) { route in
-                        Destination(route: route)
+                        Destination(route: route, store: store)
                     }
             }
         }
@@ -23,9 +27,13 @@ enum SettingsPage: String, Hashable {
 }
 
 enum AppRoute: Hashable {
+    case settings, review, workerType(String)
     case updates, usage, devices, vps, settingsPage(SettingsPage)
     var name: String {
         switch self {
+        case .settings: return "Settings"
+        case .review: return "Review"
+        case .workerType(let name): return name
         case .updates: return "Updates"
         case .usage: return "Usage"
         case .devices: return "Devices"
@@ -37,8 +45,13 @@ enum AppRoute: Hashable {
 
 struct Destination: View {
     let route: AppRoute
+    @ObservedObject var store: AppStore
     var body: some View {
         switch route {
+        case .settings: SettingsView(store: store)
+        case .review: ReviewSample()
+        case .workerType(let name): TypeDetail(name: name)
+        case .settingsPage(.workerTypes): WorkerTypesView()
         case .settingsPage(.appearance): AppearanceSettingsView()
         default: Text("Preview ends here.").navigationTitle(route.name)
         }
