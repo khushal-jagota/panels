@@ -1,5 +1,5 @@
 import { ARRIVAL_WAIT_MS } from "../pageSwipe/config";
-import { backInWindow } from "./visit";
+import { backInWindow, fileChange, finishFileChange } from "./visit";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
 import { pageSwipeWheel } from "./pageSwipe";
 import { isChord, isMacPlatform } from "../keyboard/shortcuts";
@@ -121,6 +121,7 @@ type DocumentWithTransitions = Document & {
  *
  *  Where the viewer does not fade, `update` runs at once. */
 export function fadeViewer(direction: "in" | "out", update: () => void): Promise<void> {
+  finishFileChange();
   const page = typeof document === "undefined" ? null : document as DocumentWithTransitions;
   if (!page || typeof page.startViewTransition !== "function" || !viewerFades()) {
     const release = wide() ? holdLayoutJump() : null;
@@ -135,9 +136,7 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   const release = holdLayoutJump();
   const root = document.documentElement;
   root.setAttribute("data-artifact-viewer-fade", direction);
-  const transition = page.startViewTransition(() => {
-    if (runningFade === fade) flushSync(update);
-  });
+  const transition = page.startViewTransition(fileChange(() => flushSync(update)));
   fade.skip = () => {
     if ("skipTransition" in transition) (transition as ViewTransition).skipTransition();
     if (runningFade === fade) {
