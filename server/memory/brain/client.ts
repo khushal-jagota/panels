@@ -72,12 +72,18 @@ export class GBrainClient {
   }
   async #list(signal?: AbortSignal): Promise<readonly MemoryCommandDescription[]> {
     const { tools } = await this.#call<{
-      tools: { name: string; description?: string; inputSchema: unknown }[];
+      tools: {
+        name: string;
+        description?: string;
+        inputSchema: unknown;
+        annotations?: { readOnlyHint?: boolean };
+      }[];
     }>('tools/list', {}, signal);
     return tools.map((tool) => ({
       name: tool.name,
       description: tool.description ?? '',
       input_schema: tool.inputSchema,
+      only_reads: tool.annotations?.readOnlyHint === true,
     }));
   }
   async use(name: string, input: unknown, signal?: AbortSignal): Promise<MemoryCommandAnswer> {

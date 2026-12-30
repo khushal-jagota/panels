@@ -268,6 +268,8 @@ export interface MemoryCommandDescription {
   readonly name: string;
   readonly description: string;
   readonly input_schema: unknown;
+  /** The own mark of GBrain. */
+  readonly only_reads: boolean;
 }
 
 // For the sources outside, such as mail.

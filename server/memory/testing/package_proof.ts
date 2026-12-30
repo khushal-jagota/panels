@@ -34,7 +34,7 @@ const at = (path: string) => import(join(app, 'server', path));
 const { memory_backup } = await at('memory/backup.ts');
 const { stage_database_copy, create_database_backup } = await at('environments/backup/capture.ts');
 const { createDatabase, holdDatabaseSnapshot } = await at('core/database/index.ts');
-const { AGENT_COMMANDS } = await at('memory/commands.ts');
+const { AGENT_COMMANDS, READING_COMMANDS } = await at('memory/commands.ts');
 const { GBrainClient } = await at('memory/brain/client.ts');
 const { issue_launch_token } = await at('agent_identity/data.ts');
 const t0 = Date.now();
@@ -669,22 +669,27 @@ note(
   bad_guides,
 );
 /** All that the login of the agents can run in GBrain itself, with skills and advice on. */
-const in_gbrain = async (h: Home): Promise<string[]> => {
+const in_gbrain = async (h: Home): Promise<{ name: string; only_reads: boolean }[]> => {
   const { processes } = JSON.parse(readFileSync(join(h.memory, 'processes.json'), 'utf8'));
   const lines = processes.map(([pid]: [number]) =>
     spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)]).stdout.toString(),
   );
   const port = lines.map((l: string) => / serve .*--port (\d+)/.exec(l)?.[1]).find(Boolean);
   const { agents_login } = JSON.parse(readFileSync(join(h.memory, 'state.json'), 'utf8'));
-  const seen = await new GBrainClient(Number(port), agents_login).commands();
-  return seen.map(({ name }: { name: string }) => name);
+  return new GBrainClient(Number(port), agents_login).commands();
 };
-const seen = await in_gbrain(m);
+const seen_commands = await in_gbrain(m);
+const seen = seen_commands.map(({ name }) => name);
 const known: readonly string[] = AGENT_COMMANDS;
 const not_known = seen.filter((name) => !known.includes(name));
 const gone = known.filter((name) => !seen.includes(name));
 note('Somebody looked at each command of GBrain', not_known.length === 0, not_known);
 note('GBrain still has each command of the lists', gone.length === 0, gone);
+// The input of a reader goes to GBrain with its keys and passwords.
+const other_mark = seen_commands
+  .filter(({ name, only_reads }) => only_reads !== READING_COMMANDS.includes(name))
+  .map(({ name }) => name);
+note('GBrain marks the same commands as only reading', other_mark.length === 0, other_mark);
 note(
   'A Worker cannot use a refused command',
   await use(m, 'sources_add', {}).then(

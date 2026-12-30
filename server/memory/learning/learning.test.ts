@@ -47,7 +47,7 @@ import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { WorkingTextStore } from '../working_text/store.ts';
 import { LearnedPages } from './pages.ts';
-import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
+import { AGENT_COMMANDS, MEMORY_AGENT_COMMANDS, READING_COMMANDS } from '../commands.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
 import { filesRoot } from '../../files/logic/paths.ts';
@@ -395,9 +395,16 @@ test('a note has only the words of the User, and work that failed is done later'
   }
   expect(visible.filter((text) => clean_text(text) !== text)).toEqual([]);
   const key = hidden[0]!;
-  for (const name of ['correct', 'forget', 'revert_version']) {
-    expect(clean_write(name, { reason: key })).toEqual({ reason: 'NAME_API_KEY=[secret removed]' });
-  }
+  const with_keys = { facts: [{ fact: 'password = "Meadow89"' }], reason: key };
+  const writers = AGENT_COMMANDS.filter((name) => !READING_COMMANDS.includes(name));
+  expect(writers).toContain('memory_write');
+  for (const name of [...writers, 'a_new_command'])
+    expect(clean_write(name, with_keys), name).toEqual({
+      facts: [{ fact: 'password = [secret removed]' }],
+      reason: 'NAME_API_KEY=[secret removed]',
+    });
+  const rating = { answer_id: 'ans_01JZ8Q4W7N5T3R9V2X6Y1B0CDE', rating: 5 };
+  expect(clean_write('rate_answer', rating)).toEqual(rating);
   expect(clean_write('edit_page', { edits: [{ old_text: key, new_text: key }] })).toEqual({
     edits: [{ old_text: key, new_text: 'NAME_API_KEY=[secret removed]' }],
   });
