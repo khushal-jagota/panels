@@ -67,6 +67,9 @@ const NOT_FOUND = "[Source: an agent. The User's saved words do not have this.]"
 /** What an agent wrote. It can look neither like words of the User nor like a part of the question. */
 const by_an_agent = (text: string) =>
   text.replace(SAYS_USER, NOT_FOUND).replace(/^\s*#{1,3}(?=\s)/gm, '####');
+/** The words must stand in a message of the User, because an agent writes the pages. */
+export const has_words_of_the_user = (content: string, own_words: OwnWordsOf): boolean =>
+  entries(without_blocks(content)).some((entry) => saved_remark(entry, own_words) !== null);
 /** The remarks with the User's words, the newest first, and all that an agent wrote around them. */
 export function remarks_and_summary(
   content: string,
