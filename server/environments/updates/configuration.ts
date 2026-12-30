@@ -21,5 +21,6 @@ export const INSTALLER_START_SECONDS = 60;
 export const INSTALLER_OBSERVATION_SECONDS = 10;
 export const STAGED_APP_PREFIX = '.app-next-';
 export const ATTEMPT_FILE_NAME = 'update-attempt.json';
+export const PROGRAM_CHECK_SECONDS = 4;
 export const ATTEMPT_OBSERVER_SECONDS = 0.25;
 export const UPDATE_CONFIRMATION_SECONDS = 24 * 60 * 60;

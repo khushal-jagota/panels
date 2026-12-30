@@ -7,6 +7,7 @@ export interface TransferHandle {
   readonly id: number;
 }
 export interface FileOperationArguments {
+  discover_skills: [home: string, request: import('../wire.generated.ts').DiscoveryRequest];
   read_runtime_revision: [path: string, expected: string, expected_target?: RuntimeTarget];
   unlink_at: [directory: number, name: string];
   extract_runtime: [
@@ -50,6 +51,7 @@ export interface FileOperationArguments {
   ];
 }
 export interface FileOperationResults {
+  discover_skills: import('../wire.generated.ts').DiscoveryResult;
   read_runtime_revision: string;
   unlink_at: void;
   extract_runtime: string;

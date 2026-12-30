@@ -53,6 +53,7 @@ export function production_bindings(
       new MachineUpdateController({
         paths: context.paths,
         runner: context.runner,
+        programs: context.backend_launch_guard,
         presence: { identity: context.identity, leased: () => context.presence.leased() },
         outbox: context.outbox,
         files: context.update_files,

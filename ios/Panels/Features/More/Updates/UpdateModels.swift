@@ -2,6 +2,7 @@ import Foundation
 
 struct RegularStaffUpdateStatus: Decodable, Sendable {
     let state: String
+    let detail: String?
     let allowedActions: [String]
     let available: Available?
     let attempt: Attempt?
@@ -11,6 +12,21 @@ struct RegularStaffUpdateStatus: Decodable, Sendable {
     let writePauseReason: String?
     let interruption: Interruption?
     let machines: [Machine]
+    let agentPrograms: [ProgramReport]?
+
+    struct ProgramReport: Decodable, Sendable {
+        let machineId: String
+        let name: String
+        let note: String?
+        let programs: [Program]
+
+        struct Program: Decodable, Sendable {
+            let name: String
+            let result: String
+            let step: String?
+            let retryId: String?
+        }
+    }
     /// A server older than the card sends none, so the legacy fallback must stay.
     let card: Card?
 
@@ -123,7 +139,7 @@ struct RegularStaffUpdateStatus: Decodable, Sendable {
     var settingsNeedsAttention: Bool { !isOffered && (state == "failed" || machineFailure != nil) }
     var confirmationMessage: String {
         guard let interruption else { return copy.confirm.lead }
-        return copy.confirm.lead + " " + (interruption.stopsAgents ? copy.confirm.interruption : "Work continues.")
+        return copy.confirm.lead + " " + (interruption.stopsAgents ? (detail ?? copy.confirm.interruption) : "Work continues.")
     }
     func phoneIsBehind(_ build: Int?) -> Bool {
         guard let build, let minimum = available?.compatibility?.ios?.minimumBuild else { return false }

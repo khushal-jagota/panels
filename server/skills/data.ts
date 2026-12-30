@@ -33,6 +33,8 @@ export function write_skill_source(
   options: { now: number; generated_from_workflow?: boolean },
 ): void {
   skill_description(source, name);
+  if (tx.get('SELECT 1 FROM personal_skills WHERE name=?', [name]))
+    throw new PlannerError('validation', 'A personal skill already has that name.');
   if (
     !options.generated_from_workflow &&
     tx.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='worker_types'")

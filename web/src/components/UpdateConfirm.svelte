@@ -44,7 +44,10 @@
 <dialog bind:this={dialog} aria-labelledby={heading} data-update-confirm oncancel={cancel}>
   <form onsubmit={confirm}>
     <h2 id={heading}>{words.title}</h2>
-    <p>{mac ? `The ${updateApp} restarts after the update.` : words.lead}{status?.interruption?.stops_agents ? " " + words.interruption : ""}</p>
+    <p>{mac ? `The ${updateApp} restarts after the update.` : words.lead}</p>
+    {#if status?.interruption?.stops_agents}
+      <p class="warning">{status.detail ?? words.interruption}</p>
+    {/if}
     {#if checkWarning}
       <p class="warning">{checkWarning}</p>
     {/if}

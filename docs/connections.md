@@ -257,3 +257,22 @@ The home requests full sync at link time. WhatsApp decides which messages and fi
 The normal Connections rules apply to tools, scripts and Dangerous mode. If the action asks, Review shows the account, recipient, exact words, any quoted message and the attachment. Each attempt uses a single permit. If WhatsApp does not confirm the send, check the chat before sending again. The home never retries the message.
 
 The shared tools, history and draft checks live in `server/connections/messages`. Only `whatsapp.ts` speaks to Baileys. The home uses its existing vault and SQLite library.
+
+## iMessage
+
+Choose a joined Mac in Connections. Keep it awake with Messages open and signed in. Choose **Allow sending** or **Allow reading** first. Return to **Mac permissions** to add access later. Regular Staff Messages Helper checks each permission on that Mac.
+
+- **Allow sending** asks for Automation to control Messages. This alone lets an agent send text to an exact iMessage address.
+- **Allow reading** uses Full Disk Access for history, chat recipients and files. This permission also covers other files. Without Automation the connection reads the Mac’s local history and cannot send.
+- **Allow names** asks for Contacts. Without it, you see addresses and group titles.
+
+[Memory](memory.md#imessage-and-apple-contacts) uses a separate reader with separate access. Disconnecting either leaves the other one alone. The person can remove the app’s permissions in Privacy & Security.
+
+Agents use the same permission choices and Review card as WhatsApp. Each call reads a page from the Mac. The home keeps no separate history. What an agent reads can stay in its conversation.
+
+- Use `list_chats` to find people and groups with unread counts. Use `read_chat` and `search_messages` with the next offset for older pages. Only the local copy is available. Use `open_media` with a chat, a message and an optional attachment number.
+- Use `write_answer` for text or one uploaded file. Include context in the text because Messages cannot quote a specific message this way. To start a chat, give the exact email or phone number with + and the country code. Review shows the address. This uses iMessage only. Check the address for typing errors.
+- The current service of the chat decides how the answer goes out. Review shows iMessage, SMS or RCS. The Mac checks the account, service and recipients again before sending. If the Mac goes away, there is no queue. If the result is unknown, check Messages before trying again. An accepted send can arrive later.
+- When Messages takes a file, the card and the agent say that delivery is unconfirmed. Never send it again automatically. The helper keeps a private copy under Messages Attachments for at least 24 hours. On startup and hourly, the joined Mac checks for pending files. The helper checks the local database read-only. Files that Messages uses stay in chat history. It removes only its own unused file after checking the path and file identity. If the check fails, the helper keeps the file and tries later. It drops the cleanup record when the folder is gone. After seven days it stops trying and leaves the file alone.
+
+The provider in `server/connections/imessage` uses the ordinary Connections permissions, including script choices and Dangerous mode. The [machine link](executor.md) and signed helper live in `server/executor/imessage`. The app uses AppleScript without controlling the window. It runs once per request and installs no login item.

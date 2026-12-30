@@ -462,6 +462,9 @@
     "ts_20270301_memory_imports": [
       "ts_20270228_conversation_machine_index"
     ],
+    "ts_20270302_personal_skills": [
+      "ts_20270301_memory_imports"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],
