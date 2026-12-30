@@ -91,7 +91,7 @@ export const APPARMOR_SANDBOX_REASON =
 
 const INSTALLED_DIR_NAME = `chromium-headless-shell-${HEADLESS_SHELL_REVISION}`;
 const INSTALLED_META_NAME = 'installed.json';
-const PROBE_TIMEOUT_MS = 10_000;
+const PROBE_TIMEOUT_MS = 15_000;
 const EXTRA_FREE_DISK_BYTES = 100 * 1024 * 1024;
 const ANNOUNCED_PROGRESS_STEPS = 20;
 
