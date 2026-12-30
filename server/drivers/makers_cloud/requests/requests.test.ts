@@ -5,7 +5,7 @@ import { afterEach, expect, test } from 'vitest';
 import type { IpcResponse } from '../../../executor/wire.generated.ts';
 import { open_record, type Facts } from '../record/index.ts';
 import { read_requests } from './read.ts';
-import { create_requests, type RunProgram } from './run.ts';
+import { create_requests, results_text, type RunProgram } from './run.ts';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -63,7 +63,7 @@ function setup(
     words: string | null = null,
     place = 1,
     signal = new AbortController().signal,
-  ) => open().run_request({ command, text: words }, place, 'needs_count', signal);
+  ) => open().run_request({ command, text: words }, place, async () => 'needs_count', signal);
   const facts = () => JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as Facts;
   const saved = (place = 1) => facts().open!.requests[place];
   const changed = () => facts().turn?.changed ?? false;
@@ -91,6 +91,14 @@ test('only a correct last block for this message gives requests', () => {
 
 // Risk: a stop between the write and its saved answer sends a message two times, or loses it.
 test('after a stop, a write is asked for by its ID and does not run again', async () => {
+  const request = { command: 'ticket show', text: null };
+  const full = 'x'.repeat(200 * 1024);
+  expect(
+    results_text(1, [
+      { request, result: full },
+      { request: { command: 'recap', text: 'Count.' }, result: 'This did not run.' },
+    ]),
+  ).toContain('[1.2] recap\nThis did not run.');
   for (const arrived of [true, false]) {
     let cut = true;
     const { root, artifacts, ran, ask } = setup(
