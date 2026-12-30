@@ -16,6 +16,8 @@ struct PushPass: Codable, Equatable, Sendable {
     var revision = 0
     /// False from a change until the service takes it.
     var saved = false
+    /// The time of the last answer `saved`.
+    var renewedAt: Date?
     /// The alert token that the service last took. A new one needs the proof.
     var takenToken: String?
     var alert: PushAddress?

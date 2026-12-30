@@ -191,7 +191,7 @@ import UserNotifications
 #endif
             opened = true
             if passes.waitsForProof, let proof = await takeDeliveredProof() { passes.take(proof: proof) }
-            // The service or the home can have lost the pass meanwhile.
+            // The home can have lost the registration meanwhile.
             await registerTokenIfPossible(renewing: registeredPassID != nil)
             await reportLiveActivityIfPossible()
             return
@@ -707,10 +707,10 @@ import UserNotifications
             // Only the home in use can have a pass.
             retirePasses { way != .service || $0 != connection }
             Task { await sendPassDeletes() }
-            var pass: PushPass?
+            var pass: PushPass?, renewed = false
             if way == .service, let connection {
                 registeringConnection = connection
-                pass = try await passes.renew(for: connection, appleToken: deviceToken, canAsk: canAskForProof)
+                (pass, renewed) = try await passes.renew(for: connection, appleToken: deviceToken, canAsk: canAskForProof)
                 guard current() else { return await startAgain() }
             }
             guard way != .off else {
@@ -726,6 +726,11 @@ import UserNotifications
             remember(sent)
             let version = try await NativePushAPI(client: client).registerForLiveActivity(device, messageKey: pass?.messageKey)
             guard current() else { return await startAgain() }
+            if let pass, !renewed, version == 1 {
+                // The home did not know this address any more, so the service can have lost the pass.
+                try passes.forgetRenewal(ofPass: pass.id)
+                return await startAgain()
+            }
             reportScope = UUID()
             registrationVersion = version
             reports = ReviewActivityReports()

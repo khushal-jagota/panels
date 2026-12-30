@@ -37,10 +37,23 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
 
     // MARK: Renew
 
+    /// The service limits the renewals of one day, so a pass without a change goes out once a day.
+    private static let renewalPause: Double = 86_400
+
     /// The service has these addresses when this returns. The home can then get them. A start without
-    /// a screen must not ask for a proof.
-    func renew(for connection: UUID, appleToken: String, canAsk: Bool) async throws -> PushPass {
-        try await send(connection, canAsk: canAsk) { $0.alert = try Self.address($0.alert, for: appleToken) }
+    /// a screen must not ask for a proof. `sent` is false when the last renewal still counts.
+    func renew(for connection: UUID, appleToken: String, canAsk: Bool) async throws -> (pass: PushPass, sent: Bool) {
+        if let pass = try storage.read().passes.first(where: { $0.connection == connection }), pass.saved, pass.alert?.token == appleToken,
+           let renewedAt = pass.renewedAt, renewedAt <= .now, renewedAt.addingTimeInterval(Self.renewalPause) > .now { return (pass, false) }
+        return (try await send(connection, canAsk: canAsk) { $0.alert = try Self.address($0.alert, for: appleToken) }, true)
+    }
+
+    /// The next `renew` of this pass goes to the service.
+    func forgetRenewal(ofPass id: String) throws {
+        var all = try storage.read()
+        guard let index = all.passes.firstIndex(where: { $0.id == id }) else { return }
+        all.passes[index].renewedAt = nil
+        try storage.write(all)
     }
 
     /// ActivityKit gives its tokens some time after a start. A missing token keeps the address, and
@@ -96,6 +109,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
                 guard current == sent else { return sent }
                 pass.saved = true
                 pass.takenToken = token
+                pass.renewedAt = .now
                 try save(pass)
                 return pass
             case .oldRevision(let revision):

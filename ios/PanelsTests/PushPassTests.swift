@@ -21,6 +21,8 @@ private final class PushStandIn: Sendable {
         var calls: [Call] = []
         var passes: [String: Pass] = [:]
         var ways: [String: String] = [:]
+        /// How often each home registered each address.
+        var versions: [String: Int] = [:]
         var down = Set<String>()
         /// The service saves the pass, but its answer does not arrive.
         var losesAnswers = false
@@ -72,7 +74,9 @@ private final class PushStandIn: Sendable {
                 if url.path == "/api/notifications/settings" {
                     return .json(state.ways[host].map { #"{"subjects":[],"iphone_push":"\#($0)"}"# } ?? #"{"subjects":[]}"#)
                 }
-                let answer = #"{"registered":true,"removed":true,"applied":true,"generation":0,"registration_version":1}"#
+                let row = host + " " + (call.fields["device_token"] as? String ?? "")
+                if url.path == Self.devices { state.versions[row] = method == "PUT" ? (state.versions[row] ?? 0) + 1 : nil }
+                let answer = #"{"registered":true,"removed":true,"applied":true,"generation":0,"registration_version":\#(state.versions[row] ?? 1)}"#
                 return method == "PUT" && url.path == Self.devices && state.held == host ? .held(answer) : .json(answer)
             }
             if state.limits.contains(method) { return .location(429, #"{"code":"limit","retry_after":3600}"#, nil) }
@@ -201,6 +205,12 @@ private final class PushStandIn: Sendable {
         XCTFail(what, line: line)
         throw URLError(.timedOut)
     }
+    private func lastRenewal(_ date: Date) throws {
+        var all = try storage.read()
+        for index in all.passes.indices { all.passes[index].renewedAt = date }
+        try storage.write(all)
+    }
+    private var aDayAgo: Date { .now.addingTimeInterval(-86_401) }
     private func settle() async throws { try await Task.sleep(for: .milliseconds(30)) }
 
     /// Risk: a home that uses the service learns the Apple token, or gets an address that the
@@ -244,6 +254,7 @@ private final class PushStandIn: Sendable {
         XCTAssertEqual(renewed.address("alert"), cards.address("alert"))
 
         // At the next start ActivityKit has given no token yet. The renewal must not delete the cards.
+        try lastRenewal(aDayAgo)
         let next = start()
         try await open(next, at: fern)
         let restarted = try XCTUnwrap(push.calls("PUT", PushStandIn.service, pass.path).dropFirst(3).first)
@@ -450,21 +461,53 @@ private final class PushStandIn: Sendable {
         }
     }
 
-    /// Risk: the app says that it is registered, but the service or the home lost the pass.
-    func testEachReturnRenewsThePass() async throws {
+    /// Risk: each return takes a place in the daily limit of the service, or a failed renewal counts
+    /// as one.
+    func testAPassWithoutAChangeRenewsOnceADay() async throws {
+        func renewals() -> Int { push.calls("PUT", PushStandIn.service).count }
         let controller = start()
-        try await open(controller, at: fern)
-        let first = try XCTUnwrap(push.passes.keys.first)
-        push.set { $0.passes[first]?.deleted = true }
-        try await open(controller, at: fern)
-        XCTAssertEqual(controller.registrationMessage, registered)
-        let new = try XCTUnwrap(storage.read().passes.first)
-        XCTAssertNotEqual(new.id, first)
-        XCTAssertEqual(push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).last?.fields["message_key"] as? String, new.messageKey)
+        for _ in 0..<3 { try await open(controller, at: fern) }
+        try await open(start(), at: fern)
+        XCTAssertEqual(renewals(), 1)
+        XCTAssertEqual(push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).count, 4, "The home still hears of each return")
 
+        try lastRenewal(.now.addingTimeInterval(-86_000))
+        try await open(controller, at: fern)
+        XCTAssertEqual(renewals(), 1)
+        // A clock that went back must not stop the renewals.
+        for (index, date) in [aDayAgo, .now.addingTimeInterval(3_600)].enumerated() {
+            try lastRenewal(date)
+            for _ in 0..<2 { try await open(controller, at: fern) }
+            XCTAssertEqual(renewals(), 2 + index)
+        }
+
+        try lastRenewal(aDayAgo)
         push.set { $0.down = [PushStandIn.service] }
         try await open(controller, at: fern)
         XCTAssertNotEqual(controller.registrationMessage, registered)
+        push.set { $0.down = [] }
+        for _ in 0..<2 { try await open(controller, at: fern) }
+        XCTAssertEqual(controller.registrationMessage, registered)
+        XCTAssertEqual(renewals(), 5, "One that failed, and one at the next return")
+    }
+
+    /// Risk: the service lost the pass and the home removed this iPhone, but the app waits a day.
+    func testAHomeThatForgotThisIPhoneGetsANewPassAtTheNextReturn() async throws {
+        for restarted in [false, true] {
+            var controller = start()
+            try await open(controller, at: fern)
+            let lost = try XCTUnwrap(storage.read().passes.first?.id)
+            push.set { $0.passes[lost] = nil; $0.versions = [:] }
+            if restarted { controller = start() }
+            let before = push.calls("PUT", PushStandIn.service).count
+            try await open(controller, at: fern)
+            XCTAssertEqual(controller.registrationMessage, registered)
+            let new = try XCTUnwrap(storage.read().passes.first)
+            XCTAssertNotEqual(new.id, lost)
+            XCTAssertNotNil(push.passes[new.id])
+            XCTAssertEqual(push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).last?.fields["message_key"] as? String, new.messageKey)
+            XCTAssertEqual(push.calls("PUT", PushStandIn.service).count, before + 2, "The lost pass, then the new one")
+        }
     }
 
     /// Risk: the service has the pass, but the phone does not know it and makes a second one.
@@ -729,10 +772,12 @@ private final class PushStandIn: Sendable {
         try await open(start(), at: fern)
         let id = try XCTUnwrap(push.passes.keys.first)
         push.set { $0.passes[id]?.revision = 40 }
+        try lastRenewal(aDayAgo)
         try await open(start(), at: fern)
         XCTAssertEqual(push.passes[id]?.revision, 41)
 
         push.set { $0.passes[id]?.deleted = true }
+        try lastRenewal(aDayAgo)
         let controller = start()
         try await open(controller, at: fern)
         XCTAssertEqual(controller.registrationMessage, registered)

@@ -128,7 +128,10 @@ for each Apple token: alerts, card starts and the card in use. A new Apple token
 new address. A pass belongs to one connection to one home (`SettingsServerAddress.connection`). It
 stays when the home announces its own move. Each other change of home puts it on the delete list,
 also when the next home states the same ID or none, and the next registration makes new secrets. A home that
-uses the service but states no ID gets no pass. The app renews the pass at each return. Each request to the
+uses the service but states no ID gets no pass. The app registers at the home at each return,
+but it renews a pass without a change at most once in 24 hours. A changed token renews it at once. It
+also renews at once if the home answers with `registration_version` 1, because the home then did not
+know the address any more. Only the answer `saved` counts as a renewal. Each request to the
 service has a higher revision. The service deletes each address that a request leaves out, so the
 app sends the saved card addresses until ActivityKit reports that the card is gone. The app gives
 card tokens to the service before it reports their addresses to the home.
