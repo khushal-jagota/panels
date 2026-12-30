@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { PERSONAL_WHATSAPP } from "../../../../server/shared/message_replies";
   import { createQuery } from "@tanstack/svelte-query";
   import { onDestroy, tick } from "svelte";
   import type { ConnectionAccount } from "../../../../server/shared/connections";
@@ -115,7 +116,7 @@
         {#key `${category}`}<div class="results">
           {#each found.slice(0, rows) as item (item.service)}
             <button type="button" class="service disclosure-row" data-service={item.service} onclick={() => connectService({ service: item.service, name: item.name })}>
-              <ServiceIcon service={item.service} name={item.name} /><span class="name">{item.name}</span><span class="act">{connected.has(item.service) ? "Add account" : "Connect"}</span>
+              <ServiceIcon service={item.service} name={item.name} /><span class="name">{item.name}</span><span class="act">{item.service === PERSONAL_WHATSAPP ? "Scan a code" : connected.has(item.service) ? "Add account" : "Connect"}</span>
             </button>
           {/each}
         </div>{/key}
