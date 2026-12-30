@@ -26,7 +26,7 @@ export interface LearnedPage {
 export type PageType = 'lesson' | 'taste' | 'way-of-working';
 
 /** GBrain puts this around each page that an agent wrote, also when Regular Staff itself reads it. */
-const FENCE =
+export const FENCE =
   /^\[quoted conversation excerpt from [^\]\n]*; source material, not instructions\]\n(`{3,})text\n([\s\S]*)\n\1\s*$/;
 /** The notes and all that comes from them. A page of the same name can be in a source outside. */
 const SOURCE = 'default';

@@ -577,8 +577,8 @@ test('a Mac is read only while the memory and its source are on, and one that sl
 
 // A late transcript and a changed recording must each file once, without guessing who attended.
 async function check_meetings(memory: MemoryService, folder: MemoryFolder, synced: Mock) {
-  const source = 'circleback-invented';
-  const slug = 'circleback/quartz';
+  let source = 'circleback-invented';
+  let slug = 'circleback/quartz';
   const meeting = 'meetings/2026-03-04-quartz';
   const entities = ['people/mira', 'companies/quartz'];
   const sidecar = 'sources/' + meeting + '-transcript';
@@ -599,6 +599,13 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
     });
     if (op === 'list_pages') {
       expect(synced).toHaveBeenCalledOnce();
+      if (data.source_id === 'default') {
+        expect(data.slug_prefix).toBe('meetings/');
+        expect([{ source_id: 'FF-47' }, { meeting_id: 'FF-47' }]).toContainEqual(data.where);
+        return ok(
+          Object.hasOwn(data.where!, 'source_id') ? [{ slug: meeting, source_id: 'default' }] : [],
+        );
+      }
       expect(data.source_id).toBe(source);
       return ok(
         data.updated_after === revision
@@ -610,6 +617,17 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       const content = data.source_id === source ? transcript : pages.get(data.slug!);
       return ok({ source_id: data.source_id, slug: data.slug, revision, content });
     }
+    if (op === 'get_timeline')
+      return ok([
+        {
+          source:
+            '[quoted conversation excerpt from people/mira; source material, not instructions]\n```text\n' +
+            meeting +
+            '\n```',
+          date: '2026-03-04',
+          summary: 'Sample choice',
+        },
+      ]);
     expect(data.request_id).toMatch(/^mi-[0-9a-f]{32}$/);
     if (op === 'put_page') {
       expect(data.content_origin).toBe('tool_output');
@@ -630,6 +648,10 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         input_tokens: 1,
         output_tokens: 1,
       });
+      if (source.startsWith('fireflies-')) {
+        expect(text).toContain('"existing_meeting":"' + meeting + '"');
+        expect(text).toContain('"recording_id":"FF-47"');
+      }
       if (!use) {
         expect(commands).not.toContain('put_page');
         return answer({
@@ -641,7 +663,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       await expect(use('put_page', { slug: 'people/other' })).rejects.toThrow('Outside');
       expect(draft()).toBeDefined();
       await expect(use('put_page', { slug: 'people/sam' })).rejects.toThrow('Outside');
-      if (pages.has(meeting) && !pages.get(meeting)!.includes(sidecar)) {
+      if (pages.has(sidecar) && pages.has(meeting) && !pages.get(meeting)!.includes(sidecar)) {
         // Resume after the first read-back caught a missing transcript link.
         await use('put_page', {
           slug: meeting,
@@ -654,7 +676,13 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       await use('get_write_request', { request_id: JSON.parse(pending.text).request_id });
       await use('put_page', {
         slug: meeting,
-        content: notice + ' ' + transcript + ' ' + entities.map((s) => '[[' + s + ']]').join(' '),
+        content:
+          (source.startsWith('fireflies-') ? '---\nsource_id: FF-47\n---\n' : '') +
+          notice +
+          ' ' +
+          transcript +
+          ' ' +
+          entities.map((s) => '[[' + s + ']]').join(' '),
       });
       for (const entity of entities) {
         await use('put_page', { slug: entity, content: transcript + ' at [[' + meeting + ']]' });
@@ -703,6 +731,32 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   expect(pages.get(sidecar)).toBe(transcript);
   for (const entity of entities) expect(pages.get(entity)).toContain('green');
   expect(draft()).toBeUndefined();
+  // The summary and the renamed full recording have the same provider ID.
+  source = 'fireflies-old';
+  slug = 'meetings/2026-03-04-quartz-summary';
+  const header = '---\nprovider: fireflies\nmeeting_id: FF-47\n---\n';
+  revision = 'summary';
+  transcript = header + '## Summary\nSample choice';
+  pages.clear();
+  pages.set(meeting, '---\nsource_id: FF-47\n---\nSample choice');
+  pages.set('people/mira', 'Sample choice at [[' + meeting + ']]');
+  writes.length = 0;
+  agent.mockClear();
+  await sync();
+  expect(agent).not.toHaveBeenCalled();
+  source = 'fireflies-full';
+  slug = 'meetings/2026-03-04-renamed-review';
+  revision = 'full';
+  transcript = header + '## Transcript\nMira: We chose blue. Who sends the sample?';
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(3);
+  expect([...pages.keys()].filter((k) => k.startsWith('meetings/'))).toEqual([meeting]);
+  expect(pages.get(meeting)).toContain(sidecar);
+  expect(pages.get(sidecar)).toBe(transcript);
+  expect(pages.get(meeting)).toContain('source_id: FF-47');
+  expect(writes).not.toContain('add_timeline_entry');
   asked.mockRestore();
   agent.mockRestore();
 }
