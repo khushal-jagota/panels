@@ -251,6 +251,12 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       );
       let generation: string;
       try {
+        const version = input.canonical_skill_snapshot.personal_version;
+        if (version) {
+          const transfer = this.options.skill_transfer;
+          if (!transfer) throw new Error('Personal skill transfer unavailable.');
+          await transfer.ensure(version);
+        }
         generation = await this.options.skills.install_native_skill_snapshot(
           input.canonical_skill_snapshot,
           {

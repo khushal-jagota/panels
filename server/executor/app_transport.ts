@@ -15,6 +15,7 @@ import {
   GITHUB_REQUEST_HEADER,
   read_request,
 } from '../github/relay/contracts.ts';
+import { skill_set } from './skill_transfers.ts';
 import { SERVICE_CALL_PATH } from './service_calls.ts';
 import { CONNECTIONS_COPY_PATH, DONE_ALONE_PATH } from '../connections/configuration.ts';
 import type { ConnectionCopies } from '../connections/copies.ts';
@@ -526,6 +527,35 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return 'error' in response
           ? typed_reply(reply, response, 'LeaseRefused', MAX_ENVELOPE_BYTES, 409)
           : typed_reply(reply, response, 'LeaseReply');
+      }),
+    );
+    app.get(
+      '/api/executor/skills/:key/:offset',
+      work(async (request, reply) => {
+        const { endpoint } = await current_for(request);
+        const { key, offset } = request.params as { key: string; offset: string };
+        const data = skill_set(services.database, endpoint.machine_id).read(key);
+        const start = Number(offset);
+        if (!data || !Number.isSafeInteger(start) || start < 0 || start > data.length)
+          throw new PlannerError('not_found', 'Skill version changed.');
+        return reply
+          .header('Cache-Control', 'no-store')
+          .type('application/octet-stream')
+          .send(data.subarray(start, start + MAX_ENVELOPE_BYTES));
+      }),
+    );
+    app.put(
+      '/api/executor/skills/:id/:offset',
+      work(async (request, reply) => {
+        const { endpoint } = await current_for(request);
+        const { id, offset } = request.params as { id: string; offset: string };
+        services.registry!.accept_skill_part(
+          endpoint.machine_id,
+          id,
+          Number(offset),
+          await body(request, MAX_ENVELOPE_BYTES),
+        );
+        return reply.code(204).send();
       }),
     );
     app.get(

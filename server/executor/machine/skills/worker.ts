@@ -1,6 +1,11 @@
 import { parentPort } from 'node:worker_threads';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
-import { install_native_skill_snapshot, cleanup_handles, owns_handles } from './installation.ts';
+import {
+  update_personal,
+  install_native_skill_snapshot,
+  cleanup_handles,
+  owns_handles,
+} from './installation.ts';
 import type { SkillReply, SkillRequest } from './contracts.ts';
 if (parentPort === null) throw new Error('Skill worker requires its owner port.');
 const port = parentPort,
@@ -27,7 +32,11 @@ port.on('message', (request: SkillRequest) => {
   }
   if (active || stopped) throw new Error('Skill worker received an unordered installation.');
   active = true;
-  void install_native_skill_snapshot(request.install, cancellation.signal)
+  void (
+    'update' in request
+      ? update_personal(request.update, cancellation.signal)
+      : install_native_skill_snapshot(request.install, cancellation.signal)
+  )
     .then(
       (generation) => port.postMessage({ id: request.id, generation } satisfies SkillReply),
       (error: unknown) => {

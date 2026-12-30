@@ -125,6 +125,7 @@ export type NativePublicationPolicy =
       state_root: string;
       skills_directory: string;
       source_names: readonly string[];
+      personal_sources?: ReadonlyMap<string, string>;
       personal_names?: ReadonlySet<string>;
       directory: NativePublicationDirectory;
     };
@@ -245,7 +246,7 @@ export function prepare_native_skill_publication(
       for (const name of wanted) {
         if (initial.personal.has(name)) continue;
         const expected = initial.entries.find((entry) => entry.name === name)?.target;
-        const target = join(source, name);
+        const target = policy.personal_sources?.get(name) ?? join(source, name);
         if (!owned(target)) conflict(name);
         if (expected === target && directory.is_current(name)) continue;
         if (expected === null) return conflict(name);

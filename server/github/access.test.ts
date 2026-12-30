@@ -180,8 +180,8 @@ test('the account follows the repository, then access, then the Project, and a n
   );
   download_archive.mockImplementation(async (location) =>
     location === signed
-      ? { status: 200, bytes: archive, headers: {} }
-      : { status: 404, bytes: Buffer.alloc(0), headers: {} },
+      ? { status: 200, stream: Readable.from([archive]) }
+      : { status: 404, stream: null },
   );
   const preview = () => preview_import(db, access, { link });
   await expect(preview()).rejects.toThrow('connect a GitHub account');

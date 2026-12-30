@@ -1,17 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { list_machines } from '../machines/data.ts';
-import { copy_skill, edit_personal_skill, remove_personal_skill } from './personal.ts';
+import { saved_skill, copy_skill, edit_personal_skill, remove_personal_skill } from './personal.ts';
 import { read_answer } from '../database_readers/index.ts';
 import type { DiscoveryRequest } from './personal_contracts.ts';
 import type { SkillGitHub } from './github_import.ts';
 import { add_skills, field, preview_import } from './import_skill.ts';
 
 export function personal_skill_routes(
-  executor: Pick<HomeExecutorRegistry, 'ask_discovery'> | null | undefined,
+  executor:
+    | (Pick<HomeExecutorRegistry, 'ask_discovery'> &
+        Partial<Pick<HomeExecutorRegistry, 'skill_status'>>)
+    | null
+    | undefined,
   github?: SkillGitHub,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, { database, identity, readers }) => {
@@ -29,6 +34,21 @@ export function personal_skill_routes(
         return null;
       }
     };
+    app.get<{ Params: { name: string }; Querystring: { revision: string } }>(
+      '/personal-skills/saved/:name',
+      async (request) => {
+        const revision = field(request.query, 'revision');
+        // Short read: Only the selected instructions and paths are needed, without supporting files.
+        return database.read((sql) => saved_skill(sql, request.params.name, revision));
+      },
+    );
+    app.get('/personal-skills/delivery', async () =>
+      // Short read: Only the names of computers and their current delivery state.
+      database.read(list_machines).flatMap(({ machine_id, name }) => {
+        const message = executor?.skill_status?.(machine_id);
+        return message ? [{ name, message }] : [];
+      }),
+    );
     app.get<{ Querystring: { machine_id?: string } }>(
       '/personal-skills',
       async (request, reply) => {
@@ -82,12 +102,59 @@ export function personal_skill_routes(
         );
       });
     }
-    app.post('/personal-skills/import', async (request) =>
-      preview_import(database, github, request.body),
+    // Keep the reviewed bytes at home until Add or Cancel. Reclaim abandoned
+    // previews too, even if a tab disappears without sending its last request.
+    const reviews = new Map<
+      string,
+      { choices: Awaited<ReturnType<typeof preview_import>>; cleanup: NodeJS.Timeout }
+    >();
+    function discard(id: string) {
+      clearTimeout(reviews.get(id)?.cleanup);
+      reviews.delete(id);
+    }
+    app.addHook('onClose', async () => {
+      for (const id of reviews.keys()) discard(id);
+    });
+    app.addContentTypeParser('application/zip', { parseAs: 'buffer' }, (_request, body, done) =>
+      done(null, body),
     );
-    app.post('/personal-skills/add', async (request) =>
-      database.write((tx) => add_skills(tx, request.body)),
-    );
+    app.post('/personal-skills/import', async (request) => {
+      const body = Buffer.isBuffer(request.body)
+        ? { filename: field(request.query, 'filename'), upload: request.body }
+        : request.body;
+      const choices = await preview_import(database, github, body);
+      const id = randomUUID();
+      reviews.set(id, { choices, cleanup: setTimeout(() => discard(id), 60 * 60 * 1000).unref() });
+      return {
+        id,
+        choices: choices.map((choice) =>
+          'error' in choice
+            ? choice
+            : {
+                ...choice,
+                attachments: choice.attachments.map(({ path, executable }) => ({
+                  path,
+                  executable,
+                })),
+              },
+        ),
+      };
+    });
+    app.put<{ Params: { id: string } }>('/personal-skills/import/:id', async ({ params }) => {
+      reviews.get(params.id)?.cleanup.refresh();
+      return { ok: true };
+    });
+    app.delete<{ Params: { id: string } }>('/personal-skills/import/:id', async ({ params }) => {
+      discard(params.id);
+      return { ok: true };
+    });
+    app.post('/personal-skills/add', async (request) => {
+      const body = request.body;
+      const id = is_record(body) && body.source !== 'write' ? field(body, 'review') : '';
+      const saved = database.write((tx) => add_skills(tx, body, reviews.get(id)?.choices));
+      discard(id);
+      return saved;
+    });
     app.patch<{ Params: { name: string } }>('/personal-skills/:name', async (request) =>
       database.write((tx) =>
         edit_personal_skill(

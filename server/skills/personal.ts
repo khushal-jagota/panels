@@ -1,9 +1,10 @@
+import { fits_storage, skill_storage_message, string_too_long } from './size.ts';
+import { createHash } from 'node:crypto';
 import { parseDocument } from 'yaml';
 import { without_known_keys } from '../conversation/backends/known_keys.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { fail_stale_save } from '../core/stale_save.ts';
-import { MAX_ENVELOPE_BYTES } from '../executor/configuration.ts';
 import { decode_value } from '../executor/protocol_values.ts';
 import { validate_skill_source } from '../executor/skills.ts';
 import { frontmatter_bounds } from './frontmatter.ts';
@@ -13,6 +14,7 @@ import type {
   PersonalSkills,
   DiscoveredSkill,
   SavedSkill,
+  SavedSkillSummary,
   SkillFile,
 } from './personal_contracts.ts';
 import { private_path } from './private_entry.ts';
@@ -48,14 +50,37 @@ export function personal_source(row: Omit<Copy, 'computer'>) {
     },
     'CanonicalSkillSource',
   );
-  const bytes = files.reduce(
-    (size, file) => size + Buffer.byteLength(file.content, 'base64'),
-    Buffer.byteLength(source_text),
-  );
-  if (bytes > MAX_ENVELOPE_BYTES / 2)
-    throw new PlannerError('validation', 'This skill is too large to copy.');
   validate_skill_source(source);
   return source;
+}
+function index_skill(tx: TransactionSql, name: string, text: string, files: SkillFile[]) {
+  const bytes = skill_bytes(name, text, files);
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  tx.run(
+    `INSERT OR REPLACE INTO personal_skill_index(name,revision,digest,paths,byte_count,computer,source_machine,shared_folder)
+    SELECT name,?,?,?,?,computer,source_machine,shared_folder FROM personal_skills WHERE name=?`,
+    [
+      skill_revision(
+        text,
+        files.map((file) => file.path),
+      ),
+      digest,
+      JSON.stringify(files.map((file) => file.path)),
+      bytes.length,
+      name,
+    ],
+  );
+}
+
+export function skill_bytes(name: string, text: string, files: SkillFile[]) {
+  try {
+    return Buffer.from(
+      JSON.stringify({ skill_name: name, source_text: text, personal: true, files }),
+    );
+  } catch (error) {
+    if (string_too_long(error)) throw new PlannerError('validation', skill_storage_message);
+    throw error;
+  }
 }
 function view(row: Copy): SavedSkill {
   const { name, source_text: text, computer } = row;
@@ -63,6 +88,23 @@ function view(row: Copy): SavedSkill {
   const { description, markdown_body: body } = parse_skill(text, name);
   const files = source.files!.map((file) => file.path);
   return { name, description, body, text, computer, files, revision: skill_revision(text, files) };
+}
+export function saved_skill(sql: ReadSql, name: string, revision: string): SavedSkill {
+  const row = sql.get<{ source_text: string; computer: string; paths: string }>(
+    `SELECT p.source_text,i.computer,i.paths FROM personal_skills p JOIN personal_skill_index i ON i.name=p.name WHERE p.name=? AND i.revision=?`,
+    [name, revision],
+  );
+  if (!row) fail_stale_save('skill');
+  const { description, markdown_body: body } = parse_skill(row.source_text, name);
+  return {
+    name,
+    computer: row.computer,
+    revision,
+    text: row.source_text,
+    body,
+    description,
+    files: JSON.parse(row.paths),
+  };
 }
 function stored_view(row: Copy): SavedSkill {
   try {
@@ -91,11 +133,18 @@ export function personal_skills(
       .map((row) => row.name),
   );
   const response: PersonalSkills = {
-    mine: sql.all<Copy>('SELECT * FROM personal_skills ORDER BY rowid DESC').map((row) => {
-      const saved = stored_view(row);
-      if (!saved.inactive && reserved.has(row.name.toLowerCase())) saved.inactive = 'standard';
-      return saved;
-    }),
+    mine: sql
+      .all<{ name: string; computer: string; paths: string | null; revision: string }>(
+        `SELECT p.name,i.computer,i.paths,i.revision FROM personal_skills p INDEXED BY sqlite_autoindex_personal_skills_1 LEFT JOIN personal_skill_index i ON i.name=p.name ORDER BY p.rowid DESC`,
+      )
+      .map(({ name, computer, paths, revision }) => {
+        const saved: SavedSkillSummary =
+          paths === null
+            ? stored_view(sql.get<Copy>('SELECT * FROM personal_skills WHERE name=?', [name])!)
+            : { name, computer, files: JSON.parse(paths), revision };
+        if (!saved.inactive && reserved.has(name.toLowerCase())) saved.inactive = 'standard';
+        return saved;
+      }),
     found: [],
     away: [],
   };
@@ -158,12 +207,22 @@ export function check_personal_skill(
     require_clean(file.path);
     require_clean(Buffer.from(file.content, 'base64').toString('utf8'));
   }
-  const row = { name, source_text: text, files: JSON.stringify(files), computer };
   try {
+    const encoded = JSON.stringify(files);
+    const header = JSON.stringify({
+      skill_name: name,
+      source_text: text,
+      personal: true,
+      files: [],
+    });
+    if (!fits_storage(header.length + encoded.length - 2))
+      throw new PlannerError('validation', skill_storage_message);
+    const row = { name, source_text: text, files: encoded, computer };
     const saved = view({ ...row, shared_folder });
     require_clean(saved.description);
     return saved;
   } catch (error) {
+    if (string_too_long(error)) throw new PlannerError('validation', skill_storage_message);
     if (error instanceof PlannerError) throw error;
     throw new PlannerError('validation', 'This skill has an invalid file name or file.');
   }
@@ -193,6 +252,7 @@ export function copy_skill(
     'INSERT OR REPLACE INTO personal_skills(name,source_text,files,computer,source_machine,shared_folder) VALUES(?,?,?,?,?,?)',
     [name, text, JSON.stringify(files), computer, machine_id, shared_folder ?? null],
   );
+  index_skill(tx, name, text, files);
   return saved;
 }
 export function edit_personal_skill(
@@ -215,6 +275,7 @@ export function edit_personal_skill(
   if (tx.get('SELECT 1 FROM managed_skills WHERE skill_name=? COLLATE NOCASE', [name]))
     saved.inactive = 'standard';
   tx.run('UPDATE personal_skills SET source_text=? WHERE name=?', [text, name]);
+  index_skill(tx, name, text, JSON.parse(row.files));
   return saved;
 }
 export function remove_personal_skill(tx: TransactionSql, name: string, revision: unknown) {

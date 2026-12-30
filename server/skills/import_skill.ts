@@ -1,3 +1,4 @@
+import { skill_storage_message, string_too_long } from './size.ts';
 import { without_known_keys } from '../conversation/backends/known_keys.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database, TransactionSql } from '../core/database/contracts.ts';
@@ -22,14 +23,21 @@ export function field(body: unknown, key: string) {
   return value;
 }
 
-async function chosen_files(github: SkillGitHub | undefined, body: unknown): Promise<ImportFile[]> {
+async function chosen_files(
+  github: SkillGitHub | undefined,
+  body: unknown,
+  cleanup: AsyncDisposableStack,
+): Promise<ImportFile[]> {
   const link = is_record(body) && body.link;
   try {
-    if (typeof link === 'string') return await github_files(github, link);
+    if (typeof link === 'string') return await github_files(github, link, cleanup);
     const filename = field(body, 'filename');
     if (filename.startsWith('.'))
       throw new PlannerError('validation', 'Hidden files stay out. Choose a visible skill file.');
-    const bytes = Buffer.from(field(body, 'content'), 'base64');
+    const bytes =
+      is_record(body) && Buffer.isBuffer(body.upload)
+        ? body.upload
+        : Buffer.from(field(body, 'content'), 'base64');
     if (/\.md$/i.test(filename))
       return [{ path: 'SKILL.md', size: bytes.length, executable: false, read: async () => bytes }];
     if (/\.(zip|skill)$/i.test(filename)) return await archive_files(bytes);
@@ -50,42 +58,39 @@ export async function preview_import(
   github: SkillGitHub | undefined,
   body: unknown,
 ) {
-  const folders = skill_folders(await chosen_files(github, body));
-  const result: ImportChoice[] = [];
-  for (const { manifest, files } of folders.values()) {
-    let label = without_known_keys(manifest.path);
-    try {
-      const text = await read_manifest(manifest);
-      label = personal_skill_name(text);
-      const input = await read_skill_folder(files, text);
-      // Short read: Check the name against standard skills after reading the files.
-      const { name, description, revision } = database.read((sql) =>
-        check_personal_skill(sql, '', input.text, input.attachments),
-      );
-      result.push({ ...input, name, description, revision });
-    } catch (error) {
-      const reason =
-        error instanceof PlannerError
-          ? error.message
-          : 'This skill could not be read. Check the files and try again.';
-      if (folders.size === 1) throw new PlannerError('validation', reason);
-      result.push({ label, error: reason });
+  const cleanup = new AsyncDisposableStack();
+  try {
+    const folders = skill_folders(await chosen_files(github, body, cleanup));
+    const result: ImportChoice<SkillFile>[] = [];
+    for (const { manifest, files } of folders.values()) {
+      let label = without_known_keys(manifest.path);
+      try {
+        const text = await read_manifest(manifest);
+        label = personal_skill_name(text);
+        const input = await read_skill_folder(files, text);
+        // Short read: Check the name against standard skills after reading the files.
+        const { name, description, revision } = database.read((sql) =>
+          check_personal_skill(sql, '', input.text, input.attachments),
+        );
+        result.push({ ...input, name, description, revision });
+      } catch (error) {
+        const reason =
+          error instanceof PlannerError
+            ? error.message
+            : string_too_long(error)
+              ? skill_storage_message
+              : 'This skill could not be read. Check the files and try again.';
+        if (folders.size === 1) throw new PlannerError('validation', reason);
+        result.push({ label, error: reason });
+      }
     }
+    return result;
+  } finally {
+    await cleanup.disposeAsync();
   }
-  return result;
 }
 
-function attachment(value: unknown): SkillFile {
-  if (
-    !is_record(value) ||
-    typeof value.content !== 'string' ||
-    typeof value.executable !== 'boolean'
-  )
-    throw new PlannerError('validation', 'Invalid skill file.');
-  return { path: field(value, 'path'), content: value.content, executable: value.executable };
-}
-
-export function add_skills(tx: TransactionSql, body: unknown) {
+export function add_skills(tx: TransactionSql, body: unknown, choices?: ImportChoice<SkillFile>[]) {
   if (!is_record(body)) throw new PlannerError('validation', 'Choose a skill.');
   const source = { machine_id: '', computer: 'Written here' };
   if (body.source === 'write') {
@@ -101,14 +106,19 @@ export function add_skills(tx: TransactionSql, body: unknown) {
   source.computer = body.source === 'github' ? 'GitHub' : 'File';
   const names = new Set<string>();
   return body.skills.map((skill: unknown) => {
-    if (!is_record(skill) || !Array.isArray(skill.attachments))
-      throw new PlannerError('validation', 'Check the skill files and try again.');
+    const choice =
+      is_record(skill) && typeof skill.index === 'number' ? choices?.[skill.index] : undefined;
+    if (!is_record(skill) || !choice || !('name' in choice) || choice.revision !== skill.revision)
+      throw new PlannerError(
+        'revision_conflict',
+        'Open the skill again to review the files before saving.',
+      );
     const saved = copy_skill(
       tx,
       source,
-      field(skill, 'text'),
-      skill.attachments.map(attachment),
-      field(skill, 'revision'),
+      choice.text,
+      choice.attachments,
+      choice.revision,
       skill.replace_revision,
     );
     if (names.has(saved.name))

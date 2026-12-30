@@ -343,14 +343,19 @@ export async function localize_start(
     identity.set(name, value);
   return new ResolvedConversationStart({
     ...resolved,
-    shared_skill_originals: input.canonical_skill_snapshot.sources.flatMap(
-      ({ shared_folder, personal }) =>
-        personal &&
-        shared_folder &&
-        !shared_folder.startsWith('.') &&
-        !/[\\/\p{Cc}]/u.test(shared_folder)
-          ? [join(options.workspace_home, '.agents', 'skills', shared_folder, 'SKILL.md')]
-          : [],
+    shared_skill_originals: (input.canonical_skill_snapshot.personal_version
+      ? (options.skill_transfer?.shared ?? []).map((shared_folder) => ({
+          personal: true,
+          shared_folder,
+        }))
+      : input.canonical_skill_snapshot.sources
+    ).flatMap(({ shared_folder, personal }) =>
+      personal &&
+      shared_folder &&
+      !shared_folder.startsWith('.') &&
+      !/[\\/\p{Cc}]/u.test(shared_folder)
+        ? [join(options.workspace_home, '.agents', 'skills', shared_folder, 'SKILL.md')]
+        : [],
     ),
     backend_key: parse_backend_instance_id(resolved.backend_key),
     workspace_folder: folder.workspace_folder,

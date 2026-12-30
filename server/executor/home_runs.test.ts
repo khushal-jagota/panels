@@ -1644,6 +1644,7 @@ test('restart-worker completes through admitted_runs when an upgrade adds a conf
       { skill_name: 'Report', source_text: standard },
     ]);
     expect(delivered.filter((s) => s.personal).map((s) => s.skill_name)).toEqual(['small']);
+    expect(runs.missing_skills).toEqual(['large']);
     expect(
       f.database.read((sql) =>
         sql.get("SELECT source_text FROM personal_skills WHERE name='report'"),

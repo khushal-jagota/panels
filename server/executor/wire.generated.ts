@@ -170,6 +170,7 @@ export type BackgroundTaskStarted = {
 };
 export type CancelTurn = { kind?: 'cancel_running_turn' };
 export type CanonicalSkillSnapshot = {
+  personal_version?: string;
   required_skill_names: string[];
   sources: CanonicalSkillSource[];
 };
@@ -310,6 +311,7 @@ export type DiscoveryRequest = {
   id?: string;
   operation: 'list' | 'preview' | 'copy';
   revision?: string;
+  transfer_id?: string;
 };
 export type DiscoveryResult = {
   error?: string;
@@ -456,6 +458,7 @@ export type LeaseReply = {
   mailbox_high_sequence: number;
   native_timers?: boolean;
   server_move?: ServerMoveNotice | null;
+  skill_version?: string;
   update: MacUpdateCheck;
 };
 export type LeaseRequest = {
@@ -475,6 +478,7 @@ export type LeaseRequest = {
   going_to_sleep?: boolean;
   holds_old_server?: boolean;
   identity: ExecutorIdentity;
+  installed_skills?: string;
   legacy_cleanup_notice?: string | null;
   mac_sources?: boolean;
   mac_wall_clock_ms: number;

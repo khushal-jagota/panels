@@ -40,6 +40,8 @@ import {
   mac_agent_process_platform,
 } from '../platform.ts';
 import { FilesService } from '../files.ts';
+import { string_too_long, skill_storage_message } from '../../../skills/size.ts';
+import { SkillTransfer } from '../skills/transfer.ts';
 import { MachineSkillsPublisher } from '../skills/index.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
@@ -220,6 +222,30 @@ export class MachineHostService {
       ask: (backend_key, signal) => this.client.agent_sign_in(backend_key, signal),
     });
     const adapters = bindings.adapters(this);
+    const skill_transfer = new SkillTransfer(
+      configuration.paths.root,
+      (key, offset) => this.client.skill_part(key, offset, this.controller.signal),
+      async (copies) => {
+        const drivers = [
+          ...adapters.drivers,
+          ...adapters
+            .added_accounts()
+            .map(({ program, account_id }) => adapters.account(program, account_id)),
+        ];
+        const homes = drivers.flatMap(({ host, manifest }) =>
+          host.home && manifest.home
+            ? [
+                {
+                  path: host.home,
+                  skills_directory: manifest.home.skills.directory,
+                  skill_form: manifest.home.skills.form,
+                },
+              ]
+            : [],
+        );
+        await this.skills.update_personal(configuration.paths.root, homes, copies);
+      },
+    );
     this.github = new GitHubMachine({
       environment: adapters.environment,
       executable_path: (name) => adapters.executable_path(name),
@@ -337,6 +363,7 @@ export class MachineHostService {
           }),
         files: this.files,
         skills: this.skills,
+        skill_transfer,
         message_files: new ConversationMessageFiles(configuration.paths.message_files_anchor),
         on_failure,
       },
@@ -370,8 +397,24 @@ export class MachineHostService {
       journal,
       catalog: this.catalog,
       previews: this.previews,
-      discover_skills: (request) =>
-        this.files.discover_skills(expand_executor_path('~', adapters.environment), request),
+      discover_skills: async (request) => {
+        const result = await this.files.discover_skills(
+          expand_executor_path('~', adapters.environment),
+          request,
+        );
+        if (!request.transfer_id) return result;
+        try {
+          await this.client.send_skills(
+            request.transfer_id,
+            Buffer.from(JSON.stringify(result)),
+            this.controller.signal,
+          );
+        } catch (error) {
+          if (string_too_long(error)) return { error: skill_storage_message };
+          throw error;
+        }
+        return {};
+      },
       mac_sources: {
         answer: async (request) => {
           if (request.messages) {
@@ -544,6 +587,7 @@ export class MachineHostService {
       updates: this.updates,
       server_move: this.server_move,
       use_home_sign_ins: (in_use) => this.agent_sign_ins.use(in_use),
+      skill_transfer,
       after_lease: (connections_copy) => {
         this.follow_file_sync();
         this.connections.leased(connections_copy);
