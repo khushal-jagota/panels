@@ -530,10 +530,13 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   const decisions: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/decision-operations/')) decisions.push(request.url()); });
   const reason = front.frameLocator('iframe.sp-frame').getByLabel('Reason');
-  await reason.fill('Less to read');
-  await reason.press('ControlOrMeta+Shift+Enter');
+  // The page takes back a focus that a script gave, so each press starts with a click.
+  await reason.click();
+  await page.keyboard.type('Less to read');
+  await page.keyboard.press('ControlOrMeta+Shift+Enter');
   await expect(front.locator('[data-send-back]')).toBeFocused();
-  await reason.press('ControlOrMeta+Enter');
+  await reason.click();
+  await page.keyboard.press('ControlOrMeta+Enter');
   await expect(accept).toBeFocused();
   await settleAnimations(page);
   expect(decisions).toEqual([]);
