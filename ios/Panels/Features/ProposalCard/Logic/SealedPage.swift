@@ -103,7 +103,8 @@ struct SealedPage: Sendable {
     enum Message: Equatable {
         case ready
         case height(Double)
-        case interaction
+        case interaction(edited: Bool)
+        case review
         case link(URL)
         case act(Act)
         case close
@@ -119,7 +120,8 @@ struct SealedPage: Sendable {
             guard let body = body as? [String: Any] else { return nil }
             switch body["kind"] as? String {
             case "ready": self = .ready
-            case "interaction": self = .interaction
+            case "interaction": self = .interaction(edited: body["edited"] as? Bool == true)
+            case "review": self = .review
             case "close": self = .close
             case "picture":
                 guard let at = body["at"] as? Int else { return nil }
@@ -263,7 +265,7 @@ struct SealedPage: Sendable {
             presses.onmessage = ({ data: press }) => {
               if (press.edited || typeof press.age === "number") {
                 next = 0;
-                say({ kind: "interaction" });
+                say({ kind: "interaction", edited: press.edited === true });
               }
               if (press.close) return say({ kind: "close" });
               if (navigator.userActivation?.isActive === false) return;
@@ -272,6 +274,7 @@ struct SealedPage: Sendable {
                 const { act, words, direct, at: { left, top, width, height } } = press;
                 return say({ kind: "act", act, words, direct, left, top, width, height });
               }
+              if (press.review === true && press.age >= 0 && press.age < 1000) return say({ kind: "review" });
               if (press.answer) {
                 const { name, value, words } = press.answer;
                 return say({ kind: "press", name, value, words, age: press.age });
@@ -288,9 +291,13 @@ struct SealedPage: Sendable {
           globalThis.panelsLock = (fields, lock) => frame()?.contentWindow.postMessage({ panels: "fill", fields: fields ?? undefined, lock }, "*");
           // The rule of `answersKind` on the web.
           globalThis.panelsAnswersKind = () => {
-            const controls = [...new DOMParser().parseFromString(frame()?.srcdoc ?? "", "text/html").querySelectorAll("form[data-answers]")]
-              .flatMap((form) => [...form.elements]).filter((one) => one.getAttribute("name"));
-            if (!controls.length) return null;
+            const forms = [...new DOMParser().parseFromString(frame()?.srcdoc ?? "", "text/html").querySelectorAll("form[data-answers]")];
+            if (!forms.length) return null;
+            const elements = forms.flatMap((form) => [...form.elements]);
+            if (elements.some(one => one.type === "submit" && (one.tagName === "INPUT" || (one.tagName === "BUTTON" && !one.name)))) return "review";
+            const controls = elements.filter(one => one.getAttribute("name"));
+            // A page can add its first named field at the last step.
+            if (!controls.length) return "form";
             return controls.every((one) => one.tagName === "BUTTON") && new Set(controls.map((one) => one.getAttribute("name"))).size === 1 ? "press" : "form";
           };
           globalThis.panelsHold = (isHeld) => frame()?.contentWindow.postMessage({ panelsHold: isHeld }, "*");
@@ -337,6 +344,51 @@ struct SealedPage: Sendable {
     /// web requests, so neither the policy nor the block list stops them.
     static let noDirectConnections = """
     for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) delete globalThis[name];
+    """
+
+    /// WebKit can focus a field above the visible part of the card. Show its first
+    /// validation message beside the button the person can still see.
+    static let formWarning = """
+    (() => {
+      if (window === top || parent !== top) return;
+      let button, warning;
+      const clear = () => { warning?.remove(); warning = null; };
+      addEventListener("input", clear, true);
+      addEventListener("pointerdown", clear, true);
+      addEventListener("click", event => {
+        if (!event.isTrusted) return;
+        const target = event.target.closest("button,input");
+        if (target?.type !== "submit" || !target.form?.matches("form[data-answers]")) return;
+        clear();
+        button = target;
+        setTimeout(() => { button = null; });
+      }, true);
+      addEventListener("invalid", event => {
+        const field = event.target;
+        if (!event.isTrusted || !button || field.form !== button.form) return;
+        event.preventDefault();
+        if (warning) return;
+        warning = document.createElement("span");
+        warning.setAttribute("role", "alert");
+        // Adding a row can fold the page behind Show all. Float above the press instead.
+        warning.popover = "manual";
+        warning.style.cssText = "position:fixed;inset:auto;margin:0;pointer-events:none;box-sizing:border-box;" +
+          "max-width:100%;padding:6px 10px;border:1px solid;border-radius:8px;overflow-wrap:anywhere;" +
+          "font:14px/1.4 system-ui;background:Canvas;color:var(--bad,CanvasText)";
+        // A radio label names one option. The legend names the question.
+        const label = field.type === "radio"
+          ? field.closest("fieldset")?.querySelector(":scope > legend")
+          : field.labels?.[0];
+        const title = label?.innerText.trim();
+        warning.textContent = (title ? title + " · " : "") + field.validationMessage;
+        document.body.append(warning);
+        warning.showPopover();
+        const box = button.getBoundingClientRect();
+        const above = box.top - warning.offsetHeight - 6;
+        warning.style.left = Math.max(0, Math.min(box.left, innerWidth - warning.offsetWidth)) + "px";
+        warning.style.top = Math.max(0, above >= 0 ? above : Math.min(box.bottom + 6, innerHeight - warning.offsetHeight)) + "px";
+      }, true);
+    })();
     """
 
     /// A frame inside another one asks the frame around it too. While the card cuts a page, the page
