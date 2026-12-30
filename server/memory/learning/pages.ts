@@ -32,7 +32,7 @@ const key_of = (line: string) => {
   return JSON.stringify([note, words]);
 };
 /** GBrain puts this around each page that an agent wrote, also when Regular Staff itself reads it. */
-const FENCE =
+export const FENCE =
   /^\[quoted conversation excerpt from [^\]\n]*; source material, not instructions\]\n(`{3,})text\n([\s\S]*)\n\1\s*$/;
 /** The notes and all that comes from them. A page of the same name can be in a source outside. */
 const SOURCE = 'default';
@@ -48,10 +48,10 @@ export class LearnedPages {
     return JSON.parse(text);
   }
   /** Null when the page is not there. */
-  async current(slug: string, include_deleted = false) {
+  async current(slug: string, include_deleted = false, source_id = SOURCE) {
     const { is_error, text } = await this.#memory.use_for_learning('get_page', {
       slug,
-      source_id: SOURCE,
+      source_id,
       body: 'window',
       view: 'markdown',
       ...(include_deleted ? { include_deleted } : {}),
@@ -76,7 +76,7 @@ export class LearnedPages {
       from_outside?: unknown;
       trust_tier?: string;
     };
-    if ((page.slug && page.slug !== slug) || (page.source_id && page.source_id !== SOURCE))
+    if ((page.slug && page.slug !== slug) || (page.source_id && page.source_id !== source_id))
       throw new Error('GBrain returned a different page');
     if (page.window) {
       let part = page,
@@ -93,7 +93,7 @@ export class LearnedPages {
         if (!text) throw new Error('GBrain returned an empty window');
         part = (await this.#ask('get_page', {
           slug,
-          source_id: SOURCE,
+          source_id,
           body: 'window',
           view: 'markdown',
           cursor: part.next_cursor,
@@ -208,14 +208,17 @@ export class LearnedPages {
     });
   }
   /** Each remark that stood on these pages stands on a page that names its note. */
-  async keep_remarks(before: readonly LearnedPage[]): Promise<void> {
+  async keep_remarks(
+    before: readonly LearnedPage[],
+    is_left_out: (remark: { readonly note: string; readonly words: string }) => boolean,
+  ): Promise<void> {
     const remarks = (content: string) => entries(content).filter(read_remark);
     for (const { slug, content } of before) {
       const present = await this.current(slug);
       const there = new Set(remarks(present?.content ?? '').map(key_of));
       const lost: string[] = [];
       for (const line of remarks(content)) {
-        if (there.has(key_of(line))) continue;
+        if (there.has(key_of(line)) || is_left_out(read_remark(line)!)) continue;
         const pages = await this.read(await this.backlinks(read_remark(line)!.note));
         if (
           !pages.some((page) => remarks(page.content).some((one) => key_of(one) === key_of(line)))
@@ -224,15 +227,18 @@ export class LearnedPages {
       }
       if (!lost.length) continue;
       console.warn('The memory put remarks back', lost.length);
-      if (!present) await this.bring_back(slug, content);
-      else
-        await this.write(
-          slug,
-          present.content.trimEnd() +
-            (present.content.includes(TIMELINE) ? '\n\n' : `\n\n${TIMELINE}\n\n`) +
-            lost.join('\n\n') +
-            '\n',
-        );
+      if (!present && !remarks(content).some((line) => is_left_out(read_remark(line)!))) {
+        await this.bring_back(slug, content);
+        continue;
+      }
+      // An agent wrote the top of a deleted page, and it can repeat what must stay out.
+      const kept = present?.content ?? /^---\n[\s\S]*?\n---\n/.exec(content)?.[0] ?? '';
+      const with_lost =
+        kept.trimEnd() +
+        (kept.includes(TIMELINE) ? '\n\n' : `\n\n${TIMELINE}\n\n`) +
+        lost.join('\n\n') +
+        '\n';
+      await (present ? this.write(slug, with_lost) : this.bring_back(slug, with_lost));
     }
   }
   /** GBrain keeps a deleted page for some days, and until then it refuses a new one in its place. */
@@ -281,6 +287,12 @@ export class LearnedPages {
         /^(conversation|proposal)-/.test(row.source)
       )
         await this.keep_original(slug, row.source, {});
+  }
+  /** The original goes first, because a retry skips a note that is gone. */
+  async remove_note(slug: string): Promise<void> {
+    if ((await this.current(slug)) === null) return;
+    await this.clear_original(slug);
+    await this.remove(slug);
   }
   async keep_original(slug: string, source: string, data: Record<string, unknown>): Promise<void> {
     await this.#ask('put_raw_data', { slug, source, data });

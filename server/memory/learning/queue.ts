@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
+import { place_of } from './exact_words.ts';
+import type { LeftOut } from './left_out.ts';
 import type { OwnWords } from './contracts.ts';
 import type { LearnedPage } from './pages.ts';
 
@@ -13,6 +15,7 @@ import type { LearnedPage } from './pages.ts';
  * - working_text: how the User wants to be worked with, on the day after a remark about all work.
  * - join and remove: the skill of GBrain for idea pages, each week and each month.
  * - day_end: finds what a new day brings.
+ * - left_out: what the User does not want saved. The moment says when they said it, and never what.
  */
 export type WorkKind =
   | 'ticket'
@@ -23,7 +26,8 @@ export type WorkKind =
   | 'working_text'
   | 'join'
   | 'remove'
-  | 'day_end';
+  | 'day_end'
+  | 'left_out';
 export interface QueuedWork {
   readonly kind: WorkKind;
   readonly subject_id: string;
@@ -89,6 +93,9 @@ export class LearningQueue {
              SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
              AND older.subject_id=w.subject_id AND older.state<>'done'
              AND (older.again<w.again OR (older.again=w.again AND older.rowid<w.rowid))))
+           -- A filing that stopped in the middle can leave a page without its remarks until its next try.
+           AND NOT (again AND kind='guidance' AND EXISTS (
+             SELECT 1 FROM learning_work WHERE again AND kind<>'guidance' AND state IN ('read','file')))
          ORDER BY again,(kind='guidance'),
            CASE WHEN again THEN coalesce(substr(note,15,10),date(created_at,'unixepoch')) END,
            created_at,rowid LIMIT 4`,
@@ -112,6 +119,43 @@ export class LearningQueue {
       ),
     );
     return row?.moment ?? null;
+  }
+  /** A later reading leaves the same out, whatever the model says then. */
+  left_out(subject_id: string): LeftOut[] {
+    return this.#database
+      .read((sql) =>
+        sql.all<{ moment: string }>(
+          "SELECT moment FROM learning_work WHERE kind='left_out' AND subject_id=?",
+          [subject_id],
+        ),
+      )
+      .map(({ moment }) => JSON.parse(moment) as LeftOut);
+  }
+  /** The User asked that these words of the note stay unsaved, so they are not in its messages. */
+  is_left_out({ note, words }: { readonly note: string; readonly words: string }): boolean {
+    const works = this.#database.read((sql) =>
+      sql.all<{ subject_id: string }>(
+        `SELECT DISTINCT subject_id FROM learning_work AS w WHERE note=? AND EXISTS (
+           SELECT 1 FROM learning_work WHERE kind='left_out' AND subject_id=w.subject_id)`,
+        [note],
+      ),
+    );
+    return (
+      works.length > 0 && !this.own_words(note).some(({ text }) => place_of(text, words) !== null)
+    );
+  }
+  leave_out(subject_id: string, left_out: readonly LeftOut[], now: number): void {
+    const before = this.left_out(subject_id).length;
+    this.#database.write((tx) => {
+      for (const one of left_out)
+        tx.run(
+          `INSERT OR IGNORE INTO learning_work(kind,subject_id,moment,state,created_at,updated_at)
+           VALUES('left_out',?,?,'done',?,?)`,
+          [subject_id, JSON.stringify(one), now, now],
+        );
+    });
+    if (this.left_out(subject_id).length === before)
+      throw new Error('The same words are still in the work');
   }
   /** The last completed reading of this Ticket. */
   ticket_before(work: WorkName): {
@@ -209,6 +253,9 @@ export class LearningQueue {
         [now, work.kind, work.subject_id, work.moment],
       );
     });
+  }
+  remove_note(note: string): void {
+    this.#database.write((tx) => tx.run('DELETE FROM learning_notes WHERE note=?', [note]));
   }
   /** What the User wrote in each message of a note. */
   own_words(note: string): OwnWords[] {
