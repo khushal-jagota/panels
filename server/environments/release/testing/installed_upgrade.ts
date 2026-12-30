@@ -803,6 +803,15 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       { unfinished_step: null },
       'The updated home must not open in the setup',
     );
+    // Dismissing a progress report does not dismiss the final results.
+    phase = 'waiting for the final agent program reports';
+    await wait_for(async () => {
+      const status = await read_status();
+      return (
+        status?.app_sha === candidate &&
+        !status.agent_programs?.some((m: AgentProgramReport) => m.state !== 'done')
+      );
+    }, phase);
     phase = 'reopening the update screen';
     const rail = page.getByRole('region', { name: 'Workspace', exact: true });
     const reopen = async (alreadyQuiet = false) => {
@@ -829,11 +838,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
       // These reports stay until dismissed. Neither can hide a stale update on the second load.
       if (!alreadyQuiet) {
-        if (
-          settled.agent_programs?.some(
-            (m: AgentProgramReport) => m.programs.length || m.state !== 'done',
-          )
-        ) {
+        if (settled.agent_programs?.some((m: AgentProgramReport) => m.programs.length)) {
           await slot.locator('[data-status-state="agent-programs"] button.dismiss').click();
         }
         if (settled.release_page?.waits) {
