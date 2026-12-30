@@ -17,7 +17,18 @@ export const mac_tools = message_tools
   .map((t) => {
     const fields = { ...(t.input_schema.properties as Record<string, unknown>) };
     if (fields.chat) fields.chat = { type: 'string', description: choose };
-    if (t.tool === WRITE_ANSWER) delete fields.message;
+    let description = t.description;
+    if (t.tool === 'read_chat')
+      description =
+        'Read both sides, newest first. Use next for older messages on the Mac and open_media for attachments.';
+    if (t.tool === WRITE_ANSWER) {
+      delete fields.message;
+      fields.text = { type: 'string', description: 'Exact text. Omit when sending a file.' };
+      description =
+        'Send text or one file using the chat’s current service (iMessage, SMS or RCS). ' +
+        'If the result is unknown, check the chat before any new send. ' +
+        no_quote;
+    }
     if (t.tool === 'open_media')
       fields.part = {
         type: 'integer',
@@ -26,11 +37,7 @@ export const mac_tools = message_tools
     return {
       ...t,
       input_schema: { ...t.input_schema, properties: fields },
-      description:
-        t.tool === WRITE_ANSWER
-          ? 'Send text or one file using the chat’s current service (iMessage, SMS or RCS). ' +
-            no_quote
-          : t.description,
+      description,
     };
   });
 
