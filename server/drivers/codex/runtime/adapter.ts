@@ -254,6 +254,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private model: string | null;
   private reasoning_effort: string | null;
   private turn: TurnInFlight | null = null;
+  private first_turn = true;
   private stderr_next_turn = 0;
   private readonly agent_turn_cancel = new AbortController();
   private readonly child_threads = new Set<string>();
@@ -1101,14 +1102,15 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     this.stderr_next_turn = this.client.standard_error_bytes_so_far();
     await this.complete_messages(turn);
     await this.settle_asks(turn);
-    if (
+    const history_refused =
+      this.first_turn &&
       ending === E.failed &&
-      this.resolved_start.previous_account_id &&
+      !!this.resolved_start.previous_account_id &&
       /invalid_encrypted_content|encrypted content could not be (?:verified|decrypted)/i.test(
         error?.message ?? summary ?? '',
-      )
-    )
-      summary = account_history_refusal();
+      );
+    this.first_turn = false;
+    if (history_refused) summary = account_history_refusal();
     else if (ending === E.failed) summary = this.read_login_failure(turn, summary);
     else if (
       ending === E.completed &&
@@ -1120,6 +1122,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       new B.TurnEnded({
         ending,
         error_summary: summary,
+        account_history_refused: history_refused,
         standard_error_tail: ending === E.failed ? this.client.standard_error_tail() : null,
         child_disposition: this.client.is_alive ? 'reusable' : 'broken',
         model_not_found: error?.codexErrorInfo === 'modelNotFound',

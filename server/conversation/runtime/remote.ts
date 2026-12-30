@@ -134,7 +134,10 @@ export function retained_open_runs(
   return result;
 }
 function conversation_runs(host: SqliteProcessConversationSystem, state: ConversationState) {
-  const factory = child_factory_for(host, state.record.backend_key);
+  const factory = child_factory_for(
+    host,
+    state.reserved_turn?.new_session?.backend_key ?? state.record.backend_key,
+  );
   return (
     retained_factory(factory)?.retained_runs({ conversation_id: state.record.conversation_id }) ??
     []

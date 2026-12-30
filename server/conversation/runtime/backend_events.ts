@@ -31,6 +31,8 @@ import { LifecycleOperation as O, LifecycleStatus as S } from '../record/lifecyc
 import { ConversationRecord } from '../record/contracts.ts';
 import { LifecycleKind as K } from '../record/lifecycle.ts';
 import { interpret_backend_event, is_late_turn_event } from '../logic/backend_events.ts';
+import { ACCOUNT_HANDOVER } from '../record/data/model_notice.ts';
+import { text_message_content } from '../message_content.ts';
 import { account_limit_message } from '../logic/account_limit.ts';
 import type { SelectionChange } from '../logic/run_choice.ts';
 import type { InterpretedBackendEvent } from '../logic/backend_events.ts';
@@ -60,6 +62,7 @@ import { replace_model } from '../backend_state.ts';
 import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import {
   model_replaced_notice,
+  server_notice,
   task_completion_notice,
   tell_agent_about_lost_background_tasks,
   TIMER_RUN_STOPPED_NOTICE,
@@ -342,7 +345,32 @@ export async function take_backend_event_with_receipt(
         host.options.store.commit_backend_event<JsonObject>(
           (tx) => {
             const conversation_id = state.record.conversation_id;
+            let account_handover = false;
             // Held before the ending is recorded, so whoever reads the ending sees that it goes on.
+            if (
+              live &&
+              event instanceof TurnEnded &&
+              event.ending === 'failed' &&
+              event.account_history_refused &&
+              !event.account_limit &&
+              !event.sign_in_needed &&
+              !event.model_not_found &&
+              !state.restart_retired &&
+              !state.being_killed
+            ) {
+              account_handover = queue_notice(
+                tx,
+                conversation_id,
+                {
+                  ...server_notice(host, state, ACCOUNT_HANDOVER),
+                  sender_label: 'Regular Staff',
+                  content: text_message_content(
+                    'Continue the last unanswered User message in this chat. The chosen account could not load the saved session.',
+                  ),
+                },
+                { before_all: true },
+              );
+            }
             if (replacement?.selection && !state.restart_retired && !state.being_killed) {
               model_notice = model_replaced_notice(
                 host,
@@ -360,12 +388,13 @@ export async function take_backend_event_with_receipt(
             let written = host.options.store.append_in_transaction(
               tx,
               conversation_id,
-              error_summary !== null
+              account_handover || error_summary !== null
                 ? interpreted.payloads.map((payload) =>
                     payload instanceof TurnEndedEventPayload
                       ? new TurnEndedEventPayload({
                           ...payload,
-                          error_summary,
+                          account_handover,
+                          error_summary: error_summary ?? payload.error_summary,
                         })
                       : payload,
                   )
@@ -382,11 +411,19 @@ export async function take_backend_event_with_receipt(
                 automatic_compaction_result: interpreted.compaction_result,
               },
             );
-            if (live && event instanceof VendorSessionCursorRebound) {
+            if (
+              live &&
+              !state.reserved_turn?.new_session &&
+              event instanceof VendorSessionCursorRebound
+            ) {
               host.options.store.update_session_in_transaction(tx, conversation_id, {
                 vendor_session_cursor: event.vendor_session_cursor,
               });
-            } else if (live && event instanceof ComposerCatalogReported) {
+            } else if (
+              live &&
+              !state.reserved_turn?.new_session &&
+              event instanceof ComposerCatalogReported
+            ) {
               host.options.store.update_session_in_transaction(tx, conversation_id, {
                 composer_catalog: event.composer_catalog,
               });
@@ -494,7 +531,21 @@ export async function take_backend_event_with_receipt(
       // Durable transport receipts deduplicate replay. The frame stays
       // transient, and only the committed first intake emits it.
       publish_live(host, state, token, event);
-    if (live && event instanceof VendorSessionCursorRebound) {
+    if (live && state.reserved_turn?.new_session && event instanceof VendorSessionCursorRebound) {
+      state.reserved_turn.new_session = {
+        ...state.reserved_turn.new_session,
+        vendor_session_cursor: event.vendor_session_cursor,
+      };
+    } else if (
+      live &&
+      state.reserved_turn?.new_session &&
+      event instanceof ComposerCatalogReported
+    ) {
+      state.reserved_turn.new_session = {
+        ...state.reserved_turn.new_session,
+        composer_catalog: event.composer_catalog,
+      };
+    } else if (live && event instanceof VendorSessionCursorRebound) {
       state.record = new ConversationRecord({
         ...state.record,
         vendor_session_cursor: event.vendor_session_cursor,
