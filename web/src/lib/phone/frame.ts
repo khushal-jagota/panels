@@ -1,11 +1,12 @@
+import { tick } from "svelte";
 import { layerIsOpen, sidewaysRoom } from "../pageSwipe/pageState";
 import { BROWSER_EDGE_PX } from "./config";
 import { followDrag, type Moved } from "./drag";
 import { leftDrag } from "./leftDrag";
 import { installed } from "./isInstalled";
-import { createPhonePages } from "./pages";
+import { createPhonePages } from "../pageMove/phonePages";
 import { createPhoneSidebar } from "./sidebar";
-import { closeSidebar, goOut, onPhoneMove, openSidebar, phonePageLevel, phonePlace, phoneWayOut } from "../pageMove/travel.svelte";
+import { closeSidebar, goOut, onDroppedStep, onPhoneMove, openSidebar, phonePageLevel, phonePlace, phoneWayOut } from "../pageMove/travel.svelte";
 
 function keepsItsFinger(target: Element, frame: HTMLElement, way: "back" | "forward" = "back"): boolean {
   if (target.closest("input[type='range']") || sidewaysRoom(target)[way]) return true;
@@ -37,13 +38,18 @@ export function startPhoneFrame({ sidebar: panel, scrim, frame, page, copies }: 
   }
 
   const stops = [
+    onDroppedStep(pages.cancelDrag),
     onPhoneMove((move) => {
       pages.moved(move);
       const was = move.from.layer === "sidebar", is = move.to.layer === "sidebar";
       if (was === is) return;
       sidebar.go(is, !move.slides);
-      if (is) requestAnimationFrame(() => panel.focus({ preventScroll: true }));
-      else if (panel.contains(document.activeElement)) requestAnimationFrame(() => page.querySelector<HTMLElement>("[data-phone-top-button]")?.focus({ preventScroll: true }));
+      const focus = is || panel.contains(document.activeElement);
+      if (focus) void tick().then(() => {
+        if (phonePlace.on && (phonePlace.layer === "sidebar") === is) {
+          (is ? panel : page.querySelector<HTMLElement>("[data-phone-top-button]"))?.focus({ preventScroll: true });
+        }
+      });
     }),
     followDrag(frame, choose),
     followDrag(panel, ({ target }) => keepsItsFinger(target, panel) ? null : sidebar.drag()),

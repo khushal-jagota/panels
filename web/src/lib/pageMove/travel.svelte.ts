@@ -13,6 +13,11 @@ export const phonePlace = $state<{ on: boolean; layer: PhoneLayer | null; hash: 
 
 let history: ReturnType<typeof createPhoneHistory> | null = null;
 let returned = false;
+let dropped: (() => void) | null = null;
+export function onDroppedStep(cancel: () => void): () => void {
+  dropped = cancel;
+  return () => { dropped = null; };
+}
 let managerOf: (ticketId: string) => string | null = () => null;
 const listeners = new Set<(move: PhoneMove) => void>();
 
@@ -53,7 +58,7 @@ export function startPhoneTravel(): () => void {
     if (media.matches === (history !== null)) return;
     if (media.matches) {
       const reloaded = (window.history.state as { phone?: unknown } | null)?.phone !== undefined;
-      history = createPhoneHistory(window, moved);
+      history = createPhoneHistory(window, moved, () => dropped?.());
       returned = reloaded;
     } else {
       const left = history;
@@ -106,11 +111,13 @@ export function goOut(): void {
 /** Gives a layer that a page opens its own entry, so Back closes it. Call it as a component starts.
  *  `isOpen` gives null for a layer that cannot open. */
 export function keepLayer(layer: PhoneLayer, isOpen: () => boolean | null, set: (open: boolean) => void): void {
+  let first = true;
   // Before the page draws the change, so a copy of it still shows how it was.
   $effect.pre(() => {
     const open = isOpen();
     if (!phonePlace.on || open === null) return;
-    untrack(() => { if (open) history?.open(layer); else history?.close(layer); });
+    untrack(() => { if (open) history?.open(layer, first && layer === "conversation"); else history?.close(layer); });
+    first = false;
   });
   $effect(() => onPhoneMove(({ from, to, covers }) => {
     if (from.layer === layer && !covers || to.layer === layer) set(to.layer === layer);

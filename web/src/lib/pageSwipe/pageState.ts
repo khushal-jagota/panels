@@ -23,5 +23,3 @@ const BUSY = ":is(.skeleton-region, .skeleton, .conversation-transcript-region)[
  *  transcript loads for as long as it stays closed. */
 export const pageLoads = (page: HTMLElement) => [...page.querySelectorAll(BUSY)].some((part) =>
   !part.closest("[data-conversation-dock-state='rest'] [data-conversation-pane]"));
-export const pageEnters = (page: HTMLElement) => page.getAnimations({ subtree: true }).some((animation) => animation.playState === "running"
-  && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));

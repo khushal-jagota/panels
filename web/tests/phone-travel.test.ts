@@ -45,6 +45,27 @@ describe("a phone's way through the pages", () => {
   afterEach(() => { vi.useRealTimers(); });
 
   // Risk: Back leaves the app, or shows the sidebar or a layer again after the reader left it.
+  it("groups an initial conversation but honors a later press and releases a dropped Back", () => {
+    const web = browser(TICKET);
+    const moves: PhoneMove[] = [];
+    const dropped = vi.fn();
+    const travel = createPhoneHistory(web.view, move => moves.push(move), dropped);
+    web.hears(() => travel.look());
+    travel.open("conversation", true);
+    expect(moves.at(-1)?.slides).toBe(false);
+    travel.close("conversation");
+    vi.advanceTimersByTime(10);
+    travel.open("conversation");
+    expect(moves.at(-1)?.slides).toBe(true);
+    web.view.history.back = () => {};
+    travel.close("conversation");
+    travel.open("sheet");
+    vi.advanceTimersByTime(1001);
+    expect(dropped).toHaveBeenCalledOnce();
+    expect(travel.at.layer).toBe("sheet");
+    travel.end();
+  });
+
   it("gives the sidebar one entry, which the chosen page takes", () => {
     const app = phone();
     app.travel.open("sidebar");
