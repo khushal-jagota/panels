@@ -73,7 +73,9 @@
       if (!one.hasAttribute("aria-pressed")) one.setAttribute("aria-pressed", "false");
     }
     if (state === "locked") return lock(found);
-    if (!found.length || state === "asked") return;
+    // A multi-step form can create its fields only at the last step. Its initial
+    // answers were empty, so the new hidden values count as changes.
+    if (state === "asked" || (!found.length && !document.querySelector("form[data-answers]"))) return;
     if (state === "open") return say(false);
     state = "asked";
     initial = read();
@@ -159,7 +161,7 @@
     for (const one of button.form.elements) if (isButton(one) && one.name === button.name) one.setAttribute("aria-pressed", String(press && one === button));
   });
   // The page sends the form nowhere.
-  addEventListener("submit", (event) => { if (event.target.hasAttribute?.("data-answers")) event.preventDefault(); }, true);
+  addEventListener("submit", (event) => { if (event.target.hasAttribute?.("data-answers")) { event.preventDefault(); later(); } }, true);
   for (const type of ["click", "input", "change"]) addEventListener(type, (event) => {
     if (event.isTrusted && (state === "new" || state === "asked")) used.add(event.target.name);
     later();

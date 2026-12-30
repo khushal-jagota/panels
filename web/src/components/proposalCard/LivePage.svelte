@@ -6,7 +6,7 @@
   import OpenPageButton from "./OpenPageButton.svelte";
   import SealedFrame from "./SealedFrame.svelte";
 
-  let { address = "", html, read, isClosed, id = address, name, onPage = false, answered = null, file, bar, height, small = false, onsettled }: {
+  let { address = "", html, read, isClosed, id = address, name, onPage = false, answered = null, file, bar, height, small = false, onreview, onsettled }: {
     address?: string;
     /** HTML that is here already, such as in a chat message. */
     html?: string;
@@ -28,6 +28,7 @@
     height?: number;
     /** It stands among the words of a message, and has nothing more to open. */
     small?: boolean;
+    onreview?: (show: boolean) => void;
     onsettled?: (height: number) => void;
   } = $props();
   let frame = $state<SealedFrame>();
@@ -37,7 +38,7 @@
 <div class="sp-card live-page" class:on-page={onPage} class:small data-live-page={id}>
   <section class="sp-part" data-kind="html">
     {#if !small}<div class="sp-label"><span>{name}</span><OpenPageButton name={name || "HTML"} onclick={(event) => frame?.openPage(event)} /></div>{/if}
-    <SealedFrame bind:this={frame} {id} {address} {html} {read} {isClosed} answers={answered} title={name} {file} {bar} firstHeight={height} {small} {onsettled} part inText scrolls={onPage} />
+    <SealedFrame bind:this={frame} {id} {address} {html} {read} {isClosed} answers={answered} title={name} {file} {bar} firstHeight={height} {small} {onreview} {onsettled} part inText scrolls={onPage} />
   </section>
 </div>
 
