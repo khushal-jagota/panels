@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { CatalogService, ServiceCatalog } from '../../shared/connections.ts';
-import { PERSONAL_WHATSAPP } from '../../shared/message_replies.ts';
+import { IMESSAGE, PERSONAL_WHATSAPP } from '../../shared/message_replies.ts';
 import { SIGN_IN_ADDRESSES } from '../catalog/sign_in_addresses.ts';
 import { connector_services } from './connector_services.ts';
 
@@ -25,6 +25,7 @@ const listed = new Map(
 );
 /** Services that we add to the connector. Their marks are in the last places of our icon pictures. */
 const OURS: Readonly<Record<string, Omit<ListedApp, 'service'>>> = {
+  [IMESSAGE]: { searchAliases: ['Apple Messages'], categories: [{ displayName: 'Communication' }] },
   [PERSONAL_WHATSAPP]: { ...listed.get('whatsapp'), searchAliases: ['Personal WhatsApp'] },
   circleback: {
     searchAliases: ['meeting notes'],

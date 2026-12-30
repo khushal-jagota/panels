@@ -3,6 +3,11 @@ import type { ConversationEventPayload } from '../../events.ts';
 
 export const FACTS_VERSION = 1;
 
+// Both readers test for either name. Only NULL lets the title stand in for a missing command.
+export function command_marker(command: string): string {
+  return command.includes('panels') || command.includes('staff') ? 'panels' : '';
+}
+
 interface Progress {
   through_sequence: number;
   first_sequence: number;
@@ -70,7 +75,7 @@ export function append_facts(
             'command' in input &&
             typeof input.command === 'string'
           )
-            command = input.command;
+            command = command_marker(input.command);
         } catch {}
       }
       tx.run(

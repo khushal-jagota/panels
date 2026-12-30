@@ -724,6 +724,7 @@
 {"service":"imagetranslate_ai","name":"ImageTranslate.AI","aliases":[],"categories":[10,7],"icon":[551,851],"ways":["key"]},
 {"service":"imagineart","name":"ImagineArt","aliases":[],"categories":[10,7],"icon":[601,851],"ways":["key"]},
 {"service":"generic_imap","name":"IMAP Mailbox","aliases":[],"categories":[8,0],"icon":[301,701],"ways":["key"]},
+{"service":"imessage","name":"iMessage","aliases":["Apple Messages"],"categories":[8],"icon":null,"ways":["sign_in"]},
 {"service":"imgbb","name":"ImgBB","aliases":[],"categories":[7,12],"icon":[651,851],"ways":["key"]},
 {"service":"imgix","name":"Imgix","aliases":[],"categories":[7,5],"icon":[701,851],"ways":["key"]},
 {"service":"impact_relay","name":"Impact Relay","aliases":[],"categories":[10,5],"icon":[751,851],"ways":["key"]},

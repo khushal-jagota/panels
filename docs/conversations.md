@@ -183,6 +183,8 @@ Older releases carried Claude Code and Codex. Before a release without them take
 
 ### Update a backend
 
+The main [Update](deployment.md) button uses the same updater for every installed agent program. It skips a program known to be current. If the latest version is unknown, the updater checks it. An absent program stays absent.
+
 In Settings → Backends, select a machine. Choose Update beside the tool. Each installed tool with an update command offers Update, even when the latest version is unknown or the installed version is current. The User and The Boss can update one tool at a time on the home or a connected machine.
 
 The machine uses the updater for its installed copy. Native Claude Code, standalone Codex and native Antigravity can update while Workers use the old files. New Workers use the new version. For tools in an older release or a read-only global npm folder, Regular Staff installs a separate copy under `~/.local/share/panels/backends/`. It checks the version before it switches the link. The original files stay intact. The machine keeps the current copy and each copy that a Worker or command still uses. It removes an old copy after its last process exits.
@@ -630,6 +632,8 @@ Each conversation publishes one status: its unread message mark, its open questi
 After each application save, Regular Staff updates changed conversation statuses and sends them to the browser. Server startup recalculates every status from conversation records and current runtime state. Plain SQLite edits remain possible.
 
 The notebook holds the events in order. Regular Staff also saves each turn, its items and counts, and links from tool calls to their results. A late result updates the original call. A pane can skip calls inside a long run until you open it. When messages split a long run, the server can skip distant groups outside the requested page. The Manager workspace reads its own conversation list from the history catalog, including the current conversation.
+
+The notebook keeps the full command. The chat view keeps its title and a marker for commands that contain `panels` or `staff`. An empty marker means neither name occurs. Only a missing command uses the title. The previous version reads the same markers, so it can still open chats after a rollback. On each start, the home waits ten minutes before the background thread scans for old copies. The thread uses an 8 MiB page cache, converts small batches and saves its place after each write. Only this connection waits until a SQLite checkpoint to sync its changes. A power loss can leave some readable copies for a later pass. The notebook still syncs each commit. SQLite can reuse the space in the same file.
 
 After an update, Regular Staff can rebuild these facts in the background. Each conversation reads from the notebook until its facts catch up. The server applies the same Focus and Full rules for web, Mac and iPhone when it reads a page. A display change needs no rewrite. After a disconnect, the pane catches up from the notebook without another send. A hidden or collapsed pane still checks sends with unknown outcomes.
 

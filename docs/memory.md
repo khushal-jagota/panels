@@ -136,12 +136,9 @@ A claim says who believes what, and how sure they are. The switch "Suggest claim
 
 ## What the agents of the memory can do
 
-Each of them gets one question in an empty folder. It has no shell, no file, no network, and none of the owner's settings and connections.
+Claude and Codex answer in an empty folder without the User’s settings or personal skill catalog. Readers and stage writers get no memory tools. Agents that file notes, join pages or remove ideas can list approved commands, run one or read a GBrain skill. Only commands in `MEMORY_AGENT_COMMANDS` in `server/memory/commands.ts` are available.
 
-- The small model, the question about who wrote each piece and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
-- The agent that files notes, joins pages and removes ideas has three tools: it lists the commands of the memory, uses one, and reads a skill of GBrain. `server/memory/agents/tools.ts` answers them over MCP at a private address, with a pass that the agent program holds and the model does not see. It can use only the commands in `MEMORY_AGENT_COMMANDS` in `server/memory/commands.ts`, the ones that the skills of its work name, so a new GBrain gives it no new command. It cannot open raw data, because a pasted text of somebody else has no mark there. It can also write the lessons and the taste.
-
-So both rows offer only an agent that somebody tried without its own tools: `works_without_other_tools` in its manifest. Claude and Codex have it.
+To check a new Codex version on Linux with Bubblewrap, set `CODEX_TEST_BINARY` to the absolute path of the native executable. Run `scripts/dev npm --prefix server run test -- drivers/codex/runtime/adapter.test.ts --testTimeout=60000`. The test checks the catalog and tools at a local stand-in. Without the binary it checks only the launch options.
 
 ## Which agent answers
 

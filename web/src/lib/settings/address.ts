@@ -31,7 +31,7 @@ export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 export const SETTINGS_GROUPS: readonly (readonly SettingsSectionDefinition[])[] = [
   [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }],
   [{ key: "agents", label: "Managers and staff" }, { key: "projects", label: "Projects" }, { key: "workers", label: "Task types" }, { key: "packages", label: "Packages" }, { key: "wrapped", label: "Wrapped" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }, { key: "self-improving", label: "Self-improving staff" }],
-  [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "connections", label: "Connections" }, { key: "diagnostics", label: "Diagnostics" }]
+  [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "connections", label: "Skills and connections" }, { key: "diagnostics", label: "Diagnostics" }]
 ];
 
 export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = [...SETTINGS_GROUPS.flat(), { key: "stickers", label: "Order stickers" }];

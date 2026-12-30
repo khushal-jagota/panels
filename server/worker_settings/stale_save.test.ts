@@ -1,3 +1,4 @@
+import { skill_settings_fixture } from '../skills/testing/personal.ts';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -23,14 +24,16 @@ test('preset saves keep independent model and workflow edits and reject competin
     PLAN_DB_PATH: fixture_path(database),
     PLAN_TEST_MODE: '1',
   });
+  const personal = skill_settings_fixture(database);
   const app = await createApp(config, {
     database,
-    areas: [routes, manager_routes, machine_routes, editor_routes].map((area) => ({
+    areas: [routes, manager_routes, machine_routes, editor_routes, personal.routes].map((area) => ({
       prefix: '/api',
       routes: area,
     })),
   });
   try {
+    await personal.check(app);
     const ticket = create(database, { worker_type: 'research' });
     const url = '/api/worker-types/research';
     const opened = (await app.inject({ url })).json();
@@ -429,6 +432,7 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect(kept.statusCode).toBe(200);
     await refused('old-skill', 'is taken', { ...invented('old-skill'), worker_type: 'new' });
   } finally {
+    await personal.close();
     await app.close();
   }
 });

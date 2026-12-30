@@ -10,6 +10,7 @@ enum RegularStaffUpdateAction: Sendable {
     case retryServer
     case retryMachine(RegularStaffUpdateStatus.Machine)
     case retryMachines
+    case retryProgram(String)
 }
 
 extension APIClient {
@@ -36,6 +37,11 @@ extension APIClient {
                 throw APIError(status: 409, message: "This machine update is no longer available to retry.")
             }
             path = "/api/updates/attempts/\(segment(attempt))/machines/\(segment(machine.machineId))/retry"
+        case .retryProgram(let id):
+            guard let attempt = status.attempt else {
+                throw APIError(status: 409, message: "This program update is no longer available.")
+            }
+            path = "/api/updates/attempts/\(segment(attempt.attemptId))/programs/\(segment(id))/retry"
         case .retryMachines:
             var firstError: Error?
             for machine in status.failedMachines where machine.canRetry {
@@ -157,7 +163,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: RegularStaffUpdateSt
             startingKey = status.answerKey
             startingUntil = nil
             accepted = nil
-        case .retryMachine, .retryMachines: break
+        case .retryMachine, .retryMachines, .retryProgram: break
         }
         do {
             let answer = try await api.performUpdate(action, status: status)
@@ -188,7 +194,7 @@ private extension RegularStaffUpdateAction {
     var startsServer: Bool {
         switch self {
         case .install, .retryServer: true
-        case .retryMachine, .retryMachines: false
+        case .retryMachine, .retryMachines, .retryProgram: false
         }
     }
 }

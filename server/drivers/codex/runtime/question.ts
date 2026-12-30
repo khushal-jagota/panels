@@ -53,6 +53,8 @@ export async function answer_codex_question(
       '--skip-git-repo-check',
       '-c',
       'agents.enabled=false',
+      '-c',
+      'skills.include_instructions=false',
       ...['-s', 'read-only'],
       '--json',
       '-m',

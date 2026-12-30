@@ -41,7 +41,7 @@ import {
 } from '../platform.ts';
 import type { CanonicalSkillSnapshot } from '../../wire.generated.ts';
 import { SKILL_LOCK_RETRY_MS } from './contracts.ts';
-import { validate_skill_snapshot } from '../../skills.ts';
+import { validate_skill_snapshot, type SkillFolder } from '../../skills.ts';
 export { validate_skill_snapshot } from '../../skills.ts';
 import type { SkillInstallation } from './contracts.ts';
 import { failure_detail } from '../failure_detail.ts';
@@ -115,128 +115,146 @@ function require_same_directory(path: string, descriptor: number): void {
   )
     invalid(`directory changed during canonical skill publication: ${path}`);
 }
-function has_text(path: string, text: string): boolean {
-  return stat(path)?.isFile() === true && readFileSync(path, 'utf8') === text;
-}
 function generation_digest(snapshot: CanonicalSkillSnapshot): string {
   const digest = createHash('sha256');
   for (const source of [...snapshot.sources].sort((a, b) =>
     a.skill_name < b.skill_name ? -1 : a.skill_name > b.skill_name ? 1 : 0,
-  ))
-    for (const value of [source.skill_name, source.source_text]) {
+  )) {
+    const values = [source.skill_name, source.source_text];
+    // Preserve the generation name used by older machines for text-only snapshots.
+    if (source.files?.length) {
+      const files = [...source.files].sort((a, b) =>
+        a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+      );
+      values.push(JSON.stringify(files.map((file) => [file.path, file.content, file.executable])));
+    }
+    for (const value of values) {
       const bytes = Buffer.from(value, 'utf8'),
         length = Buffer.alloc(8);
       length.writeBigUInt64BE(BigInt(bytes.length));
       digest.update(length);
       digest.update(bytes);
     }
+  }
   return digest.digest('hex');
 }
-function check_generation(parent: number, name: string, snapshot: CanonicalSkillSnapshot): void {
-  const generation = open_directory_at(parent, name);
-  try {
-    const source = open_directory_at(generation, 'skills');
-    try {
-      const names = new Set(snapshot.sources.map((value) => value.skill_name)),
-        actual = read_directory_names(source);
-      if (actual.length !== names.size || actual.some((name) => !names.has(name)))
-        invalid('canonical skill generation content differs');
-      for (const value of snapshot.sources) {
-        const folder = open_directory_at(source, value.skill_name);
-        try {
-          const entries = read_directory_names(folder);
-          if (entries.length !== 1 || entries[0] !== 'SKILL.md')
-            invalid('canonical skill directory content differs');
-          const file = retain(
-            open_relative(
-              folder,
-              'SKILL.md',
-              constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-            ),
-          );
-          try {
-            if (
-              !fstatSync(file).isFile() ||
-              !readFileSync(file).equals(Buffer.from(value.source_text))
-            )
-              invalid('canonical skill generation bytes differ');
-          } finally {
-            close_handle(file);
-          }
-        } finally {
-          close_handle(folder);
-        }
-      }
-    } finally {
-      close_handle(source);
+function check_files(folder: number, files: SkillFolder, copy = false): void {
+  if (!copy) {
+    const names = read_directory_names(folder);
+    if (names.length !== files.size || names.some((name) => !files.has(name)))
+      invalid('canonical skill directory content differs');
+  }
+  for (const [name, entry] of files) {
+    if (entry instanceof Map) {
+      check_folder(folder, name, entry);
+      continue;
     }
-  } finally {
-    close_handle(generation);
+    const file = retain(
+      open_relative(folder, name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK),
+    );
+    try {
+      const stats = fstatSync(file);
+      if (
+        !stats.isFile() ||
+        Boolean(stats.mode & 0o100) !== entry.executable ||
+        !readFileSync(file).equals(entry.bytes)
+      )
+        invalid('canonical skill generation bytes or mode differ');
+    } finally {
+      close_handle(file);
+    }
   }
 }
-function create_file(folder: number, name: string, text: string): void {
+function check_folder(parent: number, name: string, files: SkillFolder, copy = false): void {
+  const folder = open_directory_at(parent, name);
+  try {
+    check_files(folder, files, copy);
+  } finally {
+    close_handle(folder);
+  }
+}
+function is_current(parent: number, name: string, files: SkillFolder, copy = false): boolean {
+  const before_check = new Set(retained_descriptors);
+  try {
+    check_folder(parent, name, files, copy);
+    return true;
+  } catch (error) {
+    if ([...retained_descriptors].some((fd) => !before_check.has(fd)) || owns_directory_readers())
+      throw error;
+    return false;
+  }
+}
+function create_file(
+  folder: number,
+  name: string,
+  bytes: Buffer | string,
+  executable = false,
+): void {
   const file = retain(
     open_relative(
       folder,
       name,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      0o666,
+      executable ? 0o777 : 0o666,
     ),
   );
   try {
-    writeFileSync(file, text, { encoding: 'utf8' });
+    writeFileSync(file, bytes);
     sync_file_descriptor(file);
   } finally {
     close_handle(file);
   }
 }
+function create_files(folder: number, files: SkillFolder): void {
+  for (const [name, entry] of files) {
+    if (entry instanceof Map) {
+      mkdir_relative(folder, name, 0o777);
+      const child = open_directory_at(folder, name);
+      try {
+        create_files(child, entry);
+      } finally {
+        close_handle(child);
+      }
+    } else create_file(folder, name, entry.bytes, entry.executable);
+  }
+  sync_directory_descriptor(folder);
+}
+function remove_staged_files(folder: number, files: SkillFolder): void {
+  for (const name of read_directory_names(folder)) {
+    const entry = files.get(name);
+    if (entry instanceof Map) {
+      const child = open_directory_at(folder, name);
+      try {
+        remove_staged_files(child, entry);
+      } finally {
+        close_handle(child);
+      }
+      rmdir_relative(folder, name);
+    } else if (entry) unlink_relative(folder, name);
+  }
+}
 function create_generation(
   parent: number,
   name: string,
-  snapshot: CanonicalSkillSnapshot,
+  files: SkillFolder,
   replace_invalid: boolean,
 ): void {
   const temporary = '.stage-' + randomUUID();
   mkdir_relative(parent, temporary, 0o700);
   const stage = open_directory_at(parent, temporary);
-  let source: number | undefined,
-    installed = false;
-  const folders: string[] = [];
+  let installed = false;
   try {
-    mkdir_relative(stage, 'skills', 0o777);
-    source = open_directory_at(stage, 'skills');
-    for (const value of snapshot.sources) {
-      mkdir_relative(source, value.skill_name, 0o777);
-      folders.push(value.skill_name);
-      const folder = open_directory_at(source, value.skill_name);
-      try {
-        create_file(folder, 'SKILL.md', value.source_text);
-        sync_directory_descriptor(folder);
-      } finally {
-        close_handle(folder);
-      }
-    }
-    sync_directory_descriptor(source);
-    sync_directory_descriptor(stage);
+    create_files(stage, files);
     if (replace_invalid) rename_relative(parent, name, parent, `.invalid-${name}-${randomUUID()}`);
     rename_relative(parent, temporary, parent, name);
     installed = true;
     sync_directory_descriptor(parent);
   } finally {
-    if (!installed && source !== undefined) {
-      for (const name of folders) {
-        const folder = open_directory_at(source, name);
-        try {
-          unlink_relative(folder, 'SKILL.md', true);
-        } finally {
-          close_handle(folder);
-        }
-        rmdir_relative(source, name);
-      }
-      rmdir_relative(stage, 'skills');
+    try {
+      if (!installed) remove_staged_files(stage, files);
+    } finally {
+      close_handle(stage);
     }
-    if (source !== undefined) close_handle(source);
-    close_handle(stage);
     if (!installed) rmdir_relative(parent, temporary);
   }
 }
@@ -244,7 +262,7 @@ export async function install_native_skill_snapshot(
   input: SkillInstallation,
   signal: AbortSignal,
 ): Promise<string> {
-  validate_skill_snapshot(input.snapshot, input.owner_kind);
+  const sources = validate_skill_snapshot(input.snapshot, input.owner_kind);
   if (input.legacy_server_skill_parent !== undefined) {
     const warning = remove_server_account_skill_links(input.legacy_server_skill_parent, [
       {
@@ -308,15 +326,13 @@ export async function install_native_skill_snapshot(
         unlink_relative(held_target, name);
       else rmSync(join(folder, name), { recursive: true });
     };
-    const texts = new Map(snapshot.sources.map((value) => [value.skill_name, value.source_text]));
     const create_copy = (name: string, source: string) => {
       mkdir_relative(held_target, name, 0o777);
       const copy = open_directory_at(held_target, name);
       try {
         // First, so a copy that a crash cuts short is still ours to remove.
         create_file(copy, COPY_MARKER, source);
-        create_file(copy, 'SKILL.md', texts.get(basename(source))!);
-        sync_directory_descriptor(copy);
+        create_files(copy, sources.get(basename(source))!);
       } finally {
         close_handle(copy);
       }
@@ -329,8 +345,12 @@ export async function install_native_skill_snapshot(
         state_root: root,
         skills_directory: native_skills_directory,
         source_names: snapshot.sources.map((value) => value.skill_name),
+        personal_names: new Set(
+          snapshot.sources.filter((value) => value.personal).map((value) => value.skill_name),
+        ),
         directory: {
           assert_current,
+          is_directory: (name) => stat(join(folder, name))?.isDirectory() === true,
           list: () =>
             read_directory_names(held_target).flatMap((name) => {
               const target = read(name);
@@ -342,7 +362,7 @@ export async function install_native_skill_snapshot(
             input.skill_form === 'links'
               ? typeof readlink_relative(held_target, name) === 'string'
               : readlink_relative(held_target, name) === null &&
-                has_text(join(folder, name, 'SKILL.md'), texts.get(name)!),
+                is_current(held_target, name, sources.get(name)!, true),
           remove,
           create: (name, target) =>
             input.skill_form === 'links'
@@ -384,16 +404,9 @@ export async function install_native_skill_snapshot(
     while (!flock_descriptor(lock, 'try-exclusive'))
       await pause(SKILL_LOCK_RETRY_MS, undefined, { signal });
     signal.throwIfAborted();
-    let rebuild = false;
-    const before_check = new Set(retained_descriptors);
-    try {
-      check_generation(parent, digest, snapshot);
-    } catch (error) {
-      if ([...retained_descriptors].some((fd) => !before_check.has(fd)) || owns_directory_readers())
-        throw error;
-      rebuild = readlink_relative(parent, digest) !== undefined;
-      create_generation(parent, digest, snapshot, rebuild);
-    }
+    const files: SkillFolder = new Map([['skills', sources]]);
+    if (!is_current(parent, digest, files))
+      create_generation(parent, digest, files, readlink_relative(parent, digest) !== undefined);
     publication.publish();
     sync_directory_descriptor(held_target);
     return generation;
