@@ -13,6 +13,7 @@ import { file_type } from './mime.ts';
 import type { Films } from './film_copies.ts';
 
 interface Page {
+  desktop: boolean;
   expires: number;
   route: string;
   params: Record<string, string>;
@@ -42,7 +43,9 @@ export function film_links(
     active.delete(id);
   }
   const id = randomUUID();
+  const home = origin(request);
   const page: Page = {
+    desktop: home === 'panels://app',
     expires: now + lifetime,
     route: request.routeOptions.url!,
     params: { ...(request.params as Record<string, string>) },
@@ -56,7 +59,7 @@ export function film_links(
     const path = prefix + id + '/' + randomUUID();
     const version = file_version(statSync(file, { bigint: true }));
     page.files.set(path, { file, version, mime: file_type(marker).mime });
-    page.urls[marker] = origin(request) + path;
+    page.urls[marker] = home + path;
   }
   active.set(id, page);
   return { id, urls: page.urls };
@@ -82,10 +85,16 @@ export function film_route(app: FastifyInstance, services: AreaServices) {
     async (request, reply) => {
       const page = page_for(services, request, request.params.page);
       const found = page?.files.get(request.raw.url!);
+      // Electron checks the resource type before its relay changes the destination to empty.
+      const destination = request.headers['sec-fetch-dest'];
+      const relay =
+        page?.desktop &&
+        destination === 'empty' &&
+        declared_client(request.headers['x-panels-client'])?.kind === 'desktop';
       if (
         !found ||
         request.headers.range?.includes(',') ||
-        (request.headers['sec-fetch-dest'] && request.headers['sec-fetch-dest'] !== 'video')
+        (destination && !relay && destination !== 'video')
       )
         return reply.code(404).send();
       const opened = await open(found.file, 'r').catch(() => null);
