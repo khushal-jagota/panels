@@ -359,7 +359,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     expect(await all()).toEqual([null, null, null]);
     memory.importing = false;
     memory.import_read_only = false;
-    expect(await chat()).toMatch(/take back the pages[^]*signal-detector/);
+    expect(await chat()).toMatch(/reads each chat after[^]*take back the pages[^]*signal-detector/);
     choose({});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     hangs = true;
