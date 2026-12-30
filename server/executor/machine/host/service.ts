@@ -1,4 +1,4 @@
-import { messages_app, serve_messages } from '../../imessage/machine.ts';
+import { clean_message_files, messages_app, serve_messages } from '../../imessage/machine.ts';
 import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
@@ -739,6 +739,7 @@ export class MachineHostService {
         this.follow_file_sync();
         this.server_move.start();
         this.cleanup_loop.start();
+        if (this.messages) void clean_message_files(this.messages, this.one_shot_children);
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();

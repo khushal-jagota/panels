@@ -1,7 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <Contacts/Contacts.h>
 #import <JavaScriptCore/JavaScriptCore.h>
-#import <sqlite3.h>
+#import "outbox.h"
 #import <sys/socket.h>
 #import <sys/un.h>
 #import <unistd.h>
@@ -78,35 +78,33 @@ static NSArray *people(CNContactStore *store) {
 }
 
 static NSDictionary *deliver(NSDictionary *request, NSData *bytes) {
-    NSString *file = request[@"filename"], *path = @"", *folder = nil;
-    @try {
-        if (file) {
-            folder = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
-            path = [folder stringByAppendingPathComponent:file.lastPathComponent];
-            if (![file isEqual:file.lastPathComponent] || [file isEqual:@".."] || [file isEqual:@"."] ||
-                ![NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:nil] ||
-                ![bytes writeToFile:path options:NSDataWritingWithoutOverwriting error:nil])
-                return @{@"error":@"The Mac could not prepare the file."};
-        }
-        NSAppleScript *script = [[NSAppleScript alloc] initWithSource:resource(@"send.applescript")];
-        if (![script compileAndReturnError:nil]) return @{@"error":@"The Mac could not start the Messages sender."};
-        NSAppleEventDescriptor *args = [NSAppleEventDescriptor listDescriptor];
-        NSArray *values = @[request[@"account"], request[@"chat"], request[@"to"], request[@"route"], request[@"text"], path];
-        for (NSString *v in values) [args insertDescriptor:[NSAppleEventDescriptor descriptorWithString:v] atIndex:0];
-        NSDate *deadline = [NSDate dateWithTimeIntervalSince1970:[request[@"expires"] doubleValue]/1000];
-        [args insertDescriptor:[NSAppleEventDescriptor descriptorWithDate:deadline] atIndex:0];
-        NSAppleEventDescriptor *call = [NSAppleEventDescriptor appleEventWithEventClass:'ascr' eventID:'psbr'
-            targetDescriptor:nil returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
-        [call setParamDescriptor:[NSAppleEventDescriptor descriptorWithString:@"deliver"] forKeyword:'snam'];
-        [call setParamDescriptor:args forKeyword:keyDirectObject];
-        if (deadline.timeIntervalSinceNow <= 0) return @{@"error":@"The request expired on the Mac."};
-        NSString *result = [script executeAppleEvent:call error:nil].stringValue;
-        if ([result isEqual:@"changed"] || [result isEqual:@"expired"])
-            return @{@"error":@"The chat changed or the request expired. Check the chat."};
-        return @{@"outcome":[result isEqual:@"sent"] ? @"sent" : @"unknown"};
-    } @finally {
-        if (folder) [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
+    NSString *file = request[@"filename"], *path = @"";
+    if (file) {
+        NSString *identifier = NSUUID.UUID.UUIDString;
+        NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
+        NSString *home = NSHomeDirectory();
+        if (![file isEqual:file.lastPathComponent] || [file lengthOfBytesUsingEncoding:NSUTF8StringEncoding] != strlen(file.UTF8String) ||
+            !stageFile(home.fileSystemRepresentation,bundle.UTF8String,identifier.UTF8String,
+                       file.fileSystemRepresentation,bytes.bytes,bytes.length))
+            return @{@"error":@"The Mac could not prepare the file."};
+        path = [NSString pathWithComponents:@[home,@"Library",@"Messages",@"Attachments",bundle,identifier,file]];
     }
+    NSAppleScript *script = [[NSAppleScript alloc] initWithSource:resource(@"send.applescript")];
+    if (![script compileAndReturnError:nil]) return @{@"error":@"The Mac could not start the Messages sender."};
+    NSAppleEventDescriptor *args = [NSAppleEventDescriptor listDescriptor];
+    NSArray *values = @[request[@"account"], request[@"chat"], request[@"to"], request[@"route"], request[@"text"], path];
+    for (NSString *v in values) [args insertDescriptor:[NSAppleEventDescriptor descriptorWithString:v] atIndex:0];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSince1970:[request[@"expires"] doubleValue]/1000];
+    [args insertDescriptor:[NSAppleEventDescriptor descriptorWithDate:deadline] atIndex:0];
+    NSAppleEventDescriptor *call = [NSAppleEventDescriptor appleEventWithEventClass:'ascr' eventID:'psbr'
+        targetDescriptor:nil returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
+    [call setParamDescriptor:[NSAppleEventDescriptor descriptorWithString:@"deliver"] forKeyword:'snam'];
+    [call setParamDescriptor:args forKeyword:keyDirectObject];
+    if (deadline.timeIntervalSinceNow <= 0) return @{@"error":@"The request expired on the Mac."};
+    NSString *result = [script executeAppleEvent:call error:nil].stringValue;
+    if ([result isEqual:@"changed"] || [result isEqual:@"expired"])
+        return @{@"error":@"The chat changed or the request expired. Check the chat."};
+    return @{@"outcome":[result isEqual:@"sent"] ? @"sent" : @"unknown"};
 }
 
 // Opening the parent directory does not prove access to the database.
@@ -135,13 +133,17 @@ static NSDictionary *handle(NSDictionary *request, NSData *bytes, NSData **outpu
     BOOL setup = [@[@"disk",@"contacts",@"automation",@"status"] containsObject:action];
     sqlite3 *db = NULL;
     @try {
-        if (sqlite3_open_v2(database.fileSystemRepresentation,&db,SQLITE_OPEN_READONLY,NULL) != SQLITE_OK ||
+        if (sqlite3_open_v2(database.fileSystemRepresentation,&db,SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW,NULL) != SQLITE_OK ||
             !rows(db,@"SELECT ROWID FROM chat LIMIT 1",@[])) {
             if ([action isEqual:@"disk"]) {
                 [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[NSBundle.mainBundle.bundleURL]];
                 [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"]];
             }
             return setup ? @{@"step":@"disk"} : @{@"error":@"Check Full Disk Access on the Mac."};
+        }
+        if ([action isEqual:@"cleanup"]) {
+            cleanOutbox(NSHomeDirectory().fileSystemRepresentation,NSBundle.mainBundle.bundleIdentifier.UTF8String,db,time(NULL));
+            return @{@"result":@{}};
         }
         CNContactStore *store = [CNContactStore new];
         if ([action isEqual:@"contacts"] && [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusNotDetermined) {

@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type WebSocket from 'ws';
 import { applicationRootFromEnvironment } from '../../core/config.ts';
 import { MachineRelay } from '../relay.ts';
@@ -77,6 +78,30 @@ export async function call_helper(
     peer?.destroy();
     if (server.listening) server.close();
     await rm(folder, { force: true, recursive: true });
+  }
+}
+
+// Only the signed helper can inspect Attachments. Its receipts survive a restart.
+export async function clean_message_files(app: string, children: OwnedOneShotChildren) {
+  const { signal } = children;
+  while (!signal.aborted) {
+    try {
+      let path = homedir();
+      for (const part of ['Library', 'Application Support', 'com.panels.messages-helper']) {
+        path = join(path, part);
+        if (!(await lstat(path)).isDirectory()) return;
+      }
+      for (const id of await readdir(path)) {
+        const receipt = await lstat(join(path, id));
+        if (receipt.isFile() && Date.now() - receipt.mtimeMs >= 86400000) {
+          await call_helper(app, children, { action: 'cleanup' }, Buffer.alloc(0));
+          break;
+        }
+      }
+    } catch {
+      // No receipts yet, or the helper cannot check them now.
+    }
+    await sleep(3600000, undefined, { signal, ref: false }).catch(() => {});
   }
 }
 

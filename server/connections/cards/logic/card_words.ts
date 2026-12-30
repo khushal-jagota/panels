@@ -1,4 +1,4 @@
-import { personal_reply } from '../../../shared/message_replies.ts';
+import { FILE_ACCEPTED, IMESSAGE, personal_reply } from '../../../shared/message_replies.ts';
 import type { ConnectionPermission, ToolChoice } from '../../../shared/connections.ts';
 import type {
   ConnectionCardRowBody,
@@ -173,13 +173,11 @@ function own_words({
                 : 'Script allowed.',
     };
   }
-  if (personal_reply(card))
+  if (personal_reply(card)) {
+    const message = card.service === IMESSAGE ? JSON.parse(card.input) : null;
     return {
       title: 'Send this message in ' + card.service_name + '?',
-      line:
-        card.service === 'imessage'
-          ? 'Goes out as ' + JSON.parse(card.input).route + '.'
-          : 'Check the recipient and the message.',
+      line: message ? 'Goes out as ' + message.route + '.' : 'Check the recipient and the message.',
       detail: card.failure,
       settled:
         state === 'pending'
@@ -188,11 +186,12 @@ function own_words({
             ? 'Canceled. Nothing was sent.'
             : {
                 running: 'Sending…',
-                done: 'Sent.',
+                done: message?.fileId ? FILE_ACCEPTED : 'Sent.',
                 failed: 'Not sent. ' + (card.failure ?? 'Read the chat again.'),
                 unknown: 'Send result unknown. Check the chat before sending again.',
               }[card.outcome ?? 'running'],
     };
+  }
   const sends =
     card.tool !== null && tool_words(card.tool).some((word) => /^(send|reply)$/.test(word));
   const note =

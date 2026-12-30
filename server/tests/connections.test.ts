@@ -2302,7 +2302,13 @@ async function check_imessage(
   expect((await card(rcs.card_id)).card.outcome).toBe('unknown');
   const fileId = media.result.file.split('/').pop();
   const direct = { chat: 'any;-;1', fileId };
-  await allow((await run('write_answer', direct)).card_id);
+  const picture = (await run('write_answer', direct)).card_id;
+  await allow(picture);
+  await allow(picture);
+  const message = 'Messages took the file. Delivery is not confirmed.';
+  expect(card_words(await card(picture)).settled).toBe(message);
+  const response = (await call('GET', '/cards/' + picture + '/result')).json();
+  expect(response.result).toEqual({ accepted: true, message });
   expect(mac.sent).toEqual(['RCS', 'iMessage']);
   await call('PUT', '/dangerous-mode', { enabled: true });
   await run('write_answer', { chat: direct.chat, text: mac.token });

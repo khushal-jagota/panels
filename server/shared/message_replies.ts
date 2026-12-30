@@ -1,4 +1,5 @@
 export const IMESSAGE = 'imessage';
+export const FILE_ACCEPTED = 'Messages took the file. Delivery is not confirmed.';
 export const PERSONAL_WHATSAPP = 'whatsapp_personal';
 export const WRITE_ANSWER = 'write_answer';
 

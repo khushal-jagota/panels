@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { lstat, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { build_messages_helper, helperId, helperName } from '../build.ts';
@@ -17,6 +18,18 @@ const root = await mkdtemp(join(tmpdir(), 'messages-proof-'));
 const trial = await mkdtemp(join(root, 'messages-trial-'));
 const children = new OneShotChildren();
 try {
+  const test = join(root, 'outbox');
+  const home = await mkdtemp(join(root, 'invented-'));
+  await run([
+    '/usr/bin/clang',
+    fileURLToPath(new URL('./outbox.c', import.meta.url)),
+    '-lsqlite3',
+    '-o',
+    test,
+  ]);
+  await run([test, home, 'prepare']);
+  await run([test, home, 'cleanup']);
+  console.log('The attachment check passed across two processes.');
   const normal = await build_messages_helper(root, '-', run);
   const marker = join(root, 'other-installation');
   await writeFile(marker, 'untouched', { flag: 'wx' });

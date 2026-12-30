@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { IMESSAGE, WRITE_ANSWER } from '../../shared/message_replies.ts';
+import { FILE_ACCEPTED, IMESSAGE, WRITE_ANSWER } from '../../shared/message_replies.ts';
 import { failed, NO_ANSWER, NO_ANSWER_MESSAGE, type ActionResult } from '../contracts.ts';
 import type { AccountRow } from '../accounts/data.ts';
 import type { FieldsEntered, WaysToSignIn } from '../accounts/ways/contracts.ts';
@@ -26,7 +26,7 @@ export const mac_tools = message_tools
       fields.text = { type: 'string', description: 'Exact text. Omit when sending a file.' };
       description =
         'Send text or one file using the chat’s current service (iMessage, SMS or RCS). ' +
-        'If the result is unknown, check the chat before any new send. ' +
+        'File acceptance does not confirm delivery. Never retry automatically. Check the chat if the result is unknown. ' +
         no_quote;
     }
     if (t.tool === 'open_media')
@@ -167,7 +167,11 @@ export class IMessages implements WaysToSignIn {
           file?.bytes,
         );
         if (body.error) return failed('unavailable', body.error);
-        if (body.outcome === 'sent') return { state: 'done', result: { sent: true } };
+        if (body.outcome === 'sent')
+          return {
+            state: 'done',
+            result: file ? { accepted: true, message: FILE_ACCEPTED } : { sent: true },
+          };
       } catch {
         /* The Mac can lose contact after sending. */
       }
