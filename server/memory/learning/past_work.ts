@@ -56,7 +56,8 @@ export class PastWork {
   #busy: string | null = null;
   #preparing: 'adding' | 'removing' | null = null;
   #failed = false;
-  readonly #stop = new AbortController();
+  #closed = false;
+  #stop = new AbortController();
   constructor(options: Options) {
     this.#o = options;
     this.#pages = new LearnedPages(options.memory);
@@ -202,7 +203,7 @@ export class PastWork {
     const s = this.view().find((row) => row.id === id);
     require_that(
       s &&
-        !this.#stop.signal.aborted &&
+        !this.#closed &&
         !this.#job &&
         this.#o.memory.ready &&
         (!this.#o.memory.importing || this.#busy === id),
@@ -215,6 +216,10 @@ export class PastWork {
     this.#start(s);
   }
   stop() {
+    this.#closed = true;
+    this.#pause();
+  }
+  #pause() {
     this.#stop.abort();
     // A shutdown can arrive while filing drains or the backup runs.
     if (!this.#preparing || !this.#busy) return;
@@ -238,6 +243,8 @@ export class PastWork {
   }
   #start(s: PastLoad) {
     const { memory, announce } = this.#o;
+    this.#stop = new AbortController();
+    memory.pause_import = () => this.#pause();
     this.#busy = s.id;
     this.#preparing = running(s) ? null : s.state === 'ready' ? 'adding' : 'removing';
     memory.importing = true;
@@ -245,11 +252,12 @@ export class PastWork {
     memory.import_read_only = false;
     this.#job = this.#apply(s)
       .catch(() => {
-        if (this.#stop.signal.aborted) return;
+        if (this.#closed) return;
         this.#failed = true;
-        memory.import_read_only = running(s);
+        memory.import_read_only = running(s) || this.#stop.signal.aborted;
       })
       .finally(() => {
+        delete memory.pause_import;
         this.#job = null;
         this.#preparing = null;
         memory.importing = memory.import_read_only;

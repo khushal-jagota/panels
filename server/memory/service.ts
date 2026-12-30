@@ -185,6 +185,7 @@ export class MemoryService {
   }
   importing = false;
   import_read_only = false;
+  pause_import?: () => void;
   get import_limit() {
     return this.#state?.first_on ?? this.#state?.on_since;
   }
@@ -204,14 +205,17 @@ export class MemoryService {
       }),
     };
     if (search_key) await search.check(search_key);
-    if (this.importing)
-      throw new PlannerError('validation', 'Wait for the memory to finish adding past work.');
     const before = this.#choices;
+    if (this.importing && !this.import_read_only && others.enabled !== false && before?.enabled)
+      throw new PlannerError('validation', 'Wait for the memory to finish adding past work.');
     const choices: MemoryChoices = { ...(before ?? FIRST_CHOICES), ...others, ...models };
     this.#setup_problem = null;
     folder.write_choices(choices);
     this.#failed_downloads = 0;
-    if (!choices.enabled) this.#getting_programs.abort(new Error('The memory was turned off'));
+    if (!choices.enabled) {
+      this.pause_import?.();
+      this.#getting_programs.abort(new Error('The memory was turned off'));
+    }
     const plan_again =
       choices.enabled &&
       (!before?.enabled ||
@@ -567,10 +571,17 @@ export class MemoryService {
       this.#options.announce();
     }
     const choices = this.#choices;
-    if (this.importing || this.#closed || !choices?.enabled || this.#night !== null) return;
+    if (
+      (this.importing && !this.import_read_only) ||
+      this.#closed ||
+      !choices?.enabled ||
+      this.#night !== null
+    )
+      return;
     const { activity } = this.#options.brain;
     if (activity === 'off' && !this.#may_download()) return;
     if (activity === 'off' || this.#models_are_missing) return this.#apply();
+    if (this.importing) return;
     const next = this.#state?.next_night;
     if (activity !== 'on' || !next) return;
     if (night_is_due(next, this.#local_time(choices), !this.#options.agents_work()))
@@ -769,7 +780,8 @@ export class MemoryService {
     if (!is_on()) return;
     this.#set_source_state(source, state);
     const choices = this.#choices;
-    if (state.kind === 'away' || (choices?.enabled && brain.activity !== 'on')) return;
+    if (this.importing || state.kind === 'away' || (choices?.enabled && brain.activity !== 'on'))
+      return;
     this.#looked_at.set(source, now().getTime());
     if (state.kind !== 'ready' || !choices?.enabled) return;
     try {

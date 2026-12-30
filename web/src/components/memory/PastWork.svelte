@@ -15,7 +15,7 @@
     const text = [s.checked_by + " checked for private words on " + checked + "."];
     if (s.already) text.push(s.already === 1 ? "One piece was left out because the memory already has it." : s.already + " pieces were left out because the memory already has them.");
     if (s.deferred) text.push(s.deferred + " left out because work is newer or a page is gone.");
-    if (s.failed) text.push(busy ? "The memory could not take the work back. It is open for reading only. Try again to finish." : "The backup or check failed. Nothing changed.");
+    if (s.failed) text.push(busy ? "The work stopped. The memory is open for reading only. Try again to finish." : "The backup or check failed. Nothing changed.");
     else if (s.state === "ready" || s.state === "adding" || s.state === "removing") text.push("The memory will pause for a few minutes. Your staff can keep working.");
     else if (s.state === "added") text.push("Take back leaves changed pages and the notes their remarks need. History and backups stay.");
     else if (s.state === "reversed") text.push("The memory tried twice, then took the additions back. You can use it again.");
