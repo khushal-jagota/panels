@@ -269,9 +269,10 @@ test('replay joins live publication without a hole and bounded views and page co
     const names_read = () =>
       vi.mocked(readFile).mock.calls.map(([file]) => String(file).split('/').at(-1));
     const kept = await vi.waitFor(keep('films.html'), { timeout: 20_000 });
-    expect(names_read().filter((name) => name?.endsWith('.mp4'))).toEqual(films.slice(0, 3));
+    expect(names_read().filter((name) => name?.endsWith('.mp4'))).toEqual([]);
+    expect(kept.match(/src="panels-film:/g)).toHaveLength(4);
     // A small file after the large ones still fits.
-    expect(kept.match(/src="data:/g)).toHaveLength(4);
+    expect(kept.match(/src="data:/g)).toHaveLength(1);
     keep('huge.html');
     // Only the last page misses a file that can still come, so only it gets a new try.
     await vi.waitFor(keep('late.html'));

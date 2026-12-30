@@ -64,7 +64,7 @@ extension APIClient {
                 var html = try await readHTML(url)
                 html.access = access?.version
                 let data = try html.saved
-                await saveCopy(data, id, address)
+                if html.films.isEmpty { await saveCopy(data, id, address) }
                 return data
             } catch {
                 guard let saved else { throw error }
@@ -97,16 +97,27 @@ extension APIClient {
 
     /// The address itself opens a whole page. This query gives the HTML of the author, in pieces.
     private func readHTML(_ url: URL) async throws -> FiledHTML {
-        struct Piece: Decodable { let base64: Data; let size: Int; let closed: Bool? }
+        struct Films: Decodable { let urls: [String: String] }
+        struct Piece: Decodable { let base64: Data; let size: Int; let closed: Bool?; let films: Films? }
+        var urls: [String: String] = [:]
         var html = Data(), size = 1, isClosed = false
         while html.count < size {
-            let piece = try Self.decoder().decode(Piece.self, from: await cardData(url.appending(queryItems: [.init(name: "panels_file_part", value: String(html.count))])))
+            let piece = try Self.decoder().decode(Piece.self, from: await cardData(url.appending(queryItems: [.init(name: "page_films", value: "1"), .init(name: "panels_file_part", value: String(html.count))])))
             guard !piece.base64.isEmpty || piece.size == html.count else { throw URLError(.cannotDecodeContentData) }
+            if html.isEmpty { urls = piece.films?.urls ?? [:] }
             html += piece.base64
             size = piece.size
             if piece.closed == true { isClosed = true }
         }
-        return FiledHTML(text: String(decoding: html, as: UTF8.self), isClosed: isClosed)
+        var page = FiledHTML(text: String(decoding: html, as: UTF8.self), isClosed: isClosed)
+        for (marker, address) in urls {
+            guard let film = URL(string: address), film.scheme == url.scheme, film.host() == url.host(), film.port == url.port,
+                  film.user == nil, film.password == nil, film.query == nil, film.fragment == nil,
+                  film.path.wholeMatch(of: /\/files\/page-films\/[a-f0-9-]{36}\/[a-f0-9-]{36}/) != nil else { throw URLError(.badURL) }
+            page.text = page.text.replacingOccurrences(of: marker, with: address)
+            page.films.append(address)
+        }
+        return page
     }
 }
 

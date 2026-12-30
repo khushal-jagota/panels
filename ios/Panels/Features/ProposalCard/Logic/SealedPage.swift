@@ -66,20 +66,21 @@ struct SealedPage: Sendable {
     var saysLeftOut = ""
     var withoutScripts = ""
 
-    func frame(_ html: String, theme: Theme, holds: Holds, isClosed: Bool = false) -> String {
+    func frame(_ html: String, theme: Theme, holds: Holds, isClosed: Bool = false, films: [String] = []) -> String {
+        let media = films.isEmpty ? "" : "; media-src data: blob: " + (isClosed ? "" : "https: ") + films.joined(separator: " ")
         let nonce = UUID().uuidString
         let mark = switch holds { case .part: " data-panels-parts"; case .design: " data-panels-design data-panels-parts"; case .page: " data-panels-page" }
-        return "<!doctype html><html\(mark)><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(isClosed ? Self.closedPolicy(nonce) : Self.policy)\"><meta name=\"viewport\" content=\"width=device-width\">"
+        return "<!doctype html><html\(mark)><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(isClosed ? Self.closedPolicy(nonce) : Self.policy)\(media)\"><meta name=\"viewport\" content=\"width=device-width\">"
             + "<style id=\"panels-theme\">\(theme.css(wholePage: holds == .page))</style><style>@layer panels{\(holds == .page ? Self.wholePageCSS : baseCSS)}</style>"
             + (isClosed ? "<script nonce=\"\(nonce)\">\(saysLeftOut)\n\(script)</script><body data-page=\"\(escapedHTML(html))\"><script nonce=\"\(nonce)\">\(withoutScripts)</script>"
                 : "<script>\(script)</script>\(html)")
     }
 
     /// The pictures of a design are in its text, so this runs away from the main thread.
-    func document(_ html: String, title: String, theme: Theme, holds: Holds, isClosed: Bool = false) async -> String {
+    func document(_ html: String, title: String, theme: Theme, holds: Holds, isClosed: Bool = false, films: [String] = []) async -> String {
         "<!doctype html><html style=\"color-scheme:\(theme.scheme)\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,user-scalable=no\">"
             + "<style>html,body{margin:0;height:100%;background:transparent}iframe{display:block;width:100%;height:100%;border:0;background:transparent}</style>"
-            + "<iframe title=\"\(escapedHTML(title))\" sandbox=\"\(Self.seal)\" srcdoc=\"\(escapedHTML(frame(html, theme: theme, holds: holds, isClosed: isClosed)))\"></iframe>"
+            + "<iframe title=\"\(escapedHTML(title))\" sandbox=\"\(Self.seal)\" srcdoc=\"\(escapedHTML(frame(html, theme: theme, holds: holds, isClosed: isClosed, films: films)))\"></iframe>"
     }
 
     /// Why a closed page does not show all of itself.
@@ -228,10 +229,14 @@ struct SealedPage: Sendable {
     }
 
     /// The home knows this iPhone by its network, so the web view may send it nothing, not even a read.
-    static func blockList(home: URL, isClosed: Bool = false) -> String {
+    static func blockList(home: URL, isClosed: Bool = false, films: [String] = []) -> String {
         let name = host(home).map { $0.isLetter || $0.isNumber || $0 == "-" ? String($0) : "[\($0)]" }.joined()
         let rule: [String: Any] = ["trigger": ["url-filter": isClosed ? "^[a-z]+://" : "^[a-z]+://([^/@]*@)?\(name)[.]?[:/]"], "action": ["type": "block"]]
-        return String(decoding: try! JSONSerialization.data(withJSONObject: [rule]), as: UTF8.self)
+        let exceptions: [[String: Any]] = films.map { film in
+            let exact = film.replacingOccurrences(of: ".", with: "[.]")
+            return ["trigger": ["url-filter": "^\(exact)$", "url-filter-is-case-sensitive": true, "resource-type": ["media"]], "action": ["type": "ignore-previous-rules"]]
+        }
+        return String(decoding: try! JSONSerialization.data(withJSONObject: [rule] + exceptions), as: UTF8.self)
     }
 
     static func host(_ url: URL) -> String {

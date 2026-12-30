@@ -43,7 +43,9 @@ struct CardDesignSource {
             }
             filled = filled.replacingOccurrences(of: picture.name, with: picture.data)
         }
-        return FiledHTML(text: "<style>\(cardCSS)</style>\(filled)", isClosed: isClosed)
+        var result = FiledHTML(text: "<style>\(cardCSS)</style>\(filled)", isClosed: isClosed)
+        result.films = filed.films + pages.values.flatMap(\.films)
+        return result
     }
 
     private static func each<Found>(_ parts: [ProposalPart], _ values: [String: PageJSON], _ find: (ProposalPart, PageJSON) -> [Found]) -> [Found] {
