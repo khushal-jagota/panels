@@ -4,7 +4,7 @@ Regular Staff can remember how the User judges work, so that agents do not make 
 
 It learns from finished work. The next Workers get better guidance from it, and nobody has to do anything.
 
-**It is hidden for now.** `server/memory/shown.ts` is the one switch. While it is hidden, the server makes no memory, so nothing starts, the paths under `/api/memory` are not there, and no part of the memory runs. `/api/meta` tells the web app, which then leaves out the page and its row in Settings, the setup and its card in the sidebar, the card in Review, "Learn from this account", "Use the memory" in the menu of a Ticket, and the versions of a Worker type. `panels memory` is not in the help, but it works in a test home. The homes of agents keep [their request for lists of problems](environments.md#ticket-scratch). To show it to everyone, set `SHOWN_TO_EVERYONE` to `true`. A test home shows it with `PLAN_SHOW_SELF_IMPROVING_STAFF=1` in the environment of its server.
+Every home shows the page in Settings. An update keeps a saved choice.
 
 ## How it learns
 

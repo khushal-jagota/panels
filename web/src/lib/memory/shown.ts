@@ -1,4 +1,4 @@
 import { writable } from "svelte/store";
 
-/** If this home shows self-improving staff. The server decides (`server/memory/shown.ts`). Null until it answers. */
+/** Older homes can lack the memory API. Wait for the home to report support. */
 export const selfImprovingStaffIsShown = writable<boolean | null>(null);
