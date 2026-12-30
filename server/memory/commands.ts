@@ -1,5 +1,5 @@
 /**
- * The commands of GBrain that somebody looked at. A new GBrain gives an agent nothing new by itself.
+ * The commands of GBrain that somebody looked at. The package proof checks these names before an upgrade.
  * `package_proof.ts` compares these lists with the real GBrain, and `ops/runbooks/gbrain-update.md`
  * says what to look for.
  */
@@ -20,9 +20,37 @@ export const MEMORY_AGENT_COMMANDS = [
   ...['add_link', 'add_tag', 'add_timeline_entry', 'remember', 'takes_add', 'takes_update'],
   ...['delete_page', 'revert_version'],
 ];
-/** For every agent. */
+/** Snapshot of the ordinary login with skill reading and advice enabled. */
 export const AGENT_COMMANDS: readonly string[] = [
   ...MEMORY_AGENT_COMMANDS,
+  'search_by_image',
+  'advisor',
+  'action_propose',
+  'confirm_memory',
+  'extract_entities',
+  'extract_facts',
+  'forget_fact',
+  'household_add',
+  'household_mark',
+  'learned_keep',
+  'learned_undo',
+  'log_action',
+  'log_ingest',
+  'loops_close',
+  'loops_mute',
+  'loops_unmute',
+  'memory_propose',
+  'memory_write',
+  'mute_notice',
+  'onboarding_off',
+  'ontology_propose',
+  'policy_reserve',
+  'promote_guest_note',
+  'propose_decide',
+  'questions_pin',
+  'questions_refresh',
+  'questions_unpin',
+  'rate_answer',
   ...[
     'correct',
     'forget',
@@ -55,34 +83,4 @@ export const AGENT_COMMANDS: readonly string[] = [
   ...['schema_review_orphans', 'library_list'],
   ...['library_cite', 'open_loops', 'household_due', 'at_risk', 'questions_list'],
   ...['questions_status', 'learned', 'onboarding_status', 'propose_jobs', 'task_context'],
-];
-/** Known commands outside the operations exposed by this app. */
-export const REFUSED_COMMANDS: readonly string[] = [
-  'search_by_image',
-  'action_propose',
-  'confirm_memory',
-  'extract_entities',
-  'extract_facts',
-  'forget_fact',
-  'household_add',
-  'household_mark',
-  'learned_keep',
-  'learned_undo',
-  'log_action',
-  'log_ingest',
-  'loops_close',
-  'loops_mute',
-  'loops_unmute',
-  'memory_propose',
-  'memory_write',
-  'mute_notice',
-  'onboarding_off',
-  'ontology_propose',
-  'policy_reserve',
-  'promote_guest_note',
-  'propose_decide',
-  'questions_pin',
-  'questions_refresh',
-  'questions_unpin',
-  'rate_answer',
 ];

@@ -190,9 +190,15 @@ test('a program that ends starts again, and the memory works without a model', a
     expect(text).toBe('search Bearer gbrain_token');
   };
   await answers();
-  expect((await brain.commands()).map(({ name }) => name)).toEqual(['search']);
-  for (const name of ['search_by_image', 'new_in_gbrain'])
-    await expect(brain.use(name, {})).rejects.toThrow('no such command');
+  expect((await brain.commands()).map(({ name }) => name)).toEqual([
+    'search',
+    'search_by_image',
+    'new_in_gbrain',
+  ]);
+  expect((await brain.use('search_by_image', { image_data: 'YWJj' })).text).toContain(
+    'client_id=gbrain_agents',
+  );
+  await expect(brain.use('sources_add', {})).rejects.toThrow('no such command');
   const recorded = () =>
     JSON.parse(readFileSync(join(folder.root, 'processes.json'), 'utf8')) as {
       processes: [number, string][];

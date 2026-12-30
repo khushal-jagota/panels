@@ -34,7 +34,7 @@ const at = (path: string) => import(join(app, 'server', path));
 const { memory_backup } = await at('memory/backup.ts');
 const { stage_database_copy, create_database_backup } = await at('environments/backup/capture.ts');
 const { createDatabase, holdDatabaseSnapshot } = await at('core/database/index.ts');
-const { AGENT_COMMANDS, REFUSED_COMMANDS } = await at('memory/commands.ts');
+const { AGENT_COMMANDS } = await at('memory/commands.ts');
 const { GBrainClient } = await at('memory/brain/client.ts');
 const { issue_launch_token } = await at('agent_identity/data.ts');
 const t0 = Date.now();
@@ -599,10 +599,11 @@ const { commands } = await send(m, 'GET', '/memory/commands', undefined, m.worke
 note(
   'The commands and skills of GBrain',
   commands.length === AGENT_COMMANDS.length &&
+    commands.some(({ name }: { name: string }) => name === 'search_by_image') &&
     (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
   `${commands.length} commands`,
 );
-/** All that the login of the agents can run in GBrain itself, also what our server refuses. */
+/** All that the login of the agents can run in GBrain itself, with skills and advice on. */
 const in_gbrain = async (h: Home): Promise<string[]> => {
   const { processes } = JSON.parse(readFileSync(join(h.memory, 'processes.json'), 'utf8'));
   const lines = processes.map(([pid]: [number]) =>
@@ -614,14 +615,14 @@ const in_gbrain = async (h: Home): Promise<string[]> => {
   return seen.map(({ name }: { name: string }) => name);
 };
 const seen = await in_gbrain(m);
-const known = [...AGENT_COMMANDS, ...REFUSED_COMMANDS];
+const known: readonly string[] = AGENT_COMMANDS;
 const not_known = seen.filter((name) => !known.includes(name));
 const gone = known.filter((name) => !seen.includes(name));
 note('Somebody looked at each command of GBrain', not_known.length === 0, not_known);
 note('GBrain still has each command of the lists', gone.length === 0, gone);
 note(
   'A Worker cannot use a refused command',
-  await use(m, REFUSED_COMMANDS[0], {}).then(
+  await use(m, 'sources_add', {}).then(
     () => false,
     (error: Error) => error.message.includes('There is no such command'),
   ),

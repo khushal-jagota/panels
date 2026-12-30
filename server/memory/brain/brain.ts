@@ -23,7 +23,6 @@ import type {
   SearchAccess,
   Talk,
 } from '../contracts.ts';
-import { AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
 import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
@@ -192,19 +191,21 @@ export class Brain {
     await this.#stop_programs(PROGRAMS_STOP_SECONDS);
     this.#set_activity('off');
   }
-  /** The commands for all who are not the memory itself, of those that somebody looked at. */
+  /** GBrain lists the commands of the ordinary agent login with its current settings. */
   async commands(): Promise<readonly MemoryCommandDescription[]> {
     const { agents_client, stopping } = this.#ready();
-    const commands = await agents_client.commands(stopping.signal);
-    return commands.filter((command) => AGENT_COMMANDS.includes(command.name));
+    return agents_client.commands(stopping.signal);
   }
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { agents_client, stopping } = this.#ready();
-    if (!AGENT_COMMANDS.includes(name))
+    if (!(await this.commands()).some((command) => command.name === name))
       throw new PlannerError('not_found', 'There is no such command');
+    const answer = await agents_client.use(name, input, stopping.signal);
     // GBrain's shared catalog need not publish the skills that ship with the program.
     if (
       name === 'get_skill' &&
+      answer.is_error &&
+      answer.text.includes('skill_not_found') &&
       input &&
       typeof input === 'object' &&
       'name' in input &&
@@ -218,7 +219,7 @@ export class Brain {
       );
       return { text, is_error: false, notices: [] };
     }
-    return agents_client.use(name, input, stopping.signal);
+    return answer;
   }
   /** On every page. */
   async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
@@ -507,6 +508,8 @@ export class Brain {
     const wanted: Record<string, string> = {
       'memory.auto_writeback': settings.saves_during_chat ? 'salient' : 'off',
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
+      'mcp.publish_skills': 'true',
+      'mcp.publish_advisor': 'true',
       'cycle.propose_takes.types': JSON.stringify(CLAIM_PAGE_TYPES),
       'agent.use_gateway_loop': 'true',
       'dream.patterns.enabled': 'true',
