@@ -27,8 +27,8 @@ const CHOICES: WantedChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
-  publish_skills: false,
-  publish_advisor: false,
+  publish_skills: true,
+  publish_advisor: true,
 };
 // Risk: the night starts while agents work, never starts, or starts without a model.
 // Risk: claims stay in Review after the switch is off, or a failed answer loses its claim.
@@ -298,12 +298,19 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
       })
       .then((brought) => brought?.text ?? null);
   const all = () => Promise.all([brings('start'), brings('after_compaction'), brings('message')]);
-  const { brings_at_start: _start, brings_with_messages: _messages, ...saved } = CHOICES;
+  const {
+    brings_at_start: _start,
+    brings_with_messages: _messages,
+    publish_skills: _skills,
+    publish_advisor: _advice,
+    ...saved
+  } = CHOICES;
   const choose = (change: Partial<MemoryChoices>) =>
     folder.write_choices({ ...saved, ...change } as MemoryChoices);
   try {
     // Saved before the switches were there.
     choose({});
+    expect(folder.read_choices()).toMatchObject({ publish_skills: true, publish_advisor: true });
     expect(await all()).toEqual(['cards', 'cards', 'pages']);
     memory.importing = true;
     expect(await all()).toEqual([null, null, null]);

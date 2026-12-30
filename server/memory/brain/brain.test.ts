@@ -69,12 +69,17 @@ case "$name $1" in
       for await (const part of request) body += part;
       if (request.url === "/token") return response.end(JSON.stringify({ access_token: body, expires_in: 60 }));
       const tools = ["search", "search_by_image", "new_in_gbrain"].map((name) => ({ name }));
-      if (body && JSON.parse(body).method === "tools/list") return response.end(JSON.stringify({ result: { tools } }));
+      if (body && JSON.parse(body).method === "tools/list") {
+        require("fs").appendFileSync(process.argv[2], "tools/list\\n");
+        return response.end(JSON.stringify({ result: { tools } }));
+      }
       const command=body&&JSON.parse(body).params.name;
+      if (command === "get_skill" && JSON.parse(body).params.arguments.name === "ingest" && request.headers.authorization === "Bearer gbrain_token")
+        return response.end(JSON.stringify({ result: { content: [{ type: "text", text: "How to file." }] } }));
       const text = command==="get_page"? JSON.stringify({slug:"projects/weather",content:"[Original](/files/memory/projects/weather/"+"a".repeat(64)+".png)"}): command + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
-  ' "$4" ;;
+  ' "$4" "$MARKS/calls" ;;
 esac
 `;
 const SETTINGS = {
@@ -87,8 +92,8 @@ const SETTINGS = {
   search: null,
   answers: { address: 'http://127.0.0.1:1/v1', key: 'key' },
   suggests_claims: false,
-  publish_skills: false,
-  publish_advisor: false,
+  publish_skills: true,
+  publish_advisor: true,
 };
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -296,16 +301,23 @@ test('a reading adds its source once, and a stop ends it', async () => {
   ]);
   expect(nights()).toEqual(['gbrain dream --source default --json']);
   for (const name of ['publish_skills', 'publish_advisor'])
-    expect(calls()).toContain('gbrain config set mcp.' + name + ' false');
+    expect(calls()).toContain('gbrain config set mcp.' + name + ' true');
+  const skill = await brain.use_for_learning('get_skill', { name: 'ingest' });
+  expect(skill.text).toContain('How to file.');
+  await Promise.all([brain.commands(), brain.use('search', {})]);
+  const lists = () => calls().filter((call) => call === 'tools/list');
+  expect(lists()).toHaveLength(1);
   await brain.run({
     ...SETTINGS,
     suggests_claims: true,
-    publish_skills: true,
-    publish_advisor: true,
+    publish_skills: false,
+    publish_advisor: false,
     models: { ...SETTINGS.models, deep: { name: 'deep' } },
   });
   for (const name of ['publish_skills', 'publish_advisor'])
-    expect(calls()).toContain('gbrain config set mcp.' + name + ' true');
+    expect(calls()).toContain('gbrain config set mcp.' + name + ' false');
+  await brain.use('search', {});
+  expect(lists()).toHaveLength(2);
   expect(calls()).toContain('gbrain config set models.tier.deep litellm:deep');
   await brain.night();
   expect(nights().slice(2)).toEqual(

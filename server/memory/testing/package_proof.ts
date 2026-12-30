@@ -206,8 +206,6 @@ const use = (h: Home, name: string, input: unknown) =>
 const choices = {
   enabled: true,
   only_my_taste: false,
-  publish_skills: true,
-  publish_advisor: true,
   notes_model: { backend_key: 'claude', model_id: null },
   memory_model: { backend_key: 'claude', model_id: null },
   days_between_nights: 1,
@@ -421,6 +419,11 @@ const text_from_outside = async () => {
   try {
     front.start();
     await until(async () => (await front.view()).activity === 'on', 90);
+    const ingest = await front.use_for_learning('get_skill', { name: 'ingest' });
+    note(
+      'The default filing login reads ingest',
+      !ingest.is_error && !!JSON.parse(ingest.text).body,
+    );
     const outside = (title: string, text: string) => ({
       ...{ slug: `mail/${title.toLowerCase().replace(' ', '-')}`, type: 'note', title },
       ...{ date: day(0), text },

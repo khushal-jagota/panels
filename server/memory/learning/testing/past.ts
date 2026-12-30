@@ -335,8 +335,8 @@ async function stop_during_load(undo: boolean) {
     days_between_nights: 1,
     only_my_taste: false,
     suggests_claims: false,
-    publish_skills: false,
-    publish_advisor: false,
+    publish_skills: true,
+    publish_advisor: true,
     brings_at_start: true,
     brings_with_messages: true,
   });

@@ -9,6 +9,9 @@
 
   let { use, view, error = null, onchoose }: { use: ModelUse; view: MemoryView; error?: string | null; onchoose: (chosen: ModelChoice) => void } = $props();
   const label = $derived(({ notes: "Notes", memory: "Memory", deep: "Deep analysis", subagent: "Subagents" })[use]);
+  const description = $derived(use === "deep"
+    ? "Updates pinned answers. With no updates, it uses 0 tokens a night. Each update takes an estimated 8,000 input tokens and up to 8,192 output tokens."
+    : use === "subagent" ? "Handles tasks that do not name a model. A normal night assigns its own models, so this uses 0 tokens." : undefined);
   const backends = createQuery(() => queries.backends());
   const drivers = createQuery(() => queries.drivers());
   const cards = $derived((backends.data ?? []).filter(card => view.agents.some(agent => agent.backend_key === card.backend_key)));
@@ -23,7 +26,7 @@
   };
 </script>
 
-<SettingsRow {label} rowId={`memory:${use}`} {error}>
+<SettingsRow {label} {description} rowId={`memory:${use}`} {error}>
   {#snippet control()}
     <div class="control">
       <UnifiedModelPicker view={face(shown, shown === chosen?.backend_key ? model : null)} triggerView={face(chosen?.backend_key ?? null, model)} snapshots={cards}

@@ -149,8 +149,8 @@
           {#snippet control()}<ChoiceMenu label="How often the night runs" variant="ghost" options={NIGHT_INTERVALS.map(days => ({ value: String(days), label: INTERVALS[days] }))}
             value={String(choices.days_between_nights)} onchange={value => void chooseInterval(value)} />{/snippet}
         </SettingsRow>
-        <SettingsSwitchRow label="GBrain skills" description="Let your staff list and read the skills in the memory." rowId="memory:skills" checked={choices.publish_skills} save={publish_skills => save({ publish_skills })} />
-        <SettingsSwitchRow label="GBrain advice" description="Let your staff ask GBrain how to improve the memory setup." rowId="memory:advisor" checked={choices.publish_advisor} save={publish_advisor => save({ publish_advisor })} />
+        <SettingsSwitchRow label="Memory skills" description="Let your staff read memory skills. Filing still works when this is off." rowId="memory:skills" checked={choices.publish_skills} save={publish_skills => save({ publish_skills })} />
+        <SettingsSwitchRow label="Setup advice" description="Let your staff ask how to improve the memory setup." rowId="memory:advisor" checked={choices.publish_advisor} save={publish_advisor => save({ publish_advisor })} />
         <SettingsSwitchRow label="Suggest claims" description="After each night it lists who believes what, and how sure they are. A claim counts only after you accept it in Review. Uses more tokens." rowId="memory:claims" checked={choices.suggests_claims} save={suggests_claims => save({ suggests_claims })} />
         {#if choices.enabled}<LessonsNotUsed />{/if}
       </SettingsSection>

@@ -190,8 +190,8 @@ test('the newest model is found by its version, and each of two agents answers f
 // Risk: the agents share one address, and one request changes the answer to the next one.
 test('an agent that works in the memory has only the commands and the skills', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
-  mkdirSync(join(folder, 'skills'));
-  writeFileSync(join(folder, 'skills/ingest.md'), 'How to file.');
+  mkdirSync(join(folder, 'skills/ingest'), { recursive: true });
+  writeFileSync(join(folder, 'skills/ingest/SKILL.md'), 'How to file.');
   writeFileSync(join(folder, 'secret'), 'A secret.');
   const turns: object[] = [];
   let given: AgentQuestion['tools'];
@@ -282,7 +282,7 @@ test('an agent that works in the memory has only the commands and the skills', a
         },
       }),
     ).toEqual(ok('@fern fern@example.org https://example.org/@fern'));
-    expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
+    expect(await call('read_skill', { path: 'skills/ingest/SKILL.md' })).toEqual(ok('How to file.'));
     expect(await call('read_skill', { path: 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' })).toMatchObject(
       ok(expect.stringContaining('Compiled Truth + Timeline')),
     );
@@ -312,7 +312,7 @@ test('an agent that works in the memory has only the commands and the skills', a
     cut.destroy();
     const [answer] = (await once(await send('words', 5), 'data')) as [Buffer];
     expect(answer.toString()).toContain(' 500 ');
-    expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
+    expect(await call('read_skill', { path: 'skills/ingest/SKILL.md' })).toEqual(ok('How to file.'));
     finish.resolve();
     await Promise.all([running, ...batch]);
     expect(peak).toBe(4);

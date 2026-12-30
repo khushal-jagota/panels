@@ -97,8 +97,8 @@ const FIRST_CHOICES: MemoryChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
-  publish_skills: false,
-  publish_advisor: false,
+  publish_skills: true,
+  publish_advisor: true,
   setup_step: 'memory',
 };
 const model_choices = ({

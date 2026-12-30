@@ -58,7 +58,15 @@ export class GBrainClient {
       throw new Error(answer.error?.message ?? `GBrain answered with ${response.status}`);
     return answer.result;
   }
-  async commands(signal?: AbortSignal): Promise<readonly MemoryCommandDescription[]> {
+  // A settings change that restarts GBrain creates a new client for each login.
+  #commands?: Promise<readonly MemoryCommandDescription[]>;
+  commands(signal?: AbortSignal): Promise<readonly MemoryCommandDescription[]> {
+    return (this.#commands ??= this.#list(signal).catch((error) => {
+      this.#commands = undefined;
+      throw error;
+    }));
+  }
+  async #list(signal?: AbortSignal): Promise<readonly MemoryCommandDescription[]> {
     const { tools } = await this.#call<{
       tools: { name: string; description?: string; inputSchema: unknown }[];
     }>('tools/list', {}, signal);

@@ -123,8 +123,8 @@ export class MemoryFolder {
           brings_at_start: true,
           brings_with_messages: true,
           suggests_claims: false,
-          publish_skills: false,
-          publish_advisor: false,
+          publish_skills: true,
+          publish_advisor: true,
         },
         ...saved,
       }
