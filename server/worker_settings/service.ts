@@ -404,7 +404,7 @@ function put_into_use(
   const next: StageDefinition = {
     ...rest,
     ...(learned ? { learned } : {}),
-    instructions: written.hard_facts ?? stage.instructions,
+    instructions: guidance_locked ? stage.instructions : (written.hard_facts ?? stage.instructions),
     review_questions: [...kept, ...others].slice(0, Math.max(MAX_LEARNED_QUESTIONS, kept.length)),
   };
   const saved = save_worker_type_definition(
