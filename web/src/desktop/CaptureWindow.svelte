@@ -72,7 +72,7 @@
     <button class="receipt" type="button" onclick={cancel}>{receipt}</button>
   {:else}
     {#if source}
-      <PointSurface src={source} outside locked={busy} onpicture={review} {cancel} />
+      <PointSurface src={source} outside locked={busy} onpicture={review} resume={() => message.focus()} {cancel} />
     {/if}
     {#if png}
       <section aria-label="Show a Worker">
@@ -85,7 +85,7 @@
             oninput={e => { search = e.currentTarget.value; index = 0; worker = undefined; }} onkeydown={pick} />
           {#if worker && !open}<small>{worker.manager}</small>{/if}
           {#if open}
-            <div class="choices" id="choices" role="listbox" aria-label="Workers">
+            <div class="capture-workers" id="choices" role="listbox" aria-label="Workers">
               {#each matches as w, i}
                 <button type="button" role="option" aria-selected={i === index} id={"choice-"+i} tabindex="-1"
                   onmousedown={e => e.preventDefault()} onclick={() => choose(w)}>
@@ -105,7 +105,7 @@
               e.preventDefault();
               if (!e.repeat) { if (!worker) to.focus(); else void send(); }
             }}></textarea>
-          <button type="button" class="send" disabled={busy || !worker} onclick={send}>{busy ? "Sending…" : "Send ↵"}</button>
+          <button type="button" class="capture-send" disabled={busy || !worker} onclick={send}>{busy ? "Sending…" : "Send ↵"}</button>
         </div>
       </section>
     {/if}
@@ -116,23 +116,23 @@
 <style>
   main { position:fixed; inset:0; display:flex; flex-direction:column; align-items:stretch; justify-content:center;
     padding:20px; font: 14px/1.4 system-ui; color:var(--text,#222); background:color-mix(in srgb,var(--surface-1,white) 92%,#456391); }
-  section, .choices, .receipt { color:inherit; background:var(--surface-1,white); border:1px solid #8884; box-shadow:0 6px 24px #121e3317; border-radius:18px; }
+  section, .capture-workers, .receipt { color:inherit; background:var(--surface-1,white); border:1px solid #8884; box-shadow:0 6px 24px #121e3317; border-radius:18px; }
   section,.receipt { width:min(600px,95%); align-self:center; padding:10px 16px; }
   .receipt { padding:20px; font:600 16px/1.4 system-ui; }
-  .to,.line,.choices button { display:flex; align-items:center; gap:12px; }
+  .to,.line,.capture-workers button { display:flex; align-items:center; gap:12px; }
   .to { position:relative; border-bottom:1px solid #8883; padding-bottom:6px; }
   label,small { opacity:.67; }
   input,textarea,button { border:0; font:inherit; background:transparent; color:inherit; }
   input,textarea { flex:1; min-width:0; padding:4px 0; outline:none; }
   .to:focus-within { border-color:#2059e9; }
-  .choices { position:absolute; bottom:100%; left:-6px; right:-6px; z-index:6; max-height:min(28vh,245px); overflow:auto; padding:6px; }
-  .choices button { width:100%; justify-content:space-between; padding:10px; text-align:left; border-radius:11px; }
-  .choices button[aria-selected=true],.choices button:hover { background:#467dff22; }
+  .capture-workers { position:absolute; bottom:100%; left:-6px; right:-6px; z-index:6; max-height:min(28vh,245px); overflow:auto; padding:6px; }
+  .capture-workers button { width:100%; justify-content:space-between; padding:10px; text-align:left; border-radius:11px; }
+  .capture-workers button[aria-selected=true] { background:#467dff22; }
   span,small { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
   small { flex:none; max-width:40%; }
   .line { padding-top:7px; align-items:flex-end; }
   textarea { resize:none; font-size:15px; }
-  .send { padding:9px 16px; background:#2059e9; border-radius:20px; color:white; font-weight:600; }
+  .capture-send { padding:9px 16px; background:#2059e9; border-radius:20px; color:white; font-weight:600; }
   button { cursor:pointer; }
   button:disabled { opacity:.5; cursor:default; }
   p { text-align:center; }

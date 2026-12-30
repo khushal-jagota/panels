@@ -1,11 +1,12 @@
 <script lang="ts">
   import { between, detector, renderPicture, type Box, type Point } from "../../lib/capture/picture";
 
-  let { src, outside = false, locked = false, onpicture, cancel, attach }: {
+  let { src, outside = false, locked = false, onpicture, resume, cancel, attach }: {
     src: string;
     outside?: boolean;
     locked?: boolean;
     onpicture: (png: string) => void;
+    resume?: () => void;
     cancel: () => void;
     attach?: () => void;
   } = $props();
@@ -21,6 +22,10 @@
   let drag = $state<{ id: number; anchor: Point; resize: boolean }>();
   let suggest: ReturnType<typeof detector> | undefined;
   const outline = $derived(hover ?? selection);
+  function toggleInspection() {
+    inspect = !inspect;
+    if (!inspect) resume?.();
+  }
   function point(event: PointerEvent): Point {
     const rect = image.getBoundingClientRect();
     return { x: (event.clientX - rect.x)*image.naturalWidth/rect.width,
@@ -88,14 +93,14 @@
       </div>
     {/if}
     {#if inspect}
-      <button type="button" class="inspect" onclick={() => inspect = false} title="Back to selection">
+      <button type="button" class="inspect" onclick={toggleInspection} title="Back to selection">
         <img src={thumbnail} alt="Exact attachment" />
       </button>
     {/if}
   </div>
-  <div class="tools">
+  <div class="capture-tools">
     {#if thumbnail}
-      <button class="peek" type="button" aria-label="Inspect attachment" aria-pressed={inspect} onclick={() => inspect = !inspect}>
+      <button class="peek" type="button" aria-label="Inspect attachment" aria-pressed={inspect} onclick={toggleInspection}>
         <img class="result" alt="What goes out" src={thumbnail} />
       </button>
       <div class="scope">
@@ -121,14 +126,12 @@
   i { position:absolute; width:8px; height:8px; border-radius:50%; border:1px solid white; background:#2059e9; }
   i:nth-child(odd) { left:-5px } i:nth-child(even) { right:-5px }
   i:nth-child(-n+2) { top:-5px } i:nth-child(n+3) { bottom:-5px }
-  .tools,.scope { display:flex; justify-content:center; align-items:center; gap:6px; }
-  .tools { min-height:50px; padding:6px; flex-wrap:wrap; }
+  .capture-tools,.scope { display:flex; justify-content:center; align-items:center; gap:6px; }
+  .capture-tools { min-height:50px; padding:6px; flex-wrap:wrap; }
   .scope { gap:0; border-radius:12px; padding:3px; background:color-mix(in srgb,currentColor 8%,transparent); }
   button { font:inherit; font-size:13px; white-space:nowrap; border:0; border-radius:9px; background:transparent; color:inherit; padding:7px 10px; cursor:pointer; }
-  button:hover { background:#8882; }
   button[aria-pressed=true] { background:var(--surface-1,white); box-shadow:0 1px 5px #0002; }
   .inspect { position:absolute; inset:0; background:var(--surface-1,white); cursor:zoom-out; }
-  .inspect:hover { background:var(--surface-1,white); }
   .stage .inspect img { cursor:zoom-out; }
   .peek { padding:2px; cursor:zoom-in; }
   .result { display:block; width:56px; height:40px; object-fit:contain; }

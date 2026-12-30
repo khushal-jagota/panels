@@ -4250,6 +4250,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
       .disclosure-row, a.page-line, a.list-row, button.list-row, .settings-row--link, .package-card:not(:has(button:hover)), .make-package, .machine-swatches button, .sign-in-machine, .github-code button, .settings-model-control .listbox-picker-trigger, .file-wait-again, .pick, button.tile, .stage-path-item, .question-remove, .proposal-shape, .usage-card-refresh, .clear[data-clear],
       .page-actions-trigger, .request-recap-action, .pv-act, .ticket-artifact-step, .media-viewer-button, .avatar-editor-tool, .avatar-editor-pick, .avatar-editor .swatch,
       .button:is(.button--secondary, .button--quiet, .button--outline, .button--ghost, .button--pill):not([data-accept], [data-send-back], [data-review-move-save]),
+      /* screen capture */
+      .capture-tools button, .capture-workers [role="option"],
       /* conversation */
       a.cv-item-row, .cv-item-copy, .markdown-code-copy, .message-action, .cv-message-menu-more, .cv-icon-button, .cv-jump, .chat-head-collapse, .cv-ask-row, .cv-ask-stop, [data-user-input-decline],
       .message-card-download, .c2-failed-copy, .c2-failed-next > button, .c2-undelivered-act, .k-reveal, .k-btn.second,
@@ -4269,7 +4271,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
       :is(:active, [data-key="down"])& { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow), inset 0 0 0 99px var(--key-press-fill); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
     }
     /* These have a bright color of their own under the pointer. They keep it. */
-    :is(#key, .stage-review, .stage-place, .stage-sidebar-button, .stage-reviewer :is(.listbox-picker-trigger, .reviewer-key), .c2-rest-control, .chat-send:is(.on, .stop):not(.chat-ask-send),
+    :is(#key, .capture-send, .stage-review, .stage-place, .stage-sidebar-button, .stage-reviewer :is(.listbox-picker-trigger, .reviewer-key), .c2-rest-control, .chat-send:is(.on, .stop):not(.chat-ask-send),
       .button:is(.button--primary, [data-accept], [data-send-back], [data-review-move-save]), .cv-button--primary, .cv-btn--primary)& {
       transition:var(--key-motion);
       :hover& { box-shadow:var(--key-bright-shadow); translate:0 var(--key-lift); }

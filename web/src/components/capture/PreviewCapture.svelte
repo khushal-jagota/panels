@@ -100,7 +100,7 @@
     {#if problem}
       <button type="button" class="problem" onclick={cancel}>{problem} ×</button>
     {:else}
-      <PointSurface {src} {cancel} locked={disabled} onpicture={publish} attach={defer ? undefined : attach} />
+      <PointSurface {src} {cancel} locked={disabled} onpicture={publish} resume={defer ? focus : undefined} attach={defer ? undefined : attach} />
     {/if}
   </div>
 {/if}
