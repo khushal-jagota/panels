@@ -523,6 +523,7 @@ export class MachineCommandRuns {
         {
           git_execution: this.options.workspace_git,
           mirror_root: this.options.mirror_root,
+          memory_enabled: request.memory_enabled,
           after_move: request.bring_ticket_files === true,
           // The next Worker hears it.
           tell_worker: (words) => this.options.tell_worker(request.ticket_id, words),

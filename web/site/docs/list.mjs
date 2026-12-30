@@ -10,7 +10,7 @@ export const GROUPS = [
   { title: "Who does what", pages: ["Who does what", "The Boss", "Managers", "The page of a Manager", "Workers", "The look of your staff"] },
   { title: "Guides", pages: ["Ship a change to your code", "Find and fix a bug", "Test your iPhone or Android app", "Start a large piece of work"] },
   { title: "How to get good work", pages: ["How involved do you want to be?", "Write a good Brief", "Choose what to review"] },
-  { title: "Using it", pages: ["Packages", "iPhone", "Android phone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Claude's cloud and Codex Cloud", "Schedules", "Scripts that watch for you", "Shortcuts", "Self-improving staff"] },
+  { title: "Using it", pages: ["Packages", "iPhone", "Android phone", "Notifications", "Your other devices", "More machines", "Cloud computers", "Claude's cloud and Codex Cloud", "Schedules", "Scripts that watch for you", "Shortcuts", "Your skills", "Self-improving staff"] },
   { title: "Your setup", pages: ["AI accounts", "Several accounts", "Permissions", "Privacy and security", "Backups", "Costs and limits"] },
   {
     title: "Short answers",
@@ -95,6 +95,7 @@ export const SEARCH_TITLES = {
   "Schedules": "Schedule AI agents to work without you",
   "Scripts that watch for you": "Start an AI agent when something happens",
   "Shortcuts": "Keyboard shortcuts",
+  "Your skills": "Use the same skills in Claude Code, Codex and every agent",
   "Self-improving staff": "AI agents that learn how you like your work",
   "AI accounts": "Use Claude, ChatGPT and other AI accounts",
   "Several accounts": "Use several Claude or Codex accounts at once",

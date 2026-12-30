@@ -966,7 +966,7 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     const home = join(root, 'machine', 'managers', 'm_one');
     expect(remote.workspace_folder).toBe(home);
     expect((await stat(join(home, 'artifacts'))).isDirectory()).toBe(true);
-    expect((await stat(join(home, 'logs'))).isDirectory()).toBe(true);
+    expect(existsSync(join(home, 'logs'))).toBe(true);
     expect(await readFile(join(home, 'CLAUDE.md'), 'utf8')).toMatch(
       /^# Your home\n\n## What this Manager is for\n[\s\S]*\nGrow ferns\.\n\nYou are a Manager/,
     );
@@ -982,6 +982,15 @@ test('the Chief and a Manager start in their own homes, with no Ticket step or W
     // This start runs another agent, and its shell can start Cline too.
     expect(environment.get('CLINE_SESSION_BACKEND_MODE')).toBe('local');
 
+    const away_file = join(home, 'AGENTS.md');
+    const original = await readFile(away_file, 'utf8');
+    expect(original).toContain('## logs/');
+    await localize(own, manager);
+    expect(await readFile(away_file, 'utf8')).toBe(original);
+    await localize(own, { ...manager, memory_enabled: true });
+    expect(await readFile(away_file, 'utf8')).not.toContain('## logs/');
+    await localize(own, { ...manager, memory_enabled: false });
+    expect(await readFile(away_file, 'utf8')).not.toContain('## logs/');
     writeFileSync(join(home, 'CLAUDE.md'), 'the existing provider workspace');
     writeFileSync(
       join(own.root, 'manager-workspaces.json'),

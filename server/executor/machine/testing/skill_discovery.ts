@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { truncateSync, linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { COPY_MARKER } from '../../../skills/native_publication.ts';
@@ -59,19 +59,21 @@ export function check_discovery(root: string) {
     const scripts = join(dir, 'scripts');
     mkdirSync(scripts);
     mkdirSync(join(dir, '.private'));
-    for (const file of [
-      '.private/test',
-      '.env',
-      'scripts/.env',
-      'settings.local.json',
+    mkdirSync(join(dir, 'synced'));
+    for (const file of ['.private/test', '.env', 'scripts/.env', 'synced/example'])
+      writeFileSync(join(dir, file), key);
+    const visible = [
       'auth.json',
+      'config.json',
+      'config.toml',
+      'credentials.json',
       'mcp.json',
       'mcp_servers.json',
       'sample_mcp_settings.json',
-      'config.toml',
-      'credentials.json',
-    ])
-      writeFileSync(join(dir, file), key);
+      'settings.local.json',
+      'tokens.json',
+    ];
+    for (const file of visible) writeFileSync(join(dir, file), '{}');
     symlinkSync(dir, join(scripts, 'loop'));
     symlinkSync(join(dir, '.env'), join(dir, 'linked'));
     const script = '#!/bin/sh\necho example\n';
@@ -85,7 +87,7 @@ export function check_discovery(root: string) {
       name: 'compose',
       description: 'Read the sample.',
       agents: ['Codex'],
-      files: ['sample.bin', 'scripts/config.sh'],
+      files: [...visible, 'sample.bin', 'scripts/config.sh'].sort(),
     });
     const { id, revision } = row;
     const text = source('compose');
@@ -93,13 +95,22 @@ export function check_discovery(root: string) {
     expect(discover_skills(home, { operation: 'copy', id, revision })).toEqual({
       text,
       files: [
+        ...visible.map((path) => ({
+          path,
+          content: Buffer.from('{}').toString('base64'),
+          executable: false,
+        })),
         { path: 'sample.bin', content: binary.toString('base64'), executable: false },
         {
           path: 'scripts/config.sh',
           content: Buffer.from(script).toString('base64'),
           executable: true,
         },
-      ],
+      ].sort((a, b) => (a.path < b.path ? -1 : 1)),
+    });
+    writeFileSync(join(dir, 'tokens.json'), key);
+    expect(discover_skills(home, { operation: 'copy', id, revision })).toEqual({
+      error: expect.stringMatching(/key/),
     });
     writeFileSync(join(dir, 'SKILL.md'), text + 'changed');
     expect(discover_skills(home, { operation: 'copy', id, revision })).toEqual({
@@ -142,9 +153,16 @@ export function check_discovery(root: string) {
       error: expect.any(String),
     });
     rmSync(join(dir, 'file'));
-    writeFileSync(join(dir, 'file'), Buffer.alloc(1024 * 1024));
-    expect(discover_skills(home, { operation: 'copy', id, revision })).toEqual({
-      error: expect.stringMatching(/large/),
-    });
+    const bytes = Buffer.alloc(1024 * 1024, 17);
+    writeFileSync(join(dir, 'file'), bytes);
+    for (let i = 0; i < 1024; i++) writeFileSync(join(dir, 'item-' + i), '');
+    const next = list().find((row) => row.id === id)!;
+    const result = discover_skills(home, { operation: 'copy', id, revision: next.revision });
+    expect(result.files).toHaveLength(1025);
+    expect(Buffer.from(result.files![0].content, 'base64').equals(bytes)).toBe(true);
+    truncateSync(join(dir, 'file'), 384 * 1024 * 1024);
+    expect(
+      discover_skills(home, { operation: 'copy', id, revision: next.revision }).error,
+    ).toContain('384 MiB');
   }
 }

@@ -67,7 +67,7 @@ export type PublicFetchResult =
     }
   | {
       readonly ok: false;
-      readonly kind: 'blocked' | 'timeout' | 'too_large' | 'error';
+      readonly kind: 'blocked' | 'login_wall' | 'timeout' | 'too_large' | 'error';
       readonly reason: string;
     };
 
@@ -356,13 +356,24 @@ const default_lookup: LookupFn = async (hostname) => {
   }));
 };
 
+const LOGIN_REDIRECT_PATH_RE =
+  /\/(?:login|signin|sign-in|log-in|accounts\/login|auth\/login|i\/flow\/login|session\/new|oauth\/authorize)(?:\/|$)/i;
+
+/** True when a URL points to a login/sign-in page (used on redirects to report login wall without opening it). */
+export function is_login_url(url: URL): boolean {
+  return LOGIN_REDIRECT_PATH_RE.test(url.pathname);
+}
+
 async function decode_body(
   raw: Buffer,
   encoding: string | undefined,
   max_bytes: number,
-): Promise<Buffer | null> {
+): Promise<
+  | { readonly ok: true; readonly body: Buffer }
+  | { readonly ok: false; readonly kind: 'too_large' | 'error'; readonly reason: string }
+> {
   const enc = (encoding ?? '').trim().toLowerCase();
-  if (!enc || enc === 'identity') return raw;
+  if (!enc || enc === 'identity') return { ok: true, body: raw };
   try {
     const out =
       enc === 'gzip' || enc === 'x-gzip'
@@ -372,9 +383,21 @@ async function decode_body(
           : enc === 'br'
             ? await brotli_async(raw, { maxOutputLength: max_bytes + 1 })
             : raw;
-    return out.length > max_bytes ? null : out;
-  } catch {
-    return null;
+    if (out.length > max_bytes) {
+      return { ok: false, kind: 'too_large', reason: size_limit_reason(max_bytes) };
+    }
+    return { ok: true, body: out };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code ?? '';
+    const msg = error instanceof Error ? error.message : String(error);
+    if (
+      code === 'ERR_BUFFER_TOO_LARGE' ||
+      code === 'ERR_OUT_OF_RANGE' ||
+      /maxOutputLength|Cannot create a Buffer larger than/i.test(msg)
+    ) {
+      return { ok: false, kind: 'too_large', reason: size_limit_reason(max_bytes) };
+    }
+    return { ok: false, kind: 'error', reason: 'invalid compressed response' };
   }
 }
 
@@ -468,13 +491,15 @@ function request_once(
           else if (Array.isArray(v)) headers[k.toLowerCase()] = v.join(', ');
         }
         if (REDIRECT_STATUSES.has(status) && headers.location) {
-          res.resume();
           finish({ ok: true, status, headers, body: Buffer.alloc(0) });
+          res.destroy();
+          req.destroy();
           return;
         }
         const declared = Number(headers['content-length']);
         if (Number.isFinite(declared) && declared > options.max_bytes) {
           res.destroy();
+          req.destroy();
           finish({ ok: false, kind: 'too_large', reason: size_limit_reason(options.max_bytes) });
           return;
         }
@@ -484,6 +509,7 @@ function request_once(
           total += chunk.length;
           if (total > options.max_bytes) {
             res.destroy();
+            req.destroy();
             finish({ ok: false, kind: 'too_large', reason: size_limit_reason(options.max_bytes) });
             return;
           }
@@ -494,15 +520,11 @@ function request_once(
             Buffer.concat(chunks),
             headers['content-encoding'],
             options.max_bytes,
-          ).then((body) => {
-            if (body === null) {
-              finish({
-                ok: false,
-                kind: 'too_large',
-                reason: size_limit_reason(options.max_bytes),
-              });
+          ).then((decoded) => {
+            if (!decoded.ok) {
+              finish(decoded);
             } else {
-              finish({ ok: true, status, headers, body });
+              finish({ ok: true, status, headers, body: decoded.body });
             }
           });
         });
@@ -574,11 +596,22 @@ export async function fetch_public(
       if (hop === max_redirects) {
         return { ok: false, kind: 'error', reason: 'too many redirects' };
       }
+      let next: URL;
       try {
-        current = new URL(response.headers.location, current);
+        next = new URL(response.headers.location, current);
       } catch {
         return { ok: false, kind: 'error', reason: 'invalid redirect' };
       }
+      if (is_internal_url(next, options.own_origin)) {
+        return { ok: false, kind: 'blocked', reason: 'internal address' };
+      }
+      if (is_login_url(next)) {
+        return { ok: false, kind: 'login_wall', reason: 'login wall' };
+      }
+      if (is_action_url(next)) {
+        return { ok: false, kind: 'blocked', reason: 'not opened (action link)' };
+      }
+      current = next;
       continue;
     }
 

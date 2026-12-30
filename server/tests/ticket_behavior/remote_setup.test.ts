@@ -119,6 +119,8 @@ test('a finished remote start leaves no "Setting up" on the rail', async () => {
 
   await machine.report_worker_setup(identity, { child: reference, step: 'preparing_workspace' });
   expect(rail_setup(database, ticket.id)).toMatchObject({ step: 'preparing_workspace' });
+  await machine.report_worker_setup(identity, { child: reference, step: 'waiting_for_skills' });
+  expect(rail_setup(database, ticket.id)).toMatchObject({ step: 'waiting_for_skills' });
   await machine.report_worker_setup(identity, { child: reference, step: 'starting_worker' });
   expect(rail_setup(database, ticket.id)).toMatchObject({ step: 'starting_worker' });
   expect(await agent_state(database, ticket.id)).toBe('setting_up');
