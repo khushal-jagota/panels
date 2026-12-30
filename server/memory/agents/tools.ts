@@ -30,7 +30,7 @@ async function guide(path: string): Promise<string> {
     const data = await readFile(new URL('docs/guides.json.gz', import.meta.url));
     guides = JSON.parse((await promisify(gunzip)(data)).toString()) as Record<string, string>;
   }
-  if (!Object.hasOwn(guides, path)) throw new Error('There is no such guide');
+  if (!Object.hasOwn(guides, path)) throw new Error('This guide is not shipped with Regular Staff');
   return guides[path]!;
 }
 const TOOLS = [
