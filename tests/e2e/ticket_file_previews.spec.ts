@@ -58,7 +58,12 @@ async function fadeEnded(page: Page): Promise<void> {
 }
 const CURRENT_HTML_FILE = `${CURRENT_FILE} iframe[data-file-preview-html]`;
 
-async function proveDockArtifactRetention(page: Page, label: string, evidence: string | undefined): Promise<void> {
+async function proveDockArtifactRetention(
+  page: Page,
+  label: string,
+  layout: 'desktop' | 'mobile',
+  evidence: string | undefined,
+): Promise<void> {
   const artifact = page.locator('[data-ticket-artifact]');
   const iframe = artifact.locator(CURRENT_HTML_FILE);
   const frame = artifact.frameLocator(CURRENT_HTML_FILE);
@@ -71,11 +76,21 @@ async function proveDockArtifactRetention(page: Page, label: string, evidence: s
     await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
   await expect(pane).toHaveAttribute('data-conversation-state', 'rest', { timeout: WAIT_MS });
   await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
-  await draft.fill('Keep this draft through full conversation');
-  if ((await pane.getAttribute('data-conversation-state')) === 'opened')
-    await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
-  await expect(pane).toHaveAttribute('data-conversation-state', 'rest');
-  await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
+
+  async function editDraftAndReturnToPreview(value: string): Promise<void> {
+    if (layout === 'mobile') await draft.click({ timeout: WAIT_MS });
+    await draft.fill(value);
+    if (layout === 'mobile') {
+      // Focusing the field opens chat, and the phone ignores presses during the slide.
+      await expect(pane).toHaveAttribute('data-conversation-state', 'opened', { timeout: WAIT_MS });
+      const readyPane = page.locator('.page-frame:not([data-phone-page-moves])').locator(pane);
+      await readyPane.getByRole('button', { name: 'Back', exact: true }).click({ timeout: WAIT_MS });
+    }
+    await expect(pane).toHaveAttribute('data-conversation-state', 'rest');
+    await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
+  }
+
+  await editDraftAndReturnToPreview('Keep this draft through full conversation');
   await settleArtifactDock(page);
   await frame.locator('[data-retained-form]').fill('Keep this artifact value');
   await frame.locator('[data-bottom-control]').click({ timeout: WAIT_MS });
@@ -102,10 +117,10 @@ async function proveDockArtifactRetention(page: Page, label: string, evidence: s
   const bounds = await page.locator('.conversation-layer').boundingBox();
   expect(bounds).not.toBeNull();
   expect(readerBounds!.y + readerHeight).toBeLessThanOrEqual(bounds!.y + 1);
-  if (evidence) await page.screenshot({ path: join(evidence, `${label}-dock.png`), fullPage: true });
+  if (evidence) await page.screenshot({ path: join(evidence, `${label}-${layout}-dock.png`), fullPage: true });
   await page.locator('[data-conversation-expand]').click({ timeout: WAIT_MS });
   await expect(pane).toHaveAttribute('data-conversation-state', 'opened', { timeout: WAIT_MS });
-  if (evidence) await page.screenshot({ path: join(evidence, `${label}-full.png`), fullPage: true });
+  if (evidence) await page.screenshot({ path: join(evidence, `${label}-${layout}-full.png`), fullPage: true });
   await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
   await expect(pane).toHaveAttribute('data-conversation-state', 'rest', { timeout: WAIT_MS });
   await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
@@ -125,10 +140,7 @@ async function proveDockArtifactRetention(page: Page, label: string, evidence: s
   const returnedBounds = await artifact.boundingBox();
   expect(returnedBounds).not.toBeNull();
   expect(returnedBounds!.height).toBe(readerHeight);
-  await draft.fill('');
-  if ((await pane.getAttribute('data-conversation-state')) === 'opened')
-    await page.locator('[data-conversation-collapse]').click({ timeout: WAIT_MS });
-  await expect(settledDock).toHaveCount(1, { timeout: WAIT_MS });
+  await editDraftAndReturnToPreview('');
 }
 
 function ticketFilesDir(server: ServerHandle, ticketId: string): string {
@@ -253,7 +265,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   const ticketSelector = `section[data-screen="ticket"][data-ticket-id="${ticketId}"]`;
   const context = await newContext();
   const page = await openPage(context, server, `#/workspace/${ticketId}`, ticketSelector);
-  const evidence = process.env.PANELS_TICKET_EVIDENCE_DIR || undefined;
+  const evidence = process.env.REGULAR_STAFF_TICKET_EVIDENCE_DIR || undefined;
   await openTicketField(page, 'what_changes');
   await page.evaluate(() => {
     (window as unknown as TestWindow).__artifactInPlaceMarker = 'kept';
@@ -301,7 +313,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
     [390, 844, 'mobile'],
   ] as const) {
     await page.setViewportSize({ width, height });
-    await proveDockArtifactRetention(page, `ticket-${layout}`, evidence);
+    await proveDockArtifactRetention(page, 'ticket', layout, evidence);
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
 
@@ -385,7 +397,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
       .frameLocator('iframe')
       .getByRole('heading', { name: 'Initial artifact' })
       .waitFor({ timeout: WAIT_MS });
-    await proveDockArtifactRetention(page, `manager-${layout}`, evidence);
+    await proveDockArtifactRetention(page, 'manager', layout, evidence);
   }
 
   const chiefConversation = 'dock-chief-artifact-proof';
@@ -417,7 +429,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
       .frameLocator('iframe')
       .getByRole('heading', { name: 'Initial artifact' })
       .waitFor({ timeout: WAIT_MS });
-    await proveDockArtifactRetention(page, `chief-${layout}`, evidence);
+    await proveDockArtifactRetention(page, 'chief', layout, evidence);
   }
   if (evidence)
     writeFileSync(
@@ -526,7 +538,7 @@ test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', 
     ),
   ).toBe(true);
 
-  const evidence = process.env.PANELS_TICKET_EVIDENCE_DIR;
+  const evidence = process.env.REGULAR_STAFF_TICKET_EVIDENCE_DIR;
   if (evidence) {
     mkdirSync(evidence, { recursive: true });
     await page.screenshot({ path: join(evidence, 'proposal-artifact-after-transfer.png'), fullPage: true });

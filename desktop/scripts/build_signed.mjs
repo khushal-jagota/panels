@@ -50,7 +50,7 @@ for (const args of [
   const result = spawnSync(process.execPath, args, { stdio: 'inherit' });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
-const raiseBridge = process.env.PANELS_PROOF_RAISE_BRIDGE === '1';
+const raiseBridge = process.env.REGULAR_STAFF_PROOF_RAISE_BRIDGE === '1';
 if (raiseBridge) {
   if (!proofFeed) throw new Error('Only a private proof build can raise its bridge version.');
   const bridgeFile = join(compiled, 'bridge_version.js');

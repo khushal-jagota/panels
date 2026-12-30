@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { pullRequestBase } from './pull-request-base.mjs';
 
 const path = 'scripts/test-inventory.json';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -17,8 +18,8 @@ function stagedRelease(head, base) {
   return candidates.some(pin => staging.has(pin) && git('rev-parse', pin + '^{tree}') === tree);
 }
 
-const { PANELS_BASE_SHA: base, PANELS_HEAD_SHA: head, PANELS_TEST_CEILING_APPROVED_HEAD: approval } = process.env;
-if (!base || !head) throw new Error('Expected the pull request base and head.');
+const { REGULAR_STAFF_BASE_SHA: eventBase, REGULAR_STAFF_HEAD_SHA: head, REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD: approval } = process.env;
+const base = pullRequestBase(eventBase, head);
 const inventory = JSON.parse(readFileSync(path, 'utf8'));
 const previous = JSON.parse(git('show', base + ':' + path));
 const increases = [];

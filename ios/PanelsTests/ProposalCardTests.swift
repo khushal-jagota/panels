@@ -164,6 +164,27 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertNil(web); XCTAssertNil(gone)
     }
 
+    /// A change in the shared CSS can leave an iPhone label without a color or override a whole page.
+    func testHTMLThemesResolveTheWebColorsAndKeepPartStylesOffWholePages() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        func read(_ path: String) throws -> String { try String(contentsOf: root.appending(path: path), encoding: .utf8) }
+        let folder = "web/src/lib/proposalCard/"
+        let names = try JSONDecoder().decode([String: String].self, from: Data(read(folder + "frameNames.json").utf8))
+        let parts = try read(folder + "fold.css") + read(folder + "frameParts.css")
+        let themes = try SealedPage.Theme.read(tokens: read("assets/tokens.css"), names: names, parts: parts)
+        for theme in [themes.light, themes.dark] {
+            XCTAssertEqual(Set(theme.colors.keys), Set(names.keys))
+            let css = theme.css()
+            XCTAssertFalse(css.contains(":;"))
+            XCTAssertTrue(css.contains("--button-primary-fill:"))
+            let whole = theme.css(wholePage: true)
+            XCTAssertTrue(whole.contains("--on-strong:"))
+            XCTAssertTrue(whole.contains("--field:"))
+            XCTAssertFalse(whole.contains("--button-primary-fill:"))
+        }
+        XCTAssertNotEqual(themes.light.colors["on-strong"], themes.dark.colors["on-strong"])
+    }
+
     /// Risk: what the User chose in the HTML of a card does not reach the app, or is gone when the card opens again.
     @MainActor func testKeepsTheAnswersInHTML() async throws {
         let scope = AnswersScope(server: "https://panels.test", owner: .manager(UUID().uuidString))

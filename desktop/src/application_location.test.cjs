@@ -6,7 +6,7 @@ const { hostname, tmpdir } = require('node:os');
 const Module = require('node:module');
 
 function loadInstallation(electron) {
-  const path = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'application_location.js');
+  const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'application_location.js');
   const originalLoad = Module._load;
   Module._load = function(request, parent, ...rest) {
     if (request === 'electron' && parent?.filename === path) return electron;
@@ -124,7 +124,7 @@ test('a failed native move explains the error and leaves the app usable', async 
 
 test('a second launch brings back the original window without replacing its document', () => {
   const { EventEmitter } = require('node:events');
-  const { handleWindowActivation } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
+  const { handleWindowActivation } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'window_activation.js'));
   const app = new EventEmitter();
   let minimized = true, visible = false, focused = false, windowFocused = false, reopens = 0;
   app.focus = () => { focused = true; };
@@ -146,7 +146,7 @@ test('a second launch brings back the original window without replacing its docu
 
 test('a second Linux start opens a window again only when the system leaves it behind', t => {
   const { EventEmitter } = require('node:events');
-  const { handleWindowActivation } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
+  const { handleWindowActivation } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'window_activation.js'));
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const app = Object.assign(new EventEmitter(), { focus: () => {} });
   let focused = false, calls = [];
@@ -171,7 +171,7 @@ function claim(t, { link, answers }) {
   const lock = join(folder, 'SingletonLock');
   if (link) symlinkSync(link, lock);
   const electron = { app: { getPath: () => folder, requestSingleInstanceLock: () => answers.shift() } };
-  const path = join(process.env.PANELS_DESKTOP_TEST_BUILD, 'single_instance.js');
+  const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'single_instance.js');
   const originalLoad = Module._load;
   Module._load = (request, ...rest) => request === 'electron' ? electron : originalLoad(request, ...rest);
   try {

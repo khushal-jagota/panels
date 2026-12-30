@@ -4,6 +4,7 @@ This tool changes "Panels" to "Regular Staff" in names and comments that only ou
 
 - `code_names.mjs`: the tool. `code` is the server, the web app and the Mac app (step 7b). `iphone` is the Swift code (step 7c).
 - `names.json`: the names that change, and the names that stay.
+- Keep any setting that a separate test program passes to an installed app or home. Changing its name can send a test to the real home.
 
 The commands below use `TOOL` for the folder with these two files. Before step 7a, that is a copy in `$TMPDIR`. After it, that is the folder in `scripts/`. Run each command in the root of the checkout. For `code`, first run `scripts/dev npm --prefix server ci`.
 

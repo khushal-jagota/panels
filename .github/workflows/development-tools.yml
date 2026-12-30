@@ -4,7 +4,11 @@ on:
   workflow_call:
   pull_request:
     branches: [sweep/guard-sweep]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
+
+concurrency:
+  group: development-tools-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -12,6 +16,7 @@ permissions:
 
 jobs:
   development-tools:
+    if: github.event.action != 'closed'
     name: development tools (ubuntu-24.04)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -25,9 +30,9 @@ jobs:
       - name: Check approval for test limits
         if: github.event_name == 'pull_request' && github.base_ref != 'main' && github.base_ref != 'staging'
         env:
-          PANELS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PANELS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PANELS_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
+          REGULAR_STAFF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REGULAR_STAFF_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REGULAR_STAFF_TEST_CEILING_APPROVED_HEAD: ${{ vars.PANELS_TEST_CEILING_APPROVED_HEAD }}
         run: node scripts/check-test-limits.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -51,14 +56,7 @@ jobs:
         run: scripts/dev npm --prefix web run check
       - name: Check frontend tools
         if: steps.proof.outputs.reuse != 'true'
-        env:
-          SCOPE: ${{ steps.proof.outputs.scope }}
-        run: |
-          cases=()
-          if [[ "$SCOPE" == site ]]; then
-            cases=(tests/website-packages.test.ts)
-          fi
-          scripts/dev npm --prefix web run test:vitest -- "${cases[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/web-vitest.json"
+        run: scripts/dev npm --prefix web run test:vitest -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/web-vitest.json"
       - name: Check that the website has the characters and packages of the app
         if: steps.proof.outputs.reuse != 'true'
         run: node web/site/build.mjs --check

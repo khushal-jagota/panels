@@ -1874,8 +1874,8 @@ struct ConversationTailWaits {
             return false
         }
     }
-    enum TicketTitle: Equatable { case title(String), deleted }
-    private(set) var ticketTitles: [String: TicketTitle] = [:]
+    enum ChatTitle: Equatable { case title(String), deleted }
+    private(set) var ticketTitles: [String: ChatTitle] = [:]
     @ObservationIgnored private var ticketTitleReads: Set<String> = []
 
     func readTicketTitle(_ id: String, using resources: ResourceOwner) async {

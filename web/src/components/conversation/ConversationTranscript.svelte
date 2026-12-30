@@ -8,6 +8,7 @@
   import MessagePieces from "./MessagePieces.svelte";
   import MessageActions from "./MessageActions.svelte";
   import TurnEndingItem from "./TurnEndingItem.svelte";
+  import ManagerCreatedRow from "./ManagerCreatedRow.svelte";
   import TicketLinkRow from "./TicketLinkRow.svelte";
   import PackageDraftRow from "../packages/PackageDraftRow.svelte";
   import ProposalRow from "./ProposalRow.svelte";
@@ -126,6 +127,8 @@
         copyText={() => text} data-conversation-row="system_notice"/>
     {:else if item.row.kind === "ticket_created"}
       <TicketLinkRow kind="ticket_created" ticketId={item.row.ticketId} title={item.row.title} />
+    {:else if item.row.kind === "manager_created"}
+      <ManagerCreatedRow managerId={item.row.managerId} title={item.row.title} />
     {:else if item.row.kind === "package_drafted"}
       <PackageDraftRow managerId={item.row.managerId} title={item.row.title} />
     {:else if item.row.kind === "proposal_filed" || item.row.kind === "proposal_decided"}

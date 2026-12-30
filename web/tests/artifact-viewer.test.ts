@@ -13,16 +13,16 @@ const link = (href: string, target = "", isDownload = false) => ({ url: new URL(
 const plain = {} as const;
 
 describe("a press on a link inside the artifact", () => {
-  it("leaves a Panels file to load in the frame, where Back returns from it", () => {
+  it("leaves a Regular Staff file to load in the frame, where Back returns from it", () => {
     expect(frameLinkAction(link("https://panels.test/files/tickets/t_1/shot.png"), plain, web, false)).toBeNull();
     expect(frameLinkAction(link("panels://screens/files/tickets/t_1/shot.png"), plain, app, true)).toBeNull();
   });
 
-  it("keeps a Panels file that asks for the whole window inside the frame", () => {
+  it("keeps a Regular Staff file that asks for the whole window inside the frame", () => {
     expect(frameLinkAction(link("https://panels.test/files/tickets/t_1/shot.png", "_top"), plain, web, false)).toBe("inside");
   });
 
-  it("keeps a Panels file that asks for a new window in the viewer on desktop, and in a tab on the web", () => {
+  it("keeps a Regular Staff file that asks for a new window in the viewer on desktop, and in a tab on the web", () => {
     const file = "panels://screens/files/tickets/t_1/other.html";
     expect(frameLinkAction(link(file, "_blank"), plain, app, true)).toBe("inside");
     expect(frameLinkAction(link(file), { metaKey: true }, app, true)).toBe("inside");
@@ -121,7 +121,7 @@ describe("the frame's history after it reaches a page of another site", () => {
     expect(nextFrameState(outside, { readable: false }).lastKnownUrl).toEqual(design);
   });
 
-  it("reads the frame again once Back returns it to a Panels page", () => {
+  it("reads the frame again once Back returns it to a Regular Staff page", () => {
     const outside = nextFrameState(opened, { readable: false });
     expect(nextFrameState(outside, { readable: true, url: design, canGoBack: false, canGoForward: true }))
       .toEqual({ url: design, canGoBack: false, canGoForward: true, outside: false, lastKnownUrl: design });

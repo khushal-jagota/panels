@@ -50,7 +50,7 @@ test('the approval note sends a picked picture and a pasted file back with Send 
   expect(fileStatus.state).toBe('ready');
   await expect(card.locator('.chat-att.file')).toContainText('notes.md');
 
-  const evidence = process.env.PANELS_TICKET_EVIDENCE_DIR;
+  const evidence = process.env.REGULAR_STAFF_TICKET_EVIDENCE_DIR;
   if (evidence) {
     mkdirSync(evidence, { recursive: true });
     await card.screenshot({ path: join(evidence, 'approval-note-with-attachments.png') });

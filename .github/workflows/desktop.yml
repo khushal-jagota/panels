@@ -7,11 +7,12 @@ name: Desktop app
 # desktop-staging.yml calls this file each night.
 on:
   pull_request:
-    branches: [staging, feature/server-and-machine-code, feature/mac-fixes]
-    paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml']
+    types: [opened, synchronize, reopened, closed]
+    branches: [feature/server-and-machine-code, feature/mac-fixes]
+    paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml', '.github/workflows/desktop-checks.yml']
   push:
     branches: [main]
-    paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'web/**', 'server/**', 'assets/**', 'static/**', 'tests/e2e/**', '.github/workflows/desktop.yml', '.github/workflows/desktop-checks.yml']
   workflow_call:
     inputs:
       ref:
@@ -38,73 +39,10 @@ permissions:
   contents: read
 jobs:
   app-checks:
-    name: Desktop app checks (Linux, Node 26)
-    if: ${{ !inputs.gbrain_helper }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version-file: .node-version
-      - name: Install dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y xvfb libicu-dev pkg-config build-essential ffmpeg
-          npm ci --prefix server
-          npm ci --prefix web
-          npm ci --prefix tests/e2e
-          npm ci --prefix desktop
-          tests/e2e/node_modules/.bin/playwright install --with-deps chromium
-      - name: Typecheck
-        run: |
-          set -euo pipefail
-          npm --prefix desktop run check
-          npm --prefix desktop run test:updates
-          npm --prefix desktop run test:screens
-          npm --prefix desktop run test:installation
-          npm --prefix desktop run test:links
-          npm --prefix desktop run test:tailscale
-          npm --prefix desktop run test:this-mac
-          npm --prefix desktop run test:server-setup
-          npm --prefix desktop run test:removal
-          npm --prefix desktop run test:notifications
-          npm --prefix desktop run test:last-session
-          npm --prefix desktop run test:home-sharing
-          npm --prefix desktop run test:held-picture
-          npm --prefix tests/e2e run check
-      - name: Build the screens and the app
-        run: |
-          set -euo pipefail
-          (cd web && node node_modules/vite/bin/vite.js build)
-          npm --prefix desktop run build
-      - name: Drive the app against a test server
-        env:
-          PANELS_E2E_FAILURE_DIR: ${{ runner.temp }}/desktop-failure
-          PANELS_UI_PROOF_DIR: ${{ runner.temp }}/desktop-proof
-        run: |
-          cd tests/e2e
-          xvfb-run -a node_modules/.bin/playwright test --config desktop.config.ts
-      - name: Upload desktop review images
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: desktop-proof
-          path: ${{ runner.temp }}/desktop-proof
-          if-no-files-found: ignore
-          retention-days: 14
-      - name: Upload failure evidence
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: desktop-failure
-          path: ${{ runner.temp }}/desktop-failure
-          if-no-files-found: ignore
-          retention-days: 14
+    if: ${{ !inputs.gbrain_helper && github.event.action != 'closed' }}
+    uses: ./.github/workflows/desktop-checks.yml
+    with:
+      ref: ${{ inputs.ref || github.sha }}
 
   signed-mac-app:
     name: Signed and notarized Mac app
@@ -147,7 +85,7 @@ jobs:
           offset=0
           if [ "$BUILD_KIND" = proof-b ]; then offset=1; fi
           # Proof C is the newest build and declares the next bridge version.
-          if [ "$BUILD_KIND" = proof-c ]; then offset=2; echo "PANELS_PROOF_RAISE_BRIDGE=1" >> "$GITHUB_ENV"; fi
+          if [ "$BUILD_KIND" = proof-c ]; then offset=2; echo "REGULAR_STAFF_PROOF_RAISE_BRIDGE=1" >> "$GITHUB_ENV"; fi
           # Three versions per run keep every later run higher than every earlier one.
           echo "DESKTOP_VERSION=0.0.$((GITHUB_RUN_NUMBER * 3 + offset))" >> "$GITHUB_ENV"
       - name: Build, sign, notarize and staple

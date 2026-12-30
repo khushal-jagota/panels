@@ -124,7 +124,7 @@ import { NetworkBoundaryNotIsolated } from './network_isolation_boundary.ts';
 
 try {
   // No payload command: the bundled synthetic probe runs. An arbitrary command would be refused.
-  const outcome = await run_in_loopback_namespace({ payload_env: { PANELS_PROBE_SENTINEL: 'ok' } });
+  const outcome = await run_in_loopback_namespace({ payload_env: { REGULAR_STAFF_PROBE_SENTINEL: 'ok' } });
   if (outcome.timed_out) throw new Error('the check did not finish inside the bounded wait');
   if (outcome.payload_exit !== 0) throw new Error(`the probe exited with ${outcome.payload_exit}`);
   // outcome.boundary holds the verified loopback-only evidence the probe ran behind.

@@ -163,7 +163,7 @@ async function settleComposerGeometry(composer: Locator): Promise<void> {
 }
 
 async function captureStructuredState(page: Page, name: string): Promise<void> {
-  const output = process.env.PANELS_UI_PROOF_DIR;
+  const output = process.env.REGULAR_STAFF_UI_PROOF_DIR;
   if (!output) return;
   mkdirSync(output, { recursive: true });
   await page.screenshot({ path: join(output, name), fullPage: true });
