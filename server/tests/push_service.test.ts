@@ -416,6 +416,59 @@ test('only the phone key and a higher revision change a pass, also at the same m
   expect(await ask_proof(secret())).toMatchObject({ status: 429 });
 });
 
+test('only the winner of the same revision at the same time can change or clean up addresses', async () => {
+  const winner = phone();
+  const loser = phone();
+  const saved = { status: 200, code: 'saved' };
+  // Leave rows that cleanup for the losing phone would remove.
+  expect(await loser.put(1)).toEqual(saved);
+  sqlite.prepare('UPDATE passes SET deleted = 1 WHERE id = ?').run(loser.id);
+  const other = sqlite.prepare('SELECT * FROM addresses WHERE pass_id = ? ORDER BY kind');
+  const untouched = other.all(loser.id);
+  const alert = { ...winner.pair(), token: loser.addresses.alert!.token };
+  expect(await winner.put(1, { addresses: { alert: winner.addresses.alert } })).toEqual(saved);
+  const pause = now + DAY;
+  sqlite.prepare('UPDATE addresses SET paused_until = ? WHERE pass_id = ?').run(pause, winner.id);
+  let won: unknown;
+  meanwhile = async () => {
+    // Keep the clock fixed. The winner adds two addresses without removing any.
+    won = await winner.put(2);
+  };
+  expect(await winner.put(2, { addresses: { alert }, proof: proof_of(alert.token) })).toEqual({
+    status: 503,
+    code: 'unavailable',
+    retry_after: 1,
+  });
+  expect(won).toEqual(saved);
+  expect.soft(other.all(loser.id)).toEqual(untouched);
+  expect(
+    sqlite
+      .prepare(
+        'SELECT kind, hash, token, paused_until FROM addresses WHERE pass_id = ? ORDER BY kind',
+      )
+      .all(winner.id),
+  ).toEqual(
+    Object.entries(winner.addresses).map(([kind, pair]) => ({
+      kind,
+      hash: createHash('sha256').update(pair.address).digest('hex'),
+      token: pair.token,
+      paused_until: kind === 'alert' ? pause : null,
+    })),
+  );
+});
+
+test('a retry at the same revision must include the complete saved address set', async () => {
+  const own = phone();
+  const saved = { status: 200, code: 'saved' };
+  expect(await own.put(1)).toEqual(saved);
+  const addresses = () => rows('SELECT * FROM addresses ORDER BY kind');
+  const original = addresses();
+  const fewer = { addresses: { alert: own.addresses.alert } };
+  expect(await own.put(1, fewer)).toEqual({ status: 409, code: 'old_revision', revision: 1 });
+  expect(await own.put(1)).toEqual(saved);
+  expect(addresses()).toEqual(original);
+});
+
 test('only a dead token deletes the address, and a refused one pauses it for a day', async () => {
   const own = phone();
   await own.put(1);
