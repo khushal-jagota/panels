@@ -199,7 +199,7 @@ echo "The folder from before is $old."
 <p>The commands unpack and check the copy beside the present folder. A damaged copy changes nothing. If the change of the two folders fails, the folder from before comes back. After a failure, the commands start again only what they stopped. So a home that waits for its takeover stays stopped, also when you try again. An older folder from an earlier try stays too, because each one has the time in its name.</p>
 <h3>If the new server has another name</h3>
 <p>The setup prints a new address. Put it in Regular Staff while it is still stopped, in the same window as before. Run <code>sudo nano $FOLDER/data/config.yaml</code>. Change the address after <code>trusted_ingress_canonical_origin</code> to the new one, and save.</p></div></section>
-<section id="take-over-machines"><h2>Take over machines</h2><div class="in"><p>A restore brings back your files. A takeover brings back no files. It tells your machines that this server is their home from now on, so they refuse each older copy. You need it when this server replaces another one. You do not need it to go back to a copy on the same server. Then only do the last step.</p>
+<section id="take-over-machines"><h2>Take over machines</h2><div class="in"><p>A restore brings back your files. A takeover brings back no files. It tells your machines that this server is their home from now on, so they refuse each older copy. You need it when this server replaces another one. On the same server, if the whole folder comes from before the last move or takeover, follow all four steps. If it comes from after the last move or takeover, or the home has never moved or changed hands, go straight to step 4.</p>
 <ol>
 <li>
 <p>Stop every other copy of this home, also on another computer. A copy that still runs loses each machine that changes over.</p>
@@ -215,7 +215,7 @@ echo "The folder from before is $old."
 </code></pre>
 </li>
 <li>
-<p>If it says <strong>This is the home now</strong>, start Regular Staff:</p>
+<p>If no takeover is needed, or if the command says <strong>This is the home now</strong>, start Regular Staff:</p>
 <pre><code class="language-sh">sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer
 </code></pre>
 </li>
@@ -235,6 +235,9 @@ sudo mv -T "$old" "$FOLDER"
 units start $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer
 echo "The folder from before is back."
 )
+</code></pre>
+<p>If you did a takeover with the restored folder, your joined machines do not accept this older one yet. Stop Regular Staff again with this command, and then follow all four steps of <a href="#take-over-machines" class="w">Take over machines</a>:</p>
+<pre><code class="language-sh">sudo systemctl --user -M $NAME@ stop "$SERVICE.*.timer" "$SERVICE.*.service" $SERVICE.service
 </code></pre>
 <p>When all is well, delete the folders beside it that have <code>.before-</code>, <code>.new-</code> or <code>.failed-</code> in their names. They hold your keys and sign-ins too.</p></div></section>
 <section class="back" id="back"><h2>Pages that link here</h2><ul><li><a href="./self-improving-staff"><span><b>Self-improving staff</b><small>Say how you want work done once, and decide what your staff learns from.</small></span></a></li></ul></section></article>
