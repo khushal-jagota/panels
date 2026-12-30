@@ -2,7 +2,7 @@ import { message_service, PERSONAL_WHATSAPP, WRITE_ANSWER } from '../shared/mess
 import { message_tools } from './messages/tools.ts';
 import { Messages } from './messages/index.ts';
 import type { OpenDevice } from './messages/index.ts';
-import { open_whatsapp } from './messages/whatsapp.ts';
+import { open_whatsapp } from './messages/thread.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';

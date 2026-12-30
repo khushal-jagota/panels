@@ -44,7 +44,9 @@ export class History {
     this.directory = folder(directory, id);
     mkdirSync(this.directory, { mode: 0o700, recursive: true });
     const db = (this.db = new BetterSqlite3(join(this.directory, 'history.sqlite')));
-    db.exec(`CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+    db.pragma('journal_mode=WAL');
+    db.exec(`CREATE TABLE IF NOT EXISTS device(id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, body TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS messages(chat TEXT, id TEXT, stamp INTEGER,body TEXT NOT NULL, PRIMARY KEY(chat,id));
   CREATE INDEX IF NOT EXISTS by_chat ON messages(chat,stamp DESC);
   CREATE INDEX IF NOT EXISTS recent ON messages(stamp DESC);
@@ -53,6 +55,19 @@ export class History {
       const item = this.decode<Contact>(row);
       this.peers.set(item.chat, item);
     }
+  }
+  remember(keys: string) {
+    this.db.prepare('INSERT OR REPLACE INTO device VALUES(1,?)').run(this.encode(keys));
+  }
+  restore() {
+    const row = this.db.prepare('SELECT body FROM device WHERE id=1').get();
+    return row ? this.decode<string>(row) : null;
+  }
+  oldest(chat: string) {
+    const row = this.db
+      .prepare('SELECT body FROM messages WHERE chat=? ORDER BY stamp,rowid LIMIT 1')
+      .get(hash(chat));
+    return row ? this.decode<Entry>(row) : undefined;
   }
   private decode<T>(row: unknown): T {
     return JSON.parse(unseal_with(this.key, (row as { body: string }).body)!);
@@ -113,21 +128,35 @@ export class History {
       })();
   }
   contact(chat: string) {
-    return this.peers.get(chat);
+    const row = this.db.prepare('SELECT body FROM chats WHERE id=?').get(hash(chat));
+    return row ? this.decode<Contact>(row) : undefined;
   }
   list(query: string, offset: number, contacts: boolean) {
-    const order = new Map<string, number>();
+    const order = new Map<string, { stamp: number; count: number; first: number }>();
     for (const row of this.db
-      .prepare('SELECT chat,MAX(stamp) AS stamp FROM messages GROUP BY chat')
-      .iterate() as Iterable<{ chat: string; stamp: number }>)
-      order.set(row.chat, row.stamp);
-    const found = [...this.peers.values()]
+      .prepare(
+        'SELECT chat,MAX(stamp) AS stamp,MIN(stamp) AS first,COUNT(*) AS count FROM messages GROUP BY chat',
+      )
+      .iterate() as Iterable<{ chat: string; stamp: number; count: number; first: number }>)
+      order.set(row.chat, row);
+    const found = this.db
+      .prepare('SELECT body FROM chats')
+      .all()
+      .map((row) => this.decode<Contact>(row))
       .filter(
         (item) =>
           (contacts ? !item.group : !item.contactOnly) &&
           [item.name, item.recipient, item.chat].some((s) => s?.toLowerCase().includes(query)),
       )
-      .map((item) => ({ ...item, last: order.get(hash(item.chat)) ?? 0 }))
+      .map((item) => {
+        const times = order.get(hash(item.chat));
+        return {
+          ...item,
+          last: times?.stamp ?? 0,
+          first: times?.first ?? 0,
+          count: times?.count ?? 0,
+        };
+      })
       .sort(
         (a, b) =>
           Number(!!b.self) - Number(!!a.self) || b.last - a.last || a.chat.localeCompare(b.chat),
@@ -135,6 +164,7 @@ export class History {
     return {
       chats: found.slice(offset, offset + page),
       total: found.length,
+      groups: found.filter((chat) => chat.group).length,
       next: found.length > offset + page ? offset + page : null,
     };
   }

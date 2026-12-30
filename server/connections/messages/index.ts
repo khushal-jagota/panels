@@ -22,6 +22,7 @@ export interface Device {
     recipient: string,
     content: Content,
   ): Promise<'sent' | 'unknown' | 'changed'>;
+  older?(message: Entry, alternate?: boolean): Promise<string>;
   download?(message: Entry): Promise<Buffer>;
   close(unlink: boolean): Promise<boolean>;
 }
@@ -32,7 +33,16 @@ export interface DeviceEvents {
   save(batch: Batch): void;
   clear(chat: string, id?: string): void;
 }
-export type OpenDevice = (saved: string | null, events: DeviceEvents) => Promise<Device>;
+export interface StoreLocation {
+  directory: string;
+  id: string;
+  key: string;
+}
+export type OpenDevice = (
+  saved: string | null,
+  events: DeviceEvents,
+  store: StoreLocation,
+) => Promise<Device>;
 
 type Runtime = Pick<AccountsRuntime, 'now' | 'database' | 'seal' | 'unseal'> & {
   directory: string;
@@ -45,7 +55,7 @@ class Link {
   row?: AccountRow;
   lost = false;
   readonly id: string;
-  private readonly key: string;
+  readonly key: string;
   constructor(directory: string, id: string, key = randomBytes(32).toString('base64')) {
     this.id = id;
     this.key = key;
@@ -103,19 +113,23 @@ export class Messages implements WaysToSignIn {
     const link = new Link(this.runtime.directory, id, key);
     this.links.set(id, link);
     try {
-      link.device = await this.open(saved, {
-        qr,
-        changed: () => this.persist(link),
-        lost: () => {
-          link.lost = true;
-          link.drafts.clear();
-          this.persist(link);
+      link.device = await this.open(
+        saved,
+        {
+          qr,
+          changed: () => this.persist(link),
+          lost: () => {
+            link.lost = true;
+            link.drafts.clear();
+            this.persist(link);
+          },
+          save: (batch) => {
+            if (!link.lost) link.history.save(batch);
+          },
+          clear: (chat, id) => link.history.clear(chat, id),
         },
-        save: (batch) => {
-          if (!link.lost) link.history.save(batch);
-        },
-        clear: (chat, id) => link.history.clear(chat, id),
-      });
+        { directory: this.runtime.directory, id, key: link.key },
+      );
       return link;
     } catch {
       link.history.close(!saved, (file) => this.files.forget(file));
@@ -185,8 +199,9 @@ export class Messages implements WaysToSignIn {
   private async remove(link: Link, unlink: boolean) {
     this.links.delete(link.id);
     link.drafts.clear();
+    const closed = await link.device.close(unlink).catch(() => false);
     link.history.close(unlink || !link.row, (file) => this.files.forget(file));
-    return await link.device.close(unlink).catch(() => false);
+    return closed;
   }
   async end(row: Pick<AccountRow, 'sealed_login'>) {
     const link = this.current(row);
@@ -311,8 +326,17 @@ export class Messages implements WaysToSignIn {
     const chat = typeof input.chat === 'string' ? input.chat : undefined;
     if (name === 'search_messages' && query) return answer(history.read(chat, query, offset));
     if (!chat || !history.contact(chat)) return failed('changed', 'Choose a current chat.');
-    if (name === 'read_chat')
-      return answer({ ...history.contact(chat), ...history.read(chat, '', offset) });
+    if (name === 'read_chat') {
+      const local = history.read(chat, '', offset);
+      if (local.next !== null || !link.device.older)
+        return answer({ ...history.contact(chat), ...local });
+      const oldest = history.oldest(chat);
+      const older = oldest
+        ? await link.device.older(oldest).catch(() => 'unavailable')
+        : 'no message to start from';
+      if (this.links.get(link.id) !== link) return failed('changed', 'The link changed.');
+      return answer({ ...history.contact(chat), ...history.read(chat, '', offset), older });
+    }
     if (
       name === 'open_media' &&
       owner &&

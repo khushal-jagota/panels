@@ -21,6 +21,10 @@ const DDL_EXCEPTIONS: readonly { readonly path: string; readonly reason: string 
     path: 'server/environments/vps_metrics/',
     reason: 'The VPS metrics file, a separate database.',
   },
+  {
+    path: 'server/connections/messages/history.ts',
+    reason: 'Each messaging link has a separate history.sqlite database in its private folder.',
+  },
   { path: 'server/executor/machine/storage/', reason: "The Mac executor's own separate database." },
   {
     path: 'server/environments/release/admission_probe.ts',

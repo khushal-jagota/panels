@@ -12,7 +12,7 @@ import type {
 import { basename } from 'node:path';
 import { MAXIMUM_FILE_BYTES } from '../configuration.ts';
 import type { Contact, Entry } from './history.ts';
-import type { OpenDevice } from './index.ts';
+import type { Device, DeviceEvents } from './index.ts';
 
 const silent = {
   level: 'silent',
@@ -28,11 +28,16 @@ const silent = {
 const numberOf = (jid: string | undefined) => jid?.match(/^(\d+)@s\.whatsapp\.net$/)?.[1];
 const privateChat = (jid: string) => /^\d+@(s\.whatsapp\.net|lid)$/.test(jid);
 
-export const open_whatsapp: OpenDevice = async (saved, events) => {
+export async function connect_whatsapp(
+  saved: string | null,
+  events: DeviceEvents,
+): Promise<Device> {
   const {
     proto,
     Browsers,
     normalizeMessageContent,
+    downloadAndProcessHistorySyncNotification,
+    getHistoryMsg,
     BufferJSON,
     initAuthCreds,
     makeWASocket,
@@ -168,6 +173,7 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
       }
       if (connection === 'open') {
         connected = true;
+        events.changed();
         const me = jidNormalizedUser(state.creds.me?.id);
         identify(jidNormalizedUser(state.creds.me?.lid), me);
         if (me) events.save({ contacts: [{ ...contact(me), contactOnly: false }] });
@@ -186,6 +192,7 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
       }
       if (connection !== 'close') return;
       interrupt();
+      events.changed();
       const code = (lastDisconnect?.error as { output?: { statusCode?: number } })?.output
         ?.statusCode;
       if (
@@ -252,10 +259,27 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
       }
       events.save({ contacts: peers, messages: items, aliases: changes.splice(0), delta });
     };
-    current.ev.on('messaging-history.set', ({ contacts, chats, messages, lidPnMappings }) => {
-      for (const m of lidPnMappings ?? []) identify(m.lid, m.pn);
-      sync(contacts, chats, messages);
-    });
+    // A notification can be acknowledged before its download succeeds. Give a missing
+    // numbered part one more chance. Only the linked phone can supply this notification.
+    const received = new Set<string>();
+    const part = (type?: number | null, order?: number | null, request?: string | null) =>
+      [type, order, request].join(':');
+    current.ev.on(
+      'messaging-history.set',
+      ({
+        contacts,
+        chats,
+        messages,
+        lidPnMappings,
+        syncType,
+        chunkOrder,
+        peerDataRequestSessionId,
+      }) => {
+        received.add(part(syncType, chunkOrder, peerDataRequestSessionId));
+        for (const m of lidPnMappings ?? []) identify(m.lid, m.pn);
+        sync(contacts, chats, messages);
+      },
+    );
     current.ev.on('contacts.upsert', (contacts) => sync(contacts, [], []));
     current.ev.on('contacts.update', (contacts) => sync(contacts, [], []));
     current.ev.on('chats.upsert', (chats) => sync([], chats, []));
@@ -272,6 +296,29 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
         });
     });
     current.ev.on('messages.upsert', ({ messages }) => {
+      for (const value of messages) {
+        if (!value.key.fromMe || !value.message) continue;
+        const notice = getHistoryMsg(value.message);
+        if (
+          !notice ||
+          notice.chunkOrder == null ||
+          notice.syncType == null ||
+          ![0, 2, 3, 6].includes(notice.syncType)
+        )
+          continue;
+        const id = part(notice.syncType, notice.chunkOrder, notice.peerDataRequestSessionId);
+        setTimeout(() => {
+          if (received.has(id) || closed || current !== socket) return;
+          received.add(id);
+          void downloadAndProcessHistorySyncNotification(notice, {}, silent, current.getMediaHost())
+            .then((data) => {
+              if (closed || current !== socket) return;
+              for (const mapping of data.lidPnMappings) identify(mapping.lid, mapping.pn);
+              sync(data.contacts, data.chats, data.messages);
+            })
+            .catch(() => {});
+        }, 120000).unref();
+      }
       sync([], [], messages);
       for (const jid of new Set(messages.map((m) => m.key.remoteJid))) {
         if (!jid?.endsWith('@lid') || aliases.has(jid)) continue;
@@ -315,6 +362,21 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
       } finally {
         await socket.end(undefined);
       }
+    },
+    async older(item, alternate = false) {
+      if (!connected || !item.raw) return 'unavailable';
+      const msg = decode(item);
+      const remoteJid = msg.key.remoteJid;
+      if (!remoteJid || chatOf(remoteJid) !== item.chat) return 'unavailable';
+      const other =
+        remoteJid === item.chat ? [...aliases].find(([, id]) => id === item.chat)?.[0] : item.chat;
+      // Baileys documents milliseconds. Whatsmeow uses seconds for the same field.
+      await socket.fetchMessageHistory(
+        50,
+        { ...msg.key, remoteJid: alternate && other ? other : remoteJid },
+        alternate ? item.at : item.at * 1000,
+      );
+      return 'requested';
     },
     async download(item) {
       const stream = await socket.downloadMediaMessage(
@@ -388,4 +450,4 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
       });
     },
   };
-};
+}
