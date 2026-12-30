@@ -6,6 +6,7 @@ import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { CanonicalSkillSnapshot } from '../../wire.generated.ts';
 import type { PersonalUpdate, SkillInstallation, SkillReply, SkillRequest } from './contracts.ts';
 export class MachineSkillsPublisher {
+  issues: string[] = [];
   private readonly on_failure: (error: Error) => void;
   private worker: Worker | undefined;
   private closed = false;
@@ -88,8 +89,10 @@ export class MachineSkillsPublisher {
         return;
       }
       this.pending = undefined;
-      if ('generation' in reply) pending.resolve(reply.generation);
-      else {
+      if ('generation' in reply) {
+        this.issues = reply.issues;
+        pending.resolve(reply.generation);
+      } else {
         const error =
           reply.error.name === 'BackendSpawnFailed'
             ? new BackendSpawnFailed(reply.error.message)

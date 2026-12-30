@@ -310,7 +310,7 @@ export type DiscoveredSkill = {
 };
 export type DiscoveryRequest = {
   id?: string;
-  operation: 'list' | 'preview' | 'copy';
+  operation: 'list' | 'preview' | 'copy' | 'issues';
   revision?: string;
   transfer_id?: string;
 };
@@ -493,6 +493,7 @@ export type LeaseRequest = {
   recorded_usage?: boolean;
   removes_itself?: boolean;
   simulator_public_key?: string;
+  skill_issues?: boolean;
   staff_command?: boolean;
   starts_reviewers?: boolean;
   starts_subagents?: boolean;
@@ -831,7 +832,7 @@ export type WorkerCleanupUncertainty = {
 };
 export type WorkerSetupReport = {
   child: ChildReference;
-  step: 'preparing_workspace' | 'starting_worker';
+  step: 'preparing_workspace' | 'waiting_for_skills' | 'starting_worker';
 };
 export type WorkingTurn = { child: ChildReference; tool_running: boolean; turn: TurnToken };
 export type WorkspaceIdentity = { machine_id: string; workspace_id: string };

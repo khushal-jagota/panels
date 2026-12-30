@@ -1,3 +1,4 @@
+import { skill_issue } from './issue.ts';
 import { remove_server_account_skill_links } from './legacy_server_links.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -353,13 +354,18 @@ export async function install_native_skill_snapshot(
     };
     const create_copy = (name: string, source: string) => {
       mkdir_relative(held_target, name, 0o777);
-      const copy = open_directory_at(held_target, name);
       try {
-        // First, so a copy that a crash cuts short is still ours to remove.
-        create_file(copy, COPY_MARKER, source);
-        create_files(copy, entries.get(basename(source))!);
-      } finally {
-        close_handle(copy);
+        const copy = open_directory_at(held_target, name);
+        try {
+          // First, so a copy that a crash cuts short is still ours to remove.
+          create_file(copy, COPY_MARKER, source);
+          create_files(copy, entries.get(basename(source))!);
+        } finally {
+          close_handle(copy);
+        }
+      } catch (error) {
+        remove(name);
+        throw error;
       }
     };
     // Plan and inspect every account entry before even a derived state directory is created.
@@ -380,6 +386,7 @@ export async function install_native_skill_snapshot(
             skills_directory: native_skills_directory,
             source_names: [...entries.keys()],
             personal_sources: paths,
+            personal_failure: (name, error) => personal_issues.set(name, skill_issue(name, error)),
             personal_names: new Set([
               ...paths.keys(),
               ...snapshot.sources
@@ -478,6 +485,7 @@ export async function install_native_skill_snapshot(
 }
 
 type LocalSkill = { path: string; files: SkillFolder };
+export const personal_issues = new Map<string, string>();
 let personal = new Map<string, LocalSkill>();
 const published = new Map<string, string>();
 
@@ -489,24 +497,44 @@ export async function update_personal(
   no_linked_state_ancestors(root);
   const base = join(root, 'skills', 'personal');
   no_linked_state_ancestors(base);
-  mkdirSync(base, { recursive: true, mode: 0o700 });
-  const parent = retain(open_directory_descriptor(base));
   const next = new Map<string, LocalSkill>();
+  personal_issues.clear();
+  let parent: number;
+  try {
+    mkdirSync(base, { recursive: true, mode: 0o700 });
+    parent = retain(open_directory_descriptor(base));
+  } catch (error) {
+    for (const { name } of copies) personal_issues.set(name, skill_issue(name, error));
+    personal = next;
+    published.clear();
+    return base;
+  }
   try {
     for (const { digest, source, name } of copies) {
       signal.throwIfAborted();
-      if (!source) {
-        const previous = personal.get(name);
-        if (previous?.path !== join(base, digest, 'skills', name))
-          invalid('Missing personal skill');
-        next.set(name, previous);
-        continue;
+      const before = retained_descriptors.size;
+      try {
+        if (!source) {
+          const previous = personal.get(name);
+          if (previous?.path !== join(base, digest, 'skills', name))
+            invalid('Missing personal skill');
+          next.set(name, previous);
+          continue;
+        }
+        const files = validate_skill_source(source);
+        const content: SkillFolder = new Map([['skills', new Map([[name, files]])]]);
+        if (!is_current(parent, digest, content))
+          create_generation(
+            parent,
+            digest,
+            content,
+            readlink_relative(parent, digest) !== undefined,
+          );
+        next.set(name, { files, path: join(base, digest, 'skills', name) });
+      } catch (error) {
+        if (retained_descriptors.size !== before || owns_directory_readers()) throw error;
+        personal_issues.set(name, skill_issue(name, error));
       }
-      const files = validate_skill_source(source);
-      const content: SkillFolder = new Map([['skills', new Map([[name, files]])]]);
-      if (!is_current(parent, digest, content))
-        create_generation(parent, digest, content, readlink_relative(parent, digest) !== undefined);
-      next.set(name, { files, path: join(base, digest, 'skills', name) });
     }
     for (const home of homes) {
       const folder = join(home.path, home.skills_directory);
@@ -526,7 +554,7 @@ export async function update_personal(
     }
     published.clear();
     personal = next;
-    const keep = new Set(copies.map((copy) => copy.digest));
+    const keep = new Set(copies.filter((copy) => next.has(copy.name)).map((copy) => copy.digest));
     for (const entry of read_directory_names(parent)) {
       if (!keep.has(entry) && /^(?:[a-f0-9]{64}|\.(?:stage|invalid)-[a-f0-9-]+)$/.test(entry))
         rmSync(join(base, entry), { recursive: true, force: true });

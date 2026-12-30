@@ -358,6 +358,10 @@ export class HomeExecutorRegistry {
     }
   }
 
+  has_skill_issues(id: string) {
+    return this.get(id)?.presence.record()?.lease?.skill_issues;
+  }
+
   skill_status(id: string) {
     const endpoint = this.get(id);
     const lease = endpoint?.presence.record()?.lease;
@@ -393,7 +397,8 @@ export class HomeExecutorRegistry {
     machine_id: string,
     request: import('./wire.generated.ts').DiscoveryRequest,
     limit_seconds: number,
-  ): Promise<import('./wire.generated.ts').DiscoveryResult | null> {
+    defer_copy = false,
+  ): Promise<(import('./wire.generated.ts').DiscoveryResult & { parts?: Buffer[] }) | null> {
     this.admit();
     const endpoint = this.get(machine_id);
     if (!endpoint?.presence.is_present() || !endpoint.presence.record()?.lease?.personal_skills)
@@ -412,6 +417,7 @@ export class HomeExecutorRegistry {
           before = upload.size;
           const result = await endpoint.mailbox.wait_result(command.command_id, limit_seconds);
           if (result?.discovery_result && upload.size) {
+            if (defer_copy && request.operation === 'copy') return { parts: upload.parts };
             const value = JSON.parse(Buffer.concat(upload.parts).toString('utf8'));
             return (
               decode_value({ ...result, discovery_result: value }, 'CommandResult')

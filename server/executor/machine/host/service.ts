@@ -398,10 +398,13 @@ export class MachineHostService {
       catalog: this.catalog,
       previews: this.previews,
       discover_skills: async (request) => {
-        const result = await this.files.discover_skills(
-          expand_executor_path('~', adapters.environment),
-          request,
-        );
+        const result =
+          request.operation === 'issues'
+            ? { error: [...skill_transfer.issues, ...this.skills.issues].join(' ') }
+            : await this.files.discover_skills(
+                expand_executor_path('~', adapters.environment),
+                request,
+              );
         if (!request.transfer_id) return result;
         try {
           await this.client.send_skills(
@@ -588,6 +591,7 @@ export class MachineHostService {
       server_move: this.server_move,
       use_home_sign_ins: (in_use) => this.agent_sign_ins.use(in_use),
       skill_transfer,
+      skill_issues: () => !!(skill_transfer.issues.length || this.skills.issues.length),
       after_lease: (connections_copy) => {
         this.follow_file_sync();
         this.connections.leased(connections_copy);

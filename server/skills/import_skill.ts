@@ -1,9 +1,9 @@
 import { skill_storage_message, string_too_long } from './size.ts';
 import { without_known_keys } from '../conversation/backends/known_keys.ts';
 import { PlannerError } from '../core/contracts.ts';
-import type { Database, TransactionSql } from '../core/database/contracts.ts';
+import type { ReadAccess, ReadSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
-import { github_files, type SkillGitHub } from './github_import.ts';
+import { github_files, type SkillGitHub, type GitHubArchive } from './github_import.ts';
 import {
   archive_files,
   read_manifest,
@@ -12,7 +12,7 @@ import {
   type ImportFile,
 } from './import_files.ts';
 import { render_new_skill } from './logic.ts';
-import { check_personal_skill, copy_skill, personal_skill_name } from './personal.ts';
+import { check_personal_skill, prepare_skill, personal_skill_name } from './personal.ts';
 import type { ImportChoice, SkillFile } from './personal_contracts.ts';
 import { skill_revision } from './personal_revision.ts';
 
@@ -27,10 +27,11 @@ async function chosen_files(
   github: SkillGitHub | undefined,
   body: unknown,
   cleanup: AsyncDisposableStack,
+  archive?: GitHubArchive,
 ): Promise<ImportFile[]> {
   const link = is_record(body) && body.link;
   try {
-    if (typeof link === 'string') return await github_files(github, link, cleanup);
+    if (typeof link === 'string') return await github_files(github, link, cleanup, archive);
     const filename = field(body, 'filename');
     if (filename.startsWith('.'))
       throw new PlannerError('validation', 'Hidden files stay out. Choose a visible skill file.');
@@ -54,13 +55,14 @@ async function chosen_files(
 }
 
 export async function preview_import(
-  database: Database,
+  database: ReadAccess,
   github: SkillGitHub | undefined,
   body: unknown,
+  archive?: GitHubArchive,
 ) {
   const cleanup = new AsyncDisposableStack();
   try {
-    const folders = skill_folders(await chosen_files(github, body, cleanup));
+    const folders = skill_folders(await chosen_files(github, body, cleanup, archive));
     const result: ImportChoice<SkillFile>[] = [];
     for (const { manifest, files } of folders.values()) {
       let label = without_known_keys(manifest.path);
@@ -90,7 +92,7 @@ export async function preview_import(
   }
 }
 
-export function add_skills(tx: TransactionSql, body: unknown, choices?: ImportChoice<SkillFile>[]) {
+export function prepare_skills(tx: ReadSql, body: unknown, choices?: ImportChoice<SkillFile>[]) {
   if (!is_record(body)) throw new PlannerError('validation', 'Choose a skill.');
   const source = { machine_id: '', computer: 'Written here' };
   if (body.source === 'write') {
@@ -99,7 +101,7 @@ export function add_skills(tx: TransactionSql, body: unknown, choices?: ImportCh
       field(body, 'description'),
       field(body, 'instructions'),
     );
-    return [copy_skill(tx, source, text, [], skill_revision(text, []), body.replace_revision)];
+    return [prepare_skill(tx, source, text, [], skill_revision(text, []), body.replace_revision)];
   }
   if (!Array.isArray(body.skills) || !body.skills.length)
     throw new PlannerError('validation', 'Choose a skill.');
@@ -113,7 +115,7 @@ export function add_skills(tx: TransactionSql, body: unknown, choices?: ImportCh
         'revision_conflict',
         'Open the skill again to review the files before saving.',
       );
-    const saved = copy_skill(
+    const prepared = prepare_skill(
       tx,
       source,
       choice.text,
@@ -121,9 +123,9 @@ export function add_skills(tx: TransactionSql, body: unknown, choices?: ImportCh
       choice.revision,
       skill.replace_revision,
     );
-    if (names.has(saved.name))
+    if (names.has(prepared.saved.name))
       throw new PlannerError('validation', 'Choose one version of each skill.');
-    names.add(saved.name);
-    return saved;
+    names.add(prepared.saved.name);
+    return prepared;
   });
 }

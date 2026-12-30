@@ -173,6 +173,7 @@ export interface MachineLeaseOptions {
   /** Each accepted lease hands its server move notice, or null, to the move runner. */
   readonly server_move?: { notice(notice: ServerMoveNotice | null): void };
   /** After each accepted lease, so the host can follow a server address that changed. */
+  readonly skill_issues?: () => boolean;
   readonly skill_transfer?: { installed: string; ensure(version: string): Promise<void> };
   readonly after_lease?: (connections_copy: string | null) => void;
   /** What each accepted lease says: do the agents here use the sign-ins of the home? */
@@ -272,6 +273,7 @@ export class MachineLeaseLoop {
       ticket_code: true,
       personal_skills: true,
       ...(this.options.skill_transfer && {
+        ...(this.options.skill_issues?.() && { skill_issues: true }),
         installed_skills: this.options.skill_transfer.installed,
       }),
       command_runs: true,

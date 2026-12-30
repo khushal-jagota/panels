@@ -15,7 +15,7 @@ import {
   GITHUB_REQUEST_HEADER,
   read_request,
 } from '../github/relay/contracts.ts';
-import { skill_set } from './skill_transfers.ts';
+import { skill_downloads } from './skill_transfers.ts';
 import { SERVICE_CALL_PATH } from './service_calls.ts';
 import { CONNECTIONS_COPY_PATH, DONE_ALONE_PATH } from '../connections/configuration.ts';
 import type { ConnectionCopies } from '../connections/copies.ts';
@@ -371,6 +371,8 @@ function update_failure(error: unknown): never {
 /** No ordinary actor route can bypass the dedicated ingress admission below. */
 export function create_executor_routes(services: ExecutorHttpServices): FastifyPluginAsync {
   return async (app) => {
+    const parts = skill_downloads(services.database, services.registry?.db_path);
+    app.addHook('onClose', () => parts.stop());
     app.addHook('onRequest', async (request, reply) => {
       if (
         services.trial?.active &&
@@ -534,14 +536,11 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       work(async (request, reply) => {
         const { endpoint } = await current_for(request);
         const { key, offset } = request.params as { key: string; offset: string };
-        const data = skill_set(services.database, endpoint.machine_id).read(key);
-        const start = Number(offset);
-        if (!data || !Number.isSafeInteger(start) || start < 0 || start > data.length)
-          throw new PlannerError('not_found', 'Skill version changed.');
+        const data = await parts.read(endpoint.machine_id, key, Number(offset));
         return reply
           .header('Cache-Control', 'no-store')
           .type('application/octet-stream')
-          .send(data.subarray(start, start + MAX_ENVELOPE_BYTES));
+          .send(data);
       }),
     );
     app.put(

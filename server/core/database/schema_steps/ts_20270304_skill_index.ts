@@ -6,6 +6,14 @@ import type { SchemaStepBody } from './contracts.ts';
 export const skill_index_step: SchemaStepBody = {
   revision: 'ts_20270304_skill_index',
   apply(tx, data) {
+    tx.run('ALTER TABLE ticket_worker_setups RENAME TO previous_worker_setups');
+    tx.run(`CREATE TABLE ticket_worker_setups (
+      ticket_id TEXT PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,
+      conversation_id TEXT NOT NULL,machine_id TEXT NOT NULL,
+      step TEXT NOT NULL CHECK(step IN ('preparing_workspace','waiting_for_skills','starting_worker')),
+      began_at INTEGER NOT NULL)`);
+    tx.run('INSERT INTO ticket_worker_setups SELECT * FROM previous_worker_setups');
+    tx.run('DROP TABLE previous_worker_setups');
     tx.run(`CREATE TABLE personal_skill_index (
       name TEXT PRIMARY KEY COLLATE NOCASE REFERENCES personal_skills(name) ON DELETE CASCADE,
       revision TEXT NOT NULL, digest TEXT NOT NULL, paths TEXT NOT NULL, byte_count INTEGER NOT NULL,

@@ -1,6 +1,6 @@
 import { expect, vi } from 'vitest';
 import { join } from 'node:path';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { symlinkSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { copy_skill, remove_personal_skill } from '../../skills/personal.ts';
 import { skill_revision } from '../../skills/personal_revision.ts';
 import type { Database } from '../../core/database/contracts.ts';
@@ -26,13 +26,19 @@ export async function prove_skill_transfer(
     throw error;
   });
   let interrupt = false;
+  const interrupted = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
   const signal = new AbortController().signal;
   const offsets: number[] = [];
   const transfer = new SkillTransfer(
     root,
     async (key, offset) => {
-      offsets.push(offset);
-      if (interrupt && offset > 0) throw new Error('Connection lost');
+      if (key !== 'current') offsets.push(offset);
+      if (interrupt && offset > 0) {
+        interrupted.resolve();
+        await resume.promise;
+        throw new Error('Connection lost');
+      }
       return client.skill_part(key, offset, signal);
     },
     async (copies) => {
@@ -85,6 +91,7 @@ export async function prove_skill_transfer(
     const original = save(Buffer.from('original'));
     await transfer.ensure(await version());
     await publish();
+    const queued = transfer.installed;
     const bytes = Buffer.alloc(MAX_ENVELOPE_BYTES + 1, 19);
     const current = save(bytes, original.revision);
     await client.lease({ ...lease, personal_skills: true });
@@ -93,18 +100,28 @@ export async function prove_skill_transfer(
     const next = await version();
     expect(registry.skill_status(machine)).toMatch(/wait/);
     interrupt = true;
-    await expect(transfer.ensure(next)).rejects.toThrow('Connection lost');
+    const lease_download = expect(transfer.ensure(next)).rejects.toThrow('Connection lost');
+    await interrupted.promise;
+    const waiting = vi.fn();
+    const start = transfer.for_start(signal, waiting);
+    expect(waiting).toHaveBeenCalledOnce();
     expect(readFileSync(file, 'utf8')).toBe('original');
     interrupt = false;
+    resume.resolve();
+    await lease_download;
     offsets.length = 0;
-    await transfer.ensure(next);
-    expect(offsets).toEqual([MAX_ENVELOPE_BYTES]);
+    expect(await start).toBe(next);
+    expect(offsets).toEqual([0, MAX_ENVELOPE_BYTES]);
+    expect(next).not.toBe(queued);
+    // A second queued command arrives after the newer version was installed.
+    expect(await transfer.for_start(signal, waiting)).toBe(next);
+    expect(waiting).toHaveBeenCalledOnce();
     await publish();
     expect(statSync(file).mode & 0o100).toBeTruthy();
     expect(readFileSync(file).equals(bytes)).toBe(true);
     await transfer.ensure(await version());
     expect(registry.skill_status(machine)).toBeUndefined();
-    expect(offsets).toHaveLength(1);
+    expect(offsets).toHaveLength(2);
     const mailbox = registry.get(machine)!.mailbox;
     const sent = vi.spyOn(mailbox, 'put_discovery_request');
     const answers = vi.spyOn(mailbox, 'wait_result').mockImplementationOnce(async (command_id) => {
@@ -129,11 +146,46 @@ export async function prove_skill_transfer(
     expect(Buffer.from(copied!.files![0].content, 'base64').equals(bytes)).toBe(true);
     sent.mockRestore();
     answers.mockRestore();
-    db.write((tx) => remove_personal_skill(tx, 'report', current.revision));
+    const other = text.replace('report', 'other');
+    const saved = db.write((tx) =>
+      copy_skill(
+        tx,
+        { machine_id: '', computer: 'test' },
+        other,
+        [],
+        skill_revision(other, []),
+        undefined,
+      ),
+    );
+    const key = db.read(
+      (sql) =>
+        sql.get<{ digest: string }>('SELECT digest FROM personal_skill_index WHERE name=?', [
+          'other',
+        ])!.digest,
+    );
+    // This filesystem will not allow a regular file at that location.
+    const blocked = join(root, 'skill-downloads', key + '.part');
+    symlinkSync('.', blocked);
+    await transfer.for_start(signal, waiting);
+    await publish();
+    expect(transfer.issues.join(' ')).toMatch(/other.*folder/);
+    await client.lease({
+      ...lease,
+      personal_skills: true,
+      installed_skills: transfer.installed,
+      skill_issues: true,
+    });
+    expect(registry.has_skill_issues(machine)).toBe(true);
+    expect(readFileSync(file).equals(bytes)).toBe(true);
+    expect(existsSync(join(home, 'skills/other'))).toBe(false);
+    db.write((tx) => {
+      remove_personal_skill(tx, 'report', current.revision);
+      remove_personal_skill(tx, 'other', saved.revision);
+    });
     await transfer.ensure(await version());
     expect(existsSync(file)).toBe(false);
     expect(readdirSync(join(root, 'skills/personal'))).toEqual([]);
-    expect(readdirSync(join(root, 'skill-downloads'))).toEqual([transfer.installed]);
+    expect(readdirSync(join(root, 'skill-downloads'))).toEqual([]);
   } finally {
     await publisher.stop({ deadline: performance.now() / 1000 + 5 });
   }

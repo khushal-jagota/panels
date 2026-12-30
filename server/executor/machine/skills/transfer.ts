@@ -1,3 +1,5 @@
+import { setTimeout as pause } from 'node:timers/promises';
+import { skill_issue } from './issue.ts';
 import { createHash } from 'node:crypto';
 import { mkdir, open, readdir, rename, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,12 +17,58 @@ export type FetchPart = (key: string, offset: number) => Promise<Buffer>;
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const valid = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
+class TransferInterrupted extends Error {}
 export class SkillTransfer {
   private folder: string;
   private running?: Promise<void>;
   private unfinished = false;
   private present = new Map<string, string>();
   installed = '';
+  issues: string[] = [];
+  private async part(key: string, offset: number) {
+    try {
+      return await this.fetch_part(key, offset);
+    } catch (error) {
+      throw new TransferInterrupted(error instanceof Error ? error.message : 'Connection lost', {
+        cause: error,
+      });
+    }
+  }
+
+  // A queued start can outlive any number of changes at home, even when its
+  // original version still matches the one on disk.
+  async for_start(signal: AbortSignal, waiting: () => void) {
+    let reported = false;
+    const wait = () => {
+      if (!reported) {
+        reported = true;
+        waiting();
+      }
+    };
+    const slow = setTimeout(wait, 500);
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        try {
+          if (this.running) {
+            wait();
+            await this.running;
+          }
+          const current = (await this.part('current', 0)).toString();
+          signal.throwIfAborted();
+          if (this.installed !== current || this.unfinished) wait();
+          await this.ensure(current);
+          return current;
+        } catch (error) {
+          if (!(error instanceof TransferInterrupted)) throw error;
+          wait();
+          await pause(500, undefined, { signal });
+        }
+      }
+    } finally {
+      clearTimeout(slow);
+    }
+  }
   shared: string[] = [];
   private fetch_part: FetchPart;
   private publish: (copies: PersonalCopy[]) => Promise<void>;
@@ -57,7 +105,7 @@ export class SkillTransfer {
     try {
       let offset = (await file.stat()).size;
       for (;;) {
-        const bytes = await this.fetch_part(key, offset);
+        const bytes = await this.part(key, offset);
         await file.writeFile(bytes);
         offset += bytes.length;
         if (bytes.length < MAX_ENVELOPE_BYTES) break;
@@ -69,45 +117,58 @@ export class SkillTransfer {
     const bytes = await readFile(part);
     if (hash(bytes) !== key) {
       await rm(part);
-      throw new Error('Skill download did not match.');
+      throw new TransferInterrupted('Skill download did not match.');
     }
     await rename(part, path);
     return bytes;
   }
   private async update(version: string) {
-    await mkdir(this.folder, { recursive: true, mode: 0o700 });
-    const manifest = JSON.parse((await this.download(version)).toString('utf8'));
+    const parts: Buffer[] = [];
+    for (let offset = 0; ; offset += MAX_ENVELOPE_BYTES) {
+      const part = await this.part(version, offset);
+      parts.push(part);
+      if (part.length < MAX_ENVELOPE_BYTES) break;
+    }
+    const index = Buffer.concat(parts);
+    if (hash(index) !== version) throw new TransferInterrupted('Skill list changed.');
+    const manifest: { name: string; digest: string; shared_folder?: string }[] = JSON.parse(
+      index.toString(),
+    );
     const copies: PersonalCopy[] = [];
-    const names = new Set<string>();
     const present = new Map<string, string>();
-    const keep = new Set([version]);
     const shared: string[] = [];
-    for (const { digest, shared_folder } of manifest) {
-      let name = this.present.get(digest);
-      let source: CanonicalSkillSource | undefined;
-      if (name === undefined) {
-        source = decode_value(
-          JSON.parse((await this.download(digest)).toString('utf8')),
-          'CanonicalSkillSource',
-        );
-        if (!source.personal) throw new Error('Invalid personal skill.');
-        validate_skill_source(source);
-        name = source.skill_name;
+    const issues: string[] = [];
+    for (const { digest, name, shared_folder } of manifest) {
+      try {
+        let source: CanonicalSkillSource | undefined;
+        if (!this.present.has(digest)) {
+          await mkdir(this.folder, { recursive: true, mode: 0o700 });
+          source = decode_value(
+            JSON.parse((await this.download(digest)).toString()),
+            'CanonicalSkillSource',
+          );
+          if (!source.personal || source.skill_name !== name)
+            throw new Error('Invalid personal skill.');
+          validate_skill_source(source);
+        }
+        if (shared_folder) shared.push(shared_folder);
+        copies.push({ source, digest, name });
+        present.set(digest, name);
+      } catch (error) {
+        if (error instanceof TransferInterrupted) throw error;
+        issues.push(skill_issue(name, error));
       }
-      if (names.has(name.toLowerCase())) throw new Error('Duplicate personal skill.');
-      names.add(name.toLowerCase());
-      if (shared_folder) shared.push(shared_folder);
-      copies.push({ source, digest, name });
-      present.set(digest, name);
-      keep.add(digest);
     }
     await this.publish(copies);
-    for (const name of await readdir(this.folder)) {
-      if (!keep.has(name) && /^[a-f0-9]{64}(\.part)?$/.test(name))
-        await rm(join(this.folder, name), { force: true });
-    }
     this.present = present;
     this.installed = version;
     this.shared = shared;
+    this.issues = issues;
+    for (const name of await readdir(this.folder).catch(() => [])) {
+      if (!present.has(name) && /^[a-f0-9]{64}(\.part)?$/.test(name))
+        await rm(join(this.folder, name), { force: true }).catch((error) =>
+          console.warn('Skill cleanup failed', error),
+        );
+    }
   }
 }

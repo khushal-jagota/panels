@@ -12,7 +12,9 @@ In Settings, **Add a skill** also accepts a chosen or dropped SKILL.md, .zip or 
 
 At each start the home checks the standard skills first. If a standard skill has the same name, even with different capitalization, agents get the standard skill. Settings marks the personal copy and keeps it available for reading, editing and removal. A damaged copy stays removable. The home skips it and continues with the other skills.
 
-Each updated machine checks the version on connection and at each start. The start message holds one version ID. A machine downloads only missing versions in parts, checks their contents and publishes complete skills. A broken connection leaves the previous copies in place. The machine resumes the transfer on reconnection. Agents wait for the full update. Settings shows the wait. Removal and replacement clear obsolete downloads, links and copies when the machine synchronizes.
+Each updated machine checks the version on connection and at each start. The start message holds one version ID. A machine downloads only missing versions in parts, checks their contents and publishes complete skills. A broken connection leaves the previous copies in place. The machine resumes the transfer on reconnection. Even a queued start checks for a newer version. While the machine retries a transfer, the Worker shows **Waiting for skills**. If the computer cannot install one skill, Settings names it and gives the reason. Agents start with the other skills. Removal and replacement clear obsolete downloads, links and copies when the machine synchronizes.
+
+The home prepares imports and setup copies on a background thread. A separate reader serves the current download for each machine, so two machines can fetch different skills without reloading each file for each part. A repeat start reads only the index.
 
 Older machines still receive the copies that fit in their start message. Settings names any skills left out of the last start and asks for a machine update.
 

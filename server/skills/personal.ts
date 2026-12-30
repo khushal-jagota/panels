@@ -53,22 +53,21 @@ export function personal_source(row: Omit<Copy, 'computer'>) {
   validate_skill_source(source);
   return source;
 }
-function index_skill(tx: TransactionSql, name: string, text: string, files: SkillFile[]) {
+function metadata(name: string, text: string, files: SkillFile[]) {
   const bytes = skill_bytes(name, text, files);
-  const digest = createHash('sha256').update(bytes).digest('hex');
+  const paths = files.map((file) => file.path);
+  return {
+    digest: createHash('sha256').update(bytes).digest('hex'),
+    paths: JSON.stringify(paths),
+    revision: skill_revision(text, paths),
+    size: bytes.length,
+  };
+}
+function index_skill(tx: TransactionSql, name: string, index: ReturnType<typeof metadata>) {
   tx.run(
     `INSERT OR REPLACE INTO personal_skill_index(name,revision,digest,paths,byte_count,computer,source_machine,shared_folder)
     SELECT name,?,?,?,?,computer,source_machine,shared_folder FROM personal_skills WHERE name=?`,
-    [
-      skill_revision(
-        text,
-        files.map((file) => file.path),
-      ),
-      digest,
-      JSON.stringify(files.map((file) => file.path)),
-      bytes.length,
-      name,
-    ],
+    [index.revision, index.digest, index.paths, index.size, name],
   );
 }
 
@@ -185,14 +184,7 @@ export function personal_skill_name(text: string): string {
   require_clean(name);
   return name;
 }
-export function check_personal_skill(
-  sql: ReadSql,
-  computer: string,
-  text: string,
-  files: SkillFile[],
-  shared_folder?: string,
-) {
-  const name = personal_skill_name(text);
+function check_name(sql: ReadSql, name: string) {
   if (
     reserved_skill_name(name) ||
     sql.get('SELECT 1 FROM managed_skills WHERE skill_name=? COLLATE NOCASE', [name])
@@ -201,6 +193,16 @@ export function check_personal_skill(
       'validation',
       'That name belongs to Regular Staff. Choose another skill name.',
     );
+}
+export function check_personal_skill(
+  sql: ReadSql,
+  computer: string,
+  text: string,
+  files: SkillFile[],
+  shared_folder?: string,
+) {
+  const name = personal_skill_name(text);
+  check_name(sql, name);
   for (const file of files) {
     if (private_path(file.path))
       throw new PlannerError('validation', 'This skill includes a hidden file or a synced folder.');
@@ -227,14 +229,14 @@ export function check_personal_skill(
     throw new PlannerError('validation', 'This skill has an invalid file name or file.');
   }
 }
-export function copy_skill(
-  tx: TransactionSql,
+export function prepare_skill(
+  tx: ReadSql,
   source: { computer: string; machine_id: string; shared_folder?: string },
   text: string,
   files: SkillFile[],
   revision: string,
   replace_revision: unknown,
-): SavedSkill {
+) {
   const { computer, machine_id, shared_folder } = source;
 
   if (
@@ -246,14 +248,37 @@ export function copy_skill(
     fail_stale_save('skill');
   const saved = check_personal_skill(tx, computer, text, files, shared_folder);
   const { name } = saved;
+  return {
+    saved,
+    replace_revision,
+    machine_id,
+    shared_folder,
+    encoded: Buffer.from(JSON.stringify(files)),
+    index: metadata(name, text, files),
+  };
+}
+export function save_skill(tx: TransactionSql, prepared: ReturnType<typeof prepare_skill>) {
+  const { saved, replace_revision, machine_id, shared_folder, encoded, index } = prepared;
+  const { name, text, computer } = saved;
+  check_name(tx, name);
   if (replace_revision !== undefined) current(tx, name, replace_revision);
   else if (tx.get('SELECT 1 FROM personal_skills WHERE name=?', [name])) fail_stale_save('skill');
   tx.run(
-    'INSERT OR REPLACE INTO personal_skills(name,source_text,files,computer,source_machine,shared_folder) VALUES(?,?,?,?,?,?)',
-    [name, text, JSON.stringify(files), computer, machine_id, shared_folder ?? null],
+    'INSERT OR REPLACE INTO personal_skills(name,source_text,files,computer,source_machine,shared_folder) VALUES(?,?,CAST(? AS TEXT),?,?,?)',
+    [name, text, encoded, computer, machine_id, shared_folder ?? null],
   );
-  index_skill(tx, name, text, files);
+  index_skill(tx, name, index);
   return saved;
+}
+export function copy_skill(
+  tx: TransactionSql,
+  source: Parameters<typeof prepare_skill>[1],
+  text: string,
+  files: SkillFile[],
+  revision: string,
+  replace_revision: unknown,
+) {
+  return save_skill(tx, prepare_skill(tx, source, text, files, revision, replace_revision));
 }
 export function edit_personal_skill(
   tx: TransactionSql,
@@ -275,7 +300,7 @@ export function edit_personal_skill(
   if (tx.get('SELECT 1 FROM managed_skills WHERE skill_name=? COLLATE NOCASE', [name]))
     saved.inactive = 'standard';
   tx.run('UPDATE personal_skills SET source_text=? WHERE name=?', [text, name]);
-  index_skill(tx, name, text, JSON.parse(row.files));
+  index_skill(tx, name, metadata(name, text, JSON.parse(row.files)));
   return saved;
 }
 export function remove_personal_skill(tx: TransactionSql, name: string, revision: unknown) {

@@ -20,7 +20,7 @@ export type SkillRequest =
   | { id: number; update: PersonalUpdate }
   | { stop: true };
 export type SkillReply =
-  | { id: number; generation: string }
+  | { id: number; generation: string; issues: string[] }
   | { id: number; error: { name: string; message: string; code?: string }; fatal?: boolean }
   | { cleanup_error: { name: string; message: string } };
 export const SKILL_LOCK_RETRY_MS = 50;

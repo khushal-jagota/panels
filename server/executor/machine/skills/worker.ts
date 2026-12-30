@@ -2,6 +2,7 @@ import { parentPort } from 'node:worker_threads';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
 import {
   update_personal,
+  personal_issues,
   install_native_skill_snapshot,
   cleanup_handles,
   owns_handles,
@@ -38,7 +39,12 @@ port.on('message', (request: SkillRequest) => {
       : install_native_skill_snapshot(request.install, cancellation.signal)
   )
     .then(
-      (generation) => port.postMessage({ id: request.id, generation } satisfies SkillReply),
+      (generation) =>
+        port.postMessage({
+          id: request.id,
+          generation,
+          issues: [...personal_issues.values()],
+        } satisfies SkillReply),
       (error: unknown) => {
         const value = error instanceof Error ? error : new Error(String(error));
         port.postMessage({
