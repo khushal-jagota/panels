@@ -75,8 +75,8 @@ function place(root: HTMLElement, apply: () => boolean, finish: () => void) {
 
 function restore(scroll: Element | null, top: number, loading: boolean): boolean {
   if (!scroll) return !loading;
-  const most = scroll.scrollHeight - scroll.clientHeight;
-  if (!loading || most >= top) scroll.scrollTop = Math.min(most, top);
+  // The browser clamps a finished page. Only a pending positive offset needs a size check.
+  if (!loading || top > 0 && scroll.scrollHeight - scroll.clientHeight >= top) scroll.scrollTop = top;
   return !loading;
 }
 
