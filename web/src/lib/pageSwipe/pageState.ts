@@ -17,9 +17,11 @@ export function sidewaysRoom(target: Element | null): { back: boolean; forward: 
   return room;
 }
 
-const BUSY = ":is(.skeleton-region, .skeleton, .conversation-transcript-region)[aria-busy='true'], [data-page-body-waiting]";
-
-/** Whether a part that the reader sees still loads. A conversation at rest says that its hidden
- *  transcript loads for as long as it stays closed. */
-export const pageLoads = (page: HTMLElement) => [...page.querySelectorAll(BUSY)].some((part) =>
-  !part.closest("[data-conversation-dock-state='rest'] [data-conversation-pane]"));
+/** The hidden conversation can start loading before the dock reports its state. */
+export function pageLoads(page: HTMLElement, conversation = false): boolean {
+  if (page.querySelector("[data-page-body-waiting]")) return true;
+  if (conversation) return !page.querySelector("[data-conversation-dock-state='opened']") ||
+    !!page.querySelector("[data-conversation-pane] [aria-busy='true']");
+  if (page.querySelector("[data-page-scroll]")) return false;
+  return !!page.querySelector(".skeleton-region--fill[aria-busy='true'], [data-review-loaded='false']");
+}

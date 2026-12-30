@@ -7,6 +7,9 @@ it("restores only the last request and yields to the reader during a slow return
   const page = document.createElement("main");
   page.innerHTML = '<div data-page-scroll data-page-body-waiting></div>';
   const scroll = page.firstElementChild!;
+  const hidden = document.createElement("aside");
+  hidden.innerHTML = '<div class="skeleton-region--fill" aria-busy="true"></div>';
+  page.append(hidden);
   let height = 0;
   Object.defineProperty(scroll, "scrollHeight", { get: () => height });
   const uncover = vi.fn();

@@ -330,7 +330,7 @@ export function startPageReturns(parts: {
     if (!copy || !back && place.conversation?.state === "opened") return;
     const mine = trip;
     requestAnimationFrame(() => {
-      if (mine !== trip || !arrival.pending || swipe || !pageLoads(page)) return;
+      if (mine !== trip || !arrival.pending || swipe || !pageLoads(page, back && place.conversation?.state === "opened")) return;
       setCover(copy);
       layer.append(copy.node);
       copy.placeScrolls();
