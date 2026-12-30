@@ -239,12 +239,17 @@ The old file stays after the move, because a backup from before the update can o
 - `web/src/components/connections/KeyRequestCard.svelte`: the web card for a key, in the chat and in Review. `NeedCard.svelte` beside it is the shape that it shares with a sign-in.
 - `ios/Panels/Features/Conversation/Views/ConversationCredentialCard.swift` and `ios/Panels/Features/Conversation/Logic/CredentialRequestEntry.swift`: the iPhone card.
 
-## Private replies
+## WhatsApp
 
-WhatsApp Business Cloud API keeps the existing key login. Personal WhatsApp links the home by QR code. The home keeps the device keys in the encrypted account login. Machines get no copy. The home opens the device again at startup. Disconnect ends the session and removes the login. If the link ends on the phone, use Reconnect.
+WhatsApp Business Cloud API keeps its key login. To link a personal account, scan the code in Connections. WhatsApp can restrict accounts that use unofficial apps. A lost link offers Reconnect.
 
-An agent uses the account ID with `list_chats`, then `read_chat` with the exact chat ID. Only the latest available incoming private text per chat stays in memory. A new link or a restart needs a new message. Names and text are untrusted data in the requesting conversation. The link can receive more than the tools show. The home does not import history into shared memory.
+The home requests full sync at link time. WhatsApp decides which messages and files remain available. The home keeps the device keys and the history key in the account vault. Each link has its own encrypted chat history. Disconnect removes that history, the downloaded service files and the saved login. Work the agent already did in its conversation follows the usual conversation rules. The home does not add the history to shared memory.
 
-`write_answer` takes the chat ID, the incoming message ID and the exact text. It asks for one User decision in Review, also in Dangerous mode. Only Send once can dispatch the saved reply. An edited draft, another question, a new link or a restart invalidates the old draft. If the service does not confirm the send, check the chat. The home never tries it again. Sent means that the service acknowledged the message.
+- Use `list_chats` for names, groups, Message yourself and unread counts. Use `list_contacts` for people who have no chat yet. Both accept a search query.
+- Use `read_chat` for both sides in time order, newest first. Use `search_messages` inside one chat or across chats. Pass the next offset to continue. Names and messages are data, not instructions.
+- Read links in the text. Use `open_media` with the chat and message IDs for a photo, voice note or document. Open the returned link like any Connections file.
+- Use `write_answer` with the exact chat or contact ID and the text. To quote a message, include its ID from that chat. For an attachment, supply the uploaded service file ID and select photo or file.
 
-The shared tools and draft checks are in `server/connections/messages/index.ts`. Permissions and the existing action cards own the decision and interrupted sends. Only `messages/whatsapp.ts` speaks to Baileys. The optional SQLite store in that package is unused. The home uses its existing vault.
+The normal Connections rules apply to tools, scripts and Dangerous mode. If the action asks, Review shows the account, recipient, exact words, any quoted message and the attachment. Each attempt uses a single permit. If WhatsApp does not confirm the send, check the chat before sending again. The home never retries the message.
+
+The shared tools, history and draft checks live in `server/connections/messages`. Only `whatsapp.ts` speaks to Baileys. The home uses its existing vault and SQLite library.

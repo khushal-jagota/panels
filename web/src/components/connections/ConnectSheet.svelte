@@ -18,7 +18,7 @@
   /* The one sheet that connects a service, or signs one account in again. It opens on CONNECT_EVENT. */
   const POLL_MS = 1500;
   const DOES: Record<string, string> = {
-    whatsapp_personal: "Link your own account. You approve each reply.",
+    whatsapp_personal: "Link your own account to read chats and send messages.",
     gmail: "Read, write and send email", googlecontacts: "Read and change contacts", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
     slack: "Read and send messages", github: "Read and change your code", posthog: "Read product numbers", resend: "Send email", stripe: "Read payments and customers",
   };
@@ -266,7 +266,7 @@
       {:else if phase === "waiting" && userCode && request.service === PERSONAL_WHATSAPP}
         <img class="qr" alt="Scan this code in WhatsApp" src={"data:image/svg+xml," + encodeURIComponent(renderSVG(userCode, { border: 4 }))} />
         <p class="code-line">On your phone, open WhatsApp → Linked devices → Link a device. Scan this code.</p>
-        <p class="privacy">This links the whole account. Agents with access can read private chats. WhatsApp can restrict accounts that use unofficial apps.</p>
+        <p class="privacy">This links the whole account. Agents with access can read chat history and groups. WhatsApp can restrict accounts that use unofficial apps.</p>
       {:else if phase === "waiting" && userCode}
         <p class="code-line">Type this code on GitHub</p>
         <CopyLine text={userCode} label="Code" large />

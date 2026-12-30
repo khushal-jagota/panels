@@ -1,4 +1,3 @@
-import { personal_reply } from "../../../../server/shared/message_replies";
 import type { ConnectionCardRowBody } from "./view/contracts";
 import type { CardAnswer } from "../connections/connect";
 
@@ -9,7 +8,6 @@ export function connectionCardLine({ words }: ConnectionCardRowBody): string {
 
 type Answer = { value: CardAnswer; label: string };
 export function cardAnswers({ card }: ConnectionCardRowBody): Answer[] {
-  if (personal_reply(card)) return [{ value: "once", label: "Send once" }, { value: "decline", label: "Cancel" }];
   const no: Answer = { value: "decline", label: "No" };
   if (card.type === "command") return [{ value: "allow_command", label: card.runs === "command" ? "Allow this command" : "Allow this script" }, no];
   if (card.type === "script") return [{ value: "once", label: "Allow this script" }, no];

@@ -175,8 +175,8 @@ function own_words({
   }
   if (personal_reply(card))
     return {
-      title: 'Send this reply in ' + card.service_name + '?',
-      line: 'Only this message will be sent.',
+      title: 'Send this message in ' + card.service_name + '?',
+      line: 'Check the recipient and the message.',
       detail: card.failure,
       settled:
         state === 'pending'

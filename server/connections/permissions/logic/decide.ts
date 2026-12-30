@@ -2,7 +2,6 @@
  * The one rule. It reads nothing, so the home and a machine with a copy give the same answer to the
  * same facts.
  */
-import { message_service, WRITE_ANSWER } from '../../../shared/message_replies.ts';
 import type {
   AccountState,
   PermissionSnapshot,
@@ -86,8 +85,6 @@ export function decide(
     return blocked(
       `${script?.name ?? 'This caller'} can only read with ${service_name}, and this is not a known read.`,
     );
-  if (message_service(service) && actions !== 'request' && actions[0]?.tool === WRITE_ANSWER)
-    return { state: 'ask', tool: actions[0] };
   const asking =
     unclear && tool_choice(account.permissions, 'direct') === 'ask'
       ? { action: null }

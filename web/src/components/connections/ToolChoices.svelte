@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { WRITE_ANSWER, message_service } from "../../../../server/shared/message_replies";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { ConnectionAccount, ToolChoice, ToolEffect } from "../../../../server/shared/connections";
   import { changePermissions } from "../../lib/connections/connect";
@@ -25,7 +24,7 @@
   let saves = 0;
   let error = $state<string | null>(null);
   const groups = $derived(GROUPS.map(group => {
-    const tools = (read.data?.tools ?? []).filter(tool => tool.effect === group.effect && !(message_service(account.service) && tool.tool === WRITE_ANSWER))
+    const tools = (read.data?.tools ?? []).filter(tool => tool.effect === group.effect)
       .map(tool => ({ ...tool, choice: pressed[tool.tool] ?? tool.choice }));
     const same = tools.every(tool => tool.choice === tools[0]?.choice);
     return { ...group, tools, choice: same ? tools[0]?.choice ?? null : null };

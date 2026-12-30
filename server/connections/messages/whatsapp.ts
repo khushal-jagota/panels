@@ -4,7 +4,14 @@ import type {
   SignalKeyStore,
   SignalDataTypeMap,
   WASocket,
+  WAMessage,
+  Contact as WAContact,
+  Chat,
+  AnyMessageContent,
 } from 'baileys';
+import { basename } from 'node:path';
+import { MAXIMUM_FILE_BYTES } from '../configuration.ts';
+import type { Contact, Entry } from './history.ts';
 import type { OpenDevice } from './index.ts';
 
 const silent = {
@@ -24,6 +31,8 @@ const privateChat = (jid: string) => /^\d+@(s\.whatsapp\.net|lid)$/.test(jid);
 export const open_whatsapp: OpenDevice = async (saved, events) => {
   const {
     proto,
+    Browsers,
+    normalizeMessageContent,
     BufferJSON,
     initAuthCreds,
     makeWASocket,
@@ -31,9 +40,11 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
     jidNormalizedUser,
     generateMessageIDV2,
   } = await import('baileys');
-  const state: { creds: AuthenticationCreds; keys: Record<string, unknown> } = saved
-    ? JSON.parse(saved, BufferJSON.reviver)
-    : { creds: initAuthCreds(), keys: {} };
+  const state: {
+    creds: AuthenticationCreds;
+    keys: Record<string, unknown>;
+    aliases?: Record<string, string>;
+  } = saved ? JSON.parse(saved, BufferJSON.reviver) : { creds: initAuthCreds(), keys: {} };
   const keys: SignalKeyStore = {
     get<T extends keyof SignalDataTypeMap>(type: T, ids: string[]) {
       return Object.fromEntries(
@@ -66,17 +77,79 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
     connected = false;
     for (const finish of pending.values()) finish('unknown');
   };
+  const decode = (entry: Entry) =>
+    proto.WebMessageInfo.decode(Buffer.from(entry.raw!, 'base64')) as WAMessage;
+  const aliases = new Map<string, string>(Object.entries(state.aliases ?? {}));
+  const changes: [string, string][] = [];
+  const group = (id: string) => /^\d+(?:-\d+)?@g\.us$/.test(id);
+  const known = (id: string) => privateChat(id) || group(id);
+  const identify = (lid?: string | null, pn?: string | null) => {
+    if (lid?.endsWith('@lid') && pn && numberOf(pn) && !aliases.has(lid)) {
+      aliases.set(lid, pn);
+      changes.push([lid, pn]);
+    }
+  };
+  const chatOf = (id: string) => aliases.get(id) ?? id;
+  function contact(id: string, name?: string | null): Contact {
+    const chat = chatOf(id);
+    const number = numberOf(chat);
+    const own = !!number && number === self();
+    return {
+      chat,
+      name: own ? 'Message yourself' : name || undefined,
+      recipient: number ? '+' + number : chat,
+      group: group(chat),
+      self: own,
+    };
+  }
+  function entry(value: WAMessage): Entry | undefined {
+    const { key } = value;
+    const jid = key.remoteJid;
+    const content = normalizeMessageContent(value.message);
+    if (!jid || !known(jid) || !key.id || !content || content.protocolMessage) return;
+    const doc = content.documentMessage;
+    const audio = content.audioMessage;
+    const attachment = doc
+      ? basename(doc.fileName || 'file')
+      : audio
+        ? audio.ptt
+          ? 'voice.ogg'
+          : 'audio.m4a'
+        : content.imageMessage
+          ? 'photo.jpg'
+          : content.videoMessage
+            ? 'video.mp4'
+            : undefined;
+    const original =
+      content.conversation ??
+      content.extendedTextMessage?.text ??
+      doc?.caption ??
+      content.imageMessage?.caption ??
+      content.videoMessage?.caption ??
+      '';
+    return {
+      chat: chatOf(jid),
+      message: key.id,
+      fromMe: !!key.fromMe,
+      sender: key.fromMe ? undefined : value.pushName || key.participant || undefined,
+      at: Number(value.messageTimestamp ?? Math.floor(Date.now() / 1000)),
+      original,
+      attachment,
+      raw: Buffer.from(proto.WebMessageInfo.encode(value).finish()).toString('base64'),
+    };
+  }
   function connect() {
     const current = (socket = makeWASocket({
       auth: { creds: state.creds, keys },
       logger: silent,
-      syncFullHistory: false,
-      shouldSyncHistoryMessage: () => false,
+      syncFullHistory: true,
+      browser: Browsers.macOS('Desktop'),
+      shouldSyncHistoryMessage: () => true,
       markOnlineOnConnect: false,
       emitOwnEvents: false,
       enableRecentMessageCache: false,
       maxMsgRetryCount: 0,
-      shouldIgnoreJid: (jid) => !privateChat(jid),
+
       getMessage: async () => undefined,
     }));
     current.ev.on('creds.update', (changes) => {
@@ -93,7 +166,24 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
           void current.end(undefined);
         } else events.qr(qr);
       }
-      if (connection === 'open') connected = true;
+      if (connection === 'open') {
+        connected = true;
+        const me = jidNormalizedUser(state.creds.me?.id);
+        identify(jidNormalizedUser(state.creds.me?.lid), me);
+        if (me) events.save({ contacts: [{ ...contact(me), contactOnly: false }] });
+        void current
+          .groupFetchAllParticipating()
+          .then((groups) => {
+            if (current === socket && !closed)
+              events.save({
+                contacts: Object.values(groups).map((g) => ({
+                  ...contact(g.id, g.subject),
+                  contactOnly: false,
+                })),
+              });
+          })
+          .catch(() => {});
+      }
       if (connection !== 'close') return;
       interrupt();
       const code = (lastDisconnect?.error as { output?: { statusCode?: number } })?.output
@@ -116,60 +206,105 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
         code === DisconnectReason.restartRequired ? 0 : 3000,
       );
     });
-    const resolving = new Map<string, string>();
-    const clear = (jid: string) => {
-      resolving.delete(jid);
-      events.clear(jid);
+
+    const sync = (
+      contacts: Partial<WAContact>[],
+      chats: Partial<Chat>[],
+      messages: WAMessage[],
+      delta = false,
+    ) => {
+      if (closed || current !== socket) return;
+      for (const row of contacts) {
+        identify(row.lid ?? row.id, row.phoneNumber ?? row.id);
+      }
+      for (const { key } of messages) {
+        identify(key.remoteJid, key.remoteJidAlt);
+        identify(key.remoteJidAlt, key.remoteJid);
+      }
+      const peers: Contact[] = [];
+      for (const row of contacts)
+        if (row.id && known(row.id))
+          peers.push({
+            ...contact(row.id, row.name || row.notify || row.verifiedName),
+            contactOnly: true,
+          });
+      for (const row of chats)
+        if (row.id && known(row.id))
+          peers.push({
+            ...contact(row.id, row.displayName || row.name),
+            unread: row.unreadCount ?? undefined,
+            contactOnly: false,
+          });
+      const items: Entry[] = [];
+      const included = new Set(peers.filter((p) => !p.contactOnly).map((p) => p.chat));
+      for (const msg of messages) {
+        const item = entry(msg);
+        if (!item) continue;
+        items.push(item);
+        if (!included.has(item.chat)) {
+          peers.push({
+            ...contact(item.chat),
+            display: !group(item.chat) && !item.fromMe ? (msg.pushName ?? undefined) : undefined,
+            contactOnly: false,
+          });
+          included.add(item.chat);
+        }
+      }
+      events.save({ contacts: peers, messages: items, aliases: changes.splice(0), delta });
     };
-    current.ev.on('messages.upsert', ({ type, messages }) => {
-      if (closed || current !== socket || type !== 'notify') return;
-      for (const { key, message } of messages) {
-        const jid = key.remoteJid;
-        if (!jid || !privateChat(jid)) continue;
-        const original = message?.conversation ?? message?.extendedTextMessage?.text;
-        const id = key.id;
-        if (key.fromMe || !id || !original) {
-          clear(jid);
-          continue;
-        }
-        const accept = (number: string | undefined) => {
-          if (!number || number === self()) return clear(jid);
-          events.incoming({ chat: jid, recipient: '+' + number, original, message: id });
-        };
-        if (!jid.endsWith('@lid')) {
-          accept(numberOf(jid));
-          continue;
-        }
-        // A linked-device ID can arrive without a number. Only the current mapping identifies it.
-        clear(jid);
-        resolving.set(jid, id);
+    current.ev.on('messaging-history.set', ({ contacts, chats, messages, lidPnMappings }) => {
+      for (const m of lidPnMappings ?? []) identify(m.lid, m.pn);
+      sync(contacts, chats, messages);
+    });
+    current.ev.on('contacts.upsert', (contacts) => sync(contacts, [], []));
+    current.ev.on('contacts.update', (contacts) => sync(contacts, [], []));
+    current.ev.on('chats.upsert', (chats) => sync([], chats, []));
+    current.ev.on('chats.update', (chats) => sync([], chats, [], true));
+    current.ev.on('chats.delete', (ids) => {
+      if (current === socket) for (const id of ids) events.clear(chatOf(id));
+    });
+    current.ev.on('groups.update', (groups) => {
+      if (current === socket && !closed)
+        events.save({
+          contacts: groups.flatMap((g) =>
+            g.id && g.subject ? [{ ...contact(g.id, g.subject), contactOnly: false }] : [],
+          ),
+        });
+    });
+    current.ev.on('messages.upsert', ({ messages }) => {
+      sync([], [], messages);
+      for (const jid of new Set(messages.map((m) => m.key.remoteJid))) {
+        if (!jid?.endsWith('@lid') || aliases.has(jid)) continue;
         void current.signalRepository.lidMapping
           .getPNForLID(jid)
-          .catch(() => null)
           .then((mapped) => {
-            if (closed || current !== socket || resolving.get(jid) !== id) return;
-            resolving.delete(jid);
-            const number = numberOf(jidNormalizedUser(mapped ?? undefined));
-            const alternate = numberOf(jidNormalizedUser(key.remoteJidAlt ?? undefined));
-            if (!alternate || alternate === number) accept(number);
-          });
+            if (!mapped || closed || current !== socket) return;
+            identify(jid, jidNormalizedUser(mapped));
+            if (aliases.has(jid)) sync([], [{ id: jid }], []);
+          })
+          .catch(() => {});
       }
     });
     current.ev.on('messages.update', (updates) => {
-      for (const { key, update } of updates)
-        if (current === socket && key.remoteJid && 'message' in update) clear(key.remoteJid);
+      for (const { key, update } of updates) {
+        if (current !== socket || !key.remoteJid || !key.id || !('message' in update)) continue;
+        if (update.message) sync([], [], [{ ...update, key } as WAMessage]);
+        else events.clear(chatOf(key.remoteJid), key.id);
+      }
     });
     current.ev.on('messages.delete', (deleted) => {
       if (current !== socket) return;
       if ('keys' in deleted) {
-        for (const key of deleted.keys) if (key.remoteJid) clear(key.remoteJid);
-      } else clear(deleted.jid);
+        for (const key of deleted.keys)
+          if (key.remoteJid && key.id) events.clear(chatOf(key.remoteJid), key.id);
+      } else events.clear(chatOf(deleted.jid));
     });
   }
   connect();
   return {
     account: () => (connected && self() ? '+' + self() : null),
-    save: () => JSON.stringify(state, BufferJSON.replacer),
+    save: () =>
+      JSON.stringify({ ...state, aliases: Object.fromEntries(aliases) }, BufferJSON.replacer),
     async close(unlink) {
       closed = true;
       clearTimeout(retry);
@@ -181,21 +316,53 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
         await socket.end(undefined);
       }
     },
-    async send(chat, text, recipient) {
-      const current = socket;
-      if (chat.endsWith('@lid')) {
-        const mapped = await current.signalRepository.lidMapping.getPNForLID(chat);
-        if (
-          !mapped ||
-          '+' + numberOf(jidNormalizedUser(mapped)) !== recipient ||
-          current !== socket ||
-          !connected
-        )
-          return 'changed';
+    async download(item) {
+      const stream = await socket.downloadMediaMessage(
+        decode(item),
+        'stream',
+        {},
+        {
+          reuploadRequest: socket.updateMediaMessage,
+          logger: silent,
+        },
+      );
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const part of stream) {
+        size += part.length;
+        if (size > MAXIMUM_FILE_BYTES) throw Error('Attachment too large');
+        chunks.push(part);
       }
+      return Buffer.concat(chunks);
+    },
+    async send(chat, text, recipient, { quote, file }) {
+      const syncSent = (value: WAMessage) => {
+        const item = entry(value);
+        if (item) events.save({ messages: [item] });
+      };
+      const current = socket;
+
+      if (!connected || !known(chat) || contact(chat).recipient !== recipient) return 'changed';
+      const quoted = quote ? decode(quote) : undefined;
+      const body: AnyMessageContent = !file
+        ? { text, linkPreview: null }
+        : file.photo
+          ? { image: file.bytes, caption: text }
+          : {
+              document: file.bytes,
+              fileName: file.name,
+              mimetype: 'application/octet-stream',
+              caption: text,
+            };
       const id = generateMessageIDV2(state.creds.me?.id);
+      let local: WAMessage | undefined;
+      let accepted = false;
       return await new Promise<'sent' | 'unknown'>((resolve) => {
         const finish = (result: 'sent' | 'unknown') => {
+          if (result === 'sent') {
+            accepted = true;
+            if (local) syncSent(local);
+          }
           clearTimeout(timer);
           current.ws.off('CB:ack,class:message', ack);
           pending.delete(id);
@@ -203,13 +370,20 @@ export const open_whatsapp: OpenDevice = async (saved, events) => {
         };
         // sendMessage resolves on the socket write, before the service acknowledges the message.
         const ack = ({ attrs }: BinaryNode) => {
-          if (attrs.id === id && attrs.from === chat) finish(attrs.error ? 'unknown' : 'sent');
+          if (attrs.id === id && attrs.from && chatOf(attrs.from) === chat)
+            finish(attrs.error ? 'unknown' : 'sent');
         };
         const timer = setTimeout(() => finish('unknown'), 30000);
         pending.set(id, finish);
         current.ws.on('CB:ack,class:message', ack);
         void current
-          .sendMessage(chat, { text, linkPreview: null }, { messageId: id })
+          .sendMessage(chat, body, { messageId: id, quoted })
+          .then((message) => {
+            if (message && current === socket && !closed) {
+              local = message;
+              if (accepted) syncSent(message);
+            }
+          })
           .catch(() => finish('unknown'));
       });
     },

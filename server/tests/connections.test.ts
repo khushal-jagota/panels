@@ -14,7 +14,7 @@ import * as watches from '../watches/data.ts';
 import { edit_ticket } from '../tickets/data/index.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { TestClock } from '../core/clock.ts';
-import { rmSync, statSync } from 'node:fs';
+import { rmSync, statSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
@@ -1875,7 +1875,7 @@ async function check_login_of_a_decision() {
 
 // An approval for another version of a message, or a duplicate press, must never reach the phone.
 async function check_personal_replies(
-  { call, agent, card, operations, f }: Awaited<ReturnType<typeof home>>,
+  { call, agent, card, operations, f, config, ticket_id }: Awaited<ReturnType<typeof home>>,
   phone: ReturnType<typeof invented_phone>,
 ) {
   const { send, close } = phone;
@@ -1887,13 +1887,28 @@ async function check_personal_replies(
     return connected.json().account_id as string;
   };
   const account = await link();
+  const peer = { chat: 'chat-a', recipient: '+12025550111', name: 'Alex', unread: 2 };
   const question = {
-    chat: 'chat-a',
-    recipient: '+12025550111',
+    chat: peer.chat,
     message: 'first',
     original: 'Morning or afternoon?',
+    fromMe: false,
+    at: 1,
   };
-  phone.events().incoming({ ...question });
+  const group = { chat: 'group', group: true, name: 'Team', recipient: 'group' };
+  const contact = { chat: 'contact', contactOnly: true, name: 'Pat', recipient: '+12025550122' };
+  const me = { chat: 'own', self: true, recipient: phone.number, name: 'Message yourself' };
+  const history = () =>
+    phone.events().save({
+      contacts: [peer, group, contact, me],
+      messages: [
+        question,
+        { ...question, message: 'followup', original: 'Afternoon', fromMe: true, at: 3 },
+        { ...question, chat: group.chat, message: 'group-message', sender: 'Alex', at: 2 },
+      ],
+    });
+  history();
+  history();
   const run = async (tool: string | null, input: object = {}) =>
     agent('/run', { account, tool, input });
   const read = async () => (await run('read_chat', { chat: question.chat })).json();
@@ -1902,10 +1917,14 @@ async function check_personal_replies(
       .card_id as string;
   const answer = async (id: string, value = 'once') =>
     call('POST', '/cards/' + id + '/answer', { answer: value });
-  expect((await run('list_chats')).json().result.chats).toEqual([
-    { chat: question.chat, recipient: question.recipient },
+  expect((await run('list_chats')).json().result.chats).toMatchObject([me, peer, group]);
+  expect((await run('list_contacts', { query: 'PAT' })).json().result.chats).toMatchObject([
+    contact,
   ]);
-  expect((await read()).result).toMatchObject(question);
+  expect((await read()).result.messages).toMatchObject([{ fromMe: true }, question]);
+  expect((await run('search_messages', { query: 'morning' })).json().result.messages).toMatchObject(
+    [{ chat: group.chat }, question],
+  );
   expect((await run(null, { method: 'POST' })).statusCode).toBe(400);
   expect(
     (await run('write_answer', { chat: 'unknown', message: 'first', text: 'Hi' })).statusCode,
@@ -1918,20 +1937,40 @@ async function check_personal_replies(
   await answer(canceled, 'decline');
   await answer(canceled);
   expect(send).not.toHaveBeenCalled();
+  const directory = connection_paths(config.db_path).directory;
+  const fileId = '0'.repeat(32) + '.jpg';
+  mkdirSync(directory + '/files', { recursive: true });
+  const path = directory + '/files/' + fileId;
+  writeFileSync(path, 'before');
+  f.database.write((tx) =>
+    tx.run(
+      "INSERT INTO connection_files(file_id,owner_kind,owner_id,name,created_at) VALUES(?,'ticket',?,'example.jpg',100)",
+      [fileId, ticket_id],
+    ),
+  );
+  const photo = (await run('write_answer', { chat: group.chat, fileId, format: 'photo' })).json()
+    .card_id;
+  expect(JSON.parse((await card(photo)).card.input)).toMatchObject({
+    name: group.name,
+    filename: 'example.jpg',
+    format: 'photo',
+    fileId,
+  });
+  writeFileSync(path, 'after');
+  await answer(photo);
+  await operations.cards.settled();
+  expect(send).not.toHaveBeenCalled();
   const previous = await write('Morning.');
-  await call('PUT', '/dangerous-mode', { enabled: true });
-  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'none' });
   const next = await write('Afternoon.');
   expect(next).not.toEqual(previous);
   expect(await write('Afternoon.')).toEqual(next);
   expect(JSON.parse((await card(next)).card.input)).toMatchObject({
     from: phone.number,
-    to: question.recipient,
+    to: peer.recipient,
+    name: peer.name,
     original: question.original,
     reply: 'Afternoon.',
   });
-  for (const choice of ['always', 'everything'])
-    expect((await answer(next, choice)).statusCode).toBe(400);
   expect((await agent('/cards/' + next + '/answer', { answer: 'once' })).statusCode).toBe(400);
   expect((await card(previous)).state).toBe('pending');
   await answer(previous);
@@ -1939,10 +1978,12 @@ async function check_personal_replies(
   expect(send).not.toHaveBeenCalled();
   await Promise.all([answer(next), answer(next)]);
   await operations.cards.settled();
-  expect(send.mock.calls).toEqual([[question.chat, 'Afternoon.', question.recipient]]);
+  expect(send.mock.calls).toMatchObject([
+    [question.chat, 'Afternoon.', peer.recipient, { quote: question }],
+  ]);
   const stale = await write('One.');
-  question.message = 'second';
-  phone.events().incoming({ ...question });
+  question.original = 'Changed';
+  history();
   await answer(stale);
   await operations.cards.settled();
   expect(send).toHaveBeenCalledTimes(1);
@@ -1966,16 +2007,34 @@ async function check_personal_replies(
   expect((await card(interrupted)).card.outcome).toBe('unknown');
   const expired = await write('Before a new link.');
   expect(await link()).toBe(account);
-  phone.events().incoming({ ...question });
+  history();
   await answer(expired);
   await operations.cards.settled();
   expect(send).toHaveBeenCalledTimes(2);
+  const draft = (chat: string) => run('write_answer', { chat, text: 'Test' });
+  const pending = (await draft(group.chat)).json().card_id;
+  await call('PUT', '/dangerous-mode', { enabled: true });
+  await operations.cards.settled();
+  expect((await card(pending)).card.outcome).toBe('done');
+  expect((await draft(me.chat)).json().result.sent).toBe(true);
+  await call('PUT', '/dangerous-mode', { enabled: false });
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'custom' });
+  await call('PATCH', '/accounts/' + account + '/permissions', {
+    choices: { write_answer: 'allow' },
+  });
+  expect((await draft(contact.chat)).json().result.sent).toBe(true);
+  expect(send.mock.calls.slice(-3).map((call) => call[0])).toEqual(['group', 'own', 'contact']);
+  await call('PATCH', '/accounts/' + account + '/permissions', {
+    choices: { write_answer: 'off' },
+  });
+  expect((await draft(me.chat)).statusCode).toBe(400);
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'changes' });
   const lost = await write('Three.');
   phone.events().lost();
   await answer(lost);
   await operations.cards.settled();
   expect(operations.accounts.show(account).state).toBe('signed_out');
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(5);
   phone.number = '+12025550155';
   const second = await link();
   expect(second).not.toBe(account);
@@ -1983,6 +2042,7 @@ async function check_personal_replies(
   expect(close).toHaveBeenCalledWith(true);
   await call('DELETE', '/accounts/' + account);
   expect(operations.accounts.list()).toHaveLength(0);
+  expect(readdirSync(directory + '/history')).toEqual([]);
   await call('PUT', '/dangerous-mode', { enabled: false });
 }
 

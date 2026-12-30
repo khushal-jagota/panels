@@ -3,7 +3,6 @@
  * blocked or wait. Only an answer of this module makes a permit, and nothing reaches a service
  * without one. The choices, the switch, script approvals, cards and Undo stay in here.
  */
-import { personal_reply, message_service, WRITE_ANSWER } from '../../shared/message_replies.ts';
 import { randomUUID } from 'node:crypto';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
@@ -99,7 +98,6 @@ function frozen_copy<T>(value: T): T {
 }
 
 export interface Question {
-  prepare?(row: AccountRow, input: Input): Input;
   ctx: Caller;
   account_id: string;
   /**
@@ -189,12 +187,7 @@ export class Permissions {
     }
     const chat = database.read((sql) => chat_of_cards(sql, ctx.conversationId!));
     const card_id = await cards.record(chat, (tx) =>
-      this.wait(
-        tx,
-        ctx,
-        { ...question, input: question.prepare?.(row, input) ?? input, actions, made_for: row },
-        decision.tool,
-      ),
+      this.wait(tx, ctx, { ...question, input, actions, made_for: row }, decision.tool),
     );
     return card_id === null
       ? { state: 'run', permit: this.valid(permit, row) }
@@ -452,8 +445,6 @@ export class Permissions {
       );
     }
     if (card.type !== 'action') throw invalid('This card does not take this answer.');
-    if (personal_reply(card) && answer !== 'once')
-      throw invalid('Only the User can send this reply once.');
     if (answer === 'always' || answer === 'everything') {
       if (card.tool === null) throw invalid('A direct request can only be allowed once.');
       if (find_account(tx, card.account_id)) {
@@ -642,9 +633,7 @@ export class Permissions {
     database.write((tx) => data.write_dangerous_mode(tx, enabled, now()));
     if (enabled)
       for (const { card_id, body } of database.read((sql) => pending_cards(sql))) {
-        const { card } = connection_cards.tables.decode(JSON.parse(body));
-        if (personal_reply(card)) continue;
-        const { type } = card;
+        const { type } = connection_cards.tables.decode(JSON.parse(body)).card;
         if (type === 'action' || type === 'script')
           await this.settle(card_id, 'dangerous_mode').catch((error: unknown) =>
             console.error('dangerous mode could not answer a connection card', card_id, error),
@@ -730,8 +719,6 @@ export class Permissions {
     const { database, cards, now } = this.runtime;
     const row = database.read((sql) => read_account(sql, account_id));
     const names = Object.keys(change.choices);
-    if (message_service(row.service) && change.choices[WRITE_ANSWER] === 'allow')
-      throw invalid('A reply always needs the User’s approval.');
     if (names.length) {
       const known = await this.runtime.tools(account_id, names);
       const missing = names.filter((name) => !known.some(({ tool }) => tool === name));
