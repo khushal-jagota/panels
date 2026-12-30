@@ -464,7 +464,7 @@ export class Learning {
           : results || (is_new && note)
             ? { pieces, remarks: [], points: [], left_out: [] }
             : null;
-      return { found, files, results, pieces, result };
+      return { found, files, results, pieces, result, media };
     };
     let left_out = this.#queue.left_out(subject_id);
     let reading;
@@ -478,7 +478,14 @@ export class Learning {
       this.#queue.leave_out(subject_id, reading.result.left_out, this.#now);
       left_out = this.#queue.left_out(subject_id);
     }
-    const { found, files, results, pieces, result } = reading;
+    const { found, files, results, pieces, result, media } = reading;
+    // An earlier reading can have stored files that the User does not want saved now.
+    const silent_files = new Set<string>();
+    const all = note && left_out.length ? this.#inputs(work, time_zone, []) : null;
+    if (all) {
+      await this.#collect(work, time_zone, all.source, all.media);
+      for (const key of all.media.items.keys()) if (!media.items.has(key)) silent_files.add(key);
+    }
     let delays: string[] | undefined;
     if (kind === 'ticket') {
       try {
@@ -507,6 +514,7 @@ export class Learning {
         delays,
         points: [],
         is_left_out: kind === 'day' && left_out.length > 0 && !found.said.length,
+        silent_files,
       };
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
@@ -538,6 +546,7 @@ export class Learning {
         has_older_lines: left_out.length > 0 && !!note,
         results: documents?.results,
       },
+      silent_files,
     };
   }
   /** A separate import can stop after reading and resume with the same lines. */
@@ -548,6 +557,7 @@ export class Learning {
     points,
     draft,
     is_left_out,
+    silent_files,
   }: Awaited<ReturnType<Learning['read_note']>>): Promise<void> {
     if (delays) {
       try {
@@ -557,6 +567,14 @@ export class Learning {
       } catch {
         console.warn('The memory could not record what slowed the Worker.');
       }
+    }
+    if (note && (is_left_out || silent_files?.size)) {
+      const { files: folder } = new MemoryFolder(this.#options.db_path);
+      const kept: Record<string, string> = {};
+      for (const [path, key] of Object.entries(this.#queue.originals(note)))
+        if (is_left_out || silent_files?.has(key)) await this.#pages.remove_file(path, folder);
+        else kept[path] = key;
+      this.#queue.keep_originals(note, kept);
     }
     if (is_left_out && note) {
       await this.#pages.remove_note(note);
@@ -817,6 +835,11 @@ export class Learning {
         checks.map((c) => c.retry),
       );
       for (const { ref, target, point, retry } of checks) {
+        if ('file' in ref)
+          this.#queue.keep_originals(note, {
+            ...this.#queue.originals(note),
+            [`${target}/${ref.file}`]: ref.key,
+          });
         try {
           if (await files!.finish(ref, response.files, saved, target)) {
             if (ref.next) points.push(point(ref.next));

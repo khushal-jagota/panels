@@ -46,6 +46,8 @@ interface SavedNote {
   /** Null when nothing waits for a page. */
   readonly points: string[] | null;
   readonly results?: QueuedResults;
+  /** The stored originals of this work: each path, with the key of its file in the work. */
+  readonly originals?: Readonly<Record<string, string>>;
 }
 
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
@@ -184,7 +186,8 @@ export class LearningQueue {
     points: readonly string[],
     results: QueuedResults = this.queued_results(note),
   ): void {
-    const saved = JSON.stringify({ words, points, results });
+    const originals = this.originals(note);
+    const saved = JSON.stringify({ words, points, results, originals });
     this.#database.write((tx) => {
       tx.run(
         `INSERT INTO learning_notes(note,own_words) VALUES(?,?)
@@ -218,11 +221,23 @@ export class LearningQueue {
   queued_results(note: string): QueuedResults {
     return this.pending(note).results ?? {};
   }
+  originals(note: string): Readonly<Record<string, string>> {
+    return this.pending(note).originals ?? {};
+  }
+  keep_originals(note: string, originals: Readonly<Record<string, string>>): void {
+    this.#database.write((tx) =>
+      tx.run(
+        "UPDATE learning_notes SET own_words=json_set(own_words,'$.originals',json(?)) WHERE note=? AND json_type(own_words)='object'",
+        [JSON.stringify(originals), note],
+      ),
+    );
+  }
   filed(work: QueuedWork, now: number, words: OwnWords[], points: string[]) {
     const results = this.queued_results(work.note!);
+    const originals = this.originals(work.note!);
     const saved: OwnWords[] | SavedNote =
-      points.length || Object.keys(results).length
-        ? { words, points: points.length ? points : null, results }
+      points.length || Object.keys({ ...results, ...originals }).length
+        ? { words, points: points.length ? points : null, results, originals }
         : words;
     this.#database.write((tx) => {
       tx.run('UPDATE learning_notes SET own_words=? WHERE note=?', [
