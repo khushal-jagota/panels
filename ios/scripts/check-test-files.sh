@@ -24,17 +24,17 @@ if [ "${1:-}" = --simulator ]; then
     /^[ \t]*#(else|endif)/ { ios = 0 }
     match($0, /func test[A-Za-z0-9_]+/) { test = substr($0, RSTART + 5, RLENGTH - 5) }
     ios && /func test|XCTAssert/ && !seen[file test]++ { print file, test }
-  ' $(ls ios/PanelsTests/*.swift | grep -vF "$(awk 'NF { print $1 }' <<<"$simulator_files")")
+  ' $(ls ios/RegularStaffTests/*.swift | grep -vF "$(awk 'NF { print $1 }' <<<"$simulator_files")")
   exit
 fi
 
 listed=$(
   awk 'NF { print $1 }' <<<"$simulator_files"
   grep -h '^ *cp ' ios/scripts/test-offline.sh ios/scripts/test-system-models.sh |
-    grep -oE 'ios/Panels(Share)?Tests/[A-Za-z0-9_]+\.swift' | sed 's|.*/||'
+    grep -oE 'ios/RegularStaff(Share)?Tests/[A-Za-z0-9_]+\.swift' | sed 's|.*/||'
 )
 failed=0
-for path in ios/PanelsTests/*.swift ios/PanelsShareTests/*.swift; do
+for path in ios/RegularStaffTests/*.swift ios/RegularStaffShareTests/*.swift; do
   file=${path##*/}
   if ! grep -qx "$file" <<<"$listed"; then
     echo "$path is in no test run. Add $file to ios/scripts/test-offline.sh, or to the simulator list in ios/scripts/check-test-files.sh if it needs an iPhone screen." >&2
@@ -42,8 +42,8 @@ for path in ios/PanelsTests/*.swift ios/PanelsShareTests/*.swift; do
   fi
 done
 for file in $(awk 'NF { print $1 }' <<<"$simulator_files"); do
-  if [ ! -f "ios/PanelsTests/$file" ]; then
-    echo "The simulator list names $file, but ios/PanelsTests has no such file. Remove it from ios/scripts/check-test-files.sh." >&2
+  if [ ! -f "ios/RegularStaffTests/$file" ]; then
+    echo "The simulator list names $file, but ios/RegularStaffTests has no such file. Remove it from ios/scripts/check-test-files.sh." >&2
     failed=1
   fi
 done

@@ -111,13 +111,13 @@ Permission alone does not prove delivery. Simulator injections bypass Apple and 
 
 ## Review Live Activity
 
-The widget extension `PanelsLiveActivity` draws the Review Live Activity. The server starts, updates, and ends it by push. See [Notifications](../docs/notifications.md#review-live-activity) for the lifecycle and start alerts. Its two lines are the Review summary's words for the pushed `count` and `skipped`. The compact Island shows the new cards in the accent, or the skipped cards in the quiet tone when only those wait. A push without `skipped` keeps the neutral `to review.` words.
+The widget extension `RegularStaffLiveActivity` draws the Review Live Activity. The server starts, updates, and ends it by push. See [Notifications](../docs/notifications.md#review-live-activity) for the lifecycle and start alerts. Its two lines are the Review summary's words for the pushed `count` and `skipped`. The compact Island shows the new cards in the accent, or the skipped cards in the quiet tone when only those wait. A push without `skipped` keeps the neutral `to review.` words.
 
 `ReviewLiveActivityController` enumerates activities at launch, foreground refresh, and activity changes. It keeps the newest start generation and dismisses older activities. Its generation watermark survives activity removal, and a change of home clears it and ends the activities of the last home. A home that moved keeps both. An activity with a generation more than 24 hours in the future ends, and no report names it. Token arrival order does not select the activity. Legacy IDs provide stable order without a claim about creation time.
 
 `NotificationController` serializes inventory reports to `PUT /api/notifications/apns/live-activity` after device registration. Reports include empty inventories, activity states, registration versions, and revisions. A missing token for the same selected activity preserves the server's known token. An explicit no-activity report can clear it. A newer server generation triggers a fresh enumeration. A push-to-start can launch the app without a scene, so the watch starts at launch and device registration uses the saved server. A tap opens Review through `panels://review`.
 
-The extension's bundle ID is `com.khushaljagota.panels.LiveActivity`. Automatic signing creates its App ID. The server needs no new setting, because the push topic comes from the app's bundle ID. `PanelsTests/Fixtures/review-live-activity.json` holds the content state that both the server's tests and the host tests read. Apple's own delivery, and the Lock Screen and Island on a real phone, are checked by hand.
+The extension's bundle ID is `com.khushaljagota.panels.LiveActivity`. Automatic signing creates its App ID. The server needs no new setting, because the push topic comes from the app's bundle ID. `RegularStaffTests/Fixtures/review-live-activity.json` holds the content state that both the server's tests and the host tests read. Apple's own delivery, and the Lock Screen and Island on a real phone, are checked by hand.
 
 ## Native registration contract
 
@@ -305,8 +305,8 @@ and build number to the iPhone's installed version. A repository setting does no
 prove the settings of an installed binary. For an archive, use:
 
 ```sh
-PANELS_ARCHIVE=/absolute/path/to/Panels.xcarchive
-PANELS_APP="$PANELS_ARCHIVE/Products/Applications/Panels.app"
+PANELS_ARCHIVE=/absolute/path/to/RegularStaff.xcarchive
+PANELS_APP="$PANELS_ARCHIVE/Products/Applications/RegularStaff.app"
 /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PANELS_APP/Info.plist"
 /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PANELS_APP/Info.plist"
 /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PANELS_APP/Info.plist"
@@ -325,8 +325,8 @@ Run the build on the Mac, from the ticket checkout. Choose an unused archive pat
 
 ```sh
 sh ios/scripts/generate-project.sh
-PANELS_ARCHIVE="$HOME/projects/panels/task-tmp/t_421nxrms/Panels.xcarchive"
-xcodebuild -project ios/Panels.xcodeproj -scheme Panels \
+PANELS_ARCHIVE="$HOME/projects/panels/task-tmp/t_421nxrms/RegularStaff.xcarchive"
+xcodebuild -project ios/RegularStaff.xcodeproj -scheme RegularStaff \
   -configuration Release -destination 'generic/platform=iOS' \
   -archivePath "$PANELS_ARCHIVE" -allowProvisioningUpdates archive
 ```
@@ -373,7 +373,7 @@ point. It covers offline persistence, repeated callbacks after relaunch, and a l
 response resent with the same identity. This replaces the generic initiation of the
 same recovery case rather than adding a duplicate transport matrix.
 
-`PanelsReviewUITests` holds the opt-in notification review. Its distinct boundary
+`RegularStaffReviewUITests` holds the opt-in notification review. Its distinct boundary
 is an OS-delivered expanded notification through the delegate into the durable
 outbox, including background and terminated app launches. Pure parser and outbox
 tests cannot prove that the system exposes the Reply action or launches its callback.

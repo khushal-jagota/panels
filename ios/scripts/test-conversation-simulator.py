@@ -325,7 +325,7 @@ def main() -> int:
             return False
 
     stub = Stub(output)
-    fixtures = ROOT / "ios/PanelsTests/Fixtures"
+    fixtures = ROOT / "ios/RegularStaffTests/Fixtures"
     ticket = json.loads((fixtures / "ticket-full.json").read_text())
     ticket["conversation_id"] = "stub"
     manager = json.loads((fixtures / "manager.json").read_text())
@@ -1051,9 +1051,9 @@ def main() -> int:
             [
                 "xcodebuild",
                 "-project",
-                str(ROOT / "ios/Panels.xcodeproj"),
+                str(ROOT / "ios/RegularStaff.xcodeproj"),
                 "-scheme",
-                "PanelsReview" if review else "PanelsNotifications",
+                "RegularStaffReview" if review else "RegularStaffNotifications",
                 "-configuration",
                 "Debug",
                 "-destination",
@@ -1073,8 +1073,8 @@ def main() -> int:
                 "PANELS_APP_BUNDLE_IDENTIFIER=" + BUNDLE,
                 "CODE_SIGNING_ALLOWED=NO",
                 (
-                    "-only-testing:PanelsReviewUITests/"
-                    if review else "-only-testing:PanelsNotificationUITests/"
+                    "-only-testing:RegularStaffReviewUITests/"
+                    if review else "-only-testing:RegularStaffNotificationUITests/"
                 )
                 + os.environ.get("REGULAR_STAFF_CONVERSATION_TEST", "ConversationOperationTests"),
                 "test",

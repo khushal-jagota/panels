@@ -16,7 +16,7 @@ test('prose can skip suites, but shared and unknown inputs restore all checks', 
 });
 
 test('mixed changes keep cross-project readers and the largest server suite', () => {
-  const swift = 'ios/Panels/Core/Theme/Theme.swift';
+  const swift = 'ios/RegularStaff/Core/Theme/Theme.swift';
   const picture = 'site/pictures/review-upright.webp';
   const server = 'server/tests/watches.test.ts';
   assert.equal(checkScope([swift]).web, true);
