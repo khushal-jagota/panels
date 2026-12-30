@@ -1,6 +1,7 @@
 /** Shared admission and recovery risks that isolated receipt and claim tests do not cover. */
 import { expect, test, vi } from 'vitest';
 import { routes as button_routes } from '../action_buttons/routes.ts';
+import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { add_account } from '../agent_accounts/index.ts';
 import { createApp } from '../app.ts';
 import { create_manager } from '../managers/data.ts';
@@ -1553,6 +1554,62 @@ test('the Chief door makes each app body whole against what runs', async () => {
       model: saved.employee_launch_model,
       reasoning_effort: null,
     });
+    // A queued account choice must not steer the first login or start a new conversation.
+    f.database.write((tx) => {
+      tx.run('DELETE FROM agent_sign_in_machines WHERE machine_id=?', [machine]);
+      tx.run(
+        "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.agent_accounts',json('true'),'$.account_switch',json('true')) WHERE machine_id=?",
+        [machine],
+      );
+    });
+    const change = { account_id: work.account_id };
+    await expect(send('missing sign-in', change)).rejects.toThrow('not signed in');
+    const sign_in = (account: string) =>
+      f.database.write((tx) =>
+        seed_card(
+          tx,
+          machine,
+          saved.employee_backend,
+          { installed: true, identity: { status: 'authenticated' }, available_models: [] },
+          new Date(),
+          account,
+        ),
+      );
+    sign_in(work.account_id);
+    const cursor = f.store.read_conversation('chief-conversation')!.vendor_session_cursor;
+    await send('finish here', {});
+    await send('continue here', change);
+    expect(started()?.account_id).toBe(saved.employee_backend);
+    await f.children[1].finish();
+    await f.core.wait_until_quiescent();
+    expect(started()?.account_id).toBe(work.account_id);
+    const resumed = await f.children[2].inspect();
+    expect(resumed.calls.find((call) => call.command === 'start')?.arguments).toMatchObject({
+      vendor_session_cursor: cursor,
+      resolved_start: { account_id: work.account_id, previous_account_id: saved.employee_backend },
+    });
+    expect(resumed.delivered_text).toEqual(['continue here']);
+    await f.children[2].finish();
+    await f.core.wait_until_quiescent();
+    sign_in(saved.employee_backend);
+    await send('back', { account_id: saved.employee_backend });
+    expect(started()?.account_id).toBe(saved.employee_backend);
+    await send('waiting for Work', change);
+    f.database.write((tx) =>
+      tx.run('UPDATE agent_accounts SET removed_at=1 WHERE account_id=?', [work.account_id]),
+    );
+    await f.children[3].finish();
+    await f.core.wait_until_quiescent();
+    expect(
+      f.store.sender_message_outcome('chief-conversation', 'waiting for Work')?.payload,
+    ).toMatchObject({
+      kind: 'prompt_delivery_refused',
+      refusal_detail: expect.stringContaining('was removed'),
+      content: [{ text: 'waiting for Work' }],
+    });
+    expect(started()?.account_id).toBe(saved.employee_backend);
+    await expect(send('removed', change)).rejects.toThrow('was removed');
+    expect(f.database.read((sql) => read_chief_settings(sql).launch_defaults)).toEqual(saved);
     // While a turn runs, a model change waits. An effort-only change behind it keeps that model.
     await send('busy', {});
     await send('web model', {
