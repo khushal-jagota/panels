@@ -7,6 +7,7 @@ What you can do now, with the newest first.
 
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". It costs a few cents for most tasks. See [[Cloud computers]].
 - **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See [[Claude's cloud and Codex Cloud]].
+- **Give every agent your skills.** Add a skill once, from your computer, a file or GitHub, and every agent on every computer has it. See [[Your skills]].
 - **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See [[Answer with a press]].
 - **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See [[Talk to an agent]].
 - **See what is new after each update.** A card at the bottom left opens **What has changed**. See [[Install it]].
@@ -41,7 +42,7 @@ What you can do now, with the newest first.
 
 ### After this update
 
-**If your code is on GitHub**, connect it one time. Open **Settings**, then **Connections**, and press **Connect** at GitHub, or **Sign in again** if GitHub is there already. Then every agent on every computer can open your code and push to it.
+**If your code is on GitHub**, connect it one time. Open **Settings**, then **Skills and connections**, and press **Connect** at GitHub, or **Sign in again** if GitHub is there already. Then every agent on every computer can open your code and push to it.
 
 ## 23 December 2026
 

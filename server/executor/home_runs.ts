@@ -1,3 +1,4 @@
+import { skill_set } from './skill_transfers.ts';
 import { canonical_principal } from '../agent_identity/data.ts';
 import { same_reference } from './child_reference.ts';
 import { randomUUID } from 'node:crypto';
@@ -188,17 +189,27 @@ export class MachineRuns {
   }
   private read_skill_snapshot = (
     start: ResolvedConversationStart,
+    too_large: string[],
   ): WireValue<'CanonicalSkillSnapshot'> => {
     this.admit();
     const owner = this.require_current_owner(start);
-    return this.database.read((sql) =>
+    const lease = this.presence.record()?.lease;
+    const separate = lease?.installed_skills !== undefined;
+    const snapshot = this.database.read((sql) =>
       read_canonical_skill_snapshot(
         sql,
         owner,
-        this.presence.record()?.lease?.personal_skills ? this.machine_id : null,
+        !separate && lease?.personal_skills ? this.machine_id : null,
+        too_large,
       ),
     );
+    if (separate) snapshot.personal_version = skill_set(this.database, this.machine_id).version;
+    return snapshot;
   };
+  missing_skills: readonly string[] = [];
+  record_missing_skills(names: string[]) {
+    this.missing_skills = names;
+  }
   private read_workspace_repository = (
     start: ResolvedConversationStart,
   ): WireValue<'WorkspaceRepository'> | null => {

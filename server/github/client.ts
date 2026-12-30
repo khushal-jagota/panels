@@ -58,7 +58,27 @@ export class GitHubClient {
     if (url.origin !== 'https://codeload.github.com' || url.username || url.password)
       throw new Error('Invalid GitHub archive address.');
     // A private archive URL already carries its own temporary permission.
-    return this.request(null, { host: url.hostname, path: url.pathname + url.search });
+    const address = await this.outgoing();
+    return new Promise<{ status: number; stream: import('node:stream').Readable | null }>(
+      (resolve, reject) => {
+        const request = http.get(
+          {
+            ...address,
+            path: url.pathname + url.search,
+            headers: { host: url.hostname, 'user-agent': 'regular-staff' },
+          },
+          (response) => {
+            const status = response.statusCode!;
+            if (status !== 200) response.resume();
+            resolve({ status, stream: status === 200 ? response : null });
+          },
+        );
+        request.setTimeout(ANSWER_SECONDS * 1000, () =>
+          request.destroy(new Error('GitHub stopped responding.')),
+        );
+        request.once('error', reject);
+      },
+    );
   }
   private async request(
     token: string | null,
