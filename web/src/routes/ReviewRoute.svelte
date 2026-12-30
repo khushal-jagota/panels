@@ -82,7 +82,6 @@
     onTicket?: (id: string | null) => void;
   } = $props();
 
-  /** How long the next card's note is awaited after a decision made from the note. */
   /** How many waiting cards are read before their turn. */
   const READ_AHEAD = 6;
   /** How long a read of the queue can wait before the screen counts as out of date. */
