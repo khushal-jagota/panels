@@ -7,7 +7,7 @@ import {
   issue_launch_token,
   revoke_launch_tokens,
 } from '../agent_identity/data.ts';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
@@ -16,7 +16,7 @@ import Fastify from 'fastify';
 import { createDatabase } from '../core/database/index.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { decision_routes } from '../tickets/decision_routes.ts';
-import { create_memory_routes } from '../memory/routes.ts';
+import { create_memory_routes, memory_files } from '../memory/routes.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { MemoryActivity } from '../memory/contracts.ts';
 import { MemoryFolder } from '../memory/folder.ts';
@@ -77,12 +77,21 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       run: async () => void (memory_activity = 'on'),
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
-      use: async (name) => ({ is_error: false, text: name, notices: [] }),
       use_for_learning: async (name) => ({
         is_error: false,
         text: name === 'get_page' && saved ? JSON.stringify({ content: saved, slug }) : name,
         notices: [],
       }),
+      read_media: async () => '',
+      store_media: async () => {},
+      use: async (name, input) =>
+        name === 'get_page' && String((input as { slug: string }).slug).startsWith('media/')
+          ? {
+              is_error: (input as { slug: string }).slug !== 'media/' + 'a'.repeat(64),
+              text: JSON.stringify(input),
+              notices: [],
+            }
+          : { is_error: false, text: name, notices: [] },
       bring: async () => null,
       night: async () => null,
       read: async () => {},
@@ -244,6 +253,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     },
     { database: db, config, clock: buildClock(config) },
   );
+  registerArea(
+    app,
+    { prefix: '', routes: memory_files(memory) },
+    { database: db, config, clock: buildClock(config) },
+  );
   const chiefHeaders = launch_headers(db, 'c_chief');
   const managerHeaders = launch_headers(db, 'c_manager');
   const workerHeaders = launch_headers(db, 'c_worker');
@@ -319,6 +333,20 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       payload: { ...voice, approval: preview.json().preview },
     });
     expect(sent.json()).toMatchObject({ slug });
+    for (const letter of ['a', 'b']) {
+      const id = letter.repeat(64),
+        root = join(memory_folder.files, 'media', id);
+      mkdirSync(root, { recursive: true });
+      writeFileSync(join(root, id + '.png'), 'red umbrella');
+      const file = await app.inject({
+        url: '/files/memory/media/' + id + '/' + id + '.png?panels_file_part=0',
+        headers: workerHeaders,
+      });
+      if (letter === 'a') {
+        expect(file.statusCode).toBe(200);
+        expect(Buffer.from(file.json().base64, 'base64').toString()).toBe('red umbrella');
+      } else expect(file.statusCode).toBe(404);
+    }
     memory_agent_is_there = false;
     expect(await change_memory({ only_my_taste: true })).toMatchObject({
       statusCode: 200,

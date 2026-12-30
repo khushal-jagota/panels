@@ -1,3 +1,6 @@
+import type { ReadPicture } from './media.ts';
+import { read_media, pictures } from './media.ts';
+import { extname } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -83,6 +86,20 @@ export class GBrain {
       if (address) environment[address] = search.address;
     }
     this.#environment = environment;
+  }
+  read_media(path: string, read_picture: ReadPicture) {
+    return read_media(this.#access, path, read_picture);
+  }
+  async store_media(path: string, slug: string) {
+    const picture = pictures[extname(path)];
+    await this.must([
+      'files',
+      ...(picture ? ['upload-raw', path, '--no-pointer'] : ['upload', path]),
+      '--page',
+      slug,
+      '--source',
+      'default',
+    ]);
   }
   run(args: readonly string[], options?: RunOptions): Promise<CommandResult> {
     const { children, program, signal } = this.#access;

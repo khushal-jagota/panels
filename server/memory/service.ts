@@ -1,4 +1,6 @@
 import { file_voice, type VoiceNote } from './voice.ts';
+import { file_inside } from '../files/logic/paths.ts';
+import type { ReadPicture } from './brain/media.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -410,6 +412,27 @@ export class MemoryService {
   }
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
+  }
+  read_media(path: string, read_picture: ReadPicture) {
+    return this.#options.brain.read_media(path, read_picture);
+  }
+  store_media(path: string, slug: string) {
+    return this.#options.brain.store_media(path, slug);
+  }
+  async original(caller: Principal, name: string) {
+    const id =
+      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx)$/u.exec(
+        name,
+      )?.[1];
+    if (id) {
+      const slug = id;
+      const page = await this.use(caller, 'get_page', { source_id: 'default', slug });
+      if (!page.is_error && JSON.parse(page.text).slug === slug) {
+        const path = file_inside(this.#options.folder.files, name);
+        if (path) return path;
+      }
+    }
+    throw new PlannerError('not_found', 'This original is not available.');
   }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();

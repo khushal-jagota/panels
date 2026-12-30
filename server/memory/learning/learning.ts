@@ -1,3 +1,4 @@
+import { Media } from './media.ts';
 import { question_group } from '../agents/agents.ts';
 import { dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
@@ -340,6 +341,9 @@ export class Learning {
     const [worker_type = '', stage_id = ''] = subject_id.split('/');
     if (work.state === 'file' && work.kind !== 'remove') return this.#file(work, ready);
     switch (work.kind) {
+      case 'media':
+        await this.#media(work, ready.time_zone);
+        break;
       case 'ticket':
       case 'day':
         return this.save_note(await this.read_note(work, ready.time_zone));
@@ -385,24 +389,52 @@ export class Learning {
       this.#queue.add({ kind: 'remove', subject_id: IDEAS, moment: date }, now);
   }
 
+  #inputs({ kind, subject_id, moment }: QueuedWork, time_zone: string) {
+    const media = new Media();
+    const source = this.#read((sql): Work | null => {
+      const table = kind === 'ticket' ? 'tickets' : 'managers';
+      if (!sql.get('SELECT 1 FROM ' + table + ' WHERE id=?', [subject_id])) return null;
+      return kind === 'ticket'
+        ? read_ticket_work(sql, subject_id, time_zone, media.messages, media.inline)
+        : read_day_work(sql, subject_id, moment, time_zone, media.messages, media.inline);
+    });
+    if (!source) return null;
+    const files = source.proposals.map((p) =>
+      read_proposal_files(this.#options, source.id, p, media),
+    );
+    return { source, files, media };
+  }
+  /** A failed document conversion retries separately from the words of the User. */
+  async #media(work: QueuedWork, time_zone: string) {
+    const owner = this.#read((sql) =>
+      sql.get<QueuedWork>(
+        "SELECT * FROM learning_work WHERE kind IN ('ticket','day') AND subject_id=? AND moment=?",
+        [work.subject_id, work.moment],
+      ),
+    );
+    if (!owner) return;
+    const input = this.#inputs(owner, time_zone);
+    if (!input) return;
+    const { source, media } = input;
+    const { db_path, memory } = this.#options;
+    await media.collect(
+      this.#options.database,
+      db_path,
+      source,
+      owner.kind === 'day' ? day_bounds(owner.moment, time_zone).from : 0,
+    );
+    await media.file(db_path, memory, source, owner.note);
+  }
   /** A finished document is a source even when the User said nothing. */
   async read_note(work: QueuedWork, time_zone: string) {
     if (work.state !== 'read' || (work.kind !== 'ticket' && work.kind !== 'day'))
       throw new Error('Expected unread work');
     const { kind, subject_id, moment } = work;
-    const source = this.#read((sql): Work | null => {
-      const table = kind === 'ticket' ? 'tickets' : 'managers';
-      if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])) return null;
-      return kind === 'ticket'
-        ? read_ticket_work(sql, subject_id, time_zone)
-        : read_day_work(sql, subject_id, moment, time_zone);
-    });
-    if (source === null) return { work, points: [], note: null };
+    const input = this.#inputs(work, time_zone);
+    if (!input) return { work, points: [], note: null };
+    const { source, files: proposal_files, media } = input;
     const ask = this.#ask.bind(this);
-    const original = clean_record({
-      found: source,
-      files: source.proposals.map((p) => read_proposal_files(this.#options, source.id, p)),
-    });
+    const original = clean_record({ found: source, files: proposal_files });
     const reconsidered = new Set<string>();
     const { found, files } = await cleaned(original, original.found.title, ask, reconsidered);
     const count = ({ found, files }: typeof original) =>
@@ -449,9 +481,12 @@ export class Learning {
         console.warn('The memory could not record what slowed the Worker.');
       }
     }
-    if (!result) return { work, note, delays, points: [] };
+
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
+    if (media.items.length || media.messages.length || media.links.size)
+      this.#queue.add({ kind: 'media', subject_id, moment: work.moment }, this.#now);
+    if (!result) return { work, note, delays, points: [] };
     const { page, own_words } = note_page(
       found,
       result.remarks,

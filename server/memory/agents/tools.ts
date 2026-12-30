@@ -3,8 +3,13 @@ import { resolve, sep } from 'node:path';
 import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
 import type { MemoryCommandAnswer, MemoryCommandDescription } from '../contracts.ts';
 
+export interface Picture {
+  readonly mimeType: string;
+  readonly data: string;
+}
 /** All that an agent can do that works in the memory. It has no shell, no file and no network. */
 export interface MemoryTools {
+  readonly picture?: (number: number) => Picture | undefined;
   commands(): Promise<readonly MemoryCommandDescription[]>;
   use(name: string, input: unknown): Promise<MemoryCommandAnswer>;
   /** The skills of GBrain, word for word. Null in a package without them. */
@@ -20,6 +25,7 @@ export interface ToolRequest {
   };
 }
 const text = { type: 'string' } as const;
+const SCHEMA = 'docs/GBRAIN_RECOMMENDED_SCHEMA.md';
 const TOOLS = [
   {
     name: 'list_commands',
@@ -38,7 +44,7 @@ const TOOLS = [
   },
   {
     name: 'read_skill',
-    description: 'Reads one file of the skills of GBrain, such as skills/ingest/SKILL.md.',
+    description: `Reads a GBrain skill such as skills/ingest/SKILL.md or ${SCHEMA}.`,
     inputSchema: { type: 'object', required: ['path'], properties: { path: text } },
   },
 ];
@@ -50,6 +56,8 @@ async function use_tool(
 ): Promise<MemoryCommandAnswer> {
   const answer = (value: string) => ({ is_error: false, text: value, notices: [] });
   if (name === 'read_skill') {
+    if (given.path === SCHEMA)
+      return answer(await readFile(new URL(SCHEMA, import.meta.url), 'utf8'));
     const root = resolve(tools.skills_folder ?? '');
     const path = resolve(root, String(given.path).replace(/^skills\//, ''));
     if (tools.skills_folder === null || !path.startsWith(root + sep))
@@ -87,9 +95,31 @@ export async function answer_tools(tools: MemoryTools, request: ToolRequest): Pr
       serverInfo: { name: 'memory', version: '1' },
     });
   if (method === 'ping') return result({});
-  if (method === 'tools/list') return result({ tools: TOOLS });
+  if (method === 'tools/list')
+    return result({
+      tools: tools.picture
+        ? [
+            ...TOOLS,
+            {
+              name: 'view_picture',
+              description: 'Open a picture by number, starting at 1.',
+              inputSchema: {
+                type: 'object',
+                properties: { number: { type: 'integer', minimum: 1 } },
+                required: ['number'],
+              },
+            },
+          ]
+        : TOOLS,
+    });
   if (method !== 'tools/call')
     return { jsonrpc: '2.0', id, error: { code: -32601, message: 'There is no such method' } };
+  if (params?.name === 'view_picture' && tools.picture) {
+    const picture = tools.picture(Number(params.arguments?.number));
+    return picture
+      ? result({ content: [{ type: 'image', ...picture }] })
+      : result({ isError: true, content: [{ type: 'text', text: 'Unknown picture number' }] });
+  }
   let answer: MemoryCommandAnswer;
   try {
     const input = JSON.stringify(params?.arguments ?? {}).replaceAll('@\u2060', '@');

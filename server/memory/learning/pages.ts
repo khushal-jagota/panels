@@ -210,7 +210,7 @@ export class LearnedPages {
   async write(
     slug: string,
     content: string,
-    more: { readonly drop_timeline?: true } = {},
+    more: { readonly content_origin?: 'tool_output'; readonly drop_timeline?: true } = {},
   ): Promise<void> {
     const present = await this.current(slug);
     if (present?.content === content) return;

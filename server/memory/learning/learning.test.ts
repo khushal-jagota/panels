@@ -10,8 +10,8 @@ import {
 } from './testing/past.ts';
 import { hidden, visible } from './testing/remembered_text.ts';
 import { clean_text, clean_write } from '../secrets.ts';
-import { rmSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { basename, join, dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { OWNER, type Principal } from '../../core/contracts.ts';
 import type { Database } from '../../core/database/index.ts';
@@ -100,6 +100,16 @@ function learning_with(
   const missing_links: string[] = [];
   let only_my_taste = false;
   const memory = {
+    read_media: async (path: string, read: import('../brain/media.ts').ReadPicture) => {
+      if (!path.endsWith('.png')) return readFileSync(path, 'utf8');
+      await read({ mimeType: 'image/png', data: readFileSync(path, 'base64') });
+      return '';
+    },
+    store_media: async (path: string, slug: string) => {
+      const folder = join(new MemoryFolder(fixture_path(database)).files, slug);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, basename(path)), readFileSync(path));
+    },
     import_limit: START - DAY,
     settled: async () => {},
     get enabled() {
@@ -157,6 +167,10 @@ function learning_with(
             input.summary +
             '\n',
         );
+      if (name === 'edit_page') {
+        const [edit] = input.edits as unknown as [{ old_text: string; new_text: string }];
+        pages.set(input.slug!, page(input.slug!)!.replace(edit.old_text, edit.new_text));
+      }
       if (name === 'put_page') origins.set(input.slug!, input.content_origin!);
       if (name === 'put_page') pages.set(input.slug!, input.content!);
       if (name === 'restore_page') pages.set(input.slug!, gone!);
@@ -760,6 +774,7 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect(proposal_text('<script type="text/plain">' + 'a_b-'.repeat(500_000) + '</script>')).toBe(
     '<script type="text/plain">[packed data]</script>',
   );
+  await media_after_cleanup();
   const image = 'data:image/png;base64,' + 'AbC1'.repeat(8000);
   expect(proposal_text('<img src="' + image + '">')).toBe(
     '<img src="data:image/png;base64,[a picture or a font]">',
@@ -1600,3 +1615,97 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(stage()).toMatchObject({ instructions: before.instructions });
   expect(stage()).not.toHaveProperty('learned');
 });
+
+// Risk: a message photo disappears with the work or an Office password survives in the original.
+async function media_after_cleanup() {
+  let batches = 0;
+  const { database, work_after, pages, origins, learning } = learning_with(
+    async ({ text, pictures, media, use }) => {
+      if (!media) return READING;
+      batches++;
+      const { items, note } = JSON.parse(
+        text.split('\n').find((line) => line.startsWith('{"work":'))!,
+      ) as {
+        items: { thing: number; marker: string; document: string; pictures: number[] }[];
+        note: string;
+      };
+      const things = [];
+      for (const item of items) {
+        const slug = 'projects/weather-' + item.thing;
+        const words = item.pictures
+          .map((n) => Buffer.from(pictures![n - 1]!.data, 'base64').toString())
+          .join(' ');
+        const description = 'Rain forecast ' + words;
+        const entities = ['people/lee-' + item.thing];
+        await use!('put_page', { slug: entities[0], content: '[[' + slug + ']]' });
+        await use!('put_page', {
+          slug,
+          content_origin: 'tool_output',
+          content: [
+            description,
+            item.document,
+            '[[' + note + ']]',
+            '[[' + entities[0] + ']]',
+            item.marker,
+          ].join('\n'),
+        });
+        things.push({ thing: item.thing, slug, description, words, entities, secret: false });
+      }
+      return { things };
+    },
+  );
+  const db = fixture_path(database),
+    folder = new MemoryFolder(db);
+  folder.make();
+  const id = add_invented_ticket(
+    database,
+    ticket({
+      talk: [
+        { by: 'user', text: 'Keep the rain.', image: 'f_picture' },
+        { to: OWNER, text: 'Here is the second picture.', image: 'f_sent' },
+        { by: 'agent', text: 'Internal', image: 'f_internal' },
+      ],
+      proposals: {
+        what_changes:
+          '<img src="data:image/png;base64,' +
+          Buffer.from('yellow sun').toString('base64') +
+          '">\n\n[notes](artifacts/notes.docx) [forecast](artifacts/forecast.pdf)',
+      },
+    }),
+  );
+  const conversation = database.read((sql) =>
+    sql.get<{ conversation_id: string }>('SELECT conversation_id FROM tickets WHERE id=?', [id]),
+  )!.conversation_id;
+  const photos = join(dirname(db), 'files', 'conversations', conversation),
+    artifacts = join(dirname(db), 'files', 'tickets', id, 'artifacts');
+  mkdirSync(photos, { recursive: true });
+  mkdirSync(artifacts, { recursive: true });
+  writeFileSync(join(photos, 'f_picture'), 'blue umbrella');
+  writeFileSync(join(photos, 'f_sent'), 'white cloud');
+  writeFileSync(join(photos, 'f_internal'), 'unshared');
+  writeFileSync(join(artifacts, 'unshared.png'), 'ignore');
+  writeFileSync(join(artifacts, 'notes.docx'), 'password: Garden1234');
+  writeFileSync(join(artifacts, 'forecast.pdf'), 'The weather on Tuesday');
+  await work_after();
+  await learning.drain();
+  expect(batches).toBe(1);
+  const entries = [...pages].filter(([slug]) => slug.startsWith('projects/weather-'));
+  expect(entries).toHaveLength(5);
+  expect(entries.some(([, p]) => p.includes('white cloud'))).toBe(true);
+  expect(entries.some(([, p]) => p.includes('yellow sun'))).toBe(true);
+  const [slug, photo] = entries.find(([, page]) => page.includes('blue umbrella'))!;
+  expect(origins.get(slug)).toBe('tool_output');
+  expect(photo).toContain('/files/memory/');
+  expect(photo).toContain('[[sources/notes/');
+  expect([...pages.values()].some((p) => p.includes('Keep the rain.'))).toBe(true);
+  expect(entries.some(([, p]) => p.includes('The weather on Tuesday'))).toBe(true);
+  const [hidden_slug, hidden_page] = entries.find(([, p]) => p.includes('withheld'))!;
+  expect(hidden_page).not.toContain('Garden1234');
+  expect(hidden_page).not.toContain('/files/memory/');
+  expect(() => readdirSync(join(folder.files, hidden_slug))).toThrow();
+  rmSync(photos, { recursive: true });
+  rmSync(artifacts, { recursive: true });
+  expect(
+    readFileSync(join(folder.files, photo.split('/files/memory/')[1]!.split(')')[0]!), 'utf8'),
+  ).toBe('blue umbrella');
+}
