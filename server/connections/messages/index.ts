@@ -1,4 +1,5 @@
 import { randomUUID, randomBytes } from 'node:crypto';
+import { PlannerError } from '../../core/contracts.ts';
 import { History } from './history.ts';
 import type { Batch, Entry } from './history.ts';
 import { invalid, attachment } from './tools.ts';
@@ -26,6 +27,9 @@ export interface Device {
   download?(message: Entry): Promise<Buffer>;
   close(unlink: boolean): Promise<boolean>;
 }
+interface LinkedDevice extends Device {
+  search(...args: Parameters<History['read']>): Promise<ReturnType<History['read']>>;
+}
 export interface DeviceEvents {
   qr(code: string): void;
   changed(): void;
@@ -43,7 +47,7 @@ export type OpenDevice = (
   saved: string | null,
   events: DeviceEvents,
   store: StoreLocation,
-) => Promise<Device>;
+) => Promise<LinkedDevice>;
 
 type Runtime = Pick<AccountsRuntime, 'now' | 'database' | 'seal' | 'unseal'> & {
   directory: string;
@@ -52,7 +56,7 @@ type Runtime = Pick<AccountsRuntime, 'now' | 'database' | 'seal' | 'unseal'> & {
 class Link {
   readonly drafts = new Map<string, { id: string; body: string }>();
   readonly history: History;
-  device!: Device;
+  device!: LinkedDevice;
   row?: AccountRow;
   lost = false;
   readonly id: string;
@@ -66,6 +70,8 @@ class Link {
     return JSON.stringify({ id: this.id, keys: this.device.save(), key: this.key });
   }
 }
+const unavailable = (row: AccountRow) =>
+  row.service_name + ' is unavailable right now. The link and chat history are saved.';
 const decode = (login: string): { id: string; keys: string; key: string } => JSON.parse(login);
 export class Messages implements WaysToSignIn {
   private readonly runtime: Runtime;
@@ -222,6 +228,7 @@ export class Messages implements WaysToSignIn {
   }
   private active(row: AccountRow) {
     const link = this.current(row);
+    if (link && !link.lost && !link.device.account()) throw invalid(unavailable(row));
     if (!link || link.lost || !row.name || link.device.account() !== row.name)
       throw invalid('The account is unavailable. Check the link in Connections.');
     return link;
@@ -309,8 +316,11 @@ export class Messages implements WaysToSignIn {
     let link: Link;
     try {
       link = this.active(row);
-    } catch {
-      return failed('unavailable', 'Check the link in Connections.');
+    } catch (error) {
+      return failed(
+        'unavailable',
+        error instanceof PlannerError ? error.message : unavailable(row),
+      );
     }
     if (name === WRITE_ANSWER) return this.send(link, input, owner);
     const history = link.history;
@@ -325,7 +335,12 @@ export class Messages implements WaysToSignIn {
     if (name === 'list_chats' || name === 'list_contacts')
       return answer(history.list(query, offset, name === 'list_contacts'));
     const chat = typeof input.chat === 'string' ? input.chat : undefined;
-    if (name === 'search_messages' && query) return answer(history.read(chat, query, offset));
+    if (name === 'search_messages' && query) {
+      const result = await link.device.search(chat, query, offset).catch(() => null);
+      if (this.links.get(link.id) !== link || link.lost)
+        return failed('changed', 'The link changed.');
+      return result ? answer(result) : failed('unavailable', unavailable(row));
+    }
     if (!chat || !history.contact(chat)) return failed('changed', 'Choose a current chat.');
     if (name === 'read_chat') {
       const local = history.read(chat, '', offset);

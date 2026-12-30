@@ -34,6 +34,7 @@ if (previous === 'stored') throw Error('Missing device keys');
 device = await connect_whatsapp(previous, {
   qr: (code) => post({ kind: 'qr', code }),
   changed,
+  fault: () => post({ kind: 'fault' }),
   lost: () => {
     older.close();
     post({ kind: 'lost' });
@@ -43,7 +44,6 @@ device = await connect_whatsapp(previous, {
   clear: (chat, id) => history.clear(chat, id),
 });
 persist();
-post({ kind: 'ready' });
 async function act(request: Request) {
   switch (request.kind) {
     case 'close':
@@ -59,6 +59,8 @@ async function act(request: Request) {
       if (content.file) content.file.bytes = Buffer.from(content.file.bytes);
       return device.send(...request.args);
     }
+    case 'search':
+      return history.read(...request.args);
     case 'download':
       return device.download!(request.item);
     case 'older':

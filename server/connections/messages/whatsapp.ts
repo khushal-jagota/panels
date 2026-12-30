@@ -30,7 +30,7 @@ const privateChat = (jid: string) => /^\d+@(s\.whatsapp\.net|lid)$/.test(jid);
 
 export async function connect_whatsapp(
   saved: string | null,
-  events: DeviceEvents,
+  events: DeviceEvents & { fault(): void },
 ): Promise<Device> {
   const {
     proto,
@@ -167,7 +167,7 @@ export async function connect_whatsapp(
       if (qr) {
         if (saved || state.creds.me) {
           closed = true;
-          events.lost();
+          events.fault();
           void current.end(undefined);
         } else events.qr(qr);
       }
@@ -196,15 +196,19 @@ export async function connect_whatsapp(
       events.changed();
       const code = (lastDisconnect?.error as { output?: { statusCode?: number } })?.output
         ?.statusCode;
+      if (code === DisconnectReason.loggedOut) {
+        closed = true;
+        events.lost();
+        return;
+      }
       if (
         !state.creds.me ||
-        code === DisconnectReason.loggedOut ||
         code === DisconnectReason.badSession ||
         code === DisconnectReason.connectionReplaced ||
         code === DisconnectReason.multideviceMismatch
       ) {
         closed = true;
-        events.lost();
+        events.fault();
         return;
       }
       retry = setTimeout(

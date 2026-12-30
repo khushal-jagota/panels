@@ -2,7 +2,7 @@ import { invented_mac } from '../connections/testing/messages_mac.ts';
 import type { Macs } from '../executor/imessage/channel.ts';
 import { card_words } from '../connections/cards/logic/card_words.ts';
 import { OlderMessages } from '../connections/messages/older.ts';
-import type { Entry } from '../connections/messages/history.ts';
+import { History, type Entry } from '../connections/messages/history.ts';
 import type { OpenDevice, DeviceEvents } from '../connections/messages/index.ts';
 import { subagent_key } from '../agent_identity/subagents.ts';
 import { SourceDispatcher } from '../measure_sources/dispatcher.ts';
@@ -2076,13 +2076,20 @@ async function check_personal_replies(
   await answer(stale);
   await operations.cards.settled();
   expect(send).toHaveBeenCalledTimes(1);
-  const uncertain = await write('Two.');
-  send.mockResolvedValueOnce('unknown');
-  await answer(uncertain);
-  await operations.cards.settled();
-  await answer(uncertain);
-  expect((await card(uncertain)).card.outcome).toBe('unknown');
-  expect(send).toHaveBeenCalledTimes(2);
+  send.mockResolvedValueOnce('unknown').mockRejectedValueOnce(Error('Device stopped during send'));
+  for (const text of ['Two.', 'Another.']) {
+    const uncertain = await write(text);
+    await answer(uncertain);
+    await operations.cards.settled();
+    await answer(uncertain);
+    expect((await card(uncertain)).card.outcome).toBe('unknown');
+  }
+  phone.running = false;
+  expect((await read()).message).toContain('link and chat history are saved');
+  expect(operations.accounts.show(account).state).toBe('active');
+  phone.running = true;
+  expect((await read()).result.messages.at(-1)).toMatchObject(first);
+  expect(send).toHaveBeenCalledTimes(3);
   // Restore exactly the row left by a crash after the approval commit, before dispatch.
   const interrupted = await write('Before restart.');
   f.database.write((tx) => {
@@ -2099,7 +2106,7 @@ async function check_personal_replies(
   history();
   await answer(expired);
   await operations.cards.settled();
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(3);
   const draft = (chat: string) => run('write_answer', { chat, text: 'Test' });
   const pending = (await draft(group.chat)).json().card_id;
   await call('PUT', '/dangerous-mode', { enabled: true });
@@ -2123,7 +2130,7 @@ async function check_personal_replies(
   await answer(lost);
   await operations.cards.settled();
   expect(operations.accounts.show(account).state).toBe('signed_out');
-  expect(send).toHaveBeenCalledTimes(5);
+  expect(send).toHaveBeenCalledTimes(6);
   phone.number = '+12025550155';
   const second = await link();
   expect(second).not.toBe(account);
@@ -2140,15 +2147,34 @@ function invented_phone() {
   const send = vi.fn(
     async (_chat: string, _text: string, _recipient: string): Promise<'sent' | 'unknown'> => 'sent',
   );
-  const close = vi.fn(async () => true);
+  const close = vi.fn(async (_unlink: boolean) => true);
   const older = vi.fn(async (_item: Entry) => 'unavailable');
-  const open: OpenDevice = async (_saved, sink) => {
+  const open: OpenDevice = async (_saved, sink, store) => {
     events = sink;
     sink.qr('invented');
     const linked = phone.number;
-    return { account: () => linked, save: () => 'fictional', send, close, older };
+    const history = new History(store.directory, store.id, store.key);
+    return {
+      account: () => (phone.running ? linked : null),
+      save: () => 'fictional',
+      send,
+      older,
+      search: async (...args) => history.read(...args),
+      close: async (unlink) => {
+        history.close(false, () => {});
+        return close(unlink);
+      },
+    };
   };
-  const phone = { number: '+12025550144', events: () => events, open, send, close, older };
+  const phone = {
+    running: true,
+    number: '+12025550144',
+    events: () => events,
+    open,
+    send,
+    close,
+    older,
+  };
   return phone;
 }
 
