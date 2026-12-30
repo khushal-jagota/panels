@@ -45,6 +45,9 @@ case "$name $1" in
   "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na\\342\\200\\250page\tcommitted\t\\\\N\n\\\\.\n' ;;
   "gbrain apply-migrations") [ ! -e "$MARKS/cut-off" ] || exit 1 ;;
   "gbrain init") mkdir -p "$GBRAIN_HOME/.gbrain"; echo "{}" > "$GBRAIN_HOME/.gbrain/config.json" ;;
+  "gbrain setup") [ "$CODEX_HOME" = "$TMPDIR/personal-setup/codex" ] || exit 1
+    if [ -e "$MARKS/setup-failed" ]; then echo "Missing template" >&2; exit 1; fi
+    echo '{"brain_layout":{"pages":[{"slug":"me/facts","action":"keep"},{"slug":"me/voice","action":"write"},{"slug":"me/how-i-decide","action":"write"}]}}' ;;
   "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null},{"id":"github-2","local_path":null,"archived":true}]}' ;;
@@ -162,6 +165,7 @@ function home() {
     folder,
     free_ram,
     cut_off_mark: join(programs, 'cut-off'),
+    setup_failed: join(programs, 'setup-failed'),
     service_is_away: join(programs, 'service-is-away'),
     starts_slowly: join(programs, 'starts-slowly'),
     reads_for_hours: join(programs, 'reads-for-hours'),
@@ -452,7 +456,17 @@ test('a reading adds its source once, and a stop ends it', async () => {
 // Risk: a lost line starts the download from the beginning, or puts its parts together wrongly.
 // Risk: a way back needs the internet, or a prepared update loses its file to another one.
 test('a new version copies the database first, and the older version gets that copy back', async () => {
-  const { app, brain: make, folder, calls, cut_off_mark, free_ram, public_files, answer } = home();
+  const {
+    app,
+    brain: make,
+    folder,
+    calls,
+    cut_off_mark,
+    free_ram,
+    public_files,
+    answer,
+    setup_failed,
+  } = home();
   const note = join(folder.pages, 'note.md');
   const mark_of_owner = join(folder.pages, '.gbrain-owner.json');
   const run = async (version: string) => {
@@ -472,6 +486,30 @@ test('a new version copies the database first, and the older version gets that c
   expect(existsSync(folder.programs)).toBe(false);
   expect(existsSync(folder.database)).toBe(false);
   await run('1');
+  const setups = () =>
+    calls().filter((line) => line.startsWith('gbrain setup codex --shape personal'));
+  expect(setups()).toHaveLength(1);
+  folder.change_state({ personal_pages_created: false });
+  writeFileSync(setup_failed, '');
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const running = await make('1');
+    await running.run(SETTINGS);
+    expect(running.activity).toBe('on');
+    expect(folder.read_state()?.personal_pages_created).toBe(false);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('next start'),
+      expect.stringContaining('Missing template'),
+    );
+    await running.stop();
+  } finally {
+    logged.mockRestore();
+    rmSync(setup_failed);
+  }
+  await run('1');
+  expect(folder.read_state()?.personal_pages_created).toBe(true);
+  await run('1');
+  expect(setups()).toHaveLength(3);
   await refused('1', LATER_START_BYTES);
   const unpacked = () => readdirSync(folder.programs);
   const [first] = unpacked();
