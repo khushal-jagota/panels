@@ -121,6 +121,8 @@ export function startPageReturns(parts: {
     else frame.removeAttribute("data-page-swipe");
     frame.removeAttribute("data-page-swipe-plain");
     still(page);
+    // Removing the transform changes the origin of fixed HTML without resizing its slot.
+    window.dispatchEvent(new Event("page-swipe-rest"));
   }
 
   function setCover(copy: PageCopy | null): void {
