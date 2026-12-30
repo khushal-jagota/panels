@@ -2,6 +2,7 @@
   /** HTML of an agent or an author, live on the card and sealed from Regular Staff.
    *  lib/proposalCard/frame.ts says what it can send. */
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
+  import { innerHeight as windowHeight } from "svelte/reactivity/window";
   import type { VirtualElement } from "@floating-ui/dom";
   import { appearance } from "../../lib/appearance.svelte";
   import { regularStaffOrigin } from "../../lib/appPreview";
@@ -96,8 +97,12 @@
   /** It stays true at the height of the cut, because a page can measure its own window. */
   let tall = $state(false);
   const cut = $derived(part && !scrolls && !whole && tall);
+  // Keep the text at one width while a larger measurement travels to the card.
+  const fits = $derived(!full && inside === undefined && (height ?? 0) < FRAME_HEIGHT_LIMIT
+    && (!scrolls || (height ?? 0) <= Math.min(PART_HEIGHT, (windowHeight.current ?? 0) * 0.7)));
   const themeCss = (theme: "light" | "dark") => frameThemeCss(theme, wholePage, small ? place : undefined)
     + (small ? SMALL_PAGE_CSS : "")
+    + (fits ? "@layer panels{html{scrollbar-width:none}}" : "")
     // Cut HTML would take the wheel from the text around it.
     + (cut && !full ? "@layer panels{html{overflow:hidden!important}}" : "");
   /** The place before the page has its height. */
@@ -160,6 +165,7 @@
   let turn: ReturnType<typeof queueHtml> | undefined;
   function stop(): void {
     keepPlace();
+    motion?.cancel();
     endRun();
     endRun = () => {};
     page = source = closedPage = null;
@@ -220,17 +226,51 @@
     if (height !== null) onsettled?.(height);
     await tick();
     settle();
-    if (full || !place || !before) return;
+    if (before) fit(before, true);
+  }
+
+  let motion: Animation | undefined;
+  function fit(before: DOMRect, opening = false): void {
+    if (full || !place || !shown) return;
+    motion?.cancel();
+    motion = undefined;
     const scroller = scrollerOf(place);
     const top = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
     // The text that the person reads stays where it is.
     const after = place.getBoundingClientRect();
-    if (before.top < top) scroller.scrollTop += after.bottom - before.bottom;
-    else if (before.height !== after.height && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      // Only the first reveal can change an estimate. Later resizes belong to the live page.
-      place.animate({ height: [`${before.height}px`, `${after.height}px`], overflow: ["clip", "clip"] },
+    if (opening ? before.top < top : before.bottom <= top) {
+      scroller.scrollTop += after.bottom - before.bottom;
+    } else if (before.height !== after.height && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      // Resize the space around the page. Changing its viewport on each frame feeds back into its measurements.
+      motion = place.animate({ height: [`${before.height}px`, `${after.height}px`], overflow: ["clip", "clip"] },
         { duration: TIMINGS.move.duration * 1000, easing: EASE });
+      if (opening) return;
+      motion.startTime = document.timeline.currentTime;
+      if (after.height < before.height && frame?.matches(":active")) waitForRelease(motion);
     }
+    if (!opening) followFrame(place, motion);
+  }
+
+  // The enclosing fold must see the final size too, before it resumes its own animation.
+  function followFrame(node: HTMLElement, current?: Animation): void {
+    node.dataset.fittingFrame = "";
+    const clear = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (motion === current) delete node.dataset.fittingFrame;
+    }));
+    if (current) current.onfinish = current.oncancel = clear;
+    else clear();
+  }
+
+  // Keep the controls below a pressed page still until the pointer comes up.
+  function waitForRelease(held: Animation): void {
+    held.pause();
+    held.currentTime = 0;
+    const release = () => {
+      if (gone || held.playState !== "paused") return;
+      if (frame?.matches(":active")) requestAnimationFrame(release);
+      else held.play();
+    };
+    requestAnimationFrame(release);
   }
   function scrollerOf(element: HTMLElement): Element {
     for (let one = element.parentElement; one; one = one.parentElement)
@@ -279,7 +319,9 @@
       if (presses || !event.ports[0]) return;
       presses = event.ports[0];
       const port = presses;
-      port.onmessage = ({ data }: MessageEvent<FramePress | { original: number }>) => {
+      port.onmessage = ({ data }: MessageEvent<FramePress | { original: number } | { edited: true }>) => {
+        // Two presses or two lines of typing can add exactly the same height.
+        if ("edited" in data) { grownAt = -Infinity; return; }
         if ("original" in data) {
           const index = data.original;
           // A failed enlargement leaves the copy in place.
@@ -301,6 +343,7 @@
         // A press counts only if it is newer than the last focus in the page.
         const at = performance.now() - data.age;
         heardAt = at;
+        grownAt = -Infinity;
         if (data.answer) answerPress = { ...data.answer, at };
         if (at > backAt) pressedAt = at;
         if (data.picture !== undefined) onpicture?.(data.picture);
@@ -316,12 +359,13 @@
       if (part && !full && over > 0 && Math.abs(over - lastOver) <= 1 && within(500, grownAt)) return;
       lastOver = over;
       grownAt = performance.now();
-      keepPlace();
+      const before = shown && !full && !kept ? place?.getBoundingClientRect() : undefined;
       height = message.height;
       if (!part && heightKey && !shown) keepHeight(heightKey, height);
       if (!full) tall = height > PART_HEIGHT * 1.25 || (tall && height > PART_HEIGHT);
       if (part && !full) keepHeight(id, tall ? PART_HEIGHT : scrolls ? Math.min(height, PART_HEIGHT) : height);
-      settleHeight();
+      if (before) void tick().then(() => fit(before));
+      else settleHeight();
     }
   }
   function act(press: FrameAct): void {
@@ -393,6 +437,7 @@
       turn?.first();
       openInApp = open;
       if (place?.offsetHeight) kept = place.offsetHeight;
+      motion?.cancel();
       full = true;
       slotSizes?.disconnect();
       shownOver = slot;
