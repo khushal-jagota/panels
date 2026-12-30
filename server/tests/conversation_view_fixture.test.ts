@@ -150,7 +150,12 @@ function compare_history() {
     add('tool_call_started', send);
     const failed = { tool_call_id: 'send', tool_call_status: 'failed', detail: 'no route' };
     add('tool_call_finished', failed);
-    add('tool_call_started', { ...send, tool_call_id: 'reused' });
+    add('tool_call_started', { ...send, tool_call_id: 'middle', detail: '{"command":"ls"}' });
+    add('tool_call_started', {
+      ...send,
+      tool_call_id: 'reused',
+      detail: '{"command":"staff send-message --chief"}',
+    });
     add('tool_call_started', { ...send, tool_call_id: 'reused', detail: '{"command":"ls"}' });
     add('tool_call_finished', { ...failed, tool_call_id: 'reused' });
     add('message_to_owner', {
