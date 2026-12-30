@@ -202,7 +202,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     const questions: string[] = [];
     page.on('request', (request) => { if (request.url().endsWith('/paper.pdf')) questions.push(request.method()); });
     await page.goto(`${server.base}/#/preview?source=manager&manager=${id}&path=artifacts%2Fpaper.pdf`);
-    await expect(page.getByRole('link', { name: 'Download paper.pdf' })).toBeVisible();
+    await expect(page.locator('.ticket-artifact-bar').getByRole('link', { name: 'Download paper.pdf' })).toBeVisible();
     // The app asks one time for each opening.
     await page.waitForTimeout(1000);
     expect(questions).toEqual(['HEAD']);
