@@ -1,6 +1,6 @@
 /** Two sides: ← goes to the list, and → goes into the page. In the list ↑ and ↓ walk, and the page follows. */
 import { stageSidebar, wideLayout } from "../stage/frame.svelte";
-import { comeBackTo, forgetPlaces, goQuietly } from "./places";
+import { walkTo } from "../pageMove/returnPlace";
 
 let on = false, wasHidden = false;
 /** The row of the card that Review shows. Its task returns to the card. */
@@ -29,7 +29,7 @@ function end(): void {
   document.documentElement.removeAttribute(MARK);
   window.removeEventListener("focusin", left, true);
   window.removeEventListener("pointerdown", end, true);
-  window.removeEventListener("hashchange", moved);
+  window.removeEventListener("page-leave", moved);
   if (wasHidden) stageSidebar.hidden = true;
 }
 /** The menu gives the focus back to the row when it closes. */
@@ -45,7 +45,7 @@ function follow(row: HTMLElement | undefined): void {
   look(row);
   clearTimeout(following);
   const to = row === cardRow ? from : row?.getAttribute("href");
-  if (to?.startsWith("#")) following = setTimeout(() => { walkedTo = to; goQuietly(to); }, FOLLOW_MS);
+  if (to?.startsWith("#")) following = setTimeout(() => { walkedTo = to; walkTo(to); }, FOLLOW_MS);
 }
 export function enterSidebar(): boolean {
   if (!wideLayout.current) return false;
@@ -62,7 +62,7 @@ export function enterSidebar(): boolean {
     look(cardRow ?? all.find((row) => row.getAttribute("aria-current") === "page") ?? all.at(0));
     window.addEventListener("focusin", left, true);
     window.addEventListener("pointerdown", end, true);
-    window.addEventListener("hashchange", moved);
+    window.addEventListener("page-leave", moved);
   };
   if (wasHidden) requestAnimationFrame(() => requestAnimationFrame(enter)); else enter();
   return true;
@@ -75,13 +75,12 @@ const isButton = (row: HTMLElement): boolean => !row.getAttribute("href")?.start
 /** Go into the page of the row. */
 function open(row: HTMLElement): void {
   clearTimeout(following);
-  if (row.dataset.stagePlace === "settings") { leaveSidebar(); forgetPlaces(); location.hash = "#/settings"; return; }
+  if (row.dataset.stagePlace === "settings") { leaveSidebar(); walkTo("#/settings"); return; }
   // Usage and Settled open in the list, so the keys stay there.
   if (isButton(row)) { row.click(); return; }
   const back = row === cardRow;
   leaveSidebar();
-  if (back) { goQuietly(row.getAttribute("href")!); comeBackTo(from); }
-  else goQuietly(row.getAttribute("href")!);
+  walkTo(row.getAttribute("href")!, back ? from : null);
 }
 /** True if the sidebar used the key. */
 export function sidebarKey(event: KeyboardEvent): boolean {
@@ -93,13 +92,13 @@ export function sidebarKey(event: KeyboardEvent): boolean {
   else if (key === "Home") follow(all[0]);
   else if (key === "End") follow(all.at(-1));
   // The row of the card shows the card, so → goes back to it. Enter opens the task.
-  else if (key === "ArrowRight" && all[at] === cardRow) { clearTimeout(following); leaveSidebar(); goQuietly(from); }
+  else if (key === "ArrowRight" && all[at] === cardRow) { clearTimeout(following); leaveSidebar(); walkTo(from); }
   else if (key === "ArrowRight" || key === "Enter") { if (!event.repeat && all[at]) open(all[at]!); }
   else if (key === "Escape") {
     if (document.querySelector("[data-stage-drawer=usage], [data-stage-drawer=settled]")) return false;
     clearTimeout(following);
     leaveSidebar();
-    goQuietly(from);
+    walkTo(from);
   }
   else return false;
   event.preventDefault();
