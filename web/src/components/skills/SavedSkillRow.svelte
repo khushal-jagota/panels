@@ -1,6 +1,7 @@
 <script lang="ts">
   import { readSavedSkill } from "../../lib/personalSkills.svelte";
   import type { SavedSkill, SavedSkillSummary } from "../../../../server/skills/personal_contracts";
+  import { oldToolWarningForSkill } from "../../lib/connections/found.svelte";
   import { mutateJson } from "../../lib/mutate";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
@@ -9,7 +10,7 @@
   import SkillIcon from "./SkillIcon.svelte";
   import SkillText from "./SkillText.svelte";
 
-  let { item, onchange }: { item: SavedSkillSummary; onchange: (saved: SavedSkill | null) => void } = $props();
+  let { item, connectedServices = [], onchange }: { item: SavedSkillSummary; connectedServices?: readonly { service: string; name: string }[]; onchange: (saved: SavedSkill | null) => void } = $props();
   let draft = $state<Pick<SavedSkill, "description" | "body" | "revision"> | null>(null);
   const meta = $derived(item.inactive === "standard" ? "Standard skill in use" : item.inactive === "invalid" ? "Invalid copy · Not in use" : item.computer);
   let busy = $state(false);
@@ -58,7 +59,11 @@
       {#await readSavedSkill(item)}
         <span>Reading skill…</span>
       {:then detail}
+        {@const oldTool = oldToolWarningForSkill(detail.text, connectedServices)}
         <SkillText text={detail.text} files={detail.files} />
+        {#if oldTool}
+          <p class="warn" role="status">It names the old {oldTool.name} tools, so it can fail. Edit it to say “{oldTool.name}”.</p>
+        {/if}
         <div class="settings-actions">
           <Button disabled={busy} onclick={() => { draft = { description: detail.description, body: detail.body, revision: detail.revision }; problem = null; }}>Edit</Button>
           {@render remove()}
@@ -78,5 +83,6 @@
   .settings-input { background:var(--surface-recessed); }
   .settings-input--code { min-height:220px; }
   .note { color:var(--tone-secondary); margin:0 0 var(--space-2); }
+  .warn { color:var(--tone-secondary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
   p { color:var(--accent-error); font-size:var(--type-small); }
 </style>
