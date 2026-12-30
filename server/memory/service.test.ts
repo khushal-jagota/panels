@@ -591,6 +591,11 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   let learns = true;
   let pause_after: string | undefined;
   let second_meeting = false;
+  let pause_at: 'prepare' | 'timeline' | undefined;
+  let on_again = false;
+  let links_transcript = false;
+  let resumes = false;
+  const entries = new Map<string, string>();
   let changed: string[] = [];
   let transcript = '## Summary\nWaiting for the transcript';
   let revision = 'waiting';
@@ -664,6 +669,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       if (data.slug === sidecar) return { ...ok({ code: 'write_pending' }), is_error: true };
     }
     writes.push(op);
+    if (op === 'add_timeline_entry') entries.set(data.request_id!, data.slug!);
     if (pause_after && data.slug === pause_after) learns = false;
     return ok(op === 'add_link' ? { status: 'ok' } : { state: 'committed' });
   });
@@ -671,6 +677,13 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
     .spyOn(memory, 'run_agent')
     .mockImplementation(async ({ use: given, text, commands, size }) => {
       const use = given!;
+      /** The real model gets a refusal as an answer, and goes on. */
+      const refused = async (op: string, input: object) => {
+        pause_at = undefined;
+        learns = false;
+        await expect(use(op, input)).rejects.toThrow('does not learn');
+        learns = on_again;
+      };
       expect(size).toBe('large');
       expect(text).toContain('skills/meeting-ingestion/hardening.md');
       expect(text).toContain('Who sends the sample?');
@@ -685,6 +698,10 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       }
       if (!commands!.includes('put_page')) {
         expect(commands).not.toContain('put_page');
+        if (pause_at === 'prepare') {
+          await refused('whois', { query: 'Mira' });
+          return answer(waiting);
+        }
         if (blocked) return answer(waiting);
         return answer({
           verified: true,
@@ -717,6 +734,13 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
           }
         return answer({ verified: true, report: 'V6 passed' });
       }
+      const add_entry = (slug: string) => ({
+        ...{ slug, summary: 'Chose blue', source: meeting, date: '2026-03-04' },
+      });
+      if (resumes) {
+        for (const entity of entities) await use('add_timeline_entry', add_entry(entity));
+        return answer({ verified: true, report: 'V6 passed' });
+      }
       const pending = await use('put_page', { slug: sidecar, content: transcript });
       await expect(use('put_page', { slug: meeting })).rejects.toThrow('pending');
       await use('get_write_request', { request_id: JSON.parse(pending.text).request_id });
@@ -728,18 +752,16 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
           ' ' +
           transcript +
           ' ' +
-          entities.map((s) => '[[' + s + ']]').join(' '),
+          entities.map((s) => '[[' + s + ']]').join(' ') +
+          (links_transcript ? ' [[' + sidecar + ']]' : ''),
       });
       for (const entity of entities) {
         await use('put_page', { slug: entity, content: transcript + ' at [[' + meeting + ']]' });
-        await use('add_timeline_entry', {
-          slug: entity,
-          summary: 'Chose blue',
-          source: meeting,
-          date: '2026-03-04',
-        });
         await use('add_link', { from: entity, to: meeting });
         await use('add_link', { from: meeting, to: entity });
+        if (pause_at === 'timeline' && entity === entities.at(-1))
+          await refused('add_timeline_entry', add_entry(entity));
+        else await use('add_timeline_entry', add_entry(entity));
       }
       return answer({ verified: true, report: 'V6 passed' });
     });
@@ -828,6 +850,29 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   expect(agent).toHaveBeenCalledTimes(3);
   expect(writes.length).toBeGreaterThan(1);
   expect(draft()).toBeUndefined();
+  // The model goes on after a refused command and gives a good answer, also when learning is on again.
+  links_transcript = true;
+  for (const step of ['prepare', 'timeline'] as const)
+    for (on_again of [false, true]) {
+      revision = 'refused-' + step + on_again;
+      pages.clear();
+      entries.clear();
+      agent.mockClear();
+      pause_at = step;
+      await sync();
+      expect(agent).toHaveBeenCalledTimes(step === 'prepare' ? 1 : 2);
+      expect(draft() === undefined).toBe(step === 'prepare');
+      expect([...entries.values()]).toEqual(step === 'prepare' ? [] : ['people/mira']);
+      learns = true;
+      resumes = step === 'timeline';
+      await sync();
+      await sync();
+      expect(agent).toHaveBeenCalledTimes(3);
+      expect([...entries.values()].sort()).toEqual([...entities].sort());
+      expect(draft()).toBeUndefined();
+      resumes = false;
+    }
+  links_transcript = false;
   // The summary and the renamed full recording have the same provider ID.
   source = 'fireflies-old';
   slug = 'meetings/2026-03-04-quartz-summary';

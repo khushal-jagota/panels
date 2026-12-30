@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { is_record } from '../../core/records.ts';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
+import type { AgentWork } from '../agents/agents.ts';
+import type { MemoryCommandAnswer } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { clean_record } from '../secrets.ts';
@@ -79,9 +81,7 @@ interface Journal {
 }
 
 type StillLearns = () => boolean;
-function require_learning(still_learns: StillLearns) {
-  if (!still_learns()) throw new Error('The memory does not learn from this account now.');
-}
+class LearningStopped extends Error {}
 function read<T>(path: string): T | undefined {
   return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : undefined;
 }
@@ -171,7 +171,7 @@ export class MeetingIngestion {
             ),
           );
         } catch (error) {
-          if (!still_learns()) return;
+          if (error instanceof LearningStopped || !still_learns()) return;
           // Continue the batch. The next sync retries from the first failure.
           failure ??= error;
         }
@@ -187,7 +187,7 @@ export class MeetingIngestion {
       try {
         await this.#in_turn(id, () => this.#resume_waiting(id, source, still_learns));
       } catch (error) {
-        if (!still_learns()) return;
+        if (error instanceof LearningStopped || !still_learns()) return;
         failure ??= error;
       }
     }
@@ -241,6 +241,34 @@ export class MeetingIngestion {
     }
     return false;
   }
+  /**
+   * The model gets a refused command as an answer and goes on, so its last words can come from half
+   * of the pages. They count for nothing then, also when learning is on again before it ends.
+   */
+  async #run_agent(
+    still_learns: StillLearns,
+    work: Omit<AgentWork, 'signal' | 'use'> & {
+      use(op: string, input: unknown, require_learning: () => void): Promise<MemoryCommandAnswer>;
+    },
+  ) {
+    let stopped = false;
+    const require_learning = () => {
+      stopped ||= !still_learns();
+      if (stopped) throw new LearningStopped('The memory does not learn from this account now.');
+    };
+    require_learning();
+    try {
+      return await this.#memory.run_agent({
+        ...work,
+        use: async (op, input) => {
+          require_learning();
+          return work.use(op, input, require_learning);
+        },
+      });
+    } finally {
+      if (stopped) require_learning();
+    }
+  }
   async #existing_meeting(recording_id: string) {
     // Recorder summaries use meeting_id. Filed pages use the skill's source_id.
     const found = new Set<string>();
@@ -285,15 +313,11 @@ export class MeetingIngestion {
     }
     const existing_meeting = recording_id ? await this.#existing_meeting(recording_id) : undefined;
     const asked_at = this.#now().toISOString();
-    require_learning(still_learns);
-    const answer = await this.#memory.run_agent({
+    const answer = await this.#run_agent(still_learns, {
       size: 'large',
       uses_memory: true,
       commands: READ,
-      use: (op, input) => {
-        require_learning(still_learns);
-        return this.#memory.use_for_learning(op, input);
-      },
+      use: (op, input) => this.#memory.use_for_learning(op, input),
       text: framed_question(
         PREPARE,
         JSON.stringify({ source, slug, recording_id, existing_meeting, content: page.content }),
@@ -363,8 +387,7 @@ export class MeetingIngestion {
       SKILL +
       `
 Phase 6. File the verified draft and its certain entities automatically. Put each unresolved quote and its question on the meeting page under Open Questions, both character for character. Follow the skill in referential order. Use content_origin tool_output. Read back the meeting before entity changes. Preserve the original transcript and use its source link. Verify both directions, decisions, action items, open questions and timelines. The host journals writes and supplies request_id. Resume missing effects only. Return {"verified":true,"report":"the skill output including V6"} only after verification.`;
-    require_learning(still_learns);
-    const result = await this.#memory.run_agent({
+    const result = await this.#run_agent(still_learns, {
       size: 'large',
       uses_memory: true,
       commands: [...READ, ...WRITE],
@@ -373,8 +396,7 @@ Phase 6. File the verified draft and its certain entities automatically. Put eac
         JSON.stringify({ draft, content: source.content, journal }),
         '{"verified":',
       ),
-      use: async (op, input) => {
-        require_learning(still_learns);
+      use: async (op, input, require_learning) => {
         if (READ.includes(op)) {
           const result = await this.#memory.use_for_learning(op, input);
           if (op === 'get_write_request' && is_record(input) && !result.is_error) {
@@ -413,7 +435,7 @@ Phase 6. File the verified draft and its certain entities automatically. Put eac
             };
         }
         // The timeline check can wait for GBrain. After this, the journal expects the write.
-        require_learning(still_learns);
+        require_learning();
         const { request_id: ignored, ...args } = input;
         const request_id = 'mi-' + digest(JSON.stringify([id, revision, op, args])).slice(0, 32);
         let effect = journal.effects.find((e) => e.request_id === request_id);
