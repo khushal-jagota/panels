@@ -306,6 +306,78 @@ const ticket = (change: Partial<InventedTicket>): InventedTicket => ({
   ...change,
 });
 
+/** Risk: a saved original looks like a filed result, so the last text never reaches GBrain. */
+async function revised_results_reach_filing() {
+  for (const stopped of [false, true]) {
+    const { database, memory, pages, asked, work_after, go_back_to } = learning_with(({ size }) =>
+      size === 'small' ? { things: [point('Pick orchard 0.')] } : 'DONE',
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const talk = [{ by: 'user', text: 'Pick orchard 0.' }] as const;
+    const proposals = {
+      what_changes: 'A list of texts.',
+      implementation: 'The unchanged approach.',
+    };
+    const id = add_invented_ticket(database, ticket({ talk, proposals }));
+    await work_after();
+    const revise = (text: string, done_at: number) =>
+      database.write((tx) =>
+        tx.run(
+          "UPDATE tickets SET done_at=?, field_values=json_set(field_values,'$.what_changes',?) WHERE id=?",
+          [done_at, text, id],
+        ),
+      );
+    expect(asked.map(({ text }) => text).join('')).toContain('The unchanged approach.');
+    const before = asked.length;
+    const use = memory.use_for_learning.bind(memory);
+    if (stopped) {
+      let failed = false;
+      memory.use_for_learning = async (name, input) => {
+        if (name !== 'put_raw_data' || !JSON.stringify(input).includes('Revision one.'))
+          return use(name, input);
+        // The original is saved, and then the memory stops.
+        await use(name, input);
+        failed = true;
+        return { is_error: true, text: 'stopped', notices: [] };
+      };
+      revise('Revision one.', START + 60);
+      await work_after(60);
+      expect(failed).toBe(true);
+      memory.use_for_learning = use;
+    } else {
+      // This reading of later words waits, for example at a usage limit.
+      add_later_words(database, id, 'Choose pears now.', START + 60);
+      new LearningQueue(database).add(
+        { kind: 'ticket', subject_id: id, moment: String(START + 90) },
+        START + 90,
+      );
+    }
+    revise('Revision two.', START + 120);
+    await work_after(DAY);
+    await work_after(60);
+    const filings = asked
+      .slice(before)
+      .filter(({ text }) => text.startsWith('File these items'))
+      .map(({ text }) => text);
+    expect(filings.filter((text) => text.includes('Revision two.'))).toHaveLength(1);
+    expect(filings.join('')).not.toMatch(/Revision one\.|The unchanged approach\./);
+    const note = [...pages].find(([slug]) => slug.startsWith('sources/notes/'))![1];
+    expect(note).toContain('> Pick orchard 0.');
+    if (!stopped) expect(note).toContain('> Choose pears now.');
+    // Nothing is left, and the same text is not filed again.
+    const filed = asked.length;
+    revise('Revision two.', START + 2 * DAY);
+    await work_after(DAY);
+    expect(asked).toHaveLength(filed);
+    // A copy from before the revision takes the place of the memory, so its result is filed again.
+    go_back_to(START + 60);
+    await work_after(60);
+    const again = asked.slice(filed).filter(({ text }) => text.startsWith('File these items'));
+    expect(again.some(({ text }) => text.includes('Revision two.'))).toBe(true);
+    await close();
+  }
+}
+
 // Risk: words of somebody else become a lesson about the User, or a note gets lost because an agent
 // could not work. An agent that could not work still ends with an answer.
 test('a note has only the words of the User, and work that failed is done later', async () => {
@@ -431,10 +503,12 @@ test('a note has only the words of the User, and work that failed is done later'
   add_invented_ticket(database, ticket({ talk: said_back }));
   await work_after();
   const cut = (half: number) => `${plan.slice(0, half)} […] ${plan.slice(-half)}`;
-  const last_words = `SELECT own_words FROM learning_notes ORDER BY rowid DESC`;
-  expect(
-    JSON.parse(database.read((sql) => sql.get<{ own_words: string }>(last_words))!.own_words),
-  ).toEqual([
+  const last_note = 'SELECT note FROM learning_notes ORDER BY rowid DESC';
+  const last_words = () =>
+    new LearningQueue(database).own_words(
+      database.read((sql) => sql.get<{ note: string }>(last_note))!.note,
+    );
+  expect(last_words()).toEqual([
     {
       text: ['Only a message at night.', 'Too long.', 'Show them.'].join(' \0 '),
       at: expect.any(Number),
@@ -524,11 +598,11 @@ test('a note says what each remark is about, and who gave each answer', async ()
   await work_after();
 
   const own_words = () =>
-    JSON.parse(
+    new LearningQueue(database).own_words(
       database.read((sql) =>
-        sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes ORDER BY rowid DESC'),
-      )!.own_words,
-    ) as { text: string; answers: string; answered: string | null }[];
+        sql.get<{ note: string }>('SELECT note FROM learning_notes ORDER BY rowid DESC'),
+      )!.note,
+    );
   // A replaced text is lost, and the last text of each field is there.
   const plain = own_words().at(-1)!;
   expect(plain.answers.split('\n').slice(1)).toEqual([
@@ -1116,6 +1190,7 @@ test('each text stays in its own part of a note', async () => {
 test('later words, and work from after a restored copy, are read once, in one note', async () => {
   await overlap_with_script();
   await split_manager_day();
+  await revised_results_reach_filing();
   for (const script of [false, true]) {
     const { database, memory, learning, pages, work_after, asked, go_back_to } = learning_with(
       ({ size }) => (size === 'small' ? READING : 'DONE'),
