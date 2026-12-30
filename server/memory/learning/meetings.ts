@@ -267,7 +267,8 @@ export class MeetingIngestion {
         '{"',
       ),
     });
-    const result = clean_record(json_answer(answer.text));
+    const given = json_answer(answer.text);
+    const result = clean_record(given);
     const question = typeof result.question === 'string' ? result.question : undefined;
     const meetings = question ? [] : result.meetings;
     const waiting_for = question ? result.waiting_for : undefined;
@@ -277,7 +278,8 @@ export class MeetingIngestion {
       (result.verified !== true ||
         !Array.isArray(meetings) ||
         !meetings.length ||
-        !meetings.every((meeting) => valid_target(meeting, page.content)) ||
+        // Compare the quotes before a password is removed from them.
+        !(given.meetings as unknown[]).every((meeting) => valid_target(meeting, page.content)) ||
         (existing_meeting && !meetings.some((m: Target) => m.slug === existing_meeting)) ||
         typeof result.plan !== 'string' ||
         !result.plan.trim())

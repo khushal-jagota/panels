@@ -14,6 +14,7 @@ import { SilentModel, type BrainSettings } from './brain/brain.ts';
 import { DiskIsFull, ProgramsAreDamaged, ProgramsDidNotCome } from './brain/programs.ts';
 import { TooLittleRam } from './brain/ram.ts';
 import { MemoryFolder } from './folder.ts';
+import { clean_write } from './secrets.ts';
 import { MemoryService, type MemoryServiceOptions, type WantedChoices } from './service.ts';
 
 const CHOICES: WantedChoices = {
@@ -582,6 +583,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   const meeting = 'meetings/2026-03-04-quartz';
   const entities = ['people/mira', 'companies/quartz'];
   const sidecar = 'sources/' + meeting + '-transcript';
+  const password = 'Quartz-4821-blue';
   const unclear = { quote: 'Sam: Tomorrow.', question: 'Which Sam promised the sample?' };
   const waiting = { question: 'Whose call was this?', waiting_for: ['Sam Red'] };
   let blocked = false;
@@ -649,7 +651,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
     expect(data.request_id).toMatch(/^mi-[0-9a-f]{32}$/);
     if (op === 'put_page') {
       expect(data.content_origin).toBe('tool_output');
-      pages.set(data.slug!, data.content!);
+      pages.set(data.slug!, (clean_write(op, data) as { content: string }).content);
       if (data.slug === sidecar) return { ...ok({ code: 'write_pending' }), is_error: true };
     }
     writes.push(op);
@@ -760,6 +762,9 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   // A meeting that cannot be filed at all waits without an end date for the person it names.
   revision = 'third';
   blocked = true;
+  // A password in the unclear sentence is removed, and the meeting is filed all the same.
+  unclear.quote = 'Sam: The door password is ' + password + ' until Friday.';
+  transcript += '\n' + unclear.quote;
   agent.mockClear();
   await sync();
   expect(JSON.parse(readFileSync(join(dir, draft()!), 'utf8'))).toMatchObject(waiting);
@@ -777,6 +782,8 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   await sync();
   expect(agent).toHaveBeenCalledTimes(4);
   expect(draft()).toBeUndefined();
+  expect(pages.get(meeting)).toContain('Sam: The door password is');
+  expect([...pages.values()].join()).not.toContain(password);
   // The summary and the renamed full recording have the same provider ID.
   source = 'fireflies-old';
   slug = 'meetings/2026-03-04-quartz-summary';
