@@ -1,3 +1,4 @@
+import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import { isAbove, searchesConversationsOf, type Target } from '../core/authority/service.ts';
 import { launch_headers } from '../testing/launch_identity.ts';
@@ -137,6 +138,12 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         expect(work.text).not.toContain('Cloud9-example');
         const text = JSON.parse(work.text.split('Transcript as a JSON string: ').at(-1)!);
         expect(text).toBe('Um, blue.  Blue.\npassword = [secret removed]');
+        if (!work.text.includes('The User approved only'))
+          return {
+            text: JSON.stringify({ preview: 'Shared with staff' }),
+            input_tokens: 0,
+            output_tokens: 0,
+          };
         saved = 'source_id: voice-' + voice.id + '\n> ' + text.replaceAll('\n', '\n> ');
         return { text: JSON.stringify({ slug }), input_tokens: 0, output_tokens: 0 };
       },
@@ -303,7 +310,14 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       return { statusCode, activity, problem };
     };
     expect(await change_memory({})).toEqual({ statusCode: 200, activity: 'on', problem: null });
-    const sent = await app.inject({ method: 'POST', url: '/api/memory/voice', payload: voice });
+    const preview = await app.inject({ method: 'POST', url: '/api/memory/voice', payload: voice });
+    expect(preview.json()).toEqual({ preview: 'Shared with staff' });
+    expect(saved).toBe('');
+    const sent = await app.inject({
+      method: 'POST',
+      url: '/api/memory/voice',
+      payload: { ...voice, approval: preview.json().preview },
+    });
     expect(sent.json()).toMatchObject({ slug });
     memory_agent_is_there = false;
     expect(await change_memory({ only_my_taste: true })).toMatchObject({
@@ -321,7 +335,12 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         const url = `/api/memory/commands/${name}`;
         const answer = await app.inject({ method: 'POST', url, headers, payload: { slug: 'a' } });
         expect(answer.statusCode).toBe(allowed ? 200 : 400);
-        if (allowed) expect(answer.json()).toEqual({ is_error: false, text: name, notices: [] });
+        if (allowed)
+          expect(answer.json()).toEqual({
+            is_error: false,
+            text: name,
+            notices: name === 'get_page' ? [LEARNED_GIVES_NO_RIGHT] : [],
+          });
       }
       for (const [method, url] of [
         ['PUT', '/api/memory'],
