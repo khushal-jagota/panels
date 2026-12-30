@@ -164,6 +164,7 @@ async function localize_ticket_folder(
       workspace = await prepare_workspace(folder, ticket_id, repository, {
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
         staff_command: options.staff_command,
+        memory_enabled: input.memory_enabled,
         on_fresh_copy: options.on_fresh_copy,
         tell_worker: options.tell_worker,
         after_move: input.bring_ticket_files === true,
@@ -245,7 +246,13 @@ async function supervisor_home(
       options.paths.manager_workspaces.existing_folder(owner.id) === undefined;
     await create_directory(options, home, new_home);
     if (owner.kind === 'manager') await create_directory(options, join(home, ARTIFACTS_DIRECTORY));
-    await prepare_agent_home(home, owner.kind, undefined, options.staff_command);
+    await prepare_agent_home(
+      home,
+      owner.kind,
+      undefined,
+      options.staff_command,
+      input.memory_enabled,
+    );
     if (input.manager_frame !== undefined)
       // The home keeps the frame and sends it with the next start.
       await write_manager_frame(home, input.manager_frame).then(

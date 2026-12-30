@@ -465,8 +465,11 @@
     "ts_20270302_personal_skills": [
       "ts_20270301_memory_imports"
     ],
-    "ts_20270303_skill_index": [
+    "ts_20270303_tool_results": [
       "ts_20270302_personal_skills"
+    ],
+    "ts_20270304_skill_index": [
+      "ts_20270303_tool_results"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"

@@ -216,6 +216,17 @@ export async function check_upgraded_home(path: string, before: ReturnType<typeo
     assert.equal(read('managers/m_garden/' + manager_report), 'report');
     assert.equal(read('.manager-quarantine/saved'), 'held');
     await prepare_agent_home(join(data, 'files/managers/m_garden'), 'manager');
+    assert.equal(
+      read('managers/m_garden/AGENTS.md'),
+      `Garden\n${retired_manager_section}Sow\n${retired_manager_section}Harvest\n`,
+    );
+    await prepare_agent_home(
+      join(data, 'files/managers/m_garden'),
+      'manager',
+      undefined,
+      false,
+      true,
+    );
     assert.equal(read('managers/m_garden/AGENTS.md'), 'Garden\nSow\nHarvest\n');
   }
 }

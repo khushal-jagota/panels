@@ -274,6 +274,7 @@ export type CommandRunRequest = {
   bring_ticket_files?: boolean;
   command_text: string;
   context: JsonObject;
+  memory_enabled?: boolean;
   move_id?: string;
   move_note?: string;
   ticket_id: string;
@@ -692,6 +693,7 @@ export type StartRun = {
   home_list?: HomeList;
   kind?: 'start';
   manager_frame?: string;
+  memory_enabled?: boolean;
   move_id?: string;
   move_note?: string;
   previous_manager_id?: string;

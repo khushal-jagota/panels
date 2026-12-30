@@ -4,7 +4,7 @@ import { skill_revision } from '../../../skills/personal_revision.ts';
 import type { SchemaStepBody } from './contracts.ts';
 
 export const skill_index_step: SchemaStepBody = {
-  revision: 'ts_20270303_skill_index',
+  revision: 'ts_20270304_skill_index',
   apply(tx, data) {
     tx.run(`CREATE TABLE personal_skill_index (
       name TEXT PRIMARY KEY COLLATE NOCASE REFERENCES personal_skills(name) ON DELETE CASCADE,

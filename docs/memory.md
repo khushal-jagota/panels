@@ -4,7 +4,7 @@ Regular Staff can remember how the User judges work, so that agents do not make 
 
 It learns from finished work. The next Workers get better guidance from it, and nobody has to do anything.
 
-Every home shows the page in Settings. An update keeps a saved choice.
+Every home shows the page in Settings. An update keeps a saved choice. Each agent start carries the saved memory choice to its machine. With memory off or unset, new homes get the problem list instructions. With memory on, the next start removes only the unchanged section. Missing information leaves existing files alone. Logs stay on disk. Turning memory off does not put the section back into an existing file.
 
 ## How it learns
 
