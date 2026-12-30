@@ -167,6 +167,7 @@ beforeEach(async () => {
     database,
     proof_key: PROOF_KEY,
     send: (request) => ask('/send', request),
+    proof_wait: async (networks) => (await ask('/proof-wait', networks)).wait,
     // A later test proves how long the state holds.
     health: () =>
       read_health(database, services.proof_key, (topics) => ask('/health', topics), now),
@@ -186,14 +187,24 @@ afterEach(async () => {
   sqlite.close();
 });
 
-async function call(method: string, path: string, key?: string | null, body?: unknown) {
+async function call(
+  method: string,
+  path: string,
+  key?: string | null,
+  body?: unknown,
+  from?: string,
+) {
   const request = new Request(`https://push.example${path}`, {
     method,
-    headers: key ? { authorization: `Bearer ${key}` } : {},
+    headers: {
+      ...(key ? { authorization: `Bearer ${key}` } : {}),
+      ...(from ? { 'cf-connecting-ip': from } : {}),
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const response = await respond(request, services, now);
-  return { status: response.status, ...((await response.json()) as Record<string, unknown>) };
+  const answer = (await response.json()) as Record<string, unknown>;
+  return { ...answer, status: response.status } as Record<string, unknown>;
 }
 type Kind = 'alert' | 'card_start' | 'card_update';
 function phone() {
@@ -218,7 +229,8 @@ function phone() {
     call('POST', '/v1/send', addresses[kind]!.address, body);
   return { id, addresses, pair, put, remove, send };
 }
-const ask_proof = (token: string) => call('POST', '/v1/proofs', null, { token });
+const ask_proof = (token: string, from?: string) =>
+  call('POST', '/v1/proofs', null, { token }, from);
 const sealed = (filled = 1024) => randomBytes(filled + 29).toString('base64');
 const alert = (change: object = {}) => ({
   kind: 'alert',
@@ -609,6 +621,7 @@ test('the daily limits hold for the phone and for the whole service, and a card 
 
   // The last request of each total goes through. The next one writes nothing and reaches nobody.
   const calls = vi.spyOn(services, 'send');
+  const places = vi.spyOn(services, 'proof_wait');
   let revision = 2;
   const leaving = phone();
   await leaving.put(1);
@@ -620,16 +633,20 @@ test('the daily limits hold for the phone and for the whole service, and a card 
   for (const [subject, most, requests] of kinds) {
     sqlite.prepare(full).run(most - 1, subject);
     expect(await requests[0](), subject).toMatchObject({ status: 200 });
-    const before = [rows('SELECT total_changes()'), apple.pushes.length, calls.mock.calls.length];
+    const reached = () => [
+      rows('SELECT total_changes()'),
+      apple.pushes.length,
+      calls.mock.calls.length,
+      places.mock.calls.length,
+    ];
+    const before = reached();
     for (const request of requests)
       expect(await request(), subject).toEqual({
         status: 503,
         code: 'unavailable',
         retry_after: DAY / 1000,
       });
-    expect([rows('SELECT total_changes()'), apple.pushes.length, calls.mock.calls.length]).toEqual(
-      before,
-    );
+    expect(reached()).toEqual(before);
     // Who turns notifications off must be sure, so a delete never waits for a total.
     if (subject === 'all pass changes') {
       expect(await leaving.remove()).toEqual({ status: 200, code: 'deleted' });
@@ -767,7 +784,125 @@ test('many questions with invented tokens hold back no message and leave nothing
   await Promise.all(open);
   // Their pushes can still arrive, so they count.
   expect(rows("SELECT total FROM counts WHERE subject LIKE 'proof:%'")).toHaveLength(10);
+  // The silent connection was replaced and not lost, so nobody waits.
+  const replaced = Date.now();
   expect(await ask_proof(secret())).toMatchObject({ code: 'asked' });
+  expect(Date.now() - replaced).toBeLessThan(900);
+
+  // After three refused proofs, one network waits. Its next question reaches nobody and counts nowhere.
+  const refused = async (from: string) => {
+    apple.answer = BAD_TOKEN;
+    const answer = await ask_proof(secret(), from);
+    apple.answer = { status: 200 };
+    return answer;
+  };
+  const later = (retry_after: number) => ({ status: 503, code: 'unavailable', retry_after });
+  const [stranger, real] = ['203.0.113.7', '203.0.113.8'];
+  for (let i = 0; i < 3; i++) expect(await refused(stranger)).toMatchObject({ status: 503 });
+  now += 1000;
+  const before = [rows('SELECT total_changes()'), apple.pushes.length];
+  expect(await refused(stranger)).toEqual(later(599));
+  expect([rows('SELECT total_changes()'), apple.pushes.length]).toEqual(before);
+  // Meanwhile another phone gets its proof, and a message goes out at once.
+  expect(await ask_proof(secret(), real)).toMatchObject({ code: 'asked' });
+  expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
+  // It is no full stop, and after an hour nothing is left.
+  now += 599_000;
+  await refused(stranger);
+  expect(await refused(stranger)).toEqual(later(600));
+  now += 600_000;
+  expect(await ask_proof(secret(), stranger)).toMatchObject({ code: 'asked' });
+  expect(await ask_proof(secret(), stranger)).toEqual(later(600));
+  now += 59 * 60_000;
+  for (let i = 0; i < 3; i++) expect((await refused(stranger)).retry_after).toBeUndefined();
+  now += 2 * 3600_000;
+
+  // A wide network of many small ones waits after 30, and only one minute.
+  const small = (i: number) => `2001:db8:1:${i.toString(16)}::1`;
+  for (let i = 0; i < 30; i++) {
+    expect((await refused(small(i))).retry_after, `refusal ${i}`).toBeUndefined();
+    now += 30_000;
+  }
+  now -= 29_000;
+  expect(await ask_proof(secret(), small(99))).toEqual(later(59));
+  expect(await ask_proof(secret(), '2001:db8:2:1::1')).toMatchObject({ code: 'asked' });
+  now += 59_000;
+  expect(await ask_proof(secret(), small(99))).toMatchObject({ code: 'asked' });
+  now += 2 * 3600_000;
+
+  // Many refusals from everywhere: ten a minute go to Apple, and the others hear some minutes.
+  for (let i = 0; i < 20; i++) await refused(`198.51.100.${i}`);
+  const { retry_after } = await ask_proof(secret(), real);
+  expect(retry_after).toBeGreaterThanOrEqual(120);
+  expect(retry_after).toBeLessThan(300);
+  expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
+  now += 60_000;
+  const minute = await Promise.all(
+    Array.from({ length: 12 }, (_, i) => ask_proof(secret(), `192.0.2.${i}`)),
+  );
+  expect(minute.filter(({ code }) => code === 'asked')).toHaveLength(10);
+  now += 10 * 60_000;
+  for (let i = 0; i < 11; i++)
+    expect(await ask_proof(secret(), real)).toMatchObject({ code: 'asked' });
+
+  // One lost connection costs a proof one second. More of them in a row cost more, and messages nothing.
+  const lose = async () => {
+    const lost = [...apple.sessions];
+    for (const session of lost) session.destroy();
+    await vi.waitFor(() => expect(apple.sessions.size).toBe(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  };
+  await lose();
+  const began = Date.now();
+  expect(await ask_proof(secret(), real)).toMatchObject({ code: 'asked' });
+  expect(Date.now() - began).toBeGreaterThan(900);
+  expect(Date.now() - began).toBeLessThan(1900);
+  await lose();
+  now += 1000;
+  await refused(real);
+  await lose();
+  expect(await ask_proof(secret(), real)).toEqual(later(2));
+  expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
+  now += 2000;
+  expect(await ask_proof(secret(), real)).toMatchObject({ code: 'asked' });
+  // Apple says goodbye while a question is open. The wait starts at once, and not again at the end.
+  const goodbye = async () => {
+    apple.delay = 600;
+    apple.answer = BAD_TOKEN;
+    const open = ask_proof(secret(), '203.0.113.50');
+    const pushes = apple.pushes.length;
+    await vi.waitFor(() => expect(apple.pushes).toHaveLength(pushes + 1));
+    // Only the open question gets the refusal.
+    apple.delay = 0;
+    apple.answer = { status: 200 };
+    for (const session of apple.sessions) session.goaway();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // An object, so that the caller does not wait for the open question.
+    return { open };
+  };
+  const first = await goodbye();
+  const since = Date.now();
+  expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
+  expect(Date.now() - since, 'a message').toBeLessThan(200);
+  expect(await refused('203.0.113.51')).toMatchObject({ status: 503 });
+  expect(Date.now() - since, 'the first proof').toBeGreaterThan(900);
+  await first.open;
+  now += 1000;
+  const second = await goodbye();
+  expect(await ask_proof(secret(), real)).toEqual(later(2));
+  await second.open;
+  expect(await ask_proof(secret(), real)).toEqual(later(2));
+  now += 2000;
+  expect(await ask_proof(secret(), real)).toMatchObject({ code: 'asked' });
+  // It never becomes more than five minutes.
+  for (let i = 0; i < 10; i++) {
+    now += 300_000;
+    await refused(`203.0.113.${100 + i}`);
+    await lose();
+  }
+  expect(await ask_proof(secret(), real)).toEqual(later(300));
+  now += 300_000;
+  expect(await ask_proof(secret(), real)).toMatchObject({ code: 'asked' });
 }, 20_000);
 
 test('a card number has the same limit at the service and at the home', async () => {
