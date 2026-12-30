@@ -5,7 +5,8 @@ extension APIError {init(status:Int){self.init(status:status,message:"Offline sa
 typealias EmployeeConfiguration = SettingsModelWords
 extension SettingsModelWords { var employeeBackend: String { model } }
 extension AppStore { var drivers: DriverCatalog? {
-    DriverCatalog(drivers:["Birch","Cedar","Ember"].map {
+    // Match the two installed cards in the offline service response.
+    DriverCatalog(drivers:["Birch","Cedar"].map {
         DriverPresentation(workerOnly:false,driverKind:$0,label:$0,accentColor:"#4761a0")
     },defaultBackendInstanceId:"Birch")
 } }
