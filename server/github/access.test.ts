@@ -388,11 +388,12 @@ async function two_accounts_in_one_ticket(): Promise<void> {
   expect(await login(itself, clone('acorn-books/shop'))).toBe(basic('one'));
   db.write((tx) => tx.run("UPDATE connection_accounts SET state='active'"));
   expect(blocker()).toBeNull();
+
+  // Checking only the count can miss a machine copy that drops one Worker and adds another.
+  check_machine_copy(db, ticket.id);
 }
 
-test('the GitHub copy preserves the workflow decision for Workers with integrity errors', () => {
-  const db = fixture();
-  const open = create_ticket(db).id;
+function check_machine_copy(db: Database, open: string): void {
   const empty = create_ticket(db).id;
   const retired = create_ticket(db).id;
   const done = create_ticket(db).id;
@@ -411,13 +412,16 @@ test('the GitHub copy preserves the workflow decision for Workers with integrity
   const audited = () => db.read((sql) => data.facts_after_ticket_audit(sql, HOME_MACHINE_ID));
   const before = original();
   expect(Object.keys(before.tickets)).toEqual([empty, open].sort());
+  expect(before.tickets[open]?.repository).toBe('acorn-books/shop');
   const issues = db.write((tx) => record_ticket_integrity(tx, 1));
   expect(issues.map((issue) => issue.detail.ticket_id).sort()).toEqual([empty, retired].sort());
-  expect(Object.keys(audited().tickets)).toEqual(Object.keys(before.tickets));
+  const after = audited();
+  expect(Object.keys(after.tickets)).toEqual(Object.keys(before.tickets));
+  expect(after).toEqual(before);
   db.write((tx) => tx.run("UPDATE tickets SET workflow_json='{' WHERE id=?", [retired]));
   expect(original).toThrow(/malformed JSON/);
   expect(audited).toThrow(/malformed JSON/);
   expect(
     db.read((sql) => data.facts_after_ticket_audit(sql, ORIGINAL_MAC_MACHINE_ID)).tickets,
   ).toEqual({});
-});
+}
