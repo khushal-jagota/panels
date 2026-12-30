@@ -3,17 +3,6 @@ import Foundation
 import UIKit
 import UniformTypeIdentifiers
 
-struct ConversationSend {
-    struct Piece: Hashable {
-        struct Saved: Hashable { var preparationError: String?; var id: String }
-        var piece: String, fileName: String?
-        var byteCount: Int64 = 0
-        var preparationError: String?
-        var savedFile: Saved?
-        var photoData: Data?
-        var uploadId: String?, data: Data?, width: Int?, height: Int?
-    }
-}
 enum ConversationTypography { static let body = Font.subheadline }
 protocol ConversationDraftEditor: AnyObject { @MainActor func displayDraft(_ value: String) }
 @Observable final class ComposerDraft {
@@ -120,7 +109,6 @@ struct ConversationKeyboard {
     func keepsKeyboard(for owner: ConversationOwner) -> Bool { false }
     func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID, passes: Bool) {}
 }
-enum ModelName { static func display(_ name: String?, in backend: TicketBackend?) -> String? { name } }
 struct ConversationCommand { let displayText: String, insertionText: String, description: String }
 extension ConversationModel {
     struct Status { var turnRunning = false }
@@ -167,3 +155,5 @@ struct CardErrors: PreferenceKey {
     static var defaultValue: [String] { [] }
     static func reduce(value: inout [String],nextValue: ()->[String]) { value += nextValue() }
 }
+
+extension LocalStore {static var directory:URL {URL(fileURLWithPath:"/offline-demo")}}

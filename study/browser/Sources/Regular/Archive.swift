@@ -2,8 +2,6 @@ import SwiftUI
 import Foundation
 
 enum ManagerResources {}
-extension RequestLimits {static let short=4.0,transfer=20.0,ticketMaintenance=60.0}
-extension APIError {var isUpdateRequired:Bool {false}}
 extension StageHeaderFit {static let sheetFaceSize:CGFloat=24}
 extension ServerActionFailure {static let notConfirmed="Change unconfirmed"}
 struct ConfirmedAction {

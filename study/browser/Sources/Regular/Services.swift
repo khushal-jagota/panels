@@ -1,14 +1,13 @@
 import Foundation
 import SwiftUI
 
-enum RequestLimits {static let standard=12.0,extended=25.0}
 enum ResourceLimits {static let fallbackSeconds=30.0}
 struct ResourceRegistration<T> {
     let key:String
-    struct Read {let data:Data}
+
     var versioned=true,signalRefreshInterval:Double?=nil,decode:((Data)throws->T)?=nil
     var discardOnFailure:((Error)->Bool)?=nil
-    var read:((APIClient,Int)async throws->Read)?=nil
+    var read:((APIClient,String)async throws->ResourceRead)?=nil
 }
 typealias ResourceOwner=Resources
 extension Resources {
@@ -139,7 +138,6 @@ final class ISO8601DateFormatter {
     }
     func string(from date:Date)->String {date.description.replacingOccurrences(of:" +0000",with:"Z").replacingOccurrences(of:" ",with:"T")}
 }
-enum NativeBuildGate {static let build="1"}
 extension AppStore {
     var updateConnected:Bool {true}
     var updateFailure:String? {nil}
@@ -149,4 +147,13 @@ struct ServerReadFailure {
     let note:String
     init(_ error:Error){note=String(describing:error)}
     static func note(_ error:Error)->String? {String(describing:error)}
+}
+struct ResourceRead: Sendable {
+    let data:Data
+    var epoch:String?,revision:String?
+}
+extension APIClient {
+    func modelCatalogData(ticketID:String?,query:[URLQueryItem]) async throws -> Data {
+        throw APIError(status:501, message:"⚠ Live model catalog is offline")
+    }
 }

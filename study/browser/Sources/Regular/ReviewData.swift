@@ -28,7 +28,7 @@ struct ReviewUnreadMessage:Identifiable {
     let sequence=1
     let pieces=[Piece(piece:"text",text:"The lake poster is ready. Does the sky need more color?",fileName:nil),
                 Piece(piece:"image",text:nil,fileName:"Lake poster",storedFileId:"lake",mediaType:"image/svg+xml")]
-    var answeredPages:[String]? { nil }
+    var answeredPages:[Int]? { nil }
     var id:Int {sequence}
 }
 struct ReviewSavedWork {
@@ -162,12 +162,6 @@ struct DemoPresentation {
     var managersById:[String:Manager] { [:] }
     var ticketsById:[String:TaskRow] { [:] }
 }
-struct TicketDetail { var stage="sketch",id="";var pendingProposal:TicketProposal? }
-struct TicketProposal {
-    struct Run { var checkoutChanged=false;func recordPath(ticketID:String)->String { "" } }
-    var commandRun:Run? { nil }
-}
-struct TicketRead { var detail=TicketDetail(id:"poster") }
 extension ResourceHandle {
     func confirmed(since:ContinuousClock.Instant)->Bool { true }
     func refresh() async {}
@@ -190,7 +184,6 @@ extension ChatPages {
     func add(answered:[String]) {}
     func readSent(server:String,conversationID:String?,store:LocalStore) {}
 }
-enum AnsweredPage { static func key(sequence:Int,place:String)->String { place } }
 enum PageReply { case chat(ConversationModel);case review(ReviewItem,Bool,ReviewMessageDecision,ReviewMessageActions,ReviewMessageActions.Resolution) }
 enum ArtifactDock { case ticketProposal(ticketID:String,source:TicketProposal),reviewProposal(itemID:String);case conversation(ConversationOwner), reviewMessage(itemID:String) }
 extension Haptics {

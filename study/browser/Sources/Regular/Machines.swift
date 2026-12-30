@@ -26,8 +26,6 @@ extension APIClient {
         return try await data(for:request).0
     }
 }
-extension TicketDetail {var machineId:String? {"studio"};var title:String {id=="poster" ? "Lake poster":id}}
-struct TicketIntegrityIssue:Codable {let reason:String}
 enum ViewTicketValue {struct StageDisplay:Codable {let title:String}}
 extension APIClient {func ticket(_ id:String)async throws->TicketDetail {throw APIError(status:501)}}
 extension SettingsServerAddress {static func validated(_ value:String)->URL? {typed(value)}}

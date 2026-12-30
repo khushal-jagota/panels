@@ -130,6 +130,7 @@ if '--workspace' in args:
             if not ext or ext[1]=='APIClient':continue
             key=f.stem+typ
             result=result.replace(m[0],'        typealias '+typ+' = '+key).replace(ext[0],'extension '+key+' {')
+            result=result.replace(ext[1]+'.'+typ+'.',key+'.')
             result+='\n'+m[0].strip().replace('struct '+typ,'struct '+key)+'\n'
         if 'var lead: AnyView?' in result:result=result.replace('            lead\n','            if let lead { lead }\n')
         if 'struct Counts: EmbeddedDecodable' in result and 'let quarter' not in result:
@@ -187,6 +188,25 @@ if '--workspace' in args:
                 value=result[begin:end].replace('    var body:', '    private var '+name+':',1)
                 result=result[:begin]+value+'    }\n    var body: some View {\n        '+name+'\n'+result[end:]
             result=result.replace('answersScope != nil { pageReply }', 'answersScope != nil, let pageReply { pageReply }')
+        result=re.sub(r'(?m)^import Security$', '// Offline Security API in BrowserPlatform', result)
+        result=re.sub(r'(?m)^import CryptoKit$', '// SHA256 from the browser digest adapter',result)
+        result=re.sub(r'(?m)^import AVFoundation$', 'import SwiftUIWebAVFoundation',result)
+        # SwiftUIWeb emits conformance extensions for local payloads at type scope.
+        for item in re.finditer(r'(?m)^([ ]{12,})struct (\w+): EmbeddedDecodable \{\n([^{}]+?)\n\1\}',result):
+            match=re.search(r'(?m)^extension (\w+)\.'+item[2]+r' \{',result)
+            if match:
+                result=result.replace(item[0],'')+'\nextension '+match[1]+' {\n'+item[0]+'\n}\n'
+        # If the web decoder already calls the author's initializer, the
+        # extra object initializer cannot reconstruct derived let properties.
+        result=re.sub(r'  fileprivate init\(_embeddedObject object: \[String: EmbeddedJSONValue\]\) throws \{\n(?:    self\.[^\n]+\n)+  \}\n(?=  public static func _embeddedDecodeJSONValue[^\n]*try Self\(from: EmbeddedDecoder\(value\)\))','',result)
+        # WebFoundation does not supply the Objective-C error bridge. Without it
+        # the type check passes but the Swift backend aborts when emitting SIL.
+        result=re.sub(r'\b(\w+) as NSError\b',r'browserNSError(\1)',result)
+        # JS-safe counters need 53 bits. Int is only 32 bits on this target.
+        if '9_007_199_254_740_991' in result:
+            result=re.sub(r'\b((?:move_)?number: (?:try _embeddedField\()?)Int\b',r'\1Int64',result)
+        result=result.replace('Swift.EmbeddedEncodable','Swift.Encodable')
+        result=result.replace('let config = URLSessionConfiguration.ephemeral', 'var config = URLSessionConfiguration.ephemeral')
         if result!=code:f.write_text(result)
         tmp=memo.with_suffix('.next')
         tmp.write_text(result)

@@ -4,11 +4,6 @@ import Foundation
 struct ConnectionCardWords:Codable,Equatable {let title:String;var settled:String?,line:String?}
 enum OutgoingStore {struct Summary:Equatable {let state:String,possiblyArrived:Bool}}
 struct LiveEvent {let kind:String,data:Data}
-extension RoleName {static func title(_ name:String,fallback:String)->String {name=="chief" ? boss:fallback}}
-enum ConversationDelivery {
-    static let savedSessionMissing="The saved conversation is missing."
-    static func refusalText(_ said:String?)->String{said ?? "Not delivered"}
-}
 extension RegularStaffTheme.Focus {
     static let width:CGFloat=0.76,radius:CGFloat=18,threadInset:CGFloat=16,bubbleInset:CGFloat=13
     static let shadowNear=RegularStaffTheme.lift.opacity(0.10),shadowFar=RegularStaffTheme.lift.opacity(0.08)

@@ -1,7 +1,5 @@
 import Foundation
 import SwiftUI
-extension RoleName {static let manager="Manager"}
-enum HomeNeed {static let message="This action needs a newer home"}
 extension ServerReadFailure {var status:Int? {nil}}
 enum BrowserKeyboard {static func dismiss(){ /* Safari blurs on the toolbar pointer event. */ }}
 struct ManagedSkill {let name:String;var description:String, markdownBody:String}

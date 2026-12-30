@@ -21,11 +21,9 @@ extension APIClient {
 }
 func AfterSidebarClose<C:View>(room:CGFloat,@ViewBuilder _ content:()->C)->C {content()}
 extension DemoConnection {var isConnected:Bool {true};var lastFailure:APIError? {nil}}
-enum ServerConnectionFailure {case unreachable;init(_ error:APIError){self = .unreachable}}
 struct ConversationTailWaits {let statusUnknown=false;func next(applied:Bool,failed:Bool)->Duration{.seconds(3600)}}
 extension PageFrame {func select(_ item:PageHolder){}}
 extension RegularStaffTheme {static let dock=surface}
-extension TicketDetail {var managerId:String? {"lake"};var managerTitle:String? {"Lake studio"};var locale:String? {"vps"}}
 extension ComposerDraft {func reloadDraft(){};var persistenceOwner:ConversationOwner? {nil}}
 extension ConversationModel {
     var readerGeneration:Int {0}
@@ -97,12 +95,6 @@ extension AppStore.Chief {var launchDefaults:EmployeeConfiguration {.init(model:
 extension ManagerDetail.Agent {var launchConfiguration:EmployeeConfiguration {.init(model:"Birch",effort:nil)}}
 extension ChiefResources {static let settings=ChiefRoster()}
 extension VoiceRecorder {var transcribing:Bool {false}}
-extension TicketDetail {
-    var employeeBackend:String {"Birch"}
-    var employeeLaunchModel:String? {"Birch"}
-    var employeeLaunchReasoningEffort:String? {nil}
-    var employeeAccountId:String? {nil}
-}
 final class FocusReplyLayouts {
     struct Request:Hashable {let sources:Set<String>,baseURL:URL,conversationID:String?,width:CGFloat,scale:CGFloat}
     var previous:ConversationThreadLayout?

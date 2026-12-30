@@ -7,8 +7,6 @@ extension RegularStaffTheme.TypeScale {static let title=Font.title}
 extension RegularStaffTheme {
     static func providerColor(_ hex:UInt32)->Color {Color(red:Double(hex>>16)/255,green:Double((hex>>8)&255)/255,blue:Double(hex&255)/255)}
 }
-struct DemoDriver {let accentColor:String?}
-extension Array where Element==String {func driver(_ key:String)->DemoDriver? { .init(accentColor:"#4761a0") }}
 extension View {
     func regularStaffNavigationTitle(_ title:String,role:DemoTitleRole)->some View {navigationTitle(title)}
 }

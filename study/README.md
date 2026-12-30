@@ -103,3 +103,15 @@ bash study/limited.sh python3 -B study/tests/page_resources.py
 bash study/limited.sh node study/tests/unsupported-card.cjs "$chat"
 bash study/limited.sh node study/tests/phone.cjs
 ```
+
+### Additional browser dependencies
+
+Before the first build, put these source checkouts in the private tools directory. No dependency source goes into this branch.
+
+```sh
+git clone https://github.com/amosnier/sha-2.git .study-tools/sha-2
+git -C .study-tools/sha-2 checkout --detach 565f65009bdd98267361b17d50cddd7c9beb3e6c
+git clone --branch v1.3.2 --depth 1 https://github.com/madler/zlib.git .study-tools/zlib
+```
+
+The C target uses [sha-2](https://github.com/amosnier/sha-2/blob/565f65009bdd98267361b17d50cddd7c9beb3e6c/LICENSE.md) under 0BSD for attachment identifiers. Mark Adler’s [puff](https://github.com/madler/zlib/blob/da607da739fa6047df13e66a2af6b8bec7c2a498/contrib/puff/puff.h) uses the zlib license for raw deflate. Both sources stay unchanged with their notices. The optional SwiftUIWebCrypto target is absent in this browser profile. The demo has no system keychain. Requests fail with the unavailable status. The browser has no native movie exporter. The app receives the export failure.

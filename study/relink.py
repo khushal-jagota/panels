@@ -25,6 +25,7 @@ lines=(site/'swift-build.commands').read_text().splitlines()
 args=shlex.split(next(s.strip() for s in lines if 'swiftc -target wasm32' in s and '-emit-executable' in s))
 i=next(i for i,s in enumerate(args) if s.endswith('/Regular.LinkFileList'))
 deps=[s for s in Path(args[i][1:]).read_text().splitlines() if '/Regular-p.build/' not in s]
+if not any('CPreviewDigest' in f for f in deps):deps.append(str(out/'cdigest/sha-256.o'))
 args[args.index('-o')+1]=cache/'new.wasm'
 args[i:i+1]=[mapping[str(f)]['object'] for f in files]+deps
 subprocess.run(args,check=True)

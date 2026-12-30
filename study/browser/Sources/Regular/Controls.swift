@@ -3,10 +3,6 @@ import Foundation
 import UIKit
 
 // The app's Appearance.swift supplies Paper, the Web palette and the active theme.
-enum SharedServerAddress {
-    static func data(for key:String) -> Data? { nil }
-    static func write(_ value:Data, for key:String) {}
-}
 extension RegularStaffTheme {
     static let raised = Color(hex: Paper.card), surface = Web.surface
     static let text = Web.text, muted = Web.secondary, faint = Web.tertiary

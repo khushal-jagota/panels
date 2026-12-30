@@ -6,9 +6,10 @@ def prepare(support,choice):
         if content.count(old)!=1:raise ValueError('Missing fixture input in '+name)
         path.write_text(content.replace(old,new))
     if choice=='failures':
-        replace('WorkerData','commandFailed=false','commandFailed=true')
+        replace('WorkerData','"method":"approved"','"method":"failed"')
         replace('WorkerData','id:"brief",label:"Brief"','id:"brief",label:"Check build"')
-        replace('WorkerData','Draw a **lake poster** with a white boat and a red stripe.','Build failed with exit code 1.')
+        path=support/'Sources/Regular/WorkerData.swift'
+        path.write_text(path.read_text().replace('Draw a **lake poster** with a white boat and a red stripe.','Build failed with exit code 1.'))
         replace('Automation','managerState:nil,','managerState:"settled",')
         replace('Automation','nextAt:next,','nextAt:1924943400,')
         replace('Automation','manager:"The Boss",managerId:"chief"','manager:"Lake studio",managerId:"lake"')
@@ -37,10 +38,7 @@ def prepare(support,choice):
         replace('Holders','assigned:true,agentState:"idle",conversationSignal:nil','assigned:false,agentState:"working",conversationSignal:.init(activity:.working,messageForOwner:false)')
         replace('Holders','pages:[.yours:.init(total:1,rows:[task])]', 'pages:[.agent:.init(total:1,rows:[task])]')
     if choice=='limited':
-        replace('Usage','struct DemoDriver {let accentColor:String?}', 'struct DemoDriver {let accentColor:String?; var limited=false}')
-        replace('Usage','.init(accentColor:"#4761a0")','.init(accentColor:"#4761a0", limited:key=="Cedar")')
-        replace('Backends','var workerOnly:Bool {false}','var workerOnly:Bool {limited}')
-        replace('Tasks','var drivers: [String]? { [] }','var drivers: [String]? { ["Birch","Cedar","Ember"] }')
+        replace('Tasks','workerOnly:false','workerOnly:$0=="Cedar"')
         replace('Preview','case review, sealed,','case review, chooseProgram, sealed,')
         replace('Preview','case .review: ReviewStudy()', '''case .review: ReviewStudy()
                         case .chooseProgram: ConversationModelSheet(model:sampleModel,owner:.chief)''')

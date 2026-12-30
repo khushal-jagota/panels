@@ -23,7 +23,7 @@ def classify(out,paths):
     support={f.name for f in tree.glob('*.swift')}-names.keys()
     reserved={n:f for f in sorted(support) for n in decl.findall((out/"consumer/Sources/Regular"/f).read_text())}
     products=out/'dev/full-swift/scratch/out/Products/Debug-webassembly-wasm32'
-    modules={p.stem for p in products.glob('*.swiftmodule')}|set('Swift SwiftUI Foundation Charts AVKit UserNotifications UniformTypeIdentifiers'.split())
+    modules={p.stem for p in products.glob('*.swiftmodule')}|set('CPreviewDigest Swift SwiftUI Foundation Charts AVKit UserNotifications UniformTypeIdentifiers'.split())
     rejected={}
     for f in names:
         code=(tree/f).read_text()

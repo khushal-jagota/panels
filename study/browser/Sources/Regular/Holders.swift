@@ -151,7 +151,6 @@ extension View {
     func contentShape<S:Shape>(_ kind:ContextShape,_ shape:S)->Self {self}
     func listRowSeparatorTint(_ color:Color)->Self {self}
 }
-extension TicketDetail {var startingBranch:String? {nil}}
 extension ManagerDocumentContent {var key:String {"manager"}}
 extension APIClient {
     func artifactURL(_ target:ArtifactTarget)throws->URL {baseURL.appendingPathComponent(target.path)}

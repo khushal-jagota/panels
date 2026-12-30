@@ -126,3 +126,14 @@ ProposalCard/Logic/SealedPage.swift
 ProposalCard/Views/SealedHTMLView.swift
 Ticket/Networking/TicketAPI.swift
 Conversation/Logic/FiledProposal.swift
+../Models/TicketModels.swift
+../Models/ProposalCardModels.swift
+../../MessageSending/MessageTransport.swift
+../../MessageSending/RequestLimits.swift
+../../MessageSending/DeviceRemoval.swift
+../../MessageSending/SharedServerAddress.swift
+../../MessageSending/ConversationSend.swift
+../../MessageSending/FileAttachments.swift
+../../MessageSending/VideoAttachments.swift
+Conversation/Video/VideoImport.swift
+../../MessageSending/VideoContracts.swift

@@ -1,11 +1,14 @@
 import SwiftUI
 import Foundation
 
-enum ConversationOwner: Hashable { case chief, manager(String), ticket(String) }
-struct APIError: Error { let status: Int; var message: String = "" }
+extension APIError {init(status:Int){self.init(status:status,message:"Offline sample")}}
 typealias EmployeeConfiguration = SettingsModelWords
 extension SettingsModelWords { var employeeBackend: String { model } }
-extension AppStore { var drivers: [String]? { [] } }
+extension AppStore { var drivers: DriverCatalog? {
+    DriverCatalog(drivers:["Birch","Cedar","Ember"].map {
+        DriverPresentation(workerOnly:false,driverKind:$0,label:$0,accentColor:"#4761a0")
+    },defaultBackendInstanceId:"Birch")
+} }
 extension SettingsResources {
     static var saved=[String:WorkerTypeRecord]()
     static func workerType(_ name: String) -> WorkerTypeRecord {

@@ -69,7 +69,6 @@ extension Resources {
 }
 extension String {func localizedCaseInsensitiveContains(_ text:String)->Bool {lowercased().contains(text.lowercased())}}
 extension Color {init(hex:UInt32){self=RegularStaffTheme.providerColor(hex)}}
-extension ModelName {static func format(_ name:String,label:String?=nil)->String {label ?? name}}
 extension RegularStaffTheme.TypeScale {static let heading=Font.title2}
 extension ResourceHandle where T==MemorySources {func accept(_ data:T){}}
 extension ResourceHandle where T==MemoryView {func accept(_ data:T){}}

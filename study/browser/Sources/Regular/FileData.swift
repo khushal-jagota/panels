@@ -73,7 +73,6 @@ extension URL {
     var user:String? {credentials?.split(separator:":").first.map(String.init)}
     var password:String? {credentials?.split(separator:":").dropFirst().first.map(String.init)}
 }
-extension AnsweredPage {static func key(sequence:Int,place:Int)->String {"\(sequence):\(place)"}}
 extension ServerReadFailure {static func isPassing(_ error:Error)->Bool{false}}
 extension UIApplication {func open(_ url:URL){print("Unsupported in preview • external links")}}
 extension AppStore {func conversationID(of owner:ConversationOwner)async throws->String {"demo"}}

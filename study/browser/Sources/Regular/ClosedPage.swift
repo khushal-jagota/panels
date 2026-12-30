@@ -77,7 +77,7 @@ extension APIClient {
     static let firstHeight: CGFloat = 132
     let link: MessagePageLink
     let frame = SealedFrame()
-    let scope = AnswersScope(server:"demo",ticketID:"demo",proposal:TicketProposal())
+    let scope = AnswersScope(server:"demo",ticketID:"demo",proposal:TicketProposal(field:"sketch",body:"",proposedBy:"Worker",createdAt:0,proposalID:1))
     var views: [UUID] = []
     var inReview = false
     var place = Place.away

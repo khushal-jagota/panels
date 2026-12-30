@@ -7,34 +7,9 @@ extension RegularStaffTheme.Web {static let pageTitleSize:CGFloat=26}
 extension ViewOwner {init(kind:String,id:String){self.init()}}
 extension View {func navigationDemand(_ key:String,selected:ViewOwner)->Self{self}}
 extension PageFrame {var inReview:Bool{false}}
-struct TicketBlocker {let ticketId:String,title:String;var archived:Bool?}
-struct BlockerSummary {let blockedBy:[TicketBlocker]}
-struct FieldApproval {
-    let wasSentBack=false,commandFailed=false
-    struct Returned {let filesWithoutCopy:[String]}
-    var sentBack:Returned?
-}
 extension ReviewWords {static func passed(_ approval:FieldApproval,label:String?)->String{label ?? "Approved"}}
 extension TicketDetail {
-    var recordSha256:String{"sample"}
-    var workerType:String?{"design"}
-    var workflow:TicketWorkerType?{WorkerSample.workflow}
     var isCommandStage:Bool{false}
-    var employeeConfigurationEditable:Bool{false}
-    var machineName:String?{"Studio"}
-    var managerArchivedAt:Double?{nil}
-    var conversationId:String?{"demo"}
-    var workerErrorReason:String?{nil}
-    var githubWait:String?{nil}
-    var blockerSummary:BlockerSummary?{nil}
-    var recap:String{"Check the lake poster."}
-    var recapRequestedAt:Double?{nil}
-    var unresolvedDecisionFeedback:[String]?{nil}
-    var stageReviewers:[String:Principal]?{nil}
-    var fieldApprovals:[String:FieldApproval]{["brief":.init()]}
-    var sentBackNotes:[String:String]?{nil}
-    var approvalLabels:[String:String]?{nil}
-    @MainActor var fieldValues:[String:String]{WorkerSample.shared.results}
     func restarted(since earlier:TicketDetail?,rerun:Bool)->Bool{false}
 }
 @Observable final class WorkerSample {
@@ -43,6 +18,10 @@ extension TicketDetail {
         let fields:[TicketWorkerType.Field]=[.init(id:"brief",label:"Brief"),.init(id:"sketch",label:"Sketch"),.init(id:"proof",label:"Proof"),.init(id:"print",label:"Print")]
         return .init(workerType:"design",label:"Design",stages:fields.map{.init(id:$0.id,label:$0.label,gatingField:$0.id,isTerminal:false,ownershipMode:"worker")},fields:fields)
     }()
+    static func fieldBody(_ field:String) -> TicketFieldBody {
+        let wire = ["ticketId":"poster","field":field,"revision":"demo","value":shared.results[field] ?? ""]
+        return try! APIClient.decoder().decode(TicketFieldBody.self,from:JSONEncoder().encode(wire))
+    }
     var results=["brief":"Draw a **lake poster** with a white boat and a red stripe."]
 }
 struct TicketPresentation {
@@ -52,10 +31,10 @@ struct TicketPresentation {
     func isComplete(_ field:String)->Bool {ticket.fieldApprovals[field] != nil}
     func currentMark(health:ExecutorHealth?)->TicketRowMark?{nil}
 }
-struct TicketFieldBody {let value:String;var card:ProposalCard?,pages:[ShownPage]?,editableText:String?}
 extension Resources {
     func handle(_ entry: ResourceRegistration<TicketRead>) -> ResourceHandle<TicketRead> {
-        .init(value:TicketRead())
+        let wire = #"{"locale":"vps","machineId":"studio","machineName":"Studio","id":"poster","title":"Lake poster","workerType":"design","employeeBackend":"Birch","employeeLaunchModel":"Birch","employeeConfigurationEditable":false,"stage":"sketch","ticketStatus":"assigned","isBacklogged":false,"blocked":false,"ceiling":"sketch","ceilingHolder":{"kind":"chief","id":"chief"},"manager":{"kind":"manager","id":"lake"},"managerId":"lake","managerTitle":"Lake studio","conversationId":"demo","recap":"Check the lake poster.","recordSha256":"sample","fieldValues":{"brief":"Draw a **lake poster** with a white boat and a red stripe."},"fieldApprovals":{"brief":{"method":"approved","displayLabel":"Approved"}}}"#
+        return .init(value:try! APIClient.decoder().decode(TicketRead.self, from:Data(wire.utf8)))
     }
     func handle(_ entry: ResourceRegistration<TicketWorkerTypes>) -> ResourceHandle<TicketWorkerTypes> {
         .init(value:.init(workerTypes:[WorkerSample.workflow]))
@@ -67,24 +46,16 @@ extension Resources {
     }
     @MainActor func handle(_ entry: ResourceRegistration<TicketFieldBody>) -> ResourceHandle<TicketFieldBody> {
         let field=entry.key.split(separator:"/").last.map(String.init) ?? ""
-        return .init(value:.init(value:WorkerSample.shared.results[field] ?? ""))
+        return .init(value:WorkerSample.fieldBody(field))
     }
-}
-extension TicketProposal {
-    var proposalID:Int{1}
-    var body:String{""}
-    var field:String{"sketch"}
-    var pages:[ShownPage]?{nil}
-    var card:ProposalCard?{nil}
-    var isBrief:Bool{false}
 }
 extension APIClient {
     @MainActor func ticketField(_ id:String,field:String)async throws->TicketFieldBody {
-        .init(value:WorkerSample.shared.results[field] ?? "")
+        WorkerSample.fieldBody(field)
     }
 }
 struct WorkerErrorPresentation {
-    let reason:String,feedback:[String],machine:String
+    let reason:String,feedback:[TicketDetail.DecisionFeedback],machine:String
     var explanation:String {reason}
     var line:String{reason}
     let uncertain=false
@@ -113,7 +84,6 @@ func CommandApprovalStep(ticket:TicketDetail)->some View {Group{if ticket.isComm
 func TicketDecisionDock(presentation:TicketPresentation,proposal:TicketProposal,decision:TicketDecisionState)->some View {Unsupported("Worker decision")}
 func TicketWorkerSetup(ticket:TicketDetail,refresh:()async->Void)->some View {Unsupported("Worker setup")}
 extension ResourceEntry {var revision:String? {"demo"}}
-extension TicketDetail {var isBacklogged:Bool{false}}
 extension RegularStaffTheme.Web {
     static let success=Color(hex:0x49772e),reviewerPressed=Color(hex:0x1f46e0),hover=Color(hex:Paper.hover)
 }

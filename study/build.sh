@@ -19,6 +19,13 @@ if [[ ${1:-} == quick-check ]]; then exec bash study/quick.sh "$out" "$1"; fi
 mkdir -p "$SWIFTUIWEB_PACKAGE_ROOT"
 rm -rf "$SWIFTUIWEB_PACKAGE_ROOT/Sources"
 cp -R "${PHONE_SUPPORT:-study/browser}"/. "$SWIFTUIWEB_PACKAGE_ROOT/"
+# Use the same portable C dependency for SwiftPM and incremental builds.
+digest="$root/.study-tools/sha-2"
+[[ $(git -C "$digest" rev-parse HEAD) == 565f65009bdd98267361b17d50cddd7c9beb3e6c ]]
+git -C "$digest" diff --quiet HEAD -- sha-256.c sha-256.h
+mkdir -p "$SWIFTUIWEB_PACKAGE_ROOT/Sources/CPreviewDigest/include"
+cp "$digest/sha-256.h" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/CPreviewDigest/include/"
+cp "$digest/sha-256.c" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/CPreviewDigest/"
 python3 -B study/markers.py "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular"
 app="${PHONE_APP:-$root}"
 python3 -B study/page_resources.py "$app" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/PreviewBundle.swift"

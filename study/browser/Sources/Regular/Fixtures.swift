@@ -69,7 +69,15 @@ struct ResourceHandle<T> {
     func refreshNow() async { refreshAction?() }
 }
 struct Resources { func handle<T>(_ data: T) -> ResourceHandle<T> { .init(value: data) } }
-struct TicketBackendCatalog { let backends: [TicketBackend] = ["Birch","Cedar","Ember"].map{ TicketBackend(id:$0) } }
+extension TicketBackendCatalog {
+    init() {
+        self.init(backends:["Birch","Cedar","Ember"].map {
+            TicketBackend(backendKey:$0,identity:nil,installed:true,
+                          availableModels:[.init(modelId:$0,displayName:nil,enabled:true,reasoningEffortOptions:nil)],
+                          reasoningEffortOptions:[],defaultModelId:$0,defaultReasoningEffort:nil)
+        })
+    }
+}
 struct SettingsWorkers { let workers = SettingsWorker.samples }
 struct SettingsWorkerTypes { let workerTypes = SettingsWorker.samples }
 enum SettingsResources {

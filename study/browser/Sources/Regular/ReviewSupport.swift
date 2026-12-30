@@ -44,7 +44,6 @@ extension ReviewSession { func retainLoaded() {} }
 extension APIClient { func saveFiles(of proposal:TicketProposal) async {} }
 struct KeepsPagePlace: ViewModifier { func body(content:Content)->some View {content} }
 struct ProseLinkNavigation: ViewModifier { let dock: ArtifactDock; func body(content:Content)->some View {content} }
-enum RoleName { static let boss="The Boss" }
 func SaveErrorLine(shownOnCards:[String])->some View { ForEach(shownOnCards,id:\.self) { Text($0) } }
 extension Text { static func regularStaffPrompt(_ text:String)->Text { Text(text) } }
 func ReviewSummaryView(summary:ReviewSummary,workingCount:Int,isActive:Bool,waitingLine:String?,unavailableReason:String?,onPass:@escaping(ReviewPass)->Void)->some View {
@@ -81,13 +80,6 @@ enum DecisionGuidance {
 }
 enum ReviewWords {static func waiting(_ person:Principal?)->String { "⚠ Reviewer" }}
 func ReviewerFaceView(avatar:ReviewerAvatar,size:CGFloat,showDashForNone:Bool=false)->some View { Unsupported("Reviewer face") }
-struct ProposalCard: Decodable {}
-struct ShownPage: Codable, Hashable { let address: String; let byteCount: Int }
-extension Optional where Wrapped == [ShownPage] {
-    var sizes: [String:Int] {
-        Dictionary((self ?? []).map { ($0.address, $0.byteCount) }, uniquingKeysWith: { first,_ in first })
-    }
-}
 func ProposalCardView(card:ProposalCard,home:URL,files:[String],bleed:CGFloat)->some View { Unsupported("Proposal content") }
 struct ApprovalWords { let ends:Bool; let action="Approve",saving="Saving" }
 
