@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { with_media_file } from './brain/media.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { LearnedPages } from './learning/pages.ts';
 import { clean_text } from './secrets.ts';
@@ -7,10 +9,12 @@ export interface VoiceNote {
   id: string;
   transcript: string;
   approval?: string;
+  recording?: { audio: string; media_type: string; original: string };
 }
 
-export async function file_voice(memory: MemoryService, note: VoiceNote) {
-  const transcript = clean_text(note.transcript.replaceAll('\r\n', '\n'));
+export async function file_voice(memory: MemoryService, note: VoiceNote, temporary: string) {
+  const words = note.transcript.replaceAll('\r\n', '\n');
+  const transcript = clean_text(words);
   if (!transcript.trim()) throw new PlannerError('validation', 'The transcript is empty.');
   const source = 'voice-' + note.id;
   const answer = await memory.run_agent({
@@ -45,8 +49,42 @@ Transcript as a JSON string: ${JSON.stringify(transcript)}`,
     if (
       page?.content.includes(source) &&
       ('\n' + page.content + '\n').includes('\n' + quote + '\n')
-    )
-      return { slug: result.slug, receipt: clean_text(result.receipt ?? '') };
+    ) {
+      const slug = result.slug;
+      const saved = { slug, receipt: clean_text(result.receipt ?? '') };
+      const recording = note.recording;
+      if (!recording) return saved;
+      if (words !== transcript || clean_text(recording.original) !== recording.original)
+        return {
+          ...saved,
+          audioMessage:
+            'The text was saved without secrets. A key or password in the transcript prevented saving the recording.',
+        };
+      const ext = new Map([
+        ['audio/webm', 'webm'],
+        ['audio/mp4', 'm4a'],
+        ['audio/ogg', 'ogg'],
+        ['audio/wav', 'wav'],
+      ]).get(recording.media_type.split(';')[0]!.toLowerCase());
+      const bytes = Buffer.from(recording.audio, 'base64');
+      if (!ext || !bytes.length)
+        return { ...saved, audioMessage: 'The recording format was not recognized.' };
+      const name = createHash('sha256').update(bytes).digest('hex') + '.' + ext;
+      try {
+        await with_media_file(temporary, name, bytes, (path) => memory.store_media(path, slug));
+        return {
+          ...saved,
+          audioMessage: 'Recording saved.',
+          audioPath: '/files/memory/' + slug + '/' + name,
+        };
+      } catch {
+        return {
+          ...saved,
+          audioMessage: 'The words were saved. Retry to save the recording.',
+          retry: true,
+        };
+      }
+    }
   }
   throw new PlannerError(
     'validation',

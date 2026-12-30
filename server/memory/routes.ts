@@ -135,6 +135,16 @@ export function create_memory_routes({
             properties: {
               id: { type: 'string', format: 'uuid' },
               transcript: { type: 'string' },
+              recording: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['audio', 'original', 'media_type'],
+                properties: {
+                  audio: { type: 'string' },
+                  original: { type: 'string' },
+                  media_type: { type: 'string' },
+                },
+              },
               approval: { type: 'string' },
             },
           },

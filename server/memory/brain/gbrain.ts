@@ -1,6 +1,6 @@
 import type { ReadPicture } from './media.ts';
 import { read_media, pictures } from './media.ts';
-import { extname } from 'node:path';
+import { basename, extname } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -92,14 +92,21 @@ export class GBrain {
   }
   async store_media(path: string, slug: string) {
     const picture = pictures[extname(path)];
-    await this.must([
+    const audio = /\.(webm|m4a|ogg|wav)$/.test(path);
+    const output = await this.must([
       'files',
-      ...(picture ? ['upload-raw', path, '--no-pointer'] : ['upload', path]),
+      ...(audio
+        ? ['upload-raw', path, '--type', 'audio', '--no-pointer']
+        : picture
+          ? ['upload-raw', path, '--no-pointer']
+          : ['upload', path]),
       '--page',
       slug,
       '--source',
       'default',
     ]);
+    if (audio && JSON.parse(output).storagePath !== slug + '/' + basename(path))
+      throw new Error('The saved recording has another address.');
   }
   run(args: readonly string[], options?: RunOptions): Promise<CommandResult> {
     const { children, program, signal } = this.#access;

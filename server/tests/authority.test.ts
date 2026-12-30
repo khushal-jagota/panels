@@ -7,7 +7,7 @@ import {
   issue_launch_token,
   revoke_launch_tokens,
 } from '../agent_identity/data.ts';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
@@ -61,6 +61,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   };
   const slug = 'voice-notes/blue';
   let saved = '';
+  const stored: string[] = [];
   let memory_agent_is_there = true;
   let memory_activity: MemoryActivity = 'off';
   let ticket_without_memory = '';
@@ -83,7 +84,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         notices: [],
       }),
       read_media: async () => '',
-      store_media: async () => {},
+      store_media: async (path, target) => {
+        expect(saved).toContain('voice-' + voice.id);
+        expect(target).toBe(slug);
+        stored.push(readFileSync(path, 'utf8'));
+      },
       use: async (name, input) =>
         name === 'get_page' && String((input as { slug: string }).slug).startsWith('media/')
           ? {
@@ -146,7 +151,9 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         expect(work.text).toContain('voice-note-ingest/hardening.md');
         expect(work.text).not.toContain('Cloud9-example');
         const text = JSON.parse(work.text.split('Transcript as a JSON string: ').at(-1)!);
-        expect(text).toBe('Um, blue.  Blue.\npassword = [secret removed]');
+        expect(['Um, blue.  Blue.', 'Um, blue.  Blue.\npassword = [secret removed]']).toContain(
+          text,
+        );
         if (!work.text.includes('The User approved only'))
           return {
             text: JSON.stringify({ preview: 'Shared with staff' }),
@@ -333,6 +340,31 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       payload: { ...voice, approval: preview.json().preview },
     });
     expect(sent.json()).toMatchObject({ slug });
+    expect(stored).toEqual([]);
+    memory_folder.make();
+    const clean = 'Um, blue.  Blue.';
+    const save_recording = async (original: string, transcript: string) =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/memory/voice',
+          payload: {
+            ...voice,
+            transcript,
+            approval: preview.json().preview,
+            recording: {
+              original,
+              media_type: 'audio/webm',
+              audio: Buffer.from('pretend sound').toString('base64'),
+            },
+          },
+        })
+      ).json();
+    expect((await save_recording(voice.transcript, clean)).audioMessage).toContain('password');
+    expect((await save_recording(clean, voice.transcript)).audioMessage).toContain('password');
+    expect(stored).toEqual([]);
+    expect((await save_recording(clean, clean)).audioPath).toMatch(/\.webm$/);
+    expect(stored).toEqual(['pretend sound']);
     for (const letter of ['a', 'b']) {
       const id = letter.repeat(64),
         root = join(memory_folder.files, 'media', id);

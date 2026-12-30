@@ -421,7 +421,7 @@ export class MemoryService {
   }
   async original(caller: Principal, name: string) {
     const id =
-      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx)$/u.exec(
+      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx|webm|m4a|ogg|wav)$/u.exec(
         name,
       )?.[1];
     if (id) {
@@ -440,7 +440,7 @@ export class MemoryService {
   async voice(note: VoiceNote) {
     this.#require_writable();
     if (!this.ready) throw new PlannerError('validation', 'Wait for memory to be ready.');
-    return this.#track_write(file_voice(this, note));
+    return this.#track_write(file_voice(this, note, this.#options.folder.temporary));
   }
   async run_agent(work: Omit<AgentWork, 'signal'>): Promise<AgentAnswer> {
     const { agents, agent_tokens } = this.#options;
