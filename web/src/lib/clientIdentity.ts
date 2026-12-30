@@ -134,7 +134,9 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
   // A key or a sign-in waits in memory only. It never goes to storage, also across a restart.
   // The outbox keeps its own writes and sends them again, so a copy here would be a second sender.
   // A voice recording waits in memory too. `voiceNotes` keeps it, and words sent for later would reach no draft.
-  const keepable = !keptInOutbox && !/^\/api\/(credentials|connections)(\/|$)/.test(path) && path !== "/api/conversation/voice-transcriptions";
+  // A skill edit can contain a pasted key that the server has yet to refuse.
+  const skillEdit = method === "PATCH" && path.startsWith("/api/personal-skills/");
+  const keepable = !keptInOutbox && !skillEdit && !/^\/api\/(credentials|connections)(\/|$)/.test(path) && path !== "/api/conversation/voice-transcriptions";
   let retained: string | null = null;
   try {
     for (;;) {

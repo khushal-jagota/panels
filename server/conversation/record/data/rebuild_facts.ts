@@ -1,7 +1,10 @@
 import type { Database, TransactionSql } from '../../../core/database/contracts.ts';
+import { RequestWorker } from '../../../core/request_worker.ts';
 import type { WriteAdmission } from '../../../environments/write_admission.ts';
 import type { ConversationEventKind } from '../../events.ts';
 import {
+  COMMAND_BATCH_PAUSE_MS,
+  COMMAND_COMPACTION_START_DELAY_MS,
   FACT_REBUILD_BYTES,
   FACT_REBUILD_EVENTS,
   FACT_REBUILD_FIRST_RETRY_MS,
@@ -79,15 +82,42 @@ export function build_facts_batch(tx: TransactionSql, conversation_id: string): 
   return rows.at(-1)!.sequence < latest_sequence;
 }
 
-export function start_facts_rebuild(database: Database, admission: WriteAdmission): () => void {
+export function start_facts_rebuild(
+  database: Database,
+  admission: WriteAdmission,
+  db_path: string,
+) {
+  const compact_after = performance.now() + COMMAND_COMPACTION_START_DELAY_MS;
+  const commands = new RequestWorker<void, boolean>(
+    new URL('./command_thread.ts', import.meta.url),
+    {
+      workerData: db_path,
+    },
+  );
+  let stopped = false;
+  let compacting = false;
+  let pending: Promise<void> | undefined;
   let after = '';
   let current: string | undefined;
   let timer: NodeJS.Timeout;
   let retry = FACT_REBUILD_FIRST_RETRY_MS;
   function schedule(delay = 0) {
-    timer = setTimeout(tick, delay).unref();
+    if (!stopped) timer = setTimeout(tick, delay).unref();
   }
   function tick() {
+    if (compacting) {
+      // The write lease covers just one batch. Slow disk flushes run off the home thread.
+      pending = admission
+        .lease('write', async (admitted) => {
+          if (!admitted) return schedule(WRITE_LOCK_RETRY_MILLISECONDS);
+          const more = await commands.ask();
+          retry = FACT_REBUILD_FIRST_RETRY_MS;
+          if (more) schedule(COMMAND_BATCH_PAUSE_MS);
+          else await commands.stop();
+        })
+        .catch(failed);
+      return;
+    }
     try {
       admission.lease('write', (admitted) => {
         if (!admitted) return schedule(WRITE_LOCK_RETRY_MILLISECONDS);
@@ -101,7 +131,12 @@ export function start_facts_rebuild(database: Database, admission: WriteAdmissio
               [after, FACTS_VERSION],
             )?.conversation_id,
         );
-        if (!current) return;
+        if (!current) {
+          compacting = true;
+          if (database.read((sql) => sql.get('SELECT 1 FROM conversation_fact_items LIMIT 1')))
+            schedule(Math.max(0, Math.ceil(compact_after - performance.now())));
+          return;
+        }
         const id = current;
         const more = database.write((tx) => build_facts_batch(tx, id), {
           changeSignal: 'silent',
@@ -115,19 +150,28 @@ export function start_facts_rebuild(database: Database, admission: WriteAdmissio
         schedule();
       });
     } catch (error) {
-      if (is_write_contention(error)) return schedule(WRITE_LOCK_RETRY_MILLISECONDS);
-      console.error('Conversation facts rebuild failed', current, error);
-      if (current && save_error_kind(error) === 'permanent') {
-        after = current;
-        current = undefined;
-        return schedule();
-      }
-      // Storage errors such as a full disk can persist across many attempts, so retry without
-      // holding the writer or admission.
-      schedule(retry);
-      retry = Math.min(2 * retry, FACT_REBUILD_MAX_RETRY_MS);
+      failed(error);
     }
   }
+  function failed(error: unknown) {
+    if (stopped) return;
+    if (is_write_contention(error)) return schedule(WRITE_LOCK_RETRY_MILLISECONDS);
+    console.error('Conversation facts rebuild failed', current, error);
+    if (current && save_error_kind(error) === 'permanent') {
+      after = current;
+      current = undefined;
+      return schedule();
+    }
+    // Storage errors such as a full disk can persist across many attempts, so retry without
+    // holding the writer or admission.
+    schedule(retry);
+    retry = Math.min(2 * retry, FACT_REBUILD_MAX_RETRY_MS);
+  }
   schedule();
-  return () => clearTimeout(timer);
+  return async () => {
+    stopped = true;
+    clearTimeout(timer);
+    await pending;
+    await commands.stop();
+  };
 }

@@ -424,25 +424,28 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         signal: options.signal,
       };
       const command = local ?? advisory.update_command;
-      const run = () => environment.run(command, run_options);
+      const bundled = action && 'source' in action ? action : undefined;
+      if (bundled && !environment.install_bundled)
+        return { outcome: 'failed', detail: unavailable, output_tail: '' };
+      const run = () =>
+        bundled
+          ? environment.install_bundled!(
+              source.executable_name,
+              bundled.source,
+              before,
+              run_options,
+            )
+          : environment.run(command, run_options);
       let result: CommandOutcome;
       try {
-        if (action && 'source' in action) {
-          if (!environment.install_bundled)
-            return { outcome: 'failed', detail: unavailable, output_tail: '' };
-          result = await environment.install_bundled(
-            source.executable_name,
-            action.source,
-            before,
-            run_options,
-          );
-        } else if (this.options.write_when_idle && !updates_beside_active_files(advisory)) {
-          result = await this.options.write_when_idle(
-            backend_key,
-            options.signal ?? new AbortController().signal,
-            run,
-          );
-        } else result = await run();
+        result = this.options.write_program
+          ? await this.options.write_program(
+              backend_key,
+              options.signal ?? new AbortController().signal,
+              run,
+              !!bundled || updates_beside_active_files(advisory),
+            )
+          : await run();
       } catch (error) {
         options.signal?.throwIfAborted();
         if (action && 'source' in action)

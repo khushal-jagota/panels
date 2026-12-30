@@ -156,7 +156,7 @@ export function note_page(
   const page = render_page(
     {
       ...NOTE_FIELDS,
-      title: `What the User said: ${work.title}`,
+      title: work.said.length ? `What the User said: ${work.title}` : work.title,
       date: work.date,
       [work.subject === 'ticket' ? 'ticket' : 'supervisor']: work.id,
       worker_type: work.worker_type,
