@@ -82,6 +82,27 @@ test('a refusal says what the person can do, by its code, and an ended login, a 
   await seller.make('c');
   fly.boxes.get('c')!.status = 'deleting';
   expect((await refused(seller.run('c', 'true'))).kind).toBe('gone');
+  // Only a 404 for the box says that it is gone. An answer that nobody can read does not.
+  const kind_of = (work: Promise<unknown>) =>
+    work.then(
+      () => 'success',
+      (error: BoxRefusal) => error.kind,
+    );
+  const deletion = 'DELETE /sprites/a';
+  fly.refusals.set(deletion, { status: 429, body: {} });
+  for (const body of ['{"name":"a","sta', '', 'null', '[]', '"a"']) {
+    fly.refusals.set('GET /sprites/a', { status: 200, body: Buffer.from(body) });
+    for (const work of [() => seller.connect('a'), () => seller.remove('a')])
+      expect.soft(await kind_of(work()), body).toBe('busy');
+  }
+  fly.refusals.set('GET /sprites/a', { status: 404, body: { error: 'sprite not found' } });
+  expect((await refused(seller.connect('a'))).kind).toBe('gone');
+  await seller.remove('a');
+  fly.refusals.delete('GET /sprites/a');
+  // The box is still there after a deletion that nobody can read.
+  fly.refusals.set(deletion, { status: 200, body: Buffer.from('{"type":"err') });
+  expect.soft(await kind_of(seller.remove('a'))).toBe('busy');
+  fly.refusals.clear();
   key = 'old login';
   for (const work of [
     () => seller.run('a', 'true'),
