@@ -23,7 +23,7 @@ const fs=require('node:fs');
  if(label==="BACK")await p.evaluate(()=>history.back())
  else if(label.startsWith('@'))await p.locator(label.slice(1)).first().click()
  else if(label.startsWith('!'))await p.locator('input,textarea').last().fill(label.slice(1))
- else await p.getByText(label,{exact:true}).first().click()
+ else await p.getByText(label,{exact:true}).filter({visible:true}).first().click()
  await p.waitForTimeout(1200)
  await capture(name)
  if(name==='sealed')console.log(await p.locator('iframe').evaluate(f=>[f.sandbox.value,f.contentDocument===null,f.srcdoc.slice(0,100)]),await p.frameLocator('iframe').locator('body').innerText())

@@ -196,7 +196,7 @@ extension ChatPages {
 }
 enum AnsweredPage { static func key(sequence:Int,place:String)->String { place } }
 enum PageReply { case review(ReviewItem,Bool,ReviewMessageDecision,ReviewMessageActions,ReviewMessageActions.Resolution) }
-enum ArtifactDock { case reviewMessage(itemID:String) }
+enum ArtifactDock { case conversation(ConversationOwner), reviewMessage(itemID:String) }
 extension Haptics {
     static func prepare(_ value:Self) {}
     static func playError(shown:String?,now:String?) {}

@@ -12,6 +12,7 @@ final class AppStore {
     }
     struct Memory { let isShown = false }
     let memory = Memory()
+    var deletedManager:DeletedManager?
     let viewState = Status.current
     @MainActor lazy var connectionCatalog=ConnectionCatalog()
     @MainActor lazy var updateActions=UpdateActionsState()
@@ -30,9 +31,8 @@ final class AppStore {
     }
     func backendLabel(_ backend: String) -> String { backend }
     func modelCatalog(machineID: String?) -> ResourceHandle<TicketBackendCatalog> { .init(value: .init()) }
-    func modelWords(_ words: SettingsModelWords, in catalog: TicketBackendCatalog?) -> SettingsModelWords { words }
 }
-enum Haptics { case success, error, tap, snap, selection, press
+enum Haptics { case warning, success, error, tap, snap, selection, press
     static func play(_ value: Self) {}
 }
 enum HomeCheck { static func name(_ url: URL) -> String { url.absoluteString } }

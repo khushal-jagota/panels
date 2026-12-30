@@ -45,3 +45,13 @@ Avatars/FeltAvatarView.swift
 More/Schedules/ScheduleModels.swift
 More/Schedules/SchedulesView.swift
 More/Connections/ConnectionIcons.swift
+More/Settings/StaffView.swift
+More/Settings/SkillEdit.swift
+More/Settings/AgentPrograms.swift
+More/Settings/AgentProgramsSection.swift
+More/Connections/ConnectionControls.swift
+More/Archived/ArchivedManagersView.swift
+Orchestrator/Components/ManagerRetirementSheet.swift
+Orchestrator/Components/ArchivedManagerLine.swift
+Orchestrator/Logic/ManagerRetirement.swift
+../Core/Components/FormSheet.swift

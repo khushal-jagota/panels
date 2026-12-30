@@ -89,7 +89,7 @@ enum DecisionGuidance {
     static func reviewerHeld(store:LocalStore,server:String,ticketID:String,proposal:TicketProposal)->Bool {false}
 }
 enum ReviewWords {static func waiting(_ person:Principal?)->String { "⚠ Reviewer" }}
-func ReviewerFaceView(avatar:ReviewerAvatar,size:CGFloat,showDashForNone:Bool)->some View { Unsupported("Reviewer face") }
+func ReviewerFaceView(avatar:ReviewerAvatar,size:CGFloat,showDashForNone:Bool=false)->some View { Unsupported("Reviewer face") }
 struct ProposalCard {}
 struct ShownPage {}
 extension Optional where Wrapped == [ShownPage] { var sizes:[String:CGFloat] { [:] } }

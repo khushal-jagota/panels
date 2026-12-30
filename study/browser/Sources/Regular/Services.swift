@@ -40,7 +40,21 @@ extension APIClient {
     static var removed=Set<String>()
     func data(for request:URLRequest) async throws->(Data,URLResponse) {
         guard let url=request.url else{throw URLError(.badURL)}
-        if url.path.hasPrefix("/api/devices/"),request.httpMethod=="DELETE" {
+        var payload=Data()
+        if url.path=="/api/agent-access",let body=request.httpBody {
+            let modes=try Self.decoder().decode(LocalProgramChange.self,from:body)
+            let saved=await MainActor.run {AgentPrograms(programs:StaffData.shared.programs.programs.map{$0.with(mode:modes.programs[$0.program])})}
+            payload=try JSONEncoder().encode(saved)
+        } else if url.path.hasPrefix("/api/managers") {
+            let results=[
+                "/api/managers":url.query?.contains("id=")==true ? #"{"title":"Lake studio","archivedAt":1798360000,"ticketNeeds":{"done":2}}"# : #"{"managers":[]}"#,
+                "/api/managers/lake/deletion":#"{"title":"Lake studio","open":0,"done":2,"blocks":[],"confirmation":"preview"}"#,
+                "/api/managers/lake/workspace":#"{"tickets":[{"id":"poster"},{"id":"sky"}]}"#,
+                "/api/managers/lake":#"{"deletedTicketIds":["poster","sky"]}"#,
+                "/api/managers/lake/restore":"{}"]
+            guard let json=results[url.path] else {throw APIError(status:404)}
+            payload=Data(json.utf8)
+        } else if url.path.hasPrefix("/api/devices/"),request.httpMethod=="DELETE" {
             Self.removed.insert(String(url.path.dropFirst("/api/devices/".count)))
         } else if url.path=="/api/schedules/edit/control",let data=request.httpBody {
             let change=try Self.decoder().decode(LocalScheduleChange.self,from:data)
@@ -51,7 +65,7 @@ extension APIClient {
         } else if !url.path.hasPrefix("/api/conversation/usage/") {
             throw APIError(status:501,message:"⚠ This action is offline.")
         }
-        return (Data(),HTTPURLResponse(url:url,statusCode:200,httpVersion:"HTTP/1.1",headerFields:[:])!)
+        return (payload,HTTPURLResponse(url:url,statusCode:200,httpVersion:"HTTP/1.1",headerFields:[:])!)
     }
     static func validate(_ response:URLResponse,data:Data)throws {
         guard (response as? HTTPURLResponse)?.statusCode==200 else{throw APIError(status:500)}

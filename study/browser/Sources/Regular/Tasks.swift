@@ -27,7 +27,7 @@ extension SettingsResources {
                                     "profile": .object(["specialist_skill":.string(name.lowercased())])]))
     }
 }
-enum LaunchModelOwner { case workerType(String) }
+enum LaunchModelOwner { case boss, manager, workerType(String) }
 func LaunchModelSheet(_ owner: LaunchModelOwner, saved: EmployeeConfiguration) -> some View { Unsupported("Change model") }
 extension EnvironmentValues {
     @Entry var openRoute: (AppRoute) -> Void = { _ in }
@@ -41,7 +41,7 @@ extension RegularStaffTheme {
     static let wellRadius: CGFloat = 12
 }
 extension View {
-    func regularStaffScaledFont(size: CGFloat, weight: Font.Weight = .regular) -> some View { font(.system(size:size, weight:weight)) }
+    func regularStaffScaledFont(size: CGFloat, relativeTo: Font.TextStyle = .body, weight: Font.Weight = .regular) -> some View { font(.system(size:size, weight:weight)) }
 }
 func BarIcon(_ name: String, systemImage: String) -> some View { Image(systemName: systemImage).accessibilityLabel(name) }
 extension ServerActionFailure {

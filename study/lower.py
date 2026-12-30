@@ -50,3 +50,44 @@ if '--workspace' in args:
         # Preserve inline Text runs instead of falling back to String(describing:).
         result=re.sub(r'Text\("\\\((\w+)\)( +)\\\((Text\([^"\n]*?\))\)"\)',r'(\1 + Text("\2") + \3)',result)
         if result!=code:f.write_text(result)
+        # Dismiss the browser keyboard when Swift sends the responder action.
+        result=result.replace('UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)', 'BrowserKeyboard.dismiss()')
+        if result!=code:f.write_text(result)
+        # Synthesis writes file-scope extensions for function-local payloads.
+        # Move the type and extension together, using the enclosing method
+        # for disambiguation when more than one method calls its body Body.
+        for method,typ in [('setAgentProgramMode','Body'),('saveSkill','Edit')]:
+            if 'func '+method+'(' not in result:continue
+            local=re.search(r'^        struct '+typ+r': EmbeddedEncodable \{(?:[^\n]*\}|.*?\n        \})',result,re.M|re.S)
+            if not local:continue
+            name=method[0].upper()+method[1:]+typ
+            result=result.replace(local[0],'').replace('extension APIClient.'+typ+' {','extension '+name+' {').replace(typ+'(',name+'(')
+            result+='\n'+local[0].strip().replace('struct '+typ,'struct '+name)+'\n'
+        if result!=code:f.write_text(result)
+        # Give local response types a namespace visible to generated decoders.
+        if 'extension APIClient {' in result:
+            structs={}
+            for m in re.finditer(r'^        struct (\w+): EmbeddedDecodable \{[^\n]*\}$',result,re.M):
+                typ=m[1]
+                if 'extension APIClient.'+typ+' {' not in result:continue
+                if typ in structs and structs[typ]!=m[0]:continue
+                structs[typ]=m[0]
+            for typ,decl in structs.items():
+                key=f.stem+typ
+                result=result.replace(decl,'        typealias '+typ+' = APIClient.'+key)
+                result+='\nextension APIClient {\n'+decl.replace('struct '+typ,'struct '+key)+'\n}\n'
+                result=re.sub(r'APIClient\.'+typ+r'\b','APIClient.'+key,result)
+                pat=r'extension APIClient\.'+key+r' \{.*?\n\}'
+                found=re.findall(pat,result,re.S)
+                if len(found)>1 and len(set(found))==1:
+                    result=result.replace(found[0],'',len(found)-1)
+            for typ in structs:
+                for other in structs:
+                    result=re.sub(r'(struct '+f.stem+typ+r': EmbeddedDecodable [^\n]*)\b'+other+r'\b',r'\1'+f.stem+other,result)
+        if result!=code:f.write_text(result)
+        # Web navigation needs a non-optional destination even when inactive.
+        result=re.sub(r'(navigationDestination\(isPresented: .*?\) \{ )(\w+\?\.content\(\)) \}',r'\1\2 ?? AnyView(EmptyView()) }',result)
+        if result!=code:f.write_text(result)
+        # WebFoundation's compact formatter truncates and ignores precision.
+        result=re.sub(r'([\w.]+)\.formatted\(\.number\.notation\(\.compactName\)\.precision\(\.fractionLength\(0\.\.\.1\)\)\)',r'PreviewNumber.compact(\1)',result)
+        if result!=code:f.write_text(result)

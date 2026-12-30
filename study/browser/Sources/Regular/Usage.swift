@@ -25,9 +25,10 @@ extension View {
 enum DemoTitleRole {case usage}
 extension Resources {
     func handle(_ entry:ResourceRegistration<UsageAccounts>)->ResourceHandle<UsageAccounts> {
+        let observed=ISO8601DateFormatter().string(from:Date().addingTimeInterval(-5*3600))
         let sample=UsageAccounts.Window(id:"day",label:"Today",usedPercent:35,remainingPercent:65,resetsAt:nil,modelScope:nil)
-        let account=UsageAccounts.Account(accountKey:"offline",backendKey:"Birch",accountLabel:"Lake studio",plan:nil,observedAt:"2026-12-30T00:00:00Z",windows:[sample],checking:false,failure:nil)
-        return .init(value:.init(refresh:.init(running:false,accountsChecking:0,accountsInRun:0),observedAt:"2026-12-30T00:00:00Z",accounts:[account]))
+        let account=UsageAccounts.Account(accountKey:"offline",backendKey:"Birch",accountLabel:"Lake studio",plan:nil,observedAt:observed,windows:[sample],checking:false,failure:nil)
+        return .init(value:.init(refresh:.init(running:false,accountsChecking:0,accountsInRun:0),observedAt:observed,accounts:[account]))
     }
     @MainActor func handle(_ entry:ResourceRegistration<RecordedUsage>)->ResourceHandle<RecordedUsage> {
         let formatter=DateFormatter()
@@ -87,5 +88,16 @@ final class DateFormatter {
         case "z":return timeZone?.identifier ?? "UTC"
         default:return String(format:"%04d-%02d-%02d",c.year ?? 0,c.month ?? 0,c.day ?? 0)
         }
+    }
+}
+
+enum PreviewNumber {
+    static func compact(_ value:Double)->String {
+        let units=["","k","M","B","T"]
+        var n=abs(value),index=0
+        while n>=999.95 && index<units.count-1 {n/=1000;index+=1}
+        guard n.isFinite,n<1e15 else{return String(value)}
+        let tenths=Int((n*10).rounded(.toNearestOrEven))
+        return (value<0 ? "−" : "")+String(tenths/10)+(tenths%10==0 ? "" : "."+String(tenths%10))+units[index]
     }
 }

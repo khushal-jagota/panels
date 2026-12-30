@@ -70,11 +70,6 @@ extension TicketBackendCatalog {
     var reasoningEffort: String?
     func choose(_ picks: ModelChoice, on card: TicketBackend, account: String?) { selectedModel = picks.model }
 }
-struct SheetAction {
-    var busy = false
-    var error: String?
-    func start(_ save: @escaping () async throws -> Void, onSuccess: @escaping () -> Void) { Task { try await save(); onSuccess() } }
-}
 struct ModelListLoading: ViewModifier {
     let catalog: ResourceHandle<TicketBackendCatalog>
     @Binding var read: ModelListRead

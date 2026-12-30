@@ -74,21 +74,50 @@ document.body.append(header)
 function refresh(){
   const nav=document.querySelector('#embedded-app-root>main')
   if(!nav)return
-  // The numeric x scale puts the centers on the two grid endpoints.
-  // Reserve half a cell at both ends for uniformly spaced columns.
+  // Swift Charts uses a continuous domain for numeric x values. The
+  // endpoints are the centers of the outer bars. Keep the Swift scale and
+  // extend its plot from the leading label gutter to the trailing edge.
   for(const chart of nav.querySelectorAll('svg:has([data-chart-mark=bar])')){
-    const grid=chart.querySelector('line[data-chart-axis-grid=y]')
+    const grids=[...chart.querySelectorAll('line[data-chart-axis-grid=y]')]
+    const labels=[...chart.querySelectorAll('text[data-chart-axis-label=y]')]
     const bars=[...chart.querySelectorAll('[data-chart-mark=bar] rect')]
-    if(!grid||!bars.length)continue
-    const a=+grid.getAttribute('x1'),b=+grid.getAttribute('x2')
-    const centers=bars.map(r=>+r.getAttribute('x')+r.width.baseVal.value/2)
-    if(b<=a||Math.abs(centers[0]-a)>.1||Math.abs(centers.at(-1)-b)>.1)continue
-    const cell=(b-a)/bars.length
-    bars.forEach((r,i)=>{
-      const w=r.width.baseVal.value,scale=Math.min(1,.75*cell/w)
-      const move='translateX('+(a+cell*(i+.5)-centers[i]*scale)+'px) scaleX('+scale+')'
-      if(r.dataset.position!==move||!r.style.transform){r.dataset.position=move;r.style.transform=move}
+    if(grids.length<2||!bars.length||!labels.length)continue
+    const a=+grids[0].getAttribute('x1'),b=+grids[0].getAttribute('x2')
+    const {width,height}=chart.viewBox.baseVal
+    const bottom=+grids[0].getAttribute('y1'),top=+grids.at(-1).getAttribute('y1')
+    if(b<=a||bottom<=top||!height)continue
+    const gutter=a-1,span=width-gutter,step=Math.max(1,Math.ceil((labels.length-1)/3))
+    const apply=(el,key,value)=>{if(el.style[key]!==value)el.style[key]=value}
+    labels.forEach((t,i)=>{
+      const value=Number(t.textContent.replaceAll(',',''))
+      const label=Number.isFinite(value)?value.toLocaleString('en-US',{maximumFractionDigits:4}):t.textContent
+      if(t.textContent!==label)t.textContent=label
+      const y=height*(1-i/(labels.length-1))
+      apply(t,'display',i%step&&i!==labels.length-1?'none':'')
+      t.setAttribute('x',gutter-5)
+      t.setAttribute('y',y+4)
+      t.setAttribute('font-size','12')
+      const line=grids[i]
+      if(!line)return
+      apply(line,'display',t.style.display)
+      line.setAttribute('transform','translate(0 '+(y-line.getAttribute('y1'))+') scale('+(width/b)+' 1)')
     })
+    for(const r of bars){
+      const w=r.width.baseVal.value,center=+r.getAttribute('x')+w/2
+      const x=gutter+span*(center-a)/(b-a)
+      const sx=Math.min(8,span/bars.length*.72)/w,sy=height/(bottom-top)
+      const move='translate('+(x-center*sx)+'px,'+(height-bottom*sy)+'px) scale('+sx+','+sy+')'
+      if(r.dataset.position!==move||!r.style.transform){r.dataset.position=move;r.style.transform=move}
+    }
+  }
+  // The Linux fallback uses equal-width figures even with pnum on.
+  // Narrow 1 only in proportional numeric values, never in the chart scale.
+  if(!CSS.supports('font','-apple-system-body'))for(const v of nav.querySelectorAll('.labeled-content>span:last-child>span')){
+    const n=v.textContent
+    if(/^[0-9.,]+[kMBT]?$/.test(n)){
+      const tracking=-(n.match(/1/g)||[]).length*1.7/n.length+'px'
+      if(v.style.getPropertyValue('--digit-tracking')!==tracking)v.style.setProperty('--digit-tracking',tracking)
+    }
   }
   const sheet=nav.querySelector('.sheet-panel main')
   const title=nav.dataset.navigationTitle||''
@@ -227,11 +256,11 @@ document.addEventListener('click',event=>{
 let activeField
 components.define('styled-editor',()=>({
   mount(host,root,emit,state){
-    host.style.cssText='display:block;width:100%;min-height:84px;position:relative'
+    host.style.cssText='display:block;width:100%;min-height:48px;position:relative'
     const style=document.createElement('style')
     style.textContent=`
-     section{position:relative;min-height:76px}
-     textarea,pre{font:16px/24px var(--phone-font);box-sizing:border-box;width:100%;padding:14px 26px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;border:none;outline:none}
+     section{position:relative;min-height:48px}
+     textarea,pre{font:16px/20px var(--phone-font);box-sizing:border-box;width:100%;padding:14px 16px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;border:none;outline:none}
      pre{color:#5f594d;pointer-events:none;position:absolute;inset:0}
      textarea{background:none;color:transparent;caret-color:#4761a0;resize:none;display:block;position:relative}
      textarea::placeholder{color:#70685d}
@@ -286,8 +315,8 @@ components.define('styled-editor',()=>({
       model.pending=true
       paint.hidden=true
       input.style.color='#302c24'
-      input.style.height='auto'
-      input.style.height=Math.max(input.scrollHeight,76)+'px'
+      input.style.height='0px'
+      input.style.height=Math.max(input.scrollHeight,48)+'px'
       model.timer=setTimeout(model.flush,180)
     }
     model.flush=()=>{
@@ -330,8 +359,8 @@ function renderText(model,state){
   input.placeholder=placeholder
   model.value=value
   if(input.value!==value)input.value=value
-  input.style.height='auto'
-  input.style.height=Math.max(input.scrollHeight,76)+'px'
+  input.style.height='0px'
+  input.style.height=Math.max(input.scrollHeight,48)+'px'
   paint.replaceChildren()
   // Keep markers inside the editor inset. Reserve the same first-line
   // advance for the native selection and the painted text.

@@ -19,6 +19,10 @@ struct RegularPreview: BrowserApp {
                     .navigationDestination(for: AppRoute.self) { route in
                         switch route {
                         case .settings: SettingsView()
+                        case .settingsPage(.archived): ArchivedManagersView()
+                        case .settingsPage(.staff): StaffView()
+                        case .settingsPage(.staffMember(let member)): StaffMemberView(member:member)
+                        case .settingsPage(.skill(let name)): SettingsSkillView(name:name)
                         case .updates: UpdatesView()
                         case .devices: DevicesView()
                         case .vps: VPSView()
@@ -49,12 +53,13 @@ struct Unsupported: View {
         Text("⚠ Unsupported in preview • " + name).foregroundStyle(Color.red).padding()
     }
 }
+enum StaffMember:Hashable {case boss, manager, workerSkill}
 enum SettingsPage: Hashable {
     case appearance, notifications, staff, workerTypes, archived, schedules, machines, backends, connections, memory
-    case workerType(String), workerTypeStage(type: String, stage: String?), skill(String)
+    case staffMember(StaffMember), workerType(String), workerTypeStage(type: String, stage: String?), skill(String)
 }
 enum AppRoute: Hashable {
-    case chief, ticket(String), conversation(owner: ConversationOwner, id: String)
+    case chief, orchestrator(String), ticket(String), conversation(owner: ConversationOwner, id: String)
     case review, sealed, usage, vps, settings, updates, devices, settingsPage(SettingsPage)
 }
 @Observable final class Routes { var path: [AppRoute] = [] }

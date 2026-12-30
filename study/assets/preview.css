@@ -184,3 +184,81 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]>.too
 #embedded-app-root .picker-control:has(>.select-menu)::after{content:"";position:absolute;right:2px;pointer-events:none;width:10px;height:15px;background:#71695c;clip-path:polygon(0 28%,50% 0,100% 28%,88% 36%,50% 15%,12% 36%,0 28%,0 72%,12% 64%,50% 85%,88% 64%,100% 72%,50% 100%,0 72%)}
 #embedded-app-root .section-row>.padding-box>.padding:has(>.vstack[data-layout-alignment=flex-start])>.vstack{justify-self:start!important;width:100%!important}
 #embedded-app-root .section-row>.padding-box:has(>.padding>.vstack[data-layout-alignment=flex-start]){justify-items:stretch!important;grid-template-columns:1fr!important}
+#embedded-app-root .section-row>.padding-box:has(>.toggle-switch>.vstack){padding-block:12px!important}
+#embedded-app-root .section-heading .push-button{font:15px var(--phone-font)!important;background:none!important;color:#4761a0!important;box-shadow:none!important;border:none!important;padding:0!important}
+/* A header contributes part of the standard 35 point section gap. */
+#embedded-app-root .list-view:not([data-testid=compact-groups])>.frame-box+.frame-box:has(.section-heading){margin-top:-17.33px!important}
+#embedded-app-root .list-view .section-heading{display:flex!important;align-items:center!important;justify-content:flex-start!important;width:100%!important;padding:10px 16px!important;min-height:36px!important;box-sizing:border-box}
+#embedded-app-root .list-view .section-heading span:not(.symbol-icon){font-size:13px!important;line-height:16px!important;letter-spacing:.42px}
+#embedded-app-root .list-view .section-row>.padding-box:has(>.padding,>.toggle-switch,>.frame-box>.vstack>.toggle-switch,>.frame-box .chart-svg):not(:has(>.padding>.hstack:only-child>.symbol-icon:only-child)){padding-block:15px!important}
+#embedded-app-root .list-view .section-row>.padding-box:has(>.padding>.hstack>.fixed>.button-bordered){padding-block:14.5px!important}
+#embedded-app-root .list-view .section-row>.padding-box:has(>.padding>.hstack>.fixed>.button-bordered) .hstack>.frame-box>.vstack>span+span{line-height:17.5px!important}
+#embedded-app-root .list-view .section-row button.push-button.button-bordered:not(.sheet-panel *){min-height:34.33px!important;height:34.33px!important;width:auto!important;background:#eae9e9!important;padding:0 12.5px!important;border-radius:20px!important;font:17px/21px var(--phone-font)!important;white-space:nowrap!important;color:var(--ink)!important}
+#embedded-app-root .section-row .layout-box>.push-button.button-borderless{color:#007aff!important;min-height:20.33px!important}
+#embedded-app-root .section-row .toggle-switch{min-height:40px!important}
+#embedded-app-root .section-row .toggle-switch>.check-input{width:63px!important;flex-basis:63px!important;height:28px!important;border-radius:16px!important;box-shadow:none!important}
+#embedded-app-root .section-row .toggle-switch>.check-input:before{width:38px!important;height:24px!important;border-radius:14px!important}
+#embedded-app-root .section-row .toggle-switch>.check-input:checked:before{transform:translateX(21px)!important}
+#embedded-app-root .segmented-picker{height:32px!important;padding:0!important;gap:0!important;border-radius:16px!important;background:#eeedec!important;overflow:hidden;box-shadow:none!important}
+#embedded-app-root .segmented-picker .segment-item{height:32px!important;border-radius:16px!important;box-sizing:border-box!important;box-shadow:none!important;border:0!important}
+#embedded-app-root .segmented-picker .segment-item[aria-checked=true]{box-shadow:inset 0 0 0 2px #eeedec!important;background:#fff!important}
+#embedded-app-root .section-row:has(>.padding-box>.segmented-picker){min-height:61px!important}
+#embedded-app-root .section-row>.padding-box:has(>.segmented-picker){padding-block:15px 14px!important}
+#embedded-app-root .section-row>.padding-box>.picker-control>.select-menu{height:34px!important;min-height:34px!important;color:#8a898b!important;padding-right:24px!important}
+#embedded-app-root .picker-control:has(>.select-menu)::after{background:#939296}
+#embedded-app-root .section-row[data-align-x="0"]>.padding-box>span:only-child{justify-self:start!important;line-height:14px!important;letter-spacing:.56px}
+#embedded-app-root .section-row .overlay-layer:has(>[data-content-transition=numeric-text]){height:33.67px!important}
+#embedded-app-root .section-row [data-content-transition=numeric-text]{font:400 28px/33.67px var(--phone-font)!important;letter-spacing:.4px}
+#embedded-app-root .section-row .overlay-layer:has(>[data-content-transition=numeric-text])+span{line-height:16px!important;letter-spacing:.32px}
+#embedded-app-root .chart-svg [data-chart-axis-tick]{display:none}
+#embedded-app-root .chart-svg [data-chart-axis-grid]{opacity:.24}
+#embedded-app-root .chart-svg [data-chart-axis-label]{font-variant-numeric:tabular-nums}
+#embedded-app-root .chart-svg [data-chart-mark=bar] rect{rx:9px}
+#embedded-app-root>main.navigation-stack>.toolbar-item :is(.push-button,summary)>.symbol-icon{width:22px!important;height:22px!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item :is(.push-button,summary)>.symbol-icon svg{width:22px!important;height:22px!important}
+#embedded-app-root .scroll-view .menu-popup:not(.toolbar-item *)>summary:after{display:none!important}
+#embedded-app-root .scroll-view .menu-popup:not(.toolbar-item *)>summary span{font-size:15px!important;letter-spacing:.25px}
+#embedded-app-root .scroll-view .hstack>.text-area[data-axis=vertical]{height:20px!important;min-height:20px!important;line-height:20px!important}
+#embedded-app-root .scroll-view .vstack>.padding>span:only-child{letter-spacing:.27px}
+/* A clear row with explicit zero insets takes precedence over list defaults. */
+#embedded-app-root .list-view .section-block>.backdrop-layer>[data-color="transparent"]+.section-card:has(.segmented-picker) .section-row>.padding-box:has(>.padding){padding:0!important}
+#embedded-app-root .list-view[data-testid=compact-groups] .section-row .padding>.vstack .hstack>span:not(.symbol-icon),
+#embedded-app-root .list-view[data-testid=compact-groups] .section-row .padding>.vstack>.padding>.vstack>span{line-height:16px!important;letter-spacing:.15px}
+#embedded-app-root .list-view[data-testid=compact-groups] .section-row .padding>.vstack>.frame-box>.vstack>.hstack:last-child>span{line-height:13.33px!important}
+#embedded-app-root .list-view[data-testid=compact-groups] .section-row .padding>.vstack>.vstack:has(>.rich-text-run){min-height:69px!important}
+#embedded-app-root .list-view .section-row .padding>.hstack:has(>.fixed>.button-bordered)>.frame-box>.vstack{width:100%!important;align-items:stretch!important}
+#embedded-app-root .list-view .section-row>.padding-box:has(>.padding>.hstack>.fixed>.button-bordered) .hstack>.frame-box>.vstack>span+span{line-height:16px!important;text-wrap:wrap!important;letter-spacing:0!important;width:100%!important;max-width:none!important}
+#embedded-app-root .list-view .section-row>.padding-box:has(>.padding>.hstack>.fixed>.button-bordered)>.padding{padding-block:3.5px!important}
+#embedded-app-root .list-view .section-row:has(.hstack>.fixed>.button-bordered){min-height:76px!important}
+#embedded-app-root .list-view .section-row:has(.hstack>.fixed>.button-bordered) .hstack{gap:9px!important}
+#embedded-app-root .list-view .section-row .toggle-switch>.check-input{appearance:none!important;background:#ddd!important;border:0!important;position:relative;right:-2px;box-sizing:border-box}
+#embedded-app-root .list-view .section-row .toggle-switch>.check-input:checked{background:#4761a0!important}
+#embedded-app-root .list-view .section-row .toggle-switch>.check-input::before{content:''!important;position:absolute;inset:2px auto auto 2px;background:white!important;display:block!important;box-shadow:0 1px 3px #0001;transform:none!important}
+#embedded-app-root .list-view .section-row .toggle-switch>.check-input:checked::before{transform:translateX(21px)!important}
+#embedded-app-root .list-view .section-row .toggle-switch>.check-input:after{display:none!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item .icon-label>.symbol-icon,
+#embedded-app-root>main.navigation-stack>.toolbar-item .icon-label>.symbol-icon svg{height:22px!important;width:22px!important;flex:none!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item .icon-label{width:22px!important;height:22px!important}
+#embedded-app-root .list-view .section-row>.padding-box>.picker-control>.select-menu{padding-right:28px!important}
+@layer theme {
+  #embedded-app-root .list-view [data-list-row-insets="0.0,0.0,0.0,0.0"] .section-row>.padding-box{padding:0!important}
+}
+#embedded-app-root .vstack>.padding.passthrough:empty{display:none!important}
+#embedded-app-root .scroll-view .padding[role=heading]>span{line-height:15.66px!important}
+#embedded-app-root .scroll-view .hstack>.text-area[data-axis=vertical]{align-self:center!important}
+#embedded-app-root .list-view[data-testid=compact-groups] .section-row>.padding-box>.padding:has(.segmented-picker){padding-bottom:7px!important}
+#embedded-app-root .list-view[data-testid=compact-groups] .section-row .segmented-picker{background:#ebe8e5!important}
+#embedded-app-root .list-view .section-heading span:not(.symbol-icon){letter-spacing:.38px}
+#embedded-app-root .section-row>.padding-box>.padding>.vstack:has(>.segmented-picker)>.vstack{width:100%!important;align-items:stretch!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]{width:44px!important;justify-content:center}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]:before{content:'';position:absolute;inset:0;background:var(--surface);border:1px solid #e8e4de;box-shadow:0 3px 10px #38281908;border-radius:22px;pointer-events:none}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing] :is(button:has(>.icon-label),summary){position:relative;min-height:36px!important;width:36px!important;height:36px!important;padding:0!important;box-shadow:none!important;border:none!important;background:transparent!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing] summary{width:28px!important;margin:4px auto}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing] .menu-popup{width:44px!important}
+@supports not (-webkit-touch-callout:none){
+  #phone-header h1{letter-spacing:-.27px;word-spacing:-1.25px}
+  #embedded-app-root .labeled-content>span:last-child>span{letter-spacing:var(--digit-tracking,normal)}
+}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]>.menu-popup>summary[aria-haspopup]{width:28px!important;margin:4px auto!important;min-width:28px!important}
+#embedded-app-root .list-view .section-row>.padding-box>.padding>.vstack:has(>.segmented-picker)>.vstack>span[data-text-fit]{width:100%!important;max-width:100%!important;--sl-text-w:100%!important}
+#embedded-app-root .sheet-panel .section-heading span:not(.symbol-icon){letter-spacing:normal!important}
