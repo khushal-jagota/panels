@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import type { CapturePanel, CaptureWorker } from "../../../desktop/src/bridge";
+  import ComposerSend from "../components/conversation/composer/ComposerSend.svelte";
   import PointSurface from "../components/capture/PointSurface.svelte";
 
   const panel = (window as Window & { capturePanel?: CapturePanel }).capturePanel;
@@ -105,7 +106,8 @@
               e.preventDefault();
               if (!e.repeat) { if (!worker) to.focus(); else void send(); }
             }}></textarea>
-          <button type="button" class="capture-send" disabled={busy || !worker} onclick={send}>{busy ? "Sending…" : "Send ↵"}</button>
+          <ComposerSend label={busy ? "Sending…" : "Send"} title="Send (Enter)"
+            ready={!!worker} sending={busy} disabled={busy || !worker} onclick={send} />
         </div>
       </section>
     {/if}
@@ -132,8 +134,6 @@
   small { flex:none; max-width:40%; }
   .line { padding-top:7px; align-items:flex-end; }
   textarea { resize:none; font-size:15px; }
-  .capture-send { padding:9px 16px; background:#2059e9; border-radius:20px; color:white; font-weight:600; }
   button { cursor:pointer; }
-  button:disabled { opacity:.5; cursor:default; }
   p { text-align:center; }
 </style>
