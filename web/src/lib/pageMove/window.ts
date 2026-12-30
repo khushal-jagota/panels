@@ -1,7 +1,7 @@
 import { untrack } from "svelte";
 import { parseShellDestination, type ShellDestination } from "../shellDestination";
 import { opensInPlace } from "../workspaceRailInteraction";
-import { rememberPlace } from "./returnPlace";
+import { leftPage, rememberPlace } from "./returnPlace";
 import { lookAtPhoneHistory, phonePlace, replaceAddress } from "./travel.svelte";
 import { visit } from "./visit";
 
@@ -41,6 +41,8 @@ export function followPages(show: (page: ShellDestination) => void): () => void 
     // Layer steps can keep the same address. A traversal can send both events.
     lookAtPhoneHistory(event);
     if (location.hash === hash) return;
+    leftPage(hash, location.hash);
+    window.dispatchEvent(new Event("page-leave"));
     const type = (event as Event & { navigationType?: string }).navigationType;
     const back = type ? type === "traverse" : event.type === "popstate" && !!history.state?.pageMove;
     if (!entries && !phonePlace.on && !history.state?.pageMove) history.replaceState({ ...history.state, pageMove: true }, "");
