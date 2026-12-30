@@ -19,7 +19,9 @@ import type { TransferHandle } from '../file_worker_contracts.ts';
 import type { ExecutorPaths } from '../configuration.ts';
 import * as settings from '../configuration.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
-import type { MachineRunner } from '../runner/index.ts';
+import type { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
+import { UPDATE_COMMAND_TIMEOUT_SECONDS } from '../../../conversation/snapshot/configuration.ts';
+import type { MachineMaintenanceContract } from '../runner/maintenance_contracts.ts';
 import { atomic_record, read_record } from '../runtime/records.ts';
 import { handoff_record } from '../runtime/handoff.ts';
 import { HttpSessions, read_bounded } from '../transport/sessions.ts';
@@ -55,12 +57,10 @@ export interface MachineUpdateRuntimeSettings {
 }
 export interface MachineUpdateControllerOptions {
   paths: ExecutorPaths;
+  programs?: BackendLaunchGuard;
   runner: Pick<
-    MachineRunner,
-    | 'planned_update_replay'
-    | 'finish_planned_replay'
-    | 'pause_for_update'
-    | 'resume_after_cancelled_update'
+    MachineMaintenanceContract,
+    'planned_update_replay' | 'finish_planned_replay' | 'resume_after_cancelled_update'
   >;
   presence: { readonly identity: ExecutorIdentity; leased(): boolean };
   outbox: { pending_count(): number };
@@ -537,13 +537,30 @@ export class MachineUpdateController {
       archive_sha256: target.archive_sha256,
     };
     this.signal.throwIfAborted();
-    // Seal new starts in the same turn that checks for work, before authorization can yield.
-    if (!this.options.runner.pause_for_update()) {
-      await this.report(session, target, 'waiting');
-      return;
-    }
+    const programs = this.options.programs;
     let exiting = false;
     try {
+      if (programs) {
+        const idle = await observe_promise(
+          programs.pause_program_changes(),
+          AbortSignal.any([
+            this.signal,
+            AbortSignal.timeout(UPDATE_COMMAND_TIMEOUT_SECONDS * 1000),
+          ]),
+        );
+        this.signal.throwIfAborted();
+        if (!idle.completed) {
+          const detail =
+            'An agent program still needs time to finish its update. Try again when it finishes.';
+          await atomic_record(this.options.files, join(this.root, 'failure.json'), {
+            request_id: target.request_id,
+            phase: 'failed',
+            detail,
+          });
+          await this.report(session, target, 'failed', detail);
+          return;
+        }
+      }
       if (check.trial_authorization && !(await this.authorize_trial(session, target))) return;
       this.signal.throwIfAborted();
       await atomic_record(
@@ -559,7 +576,7 @@ export class MachineUpdateController {
       this.options.request_exit();
       exiting = true;
     } finally {
-      if (!exiting && !this.signal.aborted) this.options.runner.resume_after_cancelled_update();
+      if (!exiting) programs?.resume_program_changes();
     }
   }
   async release_runtime_admission(): Promise<void> {

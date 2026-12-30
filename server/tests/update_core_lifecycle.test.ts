@@ -426,11 +426,8 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
       route_handle: true,
       live: true,
     });
-    // The home restarts without a stop or a recovery prompt for the active turn.
-    expect(await owned.status()).toMatchObject({
-      detail: expect.stringMatching(/^Work continues during the update for .+/),
-      interruption: { stops_agents: false },
-    });
+    // The card names the running work, and the press carries no confirmation.
+    expect((await owned.status()).detail).toContain('Regular Staff resumes it afterwards');
     // Risk: a press from another device reaches no Mac app. The route records the device that
     // pressed, and the status carries that confirmation to every Mac app.
     const iphone = { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816', build: 999_999 };

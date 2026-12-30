@@ -1,3 +1,4 @@
+import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 import { createHash } from 'node:crypto';
 import { IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
@@ -111,14 +112,15 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
       }
     }
   }
+  const programs = new BackendLaunchGuard();
   const runner = {
+    works: () => true,
     get planned_update_replay() {
       return replay;
     },
     finish_planned_replay: vi.fn(() => {
       replay = false;
     }),
-    pause_for_update: vi.fn(() => true),
     resume_after_cancelled_update: vi.fn(),
   };
   const on_failure = vi.fn();
@@ -131,6 +133,7 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
     paths: new ExecutorPaths(root),
     files,
     runner,
+    programs,
     presence: { identity, leased: () => true },
     outbox: { pending_count: () => 1 },
     authentication_headers: () => ({
@@ -163,6 +166,7 @@ function fixture(replay = false, trial = false, runtime_target?: RuntimeTarget) 
     controller,
     files,
     runner,
+    programs,
     identity,
     runtime,
     target,
@@ -358,22 +362,51 @@ test('a capable home must acknowledge the verified trial before the executor rec
   const f = fixture();
   const offer = { ...f.check({ ...f.target, activate: true }), trial_authorization: true };
   const pending = join(f.root, 'updates', 'pending.json');
-  f.runner.pause_for_update.mockReturnValueOnce(false);
-  await f.controller.apply(offer);
-  expect(f.phases).toEqual(['downloading', 'waiting']);
-  expect(f.authorizations).toEqual([]);
-  expect(existsSync(pending)).toBe(false);
+  // A busy runner with only an active turn must still restart. Only a write delays it.
+  const active = await f.programs.begin_launch('claude', new AbortController().signal);
+  const finish = f.programs.begin_program_change()!;
+  const pause = vi.spyOn(f.programs, 'pause_program_changes');
   f.refuse_authorization();
-  await f.controller.apply(offer);
+  const applying = f.controller.apply(offer);
+  await vi.waitFor(() => expect(pause).toHaveBeenCalledOnce());
+  expect(f.authorizations).toEqual([]);
+  expect(f.programs.begin_program_change()).toBeNull();
+  finish();
+  await applying;
+  expect(f.authorizations).toHaveLength(1);
   expect(existsSync(pending)).toBe(false);
   expect(existsSync(join(f.root, 'updates', 'handoff.json'))).toBe(false);
 
+  // The ten-minute limit fails this machine request, without an exit or a forced write stop.
+  const slow = f.programs.begin_program_change()!;
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const clock = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockImplementation((ms) => (ms === 600_000 ? AbortSignal.abort() : timeout(ms)));
+  try {
+    await f.controller.apply({
+      ...offer,
+      target: {
+        ...f.target,
+        activate: true,
+        request_id: 'slow',
+        archive_path: '/api/executor/update/slow/archive',
+      },
+    });
+  } finally {
+    clock.mockRestore();
+  }
+  expect(f.phases.at(-1)).toBe('failed');
+  expect(f.details.at(-1)).toContain('Try again');
+  expect(existsSync(pending)).toBe(false);
+  slow();
   f.allow_authorization();
   f.authorization_errors.push(new Error('authorization response lost'));
   await expect(f.controller.apply(offer)).rejects.toThrow('authorization response lost');
   expect(existsSync(pending)).toBe(false);
   await f.controller.apply(offer);
   await f.exit_requested;
+  active();
   const authorization = {
     request_id: f.target.request_id,
     application_revision: f.target.application_revision,
@@ -385,7 +418,6 @@ test('a capable home must acknowledge the verified trial before the executor rec
     },
   };
   expect(f.authorizations).toEqual([authorization, authorization, authorization]);
-  expect(f.runner.resume_after_cancelled_update).toHaveBeenCalledTimes(2);
   expect(f.downloads()).toBe(1);
   expect(JSON.parse(readFileSync(pending, 'utf8'))).toMatchObject({
     request_id: f.target.request_id,

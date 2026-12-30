@@ -275,9 +275,11 @@ After the Manager ID cutover, a machine must advertise workspace handoff support
 
 After the home updates, each machine checks the build ID of its package. If the ID matches, the machine keeps its current code. Older machines use the release revision. A machine can download a new package while its agents work. A newer offer can replace a download.
 
-The home waits for work on that machine to finish before it offers activation. It checks again before it authorizes the restart. This protects older machines too. Once the home gives permission, it holds new commands in the mailbox and declines new agent turns from the old process. The hold ends when the machine changes processes or the trial ends. The usual rules for undelivered prompts apply.
+The machine can restart even if it always has active turns, background tasks or commands. The home names the affected work before the update and resumes interrupted turns after the restart.
 
-The machine also checks for active turns, background tasks, command runs and program changes after the download. If work remains, the machine tries again on a later check. Otherwise it closes admission to new work before it asks the home for permission. If the home refuses or the request fails, the machine opens admission again. During the restart, the new process keeps the journal and outbox of the old one.
+Before the machine asks for restart permission, it blocks new program writes. A program update that still waits for an agent does not delay the restart. If a write already started, the machine waits up to ten minutes, the time limit for an update command. If the write still runs, the machine reports failure and keeps its current code. The restart does not cancel the write. The User can retry that machine after the write ends.
+
+The replacement is an ordinary executor restart: shutdown stops each Worker within a fixed limit by its launchd job or cgroup. It never waits for proof that a Worker ended, for outbox delivery, or for the home to answer. If shutdown fails or outlasts its hard limit, the runtime exits anyway and the next runtime stops what remains. The replacement is a new process incarnation with the same journal and outbox, so the home recovers interrupted turns as after any executor restart.
 
 A runtime that fails to download or to confirm its connection stays failed for that request, and the previous runtime keeps working.
 

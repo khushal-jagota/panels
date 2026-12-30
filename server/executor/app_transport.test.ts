@@ -163,7 +163,6 @@ test('the first requests of the version before change no credential, and its sav
     prepare: async () => unexpected(),
     settled: () => Promise.resolve(),
     check: () => ({ schema_version: 1, target: null, prefetch: null }),
-    replacing: () => false,
     status: () => null,
     archive: unexpected,
     prefetch_archive: unexpected,

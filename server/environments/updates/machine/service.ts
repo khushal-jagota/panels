@@ -947,15 +947,6 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     return null;
   }
 
-  replacing(incarnation: string): boolean {
-    const trial = this.read_trial();
-    return (
-      trial?.predecessor?.executor_incarnation === incarnation &&
-      Date.now() < trial.expires_at &&
-      !terminal(this.saved_status(trial.target.request_id)?.phase)
-    );
-  }
-
   authorize(request: MacUpdateAuthorization, health: MachineUpdateHealthRead): number {
     const leased = health.presence === 'present' ? health.identity : null;
     const predecessor = {
@@ -975,9 +966,6 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     )
       throw new UpdateConflict('This machine already has an active trial.');
     if (existing !== null && !existing.legacy) return existing.expires_at - Date.now();
-    // A turn can start during the download, including on an older machine.
-    if (this.context.machine_busy?.(this.machine_id))
-      throw new UpdateConflict('The machine still has work in progress.');
 
     const attempt = this.selected_attempt();
     const target = this.target(attempt);
@@ -1048,10 +1036,9 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       const saved = this.saved_report(target.request_id);
       const phase = saved?.status.phase;
       const needs_acknowledgment = phase === 'downloading' || phase === 'ready_to_restart';
-      const unchanged = this.unchanged(selected.release);
       if (
         saved?.trial_expired ||
-        (unchanged
+        (this.unchanged(selected.release)
           ? !needs_acknowledgment
           : this.preparation_error(selected.release) !== null ||
             !file(this.archive_path(selected.release)) ||
@@ -1059,8 +1046,6 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
               !this.linux_owner().ready_archives.has(target.archive_sha256)))
       )
         target = null;
-      else if (target.activate && !unchanged && this.context.machine_busy?.(this.machine_id))
-        target = { ...target, activate: false };
     }
     return {
       schema_version: MACHINE_UPDATE_SCHEMA_VERSION,

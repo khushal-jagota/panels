@@ -477,10 +477,6 @@ export class HomeExecutorRegistry {
     owner.bind_updates(service.for_machine(owner.machine_id));
     // Authentication can change the persisted platform after this endpoint loads.
     owner.presence.update_check = () => service.for_machine(owner.machine_id).check();
-    const replacing = (incarnation: string) =>
-      service.for_machine(owner.machine_id).replacing(incarnation);
-    owner.mailbox.replacing = replacing;
-    owner.inbox.replacing = replacing;
   }
 
   /** Each lease reply to a move's target machine names the move. */

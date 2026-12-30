@@ -39,7 +39,6 @@ export interface MachineUpdateCompositionContext {
   readonly platform?: string;
   readonly platform_for?: (machine_id: string) => string;
   readonly machines: () => readonly MachineUpdateMachine[];
-  machine_busy?(machine_id: string): boolean;
   readonly attempts: FileUpdateAttemptStore;
   readonly provider: UpdateProvider | null;
   readonly current_app_sha: string | null;
@@ -55,7 +54,6 @@ export interface MachineUpdateServiceContract {
   retry_machine(machine_id: string, attempt_id: string): void;
   prepare(release: PublishedUpdate): Promise<void>;
   check(): MacUpdateCheck;
-  replacing(incarnation: string): boolean;
   status(): MacUpdateStatus | null;
   authorize(request: MacUpdateAuthorization, health: MachineUpdateHealthRead): number;
   report(report: MacUpdateReport, health: MachineUpdateHealthRead | null): MacUpdateStatus;

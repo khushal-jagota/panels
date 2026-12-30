@@ -530,8 +530,9 @@ export class UpdateService {
     const refused = this.discovery === 'check_unavailable' ? this.refused_release : null;
     if (refused !== null && available === null && (state === 'up_to_date' || state === 'failed'))
       detail = detail === null ? refused : `${detail} ${refused}`;
-    if (state === 'available' && interruption.agents.length)
-      detail = `Work continues during the update for ${interruption.agents.join(', ')}.`;
+    const interrupted = state === 'available' ? interruption.agents : [];
+    if (interrupted.length)
+      detail = `The update interrupts this work, and Regular Staff resumes it afterwards: ${interrupted.join(', ')}.`;
     return {
       writes_admitted: this.options.write_admission?.writes_admitted ?? true,
       write_pause_reason: this.options.write_admission?.reason ?? null,
@@ -562,7 +563,7 @@ export class UpdateService {
     );
   }
   private interruption(machines: readonly MachineUpdateState[]): UpdateInterruption {
-    // The home restarts separately. A machine waits for its active turns before it restarts.
+    // Machine restarts interrupt turns. The home resumes them after the restart.
     const machine_ids = [
       ...new Set([
         this.options.runtime.database.read(home_machine_id),
@@ -570,7 +571,7 @@ export class UpdateService {
       ]),
     ];
     const agents = this.options.runtime.conversation()?.update_interrupted_work(machine_ids) ?? [];
-    return { stops_agents: false, agents, machine_ids };
+    return { stops_agents: agents.length > 0, agents, machine_ids };
   }
   private release_snapshot_reader(): void {
     this.snapshot_reader?.close();

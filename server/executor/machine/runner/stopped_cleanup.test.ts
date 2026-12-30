@@ -518,8 +518,6 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     const alive = () => agent!.child.exitCode === null && agent!.child.signalCode === null;
     const call = run(prompt('call', 'hangs'));
     await vi.waitFor(() => expect(hangs).toBe(true), 10_000);
-    expect(runner.pause_for_update()).toBe(false);
-    expect(runner.admission_stopped).toBe(false);
     expect(alive()).toBe(true);
     // Only this stop says that somebody ended the work, and the agent hears it.
     expect(ends_work).not.toHaveBeenCalled();

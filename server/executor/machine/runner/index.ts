@@ -573,15 +573,8 @@ export class MachineRunner implements MachineRunnerContract {
   quiesce(signal: AbortSignal) {
     return this.maintenance.quiesce(signal);
   }
-  pause_for_update(): boolean {
-    if (this.admission_stopped || this.works()) return false;
-    if (this.options.native.backend_launch_guard?.pause_program_changes() === false) return false;
-    this.seal_admission();
-    return true;
-  }
   resume_after_cancelled_update(): void {
     this.maintenance.resume_after_cancelled_update();
-    this.options.native.backend_launch_guard?.resume_program_changes();
   }
   begin_planned_replay(): void {
     this.maintenance.begin_planned_replay();

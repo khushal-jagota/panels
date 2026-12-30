@@ -245,10 +245,11 @@ export interface BackendSnapshotServiceOptions {
   readonly environment: BackendProbeEnvironment;
   readonly now?: () => Date;
   readonly machine_catalog?: boolean;
-  readonly write_when_idle?: <T>(
+  readonly write_program?: <T>(
     backend: string,
     signal: AbortSignal,
     write: () => Promise<T>,
+    beside: boolean,
   ) => Promise<T>;
   readonly observed?: (source: BackendCardSource, snapshot: BackendSnapshot) => void;
 }

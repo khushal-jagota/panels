@@ -237,7 +237,7 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     expect(Date.parse(pressed.deadline_at!)).toBe((now + press_deadline_seconds(0)) * 1000);
     expect(pressed.extra.agent_programs).toEqual([{ machine_id: machine.machine_id }]);
     expect(attempt_body(pressed).interruption).toEqual({
-      stops_agents: false,
+      stops_agents: true,
       agents: ['Agent that started after the offer'],
       machine_ids: [HOME_MACHINE_ID, machine.machine_id],
     });

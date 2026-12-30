@@ -70,14 +70,9 @@ export class BackendUpdates {
     job.cancel.abort();
     return true;
   }
-  async change_program(change: () => Promise<BackendUpdateResult>): Promise<BackendUpdateResult> {
+  private async change_program<T>(change: () => Promise<T>): Promise<T> {
     const finish = this.guard.begin_program_change();
-    if (!finish)
-      return {
-        outcome: 'failed',
-        detail: 'The machine must restart for an update. Try again after the restart.',
-        output_tail: '',
-      };
+    if (!finish) throw new Error('Try again after the machine restarts.');
     try {
       return await change();
     } finally {
@@ -119,11 +114,11 @@ export class BackendUpdates {
     const task = (async () => {
       let result: BackendUpdateResult;
       try {
-        result = await this.change_program(() =>
+        const run = () =>
           update(AbortSignal.any([signal, job.cancel.signal]), (value) => {
             job.progress = value;
-          }),
-        );
+          });
+        result = install ? await this.change_program(run) : await run();
       } catch {
         result = job.cancel.signal.aborted
           ? cancelled
@@ -150,14 +145,20 @@ export class BackendUpdates {
       }),
     ]);
   }
-  async write_when_idle<T>(key: string, signal: AbortSignal, write: () => Promise<T>) {
+  async write_program<T>(
+    key: string,
+    signal: AbortSignal,
+    write: () => Promise<T>,
+    beside: boolean,
+  ) {
+    if (beside) return this.change_program(write);
     const job = this.jobs.get(key);
     return this.guard.write_when_idle(
       key,
       signal,
       () => {
         if (job) delete job.workers;
-        return write();
+        return this.change_program(write);
       },
       (workers) => {
         if (job && !job.result) {

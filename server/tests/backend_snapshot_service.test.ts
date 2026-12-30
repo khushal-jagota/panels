@@ -376,7 +376,7 @@ test('an update uses only its recording environment and distinguishes changed, u
   const changed = vi.fn(async () => {});
   const updates = new BackendUpdates(guard, changed);
   const service = new BackendSnapshotService({
-    write_when_idle: updates.write_when_idle.bind(updates),
+    write_program: updates.write_program.bind(updates),
     environment,
     sources: sources_of(async (_backend, option) => {
       options.push(option);
@@ -425,7 +425,8 @@ test('an update uses only its recording environment and distinguishes changed, u
   const second = await guard.begin_launch('codex', signal);
   const queued = await control('update_backend');
   expect(queued).toMatchObject({ outcome: 'queued', workers: 2 });
-  expect(guard.pause_program_changes()).toBe(false);
+  await guard.pause_program_changes();
+  guard.resume_program_changes();
   const held = guard.begin_launch('codex', signal);
   first();
   expect(await control('capabilities')).toMatchObject({ update: { workers: 1 } });
@@ -470,7 +471,8 @@ test('an update uses only its recording environment and distinguishes changed, u
     );
   const failed = { outcome: 'failed', detail: 'The disk is full.', output_tail: '' } as const;
   expect(await ask('i1')).toMatchObject({ outcome: 'queued', detail: 'Installing…' });
-  expect(guard.pause_program_changes()).toBe(false);
+  const idle = guard.pause_program_changes();
+  expect(guard.begin_program_change()).toBeNull();
   expect(await ask('i1')).toMatchObject({ outcome: 'queued', update_id: 'i1' });
   expect(await ask('i2')).toMatchObject({ outcome: 'queued', update_id: 'i1' });
   // The number reaches the page. A wrong one, or a machine that sends none, leaves the rest as it is.
@@ -486,6 +488,8 @@ test('an update uses only its recording environment and distinguishes changed, u
   ]);
   expect([believable(200, 9_000), believable(200, 10_000)].map(Boolean)).toEqual([true, false]);
   end(failed);
+  await idle;
+  guard.resume_program_changes();
   await updates.settled();
   expect([await ask('i1'), await ask('i2'), runs]).toEqual([failed, failed, 1]);
   // A page that opens later still learns why it failed. A new try does not get that old reason.

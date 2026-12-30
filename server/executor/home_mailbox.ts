@@ -123,7 +123,6 @@ export function observe_executor_wait<T>(
  */
 export class SqliteCommandMailbox {
   start_admission: AutomaticStartAdmission | null = null;
-  replacing?: (incarnation: string) => boolean;
   settled_listener: MailboxSettledListener | null = null;
   /** The registry shares one receiver slot with every machine's mailbox and inbox. */
   command_runs: CommandRunReceiverSlot = new CommandRunReceiverSlot();
@@ -432,28 +431,24 @@ export class SqliteCommandMailbox {
             check_aborted(options.signal);
             try {
               const ready = prepared;
-              // Authorization can arrive while a poll waits. Keep its commands undelivered.
-              if (this.replacing?.(identity.executor_incarnation))
-                result = { reply: { commands: [] }, settled: [] };
-              else
-                result = this.database.write(
-                  (tx) => {
-                    const now = this.clock();
-                    const fetched = data.fetch(
-                      tx,
-                      identity.executor_incarnation,
-                      cursor,
-                      now,
-                      arrived,
-                      ready,
-                      this.machine_id,
-                      this.start_admission,
-                    );
-                    if (fetched !== null) this.end_withdrawn_runs(tx, fetched.settled, now);
-                    return fetched;
-                  },
-                  { changeSignal: 'silent' },
-                );
+              result = this.database.write(
+                (tx) => {
+                  const now = this.clock();
+                  const fetched = data.fetch(
+                    tx,
+                    identity.executor_incarnation,
+                    cursor,
+                    now,
+                    arrived,
+                    ready,
+                    this.machine_id,
+                    this.start_admission,
+                  );
+                  if (fetched !== null) this.end_withdrawn_runs(tx, fetched.settled, now);
+                  return fetched;
+                },
+                { changeSignal: 'silent' },
+              );
             } catch (error) {
               if (!(error instanceof data.MailboxPreparationRequired)) throw error;
               await data.prepare_held_fetch(prepared, error);

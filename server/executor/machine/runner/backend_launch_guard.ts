@@ -34,20 +34,24 @@ export class BackendLaunchGuard {
   private readonly writes = new Map<string, Promise<void>>();
   private program_changes = 0;
   private restarting = false;
+  private idle?: PromiseWithResolvers<void>;
 
   begin_program_change(): (() => void) | null {
     if (this.restarting) return null;
     this.program_changes++;
     return () => {
-      this.program_changes--;
+      if (--this.program_changes === 0) this.idle?.resolve();
     };
   }
-  pause_program_changes(): boolean {
-    if (this.program_changes) return false;
+  // Close only the write gate. A queued update can wait for an agent for hours.
+  pause_program_changes(): Promise<void> {
     this.restarting = true;
-    return true;
+    if (!this.program_changes) return Promise.resolve();
+    this.idle ??= Promise.withResolvers<void>();
+    return this.idle.promise;
   }
   resume_program_changes(): void {
+    this.idle = undefined;
     this.restarting = false;
   }
 

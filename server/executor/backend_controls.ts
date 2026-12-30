@@ -69,9 +69,7 @@ export async function run_backend_request(
       const result =
         updates && signal && request.allow_queue
           ? await updates.start(key, signal, perform, undefined, request.update_id)
-          : updates
-            ? await updates.change_program(() => perform(signal))
-            : await perform(signal);
+          : await perform(signal);
       return { ...result };
     }
     if (request.operation === 'install_backend') {
