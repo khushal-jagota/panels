@@ -676,9 +676,15 @@
   let rootElement = $state<HTMLElement | null>(null);
   let cardScroll = 0;
   $effect.pre(() => { void viewKey; cardScroll = 0; });
-  function cardScrolled({ target }: Event): void {
-    if (target instanceof HTMLElement && target.matches("[data-deck-scroll]") && !target.closest("[data-deck-place]")?.querySelector("[data-deck-leaving]")) cardScroll = target.scrollTop;
-  }
+  // The key can open the task before the browser delivers the last scroll event.
+  $effect(() => {
+    const save = () => {
+      const card = rootElement?.querySelector("[data-deck-place]:not(:has([data-deck-leaving])) [data-deck-scroll]");
+      if (card) cardScroll = card.scrollTop;
+    };
+    window.addEventListener("page-leave", save);
+    return () => window.removeEventListener("page-leave", save);
+  });
   let stopReturn: (() => void) | null = null;
   let lastView: string | null = null;
   $effect(() => {
@@ -932,7 +938,7 @@
   <ReviewProposalRead ticketId={proposal.ticket_id} />
 {/each}
 
-<div class="review-root" data-review-root bind:this={rootElement} onscrollcapture={cardScrolled}>
+<div class="review-root" data-review-root bind:this={rootElement}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed && !openPage(artifact.shown)) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
