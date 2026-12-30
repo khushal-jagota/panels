@@ -24,7 +24,7 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, heightKey, pictures = 0, address = id, html, title: name, read, isClosed = () => isClosedPage(address), part = false, inText = false, scrolls = false, firstHeight, small = false, onsettled, instead, onact, onpicture, original, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
+  let { id, heightKey, pictures = 0, address = id, html, title: name, read, isClosed = () => isClosedPage(address), part = false, inText = false, scrolls = false, firstHeight, small = false, onreview, onsettled, instead, onact, onpicture, original, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     heightKey?: string;
@@ -47,6 +47,7 @@
     firstHeight?: number;
     /** It stands in the bubble of a message. */
     small?: boolean;
+    onreview?: (show: boolean) => void;
     /** The first height of the running HTML. */
     onsettled?: (height: number) => void;
     /** Shown in place of HTML that cannot run. */
@@ -322,7 +323,7 @@
       const port = presses;
       port.onmessage = ({ data }: MessageEvent<FramePress | { original: number } | { edited: true }>) => {
         // Two presses or two lines of typing can add exactly the same height.
-        if ("edited" in data) { grownAt = -Infinity; return; }
+        if ("edited" in data) { onreview?.(false); grownAt = -Infinity; return; }
         if ("original" in data) {
           const index = data.original;
           // A failed enlargement leaves the copy in place.
@@ -352,6 +353,7 @@
         const at = performance.now() - data.age;
         heardAt = at;
         grownAt = -Infinity;
+        if (data.review && within(1000, at)) onreview?.(true);
         if (data.answer) answerPress = { ...data.answer, at };
         if (at > backAt) pressedAt = at;
         if (data.picture !== undefined) onpicture?.(data.picture);
