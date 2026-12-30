@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, rm } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { INSTALLED_NAMES } from '../installation_names';
 import { UpdateFault } from './failures';
 
 const ARCHIVE_LIMIT = 256 * 1024 * 1024;
@@ -47,8 +48,7 @@ function tar(bytes: Buffer, args: string[]): Promise<string> {
   });
 }
 
-export async function unpackLinuxArchive(file: string, sha512: string, destination: string): Promise<void> {
-  // Both tar calls read the same checked bytes, even if the file is replaced.
+async function checkedBytes(file: string, sha512: string) {
   const handle = await open(file, 'r');
   let bytes: Buffer;
   try {
@@ -64,6 +64,20 @@ export async function unpackLinuxArchive(file: string, sha512: string, destinati
     await handle.close();
   }
   checkDigest(createHash('sha512').update(bytes).digest('base64'), sha512);
+  return bytes;
+}
+
+export async function archiveBridge(file: string, sha512: string, version: string): Promise<number> {
+  const bytes = await checkedBytes(file, sha512);
+  const release = JSON.parse(await tar(bytes, ['-xOzf', '-', './' + INSTALLED_NAMES.linux_app_release.newest]));
+  if (release.version !== version || !Number.isSafeInteger(release.bridge) || release.bridge < 1)
+    throw new UpdateFault('verify', 'Unexpected Linux app version.');
+  return release.bridge;
+}
+
+export async function unpackLinuxArchive(file: string, sha512: string, destination: string): Promise<void> {
+  // Both tar calls read the same checked bytes, even if the file is replaced.
+  const bytes = await checkedBytes(file, sha512);
   // Only list with -P. Otherwise tar strips leading slashes before we see them.
   const entries = await tar(bytes, ['-Ptvzf', '-', '--numeric-owner', '--quoting-style=escape']);
   for (const entry of entries.trimEnd().split('\n')) {
