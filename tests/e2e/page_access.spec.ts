@@ -290,7 +290,8 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
         '<form data-answers><div class="choices" style="display:grid;grid-template-columns:1fr 1fr">' +
         '<label><input type="radio" style="display:none"><span style="display:block">One</span></label>' +
         '<label><input type="radio" style="display:none"><span style="display:block">Two</span></label></div>' +
-        '<input name="City" required><button>Review answers</button></form>');
+        '<input name="City" required>' +
+        (closed ? '<button>Review answers</button>' : '<p><button class="main">Review answers</button></p>') + '</form>');
       const visit = await newContext();
       await keepHttpRequests(visit);
       const view = await visit.newPage();
@@ -312,6 +313,13 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
       const row = inside.locator('.choices');
       const width = await row.evaluate(element => element.clientWidth);
       await expect.poll(() => row.locator('span').first().evaluate(element => element.clientWidth)).toBeCloseTo(width / 2, 0);
+      const gap = () => field.evaluate(input =>
+        input.closest('form')!.querySelector('button')!.getBoundingClientRect().top - input.getBoundingClientRect().bottom);
+      expect(await gap()).toBeCloseTo(12, 0);
+      await field.evaluate(input => input.setAttribute('style', 'width:100%'));
+      expect(await gap()).toBeCloseTo(0, 0);
+      await field.evaluate(input => input.setAttribute('style', ''));
+      expect(await gap()).toBeCloseTo(12, 0);
       await button.click();
       await expect(tile).toHaveCount(0);
       await field.fill('Berlin');

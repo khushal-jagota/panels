@@ -206,6 +206,14 @@ textarea {
   display: block;
   width: 100%;
 }
+/* A separate label leaves the block field itself next to the action. */
+:where(form, fieldset):not([class], [style])
+  > :is(input:not([type]), input[type="text"], textarea):not([class], [style]:not([style=""])):has(
+    + button:where(:not([class]), .main, .quiet, .danger):not([style]),
+    + p:not([class], [style]) > button:first-child:where(:not([class]), .main, .quiet, .danger):not([style])
+  ) {
+  margin-bottom: 12px;
+}
 p:has(> :is(input, textarea, progress, meter), > label > :is(input, textarea)) {
   max-width: none;
 }
