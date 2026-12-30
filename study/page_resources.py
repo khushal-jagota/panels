@@ -3,6 +3,11 @@ import base64,json,sys
 from pathlib import Path
 css='web/src/lib/proposalCard/'
 paths=['assets/tokens.css',*(css+n for n in ('insideFrame.css','fold.css','frameParts.css','frameNames.json')),'web/src/components/proposalCard/card.css']
+art_dir='web/src/lib/avatars/felt/'
+def artwork(names):
+    return [p for p in names if p.startswith(art_dir) and p.endswith('.felt')
+            and p[len(art_dir):-5].isascii() and p[len(art_dir):-5].isalnum()]
+
 def unavailable(root):
     missing=[]
     for path in paths:
@@ -28,8 +33,19 @@ def bundle(root,dest):
         f=root/path
         data=(b'{}' if f.name=='frameNames.json' else b'') if missing else f.read_bytes()
         parts.append('        case "'+f.name+'": encoded = "'+base64.b64encode(data).decode()+'"')
+    pictures=[]
+    for path in sorted(artwork(str(f.relative_to(root)) for f in (root/art_dir).glob('*.felt'))):
+        f=root/path
+        if not f.is_symlink() and f.stat().st_size<=500_000:
+            pictures.append('        case "'+f.name+'": return Data(base64Encoded:"'+base64.b64encode(f.read_bytes()).decode()+'")')
     dest.write_text('''import Foundation
 enum PreviewBundle {
+    static func imageData(_ path:String) -> Data? {
+        switch path {
+'''+'\n'.join(pictures)+'''
+        default: return nil
+        }
+    }
     static func resource(_ name: String, _ kind: String) -> String {
         let encoded: String
         switch name + "." + kind {

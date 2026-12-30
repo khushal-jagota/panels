@@ -11,13 +11,15 @@ if [[ "$2" != quick-check && "$2" != quick-candidates ]]; then
 fi
 digest=$out/consumer/Sources/CPreviewDigest
 mkdir -p "$out/cdigest"
-printf 'module CPreviewDigest { header "%s/include/sha-256.h" export * }\n' "$digest" > "$out/cdigest/module.modulemap.next"
+printf 'module CPreviewDigest { umbrella "%s/include" export * }\n' "$digest" > "$out/cdigest/module.modulemap.next"
 if ! cmp -s "$out/cdigest/module.modulemap.next" "$out/cdigest/module.modulemap"; then
     mv "$out/cdigest/module.modulemap.next" "$out/cdigest/module.modulemap"
 fi
-if [[ $2 == quick-link && ! -s "$out/cdigest/sha-256.o" ]]; then
-    clang --target=wasm32-unknown-wasip1 --sysroot="$sdk/WASI.sdk" -O2 -I"$digest/include" -c "$digest/sha-256.c" -o "$out/cdigest/sha-256.o"
+for source in sha-256 Inflate inflate inffast inftrees zutil adler32 crc32; do
+if [[ $2 == quick-link && ( ! -s "$out/cdigest/$source.o" || $digest/$source.c -nt "$out/cdigest/$source.o" ) ]]; then
+    clang --target=wasm32-unknown-wasip1 --sysroot="$sdk/WASI.sdk" -O2 -I"$digest/include" -c "$digest/$source.c" -o "$out/cdigest/$source.o"
 fi
+done
 flags=(-I "$out/cdigest" -target wasm32-unknown-wasip1 -sdk "$sdk/WASI.sdk" -resource-dir "$res" -Xcc -resource-dir -Xcc "$res/clang" -module-cache-path "$out/probe/modules" -swift-version 5 -enable-bare-slash-regex -parse-as-library -module-name Regular -DSWIFT_PACKAGE -DDEBUG -Xfrontend -disable-dynamic-actor-isolation -Xfrontend -disable-actor-data-race-checks -Xcc "-fmodule-map-file=$dev/scratch/out/Intermediates.noindex/GeneratedModuleMaps-webassembly-wasm32/CSwiftUIWebBrowserIO.modulemap" -I "$products" -module-alias UserNotifications=SwiftUIWebUserNotifications -module-alias AVKit=SwiftUIWebAVKit -module-alias Charts=SwiftUIWebCharts -module-alias SwiftUI=SwiftUIWeb -module-alias Foundation=WebFoundation -module-alias UniformTypeIdentifiers=SwiftUIWebUniformTypeIdentifiers -diagnostic-style llvm -Xfrontend -solver-expression-time-threshold=2000)
 if [[ "$2" == quick-candidates ]]; then
     src=()

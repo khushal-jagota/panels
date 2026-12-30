@@ -26,12 +26,14 @@ def extract(commit,paths,dest):
             f.write_bytes(tar.extractfile(entry).read())
             wanted.remove(entry.name)
     if wanted:raise ValueError('Missing source files • '+' '.join(sorted(wanted)))
+def artwork(commit):
+    return page_resources.artwork(git('ls-tree','-r','--name-only',commit,'--',page_resources.art_dir).decode().splitlines())
 def build(commit,run,fixture,failures=frozenset()):
     paths=inputs(commit)
     sources=work/'checkout'
     if sources.exists():shutil.rmtree(sources)
     missing=set(page_resources.paths)-set(git('ls-tree','-r','--name-only',commit,'--',*page_resources.paths).decode().splitlines())
-    extract(commit,paths+[f for f in page_resources.paths if f not in missing],sources)
+    extract(commit,paths+artwork(commit)+[f for f in page_resources.paths if f not in missing],sources)
     report['missingStyles']=page_resources.unavailable(sources)
     if report['missingStyles']:
         for f in page_resources.paths:

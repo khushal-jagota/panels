@@ -18,14 +18,20 @@ export SWIFTUIWEB_SKIP_TOOLCHAIN_REPORT=1
 if [[ ${1:-} == quick-check ]]; then exec bash study/quick.sh "$out" "$1"; fi
 mkdir -p "$SWIFTUIWEB_PACKAGE_ROOT"
 rm -rf "$SWIFTUIWEB_PACKAGE_ROOT/Sources"
-cp -R "${PHONE_SUPPORT:-study/browser}"/. "$SWIFTUIWEB_PACKAGE_ROOT/"
+cp -Rp "${PHONE_SUPPORT:-study/browser}"/. "$SWIFTUIWEB_PACKAGE_ROOT/"
 # Use the same portable C dependency for SwiftPM and incremental builds.
 digest="$root/.study-tools/sha-2"
 [[ $(git -C "$digest" rev-parse HEAD) == 565f65009bdd98267361b17d50cddd7c9beb3e6c ]]
 git -C "$digest" diff --quiet HEAD -- sha-256.c sha-256.h
 mkdir -p "$SWIFTUIWEB_PACKAGE_ROOT/Sources/CPreviewDigest/include"
-cp "$digest/sha-256.h" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/CPreviewDigest/include/"
-cp "$digest/sha-256.c" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/CPreviewDigest/"
+cp -p "$digest/sha-256.h" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/CPreviewDigest/include/"
+cp -p "$digest/sha-256.c" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/CPreviewDigest/"
+zlib="$root/.study-tools/zlib"
+[[ $(git -C "$zlib" rev-parse HEAD) == da607da739fa6047df13e66a2af6b8bec7c2a498 ]]
+git -C "$zlib" diff --quiet HEAD -- '*.c' '*.h'
+target="$SWIFTUIWEB_PACKAGE_ROOT/Sources/CPreviewDigest"
+cp -p "$zlib"/{inflate,inffast,inftrees,zutil,adler32,crc32}.c "$target/"
+cp -p "$zlib"/{zlib,zconf,zutil,inftrees,inffast,inffixed,inflate,crc32,gzguts}.h "$target/"
 python3 -B study/markers.py "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular"
 app="${PHONE_APP:-$root}"
 python3 -B study/page_resources.py "$app" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/PreviewBundle.swift"

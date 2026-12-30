@@ -681,3 +681,95 @@ components.define('local-action',()=>({
   },
   update(v,state){v.state=state;updateLocalClip(v)},dispose(v){v.ctrl.abort()}
 }))
+
+// A small Core Graphics bitmap context. SwiftUIWeb still lays out the Image.
+// The canvas only rasterizes its pixels. The command set never executes script.
+components.define('core-bitmap',()=>{
+  function paint(host,state) {
+    if(host.rendered===state)return
+    host.rendered=state
+    try {
+      const lines=state.split('\n')
+      const [width,height]=lines.shift().split(' ').map(Number)
+      let index=0
+      function draw(w,h,initial=null) {
+        if(!(w>0 && h>0 && w<=4096 && h<=4096))throw Error('Bitmap size')
+        const bitmap=document.createElement('canvas')
+        bitmap.width=w
+        bitmap.height=h
+        const c=bitmap.getContext('2d')
+        c.imageSmoothingQuality='high'
+        if(initial)c.setTransform(initial)
+        else c.setTransform(1,0,0,-1,0,h)
+        for(;index<lines.length;) {
+          const line=lines[index++],split=line.indexOf(' ')
+          const op=split<0?line:line.slice(0,split),arg=line.slice(split+1)
+          if(op==='end'||op==='endLayer')break
+          if(op==='rgba'){
+            const data=atob(arg)
+            if(data.length!==4*w*h)throw Error('Bitmap length')
+            const pixels=c.createImageData(w,h)
+            for(let i=0;i<data.length;i+=4){
+              const a=data.charCodeAt(i+3)
+              pixels.data[i+3]=a
+              if(a)for(let j=i;j<i+3;j++)pixels.data[j]=data.charCodeAt(j)*255/a
+            }
+            c.putImageData(pixels,0,0)
+            continue
+          }
+          if(['clip','stroke','fill'].includes(op)){c[op](new Path2D(arg));continue}
+          const values=arg.split(' '),n=values.map(Number)
+          switch(op) {
+            case 'save':c.save();break
+            case 'restore':c.restore();break
+            case 'translate':c.translate(...n);break
+            case 'scale':c.scale(...n);break
+            case 'rotate':c.rotate(n[0]);break
+            case 'alpha':c.globalAlpha=n[0];break
+            case 'join':c.lineJoin=arg;break
+            case 'cap':c.lineCap=arg;break
+            case 'width':c.lineWidth=n[0];break
+            case 'fillColor':c.fillStyle=arg;break
+            case 'strokeColor':c.strokeStyle=arg;break
+            case 'shadow':
+              c.shadowOffsetX=n[0];c.shadowOffsetY=n[1];c.shadowBlur=n[2];c.shadowColor=values[3]
+              break
+            case 'image':{
+              const [iw,ih,x,y,bw,bh]=n,child=draw(iw,ih)
+              c.save();c.translate(x,y+bh);c.scale(1,-1)
+              c.drawImage(child,0,0,bw,bh);c.restore()
+              break
+            }
+            case 'layer':{
+              const layer=draw(w,h,c.getTransform())
+              c.save();c.resetTransform();c.drawImage(layer,0,0);c.restore()
+              break
+            }
+            case 'linear':
+            case 'radial':{
+              const stops=op==='linear'?4:6
+              const g=stops===4?c.createLinearGradient(...n.slice(0,4)):c.createRadialGradient(...n.slice(0,6))
+              for(let i=stops;i<values.length;i+=2)g.addColorStop(n[i],values[i+1])
+              c.save();c.fillStyle=g;c.fillRect(-16384,-16384,32768,32768);c.restore()
+              break
+            }
+            default:throw Error('Unsupported drawing command')
+          }
+        }
+        return bitmap
+      }
+      const bitmap=draw(width,height)
+      bitmap.dataset.bitmap='swift'
+      bitmap.style.cssText='display:block;width:100%;height:100%'
+      host.replaceChildren(bitmap)
+    } catch(error) {
+      host.textContent='⚠ Bitmap unavailable'
+      console.warn('Bitmap unavailable',error.message)
+    }
+  }
+  return {
+    mount(host,root,emit,state){paint(root,state);return root},
+    update(root,state){paint(root,state)},
+    dispose(root){root.replaceChildren();delete root.rendered}
+  }
+})
