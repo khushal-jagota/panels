@@ -54,6 +54,7 @@ import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { loadConfig } from '../core/config.ts';
 import { NotTaken } from '../core/http/not_taken.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { find_account } from '../connections/accounts/data.ts';
 import { InventedConnector } from '../connections/testing/invented_connector.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { setup } from './conversation_core_fixture.ts';
@@ -785,7 +786,342 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(ended).toEqual([`${KEY}-rented-6`]);
   expect(accounts.cloud()).toEqual([]);
   stop_connector.mockRestore();
-});
+
+  const disconnect = (id: string) => call('DELETE', '/accounts/' + id);
+  // A stale list can revoke the new login. A late deletion can remove its account and cards.
+  for (const wait of ['list', 'delete']) {
+    ended.length = 0;
+    login_number = '-old';
+    const id = await sign_in(wait);
+    const old = accounts.read(id).connector_id!;
+    let next = '';
+    let pending = '';
+    const replace = async () => {
+      login_number = '-new';
+      expect(await sign_in(wait)).toBe(id);
+      next = accounts.read(id).connector_id!;
+      expect(next).not.toBe(old);
+      await call('PATCH', '/accounts/' + id + '/permissions', { permission: 'changes' });
+      const action = await operations.use(
+        worker,
+        {
+          account_id: id,
+          tools: ['push'],
+          input: { wait },
+          after_allow: 'agent_repeats_it',
+          sign_in_reason: 'To push',
+        },
+        works,
+      );
+      if (action.state !== 'waiting') throw new Error('Expected a pending push');
+      pending = action.card_id;
+    };
+    if (wait === 'list') connector.after_list = replace;
+    const send = connector.call.bind(connector);
+    const calls = vi.spyOn(connector, 'call').mockImplementation(async (origin, request) => {
+      const reply = await send(origin, request);
+      if (request.method === 'DELETE' && wait === 'delete') await replace();
+      return reply;
+    });
+    const reply = await disconnect(id);
+    const deletes = calls.mock.calls.flatMap(([, request]) =>
+      request.method === 'DELETE' ? [JSON.parse(request.body!)] : [],
+    );
+    calls.mockRestore();
+    expect.soft(deletes, wait + ' connector').toEqual([{ connectionName: old, revoke: false }]);
+    expect.soft(ended, wait + ' service').toEqual([]);
+    expect.soft(connector.logins.has(next), wait + ' login').toBe(true);
+    expect
+      .soft(
+        f.database.read((sql) => find_account(sql, id)),
+        wait + ' account',
+      )
+      .toMatchObject({ connector_id: next, state: 'active' });
+    expect.soft((await card(pending)).state, wait + ' card').toBe('pending');
+    expect.soft(reply.statusCode, wait + ' response').toBe(409);
+    expect.soft(reply.json(), wait + ' explanation').toMatchObject({
+      error: {
+        code: 'revision_conflict',
+        message:
+          'A new sign-in took over this account. Disconnect did not remove it. The service did not confirm that the old login ended.',
+      },
+    });
+  }
+
+  // Only the request that removed the account can end the login.
+  ended.length = 0;
+  login_number = '';
+  const twice = await sign_in('twice');
+  connector.after_list = async () => {
+    expect((await disconnect(twice)).json()).toEqual({ disconnected: true, ended: true });
+  };
+  expect.soft((await disconnect(twice)).statusCode, 'already removed').toBe(404);
+  expect.soft(ended, 'one removal').toEqual([`${KEY}-of-twice`]);
+
+  // A short code already out can become a new login during revocation.
+  const offered = await sign_in('offered');
+  const attempt = (await call('POST', '/sign-ins', { service: 'github' })).json();
+  ended.length = 0;
+  expect
+    .soft((await disconnect(offered)).json(), 'unsafe')
+    .toEqual({ disconnected: true, ended: false });
+  expect.soft(ended, 'pending sign-in').toEqual([]);
+  expect((await call('GET', '/sign-ins/' + attempt.attempt_id)).json()).toMatchObject({
+    state: 'failed',
+    account_id: null,
+  });
+  const last = await sign_in('last');
+
+  // During a revocation only the affected sign-in waits, even if the service fails.
+  const revoking = Promise.withResolvers<void>();
+  const finish_revoke = Promise.withResolvers<void>();
+  pretend_github.mockImplementationOnce(async () => {
+    revoking.resolve();
+    await finish_revoke.promise;
+    throw new Error('unconfirmed');
+  });
+  const removing = disconnect(last);
+  await revoking.promise;
+  let started = false;
+  const next = call('POST', '/sign-ins', { service: 'github' }).then((reply) => {
+    started = true;
+    return reply;
+  });
+  expect(await rent()).toBeTruthy();
+  expect.soft(started, 'revocation in progress').toBe(false);
+  finish_revoke.resolve();
+  expect((await removing).json()).toEqual({ disconnected: true, ended: false });
+  expect((await next).statusCode).toBe(200);
+
+  // The connector can revoke a Google login shared by two different services.
+  connector.person = 'mail';
+  const send = connector.call.bind(connector);
+  const deleting = Promise.withResolvers<boolean>();
+  const fail = Promise.withResolvers<void>();
+  const google = vi.spyOn(connector, 'call').mockImplementation(async (origin, request) => {
+    if (request.method === 'DELETE') {
+      deleting.resolve(JSON.parse(request.body!).revoke);
+      await fail.promise;
+      return { status: 400, refusal: null, unanswered: false, body: '{}' };
+    }
+    const reply = await send(origin, request);
+    if (request.path.startsWith('/v1/connections/by-id/')) {
+      const body = JSON.parse(reply.body);
+      body.data.authType = 'oauth2';
+      return { ...reply, body: JSON.stringify(body) };
+    }
+    return reply;
+  });
+  const mail = (await call('POST', '/sign-ins', { service: 'gmail' })).json();
+  const saved_mail = (await call('GET', '/sign-ins/' + mail.attempt_id)).json();
+  const remove_mail = disconnect(saved_mail.account_id);
+  expect(await deleting.promise).toBe(true);
+  const drive = call('POST', '/sign-ins', { service: 'googledrive' });
+  await rent();
+  expect
+    .soft(
+      google.mock.calls.some(([, request]) => request.path.endsWith('/googledrive/connect')),
+      'Google revocation',
+    )
+    .toBe(false);
+  fail.resolve();
+  expect((await remove_mail).statusCode).toBe(400);
+  expect((await drive).statusCode).toBe(200);
+  google.mockRestore();
+  await the_newest_sign_in_counts();
+}, 20_000);
+
+/** Risk: an older sign-in or key finishes last. It replaces a newer login or undoes a Disconnect. */
+async function the_newest_sign_in_counts() {
+  let made = 0;
+  const ended: string[] = [];
+  const program = (extra: object, sign_in: object = {}): ServiceProgram => ({
+    tools: [{ tool: 'look', effect: 'read', description: '', input_schema: {} }],
+    use_instead: '',
+    send: () => Promise.reject(new Error('no agent')),
+    login_works: async () => true,
+    sign_in: {
+      start: async () => {
+        const login = `login-${++made}`;
+        return {
+          ...{ user_code: '123456', sign_in_url: 'https://invented.example', expires_at: 1000 },
+          poll: async () => ({ state: 'approved', login, person: connector.person }),
+        };
+      },
+      end: async (login) => ended.push(login) > 0,
+      ...sign_in,
+    },
+    ...extra,
+  });
+  // As at GitHub, where the end of a login can end the others, and as at Fly.
+  const { f, operations, connector, call, connect } = await home({
+    github: program({}, { end_can_end_others: true }),
+    rented: program({
+      for_the_home_only: {
+        ...{ service_name: 'Rented', script: { built_in: 'rent', name: 'Rent' } },
+        ...{ renew_after_seconds: 50, billing_address: '', task_count: () => 0 },
+        renew: async () => ({ state: 'no_answer' }),
+      },
+    }),
+  });
+  const { accounts } = operations;
+  const start = async (service: string): Promise<string> =>
+    (await call('POST', '/sign-ins', { service })).json().attempt_id;
+  const finish = async (attempt: string) => (await call('GET', '/sign-ins/' + attempt)).json();
+  const key = async (apiKey: string) =>
+    await call('POST', '/keys', { service: 'github', auth_type: 'api_key', fields: { apiKey } });
+  const login_of = async (account_id: string) => {
+    const action = { account_id, tools: ['look'], input: {}, sign_in_reason: '' };
+    const used = await operations.use(
+      null,
+      { ...action, after_allow: 'agent_repeats_it' },
+      async (login) => ({ signed_in: true, value: login }),
+    );
+    return used.state === 'done' ? used.value : used.state;
+  };
+  /** The home has the new login of `ask`, and waits for the connector until `meanwhile` is done. */
+  const late = async <T>(ask: () => Promise<T>, meanwhile: () => Promise<unknown>): Promise<T> => {
+    const real = connector.call.bind(connector);
+    const [held, answer] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let holds = true;
+    const calls = vi.spyOn(connector, 'call').mockImplementation(async (origin, request) => {
+      if (holds && request.path.startsWith('/v1/connections/by-id/')) {
+        holds = false;
+        held.resolve();
+        await answer.promise;
+      }
+      return await real(origin, request);
+    });
+    const asked = ask();
+    await held.promise;
+    await meanwhile();
+    answer.resolve();
+    const result = await asked;
+    calls.mockRestore();
+    return result;
+  };
+  const stays_away = 'You disconnected this account in the meantime, so it stays disconnected.';
+
+  connector.person = 'mira';
+  for (const service of ['github', 'rented']) {
+    ended.length = 0;
+    const [older, newer] = [await start(service), await start(service)];
+    const { account_id } = await finish(newer);
+    expect(await finish(older)).toMatchObject({ state: 'connected', account_id });
+    expect(await login_of(account_id)).toBe(`login-${made}`);
+    // Only the older one ends at the service, and only where the newer one surely goes on.
+    expect(ended.splice(0)).toEqual(service === 'github' ? [] : [`login-${made - 1}`]);
+    expect(connector.logins.size).toBe(service === 'github' ? 1 : 0);
+
+    const open = await start(service);
+    await accounts.disconnect(account_id);
+    ended.length = 0;
+    expect(await finish(open)).toMatchObject({ state: 'failed', message: stays_away });
+    expect([...accounts.list(), ...accounts.cloud()]).toEqual([]);
+    expect(ended.splice(0)).toEqual(service === 'github' ? [] : [`login-${made}`]);
+    const after = (await finish(await start(service))).account_id;
+    expect(await login_of(after)).toBe(`login-${made}`);
+    await accounts.disconnect(after);
+    expect(connector.logins.size).toBe(0);
+  }
+
+  // The newer one comes after the service answered, directly before the save.
+  const attempts = [await start('github'), await start('github')];
+  const both = await late(
+    () => finish(attempts[0]!),
+    () => finish(attempts[1]!),
+  );
+  expect(both.state).toBe('connected');
+  expect(await login_of(both.account_id)).toBe(`login-${made}`);
+  // A key and a sign-in, in both orders.
+  const older_key = await late(
+    () => key('older-key'),
+    async () => await finish(await start('github')),
+  );
+  expect(older_key.json()).toMatchObject({ account_id: both.account_id, state: 'active' });
+  expect(await login_of(both.account_id)).toBe(`login-${made}`);
+  const older_sign_in = await start('github');
+  expect(
+    await late(
+      () => finish(older_sign_in),
+      () => key('newer-key'),
+    ),
+  ).toMatchObject({ state: 'connected', account_id: both.account_id });
+  expect(await login_of(both.account_id)).toBe('newer-key');
+  expect(connector.logins.size).toBe(1);
+  const undone = await late(
+    () => key('older-key'),
+    () => accounts.disconnect(both.account_id),
+  );
+  expect(undone.statusCode).toBe(400);
+  expect(undone.json().error.message).toBe(stays_away);
+  expect(accounts.list()).toEqual([]);
+  expect(connector.logins.size).toBe(0);
+
+  // Two people at one service, at the same time.
+  const of_mira = await start('github');
+  const mira = await late(
+    () => finish(of_mira),
+    async () => {
+      connector.person = 'sam';
+      expect((await finish(await start('github'))).state).toBe('connected');
+    },
+  );
+  expect(mira.state).toBe('connected');
+  expect(
+    accounts
+      .list()
+      .map(({ name, state }) => [name, state])
+      .sort(),
+  ).toEqual([
+    ['mira', 'active'],
+    ['sam', 'active'],
+  ]);
+
+  // The User signs in again while the Disconnect waits for the connector.
+  ended.length = 0;
+  connector.person = 'mira';
+  connector.after_list = async () => await finish(await start('github'));
+  const conflict = await call('DELETE', '/accounts/' + mira.account_id);
+  expect.soft(conflict.statusCode, 'newest sign-in').toBe(409);
+  expect.soft(conflict.json().error?.code, 'newest sign-in').toBe('revision_conflict');
+  expect(await login_of(mira.account_id)).toBe(`login-${made}`);
+  expect(ended).toEqual([]);
+
+  // A service without a name for the person: a sign-in to the same account in the list.
+  connector.person = '';
+  const { account_id } = (await connect()).json();
+  const again = () => connect({ account_id });
+  let newest: string | null = null;
+  const unnamed = await late(again, async () => {
+    await again();
+    newest = accounts.read(account_id).connector_id;
+  });
+  expect(unnamed.json()).toMatchObject({ account_id, state: 'active' });
+  expect(accounts.read(account_id).connector_id).toBe(newest);
+  const gone = await late(again, () => accounts.disconnect(account_id));
+  expect(gone.json().error.message).toBe(stays_away);
+
+  // The connector does not remove the older login. The check must not give it to the account.
+  connector.person = 'ada';
+  const ada = (await connect()).json().account_id as string;
+  const older = await late(connect, async () => {
+    await connect();
+    vi.spyOn(connector.logins, 'delete').mockImplementationOnce(() => {
+      throw new Error('The connector is away.');
+    });
+  });
+  expect(older.json()).toMatchObject({ account_id: ada, state: 'active' });
+  const of_ada = () => [...connector.logins.values()].filter(({ person }) => person === 'ada');
+  expect(of_ada()).toHaveLength(2);
+  connector.logins.delete(accounts.read(ada).connector_id!);
+  f.database.write((tx) =>
+    tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id=?", [ada]),
+  );
+  await accounts.check();
+  expect(accounts.read(ada).state).toBe('signed_out');
+  expect(of_ada()).toEqual([]);
+}
 
 // Risk: a chart script could pass the permissions, or a night run could wait for an answer that
 // nobody sees. The other tests call the service directly, not from the process of a script.

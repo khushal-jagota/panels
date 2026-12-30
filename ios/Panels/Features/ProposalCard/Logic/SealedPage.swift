@@ -67,7 +67,11 @@ struct SealedPage: Sendable {
     var withoutScripts = ""
 
     func frame(_ html: String, theme: Theme, holds: Holds, isClosed: Bool = false, films: [String] = []) -> String {
-        let media = films.isEmpty ? "" : "; media-src data: blob: " + (isClosed ? "" : "https: ") + films.joined(separator: " ")
+        let videos = films.filter { $0.contains("/page-films/") }
+        let pictures = films.filter { $0.contains("/page-pictures/") }
+        let sources = isClosed ? "data: blob: " : "data: blob: https: "
+        let media = (videos.isEmpty ? "" : "; media-src " + sources + videos.joined(separator: " "))
+            + (pictures.isEmpty ? "" : "; img-src " + sources + pictures.joined(separator: " "))
         let nonce = UUID().uuidString
         let mark = switch holds { case .part: " data-panels-parts"; case .design: " data-panels-design data-panels-parts"; case .page: " data-panels-page" }
         return "<!doctype html><html\(mark)><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(isClosed ? Self.closedPolicy(nonce) : Self.policy)\(media)\"><meta name=\"viewport\" content=\"width=device-width\">"
@@ -234,7 +238,7 @@ struct SealedPage: Sendable {
         let rule: [String: Any] = ["trigger": ["url-filter": isClosed ? "^[a-z]+://" : "^[a-z]+://([^/@]*@)?\(name)[.]?[:/]"], "action": ["type": "block"]]
         let exceptions: [[String: Any]] = films.map { film in
             let exact = film.replacingOccurrences(of: ".", with: "[.]")
-            return ["trigger": ["url-filter": "^\(exact)$", "url-filter-is-case-sensitive": true, "resource-type": ["media"]], "action": ["type": "ignore-previous-rules"]]
+            return ["trigger": ["url-filter": "^\(exact)$", "url-filter-is-case-sensitive": true, "resource-type": [film.contains("/page-pictures/") ? "image" : "media"]], "action": ["type": "ignore-previous-rules"]]
         }
         return String(decoding: try! JSONSerialization.data(withJSONObject: [rule] + exceptions), as: UTF8.self)
     }
@@ -246,6 +250,41 @@ struct SealedPage: Sendable {
     private static func isWeb(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
 
     // MARK: The app's own scripts
+
+    static let picturesInWindow = """
+    (() => {
+      if (window === top || parent !== top) return;
+      // WebKit sees the full height of an expanded card. Only the app knows which rows are visible.
+      const waiting = new Map();
+      for (const image of document.querySelectorAll('img[loading="lazy"]')) {
+        if (!image.src.includes("/files/page-pictures/") || image.complete || image.closest("picture")) continue;
+        if (image.getBoundingClientRect().top < 720) continue;
+        waiting.set(image, [image.src, image.srcset]);
+        image.removeAttribute("srcset");
+        image.removeAttribute("src");
+      }
+      if (!waiting.size) return;
+      let topEdge = 0, bottomEdge = 640;
+      const show = () => {
+        for (const [image, [src, srcset]] of waiting) {
+          const box = image.getBoundingClientRect();
+          if (box.bottom < topEdge - 80 || box.top > Math.min(innerHeight, bottomEdge) + 80) continue;
+          waiting.delete(image);
+          if (image.hasAttribute("src") || image.hasAttribute("srcset")) continue;
+          if (srcset) image.srcset = srcset;
+          image.src = src;
+        }
+      };
+      addEventListener("message", ({source, data}) => {
+        if (source !== parent || !Array.isArray(data?.panelsWindow)) return;
+        [topEdge, bottomEdge] = data.panelsWindow;
+        show();
+      });
+      addEventListener("scroll", show, true);
+      addEventListener("resize", show);
+      show();
+    })();
+    """
 
     /// Runs in our page, in the app's own script world, so no HTML on the card sees it or its
     /// door to the app.

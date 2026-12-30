@@ -1,7 +1,8 @@
 import { limited_text } from '../server/packages/logic/limits.ts';
 import type { Database } from './contracts.ts';
 
-const BODY_MAX_BYTES = 8 * 1024;
+/** The largest correct request is a long alert, with 3,919 bytes. */
+const BODY_MAX_BYTES = 4 * 1024;
 export const DAY_MS = 24 * 3600 * 1000;
 export const day_of = (now: number) => new Date(now).toISOString().slice(0, 10);
 
@@ -53,22 +54,40 @@ export async function json_body(request: Request): Promise<unknown> {
 export const is_whole = (value: unknown, least: number, most: number): value is number =>
   Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
 
-export const next_day_seconds = (now: number) => Math.ceil((DAY_MS - (now % DAY_MS)) / 1000);
-/** False when the total of this day is reached. A refused request does not count. */
+const next_day_seconds = (now: number) => Math.ceil((DAY_MS - (now % DAY_MS)) / 1000);
+export interface Count {
+  subject: string;
+  most: number;
+}
+/**
+ * Counts one request for the whole service and for its phone. Null means that it can go on. A
+ * refused request counts nowhere and writes nothing, so both checks are in one statement.
+ */
 export async function count_today(
   database: Database,
-  subject: string,
-  most: number,
   now: number,
-): Promise<boolean> {
+  service: Count,
+  phone: Count,
+): Promise<Response | null> {
+  const day = day_of(now);
+  const counts = JSON.stringify([service, phone]);
   const counted = await database
     .prepare(
-      `INSERT INTO counts(day, subject, total) VALUES(?, ?, 1)
-      ON CONFLICT(day, subject) DO UPDATE SET total = total + 1 WHERE total < ? RETURNING total`,
+      `INSERT INTO counts(day, subject, total)
+      SELECT ?, n.value->>'subject', 1 FROM json_each(?) n WHERE NOT EXISTS (
+        SELECT 1 FROM json_each(?) m JOIN counts c ON c.day = ? AND c.subject = m.value->>'subject'
+        WHERE c.total >= m.value->>'most')
+      ON CONFLICT(day, subject) DO UPDATE SET total = total + 1 RETURNING total`,
     )
-    .bind(day_of(now), subject, most)
+    .bind(day, counts, counts, day)
     .first();
-  return counted !== null;
+  if (counted) return null;
+  const service_is_full = await database
+    .prepare('SELECT 1 FROM counts WHERE day = ? AND subject = ? AND total >= ?')
+    .bind(day, service.subject, service.most)
+    .first();
+  const retry_after = next_day_seconds(now);
+  return service_is_full ? unavailable(retry_after) : answer(429, 'limit', { retry_after });
 }
 /** Takes back one count of this day. */
 export async function uncount_today(

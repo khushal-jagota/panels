@@ -14,6 +14,8 @@ const PORT = 8080;
 const ANSWER_MS = 9_000;
 const START_MS = 8_000;
 const READY_MS = 2_000;
+/** Each question needs processor time, and wrangler.jsonc limits it for the whole start. */
+const ASK_AGAIN_MS = 250;
 /** The first start loads the image. */
 const FIRST_ANSWER_MS = 10 * 60_000;
 const KEEP_MS = 6 * 3600 * 1000;
@@ -96,7 +98,7 @@ export abstract class ContainerHost {
         if (Date.now() > until) return this.give_up(error);
       }
       if (Date.now() > until) return this.give_up(new Error('The sender did not start.'));
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
     }
     await storage.put('waits_since', '');
     await container.setInactivityTimeout(KEEP_MS);

@@ -113,7 +113,7 @@ extension APIClient {
         for (marker, address) in urls {
             guard let film = URL(string: address), film.scheme == url.scheme, film.host() == url.host(), film.port == url.port,
                   film.user == nil, film.password == nil, film.query == nil, film.fragment == nil,
-                  film.path.wholeMatch(of: /\/files\/page-films\/[a-f0-9-]{36}\/[a-f0-9-]{36}/) != nil else { throw URLError(.badURL) }
+                  film.path.wholeMatch(of: /\/files\/page-(?:films|pictures)\/[a-f0-9-]{36}\/[a-f0-9-]{36}/) != nil else { throw URLError(.badURL) }
             page.text = page.text.replacingOccurrences(of: marker, with: address)
             page.films.append(address)
         }
