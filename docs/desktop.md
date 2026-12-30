@@ -15,9 +15,9 @@ node desktop/scripts/build_linux.mjs 0.0.1 desktop/dist/linux
 
 The command takes the app version, output directory and an optional minimum package version. It builds one Electron app with the web screens. It checks Node mode and `process.execve` in the packaged executable. It puts the same files in an unsigned DEB, RPM and `regular-staff.tar.gz`. The manual **Check Linux desktop packages** job compares all three and checks the menu file and Git dependencies. It publishes nothing. Keep Linux builds and desktop checks parallel to and independent of Mac and home releases.
 
-The build also writes `latest-linux.yml`. See [Linux update signatures](../ops/runbooks/linux-update-signing.md) for signing and verification. Both package formats use the same archive. The archive contains only ordinary files and directories under `./`. The reader verifies the download as it arrives, then reads it back and verifies the bytes that it lists and unpacks into a new directory. This build does not enable Linux updates.
+The build also writes `latest-linux.yml`. See [Linux update signatures](../ops/runbooks/linux-update-signing.md) for signing and verification. Both package formats use the same archive. The archive contains only ordinary files and directories under `./`. The reader verifies the download as it arrives, then reads it back and verifies the bytes that it lists and unpacks into a new directory. The empty public key list keeps Linux app updates off.
 
-The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require Git, unzip, tar, xdg-utils for browser links and libnotify for notifications. The RPM keeps Electron’s libraries private. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app updates the home independently. These packages have no Linux app updater.
+The system installs the starter under `/opt/regular-staff`. The menu runs its `start` script. Both packages require Git, unzip, tar, xdg-utils for browser links and libnotify for notifications. The RPM keeps Electron’s libraries private. The DEB supplies an AppArmor profile for the executable so Chromium can create user namespaces on Ubuntu. Keep the sandbox on. Package installation and removal leave account services, home data and the optional account protection alone. The Linux app updates the home independently.
 
 On first launch, setup checks for an existing home and starts the Linux download in the user cache. The app reads the port from the systemd user unit and checks numbered homes after a move. For a disabled home, the app links to the install command. It starts the existing home even if the app installed it. Setup checks the target and revision of the unpacked runtime before it starts a program. A new home uses the same installer and user services as the command. New machine packages supply Node. Only a legacy machine package without Node needs a system installation of Node.js 22.18 or later in the 22.x series.
 
@@ -233,6 +233,38 @@ It opens after a short rest on the link, and the next link follows faster. A pre
 ## App updates
 
 The desktop update controller owns the timing of checks, downloads, installation and restarts. It asks a package updater for a separate source for each offer check so that a check cannot replace the release an active download uses. On the Mac, the package updater verifies the ZIP and prepares the native installer. The controller requests a restart only after that handoff succeeds.
+
+### Linux launcher contract
+
+On Wayland, check the restored size and maximized state. The desktop chooses the position. On X11 and macOS the app also restores the saved position.
+
+The installed package owns the launcher. Newer copies must keep this contract. If a change needs a different launcher, set `minimumPackage` in the signed list. The app offers the download page when the installed package is too old.
+
+The menu and restarts use `/opt/regular-staff/start`. Neither the menu nor restart supplies arguments. The script ignores arguments, clears `NODE_OPTIONS` and runs the packaged Electron in Node mode. The launcher removes Node mode and replaces itself with the selected program. The package and each complete copy contain `regular-staff` and `release.json` with the app version and bridge number.
+
+The account database gives the home directory. Below it, `.local/share/regular-staff` and all update directories are private (0700, also with inherited setgid). The app checks the unpacked tree before the trial. The relative link `current` selects `versions/X.Y.Z`. The app unpacks into `versions/.installing`, tries a hidden bundled page with a fresh profile, then renames and flushes the tree. It saves the pending version before replacing the link in one step. A ready update gets a final check on Quit. In that case the next opening uses the selected app.
+
+The launcher and app replace `update.json` atomically. It has six required fields and one optional field.
+
+| Field | Meaning |
+| --- | --- |
+| good | Last copy to show its window, or null before the first success. |
+| previous | Earlier good copy kept for recovery, or null. |
+| refused | Highest rejected version, or null. |
+| trying | Selected version awaiting its first window, or null. |
+| starts | Starts without a window for that version, from zero to two. |
+| owner | Process number that must finish before the next start of a pending version, or null. |
+| timedOut | Optional version whose trial timed out or ended by signal once. A second such failure refuses that version. |
+
+The launcher locks the update directory with `flock` while it selects a copy. A second launch checks the record while it waits. Once the first window opens, the second start brings that window forward. If the old app still runs after 30 seconds, the launcher asks the person to close and reopen it. It starts nothing and does not count an attempt. If a copy has no success mark after 30 seconds, the launcher checks its process number, account and exact executable before it sends SIGTERM. It waits ten more seconds before it can send SIGKILL. It first checks the pending record and the same process details again, including the process start time.
+
+If a running copy cannot save its success mark, it retries every minute and at Quit. It handles SIGTERM as Quit. Only the installed package offers to remove saved copies.
+
+The hidden trial has a separate 30 second limit. A nonzero exit refuses the version immediately. A failure to create the process leaves it eligible for another try.
+
+A window clears the pending fields. After two starts without a window, the launcher selects the last good copy or the package. A newer package takes precedence. The app ignores offers at or below the running, packaged, good or refused version. The launcher uses the package and shows a warning if it cannot validate the saved state or the selected folder. Remove Saved Copies clears only saved app versions, the link and the record. Signature verification happens before extraction.
+
+### Mac packages
 
 Older versions look for `Panels.app` inside the update ZIP, so the ZIP keeps that name. The updater restarts the app at the old path. The app then renames itself to `Regular Staff.app` and reopens before it shows a window. The product name in `desktop/package.json` sets the new folder name, the Mac display name and the helper names. The app keeps its identifier and the `Panels` data folder, so the server address and saved screens stay in place.
 
