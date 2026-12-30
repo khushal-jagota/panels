@@ -56,8 +56,8 @@ and the app both test. A text that is too long is cut at a complete character.
 | --- | --- | --- |
 | `sent` | Done. | Done. |
 | `gone` | The home removes the phone, unless it registered after the time that Apple names. | The home removes the token. |
-| `limit` | Dropped. | Waits for `retry_after`. An end does not wait. |
-| `unavailable`, or no answer | Tried again for five minutes. | Waits for `retry_after`, or one minute. |
+| `limit` | Dropped. | Waits for `retry_after`. An end waits only when its own answer says so. |
+| `unavailable`, or no answer | Tried again for five minutes. | Waits for `retry_after`, or one minute. An end asks once and then waits too. |
 | `bad_request` | Dropped, with a line in the log. | An update waits for the next change of Review. An end is not sent again. |
 
 **The number of a card.** Each start has a number, `generation`, which is its time in milliseconds. The app shows only
