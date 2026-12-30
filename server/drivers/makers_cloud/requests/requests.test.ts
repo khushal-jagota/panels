@@ -280,6 +280,9 @@ test('a request cannot leave its table or its artifacts', async () => {
   await ask('file add page.html 2', ' two</p>', 3);
   await ask('file add page.html 2', ' 2</p>', 4);
   expect(readFileSync(join(artifacts, 'page.html'), 'utf8')).toBe('<p>One 2</p>');
+  await ask('file put page.html', 'New', 7);
+  expect(await ask('file add page.html 3', ' end', 8)).toContain('part 2 is missing');
+  expect(readFileSync(join(artifacts, 'page.html'), 'utf8')).toBe('New');
   await ask('ticket create', '{"title":"One", "title":"T\\u0077o"}', 6);
   expect(ran.splice(0).map(({ input }) => input)).toEqual(['{"title":"Two"}']);
   symlinkSync(join(root, 'chat'), join(artifacts, 'out'));

@@ -37,6 +37,7 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 - Stop with Claude stops the effects and not the work. The open requests do not run, but Claude works until its turn ends. The next message waits for that.
 - An answer of Claude can take up to 3 minutes more to arrive in a turn of more than 10 minutes. After each 30 minutes, the chat shows the link to the session, and the program asks for the answer. It takes a late answer.
 - The Worker starts from the default branch of the project. If the Ticket has a starting branch, the Worker gets it first.
+- A new first part of a file replaces all old parts. Add each next part in order.
 - Files go as text, at most 200 KB for all results of one message. Pictures and other files do not go in or out.
 - The Worker can push with the link between the maker and GitHub. Regular Staff does not ask there, because it does not see that push.
 
