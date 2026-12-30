@@ -81,6 +81,7 @@ import { pageMayUse } from './page_permissions';
 import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
+import { captureMenuItem, installCapture } from './capture';
 import { isScreensDocument, observeScreenStart } from './screens/observer';
 import { reporter, startWorkspace, workspace } from './failures/report';
 import { endNetLog, selectFailureLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
@@ -1015,6 +1016,7 @@ function applicationMenu(): Menu {
               { type: 'separator' },
               changeServer,
               retryScreens,
+              captureMenuItem(),
               netLogSwitch,
               { type: 'separator' },
               { role: 'services' },
@@ -1144,6 +1146,7 @@ const started = app.whenReady().then(async () => {
     },
   });
   answerBridgeCalls();
+  installCapture(() => modal ? null : mainWindow);
   Menu.setApplicationMenu(applicationMenu());
   // Dock activation and a direct second launch share the closed-window route.
   // It starts with the first window. On macOS the start itself is an activation.

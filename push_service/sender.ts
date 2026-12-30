@@ -3,10 +3,10 @@
  * connections to Apple and holds the key in memory. The front starts it from this text, so it
  * imports nothing except Node and types.
  */
-import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
+import { createHmac, createPrivateKey, randomBytes, sign, type KeyObject } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { connect, type ClientHttp2Session } from 'node:http2';
-import type { AppleAnswer, AppleRequest, SenderHealth } from './contracts.ts';
+import type { AppleAnswer, AppleRequest, Networks, SenderHealth } from './contracts.ts';
 
 const APPLE = 'https://api.push.apple.com';
 const MINUTE_MS = 60_000;
@@ -21,6 +21,19 @@ const WINDOW_MINUTES = 15;
 const OPEN_PROOFS = 10;
 /** Apple's answers about one phone. A person can cause them with a false token of a card. */
 const WRONG_TOKEN = ['BadDeviceToken', 'DeviceTokenNotForTopic'];
+/**
+ * After this many refused proofs in an hour, a network can ask once in each `every_ms`. A wide network
+ * can be a mobile company with many people.
+ */
+const NEAR = { refused: 3, every_ms: 10 * MINUTE_MS };
+const WIDE = { refused: 30, every_ms: MINUTE_MS };
+/** After this many refused proofs of all networks in ten minutes, Apple gets only some each minute. */
+const ALL_REFUSED = 20;
+const ALL_EACH_MINUTE = 10;
+/** With the check of each minute, nothing about a network stays longer than one hour. */
+const REMEMBER_MS = 59 * MINUTE_MS;
+const REOPEN_LEAST_MS = 1000;
+const REOPEN_MOST_MS = 5 * MINUTE_MS;
 const NO_PHONE = '0'.repeat(64);
 
 export interface SignInKey {
@@ -66,16 +79,37 @@ class Connection {
   private readonly origin: string;
   private readonly sign_in: SignIn;
   private readonly answer_ms: number;
-  constructor(origin: string, sign_in: SignIn, answer_ms: number) {
+  private readonly clock: () => number;
+  private reopen_ms = REOPEN_LEAST_MS;
+  private reopen_at = 0;
+  constructor(origin: string, sign_in: SignIn, answer_ms: number, clock: () => number) {
     this.origin = origin;
     this.sign_in = sign_in;
     this.answer_ms = answer_ms;
+    this.clock = clock;
+  }
+  /** Each lost connection without a good answer doubles this. Only proofs wait for it. */
+  reopen_in(): number {
+    return Math.max(0, this.reopen_at - this.clock());
   }
   private open(): ClientHttp2Session {
     if (this.session && !this.session.closed && !this.session.destroyed) return this.session;
     const session = connect(this.origin);
     session.on('error', () => session.destroy());
-    session.on('goaway', () => session.close());
+    let lost = false;
+    const lose = () => {
+      // Our own change of the connection is no loss, and each connection is lost only once.
+      if (lost || this.session !== session) return;
+      lost = true;
+      this.reopen_at = this.clock() + this.reopen_ms;
+      this.reopen_ms = Math.min(this.reopen_ms * 2, REOPEN_MOST_MS);
+    };
+    session.on('goaway', () => {
+      // It closes only after its last answer, and a new proof can come before that.
+      lose();
+      session.close();
+    });
+    session.on('close', lose);
     this.session = session;
     return session;
   }
@@ -124,6 +158,7 @@ class Connection {
       stream.on('close', () => {
         clearTimeout(timer);
         if (!status) return none('NoConnection');
+        if (status === 200) this.reopen_ms = REOPEN_LEAST_MS;
         let detail: { reason?: unknown; timestamp?: unknown } = {};
         try {
           detail = JSON.parse(text) ?? {};
@@ -167,7 +202,61 @@ class Results {
   }
 }
 
+/** Apple slows down a sender that asks about many false tokens. A network is only a hash in memory. */
+class RefusedProofs {
+  private readonly secret = randomBytes(32);
+  private readonly networks = new Map<string, { refused: number[]; next_at: number }>();
+  private refused: number[] = [];
+  private asked: number[] = [];
+  private rules({ near, wide }: Networks) {
+    const hash = (text: string) => createHmac('sha256', this.secret).update(text).digest('hex');
+    return [
+      { ...NEAR, name: hash(`near ${near}`) },
+      ...(wide === null ? [] : [{ ...WIDE, name: hash(`wide ${wide}`) }]),
+    ];
+  }
+  forget(now: number): void {
+    const since = (ms: number) => (at: number) => now - at < ms;
+    this.refused = this.refused.filter(since(10 * MINUTE_MS));
+    this.asked = this.asked.filter(since(MINUTE_MS));
+    for (const [name, network] of this.networks) {
+      network.refused = network.refused.filter(since(REMEMBER_MS));
+      if (!network.refused.length) this.networks.delete(name);
+    }
+  }
+  /** Seconds to wait. Zero means that this network can ask now, and it counts as asked. */
+  wait(networks: Networks, now: number): number {
+    this.forget(now);
+    const rules = this.rules(networks);
+    const waits = rules.map(({ name, refused }) => {
+      const network = this.networks.get(name);
+      return network && network.refused.length >= refused ? network.next_at - now : 0;
+    });
+    const wait = Math.max(...waits);
+    if (wait > 0) return Math.ceil(wait / 1000);
+    // Two to five minutes, so that they do not all come back together.
+    if (this.refused.length >= ALL_REFUSED && this.asked.length >= ALL_EACH_MINUTE)
+      return 120 + Math.floor(Math.random() * 180);
+    this.asked.push(now);
+    for (const { name, every_ms } of rules) {
+      const network = this.networks.get(name);
+      if (network) network.next_at = now + every_ms;
+    }
+    return 0;
+  }
+  add(networks: Networks, now: number): void {
+    this.refused.push(now);
+    for (const { name, every_ms } of this.rules(networks)) {
+      const network = this.networks.get(name) ?? { refused: [], next_at: 0 };
+      network.refused.push(now);
+      network.next_at = now + every_ms;
+      this.networks.set(name, network);
+    }
+  }
+}
+
 class Sender {
+  private readonly refused_proofs = new RefusedProofs();
   private readonly results = new Results();
   /** Null without a usable key. */
   private readonly messages: Connection | null = null;
@@ -182,15 +271,16 @@ class Sender {
     try {
       const sign_in = new SignIn(JSON.parse(key));
       sign_in.current(clock());
-      this.messages = new Connection(apple, sign_in, answer_ms);
-      this.tests = new Connection(apple, sign_in, answer_ms);
-      this.proofs = new Connection(apple, sign_in, answer_ms);
+      this.messages = new Connection(apple, sign_in, answer_ms, clock);
+      this.tests = new Connection(apple, sign_in, answer_ms, clock);
+      this.proofs = new Connection(apple, sign_in, answer_ms, clock);
     } catch {
       // Say nothing about the content. Health shows NoKey.
       console.warn('The Apple key is missing or has the wrong form.');
     }
   }
   check(): void {
+    this.refused_proofs.forget(this.clock());
     this.messages?.check();
     this.tests?.check();
     this.proofs?.check();
@@ -217,10 +307,22 @@ class Sender {
       return { status: 0, reason: 'TooManyProofs', dead_at: null };
     this.open_proofs += 1;
     try {
-      return await this.ask(this.proofs, request);
+      const answer = await this.ask(this.proofs, request);
+      if (request.networks && WRONG_TOKEN.includes(answer.reason ?? ''))
+        this.refused_proofs.add(request.networks, this.clock());
+      return answer;
     } finally {
       this.open_proofs -= 1;
     }
+  }
+  /** Seconds that a proof must wait. The front asks before it counts the proof. */
+  async proof_wait(networks: Networks): Promise<number> {
+    const reopen_ms = this.proofs?.reopen_in() ?? 0;
+    if (reopen_ms > REOPEN_LEAST_MS) return Math.ceil(reopen_ms / 1000);
+    const wait = this.refused_proofs.wait(networks, this.clock());
+    // One lost connection is normal, so the phone does not hear of it.
+    if (!wait && reopen_ms) await new Promise((resolve) => setTimeout(resolve, reopen_ms));
+    return wait;
   }
   private async test(topics: string[]): Promise<Record<string, string>> {
     const answers = topics.map(async (topic) => {
@@ -268,6 +370,8 @@ export function serve(
     try {
       let result: object = {};
       if (request.url === '/send') result = await sender.send(await json_of(request));
+      else if (request.url === '/proof-wait')
+        result = { wait: await sender.proof_wait(await json_of(request)) };
       else if (request.url === '/health') result = await sender.health(await json_of(request));
       else if (request.url !== '/ready') response.statusCode = 404;
       response.setHeader('content-type', 'application/json');

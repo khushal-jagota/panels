@@ -85,57 +85,37 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertEqual(SealedPage.Message(["kind": "picture", "at": 1]), .picture(1))
     }
 
-    func testOpensOnlyTheLinksThatItMay() {
-        let home = URL(string: "https://panels.test")!, file = "/files/tickets/t_1/artifacts/a.html", site = "https://example.com/a"
-        let refused = [
-            "/files/tickets/t_2/artifacts/a.html": "https://panels.test/files/tickets/t_2/artifacts/a.html",
-            "//panels.test/": "https://panels.test/", "javascript:alert(1)": "javascript:alert(1)",
-            "http://panels.test/#/review": "http://panels.test/#/review", "https://panels.test:8443/": "https://panels.test:8443/",
-            "https://panels.test./#/review": "https://panels.test./#/review", "https://PANELS.test.:1/api/x": "https://panels.test.:1/api/x",
-            "data:text/html,x": "data:text/html,x", "panels://x": "panels://x", "/files/../#/review": "https://panels.test/#/review",
-            "/api/tickets/t_1": "https://panels.test/api/tickets/t_1",
-        ]
-        func open(_ written: String, _ whole: String, _ files: Set<String>, inPart: Bool = false) -> String? {
-            SealedPage.target(of: .init(written: written, whole: URL(string: whole)!, inPart: inPart), home: home, files: files)?.absoluteString
+    func testARealPressOpensWebLinksWithoutChangingWhatThePageCanLoad() {
+        let home = URL(string: "https://panels.test")!, site = "https://example.com/a"
+        let whole = "https://panels.test/files/tickets/t_1/artifacts/a.html"
+        func press(_ url: String, direct: Bool) -> SealedPage.Message? {
+            SealedPage.Message(["kind": "link", "whole": url, "direct": direct])
         }
-        let named = Set(refused.keys).subtracting(["/files/tickets/t_2/artifacts/a.html"]).union([file, site])
-        for files in [[], named] {
-            XCTAssertEqual(open(site, site, files), site)
-            for (written, whole) in refused { XCTAssertNil(open(written, whole, files), written) }
+        for address in [site, whole, "https://panels.test:8443/", "https://panels.test/#/review", "http://panels.test/"] {
+            XCTAssertEqual(press(address, direct: true), .link(URL(string: address)!))
+            XCTAssertNil(press(address, direct: false))
         }
-        let whole = "https://panels.test" + file
-        XCTAssertNil(open(file, whole, []))
-        XCTAssertEqual(open(file, whole, named), whole)
-        XCTAssertNil(open(file, whole, named, inPart: true))
-        let odd = "https://panels.test.:8443\(file)?v=1#x"
-        XCTAssertEqual(open(odd, odd, [odd]), whole + "?v=1#x")
+        for address in ["javascript:alert(1)", "data:text/html,x", "panels://x"] {
+            XCTAssertNil(press(address, direct: true))
+        }
         func loads(_ address: String, main: Bool) -> Bool { SealedPage.mayLoad(URL(string: address), inMainFrame: main, home: home) }
         XCTAssertEqual(["about:blank", site, whole].map { loads($0, main: true) }, [true, false, false])
         XCTAssertEqual(["about:srcdoc", "about:srcdoc#two", site, whole, "https://panels.test.:1/", "http://example.com", "file:///etc/hosts"].map { loads($0, main: false) },
                        [true, true, true, false, false, false, false])
     }
 
-    /// Risk: HTML of an agent opens the setup or a file, or opens a page without a touch on the link.
-    func testALinkInHTMLOpensOnlyPagesThatShowThemselves() {
-        let home = URL(string: "https://panels.test")!
-        func page(_ written: String, inPart: Bool = false, direct: Any = true) -> SealedPage.RegularStaffPage? {
-            let whole = URL(string: written, relativeTo: home)!.absoluteString
-            guard case .link(let link)? = SealedPage.Message(["kind": "link", "written": written, "whole": whole, "inPart": inPart, "direct": direct]) else { return nil }
-            return SealedPage.regularStaffPage(of: link, home: home)
-        }
-        for (written, hash) in ["#/workspace/t_1": "/workspace/t_1", "/#/workspace/manager/m_1": "/workspace/manager/m_1", "https://panels.test/?updated=1#/review": "/review",
-                                "#/ticket/t_1": "/workspace/t_1", "#/workspace/chief-of-staff": "/workspace/chief-of-staff", "#/review?ticket=t_1": "/review?ticket=t_1",
-                                "#/settings": "/settings", "#/settings/usage": "/settings"] {
-            XCTAssertEqual(page(written), .opens(URL(string: "https://panels.test/#" + hash)!), written)
-            XCTAssertNil(page(written, inPart: true), written)
-            XCTAssertNil(page(written, direct: false), written)
-        }
-        XCTAssertEqual(["#/workspace", "#/board"].map { page($0) }, [.onlyOnTheWeb, .onlyOnTheWeb])
-        for refused in ["#/setup/agents?machine=m_1", "/#//setup/agents?machine=m_1", "https://panels.test/#/setup", "#/nothing", "#part", "/api/x#/review",
-                        "#/preview?source=ticket&ticket=t_1&path=artifacts/a.html", "#/workspace/t_abcd2345?source=ticket&ticket=t_abcd2345&path=artifacts/a.html",
-                        "http://panels.test/#/review", "https://panels.test:8443/#/review", "https://panels.test./#/review", "https://example.com/#/review"] {
-            XCTAssertNil(page(refused), refused)
-        }
+    /// A held press can outlast a timer. Only the latest height counts when the finger lifts.
+    @MainActor func testCardKeepsItsPlaceUntilRelease() {
+        let frame = SealedFrame(page: SealedPage(baseCSS: "", script: ""), home: URL(string: "https://panels.test")!)
+        frame.hear(.height(260))
+        frame.touch(true)
+        frame.hear(.height(120))
+        frame.hear(.height(170))
+        XCTAssertEqual(frame.placeHeight, 260)
+        frame.touch(false)
+        XCTAssertEqual(frame.placeHeight, 170)
+        frame.hear(.height(100))
+        XCTAssertEqual(frame.placeHeight, 100)
     }
 
     /// Risk: HTML of an agent presses a button that its page did not save, or one with other words.
@@ -241,6 +221,56 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertEqual(said.text(after: .init(name: "Size", value: "L", words: "l"), named: ""), "Answers:\n- Size: L")
         XCTAssertNil(said.text(after: .init(name: "Size", value: "S", words: "Small"), named: "Pick"))
         KeptAnswers.shared.forget(page.scope)
+
+        // The last step creates all five fields. A script cannot offer the draft or send it.
+        let home = URL(string: "https://panels.test")!
+        let steps = ChatPages()
+        let final = steps.page(link, home: home, in: SealedPage(baseCSS: "", script: ours))
+        final.answersTo = (.chief, APIClient(baseURL: home))
+        final.frame.answersScope = final.scope
+        final.place = .onScreen
+        let question = """
+        <form data-answers><button>Review answers</button></form>
+        <script>
+        addEventListener("message", event => {
+          if (event.source !== parent || event.data?.panels !== "fill") return;
+          const form = document.querySelector("form");
+          for (let i = 1; i <= 5; i++) {
+            const field = document.createElement("input");
+            field.type = "hidden"; field.name = "Reply " + i; field.value = "Keep";
+            form.append(field);
+          }
+          form.querySelector("button").click();
+          form.requestSubmit(form.querySelector("button"));
+          parent.postMessage({kind: "review", review: true}, "*");
+        });
+        </script>
+        """
+        let last = Task { try? await final.frame.run(title: "Replies", holds: .page, theme: .init(isDark: false, colors: [:])) { .init(text: question) } }
+        defer { last.cancel(); KeptAnswers.shared.forget(final.scope) }
+        for _ in 0..<200 where final.frame.answersKind == nil || KeptAnswers.shared.summary(final.scope).count != 5 {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual(final.frame.answersKind, .review)
+        XCTAssertFalse(final.frame.offersForm)
+        XCTAssertEqual(steps.replyRequest, 0)
+        let chat = AnswersScope(server: final.scope.server, owner: .chief, conversationID: link.file.conversation)
+        func reply() -> ReplyAnswers { steps.reply(in: chat, conversationID: link.file.conversation) }
+        XCTAssertTrue(reply().tiles.isEmpty)
+        final.frame.hear(.review)
+        XCTAssertTrue(final.frame.offersForm)
+        XCTAssertEqual(steps.replyRequest, 1)
+        XCTAssertEqual(reply().pages.first?.fields.count, 5)
+        reply().tiles.first?.remove()
+        XCTAssertTrue(reply().tiles.isEmpty)
+        final.frame.hear(.review)
+        XCTAssertEqual(reply().pages.count, 1)
+        final.frame.hear(.interaction(edited: true))
+        XCTAssertFalse(final.frame.offersForm)
+        final.frame.lockedAnswers = []
+        final.frame.hear(.review)
+        XCTAssertFalse(final.frame.offersForm)
+        XCTAssertEqual(steps.replyRequest, 2)
     }
 
     /// Risk: a script of an agent that asks first runs on the phone, or its form does not reach the agent.
@@ -313,7 +343,7 @@ final class ProposalCardTests: XCTestCase {
         async let early = files.html(address)
         let both = try await [shown, early], again = try await files.html(address)
         XCTAssertEqual(both + [again], Array(repeating: FiledHTML(text: "<p>é</p>", access: "1"), count: 3))
-        XCTAssertEqual(CardFileStub.asked.withLock { $0 }, ["0", "4", "8"].map { "\(address)?panels_file_part=\($0)" })
+        XCTAssertEqual(CardFileStub.asked.withLock { $0 }, ["0", "4", "8"].map { "\(address)?page_films=1&panels_file_part=\($0)" })
         do { _ = try await files.html("//example.com/files/a.html"); XCTFail("A card names only files of its home") } catch {}
         // The program of its agent asks first now. The kept HTML is closed, also before the home can say so.
         func modes(_ version: String, asks: Bool) async { await PageAccess.shared.hear(.init(asksFirst: asks, version: version), server: server) }
@@ -347,7 +377,7 @@ private final class CardFileStub: URLProtocol, @unchecked Sendable {
         var answer = url.path == AgentsAskFirst.resource.key ? #"{"asks_first":false,"version":"1"}"# : "{}"
         if url.path.hasPrefix("/files/") {
             Self.asked.withLock { $0.append(url.absoluteString.components(separatedBy: ".invalid")[1]) }
-            let all = Data("<p>é</p>".utf8), from = Int(url.query!.split(separator: "=")[1])!
+            let all = Data("<p>é</p>".utf8), from = Int(URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "panels_file_part" }!.value!)!
             // The first piece ends inside the letter.
             answer = #"{"base64":"\#(all[from..<min(from + 4, all.count)].base64EncodedString())","size":\#(all.count),"version":"1"\#(home == .closes ? #","closed":true"# : "")}"#
         }

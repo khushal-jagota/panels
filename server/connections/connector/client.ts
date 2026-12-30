@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
-import type { ToolEffect } from '../../shared/connections.ts';
+import { disabled_google_api } from './google_api.ts';
+import type { DisabledGoogleApi, ToolEffect } from '../../shared/connections.ts';
 import { check_request, check_tools } from './checks.ts';
 import { tool_effect } from './tool_effect.ts';
 import { NO_ANSWER, NO_ANSWER_MESSAGE } from '../contracts.ts';
@@ -32,6 +33,7 @@ export interface SignInRequest {
   expiresAt: string;
 }
 export interface ConnectorFailure {
+  google_api?: DisabledGoogleApi;
   ok: false;
   code: string;
   message: string;
@@ -100,6 +102,14 @@ export function login_state(outcome: ConnectorOutcome): 'works' | 'dead' | 'unsu
   if (LOGIN_IS_DEAD.has(outcome.code)) return 'dead';
   // A service at its own address has no code for this.
   if (outcome.status === 401) return 'unsure';
+  if (
+    outcome.google_api ||
+    (outcome.status === 403 &&
+      /insufficient (?:authentication )?(?:scopes?|permissions?)|rejected the endpoint scope|does not have sufficient permissions/i.test(
+        outcome.message,
+      ))
+  )
+    return 'works';
   return LOGIN_CAN_BE_DEAD.has(outcome.code) ? 'unsure' : 'works';
 }
 
@@ -215,8 +225,10 @@ export class ConnectorClient {
   ): Promise<ConnectorOutcome> {
     // An MCP server can have a tool of its own whose name looks like a check.
     const check = is_mcp ? null : check_request(service, tool, input);
-    if (check) return outcome(await this.request('POST', check.path, check.body, { login }));
+    if (check)
+      return outcome(service, await this.request('POST', check.path, check.body, { login }));
     return outcome(
+      service,
       await this.request(
         'POST',
         '/v1/actions/' + encodeURIComponent(`${service}.${tool}`),
@@ -229,7 +241,7 @@ export class ConnectorClient {
     const answer = await this.request('POST', '/v1/proxy/' + encodeURIComponent(service), input, {
       login,
     });
-    const given = outcome(answer);
+    const given = outcome(service, answer);
     return !given.ok && answer.refusal === null && OTHER_WAY_IN.test(given.message)
       ? { ...given, code: DIRECT_NEEDS_OTHER_WAY }
       : given;
@@ -240,6 +252,7 @@ export class ConnectorClient {
    */
   async renew(service: string, login: string, expires_at: number): Promise<ConnectorOutcome> {
     return outcome(
+      service,
       await this.request(
         'POST',
         '/v1/proxy/' + encodeURIComponent(service),
@@ -384,13 +397,10 @@ const is_unclear_status = (status: number): boolean =>
   status >= 500 || status === 408 || status === 499;
 const is_refusal = (status: unknown): boolean =>
   typeof status === 'number' && status >= 400 && status < 500;
-function outcome({
-  status,
-  value,
-  refusal,
-  unanswered,
-  address_refused,
-}: ConnectorValue): ConnectorOutcome {
+function outcome(
+  service: string,
+  { status, value, refusal, unanswered, address_refused }: ConnectorValue,
+): ConnectorOutcome {
   const record = is_record(value) ? value : {};
   if (address_refused)
     return {
@@ -418,12 +428,20 @@ function outcome({
       unclear: true,
     };
   const code = String(record.errorCode ?? 'unknown');
+  const google_api =
+    (code === 'authorization_failed' || code === 'trigger_connection_error') &&
+    (refusal?.status ?? status) === 403
+      ? disabled_google_api(service, message)
+      : undefined;
   const details = is_record(record.data) ? record.data : {};
   const headers = is_record(details.headers) ? details.headers : {};
   return {
     ok: false,
     code,
-    message,
+    ...(google_api && { google_api }),
+    message: google_api
+      ? `${google_api.name} is off in this Google project. ${google_api.address ? 'Open ' + google_api.address : 'Open the API in Google Cloud Console'}. Press Enable, wait a few minutes, then try again.`
+      : message,
     status: refusal?.status ?? null,
     retry_after: refusal?.retry_after ?? null,
     link: typeof headers.link === 'string' ? headers.link : null,

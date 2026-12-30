@@ -14,8 +14,8 @@ For ChatGPT, the home keeps the lasting part and renews it, and a machine gets o
 - `offers()` lists the agents that have a sign-in, with their models. It leaves out an agent whose service does not answer. If a company gives no list for a key, this is "Auto" and the models that the agent lists on another machine. It fails if no service answers.
 - `material(backend_key, machine_id)` gives a marked machine the token of an agent that works there, and says in how many milliseconds it ends and when a newer one exists. See [Which agents a machine can ask for](#which-agents-a-machine-can-ask-for).
 - `list()` shows each sign-in without a secret: `signed_in`, `ended` or `none`, the account, and the number of open tasks on marked machines. It also gives what a screen needs to ask for one: the kind (`address` or `key`), the company, the page of the key, who pays, and the end. If no page of the company says who pays, that is null, and no screen guesses it. `agents` names all agents that use the same sign-in, so a screen shows one row for them. `problem` says why nobody can sign in now, for example because the home does not have the program of the agent.
-- `start` gives the page to open. `finish` takes the address where the browser ended. It accepts only an answer to the newest `start`. `sign_out` is refused while tasks use the sign-in.
-- `save_key(backend_key, key)` tests a key and keeps it. If the company refuses the key or does not answer, the home saves nothing.
+- `start` gives the page to open. `finish` takes the address where the browser ended. It accepts only an answer to the newest `start`. A newer `start` or a `sign_out` also counts while the company still answers an older `finish`, which then saves nothing. `sign_out` is refused while tasks use the sign-in.
+- `save_key(backend_key, key)` tests a key and keeps it. If the company refuses the key or does not answer, the home saves nothing. If the person gives a newer key or signs out during the test, the older key is not saved.
 
 A person uses `panels agent-sign-in start codex`, and then `panels agent-sign-in finish codex`. For a key, the command is `panels agent-sign-in key claude`, with the key on stdin. Only the User and The Boss can do this. If the browser runs on the home, the answer comes by itself: the home listens on `127.0.0.1:1455` while a sign-in is open, for 10 minutes at most. On another device the browser ends on a page that does not open. Then the person copies the address of that page. The routes are in `server/agent_sign_ins/routes.ts`.
 
@@ -51,6 +51,7 @@ When the server stops, it starts no renewal. It waits up to 10 seconds for a ren
 - If OpenAI does not answer, the home gives the present token until its end. The sign-in stays.
 - If OpenAI says that the sign-in is used up, the home does not try again. The state is `ended`, and a person must sign in again. This also happens after a restore of an old backup, or if the key of Connections is lost.
 - A lasting sign-in ends after 30 days without use, so the home renews it each day.
+- If a newer sign-in replaces one that OpenAI still answers, the home drops the older tokens and does not revoke them. We do not know if a revoke also ends the newer sign-in of the same account.
 
 ### A key
 
@@ -79,7 +80,7 @@ OpenAI lets a person use the ChatGPT plan only in the application that the perso
 - No backup and no move of the home takes this folder. After a move, the person signs in again.
 - The program renews the token. One program at a time works in the folder, so all that ask share one renewal. A renewal uses no model.
 - If the program fails, the home gives the present token until its end, and tries again after 30 seconds. No program says if OpenAI refused the sign-in. So the state is `ended` when a program did not renew for 15 minutes and OpenAI answers.
-- A new sign-in works in `<agent>.next` and replaces the old one only when it is complete.
+- A new sign-in works in `<agent>.next` and replaces the old one only when it is complete. A newer `start` or a `sign_out` ends an older one first, also if the person already approved it.
 - `finish` opens the address where the browser ended, because the program waits there for it.
 - `sign_out` runs the sign-out of the program and then removes the folder. A machine can hold the present token in memory until that token ends, one hour at most. Panels does not tell OpenAI. A person ends the access at OpenAI in ChatGPT, in Settings > Security and login > Sign in with ChatGPT ([OpenAI's page](https://learn.chatgpt.com/docs/sign-in-with-chatgpt), read on 25 December 2026).
 - The output of the program can hold the lasting sign-in, so no log and no error has it.

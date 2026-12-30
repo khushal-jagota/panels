@@ -45,6 +45,7 @@ struct ReviewMessageCard: View {
             }
         } dock: {
             ReviewMessageDock(item: item, isActive: isActive, decision: decision, actions: actions, onSkip: nil, onResolve: onResolve)
+                .id(ObjectIdentifier(pages))
         }
         .environment(\.pageReply, .review(item, isActive, decision, actions, onResolve))
         .modifier(ProseLinkNavigation(dock: .reviewMessage(itemID: item.id)))
@@ -138,7 +139,7 @@ struct ReviewMessageDock: View {
                                      }, replySendError: decision.sendError,
                                      undelivered: back?.sign(draft: draft, attachments: attachments),
                                      triesAgain: back?.triesAgain(draft: draft, attachments: attachments) == true,
-                                     actUndelivered: act, onCaptureChanged: { actions.capturing = $0 })
+                                     actUndelivered: act, onCaptureChanged: { actions.capturing = $0; decision.pages.recording = $0 })
                     .disabled(!decision.loaded || decision.messages.isEmpty || decision.busy || actions.finished
                               || decision.accepted || ended != nil)
                     .opacity(ended == nil ? 1 : 0.5)
@@ -146,7 +147,7 @@ struct ReviewMessageDock: View {
                     skipButton
                     Button("Mark read") { actions.markReadWithFeedback(decision, onResolve: onResolve) }
                         .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("review.markRead")
-                        .disabled(!markReadAllowed || decision.markReadThrough == 0 || decision.busy || actions.capturing || actions.finished)
+                        .disabled(!markReadAllowed || decision.holdsDraft || decision.markReadThrough == 0 || decision.busy || actions.capturing || actions.finished)
                 }
             } else {
                 ReviewDecisionRow { skipButton }
@@ -195,7 +196,7 @@ private struct ReviewMessageContent: View {
     @Environment(AppStore.self) private var store
     var body: some View {
         let pieces = message.pieces
-        PicturedMessage(source: .init(pieces: pieces.map { .init(piece: $0.piece, text: $0.text, fileName: $0.fileName, storedFileId: $0.storedFileId, mediaType: $0.mediaType) },
+        PicturedMessage(source: .init(pieces: pieces.map { .init(piece: $0.piece, text: $0.text, fileName: $0.fileName, storedFileId: $0.storedFileId, caption: $0.caption, mediaType: $0.mediaType) },
                                       conversationID: conversationID, baseURL: store.baseURL),
                         textSize: .conversation, spacing: RegularStaffTheme.Space.md, bleed: 16,
                         livePages: .init(pages: pages, conversationID: conversationID, sequence: message.sequence, owner: owner)) { index in

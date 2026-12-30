@@ -140,7 +140,7 @@
           {#each part.inside as one, at (at)}
             {#if one.part === "words"}{@render words(one)}{#if footer && one === lastWords}{@render footer()}{/if}
             {:else if one.part === "small"}
-              <div class="small-html" style:min-width={`min(${one.width}px, 100%)`}>
+              <div class="small-html" style:contain-intrinsic-inline-size={`${one.width}px`}>
                 <ChatPage page={one.page} {conversationId} message={pages} small onlarge={() => widths.set(one.page.place, null)} />
               </div>
             {:else}<ChatPageComing />{/if}
@@ -178,6 +178,7 @@
   .message-words:has(> .small-html) { position: relative; }
   .widest { width: 100vw; }
   /* The bubble is as wide as its words or as this HTML needs, and the HTML fills it. */
+  /* Give a fit-content bubble the measured width even before its percentage widths resolve. */
   .small-html { contain: inline-size; margin-block: 10px; }
   .small-html:first-child { margin-top: 2px; }
   .small-html:last-child { margin-bottom: 2px; }

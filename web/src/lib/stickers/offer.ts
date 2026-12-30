@@ -1,3 +1,4 @@
+import { visit } from "../pageMove/visit";
 import { settingsHref } from "../settings/address";
 import { sidebarRequests, type SidebarCard } from "../sidebarCards";
 
@@ -26,7 +27,7 @@ export function offerStickers(managers: readonly { created_at: number }[], dismi
   if (left === 0) return;
   const card: SidebarCard = {
     id: ID, kind: "offer", size: "medium", picture: "stickers", title: "Your staff, on real stickers", action: "Pick five",
-    press: () => { dismiss(card); window.location.hash = settingsHref("stickers"); },
+    press: () => { dismiss(card); visit(settingsHref("stickers")); },
   };
   sidebarRequests.update((requests) => ({ ...requests, [ID]: card }));
   setTimeout(() => sidebarRequests.update(({ [ID]: _, ...others }) => others), left);

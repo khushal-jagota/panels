@@ -10,7 +10,7 @@
   import AvatarTrigger from "../avatars/AvatarTrigger.svelte";
   import type { RecapTimes } from "../../lib/pageHeader/contracts";
 
-  let { owner, name, machineId, place, stateFact = null, settled = false, archived = false, recap, recapArrives = false, title }: {
+  let { owner, name, machineId, place, stateFact = null, settled = false, archived = false, recap, title }: {
     owner: Extract<WorkMoveOwner, { kind: "manager" | "chief" }>;
     name: string;
     machineId?: string;
@@ -19,7 +19,6 @@
     settled?: boolean;
     archived?: boolean;
     recap?: { text: string } & RecapTimes;
-    recapArrives?: boolean;
     title: Snippet;
   } = $props();
 
@@ -37,7 +36,7 @@
     </PageLine>
   {/snippet}
   {#if recap}
-    <div class:page-arrives={recapArrives}>
+    <div>
     <PageRecap kind={owner.kind} id={owner.kind === "chief" ? "chief" : owner.id} recap={recap.text} times={recap} canAsk={!archived}>
       {#snippet outcomes()}{#if shownError}<ErrorLine error={shownError} />{/if}{/snippet}
     </PageRecap>

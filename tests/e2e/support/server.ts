@@ -25,6 +25,7 @@ export interface ServerOptions {
 }
 
 export interface ServerHandle {
+  readonly entry: string;
   base: string;
   port: number;
   root: string;
@@ -109,10 +110,10 @@ function logTail(path: string, lines = 40): string {
 function spawnServer(entry: string, environment: Record<string, string>, logPath: string, listener: Server): ChildProcess {
   const log = openSync(logPath, 'a');
   try {
-    return spawn(process.execPath, [entry], {
+    return spawn(process.execPath, ['--import', './tests/e2e/support/parent.ts', entry], {
       cwd: REPO_ROOT,
-      env: environment,
-      stdio: ['ignore', log, log, listenerDescriptor(listener)],
+      env: { ...environment, PLAN_SERVER_SUPERVISOR_PIPE_FD: '4' },
+      stdio: ['ignore', log, log, listenerDescriptor(listener), 'pipe'],
     });
   } finally {
     closeSync(log);
@@ -162,11 +163,11 @@ export async function startServer(options: ServerOptions = {}, compileCache?: st
     PLAN_FAKE_NOW: options.fakeNow ?? FAKE_NOW,
     ...options.environment,
   });
-  const entry = options.host === 'test_host' ? 'server/test_host.ts' : 'server/main.ts';
-  const child = spawnServer(join(REPO_ROOT, entry), childEnvironment(), logPath, listener);
+  const entry = join(REPO_ROOT, options.host === 'test_host' ? 'server/test_host.ts' : 'server/main.ts');
+  const child = spawnServer(entry, childEnvironment(), logPath, listener);
   // The listener descriptor belongs to this child alone.
   const { PLAN_SERVER_LISTENER_FD: _listener, ...shared } = environment;
-  const handle: ServerHandle = { base, port, root, dbPath, logPath, environment: shared, process: child };
+  const handle: ServerHandle = { entry, base, port, root, dbPath, logPath, environment: shared, process: child };
   try {
     // The request waits in the listener queue until the server accepts it, however long
     // boot takes. If the server exits first, the queued connection fails at once.
@@ -203,10 +204,9 @@ export async function stopServer(handle: ServerHandle): Promise<void> {
 
 /** The same home at the same address, with a new server process, as after an update. */
 export async function restartServer(handle: ServerHandle): Promise<void> {
-  const entry = handle.process.spawnargs[1]!;
   await stopServer(handle);
   const environment = { ...handle.environment, PLAN_SERVER_LISTENER_FD: '3' };
-  handle.process = spawnServer(entry, environment, handle.logPath, await loopbackListener(handle.port));
+  handle.process = spawnServer(handle.entry, environment, handle.logPath, await loopbackListener(handle.port));
   const meta = await fetch(`${handle.base}/api/meta`);
   if (meta.status !== 200) throw new Error(`/api/meta after the restart -> ${meta.status}`);
 }

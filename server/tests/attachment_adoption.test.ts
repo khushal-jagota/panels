@@ -15,6 +15,10 @@ import { PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { parse_owner_send_body } from '../conversation/http.ts';
 import type { SentPiece } from '../conversation/http.ts';
 import type { FastifyReply } from 'fastify';
+import { comparison_files } from '../cli/message_attachments.ts';
+import type { Invocation } from '../cli/contracts.ts';
+import { owner_message_pieces } from '../message_delivery/owner_message_files.ts';
+import { content_pieces } from '../conversation/views/logic/bodies.ts';
 import { OWNER } from '../core/contracts.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 
@@ -293,11 +297,35 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
     },
     reply,
   )!.content;
+  // A pair can straddle the inline limit. Both captions must reach chat after a reload.
+  const inv = { environment: { PLAN_TICKET_ARTIFACTS_DIR: service.root } } as unknown as Invocation;
+  const example = '![Compare before](artifacts/example.png)';
+  const code = [
+    '<div><script type="text/plain">',
+    example,
+    '</script></div>',
+    '',
+    '```',
+    example,
+    '```',
+  ].join('\n');
+  expect(comparison_files(inv, code, [])).toEqual({ message: code, paths: [] });
+  for (const name of ['first.png', 'second.png']) writeFileSync(join(service.root, name), '');
+  const pair = comparison_files(
+    inv,
+    '![Compare before](artifacts/first.png)\n![Compare after](artifacts/second.png)',
+    [],
+  );
+  expect(pair.paths).toEqual(['first.png', 'second.png'].map((name) => join(service.root, name)));
+  const placed = owner_message_pieces(
+    pair.message,
+    refs.map(({ upload_id }, i) => ({ upload_id, filename: i ? 'second.png' : 'first.png' })),
+  );
   const files = new ConversationMessageFiles(db_path);
   const admission = attachment_send_admission(
     database,
     db_path,
-    parsed,
+    placed.map((part, i) => ({ ...parsed[i]!, ...part })),
     'image-pair',
     destination,
     OWNER,
@@ -309,6 +337,10 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
   expect(content[1]).toBeInstanceOf(MessageFile);
 
   const recorded = message_content_from_stored(message_content_json_entries(content));
+  expect(content_pieces(recorded)).toMatchObject([
+    { piece: 'image', caption: 'Compare before' },
+    { piece: 'file', caption: 'Compare after' },
+  ]);
   expect(recorded.map((piece) => ('media_size' in piece ? piece.media_size : null))).toEqual([
     { width: 1200, height: 800 },
     null,

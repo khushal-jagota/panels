@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dragGoesToEnd, dragIsSideways } from "../src/lib/phone/drag";
 import { pageLevel } from "../src/lib/phone/pageLevel";
-import { createPhoneHistory, replaceAddress, type PhoneMove } from "../src/lib/phone/phoneHistory";
+import { createPhoneHistory, replaceAddress, type PhoneMove } from "../src/lib/pageMove/phoneHistory";
 
 /** A browser's history: a step back lands later, and a new address cuts what was ahead. */
 function browser(first: string) {
@@ -27,10 +27,10 @@ function browser(first: string) {
   return { view, step, hears: (listener: () => void) => { arrived = listener; }, hashes: () => entries.map(({ hash }) => hash) };
 }
 
-function phone(first = "#/review") {
+function phone(first = "#/review", dropped?: () => void) {
   const web = browser(first);
   const moves: PhoneMove[] = [];
-  const open = () => createPhoneHistory(web.view, (move) => moves.push(move));
+  const open = () => createPhoneHistory(web.view, (move) => moves.push(move), dropped);
   let travel = open();
   web.hears(() => travel.look(true));
   const settled = () => vi.advanceTimersByTime(50);
@@ -136,7 +136,8 @@ describe("a phone's way through the pages", () => {
   });
 
   it("waits for a step that is on its way, and keeps the stamp of an address that is corrected", () => {
-    const app = phone(MANAGER);
+    const dropped = vi.fn();
+    const app = phone(MANAGER, dropped);
     app.travel.open("conversation");
     app.travel.close("conversation");
     app.travel.open("sidebar");
@@ -149,15 +150,25 @@ describe("a phone's way through the pages", () => {
     app.settled();
     expect(app.travel.at).toMatchObject({ n: 0, hash: BOSS });
     expect(app.moves.at(-1)?.kind).toBe("same");
+
+    app.travel.open("conversation");
+    app.view.history.back = () => {};
+    app.travel.close("conversation");
+    app.travel.open("sheet");
+    vi.advanceTimersByTime(1001);
+    expect(dropped).toHaveBeenCalledOnce();
+    expect(app.travel.at.layer).toBe("sheet");
   });
 
   it("does not move a page that the browser has moved, but moves for its own buttons", () => {
     const app = phone(MANAGER);
-    app.travel.open("conversation");
+    app.travel.open("conversation", true);
+    expect(app.moves.at(-1)?.slides).toBe(false);
     app.step(-1);
     app.settled();
     expect(app.moves.at(-1)?.slides).toBe(false);
     app.travel.open("conversation");
+    expect(app.moves.at(-1)?.slides).toBe(true);
     app.travel.close("conversation");
     app.settled();
     expect(app.moves.at(-1)?.slides).toBe(true);

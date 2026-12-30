@@ -58,11 +58,12 @@ struct ModelChoiceSections: View {
     var useTitle: String?
     /// A Worker type has no account of its own.
     var byAccount = true
+    var worker = false
     var canUse = true
     var saveError: String?
     let use: (TicketBackend) -> Void
     @Environment(AppStore.self) private var store
-    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, byAccount: byAccount) ?? [] }
+    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, byAccount: byAccount, worker: worker, drivers: store.pickerDrivers) ?? [] }
     private var listsAccounts: Bool { needsAccount || backends.contains { $0.account != nil } }
 
     private func pick(_ row: String) { picks.selectBackend(row, in: backends); Haptics.play(.selection) }
@@ -77,10 +78,14 @@ struct ModelChoiceSections: View {
                 let detail = (refused ?? entry.account?.cachedUsage?.leftText()).map {
                     Text($0).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted)
                 }
-                // A long name or reason, or a large text size, puts the detail below the name.
-                ViewThatFits(in: .horizontal) {
-                    HStack { name.lineLimit(1); Spacer(); detail?.lineLimit(1) }
-                    VStack(alignment: .leading, spacing: 2) { name; detail }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { name.lineLimit(1); Spacer(); detail?.lineLimit(1) }
+                        VStack(alignment: .leading, spacing: 2) { name; detail }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if let email = entry.signInEmail {
+                        Text(email).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.muted).lineLimit(1).help(email)
+                    }
                 }
                 Image(systemName: "checkmark").foregroundStyle(RegularStaffTheme.accent).opacity(entry.id == picks.backend ? 1 : 0).accessibilityHidden(true)
             }.contentShape(Rectangle())
@@ -94,7 +99,11 @@ struct ModelChoiceSections: View {
         let selected = backends.first { $0.id == picks.backend }, efforts = picks.efforts(in: selected)
         let choice = picks.picked(in: selected), error = read.error(catalog)
         Section {
-            ModelListStatus(catalog: catalog, read: read, backend: picks.backend, selected: selected)
+            if !worker, store.drivers?.driver(PickerRow.program(picks.backend))?.workerOnly == true {
+                Text("This program can only run Workers. Choose another program.")
+            } else {
+                ModelListStatus(catalog: catalog, read: read, backend: picks.backend, selected: selected)
+            }
             if read.loaded && listsAccounts {
                 ForEach(backends, content: accountRow)
             } else if read.loaded && !backends.isEmpty {
@@ -150,8 +159,10 @@ struct ModelListLoading: ViewModifier {
     @Binding var picks: ModelChoice
     let saved: String?
     var byAccount = true
+    var worker = false
+    @Environment(AppStore.self) private var store
     let start: ([TicketBackend]) -> ModelChoice
-    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, byAccount: byAccount) ?? [] }
+    private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, byAccount: byAccount, worker: worker, drivers: store.pickerDrivers) ?? [] }
 
     private func seed() {
         guard read.loaded, catalog.value != nil else { return }
@@ -169,6 +180,7 @@ struct ModelListLoading: ViewModifier {
                 read.loaded = true
                 seed()
             }
+            .onChange(of: store.pickerDrivers) { _, _ in seed() }
             .onChange(of: catalog.entry.publication) { _, _ in seed() }
             .onChange(of: catalog.failure == nil) { _, recovered in
                 if recovered { read.openingFailed = false }

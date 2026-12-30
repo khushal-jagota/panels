@@ -1,17 +1,19 @@
-import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
-import { pageSwipeWheel } from "./pageSwipe/pageSwipe";
-import { isChord, isMacPlatform } from "./keyboard/shortcuts";
-import { flushSync } from "svelte";
-import { TIMINGS, cssTiming } from "./motion/timings";
-import { isPlainLinkClick, type LinkClick } from "./linkClick";
-import { appPageHash, regularStaffOrigin } from "./appPreview";
-import { watchFrameDocuments } from "./framePage";
-import { managedFileTargetFromLinkHref } from "./artifactStrip";
-import { previewHashHref } from "./filePreview";
-import { askOutside } from "./outsideLink.svelte";
-import { frameFont, frameLink, readFrameMessage, type FramePress } from "./proposalCard/frame";
-import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
-import { watchPagesAhead } from "./pagesAhead";
+import { ARRIVAL_WAIT_MS } from "../pageSwipe/config";
+import { backInWindow, fileChange, finishFileChange } from "./visit";
+import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
+import { pageSwipeWheel } from "./pageSwipe";
+import { isChord, isMacPlatform } from "../keyboard/shortcuts";
+import { flushSync, tick } from "svelte";
+import { TIMINGS, cssTiming } from "../motion/timings";
+import { isPlainLinkClick, type LinkClick } from "../linkClick";
+import { appPageHash, regularStaffOrigin } from "../appPreview";
+import { watchFrameDocuments } from "../framePage";
+import { managedFileTargetFromLinkHref } from "../artifactStrip";
+import { previewHashHref } from "../filePreview";
+import { askOutside } from "../outsideLink.svelte";
+import { frameFont, frameLink, readFrameMessage, type FramePress } from "../proposalCard/frame";
+import { leaveLink, linkHoverAvailable, watchLinkHover } from "../linkHover.svelte";
+import { watchPagesAhead } from "../pagesAhead";
 
 /* --- The fade ---------------------------------------------------------------------------
  * The file comes and goes as a layer over the document, and it fades. Nothing under it
@@ -20,11 +22,6 @@ import { watchPagesAhead } from "./pagesAhead";
  * other way: the picture of the file fades out over the page, already back in place.
  *
  * A phone and reduced motion have no fade: the viewer appears and goes at once. */
-
-/** How long an opening waits for its file before the viewer comes without it. Of an HTML
- *  page it waits only for the frame, so that the page is asked for before the fade starts. */
-export const VIEWER_OPEN_WAIT_MS = 240;
-export const VIEWER_SWITCH_WAIT_MS = 1000;
 
 /** While this mark is on the root, layout changes jump to their end: the sidebar's slide,
  *  the reading column's insets and the conversation dock's motion. */
@@ -44,15 +41,6 @@ function holdLayoutJump(): () => void {
   };
 }
 
-/** Long enough for the layout change in this task to be styled and drawn. */
-/** A phone keeps its own motion: its file is a layer that rises and drops, and the page
- *  under it does not lay out again. */
-function holdLayoutJumpBriefly(): void {
-  if (typeof requestAnimationFrame === "undefined" || !wide()) return;
-  const release = holdLayoutJump();
-  requestAnimationFrame(() => requestAnimationFrame(release));
-}
-
 export function layoutChangesJump(): boolean {
   return typeof document !== "undefined" && document.documentElement.hasAttribute(LAYOUT_JUMP);
 }
@@ -63,7 +51,7 @@ function wide(): boolean {
 }
 
 export function viewerFades(): boolean {
-  return wide() && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  return wide() && !document.querySelector("[data-page-swipe], [data-page-swipe-plain]") && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
     && typeof (document as DocumentWithTransitions).startViewTransition === "function";
 }
 
@@ -110,8 +98,13 @@ type ViewerFade = {
   from: number;
   to: number;
   animation: Animation | null;
+  skip?: () => void;
 };
 let runningFade: ViewerFade | null = null;
+
+export function leaveFilePage(): void {
+  runningFade?.skip?.();
+}
 
 function fileOpacityNow(fade: ViewerFade): number {
   if (!fade.animation) return fade.from;
@@ -128,11 +121,12 @@ type DocumentWithTransitions = Document & {
  *
  *  Where the viewer does not fade, `update` runs at once. */
 export function fadeViewer(direction: "in" | "out", update: () => void): Promise<void> {
+  finishFileChange();
   const page = typeof document === "undefined" ? null : document as DocumentWithTransitions;
   if (!page || typeof page.startViewTransition !== "function" || !viewerFades()) {
-    holdLayoutJumpBriefly();
+    const release = wide() ? holdLayoutJump() : null;
     update();
-    return Promise.resolve();
+    return tick().finally(() => release?.());
   }
   // A close that turns an opening around starts from where the file is now. An opening always
   // starts from nothing, even over a file that is still fading out.
@@ -142,7 +136,14 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   const release = holdLayoutJump();
   const root = document.documentElement;
   root.setAttribute("data-artifact-viewer-fade", direction);
-  const transition = page.startViewTransition(() => flushSync(update));
+  const transition = page.startViewTransition(fileChange(() => flushSync(update)));
+  fade.skip = () => {
+    if ("skipTransition" in transition) (transition as ViewTransition).skipTransition();
+    if (runningFade === fade) {
+      runningFade = null;
+      root.removeAttribute("data-artifact-viewer-fade");
+    }
+  };
   void transition.ready.then(() => {
     if (runningFade !== fade) return;
     const { milliseconds: duration, easing } = cssTiming(direction === "in" ? "move" : "state");
@@ -215,6 +216,7 @@ export function viewerKeyAction(
   mac = isMacPlatform()
 ): "page" | "back" | "forward" | null {
   if (key.defaultPrevented) return null;
+  if (key.altKey && key.shiftKey && !key.ctrlKey && !key.metaKey && "code" in key && key.code === "KeyS") return "page";
   const others = key.ctrlKey || key.altKey || key.shiftKey;
   // Escape in a text field belongs to the field, as it does on the Regular Staff page.
   if (key.key === "Escape" && !key.metaKey && !others) return editable ? null : "page";
@@ -301,7 +303,7 @@ function readFrame(frame: HTMLIFrameElement): FrameReading {
  * history.
  */
 export function frameBack(frame: HTMLIFrameElement, state: FrameState): void {
-  if (state.outside) window.history.back();
+  if (state.outside) backInWindow();
   else void navigationOf(frame)?.back();
 }
 
@@ -402,9 +404,7 @@ export function watchArtifactFrame(
   };
 }
 
-/** Hear the presses on links to Regular Staff in an HTML file that the server sealed (`sealed_page.ts`).
- *  The file of an agent that asks first says each link, because its browser follows none.
- *  The page cannot leave its frame, and our own script in it speaks first. */
+/** The first message port in a sealed HTML file carries its link presses. */
 export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => void, openFile: (preview: string) => void): () => void {
   let presses: MessagePort | null = null;
   let isClosed = false;
@@ -423,13 +423,46 @@ export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => 
     presses = ports[0];
     presses.onmessage = ({ data: press }: MessageEvent<FramePress>) => {
       if (press.href === undefined || !press.direct || navigator.userActivation?.isActive === false) return;
-      const link = frameLink(press.href, { origins: [location.origin, regularStaffOrigin()], files: new Set([press.href]) });
-      if (link?.kind === "page") open(link.href);
-      const file = link?.kind === "file" && managedFileTargetFromLinkHref(link.href);
-      if (file) openFile(previewHashHref(file));
-      if (link?.kind === "outside") askOutside(link.href);
+      const home = regularStaffOrigin();
+      const link = frameLink(press.href, home);
+      if (!link) return;
+      const follow = () => {
+        if (link.kind === "page") return open(link.href);
+        const file = link.kind === "file" && managedFileTargetFromLinkHref(link.href);
+        if (file) return openFile(previewHashHref(file));
+        window.open(new URL(link.href, home).href, "_blank", "noopener,noreferrer");
+      };
+      if (isClosed) askOutside(new URL(link.href, home).href, follow);
+      else follow();
     };
   }
   addEventListener("message", hear);
   return () => { removeEventListener("message", hear); presses?.close(); };
+}
+
+export function showFileBody(element: HTMLElement, body: { first: boolean; kind: string }, onReveal: () => void, replaceTheOthers: () => void) {
+  const content = element.firstElementChild as HTMLElement;
+  const fades = viewerFades();
+  let arrived = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const token = (name: string) => getComputedStyle(element).getPropertyValue(name).trim();
+  const milliseconds = (value: string) => (parseFloat(value) || 0) * (value.endsWith("ms") ? 1 : 1000);
+  function arrive(): void {
+    if (arrived) return;
+    arrived = true;
+    clearTimeout(timer);
+    element.removeAttribute("data-artifact-file-coming");
+    if (body.first) { onReveal(); return; }
+    element.style.removeProperty("opacity");
+    if (!fades) { replaceTheOthers(); return; }
+    element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: milliseconds(token("--motion-slow")), easing: token("--motion-ease") })
+      .finished.then(replaceTheOthers, () => undefined);
+  }
+  if (!body.first && fades) element.style.opacity = "0";
+  // From its arrival on, a file still on its way shows its own wait (FileWait).
+  element.setAttribute("data-artifact-file-coming", "");
+  const stopWatching = body.first || !fades ? null : watchFileReady(content, body.kind, false, arrive);
+  if (!fades || body.first) arrive();
+  else if (!arrived) timer = setTimeout(arrive, ARRIVAL_WAIT_MS);
+  return { destroy: () => { clearTimeout(timer); stopWatching?.(); } };
 }

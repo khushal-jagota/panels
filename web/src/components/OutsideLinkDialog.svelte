@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Asks before a page of an agent that asks first opens another site. */
+  /** Asks before a page of an agent that asks first opens a link. */
   import { untrack } from "svelte";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
   import { outsideLink, SHOWN_CHARACTERS } from "../lib/outsideLink.svelte";
@@ -14,11 +14,11 @@
   /** A person has time to read the address first. */
   let isReady = $state(false);
   $effect(() => {
-    const asked = outsideLink.address;
+    const asked = outsideLink.request;
     if (asked === null) return;
     isReady = false;
     const wait = setTimeout(() => { isReady = true; }, 1000);
-    untrack(() => { address = asked; openDialog(dialog, { away: POP_AWAY }); });
+    untrack(() => { address = asked.address; openDialog(dialog, { away: POP_AWAY }); });
     return () => clearTimeout(wait);
   });
   function close(): void {
@@ -27,7 +27,7 @@
   }
   function open(): void {
     if (!isReady) return;
-    window.open(address, "_blank", "noopener,noreferrer");
+    outsideLink.request?.open();
     close();
   }
 </script>

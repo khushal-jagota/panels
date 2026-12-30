@@ -1,3 +1,4 @@
+import { visit } from "../pageMove/visit";
 import { SEARCH_SERVICES, SETUP_STEPS, type MemoryAgentOption, type MemoryChoices, type MemoryTokens, type MemoryPage, type ModelChoice, type SearchKey, type SearchService, type SetupStep, type WaitingClaim } from "../../../../server/memory/contracts";
 import { PlannerFetchError } from "../api";
 import { mutateJson } from "../mutate";
@@ -103,7 +104,7 @@ export function offerMemory(view: MemoryView | undefined, setupIsOpen: boolean):
   const card: SidebarCard | null = state === "new" || state === "unfinished" ? {
     id, kind: "step", size: "medium", picture: "self-improving", title: "Give your staff a memory",
     line: state === "new" ? "Say things once." : "Not on yet.", action: state === "new" ? "Set up" : "Continue",
-    press: () => { window.location.hash = SETUP_HREF; },
+    press: () => { visit(SETUP_HREF); },
   } : null;
   sidebarRequests.update(({ [id]: _, ...others }) => card ? { ...others, [id]: card } : others);
 }

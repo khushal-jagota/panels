@@ -4,10 +4,10 @@
   import type { HTMLAttributes } from "svelte/elements";
   import ArtifactPreview from "./ArtifactPreview.svelte";
   import { createConversationDismissal } from "../lib/conversation/dismissal";
-  import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
+  import { createArtifactOnThePage } from "../lib/pageMove/artifactOnThePage.svelte";
   import type { ViewerTarget } from "../lib/filePreview";
   import type { SendOwner } from "../lib/conversation/ownerSend";
-  import { keepLayer } from "../lib/phone/travel.svelte";
+  import { keepLayer } from "../lib/pageMove/travel.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
 
   let {

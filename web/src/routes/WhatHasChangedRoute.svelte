@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   /** The page of the release. It has its own look, so only the line over it is ours. */
   import ManagedHtmlDocument from "../components/ManagedHtmlDocument.svelte";
   import PageLine from "../components/pageHeader/PageLine.svelte";
   import { appearance } from "../lib/appearance.svelte";
-  import { hearFileLinks } from "../lib/artifactViewer.svelte";
+  import { hearFileLinks } from "../lib/pageMove/artifactViewer.svelte";
 
-  const open = (hash: string) => { window.location.hash = hash; };
+  const open = (hash: string) => { visit(hash); };
 </script>
 
 <section class="what-has-changed" style:color-scheme={appearance.theme} data-what-has-changed>

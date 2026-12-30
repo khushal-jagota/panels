@@ -91,7 +91,7 @@ async function restore(key: string, owned: Owned): Promise<void> {
     owned.value = saved;
     draftWords.set(key, saved.words);
     draftFiles.set(key, saved.files.map(file => hydrateAttachmentFile({
-      ...file, phase: file.phase === "ready" ? "validating" : "interrupted"
+      ...file, phase: file.phase === "local" ? "local" : file.phase === "ready" ? "validating" : "interrupted"
     })));
     sessionStorage.setItem(prefix, saved.id);
     return;

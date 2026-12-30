@@ -35,6 +35,7 @@
       <div
         class="chat-att"
         class:img={Boolean(item.previewUrl)}
+        class:local={item.phase === "local"}
         class:file={!item.previewUrl}
         class:video={item.mediaType.startsWith("video/")}
         class:failed={uploadFailed}
@@ -92,6 +93,7 @@
   }
   .chat-att.img { width: 76px; border: 0; }
   .chat-att.img img { border-radius: 10px; object-position: left top; }
+  .chat-att.img.local img { object-fit:contain; object-position:center; }
   .chat-att.img::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--cv-media-edge); pointer-events: none; background: linear-gradient(rgb(0 0 0 / 55%), transparent) top / 100% 28px no-repeat; }
   .chat-att.file {
     gap: 10px;

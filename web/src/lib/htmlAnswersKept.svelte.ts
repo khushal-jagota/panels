@@ -11,7 +11,7 @@ const shown = new SvelteMap<string, Pages>();
 
 /** The page of an agent that asks first changed its answers, so the person gets time to read them. */
 const waiting = new SvelteMap<string, ReturnType<typeof setTimeout>>();
-function waitToRead(scope: string): void {
+export function waitToRead(scope: string): void {
   clearTimeout(waiting.get(scope));
   waiting.set(scope, setTimeout(() => waiting.delete(scope), READ_MS));
 }

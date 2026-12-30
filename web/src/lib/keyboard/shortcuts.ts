@@ -1,6 +1,7 @@
 export type ShortcutId =
   | "commands" | "review" | "usage" | "settings" | "sidebar" | "focus" | "box" | "sheet"
-  | "conversation" | "lens" | "approve" | "sendBack" | "skip" | "openTicket" | "reviewNew" | "reviewSkipped";
+  | "conversation" | "lens" | "approve" | "sendBack" | "skip" | "openTicket" | "reviewNew" | "reviewSkipped"
+  | "previous" | "go" | "up" | "down";
 
 type Shortcut = { keys: readonly string[]; chord: boolean; aria: string };
 
@@ -9,18 +10,22 @@ export const SHORTCUTS: Readonly<Record<ShortcutId, Shortcut>> = {
   review: { keys: ["⌘I"], chord: true, aria: "Mod+I" },
   usage: { keys: ["⌘U"], chord: true, aria: "Mod+U" },
   settings: { keys: ["⌘,"], chord: true, aria: "Mod+Comma" },
-  sidebar: { keys: ["⌃⌘S"], chord: true, aria: "Sidebar" },
-  focus: { keys: ["⇧F"], chord: false, aria: "Shift+F" },
-  box: { keys: ["/"], chord: false, aria: "/" },
+  sidebar: { keys: ["⌘B"], chord: true, aria: "Mod+B" },
+  focus: { keys: [], chord: false, aria: "" },
+  box: { keys: ["tab"], chord: false, aria: "Tab" },
   sheet: { keys: ["?"], chord: false, aria: "?" },
-  conversation: { keys: ["⌘J"], chord: true, aria: "Mod+J" },
-  lens: { keys: ["F"], chord: false, aria: "F" },
+  conversation: { keys: ["↩"], chord: false, aria: "Enter" },
+  lens: { keys: [], chord: false, aria: "" },
   approve: { keys: ["⌘↩"], chord: true, aria: "Mod+Enter" },
   sendBack: { keys: ["⇧⌘↩"], chord: true, aria: "Shift+Mod+Enter" },
-  skip: { keys: ["S"], chord: false, aria: "S" },
-  openTicket: { keys: ["O"], chord: false, aria: "O" },
-  reviewNew: { keys: ["N"], chord: false, aria: "N" },
-  reviewSkipped: { keys: ["⇧S"], chord: false, aria: "Shift+S" },
+  skip: { keys: ["→"], chord: false, aria: "ArrowRight" },
+  openTicket: { keys: ["⌘O"], chord: true, aria: "Mod+O" },
+  reviewNew: { keys: ["↩"], chord: false, aria: "Enter" },
+  reviewSkipped: { keys: [], chord: false, aria: "" },
+  previous: { keys: ["←"], chord: false, aria: "ArrowLeft" },
+  go: { keys: ["↩"], chord: false, aria: "Enter" },
+  up: { keys: ["↑"], chord: false, aria: "ArrowUp" },
+  down: { keys: ["↓"], chord: false, aria: "ArrowDown" },
 };
 
 export function isMacPlatform(): boolean {
@@ -32,7 +37,6 @@ export function isMacPlatform(): boolean {
 export function keyCap(glyphs: string, mac = isMacPlatform()): string {
   if (mac) return glyphs;
   return glyphs
-    .replace("⌃⌘S", "Ctrl+Shift+S")
     .replace("⇧⌘", "Ctrl+Shift+")
     .replace(/⌘/g, "Ctrl+")
     .replace(/⇧/g, "Shift+")
@@ -45,12 +49,11 @@ export function shortcutCaps(id: ShortcutId, mac = isMacPlatform()): string[] {
 
 export function ariaKeyShortcuts(id: ShortcutId, mac = isMacPlatform()): string {
   const aria = SHORTCUTS[id].aria;
-  if (aria === "Sidebar") return mac ? "Control+Meta+S" : "Control+Shift+S";
   return aria.replace("Mod", mac ? "Meta" : "Control");
 }
 
 export function shortcutAttributes(id: ShortcutId, label?: string): Record<string, string> {
-  return { "data-shortcut": id, "aria-keyshortcuts": ariaKeyShortcuts(id), ...(label ? { "data-shortcut-label": label } : {}) };
+  return { "data-shortcut": id, ...(ariaKeyShortcuts(id) ? { "aria-keyshortcuts": ariaKeyShortcuts(id) } : {}), ...(label ? { "data-shortcut-label": label } : {}) };
 }
 
 type Press = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
@@ -59,33 +62,19 @@ export function shortcutFor(press: Press, mac = isMacPlatform()): ShortcutId | n
   if (press.altKey) return null;
   const key = press.key;
   const lower = key.length === 1 ? key.toLowerCase() : key;
-  const sidebar = mac ? press.ctrlKey && press.metaKey && !press.shiftKey : press.ctrlKey && !press.metaKey && press.shiftKey;
-  if (sidebar && lower === "s") return "sidebar";
   const mod = mac ? press.metaKey && !press.ctrlKey : press.ctrlKey && !press.metaKey;
   if (mod) {
     if (key === "Enter") return press.shiftKey ? "sendBack" : "approve";
     // Some layouts need Shift for "/".
     if (key === "/") return "sheet";
     if (press.shiftKey) return null;
-    if (lower === "k") return "commands";
-    if (lower === "i") return "review";
-    if (lower === "u") return "usage";
     if (key === ",") return "settings";
-    if (lower === "j") return "conversation";
-    return null;
+    return ({ k: "commands", i: "review", u: "usage", b: "sidebar", o: "openTicket" } as const)[lower] ?? null;
   }
   if (press.metaKey || press.ctrlKey) return null;
   if (key === "?") return "sheet";
-  if (key === "/") return "box";
-  if (press.shiftKey) {
-    if (lower === "s") return "reviewSkipped";
-    return lower === "f" ? "focus" : null;
-  }
-  if (lower === "n") return "reviewNew";
-  if (lower === "f") return "lens";
-  if (lower === "s") return "skip";
-  if (lower === "o") return "openTicket";
-  return null;
+  if (press.shiftKey) return null;
+  return ({ Enter: "go", ArrowRight: "skip", ArrowLeft: "previous", ArrowUp: "up", ArrowDown: "down" } as const)[key] ?? null;
 }
 
 export function isChord(press: Press, mac = isMacPlatform()): boolean {

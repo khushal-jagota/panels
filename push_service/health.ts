@@ -5,7 +5,8 @@ import { proofs_ok } from './proofs.ts';
 import { pauses_ok } from './sending.ts';
 import { APP_TOPIC, CARD_TOPIC } from './topics.ts';
 
-const HOLD_MS = 2 * 60_000;
+/** The object holds it, and then each copy of the front, so a fault shows after about two minutes. */
+const HOLD_MS = 60_000;
 
 export async function read_health(
   database: Database,
@@ -28,21 +29,22 @@ export async function read_health(
   };
 }
 export class HeldHealth {
-  private readonly read: (now: number) => Promise<HealthState>;
   private held: { at: number; state: Promise<HealthState> } | undefined;
-  constructor(read: (now: number) => Promise<HealthState>) {
-    this.read = read;
+  has(now: number): boolean {
+    return this.held !== undefined && now - this.held.at < HOLD_MS;
   }
-  get(now: number): Promise<HealthState> {
-    if (!this.held || now - this.held.at >= HOLD_MS) this.held = { at: now, state: this.read(now) };
+  /** Requests at the same moment share one question. */
+  get(now: number, read: () => Promise<HealthState>): Promise<HealthState> {
+    if (!this.held || !this.has(now)) this.held = { at: now, state: read() };
     return this.held.state;
   }
 }
-export async function health_answer(
+/** What the front says. It also has an answer when the object is silent. */
+export const ask_health = (
   database: Database,
   health: () => Promise<HealthState>,
-): Promise<Response> {
-  const state = await health().catch(async () => ({
+): Promise<HealthState> =>
+  health().catch(async () => ({
     // The object that holds the state is also the way to the sender.
     database: await database
       .prepare('SELECT 1')
@@ -58,6 +60,7 @@ export async function health_answer(
     proofs: false,
     apple_answers: {},
   }));
+export function health_answer(state: HealthState): Response {
   const { apple_answers, ...parts } = state;
   const ok = Object.values(parts).every(Boolean);
   return answer(ok ? 200 : 503, ok ? 'ok' : 'bad', { ...state });

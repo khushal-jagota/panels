@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
+  import FileBar from "../components/FileBar.svelte";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { untrack } from "svelte";
@@ -12,8 +14,8 @@
   import { queries } from "../lib/queryCatalogue";
   import type { ViewerFile, ViewerTarget } from "../lib/filePreview";
   import FileDocument from "../components/FileDocument.svelte";
-  import { hearFileLinks } from "../lib/artifactViewer.svelte";
-  import { targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
+  import { hearFileLinks } from "../lib/pageMove/artifactViewer.svelte";
+  import { resolvePreview, targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
   import type { ConversationState } from "../lib/conversation/conversationState";
@@ -65,7 +67,7 @@
 
   function close(): void {
     if (onClose) onClose();
-    else window.location.hash = "#/workspace";
+    else visit("#/workspace");
   }
   function changeFile(file: ViewerTarget | null): void {
     if (!file) close();
@@ -79,7 +81,9 @@
 
 <section class="file-preview-route" data-file-preview-route>
   {#if target?.kind === "conversation-file"}
-    <FileDocument {target} registerArtifactFrame={(frame) => hearFileLinks(frame, (hash) => { window.location.hash = hash; }, (preview) => { window.location.hash = preview; })} />
+    {@const file = resolvePreview(target)}
+    <FileBar {file} onClose={close}><span class="ticket-artifact-name">{file.label}</span></FileBar>
+    <FileDocument {target} registerArtifactFrame={(frame) => hearFileLinks(frame, visit, visit)} />
   {:else if target}
     <ManagerFrame owner={owner ? { kind: owner.kind, id: owner.id } : undefined} openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
       <p>{linkLabels(owner?.title ?? "Artifact")}</p>

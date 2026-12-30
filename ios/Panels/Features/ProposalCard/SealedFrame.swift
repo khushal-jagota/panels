@@ -15,12 +15,10 @@ import WebKit
     /// It stays true at the height of the cut, because a page can measure its own window.
     private var isTall = false
     var isWhole = false
-    /// A person pressed a link to a page that only the web has.
-    var missesPage = false
     private(set) var takesDrag: Bool?
     private(set) var isClosed = false
     private(set) var leftOut: SealedPage.LeftOut?
-    /// A closed page asks before it opens another site.
+    /// A closed page asks before it opens a link.
     var asksToOpen: URL?
     /// The modes that the page was last read for.
     @ObservationIgnored private var access: AgentsAskFirst?
@@ -36,7 +34,10 @@ import WebKit
     @ObservationIgnored var loadsAtOnce = 1
 
     /// A live page in a chat: a press on its button can send, or it needs a button that sends.
-    enum AnswersKind: String { case press, form }
+    enum AnswersKind: String { case press, form, review }
+    private var reviewing = false
+    var offersForm: Bool { answersKind == .form || (answersKind == .review && reviewing) }
+    @ObservationIgnored var onReview: (() -> Void)?
     private(set) var answersKind: AnswersKind?
     /// What was sent from the page. Its forms show it and take no other answer.
     var lockedAnswers: [PageAnswers.Field]? {
@@ -71,19 +72,18 @@ import WebKit
     private var expected: Double
     @ObservationIgnored private var turn: LiveHTMLQueue.Turn?
     @ObservationIgnored private var settling: Task<Void, Never>?
-    @ObservationIgnored private var grown = (over: 0.0, at: ContinuousClock.now - .seconds(1))
+    @ObservationIgnored private var grown: (over: Double, at: ContinuousClock.Instant)?
     @ObservationIgnored private var isWholePage = false
     @ObservationIgnored private let page: SealedPage
     @ObservationIgnored let home: URL
     @ObservationIgnored private let pictures: PictureSet?
     @ObservationIgnored private let door = Door()
-    @ObservationIgnored private var files: Set<String> = []
     @ObservationIgnored private var theme: SealedPage.Theme?
     @ObservationIgnored private var answered = false
     @ObservationIgnored private var didRestart = false
     @ObservationIgnored private var asksAnswersKind = false
-    @ObservationIgnored private var touched = ContinuousClock.now
-    @ObservationIgnored private var shrink: Task<Void, Never>?
+    @ObservationIgnored private var pressing = false
+    @ObservationIgnored private var pendingHeight: Double?
 
     private static let answerSeconds = 8
     private static let askSeconds = 4
@@ -102,7 +102,7 @@ import WebKit
     }
 
     /// HTML that does not answer would run on, so it leaves the card.
-    func run(title: String, holds: SealedPage.Holds, theme: SealedPage.Theme, files: Set<String> = [], size: Int = 0, read: () async throws -> FiledHTML) async throws {
+    func run(title: String, holds: SealedPage.Holds, theme: SealedPage.Theme, size: Int = 0, read: () async throws -> FiledHTML) async throws {
         var limit = Self.answerSeconds
         if webView == nil {
             guard !isAsleep, case .loading = phase else { return }
@@ -118,12 +118,12 @@ import WebKit
             // A long page needs more time before it can answer.
             limit += html.utf8.count / 1_000_000
             isWholePage = holds == .page && SealedPage.isWholePage(html)
-            let document = await page.document(html, title: title, theme: theme, holds: holds == .page && !isWholePage ? .part : holds, isClosed: isClosed)
+            let document = await page.document(html, title: title, theme: theme, holds: holds == .page && !isWholePage ? .part : holds, isClosed: isClosed, films: filed.films)
             if isPart { try await LiveHTMLQueue.scrollEnds() }
-            let view = try await makeView(isClosed: isClosed)
+            let view = try await makeView(isClosed: isClosed, films: filed.films)
             try Task.checkCancellation()
             guard !isAsleep else { return }
-            self.files = files; self.theme = theme
+            self.theme = theme
             answered = false
             webView = view; phase = .running
             view.loadHTMLString(document, baseURL: nil)
@@ -202,7 +202,7 @@ import WebKit
             guard let html = try? await read(), !Task.isCancelled, webView === shown else { return }
             access = now
             guard html.isClosed != isClosed else { return }
-            stop("closed"); answersKind = nil; restart()
+            stop("closed"); answersKind = nil; reviewing = false; restart()
         }
     }
 
@@ -217,11 +217,32 @@ import WebKit
         webView?.callAsyncJavaScript("panelsHold(held)", arguments: ["held": isHeld], in: nil, in: Self.world)
     }
 
-    func touchBegan() { takesDrag = nil; touched = .now }
+    #if os(iOS)
+    @ObservationIgnored private var hasPictures = false
 
-    private func makeView(isClosed: Bool) async throws -> WKWebView {
+    func showPictures(at y: CGFloat) {
+        guard hasPictures, let webView, let window = webView.window else { return }
+        webView.callAsyncJavaScript(
+            "document.querySelector('iframe')?.contentWindow.postMessage({panelsWindow:[start,end]}, '*')",
+            arguments: ["start": -y, "end": window.bounds.height - y], in: nil, in: Self.world)
+    }
+    #endif
+
+    func touch(_ down: Bool) {
+        pressing = down
+        if down {
+            takesDrag = nil
+        } else if let pendingHeight {
+            self.pendingHeight = nil
+            fit(pendingHeight)
+            // The first tap's measurement can arrive during the second press.
+            grown = nil
+        }
+    }
+
+    private func makeView(isClosed: Bool, films: [String]) async throws -> WKWebView {
         guard let store = WKContentRuleListStore.default(),
-              let blocks = try await store.compileContentRuleList(forIdentifier: isClosed ? "closed-page" : "proposal-card-home", encodedContentRuleList: SealedPage.blockList(home: home, isClosed: isClosed))
+              let blocks = try await store.compileContentRuleList(forIdentifier: isClosed ? "closed-page" : "proposal-card-home", encodedContentRuleList: SealedPage.blockList(home: home, isClosed: isClosed, films: films))
         else { throw CocoaError(.featureUnsupported) }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -233,7 +254,14 @@ import WebKit
         content.addUserScript(WKUserScript(source: SealedPage.noDirectConnections, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         content.addUserScript(WKUserScript(source: SealedPage.relay(home: home), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
         content.addUserScript(WKUserScript(source: SealedPage.touches, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
+        if onAnswers != nil {
+            content.addUserScript(WKUserScript(source: SealedPage.formWarning, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
+        }
         #if os(iOS)
+        hasPictures = isPart && films.contains { $0.contains("/page-pictures/") }
+        if hasPictures {
+            content.addUserScript(WKUserScript(source: SealedPage.picturesInWindow, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: Self.world))
+        }
         configuration.allowsInlineMediaPlayback = true
         #endif
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 340, height: 120), configuration: configuration)
@@ -254,11 +282,11 @@ import WebKit
     private func stop(_ reason: String) {
         webView = nil; height = nil; takesDrag = nil; turn = nil
         isTall = false; isShown = !isPart
-        shrink?.cancel(); settling?.cancel()
+        pendingHeight = nil; pressing = false; grown = nil; settling?.cancel()
         phase = .stopped(reason)
     }
 
-    fileprivate func hear(_ message: SealedPage.Message) {
+    func hear(_ message: SealedPage.Message) {
         switch message {
         case .picture(let at): if let pictures, pictures.pictures.indices.contains(at) { pictures.opened = at }
         case .ready:
@@ -279,31 +307,32 @@ import WebKit
             let kept = KeptAnswers.shared.hear(answers, in: answersScope, page: address ?? "design", name: answersName)
             guard answers.first else { changed = .now; onAnswers?(); return }
             webView?.callAsyncJavaScript("panelsFill(fields, part)", arguments: ["fields": kept.forPage, "part": answers.part.map { $0 as Any } ?? NSNull()], in: nil, in: Self.world)
+        // Two quick taps or edits can add the same number of lines.
+        case .interaction(let edited):
+            grown = nil
+            if edited { reviewing = false }
+        case .review:
+            // Only the private press port can reveal a draft. Send belongs to the composer.
+            guard lockedAnswers == nil, answersScope != nil, answersKind == .review || answersKind == .form else { return }
+            reviewing = true
+            onReview?()
         case .height(let height):
-            guard isPart else { return fit(height) }
-            // The place of a part keeps its height while the page stands in the full screen.
-            if isFull?.wrappedValue == true { return }
-            let over = height - placeHeight, isRepeated = abs(over - grown.over) <= 1 && grown.at.duration(to: .now) < .milliseconds(500)
-            // A page as high as its own window and a little more would grow with every answer.
-            if over > 0, isRepeated { return }
-            grown = (over, .now)
-            isTall = height > Self.partHeight * 1.25 || (isTall && height > Self.partHeight)
-            if let address { LiveHTMLHeights.keep(address, isTall ? Self.partHeight : height) }
-            if isShown { fit(height) } else { self.height = height }
-            settle()
+            guard isFull?.wrappedValue != true else { return }
+            if isPart {
+                let over = height - placeHeight
+                // A page as high as its own window and a little more would grow with every answer.
+                if over > 0, let grown, abs(over - grown.over) <= 1, grown.at.duration(to: .now) < .milliseconds(500) { return }
+                grown = (over, .now)
+            }
+            if pressing { pendingHeight = height } else { fit(height) }
         case .act(var act):
             // A press on a closed page asks before it does anything.
             if isClosed { act.isDirect = false; act.isClosed = true }
             presses?.press(act)
-        case .link(let link):
-            let page = SealedPage.regularStaffPage(of: link, home: home)
-            if page == .onlyOnTheWeb { missesPage = true; return }
-            let own: URL? = if case .opens(let url) = page { url } else { nil }
-            if let url = own ?? SealedPage.target(of: link, home: home, files: files) {
-                if isClosed, SealedPage.host(url) != SealedPage.host(home) { asksToOpen = url; return }
-                isFull?.wrappedValue = false
-                openURL?(url)
-            }
+        case .link(let url):
+            if isClosed { asksToOpen = url; return }
+            isFull?.wrappedValue = false
+            openURL?(url)
         }
     }
 
@@ -320,16 +349,20 @@ import WebKit
 
     fileprivate func hearTouch(_ takes: Bool) { takesDrag = takes }
 
-    /// The place gets shorter only when nobody pressed in it for a second, so the buttons under
-    /// it do not move into a press.
     private func fit(_ height: Double) {
-        shrink?.cancel()
-        guard let shown = self.height, height < shown else { self.height = height; return }
-        shrink = Task {
-            repeat { do { try await Task.sleep(for: .seconds(1)) } catch { return } }
-            while touched.duration(to: .now) < .seconds(1)
+        var animation: Animation?
+        #if os(iOS)
+        if isShown, self.height != nil, !UIAccessibility.isReduceMotionEnabled,
+           let host = webView?.superview as? ReadingPlaceView, !host.isAboveReader {
+            animation = RegularStaffTiming.move.animation
+        }
+        #endif
+        withAnimation(animation) {
+            if isPart { isTall = height > Self.partHeight * 1.25 || (isTall && height > Self.partHeight) }
             self.height = height
         }
+        if let address { LiveHTMLHeights.keep(address, isTall ? Self.partHeight : height) }
+        settle()
     }
 
     /// iOS ends the page of an app in the background when it needs the memory. HTML that ends its

@@ -1,3 +1,9 @@
+import { message_service, PERSONAL_WHATSAPP, WRITE_ANSWER } from '../shared/message_replies.ts';
+import { message_tools } from './messages/tools.ts';
+import { Messages } from './messages/index.ts';
+import type { OpenDevice } from './messages/index.ts';
+import { open_whatsapp } from './messages/thread.ts';
+import { ToolSearch } from './search/index.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -38,6 +44,8 @@ export interface ConnectionRuntime
   extends
     RequestCardRuntime,
     Pick<AccountsRuntime, 'client' | 'service' | 'renewable_logins' | 'seal' | 'unseal' | 'now'> {
+  readonly open_device?: OpenDevice;
+  availabilityChanged?(): void;
   readonly connector: Connector;
   readonly vault: ReplicaSource['vault'];
   /** Where the connector keeps its files. */
@@ -58,9 +66,11 @@ export class ConnectionOperations {
   /** The choices and answers of a person. Only `run` and `use` ask the question. */
   readonly permissions: Omit<Permissions, 'ask' | 'for_regular_staff' | 'made_for' | 'redeem'>;
   readonly accounts: Accounts;
+  readonly discovery = new ToolSearch();
   readonly cards: ConnectionCards;
   readonly files: ServiceFiles;
   readonly copies: ConnectionCopies;
+  private readonly messages: Messages;
   private readonly rule: Permissions;
   private readonly logins: Logins;
   private readonly runtime: ConnectionRuntime;
@@ -72,15 +82,19 @@ export class ConnectionOperations {
     this.runtime = runtime;
     this.cards = new ConnectionCards(runtime);
     this.files = new ServiceFiles(runtime);
+    this.messages = new Messages(runtime, runtime.open_device ?? open_whatsapp, this.files);
     this.permissions = this.rule = new Permissions({
       database: runtime.database,
       cards: this.cards,
       now: runtime.now,
-      perform: async (permit, by_program, asker) =>
-        await this.files.hand_over(
+      perform: async (permit, by_program, asker) => {
+        const connectorLinks = !message_service(this.accounts.read(permit.account_id).service);
+        return await this.files.hand_over(
           asker.principal,
           await (by_program ? this.send_by_program(permit, asker) : this.perform(permit, asker)),
-        ),
+          connectorLinks,
+        );
+      },
       ask_for_sign_in: async (asker, account_id) => await this.ask_again(asker, account_id),
       tools: async (account_id, names) => await this.tools_named(account_id, names),
     });
@@ -107,6 +121,7 @@ export class ConnectionOperations {
         program_ways(for_ways, program),
       ]),
     );
+    by_service.set(PERSONAL_WHATSAPP, this.messages);
     this.accounts = new Accounts({ ...shared, logins, ways });
     this.copies = new ConnectionCopies({ ...shared, accounts: this.accounts });
   }
@@ -138,6 +153,7 @@ export class ConnectionOperations {
       : undefined;
   }
   private async all_tools(row: AccountRow): Promise<ConnectorTool[]> {
+    if (message_service(row.service)) return message_tools;
     const listed = await this.runtime.client.tools(row.connector_service, row.mcp_address !== null);
     return [...listed, ...(this.program(row)?.tools ?? [])];
   }
@@ -187,6 +203,8 @@ export class ConnectionOperations {
   async run(ctx: Caller, request: ActionRequest, made_for?: MadeFor): Promise<ActionAnswer> {
     const row = this.accounts.find(request.account);
     const tool = request.tool === null ? null : await this.find_tool(row, request.tool);
+    const messaging = message_service(row.service);
+    if (messaging && !tool) throw new PlannerError('validation', 'Choose a listed message tool.');
     const program = this.program(row);
     if (tool && program?.tools.some((own) => own.tool === tool.tool))
       throw new PlannerError('validation', program.use_instead);
@@ -196,7 +214,15 @@ export class ConnectionOperations {
         account_id: row.account_id,
         actions: tool ? [tool.tool] : 'request',
         input:
-          'principal' in ctx ? this.files.name_files(ctx.principal, request.input) : request.input,
+          messaging && tool?.tool === WRITE_ANSWER
+            ? this.messages.draft(
+                row,
+                request.input,
+                'principal' in ctx ? ctx.principal : undefined,
+              )
+            : !messaging && 'principal' in ctx
+              ? this.files.name_files(ctx.principal, request.input)
+              : request.input,
         script: request.script,
         only_reads: request.only_reads,
         made_for,
@@ -206,8 +232,14 @@ export class ConnectionOperations {
         if (answer.signed_out) return failed(SIGNED_OUT, answer.reason);
         throw new PlannerError('agent_forbidden', answer.reason);
       }
-      const result = await this.perform(answer.permit);
-      return 'principal' in ctx ? await this.files.hand_over(ctx.principal, result) : result;
+      const result = await this.perform(
+        answer.permit,
+        null,
+        'principal' in ctx ? ctx.principal : undefined,
+      );
+      return 'principal' in ctx
+        ? await this.files.hand_over(ctx.principal, result, !messaging)
+        : result;
     });
   }
   /**
@@ -298,7 +330,11 @@ export class ConnectionOperations {
     if (this.accounts.read(account_id).checked_at === null) await this.checking;
   }
   /** Only here does an action go to the connector, and only the action of the permit. */
-  private async perform(permit: Permit, late: RequestContext | null = null): Promise<ActionResult> {
+  private async perform(
+    permit: Permit,
+    late: RequestContext | null = null,
+    owner = late?.principal,
+  ): Promise<ActionResult> {
     const { client } = this.runtime;
     const { actions, input } = permit;
     if (actions !== 'request' && actions.length !== 1)
@@ -306,6 +342,7 @@ export class ConnectionOperations {
     await this.checked(permit.account_id);
     const row = this.logins.open(permit);
     const name = actions === 'request' ? null : actions[0]!;
+    if (message_service(row.service)) return await this.messages.perform(row, name, input, owner);
     const { result, outcome } = await act(
       client,
       row,
@@ -381,6 +418,8 @@ export class ConnectionOperations {
     try {
       await this.cards.finish_operations(options);
     } finally {
+      await this.messages.close();
+      await this.discovery.stop();
       await this.runtime.connector.stop();
     }
   }
