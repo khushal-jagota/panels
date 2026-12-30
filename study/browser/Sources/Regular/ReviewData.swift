@@ -44,12 +44,6 @@ func sampleReviewRun() throws -> Data {
     return try JSONSerialization.data(withJSONObject:["ownerReadThroughSequence":0,"messages":[["sequence":1,"content":content] as [String:Any]]] as [String:Any])
 }
 struct UnsentAttempt { enum Status {case failed}; var state:Status }
-extension Haptics {
-    static func prepare(_ value:Self) {}
-    static func playError(shown:String?,now:String?) {}
-}
-extension APIClient {
-}
 
 @MainActor extension ResourceOwner {
     func handle(_ key:ResourceRegistration<ReviewQueueResponse>)->ResourceHandle<ReviewQueueResponse> {

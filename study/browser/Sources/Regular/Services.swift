@@ -30,7 +30,7 @@ extension APIClient {
             payload=try JSONEncoder().encode(record)
         } else if url.path=="/api/agent-access/asks-first" {
             payload=Data(#"{"asks_first":true,"version":"local"}"#.utf8)
-        } else if url.path=="/api/conversation/conversations/demo/files/page_1_0" {
+        } else if ["/api/conversation/conversations/demo/files/page_1_0","/api/conversation/conversations/demo/files/page_18_0"].contains(url.path) {
             let bytes=Data(SampleDocument.text.utf8)
             payload=try JSONSerialization.data(withJSONObject:["base64":bytes.base64EncodedString(),"size":bytes.count,"closed":true] as [String:Any])
         } else if let image=LocalPicture.bytes(url) {

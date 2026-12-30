@@ -2,8 +2,6 @@
 import SwiftUI
 import Foundation
 
-extension APIClient {
-}
 extension UIImage {
     init?(contentsOfFile path:String) { guard let data=try? Data(contentsOf:URL(fileURLWithPath:path)),let name=LocalPicture.name(data) else{return nil}; self.init(local:name) }
     var size:CGSize { CGSize(width:820,height:616) }
@@ -98,6 +96,7 @@ protocol UIScrollViewDelegate:AnyObject {}
     init(image:UIImage){self.image=image;super.init(frame:.zero);accessibilityTraits = .image}
 }
 @MainActor class UITapGestureRecognizer {
+    weak var delegate:UIGestureRecognizerDelegate?
     var numberOfTapsRequired=1,point=CGPoint.zero
     let action:(UITapGestureRecognizer)->Void
     var cancelsTouchesInView=false

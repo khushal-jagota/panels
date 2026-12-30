@@ -37,8 +37,6 @@ struct ConversationKeyboard {
     func keepsKeyboard(for owner: ConversationOwner) -> Bool { false }
     func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID, passes: Bool) {}
 }
-extension APIClient {
-}
 extension NSItemProvider {
     var registeredContentTypes: [UTType] { [.image] }
     func loadDataRepresentation(for type: UTType, _ result: @escaping (Data?,Error?) -> Void) -> Task<Void,Never> {

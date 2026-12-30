@@ -16,8 +16,6 @@ extension SettingsResources {
                                     "profile": .object(["specialist_skill":.string(name.lowercased())])]))
     }
 }
-extension EnvironmentValues {
-}
 enum MenuOrder { case fixed }
 enum SectionSpacing { case compact }
 extension View {

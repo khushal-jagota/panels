@@ -37,14 +37,8 @@ extension Resources {
         return .init(value:WorkerSample.fieldBody(field))
     }
 }
-extension APIClient {
-}
-extension EnvironmentValues {
-}
-func CommandApprovalStep(ticket:TicketDetail)->some View {Group{if ticket.isCommandStage {Unsupported("Command approval")}}}
 extension View {
     func selectionDisabled(_ disabled:Bool)->some View {self.disabled(disabled)}
-    func textLink()->some View {foregroundStyle(RegularStaffTheme.accent)}
 
 }
 extension Font { init(_ ui:UIFont){self=Font.system(size:ui.pointSize,weight:ui.weight)} }

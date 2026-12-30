@@ -31,7 +31,6 @@ final class NSMutableParagraphStyle {
     var lineSpacing=0.0,paragraphSpacing=0.0,headIndent=0.0,firstLineHeadIndent=0.0
 }
 enum NSUnderlineStyle:Int {case single=1}
-extension TextLink {static var attributes:[NSAttributedString.Key:Any]{[.underlineStyle:1]}}
 typealias UITraitPreferredContentSizeCategory=UITraitUserInterfaceStyle
 extension EdgeInsets {
     var left:CGFloat {leading}

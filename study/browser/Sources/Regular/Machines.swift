@@ -13,8 +13,6 @@ extension Resources {
     func handle(_ key:ResourceRegistration<WorkMoveTarget>)->ResourceHandle<WorkMoveTarget>{.init(value:.init(moveEverythingMachineId:nil))}
     func handle(_ key:ResourceRegistration<WorkMoveOperations>)->ResourceHandle<WorkMoveOperations>{.init(value:.init(operations:[]))}
 }
-extension APIClient {
-}
 extension UserDefaults {
     func dictionary(forKey key:String)->[String:Any]? {nil}
     func set(_ value:[String:String],forKey key:String){}

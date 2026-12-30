@@ -27,8 +27,6 @@ extension String {
     enum Order {case orderedAscending,orderedSame,orderedDescending}
     func localizedStandardCompare(_ other:String)->Order {lowercased()==other.lowercased() ? .orderedSame : (lowercased()<other.lowercased() ? .orderedAscending : .orderedDescending)}
 }
-extension APIClient {
-}
 extension UserDefaults {
     func data(forKey:String)->Data? {nil}
     func set(_ value:Data?,forKey:String){}
@@ -55,8 +53,6 @@ extension EmbeddedDecoder {
     }
 }
 struct Meta {let selfImprovingStaffIsShown:Bool}
-extension Resources {
-}
 extension String {func localizedCaseInsensitiveContains(_ text:String)->Bool {lowercased().contains(text.lowercased())}}
 enum MemorySetup {static let couldNotStart="⚠ First setup is unavailable in this preview."}
 extension MemoryPatch.Key:Encodable {func _embeddedJSONValue()throws->EmbeddedJSONValue {throw APIError(status:501,message:"⚠ No account access in this preview.")}}

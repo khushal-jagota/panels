@@ -192,7 +192,21 @@ if '--workspace' in args:
         result=result.replace('Task { [self] in if let self {','Task { [weak self] in if let self {')
         result=result.replace('@Environment(AppStore.self) private var store: AppStore?', '@Environment(AppStore.self) private var store')
         result=result.replace('earlierAskRead = Task { [self] in','earlierAskRead = Task { [weak self] in')
+        # WebFoundation has no NSString regular-expression options.
+        result=re.sub(r'line\.range\(of: #"(.*?)"#, options: (\.regularExpression|\[\.regularExpression, \.caseInsensitive\])\) != nil',lambda m:'line.firstMatch(of: #/'+('(?i)' if 'caseInsensitive' in m[2] else '')+m[1]+'/#) != nil',result)
+        # Web AttributedSubstring exposes attributes directly.
+        result=result.replace('text[run.range].swiftUI.', 'text[run.range].')
+        if 'struct CardPartView:' in result:result='import UIKit\n'+result
+        if 'class SealedFrame {' in result:
+            # Fields with observers also invalidate the enclosing view.
+            result=result.replace("    private(set) var isShown: Bool { didSet","    @Published(memberID: 796) private(set) var isShown: Bool = false { didSet")
+            result=result.replace('view === self.webView { answered = true }','view === self.webView { self.answered = true }')
+            result=result.replace('                answersKind = (kind as? String)', '                self.answersKind = (kind as? String)')
         # WASI has no ObjC selectors. Bind target actions directly.
+        result=re.sub(r'target: context.coordinator, action: #selector\(Coordinator\.(\w+)\(_:\)\)',r'target: context.coordinator, action: context.coordinator.\1',result)
+        result=result.replace('action: #selector(outsideTap)', 'action: { [weak self] _ in self?.outsideTap() }')
+        result=result.replace('final class Coordinator: NSObject, UIGestureRecognizerDelegate {\n        var clear:', '@MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {\n        var clear:')
+
         result=result.replace("#selector(interaction.longPress(_:))","{ [weak interaction] in interaction?.longPress($0) }").replace("#selector(copy(_:))", 'Selector.copy')
         result=re.sub(r'(?m)^([ ]*)@Entry var (\w+): ([\w.]+\?)$', r'\1private struct _BrowserKey_\2: EnvironmentKey { static var defaultValue: \3 { nil } }\n\1var \2: \3 { get { self[_BrowserKey_\2.self] } set { self[_BrowserKey_\2.self] = newValue } }',result)
         result=result.replace('onOffset={ [self] in if let self','onOffset={ [weak self] in if let self')

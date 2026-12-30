@@ -51,7 +51,7 @@ def prepare(support,choice):
         replace('Preview','NavigationLink("Settings", value: AppRoute.settings)', '''NavigationLink("Choose program") { ConversationModelSheet(model:sampleModel,owner:.chief) }
                     NavigationLink("Settings", value: AppRoute.settings)''')
     if choice=='livecard':
-        replace('ThreadData','The new lake poster is ready in Review.', 'Choose the lake color.\\n\\n[Colors.html](/api/conversation/conversations/demo/files/page_1_0)')
+        replace('ThreadData','The new lake poster is ready in Review.', 'Choose the lake color.\\n\\n[Colors.html](/api/conversation/conversations/demo/files/page_18_0)')
     if choice=='answer':
         replace('ReviewData','The lake poster is ready. Does the sky need more color?', 'Choose the lake color.\\n\\n[Colors.html](/api/conversation/conversations/demo/files/page_1_0)')
 

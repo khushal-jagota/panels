@@ -25,17 +25,7 @@ extension ActiveTickets {
         pages=[.yours:.init(total:1,tickets:[task],next:nil)]
     }
 }
-extension ReviewSavedWork {
-}
-func PageBlocks(blocks:[PageJSON],session:PageSession)->some View {Unsupported("Document blocks")}
-@MainActor func PageSaveFailure(session:PageSession)->some View {Group {if let error=session.readError {Unsupported(error)}}}
-func ButtonsAboveTickets<C:View>(@ViewBuilder _ content:()->C)->C {content()}
 func AfterSidebarClose<C:View>(@ViewBuilder _ content:()->C)->C {content()}
-struct PageActionAnswers:ViewModifier {func body(content:Content)->some View{content}}
-extension View {
-}
-extension APIClient {
-}
 extension AvatarDrafts {
     func set(_ owner:AvatarOwner,_ draft:AvatarLook){drafts[owner]=draft}
     func clear(_ owner:AvatarOwner){drafts[owner]=nil}
@@ -51,8 +41,6 @@ extension Environment where Value == ReviewSavedWork? {
 }
 func ArtifactShareSheet(document:ArtifactDocument)->some View {Unsupported("Sharing")}
 func ArtifactListView(owner:ArtifactOwner,count:Int)->some View {Unsupported("File list")}
-extension EnvironmentValues {
-}
 extension UIAction {
     struct Attribute:OptionSet {let rawValue:Int;static let disabled=Self(rawValue:1)}
     convenience init(title:String,image:UIImage?,attributes:Attribute,handler:@escaping (UIAction)->Void){

@@ -13,8 +13,6 @@ struct ArtifactPageSource {
     init?(client:APIClient,target:ArtifactTarget,isClosed:Bool){return nil}
     func remote(_ url:URL)->URL {url}
 }
-extension APIClient {
-}
 func ArtifactWebView(url:URL,baseURL:URL,browser:ArtifactBrowser,source:ArtifactPageSource?,desktopPreview:Bool,reloadSignal:Int,failed:(String)->Void,arriving:()->Void,textReady:()->Void,ready:()->Void,reload:()->Void,navigated:(URL)->Void,openExternal:(URL)->Void,edgeSwipe:()->Void,pageFailed:(Error)->Void,otherFailed:(Error)->Void,processEnded:()->Void,loaded:(URL,[URL])->Void,heard:(PageAnswers.Message,URL)->[PageAnswers.Field]?,asksToOpen:(URL)->Void)->some View {Unsupported("Remote HTML and offline copies")}
 func ArtifactURLShareSheet(url:URL)->some View {Unsupported("Sharing")}
 typealias NSURL=URL

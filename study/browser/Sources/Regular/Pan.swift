@@ -7,15 +7,16 @@ protocol UIGestureRecognizerDelegate: AnyObject {
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool
 }
 class UIGestureRecognizer {
-    enum State { case possible, began, changed, ended, cancelled }
+    enum State { case possible, began, changed, ended, cancelled, failed }
     var state = State.possible
+    var local=CGPoint.zero, minimumPressDuration:Double=0.5, allowableMovement:CGFloat=10
+    var isEnabled=true, cancelsTouchesInView=true
+    func location(in view:UIView?)->CGPoint{local}
     weak var delegate: UIGestureRecognizerDelegate?
     weak var view: UIView?
 }
 final class UIPanGestureRecognizer: UIGestureRecognizer {
     var pressed:((UIPanGestureRecognizer)->Void)?
-    var local=CGPoint.zero
-    func location(in view:UIView?)->CGPoint{local}
     convenience init(target:AnyObject,action:@escaping(UIPanGestureRecognizer)->Void){self.init();pressed=action}
     var maximumNumberOfTouches = 1
     var speed = CGPoint.zero

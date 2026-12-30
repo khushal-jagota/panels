@@ -180,7 +180,7 @@ typealias CFTimeInterval=TimeInterval
     func add(to:Queue,forMode:Mode){Task { @MainActor in self.tick?(self) }}
     func invalidate(){tick=nil}
 }
-class WKWebView:UIView {}
+
 class UITextField:UIView {}
 typealias UIEdgeInsets=EdgeInsets
 

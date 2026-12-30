@@ -1,9 +1,6 @@
 import SwiftUI
 import Foundation
 
-enum Haptics { case warning, success, error, tap, snap, selection, press
-    static func play(_ value: Self) {}
-}
 extension TicketBackendCatalog {
     init() {
         self.init(backends:["Birch","Cedar","Ember"].map {

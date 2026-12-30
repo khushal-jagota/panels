@@ -2,8 +2,6 @@ import SwiftUI
 import Foundation
 
 // Network messages never enter the offline frame. It has only the local answer port.
-extension PageAccess {
-}
 
 enum SampleDocument {
     static let text = """

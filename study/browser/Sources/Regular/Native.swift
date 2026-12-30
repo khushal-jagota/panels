@@ -45,6 +45,7 @@ final class UIPasteboard {
     var canBecomeFirstResponder:Bool {false}
     func canPerformAction(_ action:Selector,withSender sender:Any?)->Bool {false}
     func copy(_ sender:Any?){}
+    func removeGestureRecognizer(_ gesture:UIGestureRecognizer){gestures.removeAll{$0===gesture};gesture.view=nil}
     func addGestureRecognizer(_ gesture:UIGestureRecognizer){gestures.append(gesture);gesture.view=self}
     func addInteraction(_ menu:UIEditMenuInteraction){menu.host=self}
     func addSubview(_ child:UIView){

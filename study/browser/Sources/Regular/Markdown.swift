@@ -2,10 +2,6 @@ import UIKit
 import Charts
 import SwiftUI
 import Foundation
-extension EnvironmentValues {
-}
-func LiveHTMLPart(address:String,label:String?,title:String,inText:Bool,home:URL,files:CardFiles)->some View { Unsupported("Live HTML") }
-extension TextLink {static func styled(_ text:AttributedString)->AttributedString{text}}
 extension UIFont {static func monospacedSystemFont(ofSize size:CGFloat,weight:Weight)->UIFont {.monospacedDigitSystemFont(ofSize:size,weight:weight)}}
 extension String {func character(at index:Int)->UInt16 {utf16[utf16.index(utf16.startIndex,offsetBy:index)]}}
 extension URLComponents {

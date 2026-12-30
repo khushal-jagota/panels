@@ -28,7 +28,7 @@ extension View {
 extension UIColor {
     static let placeholderText = UIColor(.secondary)
 }
-enum CompactAdaptation {case popover}
+enum CompactAdaptation {case popover,sheet}
 extension View {
     func presentationCompactAdaptation(_ kind:CompactAdaptation)->some View {
         accessibilityIdentifier("preview-popover")

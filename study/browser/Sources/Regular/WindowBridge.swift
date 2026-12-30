@@ -16,6 +16,9 @@ import Foundation
         windowScene=scene
         scene.windows.append(self)
     }
+    var outsideTaps:[UITapGestureRecognizer]=[]
+    func addGestureRecognizer(_ tap:UITapGestureRecognizer){outsideTaps.append(tap)}
+    func removeGestureRecognizer(_ tap:UITapGestureRecognizer){outsideTaps.removeAll{$0===tap}}
     func makeKey(){
         for old in windowScene?.windows ?? [] {old.isKeyWindow=false}
         isKeyWindow=true

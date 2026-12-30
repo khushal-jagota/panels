@@ -31,7 +31,11 @@ struct UIAccessibilityCustomAction {
     let name:String, action:(UIAccessibilityCustomAction)->Bool
 }
 enum UITouchKind {case direct}
-struct UITouch {var view:UIView?}
+struct UITouch {
+    var view:UIView?
+    var point=CGPoint.zero
+    func location(in view:UIView?)->CGPoint {point}
+}
 typealias UILongPressGestureRecognizer=UIPanGestureRecognizer
 extension UIGestureRecognizerDelegate {func gestureRecognizerShouldBegin(_ gesture:UIGestureRecognizer)->Bool{true}}
 extension View {
