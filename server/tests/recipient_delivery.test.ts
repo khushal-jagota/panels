@@ -1740,13 +1740,11 @@ test('the Chief door makes each app body whole against what runs', async () => {
     const before = f.store.read_conversation('chief-conversation')!.latest_sequence;
     await send('finish the totals', { account_id: extra.account_id });
     const transfers = f.children.length;
-    await f.children
-      .at(-1)!
-      .finish({
-        ending: 'failed',
-        account_history_refused: true,
-        error_summary: 'Refused saved chat',
-      });
+    await f.children.at(-1)!.finish({
+      ending: 'failed',
+      account_history_refused: true,
+      error_summary: 'Refused saved chat',
+    });
     await f.core.wait_until_quiescent();
     const continued = await f.children.at(-1)!.inspect();
     expect(continued.delivered_text.join('')).toContain('check the final section');
