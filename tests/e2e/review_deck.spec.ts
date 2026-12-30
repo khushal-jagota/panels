@@ -512,7 +512,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await page.locator('[data-stage-top-line] [data-skip]').click();
   await expect(front.locator(`[data-ticket-id="${form}"]`)).toBeVisible();
   await expect(message.locator('[data-review-mark-read]')).toBeEnabled();
-  await proposeAsWorker(server, form, '<form data-answers><button name="Layout" value="Tabs">Tabs</button> <button name="Layout" value="Cards">Cards</button></form>');
+  await proposeAsWorker(server, form, '<form data-answers><button name="Layout" value="Tabs">Tabs</button> <button name="Layout" value="Cards">Cards</button> <input name="Reason" aria-label="Reason"></form>');
   await front.frameLocator('iframe.sp-frame').getByRole('button', { name: 'Cards' }).click();
   const answers = front.locator('.chat-attachments [data-answers-tile]');
   await expect(answers).toHaveText(/Layout\s*Cards/);
@@ -524,12 +524,25 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   expect((await accept.boundingBox())!.y).toBeGreaterThan((await message.boundingBox())!.y);
   await captureSuccess(page, 'late-parts-5-form.png');
   const decided = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes(`/api/tickets/${form}/decision-operations/`));
-  await accept.click();
-  await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
-  await page.locator('[data-scope-holder="owner"]:visible').click();
+  // Risk: a person presses ⌘↩ in a field to send the answers, and that approves the proposal.
+  await message.locator('[data-review-mark-read]').click();
+  await expect(message).toHaveCount(0);
+  const decisions: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('/decision-operations/')) decisions.push(request.url()); });
+  const reason = front.frameLocator('iframe.sp-frame').getByLabel('Reason');
+  await reason.fill('Less to read');
+  await reason.press('ControlOrMeta+Shift+Enter');
+  await expect(front.locator('[data-send-back]')).toBeFocused();
+  await reason.press('ControlOrMeta+Enter');
+  await expect(accept).toBeFocused();
+  await settleAnimations(page);
+  expect(decisions).toEqual([]);
+  await page.keyboard.press('ControlOrMeta+Enter');
   const decision = await decided;
   expect((await decision.json()).receipt.outcome).toBe('applied');
-  expect(await (await page.request.get(decision.url())).text()).toContain('- Layout: Cards');
+  const saved = await (await page.request.get(decision.url())).text();
+  expect(saved).toContain('- Layout: Cards');
+  expect(saved).toContain('- Reason: Less to read');
 });
 
 test('a pasted proposal note keeps the artifact decisions at the bottom', async ({ railServer, newContext }) => {

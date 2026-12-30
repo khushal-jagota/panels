@@ -14,6 +14,7 @@
   import { isClosedPage,pageFilms } from "../../lib/proposalCard/filedHtml";
   import { askOutside } from "../../lib/outsideLink.svelte";
   import { readAnswersMessage, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
+  import { sendCardKey } from "../../lib/keyboard/pageBox";
   import { hearAnswers, placeAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
   import LoadingShape from "../LoadingShape.svelte";
@@ -333,7 +334,7 @@
   }
   /** A key that the card did not use. A letter goes to the box that the page gives the focus. */
   function pageKey({ key, metaKey, ctrlKey, shiftKey, repeat }: NonNullable<FramePress["key"]>): void {
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key, metaKey, ctrlKey, shiftKey, repeat, bubbles: true, cancelable: true }));
+    sendCardKey(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key, metaKey, ctrlKey, shiftKey, repeat, bubbles: true, cancelable: true })));
     const box = document.activeElement;
     if (key.length === 1 && key !== " " && !metaKey && !ctrlKey && box instanceof HTMLTextAreaElement) document.execCommand("insertText", false, key);
   }
