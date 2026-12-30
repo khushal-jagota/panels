@@ -143,6 +143,14 @@ export async function file_past_work() {
   await expect(past.preview(agent, input)).rejects.toMatchObject({ code: 'agent_forbidden' });
   await expect(past.preview(manager, { ...input, digest: hash('another') })).rejects.toThrow();
   await expect(past.preview(manager, { ...input, report: '' })).rejects.toThrow();
+  const changedNote = structuredClone(input);
+  const path = 'pages/' + note + '.md';
+  changedNote.files[path] = Buffer.from(
+    Buffer.from(changedNote.files[path]!, 'base64')
+      .toString()
+      .replace('facts_backstop: "off"', 'facts_backstop: "yes"'),
+  ).toString('base64');
+  await expect(past.preview(manager, changedNote)).rejects.toThrow();
   const changed = structuredClone(input);
 
   changed.files['pages/' + slug + '.md'] = Buffer.from('other').toString('base64');
@@ -199,6 +207,9 @@ export async function file_past_work() {
   expect(restarted.past.view()[0]?.state).toBe('added');
   expect(restarted.queue.own_words(note)).toHaveLength(1);
   expect(restarted.raw.get(note)?.size).toBe(1);
+  expect(restarted.pages.get(note)).toBe(
+    '---\ntype: source\ntitle: Orchard visit 0\n---\n\nPick orchard 0.\nfacts_backstop: "off"\n',
+  );
   expect(restarted.pages.get(slug)).toBe(pages.get(slug));
   const again = make();
   again.resume();

@@ -281,6 +281,10 @@ test('a restored copy loads once, with its notes and a new token', async () => {
 // Risk: claims use tokens while they are off, never come from outside, or a lost answer looks saved.
 test('a reading adds its source once, and a stop ends it', async () => {
   const { brain: make, folder, calls, reads_for_hours } = home();
+  folder.change_state({
+    gbrain_version: '1',
+    applied_settings: { 'dream.patterns.enabled': 'false' },
+  });
   const brain = await make('1');
   await brain.run(SETTINGS);
   expect(calls()).toContain('gbrain config set memory.auto_writeback off');
@@ -294,6 +298,10 @@ test('a reading adds its source once, and a stop ends it', async () => {
   const nights = () => calls().filter((call) => call.startsWith('gbrain dream'));
   await brain.night();
   expect(calls()).toContain('gbrain config set cycle.propose_takes.enabled false');
+  expect(calls().filter((call) => call.startsWith('gbrain config set dream.'))).toEqual([
+    'gbrain config set dream.patterns.enabled true',
+    'gbrain config set dream.patterns.source_slug_prefix sources/notes',
+  ]);
   expect(nights()).toEqual(['gbrain dream --source default --json']);
   await brain.run({ ...SETTINGS, suggests_claims: true, saves_during_chat: true });
   expect(calls()).toContain('gbrain config set memory.auto_writeback salient');
