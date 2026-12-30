@@ -292,7 +292,14 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     memory
       .bring(() => {
         reads++;
-        const talk = { conversation_id: 'c', moment, turns, brought: [], brought_today: [] };
+        const talk = {
+          conversation_id: 'c',
+          moment,
+          user_message: turns.at(-1)?.by === 'user',
+          turns,
+          brought: [],
+          brought_today: [],
+        };
         return { caller: CHIEF, talk, still_has: [] };
       })
       .then((brought) => brought?.text ?? null);

@@ -302,6 +302,8 @@ export interface MemoryReading {
 
 /** What is said in a conversation when a message goes to its agent. */
 export interface Talk {
+  /** A direct message in this delivery. Lookup also uses briefs and earlier turns. */
+  readonly user_message?: boolean;
   readonly project_id?: string | null;
   /** The agent runs a command alone, without a pipe. */
   readonly asks_first?: boolean;

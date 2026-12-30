@@ -84,7 +84,7 @@ export type WantedChoices = Partial<Omit<MemoryChoices, 'notes_model' | 'memory_
 const MEMORY_ACTIONS =
   'Use panels memory use get_skill with {"name":"brain-ops"} for explicit saves. Verify by recall. For a User correction read get_skill with {"name":"correction-pipeline"}, trace copies and use correct for a stated rule, remember with replaces for a fact alone or forget for withdrawal. Report the receipt and relay next.user_message to the User for approval. History remains. Use get_versions and revert_version for undo, delete_page for deletion and restore_page to bring a page back.';
 const SAVE_DURING_CHAT =
-  'Save during chats: Read panels memory use get_memory_settings with {} and follow its current rule_text on substantive User messages. Read get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
+  'Save during chats. Read panels memory use get_memory_settings with {} and follow its current rule_text on substantive User messages. Use get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
 
 const FIRST_CHOICES: MemoryChoices = {
   enabled: false,
@@ -352,10 +352,14 @@ export class MemoryService {
       const now = this.#choices;
       if (!now?.enabled || this.importing) return with_text(found);
       if (!now.saves_during_chat && !lookup) return with_text(null);
-      if (!talk.turns.some((turn) => turn.by === 'user')) return with_text(found);
+      if (!talk.user_message) return with_text(found);
       return with_text({
         pages: found?.pages ?? 0,
-        text: [found?.text, MEMORY_ACTIONS, now.saves_during_chat && SAVE_DURING_CHAT]
+        text: [
+          found?.text,
+          MEMORY_ACTIONS,
+          now.saves_during_chat ? SAVE_DURING_CHAT : 'Automatic saving is off.',
+        ]
           .filter(Boolean)
           .join('\n'),
       });
