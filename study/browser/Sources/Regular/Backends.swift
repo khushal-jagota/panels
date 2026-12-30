@@ -12,7 +12,7 @@ struct UIImage {
 extension Image { init(uiImage: UIImage) { self.init(uiImage.name) } }
 enum DriverMark: Equatable {
     case initials(String), bundled(String), remote(URL, Bool)
-    static func resolve(key: String, catalog: [String], bundled: (String) -> Bool, server: URL) -> Self { .initials(initials(key)) }
+    static func resolve(key: String, catalog: [String]?, bundled: (String) -> Bool, server: URL) -> Self { .initials(initials(key)) }
     static func initials(_ text: String) -> String { String(text.prefix(1)) }
 }
 extension RegularStaffTheme { static let recessed = surface }
@@ -21,9 +21,9 @@ struct APIClient {
     func driverIcon(_ url: URL) async throws -> Data { throw APIError(status: 404) }
     func saveNextConversation(_ next: EmployeeConfiguration, for id: String) async throws { throw APIError(status: 501) }
 }
-struct Account { let name: String, accountId: String }
+struct DemoAccount { let name: String, accountId: String }
 struct Accounts {
-    func of(_ key: String) -> [Account] { [] }
+    func of(_ key: String) -> [DemoAccount] { [] }
     func removedName(_ id: String?) -> String? { nil }
     func shownName(_ id: String?, of program: String) -> String? { nil }
 }
@@ -52,7 +52,7 @@ extension SettingsModelWords {
         self.init(model: employeeLaunchModel ?? employeeBackend, effort: employeeLaunchReasoningEffort, account: employeeAccountId)
     }
 }
-enum DriverCatalog { static func composerBackend(_ id: String?, in drivers: [String]) -> String? { "Birch" } }
+enum DriverCatalog { static func composerBackend(_ id: String?, in drivers: [String]?) -> String? { "Birch" } }
 struct ModelChoice { var backend = "", model = "", effort = "" }
 struct ModelListRead {}
 extension TicketBackendCatalog {

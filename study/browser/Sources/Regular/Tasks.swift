@@ -5,11 +5,11 @@ enum ConversationOwner: Hashable { case chief, manager(String), ticket(String) }
 struct APIError: Error { let status: Int; var message: String = "" }
 struct TicketBackend {
     let id: String
-    func label(in drivers: [String]) -> String { id }
+    func label(in drivers: [String]?) -> String { id }
 }
 typealias EmployeeConfiguration = SettingsModelWords
 extension SettingsModelWords { var employeeBackend: String { model } }
-extension AppStore { var drivers: [String] { [] } }
+extension AppStore { var drivers: [String]? { [] } }
 enum WorkerGroup: String { case yours = "Paired", agent = "Worker owned"
     var title: String { rawValue }
 }

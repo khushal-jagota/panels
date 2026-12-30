@@ -83,8 +83,6 @@ struct FocusSlice<Content:View>:View {
     var body: some View { content }
 }
 final class ReadingPlaceView: UIView {
-    var isUserInteractionEnabled=false
-    var bounds: CGRect { .zero }
     func noteReadingPlace(next: CGFloat) {}
 }
 extension View {

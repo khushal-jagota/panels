@@ -1,15 +1,21 @@
+/* Keep the system face on Apple devices. Linux Chromium uses Liberation Sans.
+   Do not reset size or weight when switching between Text, inputs and buttons. */
+:root{--phone-font:-apple-system,BlinkMacSystemFont,"Liberation Sans",sans-serif}
+@layer theme {
+  body,body *,body ::placeholder{font-family:var(--phone-font)!important}
+}
 #feedback {position:fixed;inset:auto 10px 15px;z-index:50000;background:#2e2a26;color:white;border-radius:12px;padding:12px;white-space:pre-wrap}
 [data-a11y-hint^="Copy • "] * {user-select:text;-webkit-user-select:text}
 :root{--surface:#fbf8f3;--raised:#fffefd;--ink:#302c24;--line:#e6e5e3;--bar:168px}
-html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.navigation-destination,.navigation-root{background:var(--surface)!important;color:var(--ink);font:17px/1.22 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.navigation-destination,.navigation-root{background:var(--surface)!important;color:var(--ink);font:17px/1.22 var(--phone-font)}
 #phone-header{position:fixed;inset:0 0 auto;height:var(--bar);pointer-events:none;z-index:90;color:#070605}
-#phone-header .status{position:absolute;inset:22px 33px auto 50px;display:flex;justify-content:space-between;font:18px/21px -apple-system,Arial,sans-serif}
+#phone-header .status{position:absolute;inset:22px 33px auto 50px;display:flex;justify-content:space-between;font:18px/21px var(--phone-font)}
 #phone-header button,.sheet-panel .toolbar-item button{border:1px solid #e8e4de!important;border-radius:28px!important;background:var(--surface)!important;height:44px!important;box-shadow:0 3px 10px #38281908!important;color:#150f0b!important}
 #phone-header button{position:absolute;left:16px;top:62px;width:44px;padding:0;pointer-events:auto}
 #phone-header button svg{margin:auto}
 #phone-header button[hidden],#phone-header:not(.sheet-open) h2,#phone-header.sheet-open :is(button,h1){display:none}
-#phone-header h1{position:absolute;top:119.67px;left:16px;margin:0;font:700 34px/40.67px -apple-system,Arial,sans-serif;letter-spacing:-.3px}
-#phone-header h2{position:absolute;top:89.67px;left:50%;transform:translateX(-50%);margin:0;font:600 17px/20.67px -apple-system,Arial,sans-serif}
+#phone-header h1{position:absolute;top:119.67px;left:16px;margin:0;font:700 34px/40.67px var(--phone-font);letter-spacing:-.3px}
+#phone-header h2{position:absolute;top:89.67px;left:50%;transform:translateX(-50%);margin:0;font:600 17px/20.67px var(--phone-font)}
 #embedded-app-root>main.navigation-stack{display:block!important;position:relative;padding:var(--bar) 0 0!important;height:100dvh!important;width:100%!important}
 #embedded-app-root main.navigation-stack::before{display:none!important}
 #embedded-app-root>main>:is(.navigation-destination,.navigation-root){width:100%!important;height:100%!important;overflow:hidden!important}
@@ -34,12 +40,12 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 #embedded-app-root .section-row .hstack>.frame-box:has(>.symbol-icon){width:24px!important;flex:0 0 24px!important}
 #embedded-app-root .section-row .hstack>.hstack:last-child{flex:none!important;width:max-content!important}
 #embedded-app-root .section-row .rich-text-run{white-space:nowrap!important;width:max-content!important;max-width:none!important}
-#embedded-app-root .section-row .vstack>span:first-child{font:17px/21px -apple-system,Arial,sans-serif!important;letter-spacing:-.22px}
-#embedded-app-root .section-row .vstack>span+span{font:13px/16px -apple-system,Arial,sans-serif!important}
+#embedded-app-root .section-row .vstack[data-layout-alignment="flex-start"]:has(>span+span)>span:first-child{font:17px/21px var(--phone-font)!important;letter-spacing:-.22px}
+#embedded-app-root .section-row .vstack[data-layout-alignment="flex-start"]>span+span{font:13px/16px var(--phone-font)!important}
 #embedded-app-root .section-row .symbol-icon{width:18px;height:18px;font-size:18px}
 #embedded-app-root .symbol-icon.missing{color:#b93812;background:#ffe399}
 #embedded-app-root .searchable{gap:10px!important}
-#embedded-app-root .search-input{margin:0 16px!important;width:calc(100% - 32px)!important;height:44px!important;background:#ebe8e5!important;border:none!important;border-radius:24px!important;box-shadow:none!important;padding:0 16px 0 40px!important;font:17px -apple-system,Arial,sans-serif}
+#embedded-app-root .search-input{margin:0 16px!important;width:calc(100% - 32px)!important;height:44px!important;background:#ebe8e5!important;border:none!important;border-radius:24px!important;box-shadow:none!important;padding:0 16px 0 40px!important;font:17px var(--phone-font)}
 .searchable:before{content:'';position:absolute;z-index:2;left:30px;top:14px;width:14px;height:14px;border:2px solid #222;border-radius:50%;pointer-events:none}
 .searchable:after{content:'';position:absolute;z-index:2;left:41px;top:27px;width:7px;height:2px;transform:rotate(45deg);background:#222;pointer-events:none}
 #embedded-app-root .list-view>.navigation-link{padding:10px 16px;background:var(--raised);border-radius:20px;min-height:58px}
@@ -48,12 +54,12 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 #embedded-app-root .sheet-panel main{display:block!important;background:var(--surface)!important;padding-top:69px!important}
 #embedded-app-root .sheet-panel .toolbar-item{position:absolute!important;top:15px!important;left:16px!important;right:auto!important;padding:0!important;z-index:4;width:auto!important}
 #embedded-app-root .sheet-panel .toolbar-item[data-toolbar-placement=confirmation-action]{right:16px!important;left:auto!important}
-#embedded-app-root .sheet-panel .toolbar-item button{font:17px -apple-system,Arial,sans-serif!important;padding:0 16px!important}
+#embedded-app-root .sheet-panel .toolbar-item button{font:17px var(--phone-font)!important;padding:0 16px!important}
 #embedded-app-root .sheet-panel .toolbar-item[data-toolbar-placement=confirmation-action] button{font-weight:600!important}
 #embedded-app-root .sheet-panel form.form-view{padding:0 16px!important;margin:0!important;--sl-scroll-inset:0px!important;--sl-under-bar:0px!important}
 #embedded-app-root .sheet-panel form>.padding-box{padding:0!important}
 #embedded-app-root .sheet-panel .section-heading{height:35.67px!important;align-content:center!important;width:100%!important;justify-content:start!important}
-#embedded-app-root .sheet-panel .section-row input{font:17px/22px -apple-system,Arial,sans-serif!important;height:22px!important;width:100%!important;border:none!important;background:transparent!important;box-shadow:none!important;padding:0!important}
+#embedded-app-root .sheet-panel .section-row input{font:17px/22px var(--phone-font)!important;height:22px!important;width:100%!important;border:none!important;background:transparent!important;box-shadow:none!important;padding:0!important}
 @layer theme{
 #embedded-app-root :is(.list-view,form.form-view){padding-inline:16px!important;width:100%!important}
 #embedded-app-root .list-view>.navigation-link{padding:10px 16px!important;min-height:58px!important;border-radius:20px!important;background:var(--raised)!important}
@@ -70,7 +76,6 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 #embedded-app-root .sheet-panel .toolbar-item button{padding-inline:14.5px!important}
 #embedded-app-root .sheet-panel .section-heading{display:flex!important;align-items:center!important;justify-content:flex-start!important;text-align:left!important}
 #embedded-app-root .sheet-panel .section-heading span{text-align:left!important;align-self:center;justify-self:start;margin:0!important}
-#embedded-app-root .section-row .rich-text-run,#embedded-app-root .section-row :is(.push-button,.navigation-link) span:not([data-symbol]){font-family:-apple-system,BlinkMacSystemFont,Arial,sans-serif!important}
 #embedded-app-root .section-row .push-button:has([data-symbol=plus]){padding-left:3px!important;gap:14px!important}
 #embedded-app-root .section-row .symbol-icon[data-symbol=plus]{width:24px!important;height:24px!important}
 #embedded-app-root .section-row .symbol-icon[data-symbol=plus] svg{width:24px;height:24px}
@@ -85,8 +90,8 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 #embedded-app-root .section-row .symbol-icon[data-symbol="powerplug"] svg{transform:scaleY(1.35)}
 #embedded-app-root .section-row .rich-text-run{margin-right:0}
 @supports not (-webkit-touch-callout:none){
-#embedded-app-root .section-row .vstack>span:first-child{letter-spacing:.025px}
-#embedded-app-root .section-row .vstack>span+span{letter-spacing:.26px}
+#embedded-app-root .section-row .vstack[data-layout-alignment="flex-start"]:has(>span+span)>span:first-child{letter-spacing:.025px}
+#embedded-app-root .section-row .vstack[data-layout-alignment="flex-start"]>span+span{letter-spacing:.26px}
 #embedded-app-root .section-row .push-button>.hstack span:not([data-symbol]){letter-spacing:.03px}
 #embedded-app-root .search-input{letter-spacing:.16px}
 #embedded-app-root .sheet-panel .section-row input{letter-spacing:.11px}
@@ -109,7 +114,6 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 [data-testid="conversation-input-box"] [data-testid=conversation-input]{height:auto!important;align-self:start}
 /* Inline navigation leaves the large-title slot to the view. */
 #embedded-app-root>main.navigation-stack[data-navigation-title=""]{--bar:116px}
-#embedded-app-root .navigation-destination:has([data-testid="review-content"]) :is(span,button){font-family:-apple-system,BlinkMacSystemFont,Arial,sans-serif!important}
 .view-that-fits:has([data-testid="review.actions"]){height:52px!important;align-items:center}
 .view-that-fits:has([data-testid="review.actions"])>.hstack{height:52px!important;align-items:center!important}
 #embedded-app-root .view-that-fits .hstack>[data-button-border-shape=capsule]{flex:none!important;height:30px!important;min-height:30px!important;padding:0 12px!important;background:var(--surface)!important;border:1px solid #dedad4!important;box-shadow:0 2px 6px #0001!important}
@@ -130,6 +134,29 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 body:has([data-testid="picture-viewer"]) #phone-header{display:none}
 #embedded-app-root .full-screen-cover:has([data-testid="picture-viewer"]){position:fixed!important;inset:0!important;z-index:500!important;width:100vw!important;height:100dvh!important;background:#0b0b0b!important}
 #embedded-app-root .full-screen-cover-content:has([data-testid="picture-viewer"]),#embedded-app-root [data-testid="picture-viewer"]{height:100dvh!important;width:100vw!important;border-radius:0!important}
-[data-testid="picture-viewer"]::after{content:attr(data-navigation-title);position:absolute;top:15px;left:16px;color:white;font:600 16px/24px -apple-system,Arial,sans-serif}
+[data-testid="picture-viewer"]::after{content:attr(data-navigation-title);position:absolute;top:15px;left:16px;color:white;font:600 16px/24px var(--phone-font)}
 /* A fixed cover must use the viewport, even inside a translated swipe surface. */
 #embedded-app-root :is(.padding,.scroll-view,.geometry-reader,.navigation-destination):has(.full-screen-cover){transform:none!important;contain:none!important;will-change:auto!important;overflow:visible!important}
+#checks:not(:empty){position:fixed;inset:auto 8px 8px;z-index:50000;font:600 14px/1.45 var(--phone-font);background:#283a45;color:white;padding:10px 14px;border-radius:12px;overflow-wrap:anywhere;box-shadow:0 3px 14px #0002}
+#checks[data-phase=failed]{background:#92291b}
+
+/* A vertical inset on a leading list row must not center its content. */
+#embedded-app-root .section-row[data-align-x="0"]>.padding-box>.padding:has(>.hstack){width:100%!important;justify-items:stretch!important}
+#embedded-app-root .segmented-picker{width:100%!important;min-height:32px!important;align-self:stretch}
+#embedded-app-root .segmented-picker .segment-item{font-size:13px!important;font-weight:500;line-height:18px;white-space:nowrap}
+#embedded-app-root .segmented-picker [aria-checked=true]{font-weight:600}
+/* A clear list header has a different inset from a raised group. */
+#embedded-app-root .section-block>.backdrop-layer>[data-color="transparent"]+.section-card:has(.segmented-picker) .section-row>.padding-box{padding:0!important}
+#embedded-app-root .section-row .fixed.frame-box>.vstack[data-layout-alignment="flex-end"]:has(>.flex-spacer){height:100%!important;justify-content:space-between;gap:0!important}
+#embedded-app-root .section-row .fixed.frame-box>.vstack[data-layout-alignment="flex-end"]>.flex-spacer{min-height:0!important}
+#embedded-app-root .section-block>.backdrop-layer>[data-color="transparent"]+.section-card:has(.segmented-picker){border-radius:0!important;overflow:visible}
+#embedded-app-root .section-row .fixed.frame-box[data-fixed-y=false]:has(>.vstack>.flex-spacer){grid-template-rows:minmax(0,1fr)!important;align-items:stretch!important}
+#embedded-app-root .section-row .fixed.frame-box>.vstack:has(>.flex-spacer){max-height:var(--cl-len0)!important;min-height:0!important}
+/* A fixed frame still proposes its explicit height to a flexible stack.
+   The spacers divide the remaining height between the three tick labels. */
+#embedded-app-root .fixed.frame-box[data-layout-wrap*="frame-h="]:has(>.vstack>.flex-spacer){--proposed-height:var(--cl-len0);height:var(--proposed-height)!important}
+#embedded-app-root .section-row .fixed.frame-box[data-layout-wrap*="frame-h="]>.vstack:has(>.flex-spacer){height:var(--proposed-height)!important;max-height:none!important}
+#embedded-app-root .section-row .fixed.frame-box>.vstack>.flex-spacer{flex:1 1 0!important}
+#embedded-app-root .section-block:has(>.backdrop-layer>[data-color="transparent"]+.section-card .segmented-picker),#embedded-app-root .section-block>.backdrop-layer:has(>[data-color="transparent"]+.section-card .segmented-picker){border-radius:0!important;overflow:visible!important}
+/* A one-line body row and the first line above a detail use the same text metrics. */
+#embedded-app-root .section-row .hstack>.frame-box>.vstack[data-layout-alignment="flex-start"]>span:only-child{line-height:21px!important}

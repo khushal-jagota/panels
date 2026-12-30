@@ -33,14 +33,29 @@ final class UIPasteboard {
     func textViewDidChange(_ view: UITextView)
 }
 @MainActor class UIView {
-    var tag=0
+    var tag=0, isUserInteractionEnabled=true
+    var tintColor=UIColor(.black) {didSet {tintColorDidChange()}}
+    var bounds:CGRect
+    let traitCollection=UITraitCollection()
+    let layer=CAShapeLayer()
+    var window:UIView? {self}
+    init(frame:CGRect){bounds=frame}
+    init(){bounds = .zero}
+    func layoutSubviews(){}
+    func didMoveToWindow(){}
+    func tintColorDidChange(){}
+    func registerForTraitChanges<T>(_ traits:[UITraitUserInterfaceStyle.Type],handler:(T,UITraitCollection)->Void){}
+
     var accessibilityIdentifier = "", accessibilityLabel = ""
     var backgroundColor = Color.clear
     var isFirstResponder = false
     @discardableResult func becomeFirstResponder() -> Bool { isFirstResponder = true; return true }
     func resignFirstResponder() { isFirstResponder = false }
-    var component: String { "no-layout" }
-    var payload: String { "" }
+    var component: String {layer.parts.isEmpty ? "no-layout":"ring"}
+    var payload: String {
+        guard let arc=layer.parts.last else{return ""}
+        return String(arc.lineWidth)+","+String(layer.animations.values.first?.duration ?? 0)
+    }
     func receive(_ data: String) {}
 }
 @MainActor class UITextView: UIView {

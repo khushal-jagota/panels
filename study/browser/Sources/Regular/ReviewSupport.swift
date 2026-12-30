@@ -25,9 +25,6 @@ struct ScreenTextEntryScope<Content:View>:View {
 }
 extension View {
     func resourceDemand<T>(_ handles:[ResourceHandle<T>]) -> Self { self }
-    @ViewBuilder func screenLoadState(_ title:String,hasContent:Bool,error:String?,retry:@escaping ()async->Void)->some View {
-        if let error, !hasContent { Button(error, action:{ Task { await retry() } }) } else { self }
-    }
     func besideWidth(_ flag:Bool)->Self { self }
     func pagePlaceContent()->Self { self }
     func cardError(_ text:String)->some View { preference(key:CardErrors.self,value:[text]) }
@@ -53,7 +50,6 @@ struct RecapMenu: ViewModifier { let target:Principal?; func body(content:Conten
 struct ProseLinkNavigation: ViewModifier { let dock: ArtifactDock; func body(content:Content)->some View {content} }
 enum RoleName { static let boss="The Boss" }
 func SaveErrorLine(shownOnCards:[String])->some View { ForEach(shownOnCards,id:\.self) { Text($0) } }
-func ScreenLoadingView(title:String)->some View { ProgressView(title) }
 extension Text { static func regularStaffPrompt(_ text:String)->Text { Text(text) } }
 func ReviewSummaryView(summary:ReviewSummary,workingCount:Int,isActive:Bool,waitingLine:String?,unavailableReason:String?,onPass:@escaping(ReviewPass)->Void)->some View {
     VStack(spacing:18) {

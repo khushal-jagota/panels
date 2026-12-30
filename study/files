@@ -24,3 +24,17 @@ Artifacts/Logic/ArtifactMarkdown.swift
 Artifacts/Components/ArtifactMarkdownView.swift
 Pages/Logic/PageChartPresentation.swift
 ../../MessageSending/InlineMarkdown.swift
+../Core/Components/ScreenState.swift
+../Core/Components/RingSpinner.swift
+../Core/AgeText.swift
+More/Devices/DevicesView.swift
+More/Devices/DevicesModels.swift
+More/VPS/VPSModels.swift
+More/VPS/VPSView.swift
+More/Updates/UpdateAPI.swift
+More/Updates/UpdateCard.swift
+More/Updates/UpdateModels.swift
+More/Settings/NotificationSettingsView.swift
+Notifications/Views/NotificationDeviceSettings.swift
+More/Usage/UsageView.swift
+More/Usage/UsageModels.swift

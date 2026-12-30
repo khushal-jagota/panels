@@ -162,7 +162,7 @@ extension View {
     func conversationMetadata() -> some View { font(.footnote) }
     func pasteDestination<T>(for type:T.Type, action: ([T])->Void, validator: ([T])->[T]) -> Self { self }
 }
-enum ServerReadFailure { static func note(_ error: Error) -> String? { nil } }
+
 extension RegularStaffTheme {
     static let chip = surface, track = surface, composer = raised, placeholder = faint
 }
@@ -173,5 +173,3 @@ struct CardErrors: PreferenceKey {
     static var defaultValue: [String] { [] }
     static func reduce(value: inout [String],nextValue: ()->[String]) { value += nextValue() }
 }
-enum SpinnerSize { case compact }
-func RingSpinner(size: SpinnerSize, color: Color = .secondary) -> some View { ProgressView().tint(color) }

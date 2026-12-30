@@ -1,7 +1,7 @@
 """Loopback only. No directory listing, build logs, or repository paths."""
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-import mimetypes, shutil, urllib.parse
+import json,html,mimetypes, shutil, urllib.parse
 base = Path(__file__).resolve().parents[2]/"build-cache/browser"
 root = base/"build/browser/Regular"
 assets = Path(__file__).resolve().parent/"assets"
@@ -13,6 +13,7 @@ class Handler(BaseHTTPRequestHandler):
         path=root/name
         if name in ['preview.js','preview.css','lake.svg']: path=assets/name
         elif name in ['LICENSE','THIRD_PARTY_NOTICES.md']: path=web/name
+        elif name=="update-app-icon": path=assets.parents[1]/"ios/Panels/Assets.xcassets/update-app-icon.imageset/icon-192.png"
         elif name=='status.json': path=base/name
         elif path.suffix not in ['.js','.css','.wasm','.html']: return self.send_error(404)
         if not path.is_file() or path.is_symlink(): return self.send_error(404)
@@ -23,7 +24,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Security-Policy',"connect-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; form-action 'none'; base-uri 'self'")
         self.end_headers()
         if name=='index.html':
-            self.wfile.write(path.read_bytes().replace(b'</head>', b'<link rel="stylesheet" href="preview.css"><script defer src="preview.js"></script></head>'))
+            state=base/"status.json"
+            build=json.loads(state.read_text())["build"] if state.exists() else "initial"
+            tag=('<meta name="build" content="'+html.escape(build)+'">').encode()
+            self.wfile.write(path.read_bytes().replace(b"<title>SwiftUIWeb",tag+b"<title>Regular Staff | Browser preview").replace(b'</head>', b'<link rel="stylesheet" href="preview.css"><script defer src="preview.js"></script></head>'))
         else:
             with path.open('rb') as f: shutil.copyfileobj(f,self.wfile)
 ThreadingHTTPServer(('127.0.0.1',48474),Handler).serve_forever()

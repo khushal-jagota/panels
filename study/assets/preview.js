@@ -142,3 +142,59 @@ components.define('zoom-picture',()=>({
   update(img,state){if(img.getAttribute('src')!==state)img.src=state},
   dispose(img){img.remove()}
 }))
+function ringStyle(ring,value){
+  const [width,duration]=value.split(',').map(Number)
+  ring.style.cssText='display:block;width:100%;height:100%;box-sizing:border-box;border-radius:50%;border:'+width+'px solid #83796d55;border-top-color:currentColor'
+  for(const a of ring.getAnimations())a.cancel()
+  if(duration)ring.animate([{transform:'rotate(0)'},{transform:'rotate(360deg)'}],{duration:duration*1000,iterations:Infinity})
+}
+components.define('ring',()=>({
+  mount(host,root,emit,state){const ring=document.createElement('i');root.append(ring);ringStyle(ring,state);return ring},
+  update:ringStyle,dispose(ring){ring.remove()}
+}))
+
+// Refresh only when the Swift driver has atomically replaced the linked module.
+const progress=document.createElement('output')
+progress.id='checks'
+progress.setAttribute('role','status')
+document.body.append(progress)
+let checking=false
+async function syncBuild(){
+  if(checking)return
+  checking=true
+  try{
+    const response=await fetch('status.json',{cache:'no-store'})
+    if(!response.ok)throw Error('Build status unavailable')
+    const {phase,build,error}=await response.json()
+    const old=document.querySelector('meta[name=build]').content
+    if(old!==build){
+      const nav=document.querySelector('#embedded-app-root>main')
+      if(nav)sessionStorage.setItem('resume',nav.dataset.navigationTitle||'Review')
+      location.replace('/')
+      return
+    }
+    progress.dataset.phase=phase
+    progress.textContent=phase==='failed'?'⚠ Swift check failed • '+error:phase==='building'?'Building • last working screen':phase==='checking'?'Checking new build…':''
+  }catch(e){progress.textContent='⚠ Build status unavailable'}
+  finally{checking=false}
+}
+const resume=sessionStorage.getItem('resume')
+if(resume){
+  sessionStorage.removeItem('resume')
+  const go=()=>{
+    const links=document.querySelectorAll('.navigation-root .navigation-link')
+    if(!links.length)return requestAnimationFrame(go)
+    const link=[...links].find(n=>n.textContent.trim()===resume)
+    if(link)link.click()
+  }
+  requestAnimationFrame(go)
+}
+syncBuild()
+setInterval(syncBuild,300)
+document.addEventListener('click',event=>{
+  if(event.target.closest('[aria-label="Open iOS Settings"]')){
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    notice('⚠ iOS Settings needs an iPhone. No permission changed.')
+  }
+},true)

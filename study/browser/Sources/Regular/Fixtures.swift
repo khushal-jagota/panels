@@ -13,7 +13,8 @@ final class AppStore {
     struct Memory { let isShown = false }
     let memory = Memory()
     let viewState = Status.current
-    let updateStatus: Update? = nil
+    @MainActor lazy var updateActions=UpdateActionsState()
+    var updateStatus:RegularStaffUpdateStatus?=nil
     var baseURL = URL(string: "https://demo.example.org")!
     enum Change { case kept(Problem), changed }
     struct Problem { func text(for url: URL) -> String { "Invalid server" } }
@@ -62,7 +63,9 @@ enum TaskTypeName { static func shown(_ name: String) -> String { name } }
 struct ResourceHandle<T> {
     let value: T?
     var error: String? { nil }
-    func refreshNow() async {}
+    var resourceKey:String? = nil
+    var refreshAction:(()->Void)? = nil
+    func refreshNow() async { refreshAction?() }
 }
 struct Resources { func handle<T>(_ data: T) -> ResourceHandle<T> { .init(value: data) } }
 struct TicketBackendCatalog { let backends: [TicketBackend] = [] }

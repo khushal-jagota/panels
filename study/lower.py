@@ -26,3 +26,17 @@ if '--workspace' in args:
         if "AttributedString" in result and "import SwiftUI" not in result:
             result="import SwiftUI\n"+result
         if result!=code:f.write_text(result)
+        # Synthesis misses properties declared in a single comma-separated let.
+        for typ,fields in re.findall(r"struct (\w+): EmbeddedDecodable, Sendable \{\s*let ([^{}\n]+)\s*\}",result):
+            names=re.findall(r"(`?\w+`?): String\b",fields)
+            if len(names)<2 or ', '.join(n+': String' for n in names)!=fields.strip():continue
+            call=', '.join(f'{n}: try _embeddedField(String.self, object, "{n.strip(chr(96))}")' for n in names)
+            pat=r'(extension (?:\w+\.)*'+typ+r' \{\s+public static func _embeddedDecodeJSONValue[^{}]+\{\s+guard case \.object)( = value else \{ throw EmbeddedCodableError.typeMismatch \}\s+return Self)\(\)'
+            result=re.sub(pat,lambda m:m[1]+'(let object)'+m[2]+'('+call+')',result)
+        if result!=code:f.write_text(result)
+        # SwiftUI infers the tag from a ForEach identity. Web pickers need it explicitly.
+        result=re.sub(r'(Picker\([^{}\n]+\{ ForEach\([^{}]+id: \{ \$0 \}\) \{ Text\(\$0(?:\.rawValue)?\))(?= \} \})',r'\1.tag($0)',result)
+        if result!=code:f.write_text(result)
+        # Preserve the type of enumerated pairs across the chart builder.
+        result=re.sub(r'Chart\(Array\((\w+(?:\.\w+)*)\.enumerated\(\)\), id: \\\.offset\) \{ (\w+), (\w+) in',r'Chart(Array(\1.enumerated()), id: \.offset) { pair in\n                        let (\2, \3) = pair',result)
+        if result!=code:f.write_text(result)

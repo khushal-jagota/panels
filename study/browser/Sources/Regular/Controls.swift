@@ -30,7 +30,6 @@ extension View {
 extension View {
     func regularStaffNavigationTitle(_ title: String) -> some View { navigationTitle(title) }
     func regularStaffScreen() -> some View { scrollContentBackground(.hidden).background(RegularStaffTheme.surface) }
-    func accessibleSegmentedPicker() -> some View { pickerStyle(.segmented) }
 }
 extension RegularStaffTheme {
     enum Item { static let action = accent, failure = error }
@@ -70,4 +69,3 @@ extension View {
 struct ServerConnectionBannerInset: ViewModifier {
     func body(content: Content) -> some View { content }
 }
-func ReadPlaceholder(label: String, error: String?, retry: @escaping () async -> Void) -> some View { Unsupported(label) }

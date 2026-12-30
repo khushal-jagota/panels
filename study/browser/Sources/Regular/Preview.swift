@@ -5,6 +5,7 @@ import SwiftUIWebBrowser
 @main
 struct RegularPreview: BrowserApp {
     @State private var store = AppStore()
+    @State private var notifications = NotificationController()
     @State private var routes = Routes()
     var body: some Scene {
         WindowGroup {
@@ -18,6 +19,11 @@ struct RegularPreview: BrowserApp {
                     .navigationDestination(for: AppRoute.self) { route in
                         switch route {
                         case .settings: SettingsView()
+                        case .updates: UpdatesView()
+                        case .devices: DevicesView()
+                        case .vps: VPSView()
+                        case .usage: UsageView()
+                        case .settingsPage(.notifications): NotificationSettingsView().environment(notifications)
                         case .review: ReviewStudy()
                         case .sealed: SealedBrowserPage("<p>Lake poster proof</p>").frame(width: 300, height: 160)
                         case .settingsPage(.appearance): AppearanceSettingsView()

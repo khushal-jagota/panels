@@ -4,7 +4,7 @@ import PackageDescription
 let web: Target.Dependency = .product(name: "SwiftUIWeb", package: "swiftuiweb")
 let settings: [SwiftSetting] = [
     .swiftLanguageMode(.v5),
-    .unsafeFlags(["-enable-bare-slash-regex", "-module-alias", "Charts=SwiftUIWebCharts", "-module-alias", "AVKit=SwiftUIWebAVKit", "-module-alias", "SwiftUI=SwiftUIWeb", "-module-alias", "Foundation=WebFoundation", "-module-alias", "UniformTypeIdentifiers=SwiftUIWebUniformTypeIdentifiers"])
+    .unsafeFlags(["-enable-bare-slash-regex", "-module-alias", "Charts=SwiftUIWebCharts", "-module-alias", "UserNotifications=SwiftUIWebUserNotifications", "-module-alias", "AVKit=SwiftUIWebAVKit", "-module-alias", "SwiftUI=SwiftUIWeb", "-module-alias", "Foundation=WebFoundation", "-module-alias", "UniformTypeIdentifiers=SwiftUIWebUniformTypeIdentifiers"])
 ]
 let package = Package(
     name: "Regular",
@@ -17,7 +17,7 @@ let package = Package(
         .target(name: "ActivityKit", dependencies: [web], swiftSettings: settings),
         .target(name: "UIKit", dependencies: [web], swiftSettings: settings),
         .executableTarget(name: "Regular", dependencies: [
-            web, .product(name:"SwiftUIWebCharts", package:"swiftuiweb"), .product(name:"SwiftUIWebAVKit", package:"swiftuiweb"), "UIKit", "ActivityKit", "WebKit", "CoreGraphics", "ImageIO", .product(name: "SwiftUIWebUniformTypeIdentifiers", package: "swiftuiweb"), .product(name: "SwiftUIWebWeb", package: "swiftuiweb"), .product(name: "SwiftUIWebBrowser", package: "swiftuiweb")
+            web, .product(name:"SwiftUIWebUserNotifications", package:"swiftuiweb"), .product(name:"SwiftUIWebCharts", package:"swiftuiweb"), .product(name:"SwiftUIWebAVKit", package:"swiftuiweb"), "UIKit", "ActivityKit", "WebKit", "CoreGraphics", "ImageIO", .product(name: "SwiftUIWebUniformTypeIdentifiers", package: "swiftuiweb"), .product(name: "SwiftUIWebWeb", package: "swiftuiweb"), .product(name: "SwiftUIWebBrowser", package: "swiftuiweb")
         ], swiftSettings: settings)
     ]
 )

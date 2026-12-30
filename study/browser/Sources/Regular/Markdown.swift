@@ -47,7 +47,7 @@ extension RegularStaffSelectableText {
 }
 extension URLComponents {
     var percentEncodedPath:String {get { path } set { path=newValue }}
-    var query:String? {url?.query}
+    var query:String? {get {url?.query} set {queryItems=newValue.flatMap{URLComponents(string:"https://demo.example.org/?"+$0)?.queryItems}}}
 }
 extension AttributedString.Runs.Run {var imageURL:URL? {nil}}
 extension AttributedSubstring {
@@ -99,11 +99,19 @@ extension ChartProxy {
 }
 // The open port cannot position the custom overlay. Do not present an empty plot.
 struct Chart: View {
+    private var plot:AnyView?
+    init<D:RandomAccessCollection,ID:Hashable,C:ChartContent>(_ data:D,id:KeyPath<D.Element,ID>,@ChartContentBuilder content:@escaping (D.Element)->C){plot = AnyView(Charts.Chart(data,id:id,content:content).chartXAxis(.hidden).chartYAxis {AxisMarks(position:.leading)})}
+    func chartXAxis(_ visibility:Visibility)->Self {self}
     init<C:View>(@ViewBuilder content:()->C) {}
     func chartXScale(domain:[String])->Self {self}
     func chartYScale(domain:AutomaticScaleDomain)->Self {self}
     func chartXAxis<C:AxisContent>(@AxisContentBuilder content:()->C)->Self {self}
     func chartYAxis<C:AxisContent>(@AxisContentBuilder content:()->C)->Self {self}
     func chartLegend(_ visibility:Visibility)->Self {self}
-    var body:some View {Unsupported("Custom chart plot")}
+    var body:some View {if let plot {plot} else {Unsupported("Custom chart plot")}}
+}
+extension BarMark {
+    func cornerRadius(_ value:CGFloat)->Self {cornerRadius(Double(value),style:.circular)}
+    func accessibilityLabel(_ label:String)->Self {self}
+    func accessibilityValue(_ value:String)->Self {self}
 }
