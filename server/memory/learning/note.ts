@@ -115,27 +115,7 @@ export function note_page(
   /** The pieces of each message. */
   said_pieces: readonly (readonly Piece[])[],
   time_zone: string,
-  restricted = false,
 ): Note {
-  if (restricted) {
-    const own_words = said_pieces
-      .map((pieces, i) => ({
-        text: own_words_of(pieces),
-        at: work.said[i]!.at,
-        answers: '',
-        answered: null,
-      }))
-      .filter(({ text }) => text);
-    const page = render_page(
-      { ...NOTE_FIELDS, title: 'User remarks', date: work.date },
-      [
-        USERS_WORDS,
-        ...own_words.map(({ text }) => quotation(text.replaceAll(NOT_IN_ONE_PIECE, ' […] '))),
-      ],
-      [],
-    );
-    return { own_words, page };
-  }
   const said = work.said.flatMap((one: Said, index) => {
     const where = [
       one.about,

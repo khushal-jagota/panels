@@ -1116,7 +1116,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command(
     'memory confirm',
-    'Confirm the private words check for this exact set. Only a Manager or The Boss can do this.',
+    'Confirm the check for keys and passwords for this exact set. Only a Manager or The Boss can do this.',
     [
       argument('folder', '<FOLDER>', text, { required: true }),
       argument('digest', '<SHA256>', text, { required: true }),
