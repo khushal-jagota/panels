@@ -397,6 +397,88 @@ async function revised_results_reach_filing() {
   }
 }
 
+/** Risk: a file that cannot be read yet holds back a changed result, or its remark is filed again. */
+async function a_waiting_file_holds_nothing_back() {
+  for (const set_aside of [false, true]) {
+    const page = 'taste/orchard';
+    const { database, memory, learning, pages, asked, work_after } = learning_with(
+      async ({ text, use }) => {
+        if (text.startsWith('You pull out')) {
+          const files = [...text.matchAll(/^\{"id":"(\w+)"/gm)].map(([, file]) => file);
+          return { things: [{ ...point('Pick orchard 0.'), files, reason: 'Example' }] };
+        }
+        if (!text.startsWith('File these items')) return 'DONE';
+        const given = text.split('\n').find((line) => line.startsWith('{"note":'));
+        const { note, items } = given ? JSON.parse(given) : { note: '', items: [] };
+        const things = [...text.matchAll(/^### Thing (\d+)\n(.*)/gm)].map(([, n, kind]) =>
+          kind!.startsWith('Finished work')
+            ? { thing: Number(n), did: 'skip', reason: 'Seen' }
+            : { thing: Number(n), did: 'write', pages: [page] },
+        );
+        const files = items.map(({ file }: { file: number }) => ({
+          ...{ file, slug: page, description: 'A tree', words: '', secret: false, entities: [] },
+        }));
+        if (given)
+          await use!('put_page', {
+            slug: page,
+            content: ['Orchard', '[[' + note + ']]', ...items.map((i: any) => i.marker)].join('\n'),
+          });
+        return { things, files };
+      },
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const talk = [{ by: 'user', text: 'Pick orchard 0.', image: 'f_tree' }] as const;
+    const proposals = { what_changes: 'A list.', implementation: 'The unchanged approach.' };
+    const id = add_invented_ticket(database, ticket({ talk, proposals }));
+    const { conversation_id } = database.read((sql) =>
+      sql.get<{ conversation_id: string }>('SELECT conversation_id FROM tickets WHERE id=?', [id]),
+    )!;
+    const photos = join(dirname(fixture_path(database)), 'files/conversations', conversation_id);
+    mkdirSync(photos, { recursive: true });
+    writeFileSync(join(photos, 'f_tree'), 'tree');
+    new MemoryFolder(fixture_path(database)).make();
+    const read = memory.read_media;
+    memory.read_media = async () => {
+      throw new Error('Not now');
+    };
+    const work = async (seconds: number) => {
+      await work_after(seconds);
+      await learning.drain();
+    };
+    for (const wait of set_aside ? [0, 60, 600, 3600, 14400] : [0]) await work(wait);
+    const states = () =>
+      database
+        .read((sql) =>
+          sql.all<{ state: string }>(
+            'SELECT state FROM learning_work WHERE subject_id=? ORDER BY rowid',
+            [id],
+          ),
+        )
+        .map(({ state }) => state);
+    const filed = (words: string) =>
+      asked.filter(({ text }) => text.startsWith('File these items') && text.includes(words));
+    expect(states()).toEqual([set_aside ? 'set_aside' : 'file']);
+    database.write((tx) =>
+      tx.run(
+        "UPDATE tickets SET done_at=?, field_values=json_set(field_values,'$.what_changes','Revision one.') WHERE id=?",
+        [START + 60, id],
+      ),
+    );
+    await work(1);
+    expect(states()).toEqual(['done', 'file']);
+    expect(filed('Revision one.')).toHaveLength(1);
+    expect(pages.get(page)).not.toContain('/files/memory/');
+    memory.read_media = read;
+    await work(60);
+    expect(states()).toEqual(['done', 'done']);
+    expect(pages.get(page)).toContain('/files/memory/' + page);
+    expect(filed('Revision one.')).toHaveLength(1);
+    expect(filed('The unchanged approach.')).toHaveLength(1);
+    expect(filed('Their words: "Pick orchard 0."')).toHaveLength(1);
+    await close();
+  }
+}
+
 // Risk: words of somebody else become a lesson about the User, or a note gets lost because an agent
 // could not work. An agent that could not work still ends with an answer.
 test('a note has only the words of the User, and work that failed is done later', async () => {
@@ -1220,6 +1302,7 @@ test('later words, and work from after a restored copy, are read once, in one no
   await overlap_with_script();
   await split_manager_day();
   await revised_results_reach_filing();
+  await a_waiting_file_holds_nothing_back();
   for (const script of [false, true]) {
     const { database, memory, learning, pages, work_after, asked, go_back_to } = learning_with(
       ({ size }) => (size === 'small' ? READING : 'DONE'),

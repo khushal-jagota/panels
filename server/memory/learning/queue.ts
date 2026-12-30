@@ -47,6 +47,12 @@ interface SavedNote {
 
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
 const NEVER = Number.MAX_SAFE_INTEGER;
+/** The remarks of this older reading have their pages, and only files still wait. */
+const ONLY_FILES_WAIT = `older.state IN ('file','set_aside') AND EXISTS (
+  SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
+  AND json_type(own_words)='object' AND json_array_length(own_words,'$.points')>0
+  AND NOT EXISTS (SELECT 1 FROM json_each(own_words,'$.points')
+    WHERE instr(value,char(10)||'File only: ')=0))`;
 
 /** Each step is saved before the next one, so a restart or a failure loses nothing. */
 export class LearningQueue {
@@ -79,7 +85,8 @@ export class LearningQueue {
         `SELECT * FROM learning_work AS w WHERE state IN ('read','file') AND next_try_at<=?
            AND (kind<>'ticket' OR NOT EXISTS (
              SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
-             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid))
+             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid
+             AND NOT (${ONLY_FILES_WAIT})))
          ORDER BY (kind='guidance'),created_at,rowid LIMIT 4`,
         [now],
       ),
@@ -120,6 +127,19 @@ export class LearningQueue {
       note ?? null,
       now,
     ]);
+  }
+  /** The files of an older reading go on with this one, so they never hold it back. */
+  take_over_files(work: WorkName, now: number): void {
+    this.#database.write((tx) =>
+      tx.run(
+        `UPDATE learning_work AS older SET state='done',attempts=0,next_try_at=0,updated_at=?
+         WHERE kind='ticket' AND subject_id=? AND moment<>? AND ${ONLY_FILES_WAIT}`,
+        [now, work.subject_id, work.moment],
+      ),
+    );
+  }
+  waiting_files(note: string): string[] {
+    return this.pending(note).points?.filter((point) => point.includes('\nFile only: ')) ?? [];
   }
   reread(work: QueuedWork): void {
     this.#change(work, "state='read', attempts=0,next_try_at=0", []);
@@ -239,9 +259,9 @@ export class LearningQueue {
   /** The memory came back as it was at this time, so the notes of all later work are gone. */
   do_again(done_after: number): void {
     this.#database.write((tx) => {
-      // Their pages are gone too, so no result of these notes counts as queued.
+      // Their pages are gone too, so no result or file of these notes counts as queued.
       tx.run(
-        `UPDATE learning_notes SET own_words=json_remove(own_words,'$.results')
+        `UPDATE learning_notes SET own_words=json_set(json_remove(own_words,'$.results'),'$.points',json('null'))
          WHERE json_type(own_words)='object' AND note IN (
            SELECT note FROM learning_work WHERE updated_at>=? AND kind='ticket' AND note IS NOT NULL)`,
         [done_after],
