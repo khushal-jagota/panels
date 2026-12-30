@@ -47,6 +47,7 @@ export interface FieldsEntered {
 export interface WaysToSignIn {
   /** Those of the connector's ways that fit this service. */
   connected?(row: AccountRow): void;
+  unavailable?(account_id: string): boolean;
   offered(ways: ConnectorAuth[]): ConnectorAuth[];
   start(wanted: SignInWanted, public_origin: string): Promise<StartedSignIn>;
   connect(entered: FieldsEntered): Promise<NewLogin>;

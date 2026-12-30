@@ -34,6 +34,7 @@ export interface ApprovedScript {
   built_in: boolean;
 }
 export interface ConnectionAccount {
+  unavailable?: boolean;
   account_id: string;
   service: string;
   service_name: string;

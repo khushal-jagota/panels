@@ -44,6 +44,7 @@ export interface ConnectionRuntime
     RequestCardRuntime,
     Pick<AccountsRuntime, 'client' | 'service' | 'renewable_logins' | 'seal' | 'unseal' | 'now'> {
   readonly open_device?: OpenDevice;
+  availabilityChanged?(): void;
   readonly connector: Connector;
   readonly vault: ReplicaSource['vault'];
   /** Where the connector keeps its files. */

@@ -96,19 +96,24 @@ export class Accounts {
     this.runtime = runtime;
   }
 
+  private describe(sql: ReadSql, row: AccountRow) {
+    const { permissions, ways } = this.runtime;
+    const account = data.public_account(
+      row,
+      permissions.permission(sql, row.account_id),
+      permissions.scripts(sql, row.account_id),
+    );
+    if (row.state === 'active' && ways(row.service).unavailable?.(row.account_id))
+      account.unavailable = true;
+    return account;
+  }
   list(): ConnectionAccount[] {
-    const { database, permissions } = this.runtime;
+    const { database } = this.runtime;
     return database.read((sql) =>
       data
         .list_accounts(sql)
         .filter((row) => !this.runtime.home_only(row.service))
-        .map((row) =>
-          data.public_account(
-            row,
-            permissions.permission(sql, row.account_id),
-            permissions.scripts(sql, row.account_id),
-          ),
-        ),
+        .map((row) => this.describe(sql, row)),
     );
   }
   /**
@@ -134,13 +139,8 @@ export class Accounts {
     );
   }
   show(account_id: string): ConnectionAccount {
-    const { database, permissions } = this.runtime;
-    return database.read((sql) =>
-      data.public_account(
-        data.read_account(sql, account_id),
-        permissions.permission(sql, account_id),
-        permissions.scripts(sql, account_id),
-      ),
+    return this.runtime.database.read((sql) =>
+      this.describe(sql, data.read_account(sql, account_id)),
     );
   }
   /** An agent names an account by its ID, its address or its service. */

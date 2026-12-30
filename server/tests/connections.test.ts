@@ -2026,7 +2026,9 @@ async function check_personal_replies(
   phone.running = false;
   expect((await read()).message).toContain('link and chat history are saved');
   expect(operations.accounts.show(account).state).toBe('active');
-  phone.running = true;
+  expect(operations.accounts.show(account).unavailable).toBe(true);
+  await operations.accounts.check();
+  expect(operations.accounts.show(account).unavailable).toBeFalsy();
   expect((await read()).result.messages.at(-1)).toMatchObject(first);
   expect(send).toHaveBeenCalledTimes(3);
   // Restore exactly the row left by a crash after the approval commit, before dispatch.
@@ -2095,6 +2097,9 @@ function invented_phone() {
     const history = new History(store.directory, store.id, store.key);
     return {
       account: () => (phone.running ? linked : null),
+      check: () => {
+        phone.running = true;
+      },
       save: () => 'fictional',
       send,
       older,

@@ -17,6 +17,7 @@ export function create_connections(
     config: Config;
     child_processes: OwnedChildProcesses;
     saved_keys: SavedKeys;
+    availabilityChanged?(): void;
   },
   programs: ConnectionRuntime['programs'] = {},
   start: (settings: () => ConnectorSettings) => Connector = (settings) =>
