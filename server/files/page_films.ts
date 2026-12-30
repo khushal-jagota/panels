@@ -9,6 +9,7 @@ import type { Database } from '../core/database/contracts.ts';
 import { requestOrigin } from '../core/http/origin.ts';
 import { sendFile } from '../core/http/static.ts';
 import { FILE_PART_BYTES, type FilePart, type FilmLinks } from './contracts.ts';
+import { is_picture } from './page_pictures.ts';
 import { file_type } from './mime.ts';
 import type { Films } from './film_copies.ts';
 
@@ -21,6 +22,7 @@ interface Page {
 }
 const pages = new WeakMap<Database, Map<string, Page>>();
 const prefix = '/files/page-films/';
+const pictures = '/files/page-pictures/';
 // Cleanup and refiling change the link count of a saved film without changing its bytes.
 function film_version(info: BigIntStats) {
   return [info.dev, info.ino, info.size, info.mtimeNs].join(':');
@@ -53,7 +55,7 @@ export function film_links(
     files: new Map(),
   };
   for (const [marker, file] of films) {
-    const path = prefix + id + '/' + randomUUID();
+    const path = (is_picture(marker) ? pictures : prefix) + id + '/' + randomUUID();
     const version = film_version(statSync(file, { bigint: true }));
     page.files.set(path, { file, version, mime: file_type(marker).mime });
     page.urls[marker] = origin(request) + path;
@@ -76,31 +78,33 @@ export function frame_films(services: AreaServices, request: FastifyRequest) {
 }
 
 export function film_route(app: FastifyInstance, services: AreaServices) {
-  app.get<{ Params: { page: string; film: string } }>(
-    prefix + ':page/:film',
-    { exposeHeadRoute: false },
-    async (request, reply) => {
-      const page = page_for(services, request, request.params.page);
-      const found = page?.files.get(request.raw.url!);
-      if (
-        !found ||
-        request.headers.range?.includes(',') ||
-        (request.headers['sec-fetch-dest'] && request.headers['sec-fetch-dest'] !== 'video')
-      )
-        return reply.code(404).send();
-      const info = statSync(found.file, { bigint: true, throwIfNoEntry: false });
-      if (!info || film_version(info) !== found.version) return reply.code(404).send();
-      reply
-        .header('x-content-type-options', 'nosniff')
-        .header('content-security-policy', "sandbox; default-src 'none'");
-      await sendFile(request, reply, found.file, {
-        mime: found.mime,
-        cache: 'private, no-store',
-        precompressed: true,
-        singleRange: true,
-      });
-    },
-  );
+  for (const route of [prefix, pictures])
+    app.get<{ Params: { page: string; film: string } }>(
+      route + ':page/:film',
+      { exposeHeadRoute: false },
+      async (request, reply) => {
+        const page = page_for(services, request, request.params.page);
+        const found = page?.files.get(request.raw.url!);
+        if (
+          !found ||
+          request.headers.range?.includes(',') ||
+          (request.headers['sec-fetch-dest'] &&
+            request.headers['sec-fetch-dest'] !== (route === pictures ? 'image' : 'video'))
+        )
+          return reply.code(404).send();
+        const info = statSync(found.file, { bigint: true, throwIfNoEntry: false });
+        if (!info || film_version(info) !== found.version) return reply.code(404).send();
+        reply
+          .header('x-content-type-options', 'nosniff')
+          .header('content-security-policy', "sandbox; default-src 'none'");
+        await sendFile(request, reply, found.file, {
+          mime: found.mime,
+          cache: 'private, no-store',
+          precompressed: true,
+          singleRange: true,
+        });
+      },
+    );
 }
 
 export function show_films(html: string, links?: FilmLinks) {

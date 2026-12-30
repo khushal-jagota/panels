@@ -184,6 +184,33 @@ test('each address of a page follows the access of the agents that wrote it', as
     const png = await get(write(`tickets/${ticket}`, 'fern.png', 'x'));
     expect(png.headers['connection-allowlist']).toBeUndefined();
 
+    // The player and picture have different permissions. The layout must work before either arrives.
+    const picture = 'GIF89a' + String.fromCharCode(64, 0, 36, 0) + 'x'.repeat(520);
+    write('tickets/' + ticket, 'frame.gif', picture);
+    write('tickets/' + ticket, 'clip.mp4', 'a short film');
+    const gallery = await get(
+      write(
+        'tickets/' + ticket,
+        'gallery.html',
+        '<img width="272" src="frame.gif"><video poster="frame.gif" src="clip.mp4#t=4"></video>',
+      ),
+    );
+    const policy = String(gallery.headers['content-security-policy']);
+    const imageURL = policy.match(/img-src data: blob: ([^; ]+)/)![1];
+    const movieURL = policy.match(/media-src data: blob: ([^; ]+)/)![1];
+    expect(gallery.body).toContain('loading=&quot;lazy&quot; height=&quot;153&quot;');
+    expect(gallery.body).toContain('poster=&quot;' + imageURL);
+    expect(gallery.body).toContain(movieURL + '#t=4');
+    expect((await get(new URL(imageURL).pathname, { 'sec-fetch-dest': 'image' })).body).toBe(
+      picture,
+    );
+    expect((await get(new URL(imageURL).pathname, { 'sec-fetch-dest': 'video' })).statusCode).toBe(
+      404,
+    );
+    expect((await get(new URL(movieURL).pathname, { 'sec-fetch-dest': 'image' })).statusCode).toBe(
+      404,
+    );
+
     // The app reads HTML in parts. An app without the frame gets one sentence.
     const card = async (html: string) => {
       const sha = createHash('sha256').update(html).digest('hex');

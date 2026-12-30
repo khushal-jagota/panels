@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { linkSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { mkdir, copyFile, stat } from 'node:fs/promises';
 import { join, extname, dirname } from 'node:path';
+import { is_picture, picture_size, inline_picture } from './page_pictures.ts';
 import { file_type } from './mime.ts';
 
 export const film_key = (page: string) =>
@@ -9,7 +10,8 @@ export const film_key = (page: string) =>
 export const film_name = (address: string) => randomUUID() + extname(address).toLowerCase();
 export const film_marker = (name: string) => 'panels-film:' + name;
 const valid = (name: string) =>
-  /^[0-9a-f-]{36}\.[a-z0-9]+$/.test(name) && file_type(name).mime.startsWith('video/');
+  /^[0-9a-f-]{36}\.[a-z0-9]+$/.test(name) &&
+  (file_type(name).mime.startsWith('video/') || is_picture(name));
 
 export const film_folder = (db: string, holder: string, id: string) =>
   join(dirname(db), 'files', 'proposal-files', holder, id, 'films');
@@ -47,9 +49,14 @@ export function link_films(from: string, to: string) {
 export async function copy_film(folder: string, source: string, needed: string, room: number) {
   const info = await stat(source);
   if (!info.isFile()) return null;
+  if (inline_picture(needed, info.size)) return;
   if (info.size > room) return 'too_large' as const;
   await mkdir(folder, { recursive: true });
   const name = film_name(needed);
   await copyFile(source, join(folder, name));
-  return { marker: film_marker(name), size: info.size };
+  return {
+    marker: film_marker(name),
+    size: info.size,
+    picture: await picture_size(join(folder, name)),
+  };
 }

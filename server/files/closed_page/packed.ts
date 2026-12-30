@@ -1,3 +1,4 @@
+import { picture_size, inline_picture } from '../page_pictures.ts';
 import { film_name, film_marker, type Films } from '../film_copies.ts';
 import { readFile, stat } from 'node:fs/promises';
 import { pack_page } from '../../cli/pack_page.ts';
@@ -31,9 +32,11 @@ export async function packed_page(
       const file = path_of(needed);
       const info = await stat(file);
       if (!info.isFile()) return null;
+      if (inline_picture(needed, info.size)) return;
+      const picture = await picture_size(file);
       const marker = film_marker(film_name(needed));
       films.set(marker, file);
-      return marker;
+      return { marker, picture, size: info.size };
     } catch {
       return null;
     }

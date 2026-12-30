@@ -1,6 +1,6 @@
 /**
  * The page of an agent that asks first. It has no login, loads nothing from another place and stays
- * where it is. Its own scripts, pictures and files work, because they are in the page.
+ * where it is. The home names each picture and film that it can load.
  */
 import type { Films } from '../film_copies.ts';
 import { createHash } from 'node:crypto';
@@ -60,7 +60,11 @@ export function send_closed_page(
 ) {
   const runs = runs_closed_scripts(request.headers['user-agent'] ?? '');
   close_answer(request, reply);
-  const media = films.length ? '; media-src data: blob: ' + films.join(' ') : '';
+  const videos = films.filter((url) => url.includes('/page-films/'));
+  const images = films.filter((url) => url.includes('/page-pictures/'));
+  const media =
+    (videos.length ? '; media-src data: blob: ' + videos.join(' ') : '') +
+    (images.length ? '; img-src data: blob: ' + images.join(' ') : '');
   if (films.length)
     reply.header(
       'connection-allowlist',

@@ -13,7 +13,7 @@ const kept = new Map<string, string>();
 // Two frames can read different copies of the same address at once.
 const filmPages = new Map<string, {address: string; links: FilmLinks}>();
 export function pageFilms(address: string, html: string): FilmLinks | undefined {
-  for (const match of html.matchAll(/\/files\/page-films\/([a-f0-9-]{36})\//g)) {
+  for (const match of html.matchAll(/\/files\/page-(?:films|pictures)\/([a-f0-9-]{36})\//g)) {
     const page = filmPages.get(match[1]);
     if (page?.address === address) return page.links;
   }

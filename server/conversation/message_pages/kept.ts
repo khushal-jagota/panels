@@ -3,6 +3,7 @@ import { pack_page } from '../../cli/pack_page.ts';
 import type { Principal } from '../../core/contracts.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import { dirname, join } from 'node:path';
+import type { PageFile } from '../../files/page_pictures.ts';
 import { copy_film } from '../../files/film_copies.ts';
 import { file_for_agent, read_file_for_agent } from '../../files/agent_file.ts';
 import { file_address } from '../../files/cli/links.ts';
@@ -31,7 +32,7 @@ interface Copy {
   readonly html: string;
   /** The files in the copy, for a later try. Empty when no file can still come. */
   readonly files: ReadonlyMap<string, Buffer>;
-  readonly films?: ReadonlyMap<string, { marker: string; size: number }>;
+  readonly films?: ReadonlyMap<string, PageFile>;
   /** Files that can still come. */
   readonly missing: number;
   /** Files that do not fit. A new try cannot change that. */
@@ -222,7 +223,7 @@ export class KeptMessagePages {
           films.set(needed, (film = copy));
         }
         room -= Math.ceil(film.size / 3) * 4;
-        return film.marker;
+        return film;
       },
     );
     const copy: Copy = {

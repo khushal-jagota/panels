@@ -67,7 +67,11 @@ struct SealedPage: Sendable {
     var withoutScripts = ""
 
     func frame(_ html: String, theme: Theme, holds: Holds, isClosed: Bool = false, films: [String] = []) -> String {
-        let media = films.isEmpty ? "" : "; media-src data: blob: " + (isClosed ? "" : "https: ") + films.joined(separator: " ")
+        let videos = films.filter { $0.contains("/page-films/") }
+        let pictures = films.filter { $0.contains("/page-pictures/") }
+        let sources = isClosed ? "data: blob: " : "data: blob: https: "
+        let media = (videos.isEmpty ? "" : "; media-src " + sources + videos.joined(separator: " "))
+            + (pictures.isEmpty ? "" : "; img-src " + sources + pictures.joined(separator: " "))
         let nonce = UUID().uuidString
         let mark = switch holds { case .part: " data-panels-parts"; case .design: " data-panels-design data-panels-parts"; case .page: " data-panels-page" }
         return "<!doctype html><html\(mark)><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"\(isClosed ? Self.closedPolicy(nonce) : Self.policy)\(media)\"><meta name=\"viewport\" content=\"width=device-width\">"
@@ -234,7 +238,7 @@ struct SealedPage: Sendable {
         let rule: [String: Any] = ["trigger": ["url-filter": isClosed ? "^[a-z]+://" : "^[a-z]+://([^/@]*@)?\(name)[.]?[:/]"], "action": ["type": "block"]]
         let exceptions: [[String: Any]] = films.map { film in
             let exact = film.replacingOccurrences(of: ".", with: "[.]")
-            return ["trigger": ["url-filter": "^\(exact)$", "url-filter-is-case-sensitive": true, "resource-type": ["media"]], "action": ["type": "ignore-previous-rules"]]
+            return ["trigger": ["url-filter": "^\(exact)$", "url-filter-is-case-sensitive": true, "resource-type": [film.contains("/page-pictures/") ? "image" : "media"]], "action": ["type": "ignore-previous-rules"]]
         }
         return String(decoding: try! JSONSerialization.data(withJSONObject: [rule] + exceptions), as: UTF8.self)
     }
