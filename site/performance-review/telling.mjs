@@ -137,7 +137,7 @@ Write ${here}/story.json, with ${least} to ${most} screens. ${own_least < own_mo
   An id of the code history, such as g12, works in each of these ways as well. A title in the code history is our note, not the words of the User: say what happened in your own words. Only if the title itself is the joke: {"note": "the exact words", "from": "g12"}` : ''}
 - No “first”, “only”, “never” or “always”, unless you looked and it is so.
 - No name of another person, a client or an employer, and not where somebody lives. If the work of the User is itself about a private subject, such as eulogies or water bills, say what they made, and nothing about the people in it. If the check stops a word that is only the subject of their work, put it in "fine": ["bills"].
-- The name of a thing that the User made can be the story. Put each name that you write, also of a tool or a shop, in "names", with the words that a shared video says instead: {"Swanly": "the app"}.
+- The name of a thing that the User made can be the story. Put each name that you write, also of a tool or a shop, in "names", with the words that a shared video says instead: {"Swanly": "the app"}. If a project has an everyday word as its name, such as “garden”, put that word in too, or do not use it. The other words cannot hold the name of a project.
 - The question to the User about what must stay out, "leave_out", comes after the check. Do not write it before.
 Then run: node "${here}/review.mjs" "${here}/story.json"   It checks the story, shows each line beside its messages, and says what comes next. Keep your best dropped candidates: the User can take one story out.
 
@@ -185,6 +185,8 @@ export function faults(story, facts) {
     for (const word of rest.toLowerCase().match(/\p{L}+/gu) ?? []) if (PEOPLE.has(word) && !names.includes(word)) say(`has the name of a person: ${word}`);
     for (const name of [...facts.projects, ...facts.changes.map((one) => one.name)]) if (/[-_.\d]/.test(name) && full.toLowerCase().includes(name.toLowerCase()) && !allowed.includes(name)) say(`has the name of a folder. Say in plain words what it is: ${name}`);
   };
+  const hidden = names_to_hide(story, facts), shows = (text) => hidden.find((name) => name_pattern(name).test(text.normalize('NFC')));
+  for (const name of allowed) { const other = words(story.names[name]), shown = shows(other); if (shown) wrong.push(`names: the other words for ${name} show the name ${shown}: ${other}  Write words without a name.`); }
   for (const name of allowed) if (!words(story.names[name]) || PEOPLE.has(name.toLowerCase())) wrong.push(`names: ${name} needs other words for a shared video, and it cannot be a person.`);
   check('opening', story.opening, LIMITS.opening, '', true); check('ending', story.ending, LIMITS.ending, '');
   if (screens.length < least || screens.length > most) wrong.push(`There are ${screens.length} screens. The page takes ${least} to ${most}.`);
@@ -202,9 +204,12 @@ export function faults(story, facts) {
     for (const value of Object.values(screen.values ?? {})) if (value?.quote || value?.note) { const said = value.quote ?? value.note, fault = quote_fault(said, allowed); if (fault) wrong.push(`${id}: the quote ${fault}. Take other words: “${said}”`); }
     const quotes = new Set(lines.flatMap((line) => [...words(line.text).matchAll(/\{([\w-]+)\}/g)].map(([, name]) => name)).filter((name) => screen.values?.[name]?.quote || screen.values?.[name]?.note)); if (quotes.size > 2) wrong.push(`${id} has ${quotes.size} quotes. Take one, or two if the second one answers the first. Tell the rest in plain words.`);
     check(`${id}, tile`, list(screen.tile)[1], LIMITS.tile, id); check(`${id}, tile value`, list(screen.tile)[0], 24, id); const drawn = SCENES[screen.scene] && drawing(screen, values, fill, story.things); if (typeof drawn === 'string') wrong.push(`${id}: ${drawn}`);
+    // The picture has room for 14 letters, and a name that is cut there is no longer found.
+    for (const one of ['labels', 'mark', 'then', 'now'].flatMap((key) => screen.draws?.[key] ?? [])) { const text = fill(one, id).replace(/[“”]/g, '').normalize('NFC'), cut = hidden.find((name) => [...text.matchAll(name_pattern(name, 'giu'))].some((found) => found.index < 14 && found.index + found[0].length > 14)); if (cut) wrong.push(`${id}: the picture cuts the name ${cut} in “${text}”. Use at most 14 characters.`); }
   }
   for (const [name, seen] of projects_of(story, facts, proof)) if (list(story.leave_out).includes(name)) wrong.push(`The User wants to leave out ${name}, but it is still in ${[...seen].join(', ')}.`);
   const type = story.type ?? {}; check('type.name', type.name, LIMITS.type, ''); check('type.turn', type.turn, LIMITS.turn, ''); if (list(type.because).length !== 3) wrong.push('type.because needs three lines.'); for (const line of list(type.because)) check('type.because', line, LIMITS.because, '');
+  if (!wrong.length) for (const [place, text] of shared_texts(finished_page(story, facts))) { const shown = shows(text); if (shown) wrong.push(`${place} shows the name ${shown} in a shared picture and video: ${text}  Put ${shown} in "names" with other words, or take it out.`); }
   return [...new Set(wrong)];
 }
 /** What the picture needs, with the numbers of the values and the pieces of its thing. */
@@ -223,6 +228,22 @@ function drawing({ fact, scene, draws = {}, lines }, values, fill, things = {}) 
   if (scene === 'sign') return list(draws.titles).length > 1 && draws.titles.length < 7 && draws.titles.every((one) => short(one) && text(one).length < 40) ? { titles: draws.titles.map((one) => short(one, 40)) } : 'draws.titles needs two to six short texts.';
   if (scene === 'gone') return ['then', 'now'].every((key) => short(draws[key])) ? { ...cut, then: short(draws.then, 14), now: short(draws.now, 14) } : 'draws needs a thing, then and now.';
   return { ...cut, ...says };
+}
+
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+/** Finds “Garden Club” also in “garden-club” and “GardenClub”. */
+function name_pattern(name, flags = 'iu') {
+  const parts = name.normalize('NFC').replace(/(\p{Ll})(?=\p{Lu})/gu, '$1 ').match(/[\p{L}\p{N}\p{M}]+/gu), found = parts ? parts.join('[^\\p{L}\\p{N}]*') : name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(parts && !NO_SPACES.test(name) ? `(?<![\\p{L}\\p{N}])${found}(?![\\p{L}\\p{N}])` : found, flags);
+}
+/** Each name that a shared picture or video must not show: the projects of the records, and the names of the story. One letter or a day of a month is no name. */
+const names_to_hide = (story, facts) => [...new Set([...facts.projects, ...facts.changes.map((one) => one.name), ...facts.moments.map((one) => one.project ?? '').filter(Boolean)])].filter((name) => /[\p{L}\p{N}]{2}/u.test(name) && !/^\d{1,2}$/.test(name)).concat(Object.keys(story.names ?? {}));
+/** The parts of a picture that are words. The others are numbers, shapes and rules. */
+const WRITTEN = ['label', 'labels', 'mark', 'now', 'phrase', 'says', 'then', 'titles', 'word'];
+/** The texts of a shared picture and video. The player puts in the other words by the same rule. */
+function shared_texts({ names, opening, ending, screens, type, tiles }) {
+  const say = (text) => text.replace(/(^|[.?] )?(?:(?<![\p{L}\p{N}])(the|an?|your|my|our|his|her|their|its|this|that|every|each|no) )?\[\[(\d+)\]\]/giu, (_, start = '', article, i) => { const other = names[Number(i)][1], bare = /^(?:the|an?|one|your) /i; return !article || !bare.test(other) ? `${start}${article ? `${article} ` : ''}${other}` : /^(?:the|an?)$/i.test(article) ? start + other : `${start}${article} ${other.replace(bare, '')}`; });
+  return [['opening', opening], ['ending', ending], ...screens.flatMap((one) => [...one.lines.map((line) => line.text), ...WRITTEN.flatMap((key) => one.draws[key] ?? [])].map((text) => [one.fact, text])), ...[type.name, type.turn, ...type.because].map((text) => ['type', text]), ...tiles.flat().map((text) => ['tile', text])].filter(([, text]) => typeof text === 'string').map(([place, text]) => [place, say(text).normalize('NFC')]);
 }
 
 /** The projects behind the screens, by the messages and the saved changes that prove them. */
@@ -258,13 +279,13 @@ const ended = (text) => (/[\p{L}\p{N}%\]]$/u.test(text) ? `${text}.` : text);
 export function finished_page(story, facts) {
   const { values, fill } = read(story, facts), names = [], of = (id) => facts.facts.find((one) => one.id === id), jobs = facts.casting.jobs;
   // A name becomes [[0]]. The page shows it, and a shared picture says the other words.
-  const known = Object.entries(story.names ?? {}).sort((a, b) => b[0].length - a[0].length), hide = (text) => known.reduce((left, [name, other]) => left.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'), (found) => { let i = names.findIndex(([one]) => one === found); if (i < 0) i = names.push([found, other]) - 1; return `[[${i}]]`; }), text), say = (text, id) => hide(fill(text ?? '', id)), deep = (value) => (typeof value === 'string' ? hide(value) : Array.isArray(value) ? value.map(deep) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, deep(one)])) : value);
+  const known = Object.entries(story.names ?? {}).sort((a, b) => b[0].length - a[0].length), hide = (text) => known.reduce((left, [name, other]) => left.replace(name_pattern(name, 'giu'), (found) => { let i = names.findIndex(([one]) => one === found); if (i < 0) i = names.push([found, other]) - 1; return `[[${i}]]`; }), text.normalize('NFC')), say = (text, id) => hide(fill(text ?? '', id)), hide_all = (value) => (typeof value === 'string' ? hide(value) : Array.isArray(value) ? value.map(hide_all) : value), without_names = (draws) => Object.fromEntries(Object.entries(draws).map(([key, value]) => [key, WRITTEN.includes(key) ? hide_all(value) : value]));
   const tiled = story.screens.filter((one) => one.fact !== 'character'), tile = (one) => (of(one.fact) ? of(one.fact).tile : one.tile.map((text) => fill(text, one.fact))); while (tiled.length > 6) { const at = ['talk', 'work'].map((kind) => tiled.findLastIndex((one) => of(one.fact)?.kind === kind && !of(one.fact).must)).find((i) => i >= 0) ?? tiled.length - 2; tiled.splice(at, 1); }
   return {
     month: facts.month, name: facts.name, names, staff: [], casting: facts.casting, opening: say(story.opening), ending: say(story.ending),
     words: { kicker: `Your performance review, ${facts.span}.`, word: 'performance-review', credit: 'Reviewed by the {lead}', title: 'Your performance review', address: 'regularstaff.com/review', call: 'Get yours. You only need Claude Code or Codex.', how: 'Paste one text into Claude Code or Codex to find out.' }, last: '',
-    screens: story.screens.map((one, i) => ({ fact: one.fact, scene: one.scene, draws: of(one.fact)?.draws ?? deep(drawing(one, values, fill, story.things)), lead: { job: jobs[i && 1 + ((i - 1) % (jobs.length - 1))] },
-      lines: [...one.lines.map((line) => ({ size: line.size, text: ended(say(line.text, one.fact)) })), ...(of(one.fact)?.counted ? [{ size: 'note', text: of(one.fact).counted }] : []), ...(of(one.fact)?.since ? [{ size: 'note', text: `Since ${of(one.fact).since}${of(one.fact).kind === 'work' ? ', and at least that' : ''}.` }] : [])] })),
+    screens: story.screens.map((one, i) => ({ fact: one.fact, scene: one.scene, draws: without_names(of(one.fact)?.draws ?? drawing(one, values, fill, story.things)), lead: { job: jobs[i && 1 + ((i - 1) % (jobs.length - 1))] },
+      lines: [...one.lines.map((line) => ({ size: line.size, text: ended(say(line.text, one.fact)) })), ...(of(one.fact)?.counted ? [{ size: 'note', text: hide(of(one.fact).counted) }] : []), ...(of(one.fact)?.since ? [{ size: 'note', text: hide(`Since ${of(one.fact).since}${of(one.fact).kind === 'work' ? ', and at least that' : ''}.`) }] : [])] })),
     type: { name: say(story.type.name), because: story.type.because.map((line) => say(line)), turn: say(story.type.turn) }, tiles: tiled.map((one) => tile(one).map((text) => hide(text))),
   };
 }
