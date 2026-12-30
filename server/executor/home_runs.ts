@@ -183,7 +183,13 @@ export class MachineRuns {
   ): WireValue<'CanonicalSkillSnapshot'> => {
     this.admit();
     const owner = this.require_current_owner(start);
-    return this.database.read((sql) => read_canonical_skill_snapshot(sql, owner));
+    return this.database.read((sql) =>
+      read_canonical_skill_snapshot(
+        sql,
+        owner,
+        this.presence.record()?.lease?.personal_skills ? this.machine_id : null,
+      ),
+    );
   };
   private read_workspace_repository = (
     start: ResolvedConversationStart,

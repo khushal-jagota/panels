@@ -105,6 +105,16 @@ import {
   user_input_answer,
 } from './asks.ts';
 
+// Codex merges these per-path choices with the person's disabled skills for this process.
+export function shared_skill_arguments(paths: readonly string[] | undefined): string[] {
+  if (!paths?.length) return [];
+  return [
+    '-c',
+    'skills.config=[' +
+      paths.map((path) => '{path=' + JSON.stringify(path) + ', enabled=false}').join(',') +
+      ']',
+  ];
+}
 export interface CodexChildLaunch {
   argv: readonly string[];
   shell_commands?: ShellCommands;
@@ -357,6 +367,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         argv: [
           ...this.launch.argv,
           ...trusted_folder_arguments(resolved_start.workspace_folder),
+          ...shared_skill_arguments(resolved_start.shared_skill_originals),
           ...(this.asks_first ? profile_arguments() : []),
         ],
         environment,

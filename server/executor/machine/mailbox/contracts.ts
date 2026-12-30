@@ -69,6 +69,9 @@ export interface QueueDependencies {
   runner: MailboxRunner;
   catalog: MailboxCatalog;
   previews?: MailboxPreviews;
+  discover_skills?: (
+    request: import('../../wire.generated.ts').DiscoveryRequest,
+  ) => Promise<import('../../wire.generated.ts').DiscoveryResult>;
   mac_sources?: MailboxMacSources;
   journal: AsyncCommandJournal;
   result_finished(): void;

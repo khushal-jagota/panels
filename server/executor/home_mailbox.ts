@@ -293,6 +293,16 @@ export class SqliteCommandMailbox {
       options,
     );
   }
+  async put_discovery_request(
+    request: import('./wire.generated.ts').DiscoveryRequest,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<WireValue<'MailboxCommand'>> {
+    return this.put(
+      (tx, now) => data.insert_discovery_request(tx, request, now, this.machine_id),
+      true,
+      options,
+    );
+  }
   async put_ticket_code_request(
     request: WireValue<'TicketCodeRequest'>,
     options: { signal?: AbortSignal } = {},

@@ -174,6 +174,8 @@ export class ResolvedConversationStart {
   readonly asks_first?: true;
   /** The mode that the User chose. Only the driver knows it. */
   readonly mode?: string;
+  /** Original shared skills shadowed by a personal copy on this machine. */
+  readonly shared_skill_originals?: readonly string[];
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
@@ -188,6 +190,7 @@ export class ResolvedConversationStart {
     dangerous_mode?: boolean;
     asks_first?: boolean;
     mode?: string;
+    shared_skill_originals?: readonly string[];
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
@@ -206,6 +209,8 @@ export class ResolvedConversationStart {
     this.dangerous_mode = values.dangerous_mode ?? false;
     if (values.asks_first) this.asks_first = true;
     if (values.mode !== undefined) this.mode = values.mode;
+    if (values.shared_skill_originals?.length)
+      this.shared_skill_originals = values.shared_skill_originals;
   }
 }
 export class DeploymentRecoveryReference {
