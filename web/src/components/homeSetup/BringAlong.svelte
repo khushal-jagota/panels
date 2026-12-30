@@ -126,9 +126,8 @@
           <label class="conn-row">
             <ServiceIcon service={choice.item.known_service?.service ?? `mcp:${choice.item.host ?? choice.item.name}`} name={choice.name} />
             <b>{choice.name}</b>
-            <small>{choice.item.connected ? "" : foundInSetup(choice.item)}</small>
             {#if choice.item.connected}<small class="here">Connected</small>
-            {:else}<input type="checkbox" aria-label={`Bring ${choice.name}`} checked={choice.picked} onchange={event => choice.pick(event.currentTarget.checked)} />{/if}
+            {:else}<small>{foundInSetup(choice.item)}</small><input type="checkbox" aria-label={`Bring ${choice.name}`} checked={choice.picked} onchange={event => choice.pick(event.currentTarget.checked)} />{/if}
           </label>
         {/each}
       {:else}
@@ -180,7 +179,7 @@
   /* The end of the name can be the only difference between two rows. */
   .conn-row b, .row .grow { overflow-wrap:anywhere; white-space:normal; }
   .conn-row small { flex:1; min-width:0; overflow:hidden; color:var(--tone-secondary); font-size:13px; text-overflow:ellipsis; white-space:nowrap; }
-  .conn-row .here { flex:none; }
+  .conn-row .here { flex:none; margin-left:auto; }
   input { flex:none; width:19px; height:19px; margin:0; accent-color:var(--tone-strong); cursor:pointer; }
   b { min-width:0; overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
   .row span { flex:none; display:flex; align-items:center; gap:6px; color:var(--tone-secondary); font-size:13px; }
