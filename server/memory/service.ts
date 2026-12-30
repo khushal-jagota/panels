@@ -142,6 +142,7 @@ export class MemoryService {
   readonly #source_states = new Map<MacSource, MacSourceState>();
   /** When a source was last read, or only looked at while the memory is off. */
   readonly #looked_at = new Map<MacSource, number>();
+  readonly #source_reads = new Set<Promise<void>>();
   readonly #looks = new Map<MacSource, Promise<void>>();
   /** The last wish for each source. An older one stops. */
   readonly #watches = new Map<MacSource, object>();
@@ -378,7 +379,13 @@ export class MemoryService {
       time_zone: choices.time_zone,
       read: async (source) => {
         this.#require_writable();
-        await brain.read(source);
+        const read = brain.read(source);
+        this.#source_reads.add(read);
+        try {
+          await read;
+        } finally {
+          this.#source_reads.delete(read);
+        }
       },
     };
   }
@@ -445,6 +452,7 @@ export class MemoryService {
   }
   async settled(): Promise<void> {
     await this.#work;
+    await Promise.allSettled(this.#source_reads);
     await this.#night;
     await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
   }

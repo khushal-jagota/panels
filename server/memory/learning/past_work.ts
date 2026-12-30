@@ -280,15 +280,11 @@ export class PastWork {
       )!.plan,
     ) as Plan;
     const save_state = () => database.write((tx) => save(tx, s, plan));
-    if (
-      (s.state === 'adding' && plan.source) ||
-      (s.state === 'removing' && !plan.kept && !plan.rollback)
-    ) {
-      this.#preparing = s.state;
-      s.state = s.state === 'adding' ? 'ready' : 'added';
-      save_state();
-    }
-    if (s.state === 'ready') {
+    // A second crash during preparation must leave the saved operation resumable.
+    const prepare_add = s.state === 'ready' || (s.state === 'adding' && !!plan.source);
+    const prepare_removal =
+      s.state === 'added' || (s.state === 'removing' && !plan.kept && !plan.rollback);
+    if (prepare_add) {
       const source = plan.source!;
       const zone = memory.ready.time_zone;
       const set = {
@@ -312,8 +308,8 @@ export class PastWork {
     }
     await exclusive(async () => {
       signal.throwIfAborted();
-      if (!running(s)) {
-        if (s.state === 'added') {
+      if (prepare_add || prepare_removal) {
+        if (prepare_removal) {
           plan.kept = await this.#keep(plan);
           signal.throwIfAborted();
           // Keep the address of each withdrawn remark whose note remains.
@@ -330,7 +326,7 @@ export class PastWork {
         plan.requests = Array.from({ length: Math.ceil(plan.changes.length / 40) }, () =>
           randomUUID(),
         );
-        s.state = s.state === 'added' ? 'removing' : 'adding';
+        s.state = prepare_removal ? 'removing' : 'adding';
         save_state();
         this.#preparing = null;
       }

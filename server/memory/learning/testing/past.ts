@@ -1,7 +1,7 @@
 import { Memory } from '../../memory.ts';
 import { Transfers, parts } from '../../transfers.ts';
 import { expect, vi } from 'vitest';
-import { fixture, fixture_path, worker } from '../../../tests/ticket_fixture.ts';
+import { crashed_copy, fixture, fixture_path, worker } from '../../../tests/ticket_fixture.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { OWNER } from '../../../core/contracts.ts';
 import { MemoryFolder } from '../../folder.ts';
@@ -87,9 +87,9 @@ function home() {
     },
   } as unknown as MemoryService;
   const drain = vi.fn(async () => {});
-  const make = (front = memory) =>
+  const make = (front = memory, db = database) =>
     new PastWork({
-      database,
+      database: db,
       memory: front,
       learning: { drain, imported },
       backup,
@@ -327,6 +327,8 @@ async function stop_during_load(undo: boolean) {
   let activity = 'off';
   const models = vi.fn(async () => ({ models: available ? {} : null, problem: null }));
   const night = vi.fn();
+  const source = Promise.withResolvers<void>();
+  const read = vi.fn(() => source.promise);
   const service = new MemoryService({
     folder,
     brain: {
@@ -336,6 +338,7 @@ async function stop_during_load(undo: boolean) {
       },
       run: async () => void (activity = 'on'),
       stop: async () => void (activity = 'off'),
+      read,
       use_for_learning: memory.use_for_learning,
       night,
     },
@@ -407,33 +410,64 @@ async function stop_during_load(undo: boolean) {
     expect(resumed.view()[0]?.state).toBe(undo ? 'removed' : 'added');
     expect(pages.size).toBe(undo ? 0 : 4);
     if (!undo) expect(pages.get(slug)?.match(/Pick orchard 0/g)).toHaveLength(1);
+    else {
+      const next = await resumed.preview(manager, invented());
+      const reading = service.reading()!.read({ id: 'mail', from: { pages: [] } });
+      expect(read).toHaveBeenCalledOnce();
+      resumed.decide(OWNER, next.id!, 'add');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      source.resolve();
+      expect(pages.size).toBe(0);
+      await reading;
+      await restarted.settled();
+      expect(resumed.view()[0]?.state).toBe('added');
+    }
   } finally {
     await restarted.close({ deadline: performance.now() / 1000 + 40 });
     vi.useRealTimers();
   }
 }
 
-export async function recover_past_work() {
+async function interrupt_preparation(undo: boolean) {
   const pending = home();
+  await pending.past.preview(manager, invented());
+  if (undo) await pending.run();
   const waiting = Promise.withResolvers<void>();
   const stop = Promise.withResolvers<void>();
   pending.drain.mockImplementationOnce(async () => {
     waiting.resolve();
     await stop.promise;
   });
-  await pending.past.preview(manager, invented());
-  const loading = pending.run();
+  const loading = pending.run(undo ? 'undo' : 'add');
   await waiting.promise;
   pending.past.stop();
   stop.resolve();
   await loading;
-  expect(pending.past.view()[0]?.state).toBe('adding');
-  expect(pending.backup).not.toHaveBeenCalled();
+  const state = undo ? 'removing' : 'adding';
+  expect(pending.past.view()[0]?.state).toBe(state);
+  expect(pending.backup).toHaveBeenCalledTimes(undo ? 1 : 0);
   const after = pending.make();
+  let crash: typeof pending.database | undefined;
+  vi.spyOn(pending.memory, 'use_for_learning').mockImplementationOnce(async () => {
+    crash = crashed_copy(pending.database);
+    throw Error('Page unavailable during preparation');
+  });
   after.resume();
   await after.settled();
-  expect(after.view()[0]?.state).toBe('added');
+  expect(after.view()[0]).toMatchObject({ state, failed: true });
+  expect(pending.memory.import_read_only).toBe(true);
+  expect(pending.memory.importing).toBe(true);
+  expect(crash).toBeDefined();
+  const restarted = pending.make(pending.memory, crash);
+  restarted.resume();
+  await restarted.settled();
+  expect(restarted.view()[0]?.state).toBe(undo ? 'removed' : 'added');
   expect(pending.backup).toHaveBeenCalledTimes(1);
+}
+
+export async function recover_past_work() {
+  await interrupt_preparation(false);
+  await interrupt_preparation(true);
   await stop_during_load(false);
   await stop_during_load(true);
   const gone = home();
