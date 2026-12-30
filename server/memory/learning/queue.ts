@@ -291,7 +291,7 @@ export class LearningQueue {
         waiting,
         set_aside,
         first_removal: removal?.note ?? null,
-        ...(missing && { missing_poppler: true }),
+        ...(Boolean(missing) && { missing_poppler: true }),
       };
     });
   }
