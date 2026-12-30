@@ -34,7 +34,7 @@ export function sends_regular_staff_message(payload: ToolCallStartedEventPayload
   const unwrapped = SHELL_WRAPPER.exec(command)?.[2] ?? command;
   return unwrapped
     .split(COMMAND_SEPARATOR)
-    .some((part) => /^panels\s+send-message(?:\s|$)/.test(part.trim()));
+    .some((part) => /^(?:panels|staff)\s+send-message(?:\s|$)/.test(part.trim()));
 }
 
 function shell_command(payload: ToolCallStartedEventPayload): string {
