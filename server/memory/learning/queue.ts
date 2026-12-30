@@ -56,7 +56,13 @@ export class LearningQueue {
     });
   }
   stage(subject_id: string, now: number): void {
-    this.add({ kind: 'guidance', subject_id, moment: randomUUID() }, now);
+    const queued = this.#read((sql) =>
+      sql.get(
+        "SELECT 1 FROM learning_work WHERE kind='guidance' AND subject_id=? AND state='read' AND attempts=0 AND next_try_at<=?",
+        [subject_id, now],
+      ),
+    );
+    if (!queued) this.add({ kind: 'guidance', subject_id, moment: randomUUID() }, now);
   }
   next(now: number): QueuedWork[] {
     const rows = this.#database.read((sql) =>
@@ -65,7 +71,7 @@ export class LearningQueue {
            AND (kind<>'ticket' OR NOT EXISTS (
              SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
              AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid))
-         ORDER BY created_at,rowid LIMIT 4`,
+         ORDER BY (kind='guidance'),created_at,rowid LIMIT 4`,
         [now],
       ),
     );
@@ -129,6 +135,15 @@ export class LearningQueue {
         [note, now, work.kind, work.subject_id, work.moment],
       );
     });
+  }
+  /** Keep the work in read until all of its original parts are safe. */
+  remember_revision(note: string, words: readonly OwnWords[], points: readonly string[]) {
+    this.#database.write((tx) =>
+      tx.run('UPDATE learning_notes SET own_words=? WHERE note=?', [
+        JSON.stringify({ words, points }),
+        note,
+      ]),
+    );
   }
   pending(note: string) {
     const row = this.#database.read((sql) =>

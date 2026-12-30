@@ -125,7 +125,7 @@ function learning_with(
         return reply({ state: 'committed' });
       }
       if (name === 'get_raw_data')
-        return reply([...originals.keys()].map((source) => ({ source })));
+        return reply([...originals].map(([source, data]) => ({ source, data })));
       if (name === 'get_backlinks' && input.all) throw new Error('Use a cursor');
       if (name === 'get_backlinks' && !input.cursor)
         return reply([{ from_slug: 'other', next_cursor: 'second' }]);
@@ -138,6 +138,9 @@ function learning_with(
       if (name === 'put_raw_data') originals.set(input.source!, input.data as never);
       // GBrain refuses a new page where a deleted one was, and brings a deleted one back as it was.
       const gone = page(input.slug!) === undefined ? deleted.get(input.slug!) : undefined;
+      // New slugs must survive GBrain's import normalization.
+      if (name === 'put_page' && /--|-(?:\/|$)/.test(input.slug!) && !pages.has(input.slug!))
+        return reply({ code: 'invalid_params', detail: 'slug_hyphen_run' }, true);
       if (name === 'put_page' && gone !== undefined) return reply({ code: 'page_exists' }, true);
       const loses_remarks =
         page(input.slug!)?.includes('<!-- timeline -->') &&
@@ -1244,9 +1247,23 @@ test('later words, and work from after a restored copy, are read once, in one no
   const small = () => asked.filter(({ size }) => size === 'small').length;
   const before = small();
 
-  // The next end of the Ticket brings no new words, and the end of the next day neither.
-  database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [START + DAY, id]));
+  // The Worker revises a result without another message from the User.
+  expect(first![1]).toContain('Use this style.');
+  const past_calls = asked.length;
+  database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET done_at=?, field_values=json_set(field_values,'$.what_changes',?) WHERE id=?",
+      [START + DAY, 'A revised result for filing.', id],
+    ),
+  );
   await work_after(DAY);
+  expect(pages.get(first![0])).toBe(first![1]);
+  const revision = asked
+    .slice(past_calls)
+    .filter(({ text }) => text.startsWith('File these items'));
+  expect(revision).toHaveLength(1);
+  expect(revision[0]!.text).toContain('A revised result for filing.');
+  expect(revision[0]!.text).not.toMatch(/Their words:|Write the texts of the frost alerts/);
   expect(small()).toBe(before);
   database.write((tx) => {
     tx.run("UPDATE tickets SET manager_id=(SELECT id FROM managers WHERE id<>'m_garden')");
@@ -1271,6 +1288,8 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       'taste/fruit',
       'sources/notes/gone',
     ]);
+    const backlog = new LearningQueue(trial.database);
+    backlog.stage('coding/needs_what_changes', START);
     const planned = trial.database.read((sql) =>
       sql.all('SELECT kind,subject_id FROM learning_work ORDER BY kind'),
     );
@@ -1278,6 +1297,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       { kind: 'guidance', subject_id: 'coding/needs_what_changes' },
       expect.objectContaining({ kind: 'working_text' }),
     ]);
+    for (const subject_id of ['t_first', 't_last'])
+      backlog.add({ kind: 'ticket', subject_id, moment: String(START) }, START);
+    expect(backlog.next(START).map((w) => w.subject_id)).toEqual(['t_first', 't_last']);
     expect(trial.asked).toEqual([]);
     await close();
   }
@@ -1448,7 +1470,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(learned().waiting).toMatchObject({ learned: 'Show the flow.' });
   // The same day brings the text for The Boss and the Managers, and it waits too.
   expect(texts.read()).toMatchObject({ text: '', waiting: { text: 'Talk softly.' } });
-  const overall = 'guidance/coding/what-changes--evidence';
+  const overall = 'guidance/coding/what-changes/evidence';
   const synthesis = asked.find(({ text }) =>
     text.startsWith('Update the overall understanding'),
   )!.text;
@@ -1459,6 +1481,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(last_question()).toContain('Across Workers, show the flow.');
   expect(last_question()).not.toContain('Bright colors.');
   expect(pages.get(overall)).toContain('Significant. Recurring issue');
+  expect(pages.get(overall)).toContain('[[lessons/coding/what-changes/flow]]');
   const written_before = asked.filter(({ text }) =>
     text.startsWith('You rewrite the guidance'),
   ).length;
@@ -1471,6 +1494,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(asked.filter(({ text }) => text.startsWith('You rewrite the guidance'))).toHaveLength(
     written_before,
   );
+  pages.set('taste/colors', lesson('A taste change alone.'));
   const before_restart = asked.filter(({ text }) =>
     text.startsWith('Update the overall understanding'),
   ).length;
@@ -1492,6 +1516,12 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   const read_text = () => ({ needs_what_changes: learned().waiting! });
   const first_text = read_text();
   edit({ instructions: 'By hand. ankle ached' });
+  expect(learned().waiting).toBeNull();
+  await work_after();
+  expect(learned().waiting?.learned).toBe('Show the flow.');
+  expect(
+    asked.filter(({ text }) => text.startsWith('Update the overall understanding')),
+  ).toHaveLength(before_restart);
   use_learned_guidance(database, 'coding', {}, options());
   expect(stage()).toMatchObject({ instructions: 'By hand. ankle ached', version: 2 });
   while_it_writes = () => edit({ instructions: 'By hand, again.' });
