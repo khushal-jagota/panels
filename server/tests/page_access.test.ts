@@ -183,13 +183,26 @@ test('each address of a page follows the access of the agents that wrote it', as
     const sample = join(dirname(db_path), 'files', 'tickets', ticket, 'artifacts', 'sample.mp4');
     const time = new Date(1700000000000);
     utimesSync(sample, time, time);
-    const video = await get(
-      write('tickets/' + ticket, 'sample.html', '<video src="sample.mp4"></video>'),
+    const samplePage = write(
+      'tickets/' + ticket,
+      'sample.html',
+      '<video src="sample.mp4"></video>',
     );
+    const video = await get(samplePage);
     const url = new URL(
       String(video.headers['content-security-policy']).match(/media-src data: blob: ([^; ]+)/)![1],
     ).pathname;
     expect((await get(url)).body).toBe('one');
+    const relay = { ...says({ kind: 'desktop', closed_pages: 1 }), 'sec-fetch-dest': 'empty' };
+    expect((await get(url, relay)).statusCode).toBe(404);
+    const desktopPage = await get(samplePage, relay);
+    const desktopURL = new URL(
+      String(desktopPage.headers['content-security-policy']).match(
+        /media-src data: blob: ([^; ]+)/,
+      )![1],
+    );
+    expect(desktopURL.protocol).toBe('panels:');
+    expect((await get(desktopURL.pathname, relay)).body).toBe('one');
     writeFileSync(sample, 'two');
     utimesSync(sample, time, time);
     expect((await get(url)).statusCode).toBe(404);
