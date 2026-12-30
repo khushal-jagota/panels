@@ -1608,7 +1608,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   const read_text = () => ({ needs_what_changes: learned().waiting! });
   const first_text = read_text();
-  edit({ instructions: 'By hand. ankle ached' });
+  edit({ instructions: 'Mine. By hand. ankle ached' });
   expect(learned().waiting).toBeNull();
   await work_after();
   expect(learned().waiting?.learned).toBe('Show the flow.');
@@ -1616,16 +1616,19 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     asked.filter(({ text }) => text.startsWith('Update the overall understanding')),
   ).toHaveLength(before_restart);
   use_learned_guidance(database, 'coding', {}, options());
-  expect(stage()).toMatchObject({ instructions: 'By hand. ankle ached', version: 2 });
+  expect(stage()).toMatchObject({ instructions: 'Mine. By hand. ankle ached', version: 2 });
   while_it_writes = () =>
-    edit({ instructions: 'By hand, again. Be clear.\n\n- Work well. Use git.\n- Stop there.' });
+    edit(
+      { instructions: 'By hand, again. Be clear.\n\n- Work well. Use git.\n- Stop there. Mine.' },
+      { kind: 'manager', id: 'm_garden' },
+    );
   await work_after(DAY);
   expect(
     [...pages.entries()]
       .filter(([slug]) => slug.startsWith('guidance/'))
       .map(([, page]) => page)
       .join(''),
-  ).toContain('By hand. […]');
+  ).toContain('Mine. By hand. […]');
   await work_after(DAY);
   expect(learned().waiting?.learned).toBe('Show the flow.');
   expect(
@@ -1639,21 +1642,22 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   const older = { needs_what_changes: { ...first_text.needs_what_changes, learned: 'Older.' } };
   expect(() => use_learned_guidance(database, 'coding', older, options())).toThrow('newer text');
-  // The User sees each line that the new text rewords or that goes away before the yes, also one that the writer forgot.
+  // What the User wrote stays, also when the writer forgets it. The User sees each other line that
+  // the new text rewords or that goes away before the yes, also one that the writer forgot.
   expect(learned().waiting).toMatchObject({
-    hard_facts: '- Use git.\n- Stop there.',
+    hard_facts: '- Use git.\n- Stop there. Mine.',
     in_paragraph: ['By hand, again.'],
     left_out: ['Be clear.', 'Work well.'],
   });
   use_learned_guidance(database, 'coding', read_text(), options());
   expect(stage()).toMatchObject({
     learned: 'Show the flow.',
-    instructions: '- Use git.\n- Stop there.',
+    instructions: '- Use git.\n- Stop there. Mine.',
     version: 4,
   });
   // The Worker reads the learned text with its limit, before the rules that somebody wrote.
   expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
-    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+- Use git\.\n- Stop there\./,
+    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+- Use git\.\n- Stop there\. Mine\./,
   );
 
   await work_after(DAY);

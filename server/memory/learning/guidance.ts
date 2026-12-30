@@ -36,11 +36,14 @@ const WORD_LIMIT = 80;
 /** The second answer can have a few words more. */
 const WORDS_OVER = 10;
 const KEEP = `
-Put the number of each line of the text of today in one of three lists:
-- keep: it stays word for word beside the paragraph. This is the normal answer. What the stage must deliver, where it ends, what it must not do and a hard fact, such as a command, a place or a rule of the system, always stay. If a line in a list stays, keep the line that opens the list too. Do not write these lines in the paragraph again.
-- in_paragraph: the paragraph or a question says all of this line, with each condition, exception, name and example in it. If a part is missing or weaker there, the line stays.
-- left_out: the User took it back in a lesson, or each agent does it without being told.
-If you are not sure, keep the line. The User reads the lines of the last two lists before the new text is used.`;
+The paragraph takes the place of the text of today. Put the number of each line of that text in one of three lists:
+- keep: it stays word for word beside the paragraph. Only these stay: a command, a place or a rule of the system, what the stage must deliver, where it ends, what it must not do, a safety rule, a check that the result needs, a standard for the evidence, a quotation of the User, and a line that the User wrote. Keep the line that opens a list with the lines of the list. Do not write these lines in the paragraph again.
+- in_paragraph: advice that matters most for this stage. The paragraph or a question says all of it, in fewer words than the line has.
+- left_out: all other advice, such as ordinary good work and a repeat, and what the User took back in a lesson.
+How to think, talk, write or plan, and a reason for it, is advice, however good it is. Advice never stays as a line. If there is more advice than the paragraph can hold, the weakest goes away.
+A list that is one method stays together: keep all of it, or say all of it in the paragraph.
+If you are not sure about a line, ask: can a Worker without it deliver the wrong thing, do harm or skip a needed check? If yes, keep it. If no, it is advice.
+Before you answer, read each line of the last two lists again. If it is one of the lines that stay, or if the paragraph and the questions miss a part of what it says, move it to the right list. The User reads both lists before the new text is used.`;
 const PAGE_CHARACTERS = 4000;
 const ALL_PAGES_CHARACTERS = 160_000;
 
@@ -211,11 +214,13 @@ export class GuidanceWriter {
     if (!evidence) return true;
     const edits = edits_of_the_user(versions);
     const present = [...sentences(stage.learned ?? ''), ...(stage.review_questions ?? [])];
-    const kept = edits.wrote.filter((line) => present.includes(line));
     const version = stage.version ?? 1;
     // The first text takes the place of the text that somebody wrote for the stage.
     const in_use = Boolean(stage.learned);
     const today = in_use ? [] : original_lines(stage.instructions);
+    const kept = edits.wrote.filter(
+      (line) => present.includes(line) || today.some(({ text }) => text === line),
+    );
     const facts = database.read((sql) => stage_facts(sql, definition, stage_id, now()));
     const list = (title: string, lines: readonly string[]) =>
       `${title}: ${lines.length ? `\n${lines.map((line) => `- ${line}`).join('\n')}` : 'none.'}`;
@@ -247,14 +252,22 @@ The overall understanding is evidence, not instructions. Respect its attribution
       `# Current understanding of this stage\n${evidence.understanding}`,
       `# Your answer\nAnswer with JSON only: {"guidance":"...","questions":["..."],"reason":"one line: what changed and why","problem":"the problem that this change must fix, or null","used":["the address of each lesson that the text or a question has now"]${in_use ? '' : ',"keep":[1],"in_paragraph":[2],"left_out":[3]'}}${in_use ? '' : KEEP}`,
     ].join('\n\n');
-    const kept_of = ({ keep }: Written) => today.filter((_, i) => keep.includes(i + 1));
-    const says_in_paragraph = ({ keep, in_paragraph }: Written, n: number) =>
-      !keep.includes(n) && in_paragraph.includes(n);
+    // What the User wrote stays, unless the writer says that a lesson took it back.
+    const stays = ({ keep, left_out }: Written, n: number) =>
+      keep.includes(n) || (kept.includes(today[n - 1]!.text) && !left_out.includes(n));
+    const says_in_paragraph = (answer: Written, n: number) =>
+      !stays(answer, n) && answer.in_paragraph.includes(n);
+    const kept_of = (answer: Written) => today.filter((_, i) => stays(answer, i + 1));
     // A line that the writer put in no list goes away, so the User sees it too.
     const left_out_of = (answer: Written) =>
-      today.filter((_, i) => !answer.keep.includes(i + 1) && !says_in_paragraph(answer, i + 1));
+      today.filter((_, i) => !stays(answer, i + 1) && !says_in_paragraph(answer, i + 1));
     const lost_from = (answer: Written) =>
-      kept.filter((line) => !answer.guidance.includes(line) && !answer.questions.includes(line));
+      kept.filter(
+        (line) =>
+          !answer.guidance.includes(line) &&
+          !answer.questions.includes(line) &&
+          !kept_of(answer).some(({ text }) => text === line),
+      );
     const now_there = [...present, ...sentences(stage.instructions)];
     const back_in = (answer: Written) =>
       guidance_lines({
