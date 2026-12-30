@@ -313,6 +313,8 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await expect(ferns.locator('[data-answers-tile]')).toHaveCount(0);
   await mosses.getByRole('button', { name: 'Remove answers' }).click();
   await expect(mosses.locator('[data-review-send]')).toBeDisabled();
+  // Send disables before the reply box finishes shrinking. The iframe still moves with the scroll position.
+  await settleAnimations(page);
   await mosses.frameLocator('iframe').getByLabel('Later').check();
   await expect(mosses.locator('[data-answers-tile]')).toContainText('Mosses later');
   await mosses.locator('[data-review-send]').click();
