@@ -359,7 +359,7 @@ test('a note has only the words of the User, and work that failed is done later'
       talk: [{ failed: 'git push', detail: 'no key ' + ' '.repeat(1300), seconds: 900 }],
     }),
   );
-  const troubles = () => database.read((sql) => read_ticket_work(sql, quiet, 'UTC').troubles);
+  const troubles = () => database.read((sql) => read_ticket_work(sql, quiet, 'UTC', []).troubles);
   const before = troubles();
   expect(before[0]).toContain('no key');
   const batch = compact_results(database);
@@ -1443,17 +1443,17 @@ test('what the User does not want saved stays out of every part, also when it is
   let unsaved: unknown[] = [];
   const { database, pages, originals, asked, work_after, go_back_to, state } = learning_with(
     ({ size, text }) => {
-      if (size !== 'small') return 'DONE';
       const sentences = [...text.matchAll(/^(\d+)\. \(message \d+\) (.*)$/gm)];
       const is_client = text.includes('What the client sells.');
       if (sentences.length)
         return {
-          numbers: sentences
+          named: sentences
             .filter(([, , words]) =>
               (is_client ? /Red Barn/ : /Blue Lantern|Green Door/).test(words!),
             )
-            .map(([, number]) => Number(number)),
+            .map(([, number]) => ({ number: Number(number), why: 'It tells it.' })),
         };
+      if (size !== 'small') return 'DONE';
       const is_there = (one: { request: string }) => text.includes(one.request || 'Keep it quiet.');
       return {
         things: text.includes('Plan the beds.') ? [point('Plan the beds.')] : [],
@@ -1498,7 +1498,8 @@ test('what the User does not want saved stays out of every part, also when it is
       expect(pages.get(slug)).toContain(kept);
   };
   check();
-  const filed = asked.filter(({ size }) => size !== 'small');
+  const filed = asked.filter(({ use }) => use);
+  expect(filed).not.toEqual([]);
   expect(JSON.stringify(filed)).not.toMatch(/Blue Lantern|Red Barn/);
 
   // The model overlooks it at the second reading.
