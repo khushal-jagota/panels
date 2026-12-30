@@ -402,9 +402,7 @@ export function watchArtifactFrame(
   };
 }
 
-/** Hear the presses on links to Regular Staff in an HTML file that the server sealed (`sealed_page.ts`).
- *  The file of an agent that asks first says each link, because its browser follows none.
- *  The page cannot leave its frame, and our own script in it speaks first. */
+/** The first message port in a sealed HTML file carries its link presses. */
 export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => void, openFile: (preview: string) => void): () => void {
   let presses: MessagePort | null = null;
   let isClosed = false;
@@ -423,11 +421,17 @@ export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => 
     presses = ports[0];
     presses.onmessage = ({ data: press }: MessageEvent<FramePress>) => {
       if (press.href === undefined || !press.direct || navigator.userActivation?.isActive === false) return;
-      const link = frameLink(press.href, { origins: [location.origin, regularStaffOrigin()], files: new Set([press.href]) });
-      if (link?.kind === "page") open(link.href);
-      const file = link?.kind === "file" && managedFileTargetFromLinkHref(link.href);
-      if (file) openFile(previewHashHref(file));
-      if (link?.kind === "outside") askOutside(link.href);
+      const home = regularStaffOrigin();
+      const link = frameLink(press.href, home);
+      if (!link) return;
+      const follow = () => {
+        if (link.kind === "page") return open(link.href);
+        const file = link.kind === "file" && managedFileTargetFromLinkHref(link.href);
+        if (file) return openFile(previewHashHref(file));
+        window.open(new URL(link.href, home).href, "_blank", "noopener,noreferrer");
+      };
+      if (isClosed) askOutside(new URL(link.href, home).href, follow);
+      else follow();
     };
   }
   addEventListener("message", hear);
