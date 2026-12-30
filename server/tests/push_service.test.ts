@@ -20,10 +20,17 @@ import {
 import type { AddressInfo } from 'node:net';
 import Sqlite from 'better-sqlite3';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Database, Networks, Services, Statement } from '../../push_service/contracts.ts';
+import type {
+  Database,
+  Networks,
+  RequestKind,
+  Services,
+  Statement,
+} from '../../push_service/contracts.ts';
 import { networks_of, respond } from '../../push_service/front.ts';
 import { HeldHealth, read_health } from '../../push_service/health.ts';
 import { ContainerHost, sender_of } from '../../push_service/host.ts';
+import { KeptAnswers } from '../../push_service/kept.ts';
 import { clean_up } from '../../push_service/passes.ts';
 import { ANSWER_MS, serve } from '../../push_service/sender.ts';
 import { APNS_TIMEOUT_SECONDS } from '../notifications/config.ts';
@@ -75,8 +82,8 @@ let apple_server: Http2Server;
 let sender: Server;
 let sender_url = '';
 let sqlite: Sqlite.Database;
-let refused_requests: 'all' | 'passes' | null = null;
-let asked_networks: ['all' | 'passes', Networks][] = [];
+let refused_requests: RequestKind | null = null;
+let asked_networks: [RequestKind, Networks][] = [];
 /** Runs once, just before the next transaction. It stands for a request at the same moment. */
 let meanwhile: (() => Promise<unknown>) | null = null;
 let services: Services;
@@ -175,6 +182,8 @@ beforeEach(async () => {
       asked_networks.push([requests, networks]);
       return requests !== refused_requests;
     },
+    kept: new KeptAnswers(),
+    finish: () => {},
   };
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -248,6 +257,11 @@ const card = (kind: 'start' | 'update' | 'end', change: object = {}) => ({
   at: Math.floor(now / 1000),
   ...change,
 });
+/** The front keeps the state for a minute, so each question here is one of a new copy of the front. */
+const ask_health = () => {
+  services.kept = new KeptAnswers();
+  return call('GET', '/health');
+};
 const rows = (sql: string) => sqlite.prepare(sql).all();
 const count = (table: string) => sqlite.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get();
 const BAD_TOKEN = { status: 400, reason: 'BadDeviceToken' };
@@ -457,7 +471,7 @@ test('only a dead token deletes the address, and a refused one pauses it for a d
   apple.answer = { status: 200 };
   expect(await own.send('alert', alert())).toEqual({ status: 410, code: 'gone' });
   // Dead tokens are normal, so they never make the health bad.
-  expect(await call('GET', '/health')).toMatchObject({ status: 200 });
+  expect(await ask_health()).toMatchObject({ status: 200 });
 
   const refused = phone();
   await refused.put(1, { addresses: { alert: refused.addresses.alert } });
@@ -550,13 +564,13 @@ test('the alarm hears refused alerts, and nothing that one phone can cause', asy
   }
   apple.answer = { status: 429, reason: 'TooManyRequests' };
   for (let i = 0; i < 20; i++) await strangers[0].send('alert', alert());
-  expect(await call('GET', '/health')).toMatchObject({ code: 'ok', sends: true, pauses: true });
+  expect(await ask_health()).toMatchObject({ code: 'ok', sends: true, pauses: true });
 
   apple.answer = BAD_TOKEN;
   for (const own of strangers) await own.send('alert', alert());
-  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', pauses: false });
+  expect(await ask_health()).toMatchObject({ code: 'bad', pauses: false });
   now += 16 * 60_000;
-  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', sends: true, pauses: false });
+  expect(await ask_health()).toMatchObject({ code: 'bad', sends: true, pauses: false });
 });
 
 test('the daily limits hold for the phone and for the whole service, and a card can still end', async () => {
@@ -768,7 +782,7 @@ test('many questions with invented tokens hold back no message and leave nothing
   await answer_within(2000);
   const own = phone();
   await own.put(1);
-  await call('GET', '/health');
+  await ask_health();
   apple.answer = BAD_TOKEN;
   await ask_proof(secret());
   expect(rows("SELECT * FROM counts WHERE subject LIKE 'proof:%'")).toEqual([]);
@@ -803,6 +817,21 @@ test('many questions with invented tokens hold back no message and leave nothing
   const before = [rows('SELECT total_changes()'), apple.pushes.length];
   expect(await refused(stranger)).toEqual(later(599));
   expect([rows('SELECT total_changes()'), apple.pushes.length]).toEqual(before);
+  // The front keeps the wait and counts it down. Another copy of the front hears the same.
+  const asks = vi.spyOn(services, 'proof_wait');
+  now += 1000;
+  expect(await refused(stranger)).toEqual(later(598));
+  expect(asks).not.toHaveBeenCalled();
+  const kept = services.kept;
+  services.kept = new KeptAnswers();
+  expect(await refused(stranger)).toEqual(later(598));
+  expect(asks).toHaveBeenCalledTimes(1);
+  refused_requests = 'sender';
+  expect(await refused(real)).toEqual({ status: 429, code: 'limit', retry_after: 60 });
+  expect(asks).toHaveBeenCalledTimes(1);
+  refused_requests = null;
+  services.kept = kept;
+  now -= 1000;
   // Meanwhile another phone gets its proof, and a message goes out at once.
   expect(await ask_proof(secret(), real)).toMatchObject({ code: 'asked' });
   expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
@@ -984,32 +1013,32 @@ test('health tells apart the database, the sender, the key and Apple', async () 
     proofs: true,
   };
   const apple_answers = { [APP]: 'BadDeviceToken', [CARD]: 'BadDeviceToken' };
-  expect(await call('GET', '/health')).toEqual({ status: 200, code: 'ok', ...good, apple_answers });
+  expect(await ask_health()).toEqual({ status: 200, code: 'ok', ...good, apple_answers });
   apple.answer = { status: 403, reason: 'InvalidProviderToken' };
   // The answer of Apple holds for five minutes, so nobody can use the page to flood Apple.
-  expect(await call('GET', '/health')).toMatchObject({ status: 200 });
+  expect(await ask_health()).toMatchObject({ status: 200 });
   now += 5 * 60_000;
-  expect(await call('GET', '/health')).toMatchObject({
+  expect(await ask_health()).toMatchObject({
     status: 503,
     code: 'bad',
     apple: false,
     apple_answers: { [APP]: 'InvalidProviderToken' },
   });
   await stop(sender);
-  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', sender: false });
+  expect(await ask_health()).toMatchObject({ code: 'bad', sender: false });
   const own = phone();
   await own.put(1);
   expect(await own.send('alert', alert())).toEqual({ status: 503, code: 'unavailable' });
   await start_sender('');
-  expect(await call('GET', '/health')).toMatchObject({
+  expect(await ask_health()).toMatchObject({
     code: 'bad',
     sender: true,
     apple_answers: { [APP]: 'NoKey', [CARD]: 'NoKey' },
   });
   services.proof_key = undefined;
-  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', proofs: false });
+  expect(await ask_health()).toMatchObject({ code: 'bad', proofs: false });
   sqlite.exec('DROP TABLE addresses');
-  expect(await call('GET', '/health')).toMatchObject({ code: 'bad', database: false });
+  expect(await ask_health()).toMatchObject({ code: 'bad', database: false });
   // Many requests in one minute write one line.
   now += DAY;
   vi.mocked(console.warn).mockClear();
@@ -1227,6 +1256,19 @@ test('the pass requests of a network count together, and only a proven phone has
   services = real;
   refused_requests = null;
 
+  // The front keeps the waits of at most 1,000 networks and drops the oldest first.
+  const { waits } = services.kept;
+  for (let i = 0; i < 1000; i++) await waits.keep(`${i}`, 60, now);
+  await waits.keep('0', 90, now);
+  await waits.keep('new', 60, now);
+  const left = (names: string[]) => Promise.all(names.map((name) => waits.left(name, now)));
+  expect(await left(['0', '1', '2', '999', 'new'])).toEqual([90, 0, 60, 60, 60]);
+  // Any request clears the ones that ended.
+  now += 60_000;
+  await call('GET', '/other');
+  now -= 60_000;
+  expect(await left(['0', '2', 'new'])).toEqual([90, 0, 0]);
+
   // Requests of strangers store no pass, and they use up no limit of new passes.
   sqlite.prepare('INSERT INTO counts VALUES(?, ?, ?)').run('2027-01-10', 'new passes', 20_000);
   for (let i = 0; i < 60; i++) {
@@ -1286,27 +1328,50 @@ test('one connection serves many messages, and a lost or silent one is replaced'
   expect(await slow, 'a slow message on the old connection').toEqual({ status: 200, code: 'sent' });
 }, 20_000);
 
-test('the state of the service holds for two minutes, also for many requests at once', async () => {
+test('the state of the service shows a fault after two minutes, also for many requests at once', async () => {
   let reads = 0;
-  const held = new HeldHealth((at) => {
-    reads++;
-    return read_health(
-      services.database,
-      PROOF_KEY,
-      async () => Promise.reject(new Error('off')),
-      at,
-    );
+  let sender_ok = true;
+  let end = () => {};
+  const object = new HeldHealth();
+  // The object of the sender holds the state, and the front keeps it once more.
+  const health = vi.fn(async () => {
+    const at = now;
+    return object.get(at, async () => {
+      reads++;
+      await new Promise<void>((resolve) => (end = resolve));
+      const ok = { apple: {}, apple_ok: true, sends_ok: sender_ok };
+      return read_health(services.database, PROOF_KEY, async () => ok, at);
+    });
   });
-  await Promise.all([held.get(now), held.get(now), held.get(now + 119_000)]);
-  expect(reads).toBe(1);
-  await held.get(now + 120_000);
-  expect(reads).toBe(2);
+  services.health = health;
+  const finish = vi.spyOn(services, 'finish');
+  const state = () => call('GET', '/health');
+  const many = Array.from({ length: 20 }, state);
+  await vi.waitFor(() => expect(finish).toHaveBeenCalledTimes(20));
+  end();
+  for (const one of await Promise.all(many)) expect(one).toMatchObject({ code: 'ok' });
+  expect([health.mock.calls.length, reads]).toEqual([1, 1]);
+  sender_ok = false;
+  now += 59_999;
+  // This copy asks just before the object reads again, so it keeps the old state longest.
+  services.kept = new KeptAnswers();
+  expect(await state()).toMatchObject({ code: 'ok' });
+  now += 59_999;
+  expect(await state()).toMatchObject({ code: 'ok' });
+  expect([health.mock.calls.length, reads]).toEqual([2, 1]);
+  now += 1;
+  const bad = state();
+  await vi.waitFor(() => expect(reads).toBe(2));
+  end();
+  expect(await bad).toMatchObject({ code: 'bad', sends: false });
+  // It keeps a bad answer too, and that needs no place in the limit.
   services.health = async () => Promise.reject(new Error('off'));
-  expect(await call('GET', '/health')).toMatchObject({
-    code: 'bad',
-    database: true,
-    sender: false,
-  });
+  refused_requests = 'sender';
+  expect(await state()).toMatchObject({ code: 'bad', sends: false });
+  now += 60_000;
+  expect(await state()).toEqual({ status: 429, code: 'limit', retry_after: 60 });
+  refused_requests = null;
+  expect(await state()).toMatchObject({ code: 'bad', database: true, sender: false });
 });
 
 test('the sender of a home and this service understand each other', async () => {
