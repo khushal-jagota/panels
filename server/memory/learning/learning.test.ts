@@ -1517,13 +1517,15 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       );
     // One line is in no list.
     const lists = {
-      keep: numbers(/Stop there/),
+      keep: [],
       in_paragraph: numbers(/By hand/),
-      // The second one loses a number, and the third one has a line of the User.
+      // The second one loses a number, the third one has a line of the User, and the last one saves
+      // only two words.
       shorter: [
         { lines: numbers(/`git`/), rule: 'Use `git`.' },
         { lines: numbers(/2 notes/), rule: 'Send notes.' },
-        { lines: numbers(/Mine/), rule: 'M' },
+        { lines: numbers(/Stop there|Mine/), rule: 'M' },
+        { lines: numbers(/Stop there/), rule: 'Stop.' },
       ],
     };
     return { ...written, guidance, used, ...lists };
@@ -1661,7 +1663,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     edit(
       {
         instructions:
-          'By hand, again. Be clear.\n\n- Work well. You must always use `git`.\n- Send 2 notes to Ann.\n- Stop there. Mine.',
+          'By hand, again. Be clear.\n\n- Work well. You must always use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
       },
       { kind: 'manager', id: 'm_garden' },
     );
@@ -1687,10 +1689,11 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(() => use_learned_guidance(database, 'coding', older, options())).toThrow('newer text');
   expect(last_question()).toContain('it misses 2\n');
   expect(last_question()).toContain('the User wrote an old line');
+  expect(last_question()).not.toContain('stands in two of them');
   // What the User wrote stays, also when the writer forgets it. The User sees each other line that
   // the new text rewords or that goes away before the yes, also one that the writer forgot.
   expect(learned().waiting).toMatchObject({
-    hard_facts: '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there. Mine.',
+    hard_facts: '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
     shorter: [{ rule: 'Use `git`.', lines: ['You must always use `git`.'] }],
     in_paragraph: ['By hand, again.'],
     left_out: ['Be clear.', 'Work well.'],
@@ -1698,12 +1701,12 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   use_learned_guidance(database, 'coding', read_text(), options());
   expect(stage()).toMatchObject({
     learned: 'Show the flow.',
-    instructions: '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there. Mine.',
+    instructions: '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
     version: 4,
   });
   // The Worker reads the learned text with its limit, before the rules that somebody wrote.
   expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
-    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+- Use `git`\.\n- Send 2 notes to Ann\.\n- Stop there\. Mine\./,
+    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+- Use `git`\.\n- Send 2 notes to Ann\.\n- Stop there then\. Mine\./,
   );
 
   await work_after(DAY);
@@ -1776,7 +1779,9 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await work_after(60);
   await work_after(DAY);
   await work_after(DAY);
-  expect(stage().instructions).toBe('- Use `git`.\n- Send 2 notes to Ann.\n- Stop there. Mine.');
+  expect(stage().instructions).toBe(
+    '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there then. Mine.',
+  );
   expect(learned().waiting).toMatchObject({ left_out: ['Use `git`.'] });
   written.taken_back = [];
 

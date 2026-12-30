@@ -14,7 +14,7 @@
   {#if shorter.length}
     <div class="learned-lines">
       <p>{shorter.length === 1 ? "This rule of today is shorter now. Its old words stand below it. Check that nothing is missing:" : `These ${shorter.length} rules of today are shorter now. The old words stand below each one. Check that nothing is missing:`}</p>
-      <ul>{#each shorter as { rule, lines: old }, index (index)}<li><span class="rule">{rule}</span>{#each old as line, at (at)}<div>{line}</div>{/each}</li>{/each}</ul>
+      <ul>{#each shorter as { rule, lines: old }, index (index)}<li><div class="rule"><PackageText text={rule} /></div>{#each old as line, at (at)}<PackageText text={line} />{/each}</li>{/each}</ul>
     </div>
   {/if}
   {@render lines(reworded, reworded.length === 1 ? "The new text says this line of today in its own words. Check that nothing is missing:" : `The new text says these ${reworded.length} lines of today in its own words. Check that nothing is missing:`)}
@@ -23,7 +23,7 @@
 </div>
 
 {#snippet lines(list: readonly string[], title: string)}
-  {#if list.length}<div class="learned-lines"><p>{title}</p><ul>{#each list as line, index (index)}<li>{line}</li>{/each}</ul></div>{/if}
+  {#if list.length}<div class="learned-lines"><p>{title}</p><ul>{#each list as line, index (index)}<li><PackageText text={line} /></li>{/each}</ul></div>{/if}
 {/snippet}
 
 <style>
@@ -34,7 +34,6 @@
   .learned-lines { color:var(--tone-tertiary); font-size:var(--type-small); line-height:1.5; }
   .learned-lines p { margin:0 0 var(--space-1); }
   .learned-lines ul { margin:0; padding-left:var(--space-5); }
-  .learned-lines li { white-space:pre-wrap; }
   .learned-lines li + li:has(.rule) { margin-top:var(--space-2); }
   .rule { color:var(--tone-primary); }
   ol { margin:0; padding-left:var(--space-5); color:var(--tone-primary); line-height:22px; }

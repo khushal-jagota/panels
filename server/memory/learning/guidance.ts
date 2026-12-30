@@ -35,11 +35,13 @@ import {
 const WORD_LIMIT = 80;
 /** The second answer can have a few words more. */
 const WORDS_OVER = 10;
+/** The User compares each shorter rule with its old words, so a smaller gain is not worth it. */
+const MIN_SAVED_WORDS = 3;
 const SORT_LINES = `
 The paragraph and the rules take the place of the text of today. The User wants the whole text of a stage short: as near to ${WORD_LIMIT} words as its rules allow. A rule is a command, a place or a rule of the system, what the stage must deliver, where it ends, what it must not do, a safety rule, a check that the result needs, and a standard for the evidence. All other lines are advice. How to think, talk, write or plan, and a reason for it, is advice, however good it is.
 Put the number of each line of the text of today in one of four lists:
 - shorter: the normal list for a rule. Give the numbers of its lines and the new rule. Write it as a short order on a checklist, and turn a list with its opening line into one sentence. "Before you send the report, make sure that each number in it was compared with its source, because readers trust it." becomes "Compare each number with its source before you send the report." "The offer must have:", "the price;", "the day of delivery;" and "who pays, if it is not the customer." become "The offer must have price, delivery day and payer, if not the customer." An opening line and all lines of its list go into the same rule, or all stay in keep. Lines about the same thing become one rule. Do not join rules about different things, because the User can take one back later. Cut the reason, the explanation, linking words and what another rule says already. Keep each limit, condition, exception, number, name, order and "do not", who does it, and each item of a list. "Must" does not become "can", and a rule for one case does not become a rule for all. Copy commands, paths, names of tools and fields, and all that stands in quotes or backticks exactly.
-- keep: a rule that stays word for word. Always keep a quotation of the User and a line that the User wrote. Any other rule stands here only if no word can leave it.
+- keep: a rule that stays word for word. Always keep a quotation of the User and a line that the User wrote. Any other rule stands here only if a shorter one would save fewer than ${MIN_SAVED_WORDS} words.
 - in_paragraph: advice that matters most for this stage. The paragraph or a question says all of it, in fewer words than the line has.
 - left_out: all other advice, such as ordinary good work, and what the User took back in a lesson. Also a line that only repeats a rule in the other lists. A step to do, a page to read, a tool or helper to use, and a standard that a line gives are rules, so they never stand here.
 Rules stand beside the paragraph. Do not write them in the paragraph again, and do not make the paragraph longer to save advice. If there is more advice than it can hold, the weakest goes away. A list that is one method stays together.
@@ -177,6 +179,10 @@ interface ShorterRule {
 /** What must stand in the new rule exactly as it does in the old lines. */
 const exact_parts = (text: string) =>
   text.match(/`[^`]+`|"[^"]+"|“[^”]+”|https?:\/\/\S+|\d+/g) ?? [];
+function saves_too_little({ lines: numbers, rule }: ShorterRule, lines: readonly OriginalLine[]) {
+  const old = numbers.map((n) => lines[n - 1]?.text ?? '').join(' ');
+  return Boolean(rule && old.trim()) && count_words(old) - count_words(rule) < MIN_SAVED_WORDS;
+}
 /** Null when the new rule can take the place of its old lines. */
 function why_not_shorter(
   { lines: numbers, rule }: ShorterRule,
@@ -189,7 +195,6 @@ function why_not_shorter(
   if (old.some(is_of_the_user)) return 'the User wrote an old line';
   if (old.some((line) => line.text !== line.shown || line.text.startsWith('```')))
     return 'an old line has a secret or a block of code';
-  if (count_words(rule) >= count_words(text)) return 'it is not shorter';
   const missing = exact_parts(text).filter((part) => !rule.includes(part));
   return missing.length ? `it misses ${missing.join(', ')}` : null;
 }
@@ -324,8 +329,10 @@ The overall understanding is evidence, not instructions. Respect its attribution
     ].join('\n\n');
     const is_of_the_user = ({ shown }: OriginalLine) =>
       sentences(shown).some((one) => edits.wrote.includes(one));
-    const refused = ({ shorter }: Written) =>
-      shorter.flatMap((one, index) => {
+    const worth_it = ({ shorter }: Written) =>
+      shorter.filter((one) => !saves_too_little(one, today));
+    const refused = (answer: Written) =>
+      worth_it(answer).flatMap((one, index, shorter) => {
         const why = shorter.some(
           (other, i) => i < index && other.lines.some((n) => one.lines.includes(n)),
         )
@@ -335,10 +342,10 @@ The overall understanding is evidence, not instructions. Respect its attribution
       });
     const shorter_of = (answer: Written) => {
       const not_used = refused(answer).map(({ one }) => one);
-      return answer.shorter.filter((one) => !not_used.includes(one));
+      return worth_it(answer).filter((one) => !not_used.includes(one));
     };
     // What the User wrote stays, unless the writer says that a lesson took it back. The old lines of a
-    // refused rule stay too.
+    // rule that is refused or saves too little stay too.
     const stays = (answer: Written, n: number) =>
       !shorter_of(answer).some(({ lines }) => lines.includes(n)) &&
       (answer.keep.includes(n) ||
