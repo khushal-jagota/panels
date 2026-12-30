@@ -140,13 +140,28 @@ function compare_history() {
         detail: 'plot',
       });
     }
-    // Neither a repeated result nor a reused call ID can hide an earlier failed send.
     const send = {
       tool_call_id: 'send',
       title: 'Bash',
       tool_kind: 'execute',
       detail: '{"command":"panels send-message --chief"}',
     };
+    // The saved view must find the send even when it skips ordinary calls on both sides.
+    const ordinary = { ...send, detail: '{"command":"ls"}' };
+    add('tool_call_started', { ...ordinary, tool_call_id: 'before' });
+    add('tool_call_started', {
+      ...send,
+      tool_call_id: 'notice',
+      detail: '{"command":"staff send-message --owner"}',
+    });
+    add('tool_call_started', { ...ordinary, tool_call_id: 'after' });
+    add('message_to_owner', {
+      sender: { kind: 'ticket', id: 'w' },
+      sender_label: 'Worker',
+      recipient: { kind: 'owner', id: 'owner' },
+      content: [{ piece: 'text', text: 'Harvest' }],
+    });
+    // Neither a repeated result nor a reused call ID can hide an earlier failed send.
     add('tool_call_started', send);
     const failed = { tool_call_id: 'send', tool_call_status: 'failed', detail: 'no route' };
     add('tool_call_finished', failed);
