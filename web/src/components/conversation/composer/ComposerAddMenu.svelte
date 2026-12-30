@@ -5,11 +5,12 @@
   import { POP_AWAY } from "../../../lib/motion/presence";
   import { popoverIn, popoverOut } from "../../../lib/motion/popover";
 
-  let { open = $bindable(false), root = $bindable(null), disabled, fileCount, onFile, onCommand }: {
+  let { open = $bindable(false), root = $bindable(null), disabled, fileCount, onFile, onPoint, onCommand }: {
     open?: boolean;
     root?: HTMLDivElement | null;
     disabled: boolean;
     fileCount: number;
+    onPoint?: () => void;
     onFile: () => void;
     onCommand?: () => void;
   } = $props();
@@ -58,6 +59,14 @@
         {#if fileCount > 0}<span class="chat-add-count">{fileCount}</span>{/if}
       </button>
 
+      {#if onPoint}
+        <button type="button" class="chat-add-item" role="menuitem" data-point-preview {disabled}
+          onclick={() => { open = false; onPoint?.(); }}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M9 12h6m-3-3v6" /></svg>
+          <span>Point at preview</span>
+          <span class="chat-add-count">⌥⇧S</span>
+        </button>
+      {/if}
       {#if onCommand}
       <button
         type="button"
