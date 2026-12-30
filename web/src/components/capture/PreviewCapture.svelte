@@ -14,15 +14,17 @@
     dismissMenu: () => void;
   } = $props();
 
-  let pending = $state(false);
+  let pending = $state.raw<AbortController>();
   let src = $state("");
   let problem = $state("");
   let file = $state.raw<File>();
-  let generation = 0;
+  function stopCapture() {
+    pending?.abort();
+    pending = undefined;
+  }
   let attached = $derived(file ? files.find(item => item.file === file) : undefined);
   function reset() {
-    generation++;
-    pending = false;
+    stopCapture();
     src = problem = "";
     file = undefined;
   }
@@ -35,18 +37,24 @@
     if (disabled || pending || src || !host.isConnected || !host.clientWidth) return;
     dismissMenu();
     reset();
-    const request = generation;
-    pending = true;
+    const request = new AbortController();
+    pending = request;
+    const timer = window.setTimeout(() => {
+      stopCapture();
+      problem = "Preview capture took too long. Try again.";
+    }, 15_000);
+    request.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
     try {
-      const result = await previewPicture(host);
-      if (request === generation) src = result;
+      const result = await previewPicture(host, request.signal);
+      if (pending === request) src = result;
     } catch (error) {
-      if (request === generation && !(error instanceof DOMException && error.name === "NotAllowedError")) {
+      if (pending === request && !(error instanceof DOMException && error.name === "NotAllowedError")) {
         problem = location.protocol === "panels:" ? "Cannot capture this preview. Try again."
           : "Choose this tab to capture the preview.";
       }
     } finally {
-      if (request === generation) pending = false;
+      clearTimeout(timer);
+      if (pending === request) pending = undefined;
     }
   }
 
@@ -84,17 +92,25 @@
     window.addEventListener("keydown", key, true);
     window.addEventListener("point-at-preview", begin);
     return () => {
-      generation++;
+      stopCapture();
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("point-at-preview", begin);
     };
   });
+  function inToolbar(element: HTMLElement) {
+    // Keep progress outside the area that the browser records.
+    host.closest("[data-ticket-artifact]")?.append(element);
+    return { destroy: () => element.remove() };
+  }
   function inViewer(element: HTMLElement) {
     host.append(element);
     return { destroy: () => element.remove() };
   }
 </script>
 
+{#if pending}
+  <button type="button" class="waiting" use:inToolbar onclick={cancel}>Capturing preview… Cancel</button>
+{/if}
 {#if src || problem}
   <div use:inViewer>
     {#if problem}
@@ -105,5 +121,7 @@
   </div>
 {/if}
 <style>
+  .waiting { -webkit-app-region:no-drag; position:absolute; top:4px; left:50%; transform:translateX(-50%); z-index:5; border:0;
+    border-radius:12px; padding:6px 12px; white-space:nowrap; background:var(--surface-1); color:var(--text); cursor:pointer; }
   .problem { position:absolute; inset:auto 8px 8px; z-index:5; border:none; padding:12px; background:var(--surface-1); color:var(--text); box-shadow:0 2px 10px #0002; }
 </style>

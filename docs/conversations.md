@@ -253,7 +253,7 @@ The web has one composer, `Composer.svelte`. The conversation, a Review reply, t
 
 ## Attachments in composers
 
-With Preview open, choose **+ → Point at preview** or press Option + Shift + S. In a browser that supports Region Capture, choose the current tab. The browser must crop the stream to the Preview before the app reads a frame. The app stops the stream after one frame, including on failure. The [desktop app](desktop.md#show-a-worker) can also take a picture of another Mac app.
+With Preview open, choose **+ → Point at preview** or press Option + Shift + S. In a browser that supports Region Capture, choose the current tab. The browser must crop the stream to the Preview before the app reads a frame. The app stops sharing after one frame, on cancellation or on failure. If capture takes more than 15 seconds, the app cancels it and shows a retry message. If the browser returns a stream later, the app stops it without reading it. The [desktop app](desktop.md#show-a-worker) can also take a picture of another Mac app.
 
 Click a detail or drag around an area. Drag a corner to adjust it. The whole visible view goes out with an outline. **Selection only** keeps just the area inside it. Click the thumbnail to inspect the exact PNG. Escape cancels the selection. A conversation or Review reply keeps this picture local until Send. Proposal notes that require completed uploads have an explicit **Attach** step before the decision. A separate Mac capture uses its own draft key so that sending the picture leaves existing drafts and unread messages alone.
 

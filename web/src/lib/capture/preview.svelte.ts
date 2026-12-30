@@ -11,18 +11,33 @@ export function supportsPreview() {
 
 /** Only a crop of this tab is usable. cropTo rejects another window, tab or display.
  * Do not read even one video frame until the browser has enforced that boundary. */
-async function captureTab(slot: HTMLElement): Promise<string> {
+async function captureTab(slot: HTMLElement, signal: AbortSignal): Promise<string> {
   const stream = await navigator.mediaDevices.getDisplayMedia({
     video: { cursor: "never" }, audio: false, preferCurrentTab: true, selfBrowserSurface: "include",
   } as DisplayMediaStreamOptions);
+  const video = document.createElement("video");
+  function stop() {
+    for (const track of stream.getTracks()) track.stop();
+    video.srcObject = null;
+  }
+  signal.addEventListener("abort", stop, { once: true });
   try {
+    // The browser can return from its chooser after the preview has closed.
+    signal.throwIfAborted();
     const track = stream.getVideoTracks()[0] as MediaStreamTrack & { cropTo(target: unknown): Promise<void> };
     if (track.getSettings().displaySurface !== "browser" || !track.cropTo) throw new Error();
-    await track.cropTo(await cropAPI()!.fromElement(slot));
-    const video = document.createElement("video");
+    const target = await cropAPI()!.fromElement(slot);
+    signal.throwIfAborted();
+    await track.cropTo(target);
+    signal.throwIfAborted();
     video.muted = true;
     video.srcObject = stream;
+    // A still tab can stop producing frames before play() has received its first one.
+    // Ask for fresh frames only on the already cropped track.
+    await track.applyConstraints({ frameRate: { min: 5 } });
+    signal.throwIfAborted();
     await video.play();
+    signal.throwIfAborted();
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
@@ -30,19 +45,20 @@ async function captureTab(slot: HTMLElement): Promise<string> {
     canvas.getContext("2d")!.drawImage(video, 0, 0);
     return canvas.toDataURL();
   } finally {
-    for (const track of stream.getTracks()) track.stop();
+    signal.removeEventListener("abort", stop);
+    stop();
   }
 }
 
-export async function previewPicture(slot: HTMLElement) {
-  if (location.protocol !== "panels:") return captureTab(slot);
-  // capturePage reads the last painted frame. Do not copy the closing Add popover.
+export async function previewPicture(slot: HTMLElement, signal: AbortSignal) {
+  // Hide the closing Add popover before asking for a picture.
   const menu = document.querySelector<HTMLElement>(".chat-add-menu:has([data-point-preview])");
-  if (menu) {
-    menu.style.visibility = "hidden";
-    await new Promise<void>(resolve => setTimeout(resolve, POPOVER_EXIT_MS));
-  }
+  if (menu) menu.style.visibility = "hidden";
+  if (location.protocol !== "panels:") return captureTab(slot, signal);
+  // Electron reads the last painted frame.
+  if (menu) await new Promise<void>(resolve => setTimeout(resolve, POPOVER_EXIT_MS));
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  signal.throwIfAborted();
   if (!slot.isConnected) throw new Error("Preview closed.");
   const { x, y, width, height } = slot.getBoundingClientRect();
   return desktopBridge().capturePreview!({ x, y, width, height });
