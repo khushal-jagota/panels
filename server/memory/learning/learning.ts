@@ -494,7 +494,10 @@ export class Learning {
       work,
       note,
       delays,
-      points: [...user_points, ...(results ? document_items(found, files, user_points) : [])],
+      points: [
+        ...user_points,
+        ...(results && !restricted ? document_items(found, files, user_points) : []),
+      ],
       draft: { slug, page, own_words, raw, files: restricted ? [] : files, restricted },
     };
   }
@@ -675,11 +678,27 @@ export class Learning {
         start++;
       }
       const enriched = await enrich_batch_with_links(batch, fetch_one);
+      const saved = new Set<string>();
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
         uses_memory: true,
         text: filing_instruction(note, enriched.points, projects),
-        use: (name, input) => this.#options.memory.use_for_learning(name, input),
+        use: async (name, input) => {
+          const result = await this.#options.memory.use_for_learning(name, input);
+          if (
+            !result.is_error &&
+            ['put_page', 'edit_page', 'append_page', 'add_timeline_entry'].includes(name)
+          ) {
+            const receipt = json_answer(result.text);
+            if (
+              receipt.state === 'committed' &&
+              (receipt.status === 'created_or_updated' || receipt.status === 'ok') &&
+              typeof receipt.slug === 'string'
+            )
+              saved.add(receipt.slug);
+          }
+          return result;
+        },
       });
       const decisions = json_answer(answer.text).things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
@@ -689,32 +708,41 @@ export class Learning {
           : null;
       for (const point of batch) {
         const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
-        const decision = decisions.find((one) => is_record(one) && one.thing === n);
+        const matches = decisions.filter((one) => is_record(one) && one.thing === n);
+        const decision = matches.length === 1 ? matches[0] : null;
         if (
-          !decision ||
-          !decision.did ||
-          ['waiting', 'failed', 'unresolved'].includes(decision.did)
-        ) {
-          remaining.push(point);
+          decision?.did === 'skip' &&
+          typeof decision.reason === 'string' &&
+          decision.reason.trim()
+        )
           continue;
-        }
-        const raws = enriched.raw_by_thing.get(n);
-        if (store_file && raws?.length && Array.isArray(decision.pages)) {
-          const target_slugs = (decision.pages as unknown[]).filter(
-            (s): s is string =>
-              typeof s === 'string' && !!s.trim() && !s.startsWith('sources/notes/'),
-          );
-          for (const slug of target_slugs) {
-            const exists = await this.#pages.current(slug).catch(() => null);
-            if (!exists) continue;
-            for (const { url, raw } of raws) {
-              await upload_link_raw(temp_root, store_file, slug, url, raw).catch((err: unknown) => {
-                if (err instanceof PlannerError && err.code === 'memory_not_ready') throw err;
-                console.warn(`The memory could not store raw link source for ${slug}`, err);
-              });
+        if (
+          (decision?.did === 'write' || decision?.did === 'update') &&
+          Array.isArray(decision.pages) &&
+          decision.pages.length &&
+          decision.pages.every((page: unknown) => typeof page === 'string' && saved.has(page))
+        ) {
+          const raws = enriched.raw_by_thing.get(n);
+          if (store_file && raws?.length) {
+            const target_slugs = (decision.pages as string[]).filter(
+              (s) => !!s.trim() && !s.startsWith('sources/notes/'),
+            );
+            for (const slug of target_slugs) {
+              const exists = await this.#pages.current(slug).catch(() => null);
+              if (!exists) continue;
+              for (const { url, raw } of raws) {
+                await upload_link_raw(temp_root, store_file, slug, url, raw).catch(
+                  (err: unknown) => {
+                    if (err instanceof PlannerError && err.code === 'memory_not_ready') throw err;
+                    console.warn(`The memory could not store raw link source for ${slug}`, err);
+                  },
+                );
+              }
             }
           }
+          continue;
         }
+        remaining.push(point);
       }
       if (start < points.length)
         this.#queue.filed(work, this.#now, words, [...remaining, ...points.slice(start)]);
