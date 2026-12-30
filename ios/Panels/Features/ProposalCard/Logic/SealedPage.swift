@@ -103,6 +103,7 @@ struct SealedPage: Sendable {
     enum Message: Equatable {
         case ready
         case height(Double)
+        case interaction
         case link(URL)
         case act(Act)
         case close
@@ -118,6 +119,7 @@ struct SealedPage: Sendable {
             guard let body = body as? [String: Any] else { return nil }
             switch body["kind"] as? String {
             case "ready": self = .ready
+            case "interaction": self = .interaction
             case "close": self = .close
             case "picture":
                 guard let at = body["at"] as? Int else { return nil }
@@ -231,17 +233,12 @@ struct SealedPage: Sendable {
         (() => {
           const say = (message) => webkit.messageHandlers.sealedPage.postMessage(message);
           const frame = () => document.querySelector("iframe");
-          let presses = null, isReady = false, height = 0, said = 0, saidAt = -Infinity, wait = 0;
-          // The app draws again for each height, so it gets only the last one, ten times a second at most.
-          const sayHeight = () => { clearTimeout(wait); wait = 0; saidAt = performance.now(); if (height !== said) say({ kind: "height", height: said = height }); };
+          let presses = null, isReady = false, said = 0;
           addEventListener("message", ({ source, data, ports }) => {
             if (!data || !frame() || source !== frame().contentWindow) return;
             if (data.panels === "ready" && !isReady) { isReady = true; say({ kind: "ready" }); }
             if (data.panels === "height" && typeof data.height === "number") {
-              height = data.height;
-              const left = saidAt + 100 - performance.now();
-              // A page that is not on the screen yet gets its timers late, so the first height needs none.
-              if (left <= 0) sayHeight(); else wait ||= setTimeout(sayHeight, left);
+              if (data.height !== said) say({ kind: "height", height: said = data.height });
             }
             if (data.panels === "left-out" || data.panels === "has-scripts") say({ kind: data.panels });
             if (data.panels === "answers") {
@@ -252,6 +249,7 @@ struct SealedPage: Sendable {
             if (data.panels !== "start" || presses || !ports[0]) return;
             presses = ports[0];
             presses.onmessage = ({ data: press }) => {
+              if (press.edited || typeof press.age === "number") say({ kind: "interaction" });
               if (press.close) return say({ kind: "close" });
               if (navigator.userActivation?.isActive === false) return;
               if (Number.isInteger(press.picture)) return say({ kind: "picture", at: press.picture });
