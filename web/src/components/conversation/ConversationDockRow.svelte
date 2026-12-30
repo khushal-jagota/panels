@@ -1,4 +1,5 @@
 <script lang="ts">
+  import KeyMark from "../keyboard/KeyMark.svelte";
   import { IDLE } from "../../../../server/tickets/logic/status_presentation";
   import type { Snippet } from "svelte";
   import { FIRST_COPY, WAITING_FOR_CHECKS, waitingWords, type DockStatus } from "../../lib/conversation/dockPresentation";
@@ -52,7 +53,7 @@
       aria-label={opened ? "Close the conversation" : "Open the conversation full height"}
       {...shortcutAttributes("conversation", opened ? "Close" : "Open")}
       onclick={(event) => { event.stopPropagation(); onToggle(); }}>
-      <span class="c2-rest-control-label">{opened ? "Close" : "Open"}</span>
+      <span class="c2-rest-control-label">{opened ? "Close" : "Open"}<KeyMark glyph={opened ? "esc" : "↩"} /></span>
       <svg class="c2-rest-control-arrow" viewBox="0 0 16 16" aria-hidden="true" data-conversation-open-arrow><path d="m4 10 4-4 4 4" /></svg>
     </button>
   </div>
