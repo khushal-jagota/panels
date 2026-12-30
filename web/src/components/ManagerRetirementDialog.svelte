@@ -7,7 +7,7 @@
 
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import type { ManagerDeletionPreview } from "../../../server/managers/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
@@ -22,7 +22,10 @@
 
   const heading = $props.id();
   let dialog: HTMLDialogElement;
-  let managerId = "";
+  // Closing and reopening the same Manager starts a different preview.
+  type Opening = { id: string };
+  let current: Opening | null = null;
+  onDestroy(() => { current = null; });
   let facts = $state.raw<Facts | null>(null);
   let pending = $state<string | null>(null);
   let message = $state<string | null>(null);
@@ -44,39 +47,44 @@
 
   export function open(id: string): void {
     if (dialog.open) return;
-    managerId = id;
+    current = { id };
     fate = "move";
     holder = "chief";
     message = null;
     facts = null;
     pending = "Checking Manager…";
     openDialog(dialog, { away: POP_AWAY });
-    void read();
+    void read(current);
   }
 
   function cancel(): void {
-    if (pending === null || facts === null) void closeDialog(dialog, { away: POP_AWAY });
+    if (pending !== null && facts !== null) return;
+    current = null;
+    void closeDialog(dialog, { away: POP_AWAY });
   }
 
-  async function read(): Promise<boolean> {
+  async function read(opening: Opening): Promise<boolean> {
     try {
       const [all, deletion] = await Promise.all([
         fetchJson<ManagersResponse>("/api/managers?detail=full", { cache: "no-store", transport: "http" }),
         fetchJson<ManagerDeletionPreview>(
-          `/api/managers/${encodeURIComponent(managerId)}/deletion`, { cache: "no-store", transport: "http" })
+          `/api/managers/${encodeURIComponent(opening.id)}/deletion`, { cache: "no-store", transport: "http" })
       ]);
+      if (current !== opening) return false;
       // A delete shows only what its confirmation covers, all from one read.
       const { title, open, done } = deletion;
-      const others = all.managers.filter(item => item.id !== managerId && !item.settled);
+      const others = all.managers.filter(item => item.id !== opening.id && !item.settled);
       if (holder !== "chief" && !others.some(item => item.id === holder)) holder = "chief";
       facts = { title, open, done, others, blocks: deletion.blocks, confirmation: deletion.confirmation };
     } catch (error) {
+      if (current !== opening) return false;
       if (error instanceof PlannerFetchError && error.code === "not_found") return false;
       message = refusal(error);
     } finally {
-      pending = null;
+      if (current === opening) pending = null;
     }
     await tick();
+    if (current !== opening) return false;
     dialog.querySelector<HTMLElement>("[data-retirement-cancel]")?.focus();
     return true;
   }
@@ -87,23 +95,28 @@
   }
 
   async function submit(): Promise<void> {
-    if (!facts || pending !== null) return;
-    const path = `/api/managers/${encodeURIComponent(managerId)}`;
+    const opening = current;
+    if (!opening || !facts || pending !== null) return;
+    const path = `/api/managers/${encodeURIComponent(opening.id)}`;
     const options = { transport: "http" as const };
     message = null;
     pending = removesTickets ? (facts.open ? (total === 1 ? "Stopping and deleting task…" : "Stopping and deleting tasks…") : (total === 1 ? "Deleting task…" : "Deleting tasks…")) : "Deleting Manager…";
     try {
       const query = new URLSearchParams(removesTickets ? { delete_tickets: "true", confirmation: facts.confirmation } : { tickets_to: holder });
       const result = await mutateJson<{ deleted_ticket_ids: string[] }>(`${path}?${query}`, { ...options, method: "DELETE" });
+      if (current !== opening) return;
       for (const id of result.deleted_ticket_ids) leaveDeletedTicket(id, null);
-      leaveDeletedManager(managerId);
+      leaveDeletedManager(opening.id);
       void closeDialog(dialog, { away: POP_AWAY });
     } catch (error) {
+      if (current !== opening) return;
       const refused = refusal(error);
       // The numbers can be old, and a lost answer can hide a finished delete.
-      if (await read()) message = refused;
+      const found = await read(opening);
+      if (current !== opening) return;
+      if (found) message = refused;
       else {
-        leaveDeletedManager(managerId);
+        leaveDeletedManager(opening.id);
         void closeDialog(dialog, { away: POP_AWAY });
       }
     }
