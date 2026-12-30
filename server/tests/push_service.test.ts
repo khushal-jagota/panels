@@ -610,14 +610,12 @@ test('the daily limits hold for the phone and for the whole service, and a card 
   // The last request of each total goes through. The next one writes nothing and reaches nobody.
   const calls = vi.spyOn(services, 'send');
   let revision = 2;
+  const leaving = phone();
+  await leaving.put(1);
   const kinds: [string, number, (() => Promise<object>)[]][] = [
     ['all sends', 30_000, [() => fresh.send('alert', alert())]],
     ['all proofs', 2_000, [() => ask_proof(secret())]],
-    [
-      'all pass changes',
-      10_000,
-      [() => fresh.put(revision++), () => phone().put(1), () => fresh.remove()],
-    ],
+    ['all pass changes', 10_000, [() => fresh.put(revision++), () => phone().put(1)]],
   ];
   for (const [subject, most, requests] of kinds) {
     sqlite.prepare(full).run(most - 1, subject);
@@ -632,6 +630,16 @@ test('the daily limits hold for the phone and for the whole service, and a card 
     expect([rows('SELECT total_changes()'), apple.pushes.length, calls.mock.calls.length]).toEqual(
       before,
     );
+    // Who turns notifications off must be sure, so a delete never waits for a total.
+    if (subject === 'all pass changes') {
+      expect(await leaving.remove()).toEqual({ status: 200, code: 'deleted' });
+      expect(rows(`SELECT * FROM addresses WHERE pass_id = '${leaving.id}'`)).toEqual([]);
+      expect(await leaving.send('alert', alert())).toMatchObject({ code: 'gone' });
+      const deleted = rows('SELECT total_changes()');
+      expect(await leaving.remove()).toEqual({ status: 200, code: 'deleted' });
+      expect(await leaving.remove(secret())).toMatchObject({ code: 'wrong_key' });
+      expect(rows('SELECT total_changes()')).toEqual(deleted);
+    }
     // The other totals still have room.
     sqlite.prepare(full).run(1, subject);
   }
@@ -1101,8 +1109,9 @@ test('the pass requests of a network count together, and only a proven phone has
   for (let i = 0; i < 49; i++) await again().put(1);
   now += 1000;
   expect(await again().put(1)).toEqual({ status: 429, code: 'limit', retry_after: 43199 });
-  // A renewal is no new pass.
-  expect(await own.put(2)).toMatchObject({ code: 'saved' });
+  // Renewals have a limit of their own.
+  for (let i = 2; i <= 201; i++) expect(await own.put(i)).toMatchObject({ code: 'saved' });
+  expect(await own.put(202)).toEqual({ status: 429, code: 'limit', retry_after: 43199 });
   expect(await phone().put(1)).toMatchObject({ code: 'saved' });
   now += DAY;
   expect(await again().put(1)).toMatchObject({ code: 'saved' });

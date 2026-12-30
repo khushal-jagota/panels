@@ -20,7 +20,7 @@ Each answer is JSON with a `code`. Times to wait (`retry_after`) are in seconds.
 
 The proof is one fixed secret for each alert token, made from the secret `PROOF_KEY`. The service stores nothing about it. A new pass, and a pass with a new alert token, needs it. A renewal does not.
 
-One phone is one proven alert token. The tokens of its cards never count for that. In one day, a phone can get 500 alerts, 50 card starts, 500 card updates and ends, and 50 more ends. A send that Apple does not take because of a fault does not count for the phone. A phone can have ten passes. A new one closes the pass with the oldest renewal. It can make 50 new passes a day, and renewals do not count. An alert token can get five proofs a day.
+One phone is one proven alert token. The tokens of its cards never count for that. In one day, a phone can get 500 alerts, 50 card starts, 500 card updates and ends, and 50 more ends. A send that Apple does not take because of a fault does not count for the phone. A phone can have ten passes. A new one closes the pass with the oldest renewal. It can make 50 new passes and 200 renewals a day. An alert token can get five proofs a day.
 
 Ten proofs can be on their way to Apple at the same time, on their own connection.
 
@@ -80,19 +80,19 @@ The setting moves with the home. Test mode has no service unless an address is s
 | Requests of one network address | About 300 a minute, and 1,500 for a wide IPv6 network (/48) | `wrangler.jsonc` |
 | Requests for proofs and passes of one network address | About 20 a minute, and 100 for a wide IPv6 network | `wrangler.jsonc` |
 | Sends to known addresses | 30,000 a day | `ALL_SENDS_PER_DAY` in `sending.ts` |
-| New, renewed and deleted passes | 10,000 a day | `ALL_PASS_CHANGES` in `passes.ts` |
+| New and renewed passes | 10,000 a day | `ALL_PASS_CHANGES` in `passes.ts` |
 | Proofs | 2,000 a day | `ALL_PROOFS_PER_DAY` in `proofs.ts` |
 | Size of a request | 4 KB. The largest correct one has 3,919 bytes. | `BODY_MAX_BYTES` in `common.ts` |
 | Processor time of one request | 50 ms | `wrangler.jsonc` |
 | Containers | One, of the size `lite` | `wrangler.jsonc` |
 
-A day is a UTC day. When a daily total is reached, the answer is `unavailable` with a `retry_after` until the next day. Nothing is written then, and neither the sender nor Apple is asked. The three totals are separate, so sends continue when no more proofs are possible. A request that failed at Apple stays in the total. This command shows the totals:
+A day is a UTC day. When a daily total is reached, the answer is `unavailable` with a `retry_after` until the next day. Nothing is written then, and neither the sender nor Apple is asked. A delete of a pass never waits for a total. The three totals are separate, so sends continue when no more proofs are possible. A request that failed at Apple stays in the total. This command shows the totals:
 
 ```sh
 npx wrangler@4.176.2 d1 execute regularstaff-push --remote --command "SELECT day, subject, total FROM counts WHERE subject LIKE 'all %'"
 ```
 
-The totals keep the database inside the 50 million rows that the plan includes in a month. We measured the rows written, with indexes: at most 6 for a send, 19 for a pass change and 5 for a proof, and the daily job deletes later what they made. With all totals reached on 31 days, this is about 20 million rows. Measure again when you change a total, a table or an index.
+The totals keep the database inside the 50 million rows that the plan includes in a month. We measured the rows written, with indexes: at most 6 for a send, 23 for a new or renewed pass, 4 for its delete and 5 for a proof. The daily job deletes later what they made. A pass is deleted only once, and a second delete writes nothing. With all totals reached on 31 days, this is about 21 million rows. Measure again when you change a total, a table or an index.
 
 A fault at a send or a proof writes at most two lines in the log, so the totals limit them too. Other faults of the front write about one line a minute for each running copy of the Worker.
 

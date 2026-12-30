@@ -21,10 +21,11 @@ export const ADDRESS_KINDS = ['alert', 'card_start', 'card_update'] as const;
 export type AddressKind = (typeof ADDRESS_KINDS)[number];
 const PASSES_PER_PHONE = 10;
 const UNUSED_DAYS = 90;
-/** For all phones together: new, renewed and deleted passes. */
+/** For all phones together: new and renewed passes. A delete never waits for a total. */
 const ALL_PASS_CHANGES = { subject: 'all pass changes', most: 10_000 };
-/** For one phone. Far above a normal day. Renewals do not count. */
+/** For one phone. */
 const NEW_PASSES_PER_DAY = 50;
+const RENEWALS_PER_DAY = 200;
 
 interface Pair {
   kind: AddressKind;
@@ -107,13 +108,10 @@ export async function put_pass(
 
   if (known?.phone !== pass.phone && !(await proves(proof_key, pass.pairs[0].token, pass.proof)))
     return answer(403, 'proof_needed');
-  const new_passes = { subject: `new passes:${pass.phone}`, most: NEW_PASSES_PER_DAY };
-  const refused = await count_today(
-    database,
-    now,
-    ALL_PASS_CHANGES,
-    known ? undefined : new_passes,
-  );
+  const of_phone = known
+    ? { subject: `renewals:${pass.phone}`, most: RENEWALS_PER_DAY }
+    : { subject: `new passes:${pass.phone}`, most: NEW_PASSES_PER_DAY };
+  const refused = await count_today(database, now, ALL_PASS_CHANGES, of_phone);
   if (refused) return refused;
 
   // Revisions start at one. Only the winning transaction sees zero until its last statement.
@@ -175,13 +173,11 @@ export async function delete_pass(
   const known = await find_pass(database, id);
   if (!known) return answer(200, 'deleted');
   if (known.key_hash !== key_hash) return answer(403, 'wrong_key');
-  const refused = await count_today(database, now, ALL_PASS_CHANGES);
-  if (refused) return refused;
-  const [marked] = await database.batch([
+  await database.batch([
     database
       .prepare(
-        `UPDATE passes SET deleted = 1, renewed_at = ?, used_on = ? WHERE id = ? AND key_hash = ?
-        RETURNING id`,
+        `UPDATE passes SET deleted = 1, renewed_at = ?, used_on = ?
+        WHERE id = ? AND key_hash = ? AND deleted = 0`,
       )
       .bind(now, day_of(now), id, key_hash),
     database
@@ -190,7 +186,7 @@ export async function delete_pass(
       )
       .bind(id, id),
   ]);
-  return marked.results.length ? answer(200, 'deleted') : answer(403, 'wrong_key');
+  return answer(200, 'deleted');
 }
 
 /** The daily job. A deleted pass keeps its mark for the same time. */

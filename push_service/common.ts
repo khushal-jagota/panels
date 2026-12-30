@@ -67,10 +67,10 @@ export async function count_today(
   database: Database,
   now: number,
   service: Count,
-  phone?: Count,
+  phone: Count,
 ): Promise<Response | null> {
   const day = day_of(now);
-  const counts = JSON.stringify(phone ? [service, phone] : [service]);
+  const counts = JSON.stringify([service, phone]);
   const counted = await database
     .prepare(
       `INSERT INTO counts(day, subject, total)
