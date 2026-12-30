@@ -46,7 +46,11 @@ import { filed_proposal } from './workspace/filed_proposal.ts';
 import { proposal_filed_event } from './logic/proposal_events.ts';
 import { read_note_of } from './logic/admission.ts';
 import { conversationIsReviewed } from '../navigation/views/review.ts';
-import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
+import {
+  read_review_queue,
+  review_body,
+  review_message_positions,
+} from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
 import { decision_routes } from './decision_routes.ts';
@@ -628,6 +632,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     },
   );
   app.get('/review', async () => services.database.read(review_body));
+  app.get<{ Params: { kind: string; id: string } }>(
+    '/review/message-positions/:kind/:id',
+    async ({ params }) =>
+      // Short read: one card by the owner index and one indexed last message per unread conversation.
+      services.database.read((sql) => review_message_positions(sql, params.kind, params.id)),
+  );
   app.get('/review/queue', async () => services.database.read(read_review_queue));
   app.get<{ Params: { conversation_id: string }; Querystring: { from?: string } }>(
     '/review/unanswered-messages/:conversation_id',
