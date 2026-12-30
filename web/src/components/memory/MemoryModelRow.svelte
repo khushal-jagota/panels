@@ -13,7 +13,7 @@
     notes: "Reads finished work and picks out what you said.",
     memory: "Sorts, checks and joins what it learned.",
     deep: "Writes the pages and the guidance for your staff.",
-    subagent: "Handles tasks without a chosen model. On most nights it is not used.",
+    subagent: "Does other memory work. On most nights it is not used.",
   })[use]);
   const backends = createQuery(() => queries.backends());
   const drivers = createQuery(() => queries.drivers());

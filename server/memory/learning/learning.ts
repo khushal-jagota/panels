@@ -11,7 +11,7 @@ import { cleaned, removed_places } from './private.ts';
 import { plain } from './exact_words.ts';
 import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
-import { clean_record } from '../secrets.ts';
+import { clean_record, clean_text } from '../secrets.ts';
 import { read_worker_type_learning } from '../../worker_settings/service.ts';
 import { find_definition, read_definitions } from '../../worker_types/store.ts';
 import { read_stage_learning, write_waiting_guidance } from '../../worker_types/versions.ts';
@@ -695,6 +695,17 @@ export class Learning {
     const { words, points } = this.#queue.pending(note);
     if (points === null) return this.#queue.reread(work);
     const remaining: string[] = [];
+    let needs_poppler = false;
+    let next = points.reduce(
+      (last, p) => Math.max(last, Number(/^### Thing (\d+)/.exec(p)?.[1] ?? 0)),
+      0,
+    );
+    const checkpoint = (start: number, pending: string[] = []) =>
+      this.#queue.remember_revision(note, words, [
+        ...remaining,
+        ...pending,
+        ...points.slice(start),
+      ]);
     const projects = this.#projects(work);
     for (let start = 0; start < points.length;) {
       const batch: string[] = [];
@@ -706,22 +717,28 @@ export class Learning {
         size += point.length;
         start++;
       }
-      const input = batch.some((p) => /^### Thing \d+\nContext files: /.test(p))
-        ? this.#inputs(work, ready.time_zone)
-        : null;
+      const has_files = batch.some((p) => /^### Thing \d+\nContext files: /.test(p));
+      const input = has_files ? this.#inputs(work, ready.time_zone) : null;
       if (input) await this.#collect(work, ready.time_zone, input.source, input.media);
-      const files = await input?.media.prepare(
-        this.#options.db_path,
-        this.#options.memory,
-        input.source,
-        note,
-        batch,
-      );
+      const files = has_files
+        ? await (input?.media ?? new Media()).prepare(
+            this.#options.db_path,
+            this.#options.memory,
+            input?.source,
+            note,
+            batch,
+          )
+        : undefined;
+      if (files?.poppler) needs_poppler = true;
+      if (files?.waiting) {
+        remaining.push(...batch);
+        continue;
+      }
       const saved = new Set<string>();
       const answer = await this.#options.memory.run_agent({
         size: 'large',
         uses_memory: true,
-        ...(files && { media: true, pictures: files.pictures }),
+        ...(files && { media: true, pictures: files.pictures, on_viewed: files.on_viewed }),
         text: filing_instruction(
           note,
           batch,
@@ -749,11 +766,18 @@ export class Learning {
       const response = json_answer(answer.text);
       const decisions = response.things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
-      await files?.finish(response.files, saved, decisions);
+      const subjects = new Map<number, string>();
       for (const point of batch) {
         const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
         const matches = decisions.filter((one) => is_record(one) && one.thing === n);
         const decision = matches.length === 1 ? matches[0] : null;
+        const target = /^### Thing \d+\nContext files: .*\nFile names: .*\nFile only: (.+)/.exec(
+          point,
+        )?.[1];
+        if (target) {
+          subjects.set(n, target);
+          continue;
+        }
         if (
           decision?.did === 'skip' &&
           typeof decision.reason === 'string' &&
@@ -765,15 +789,48 @@ export class Learning {
           Array.isArray(decision.pages) &&
           decision.pages.length &&
           decision.pages.every((page: unknown) => typeof page === 'string' && saved.has(page))
-        )
+        ) {
+          subjects.set(n, decision.pages[0]);
           continue;
+        }
         remaining.push(point);
       }
-      if (start < points.length)
-        this.#queue.filed(work, this.#now, words, [...remaining, ...points.slice(start)]);
+      // A file can need another attempt after its remark has already committed.
+      const checks = [];
+      if (files) {
+        for (const ref of [...files.later, ...files.checks]) {
+          const target = ref.target ?? ref.things.map((n) => subjects.get(n)).find(Boolean);
+          if (!target) continue;
+          const retry =
+            '### Thing ' +
+            ++next +
+            '\nContext files: ' +
+            ref.key +
+            '\nFile names: ' +
+            JSON.stringify([clean_text(ref.name)]) +
+            '\nFile only: ' +
+            target;
+          if (files.later.includes(ref)) points.push(retry);
+          else checks.push({ ref, target, retry });
+        }
+      }
+      checkpoint(
+        start,
+        checks.map((c) => c.retry),
+      );
+      for (const { ref, target, retry } of checks) {
+        try {
+          if (await files!.finish(ref, response.files, saved, target)) continue;
+        } catch {
+          // A missing marker, backlink or upload affects only this original.
+        }
+        remaining.push(retry);
+      }
+      if (checks.length) checkpoint(start);
     }
     await this.#pages_changed(work.updated_at, ready);
     this.#queue.filed(work, this.#now, words, remaining);
+    if (remaining.length && needs_poppler) throw new Error('pdftotext did not start');
     if (remaining.length) throw new Error('Some points are still waiting for a page');
   }
   #rewrite_working_text(): Promise<boolean> {
