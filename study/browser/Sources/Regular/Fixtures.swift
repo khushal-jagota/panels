@@ -30,7 +30,7 @@ final class AppStore {
     func modelCatalog(machineID: String?) -> ResourceHandle<TicketBackendCatalog> { .init(value: .init()) }
     func modelWords(_ words: SettingsModelWords, in catalog: TicketBackendCatalog?) -> SettingsModelWords { words }
 }
-enum Haptics { case success, error, tap, snap, selection
+enum Haptics { case success, error, tap, snap, selection, press
     static func play(_ value: Self) {}
 }
 enum HomeCheck { static func name(_ url: URL) -> String { url.absoluteString } }

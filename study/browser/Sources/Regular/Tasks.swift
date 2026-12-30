@@ -2,7 +2,7 @@ import SwiftUI
 import Foundation
 
 enum ConversationOwner: Hashable { case chief, manager(String), ticket(String) }
-struct APIError: Error { let status: Int }
+struct APIError: Error { let status: Int; var message: String = "" }
 struct TicketBackend {
     let id: String
     func label(in drivers: [String]) -> String { id }

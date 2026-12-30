@@ -16,10 +16,11 @@ export SWIFTUIWEB_TOOLCHAIN_RESOLVED=1 WASM_SDK=swift-6.4.3-RELEASE_wasm
 export SWIFTUIWEB_SKIP_TOOLCHAIN_REPORT=1
 mkdir -p "$SWIFTUIWEB_PACKAGE_ROOT"
 rm -rf "$SWIFTUIWEB_PACKAGE_ROOT/Sources"
-cp -R study/browser/. "$SWIFTUIWEB_PACKAGE_ROOT/"
+cp -R "${PHONE_SUPPORT:-study/browser}"/. "$SWIFTUIWEB_PACKAGE_ROOT/"
 cp ios/LiveActivity/*.swift "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
 cd ios/Panels/Features
-for src in $(cat "$root/study/files"); do
+for src in $(cat "${PHONE_FILES:-$root/study/files}"); do
+    if [[ -n "${PHONE_EDITS:-}" && -f "$PHONE_EDITS/${src##*/}" ]]; then src=$PHONE_EDITS/${src##*/}; fi
     cp "$src" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
 done
 cd "$root"

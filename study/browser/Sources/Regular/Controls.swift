@@ -51,7 +51,7 @@ struct UIContentUnavailableConfiguration {
 }
 struct RegularStaffSelectableText: View {
     let text: String, font: UIFont, color: UIColor, lineLimit: Int?
-    init(_ text: String, font: UIFont, color: UIColor, lineLimit: Int? = nil) {
+    init(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat = 0, lineLimit: Int? = nil, tracking: CGFloat = 0) {
         self.text = text; self.font = font; self.color = color; self.lineLimit = lineLimit
     }
     var body: some View {
@@ -63,7 +63,7 @@ extension View {
     func systemCopyText(_ text: String) -> some View {
         textSelection(.enabled).accessibilityHint("Copy • " + text)
     }
-    func resourceDemand<T>(_ resource: ResourceHandle<T>) -> some View { self }
+    func resourceDemand<T>(_ resource: ResourceHandle<T>, active: Bool = true) -> some View { self }
     func regularStaffRefreshable(_ action: @escaping () async -> Void) -> some View { refreshable { await action() } }
 }
 struct ServerConnectionBannerInset: ViewModifier {

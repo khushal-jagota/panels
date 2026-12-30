@@ -52,14 +52,14 @@ extension SettingsModelWords {
         self.init(model: employeeLaunchModel ?? employeeBackend, effort: employeeLaunchReasoningEffort, account: employeeAccountId)
     }
 }
-enum DriverCatalog { static func composerBackend(_ id: String?, in drivers: [String]) -> String { "Birch" } }
+enum DriverCatalog { static func composerBackend(_ id: String?, in drivers: [String]) -> String? { "Birch" } }
 struct ModelChoice { var backend = "", model = "", effort = "" }
 struct ModelListRead {}
 extension TicketBackendCatalog {
     func row(_ program: String, account: String?, in accounts: Accounts?) -> String { program }
     func card(_ program: String, account: String?, in accounts: Accounts?) -> TicketBackend? { nil }
     func pickerChoices(saved: String) -> [TicketBackend] { backends }
-    func newConversationStart(chosen: EmployeeConfiguration?, saved: EmployeeConfiguration?, standard: String, known: Accounts?, cards: [TicketBackend]) -> ModelChoice { .init() }
+    func newConversationStart(chosen: EmployeeConfiguration?, saved: EmployeeConfiguration?, standard: String?, known: Accounts?, cards: [TicketBackend]) -> ModelChoice { .init() }
 }
 @Observable final class ConversationModel {
     var presentedMachineId: String?

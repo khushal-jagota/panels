@@ -94,3 +94,31 @@ function refresh(){
 }
 new MutationObserver(refresh).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-navigation-title','data-navigation-depth','data-lucide-fallback']})
 refresh()
+function displayDraft(input,payload){
+  const at=payload.indexOf('\n')
+  if(at<0)return
+  input.setAttribute('aria-label',payload.slice(0,at))
+  const value=payload.slice(at+1)
+  if(input.value!==value&&!input.composing)input.value=value
+  input.style.height='20px'
+  input.style.height=Math.min(100,input.scrollHeight)+'px'
+}
+components.define('text-editor',()=>({
+  mount(host,root,emit,state){
+    host.style.cssText='display:block;width:100%;min-height:20px;position:relative;z-index:3'
+    const input=document.createElement('textarea')
+    input.style.cssText='font:15px/20px -apple-system,Arial,sans-serif;resize:none;outline:none;border:0;background:transparent;color:#302c24;display:block;padding:0;width:100%;height:20px'
+    const send=kind=>emit([kind,input.selectionStart,input.selectionEnd-input.selectionStart,input.value].join('\n'))
+    input.onfocus=()=>emit('focus')
+    input.onblur=()=>emit('blur')
+    input.onselect=()=>send('select')
+    input.oncompositionstart=()=>input.composing=true
+    input.oncompositionend=()=>{input.composing=false;send('input')}
+    input.oninput=()=>{if(!input.composing)send('input')}
+    root.append(input)
+    displayDraft(input,state)
+    return input
+  },
+  update:displayDraft,dispose(input){input.remove()}
+}))
+components.define('no-layout',()=>({mount(){return {}},update(){}}))

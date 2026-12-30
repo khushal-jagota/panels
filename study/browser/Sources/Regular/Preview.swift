@@ -18,6 +18,7 @@ struct RegularPreview: BrowserApp {
                     .navigationDestination(for: AppRoute.self) { route in
                         switch route {
                         case .settings: SettingsView()
+                        case .review: ReviewStudy()
                         case .sealed: SealedBrowserPage("<p>Lake poster proof</p>").frame(width: 300, height: 160)
                         case .settingsPage(.appearance): AppearanceSettingsView()
                         case .settingsPage(.workerTypes): WorkerTypesView()
@@ -43,6 +44,7 @@ enum SettingsPage: Hashable {
     case workerType(String), workerTypeStage(type: String, stage: String?), skill(String)
 }
 enum AppRoute: Hashable {
+    case chief, ticket(String), conversation(owner: ConversationOwner, id: String)
     case review, sealed, usage, vps, settings, updates, devices, settingsPage(SettingsPage)
 }
 @Observable final class Routes { var path: [AppRoute] = [] }

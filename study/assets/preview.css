@@ -97,3 +97,13 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 @supports not (-webkit-touch-callout:none){
 #embedded-app-root .section-row .padding>.hstack>.frame-box:has(>.symbol-icon)+.frame-box .vstack>span:first-child{letter-spacing:.095px}
 }
+.presentation-host:has([data-testid="conversation-input-box"]){flex:none!important;height:auto!important;width:100%}
+[data-testid="conversation-input-box"] :is([data-frame-min-h="48.0"],[data-frame-min-h="95.0"]){flex:none!important;width:100%!important}
+[data-testid="conversation-input-box"] [data-frame-min-h="48.0"]{height:48px}
+[data-testid="conversation-input-box"] [data-frame-min-h="95.0"]{height:95px}
+[data-testid="conversation-input-box"] .zstack>.padding:has(.menu-popup){align-self:end!important}
+[data-testid="conversation-input-box"] .push-button,[data-testid="conversation-input-box"] .menu-popup summary{box-shadow:none!important;border:0!important;background:none!important;color:var(--ink)!important;padding:0!important;min-height:44px!important;width:44px!important}
+[data-testid="conversation-input-box"] .menu-popup summary:after{display:none!important}
+[data-testid="conversation-input-box"] .symbol-icon[data-symbol=mic]{width:18px!important;height:18px!important;align-self:center;justify-self:center}
+[data-testid="conversation-input-box"] .push-button .symbol-icon[data-symbol=mic]{margin:12px auto}
+[data-testid="conversation-input-box"] [data-testid=conversation-input]{height:auto!important;align-self:start}

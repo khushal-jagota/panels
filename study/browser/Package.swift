@@ -4,7 +4,7 @@ import PackageDescription
 let web: Target.Dependency = .product(name: "SwiftUIWeb", package: "swiftuiweb")
 let settings: [SwiftSetting] = [
     .swiftLanguageMode(.v5),
-    .unsafeFlags(["-module-alias", "SwiftUI=SwiftUIWeb", "-module-alias", "Foundation=WebFoundation", "-module-alias", "UniformTypeIdentifiers=SwiftUIWebUniformTypeIdentifiers"])
+    .unsafeFlags(["-enable-bare-slash-regex", "-module-alias", "SwiftUI=SwiftUIWeb", "-module-alias", "Foundation=WebFoundation", "-module-alias", "UniformTypeIdentifiers=SwiftUIWebUniformTypeIdentifiers"])
 ]
 let package = Package(
     name: "Regular",

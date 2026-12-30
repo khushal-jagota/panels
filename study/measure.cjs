@@ -1,7 +1,7 @@
 const fs=require('node:fs')
 module.exports=async function(p,screen) {
- if(!['settings','types','design','server','review'].includes(screen))return
- const file=screen==='design'?'design-native':screen
+ if(!['settings','types','design','server','independent'].includes(screen))return
+ const file=screen==='independent'?'settings-edited':screen==='design'?'design-native':screen
  const path='../artifacts/apple/'+file+'.json'
  const apple=JSON.parse(fs.readFileSync(path))
  const boxes=await p.evaluate(({screen,elements})=>{

@@ -11,3 +11,10 @@ More/WorkerTypes/WorkerTypeEditor.swift
 More/WorkerTypes/WorkerTypeStageView.swift
 Conversation/Views/ConversationModelSheet.swift
 Pictures/Logic/PictureSize.swift
+Conversation/Views/ConversationComposer.swift
+Pictures/Logic/PictureText.swift
+Pictures/Logic/StripPicture.swift
+Pictures/Views/PictureStrip.swift
+Review/ReviewMessageCard.swift
+Review/ReviewStyle.swift
+Review/ReviewView.swift

@@ -19,8 +19,8 @@ const fs=require('node:fs');
  }
  await capture('home')
  for(const action of process.argv.slice(2)){
- const [name,label]=action.split('=')
- if(label==='BACK')await p.evaluate(()=>history.back())
+ const name=action.split('=')[0],label=action.slice(name.length+1)
+ if(label==="BACK")await p.evaluate(()=>history.back())
  else if(label.startsWith('@'))await p.locator(label.slice(1)).first().click()
  else if(label.startsWith('!'))await p.locator('input,textarea').last().fill(label.slice(1))
  else await p.getByText(label,{exact:true}).first().click()
