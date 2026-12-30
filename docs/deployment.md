@@ -106,7 +106,7 @@ A first install on a Mac home follows the [Mac procedure](../ops/mac-home/instal
 
 - **Before the stop.** A refusal or a failed snapshot leaves the running app unchanged. The home also checks the free space at the press, and the installer checks it again before the stop. An update that changes the database needs free space of about twice the size of the database: once for its copy and once for the way back, which keeps the original. For a database of 8 GB that is about 17 GB, with the log and the managed files. If the room is too small, the update says how much is missing and changes nothing. The check cannot know how much the new release's own steps add to the database.
 - **During the trial.** A failed release is rolled back to the previous one. An update that changes the database takes a [snapshot](backups.md) first and restores it. Its checks cover the changed tables, so damage elsewhere can go unseen until the next full backup.
-- **After success.** The database is never restored automatically. A previous app refuses a database at a different revision. To go back after a schema step, restore that update's backup while the service is stopped. **Data written after the step is lost.**
+- **After success.** The database is never restored automatically. A previous app refuses a database at a different revision. If the only step added tool result compression, use the [reversal below](#return-to-the-format-before-tool-result-compression) to keep later work. For other steps, restore that update's backup while the service is stopped. **Data written after the step is lost.**
 
 If the installer is interrupted before acceptance, its service manager can restart it to reconcile the saved attempt under the lock. It puts back any required snapshot and the previous service files, and then the previous selection. If the home starts first, the app makes the same decision and the same return. The running server cannot replace its open database, so it asks for a restart. If the record, the marker and the selected release do not agree, writes stay closed for a manual repair. Do not delete the update marker (`data/update-barrier.json`) by hand. Without it, the home refuses to start while its update has no result. After acceptance it preserves the newly committed data. Diagnose failed rollback from the installer journal and retain both releases and the snapshot.
 
@@ -137,3 +137,13 @@ Publication never changes Tailscale Serve. If the private route is lost, run the
 ### Mac Messages helper
 
 The Mac launcher contains Regular Staff Messages Helper with its own bundle identifier and Automation entitlement. The Mac build signs it before signing the launcher. Promotion verifies the helper and signs it with the same team as the launcher. The comparison checks the executable without its signature and compares the resources byte for byte. The clean Mac check uses ad hoc signatures only. It checks initial access without granting any permissions.
+
+## Return to the format before tool result compression
+
+If the stopped database is at `ts_20270303_tool_results` and the previous app expects its immediate predecessor, run this command from the release that added compression. The service must stay stopped until the previous app starts. Allow disk space for the expanded results.
+
+```sh
+node server/core/database/tools/expand_tool_results.ts "$DATABASE"
+```
+
+The command takes exclusive access, checks the schema and expands results in transactions. It verifies the original bytes, checks for missing results and checks database integrity before it restores the prior schema. It keeps results written after the update. If interrupted, run the same command again. If a check fails, keep the previous app stopped. Automatic recovery from a failed trial still uses the installer snapshot.

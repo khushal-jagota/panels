@@ -12,6 +12,7 @@ import {
 } from '../conversation/contracts.ts';
 import { pre_dispatch_validate } from '../needs/data.ts';
 import {
+  ToolCallFinishedEventPayload,
   PromptEventPayload,
   ContextCompactedEventPayload,
   PromptDiscardedEventPayload,
@@ -110,14 +111,14 @@ test('a rejected participant rolls the whole append back and retry commits once'
   const store = new ConversationStore(database, {
     integer_now: () => 100,
     transaction_participant: (tx, candidate) => {
-      expect(candidate.receipt_sequences).toEqual([1]);
+      expect(candidate.receipt_sequences).toEqual([1, 2, 3, 4]);
       expect(
         tx.get<{ total: number }>('SELECT COUNT(*) AS total FROM conversation_events')?.total,
-      ).toBe(1);
+      ).toBe(4);
       expect(
         tx.get<{ latest_sequence: number }>('SELECT latest_sequence FROM conversations')
           ?.latest_sequence,
-      ).toBe(1);
+      ).toBe(4);
       expect(tx.all('SELECT 1 FROM conversation_lifecycle_facts')).toHaveLength(1);
       tx.run('INSERT INTO conversation_background_tasks VALUES (?,?,?)', [
         'atomic',
@@ -146,6 +147,7 @@ test('a rejected participant rolls the whole append back and retry commits once'
     turns: sql.all('SELECT * FROM conversation_fact_turns'),
     items: sql.all('SELECT * FROM conversation_fact_items'),
     record: sql.all('SELECT latest_sequence FROM conversations ORDER BY conversation_id'),
+    results: sql.all('SELECT sequence FROM conversation_tool_results ORDER BY sequence'),
     events: sql.all('SELECT * FROM conversation_events ORDER BY conversation_id,sequence'),
     facts: sql.all(
       'SELECT * FROM conversation_lifecycle_facts ORDER BY conversation_id,kind,identity',
@@ -159,6 +161,15 @@ test('a rejected participant rolls the whole append back and retry commits once'
     mode: PromptDeliveryMode.queue,
     sender_message_id: 'sender',
   });
+  const detail = '🌳'.repeat(256);
+  const results = [detail.slice(2), detail, 'a\u0000b\n"\\🌿'.repeat(500)].map(
+    (text, index) =>
+      new ToolCallFinishedEventPayload({
+        tool_call_id: String(index),
+        tool_call_status: 'failed',
+        detail: text,
+      }),
+  );
   const options = {
     lifecycle: [
       {
@@ -182,20 +193,32 @@ test('a rejected participant rolls the whole append back and retry commits once'
       },
     },
   };
-  expect(() => store.append_events('atomic', [prompt], options)).toThrow('reject candidate');
+  expect(() => store.append_events('atomic', [prompt, ...results], options)).toThrow(
+    'reject candidate',
+  );
   expect(database.read(snapshot)).toEqual(before);
   reject = false;
-  const committed = store.append_events('atomic', [prompt], options);
-  expect(committed.map((row) => row.sequence)).toEqual([1]);
+  const committed = store.append_events('atomic', [prompt, ...results], options);
+  expect(committed.map((row) => row.sequence)).toEqual([1, 2, 3, 4]);
   expect(store.read_events_after('atomic', 0)).toEqual(committed);
-  expect(store.read_conversation('atomic')?.latest_sequence).toBe(1);
+  expect(store.read_conversation('atomic')?.latest_sequence).toBe(4);
   expect(store.lifecycle_facts('atomic')).toEqual(options.lifecycle);
-  expect(database.read(snapshot).items).toMatchObject([{ sequence: 1, kind: 'prompt' }]);
+  expect(database.read(snapshot).items).toMatchObject([
+    { sequence: 1, kind: 'prompt' },
+    ...[2, 3, 4].map((sequence) => ({ sequence, kind: 'tool_call_finished' })),
+  ]);
+  expect(database.read(snapshot).results).toEqual([{ sequence: 3 }, { sequence: 4 }]);
   expect(database.read((sql) => read_page(sql, 'atomic', 'full').items[0])).toMatchObject({
     kind: 'row',
     key: 'e1',
   });
   expect(store.read_live_background_task_ids().get('atomic')).toEqual(['receipt', 'participant']);
+  database.write((tx) => {
+    tx.run('DELETE FROM conversation_tool_results WHERE sequence=3');
+    tx.run("UPDATE conversation_tool_results SET compressed=x'00' WHERE sequence=4");
+  });
+  expect(() => store.read_event('atomic', 3)).toThrow('Missing compressed');
+  expect(() => store.read_event('atomic', 4)).toThrow();
 });
 
 // Receipts must survive refusal and deduplicate replay without a global wake.
