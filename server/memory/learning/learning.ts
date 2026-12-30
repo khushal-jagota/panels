@@ -155,6 +155,7 @@ export class Learning {
       database_parent: dirname(options.db_path),
       now: () => this.#now,
       own_words: (note) => this.#queue.own_words(note),
+      own_text: this.#queue,
     });
   }
   async drain() {

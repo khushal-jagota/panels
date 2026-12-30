@@ -83,8 +83,12 @@ export class LearningQueue {
            AND (kind<>'ticket' OR NOT EXISTS (
              SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
              AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid))
+           -- Later words that could not be read yet can ask not to save these.
+           AND (kind<>'ticket' OR state<>'file' OR NOT EXISTS (
+             SELECT 1 FROM learning_work AS later WHERE later.kind='ticket' AND later.state='read'
+             AND later.subject_id=w.subject_id AND later.rowid>w.rowid AND later.next_try_at>?))
          ORDER BY (kind='guidance'),created_at,rowid LIMIT 4`,
-        [now],
+        [now, now],
       ),
     );
     const batch: QueuedWork[] = [];
@@ -229,6 +233,20 @@ export class LearningQueue {
   }
   remove_note(note: string): void {
     this.#database.write((tx) => tx.run('DELETE FROM learning_notes WHERE note=?', [note]));
+  }
+  /** Any agent can change a page. This says which text of the page is ours. */
+  keep_own_text(page: string, fingerprint: string): void {
+    const saved: SavedNote = { words: [], points: null, results: { text: fingerprint } };
+    this.#database.write((tx) =>
+      tx.run(
+        `INSERT INTO learning_notes(note,own_words) VALUES(?,?)
+         ON CONFLICT(note) DO UPDATE SET own_words=excluded.own_words`,
+        [page, JSON.stringify(saved)],
+      ),
+    );
+  }
+  own_text(page: string): string | null {
+    return this.queued_results(page).text ?? null;
   }
   /** What the User wrote in each message of a note. */
   own_words(note: string): OwnWords[] {

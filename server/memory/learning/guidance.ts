@@ -12,6 +12,7 @@ import {
   save_model_advice,
 } from '../../worker_settings/service.ts';
 import type { MemoryService } from '../service.ts';
+import type { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
 import { list, markdown, paragraph, render_page } from './page_parts.ts';
 import { remarks_and_summary, type OwnWordsOf } from './page_check.ts';
@@ -134,6 +135,7 @@ export interface GuidanceContext {
   readonly pages: LearnedPages;
   readonly database_parent: string;
   readonly own_words: OwnWordsOf;
+  readonly own_text: Pick<LearningQueue, 'keep_own_text' | 'own_text'>;
   now(): number;
 }
 export class GuidanceWriter {
