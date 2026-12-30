@@ -163,6 +163,34 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
   };
 }
 
+// Search must not run a tool, request access or reveal a hidden service before sign-in.
+test('an agent discovers tools and previews their inputs before sign-in', async () => {
+  const { call, connector, operations } = await home();
+  const results = (await call('GET', '/search?query=what+is+on+my+calendar')).json();
+  expect(results[0]).toMatchObject({ service: 'googlecalendar', accounts: [] });
+  expect(results[0].tools[0].tool).toContain('list_events');
+  expect(results.length).toBeLessThanOrEqual(5);
+  for (const result of results) expect(result.tools.length).toBeLessThanOrEqual(3);
+  const common = (await call('GET', '/search?query=send+email+Monday')).json();
+  expect(common.map((hit: { service: string }) => hit.service)).toEqual(
+    expect.arrayContaining(['gmail', 'monday']),
+  );
+  const narrowed = (await call('GET', '/search?query=list+events&service=Outlook+Calendar')).json();
+  expect(narrowed).toHaveLength(1);
+  expect(narrowed[0].tools[0].tool).toBe('list_events');
+  expect(
+    (await call('GET', '/accounts/outlook_calendar/tools?tool=list_events')).json(),
+  ).toMatchObject({
+    account: null,
+    tools: [{ tool: 'list_events', input_schema: expect.any(Object) }],
+  });
+  expect((await call('GET', '/search?query=contacts&service=googlecontacts')).statusCode).toBe(404);
+  expect((await call('GET', '/accounts/googlecontacts/tools')).statusCode).toBe(404);
+  expect(operations.accounts.list()).toEqual([]);
+  expect(connector.calls).toEqual([]);
+  expect(connector.logins.size).toBe(0);
+});
+
 test('an action reaches the service only as the permissions of its account say', async () => {
   check_request_words();
   const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
