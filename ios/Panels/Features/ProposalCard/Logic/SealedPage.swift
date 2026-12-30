@@ -103,7 +103,8 @@ struct SealedPage: Sendable {
     enum Message: Equatable {
         case ready
         case height(Double)
-        case interaction
+        case interaction(edited: Bool)
+        case review
         case link(URL)
         case act(Act)
         case close
@@ -119,7 +120,8 @@ struct SealedPage: Sendable {
             guard let body = body as? [String: Any] else { return nil }
             switch body["kind"] as? String {
             case "ready": self = .ready
-            case "interaction": self = .interaction
+            case "interaction": self = .interaction(edited: body["edited"] as? Bool == true)
+            case "review": self = .review
             case "close": self = .close
             case "picture":
                 guard let at = body["at"] as? Int else { return nil }
@@ -263,7 +265,7 @@ struct SealedPage: Sendable {
             presses.onmessage = ({ data: press }) => {
               if (press.edited || typeof press.age === "number") {
                 next = 0;
-                say({ kind: "interaction" });
+                say({ kind: "interaction", edited: press.edited === true });
               }
               if (press.close) return say({ kind: "close" });
               if (navigator.userActivation?.isActive === false) return;
@@ -272,6 +274,7 @@ struct SealedPage: Sendable {
                 const { act, words, direct, at: { left, top, width, height } } = press;
                 return say({ kind: "act", act, words, direct, left, top, width, height });
               }
+              if (press.review === true && press.age >= 0 && press.age < 1000) return say({ kind: "review" });
               if (press.answer) {
                 const { name, value, words } = press.answer;
                 return say({ kind: "press", name, value, words, age: press.age });
@@ -288,9 +291,13 @@ struct SealedPage: Sendable {
           globalThis.panelsLock = (fields, lock) => frame()?.contentWindow.postMessage({ panels: "fill", fields: fields ?? undefined, lock }, "*");
           // The rule of `answersKind` on the web.
           globalThis.panelsAnswersKind = () => {
-            const controls = [...new DOMParser().parseFromString(frame()?.srcdoc ?? "", "text/html").querySelectorAll("form[data-answers]")]
-              .flatMap((form) => [...form.elements]).filter((one) => one.getAttribute("name"));
-            if (!controls.length) return null;
+            const forms = [...new DOMParser().parseFromString(frame()?.srcdoc ?? "", "text/html").querySelectorAll("form[data-answers]")];
+            if (!forms.length) return null;
+            const elements = forms.flatMap((form) => [...form.elements]);
+            if (elements.some(one => one.type === "submit" && (one.tagName === "INPUT" || (one.tagName === "BUTTON" && !one.name)))) return "review";
+            const controls = elements.filter(one => one.getAttribute("name"));
+            // A page can add its first named field at the last step.
+            if (!controls.length) return "form";
             return controls.every((one) => one.tagName === "BUTTON") && new Set(controls.map((one) => one.getAttribute("name"))).size === 1 ? "press" : "form";
           };
           globalThis.panelsHold = (isHeld) => frame()?.contentWindow.postMessage({ panelsHold: isHeld }, "*");
