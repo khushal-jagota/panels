@@ -15,7 +15,6 @@ import {
   UserInputRequestedEventPayload,
   type ConversationEventPayload,
 } from '../conversation/events.ts';
-import { connection_cards } from '../connections/cards/data.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import {
@@ -29,6 +28,7 @@ import {
 } from '../runtime/conversation_start.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { crashed_copy, fixture_path } from '../tests/ticket_fixture.ts';
+import { connection_cards } from '../connections/cards/data.ts';
 import { current_conversation } from './data.ts';
 import { BossChat } from './index.ts';
 import type { Place, Saved } from './place.ts';

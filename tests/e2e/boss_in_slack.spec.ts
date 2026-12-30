@@ -9,7 +9,7 @@ test('the User connects Slack in Settings, and The Boss answers there, also afte
   const slack = await start_slack_stand_in();
   try {
     // Slack stamps real times, so the home needs the real clock too.
-    const server = await serverFactory({ host: 'test_host', fakeNow: '', environment: { PANELS_TEST_SLACK_ADDRESS: slack.address } });
+    const server = await serverFactory({ host: 'test_host', fakeNow: '', environment: { REGULAR_STAFF_TEST_SLACK_ADDRESS: slack.address } });
     await post(server, '/api/test/signals/boss/start');
     await post(server, '/api/test/signals/boss/finish');
     await bindConversation(server, 'agent', 'manager_chief', 'boss');

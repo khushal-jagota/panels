@@ -193,12 +193,14 @@ test('each kind of message gets its own treatment, live and read back', async ()
   write_all();
   await until(() => expect(slack.posted()).toEqual(Array(6).fill(not_taken)));
   await until(() => expect(slack.unconfirmed.size).toBe(0));
-  expect(texts()).toEqual(['typed', 'in a thread', 'a link']);
-  expect(slack.chat.filter(({ reactions }) => reactions.length).map(({ text }) => text)).toEqual([
-    'typed',
-    'in a thread',
-    'a link',
-  ]);
+  await until(() => {
+    expect(texts()).toEqual(['typed', 'in a thread', 'a link']);
+    expect(slack.chat.filter(({ reactions }) => reactions.length).map(({ text }) => text)).toEqual([
+      'typed',
+      'in a thread',
+      'a link',
+    ]);
+  });
   const [{ id, written_at }] = take.mock.calls[0]!;
   expect(id).toBe(`slack:T_EXAMPLE:${STAND_IN_CHAT}:${slack.chat[0]!.ts}`);
   expect(written_at).toBe(Number(slack.chat[0]!.ts));

@@ -59,8 +59,7 @@ import { bind_model_source } from '../conversation/backend_state.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { CredentialRequestOperations } from '../connections/keys/requests/service.ts';
 import { ConnectionOperations } from '../connections/service.ts';
-import { CONNECTIONS_DIRECTORY } from '../connections/configuration.ts';
-import { unsettled_restore } from '../connections/restored.ts';
+import { unsettled_restore_of_home } from '../connections/restored.ts';
 import { BossChat } from '../boss_chat/index.ts';
 import { SlackPlace, slack_routes } from '../boss_chat/slack/index.ts';
 import { TelegramPlace, telegram_routes } from '../boss_chat/telegram/index.ts';
@@ -606,8 +605,7 @@ export class ServerServices {
     ]);
     return {
       // Connections clears the mark of a restore at the end of its first check, which starts later.
-      start: () =>
-        chat.start(unsettled_restore(join(dirname(config.db_path), CONNECTIONS_DIRECTORY))),
+      start: () => chat.start(unsettled_restore_of_home(config.db_path)),
       close: () => chat.close(),
       settled: () => chat.settled(),
     };

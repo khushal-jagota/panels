@@ -17,7 +17,7 @@
     children: Snippet;
   } = $props();
   const id = $props.id();
-  const open = expansion ?? kept(`row:${untrack(() => rowId)}`, false);
+  const open = untrack(() => expansion ?? kept(`row:${rowId}`, false));
 </script>
 
 <div class="expanding" class:open={open.value} class:inside data-connection-row={rowId}>
