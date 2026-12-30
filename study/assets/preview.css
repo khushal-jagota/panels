@@ -123,13 +123,18 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 #embedded-app-root [data-testid="review.actions"] summary{padding:0!important;width:44px!important;height:44px!important;background:none!important;border:none!important;box-shadow:none!important;border-radius:50%!important}
 #embedded-app-root [data-testid="review.actions"] summary::after{display:none!important}
 #embedded-app-root [data-testid="review.actions"] summary .symbol-icon{width:20px!important;height:20px!important}
-[data-testid="review-content"]>.padding>.vstack>.frame-box>span{letter-spacing:-.57px;line-height:28px!important}
+/* The fallback bold face is wider at the 23-point display size.
+   Adjust its glyphs instead of replacing the spacing in attributed runs.
+   The system face still wins on Apple devices. */
+@font-face{font-family:"Preview Display";src:local("Liberation Sans Bold");font-weight:600 900;size-adjust:95%}
+[data-layout-leaf=text][data-metrics^="23/"]:is([style*="font-weight: 600"],[style*="font-weight: 700"]){
+ --phone-font:-apple-system,BlinkMacSystemFont,"Preview Display","Liberation Sans",sans-serif
+}
 [data-testid^="review.message."] span[data-layout-leaf=text]{line-height:19px!important;letter-spacing:.11px}
 [data-testid="conversation-input-box"] .menu-popup{height:44px}
 [data-testid="conversation-input-box"] .menu-popup summary{display:flex!important}
 .view-that-fits:has(>[data-fit-selected=true])>.hstack:not([data-fit-selected=true]){display:none!important}
 #embedded-app-root .view-that-fits .hstack>[data-testid="review.openConversation"][data-button-border-shape=capsule]>span{letter-spacing:.31px}
-[data-testid="review-content"]>.padding>.vstack>.frame-box>span{letter-spacing:-.98px}
 [data-testid^="review.message."] span[data-layout-leaf=text]{letter-spacing:.235px;width:fit-content!important;max-width:100%}
 [data-testid="conversation-input-box"] .zstack>.padding:has(.menu-popup){align-self:center!important}
 #embedded-app-root [data-testid=conversation-input]{height:20px!important;margin-block:2px}
