@@ -103,10 +103,10 @@ A fault at a send or a proof writes at most two lines in the log, so the totals 
 
 Make these rules in the Cloudflare dashboard, for `regularstaff.com`, before the first deploy of the service. Cloudflare checks them before a request reaches the Worker.
 
-1. The one free [rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/): 50 requests in 10 seconds for each IP address, then Block for 10 seconds. The free plan can match only the path, so the rule is for all addresses of `regularstaff.com`. Check first that no other one uses `/v1/`.
+1. The one free [rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/): 50 requests in 10 seconds for each IP address, then Block for 10 seconds. The free plan can match only the path, so the rule is for all addresses of `regularstaff.com`. Check first that no other one uses `/v1/` or `/health`.
 
 ```
-starts_with(http.request.uri.path, "/v1/")
+starts_with(http.request.uri.path, "/v1/") or http.request.uri.path eq "/health"
 ```
 
 2. One free [custom rule](https://developers.cloudflare.com/waf/custom-rules/) with the action Block. `/health` stays open, because the checks in this file need it.
@@ -116,6 +116,12 @@ http.host eq "push.regularstaff.com" and not starts_with(http.request.uri.path, 
 ```
 
 3. Bot Fight Mode must stay off. A home is a server, and [Cloudflare says](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/) that this mode can challenge such requests. It is for the whole domain, and no custom rule can make an exception.
+
+To block one network by hand, make another free custom rule with the action Block. The free plan has five. Put the network in place of this example, and delete the rule when it is not needed.
+
+```
+http.host eq "push.regularstaff.com" and ip.src in {2001:db8:1::/48}
+```
 
 ## First setup
 
