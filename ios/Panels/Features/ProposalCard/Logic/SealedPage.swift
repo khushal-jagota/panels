@@ -370,7 +370,12 @@ struct SealedPage: Sendable {
         warning = document.createElement("span");
         warning.setAttribute("role", "alert");
         warning.style.cssText = "display:block;margin-bottom:8px;color:var(--bad,currentColor)";
-        warning.textContent = (field.name ? field.name + " · " : "") + field.validationMessage;
+        // A radio label names one option. The legend names the question.
+        const label = field.type === "radio"
+          ? field.closest("fieldset")?.querySelector(":scope > legend")
+          : field.labels?.[0];
+        const title = label?.innerText.trim();
+        warning.textContent = (title ? title + " · " : "") + field.validationMessage;
         button.before(warning);
       }, true);
     })();
