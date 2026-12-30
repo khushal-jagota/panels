@@ -73,6 +73,8 @@ gh release create build-<version>-<count> --repo khushal-jagota/gbrain --target 
    node -e "import('./server/memory/release_files.ts').then(m => console.log(m.folder_sha256(process.argv[1])))" <unpacked source>/skills
    ```
 
+   Copy `docs/GBRAIN_RECOMMENDED_SCHEMA.md` and `LICENSE` from that same commit to `server/memory/agents/docs/`. The filing tool serves that document alongside the skills.
+
 2. Make the files that homes download. Push the branch and run `gh workflow run memory-programs.yml --ref <branch>`. It makes one file on Linux and one on a Mac, with the code of `server/memory/release_programs.ts`. It has no key and publishes nothing. Download both artifacts. **Ask the owner first**, then put the two `.tar.zst` files and their `SHA256SUMS` in the next release of `khushal-jagota/gbrain`, as in section 4. Write the address, names, sums and sizes under `programs` in `release.json`. The run prints them. A release build is red until the files are public and right.
 3. Read GBrain's list of changes for a new setting, a new step of the night or a changed command. Ask the owner about each one that changes what GBrain does here.
    `server/memory/commands.ts` holds the commands of GBrain that somebody looked at. The agents that file and join pages have the shorter list, `MEMORY_AGENT_COMMANDS`. Compare the code and the input of each one of it in the old and the new GBrain, and ask the owner about a new input. Add a command to it only when a skill of that work needs it, and ask the owner first.

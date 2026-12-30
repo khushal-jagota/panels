@@ -10,6 +10,9 @@
  * because a person can have taken it away.
  */
 export const MEMORY_AGENT_COMMANDS = [
+  'get_active_schema_pack',
+  'schema_graph',
+  'schema_explain_type',
   ...['search', 'query', 'search_exact', 'find_pages', 'list_pages', 'resolve_slugs', 'whois'],
   ...['get_page', 'get_tags', 'get_timeline', 'get_versions'],
   ...['get_links', 'get_backlinks', 'entity', 'entity_timeline', 'find_conflicts', 'recall'],
@@ -47,8 +50,8 @@ export const AGENT_COMMANDS: readonly string[] = [
   ...['ontology_dimensions', 'ontology_conflicts', 'volunteer_chronicle', 'volunteer_context'],
   ...['extraction_pending', 'entity_identity_list', 'context_pack', 'delta', 'memory_recall'],
   ...['get_memory_settings', 'find_contradictions', 'find_experts', 'find_trajectory'],
-  ...['get_active_schema_pack', 'list_schema_packs', 'schema_stats', 'schema_lint'],
-  ...['schema_graph', 'schema_explain_type', 'schema_review_orphans', 'library_list'],
+  ...['list_schema_packs', 'schema_stats', 'schema_lint'],
+  ...['schema_review_orphans', 'library_list'],
   ...['library_cite', 'open_loops', 'household_due', 'at_risk', 'questions_list'],
   ...['questions_status', 'learned', 'onboarding_status', 'propose_jobs', 'task_context'],
 ];

@@ -1,3 +1,4 @@
+import type { ReadPicture } from './media.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -208,6 +209,25 @@ export class Brain {
   async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { client, stopping } = this.#ready();
     return client.use(name, input, stopping.signal);
+  }
+  read_media(path: string, read_picture: ReadPicture) {
+    const running = this.#ready();
+    return this.#until_stop(running, running.gbrain.read_media(path, read_picture));
+  }
+  store_media(path: string, slug: string) {
+    const running = this.#ready();
+    return this.#until_stop(running, running.gbrain.store_media(path, slug));
+  }
+  async index_picture(path: string, slug: string) {
+    const running = this.#ready();
+    try {
+      await this.#until_stop(running, running.gbrain.index_picture(path, slug));
+    } catch (error) {
+      // The description and original are usable. Retry with other search data.
+      this.#update_state({ applied_search_key: null });
+      if (!running.stopping.signal.aborted)
+        console.error('Picture search is waiting for the search service', error);
+    }
   }
   async save_copy() {
     await renew_copy(this.#options.folder, this.#ready().postgres);

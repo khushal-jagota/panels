@@ -1,3 +1,5 @@
+import { file_inside } from '../files/logic/paths.ts';
+import type { ReadPicture } from './brain/media.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -315,12 +317,7 @@ export class MemoryService {
     if (name === 'get_raw_data') this.#admit_original(caller, input);
     const command = this.#options.brain.use(name, input);
     const answer = await (read_only ? command : this.#track_write(command));
-    if (
-      !answer.is_error &&
-      name === 'get_page' &&
-      is_record(input) &&
-      /^(taste|how-we-work|in-projects|lessons)\//.test(String(input.slug))
-    )
+    if (!answer.is_error && name === 'get_page')
       return { ...answer, notices: [...answer.notices, LEARNED_GIVES_NO_RIGHT] };
     return answer;
   }
@@ -433,6 +430,30 @@ export class MemoryService {
   }
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
+  }
+  read_media(path: string, read_picture: ReadPicture) {
+    return this.#options.brain.read_media(path, read_picture);
+  }
+  store_media(path: string, slug: string) {
+    return this.#options.brain.store_media(path, slug);
+  }
+  index_picture(path: string, slug: string) {
+    return this.#options.brain.index_picture(path, slug);
+  }
+  async original(caller: Principal, name: string) {
+    const id =
+      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx)$/u.exec(
+        name,
+      )?.[1];
+    if (id) {
+      const slug = id;
+      const page = await this.use(caller, 'get_page', { source_id: 'default', slug });
+      if (!page.is_error && JSON.parse(page.text).slug === slug) {
+        const path = file_inside(this.#options.folder.files, name);
+        if (path) return path;
+      }
+    }
+    throw new PlannerError('not_found', 'This original is not available.');
   }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
