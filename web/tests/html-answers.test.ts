@@ -135,6 +135,23 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   expect(answersIn(scope).text).toBe(text.replace("One\n  Two", "Three"));
   close();
 
+  // A multi-step form can create its first named field at the end. Its submit button opens a draft.
+  const form = '<form data-answers><button>Review</button></form>';
+  expect(answersKind(form)).toBe("review");
+  expect(answersKind('<form data-answers><button name="Day">Friday</button></form>')).toBe("press");
+  expect(answersKind('<form data-answers><input name="Day"></form>')).toBe("form");
+  expect(answersKind('<form data-answers><input type="submit"></form>')).toBe("review");
+  const finalStep = "message:final";
+  close = await open(finalStep, form);
+  try {
+    one("form").insertAdjacentHTML("beforeend", '<input type="hidden" name="Day" value="Friday">');
+    await settle();
+    expect(answersIn(finalStep).text).toContain("Day: Friday");
+  } finally {
+    close();
+    forgetAnswers(finalStep);
+  }
+
   // The page marks the pressed button itself, before Regular Staff hears the press.
   const own = "proposal:t_1:options:1";
   close = await open(own, `<form data-answers><button name="Size" value="S" aria-pressed="true">S</button><button name="Size" value="L">L</button></form>`);
@@ -226,18 +243,4 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   expect(mediaViewer.viewed).toBeNull();
   expect(document.activeElement).toBe(button);
   void unmount(tile);
-});
-
-it("keeps dynamic final answers and distinguishes a submit from a named choice", async () => {
-  const form = '<form data-answers><button>Review</button></form>';
-  expect(answersKind(form)).toBe("review");
-  expect(answersKind('<form data-answers><button name="Day">Friday</button></form>')).toBe("press");
-  expect(answersKind('<form data-answers><input name="Day"></form>')).toBe("form");
-  expect(answersKind('<form data-answers><input type="submit"></form>')).toBe("review");
-  const stop = await open("final", form);
-  try {
-    document.querySelector("form")!.insertAdjacentHTML("beforeend", '<input type="hidden" name="Day" value="Friday">');
-    await settle();
-    expect(answersIn("final").text).toContain("Day: Friday");
-  } finally { stop(); forgetAnswers("final"); }
 });
