@@ -77,8 +77,10 @@ describe("a key pressed while the viewer is open", () => {
     expect(viewerKeyAction(key("Escape", { defaultPrevented: true }), false, true)).toBeNull();
   });
 
-  it("goes back and forward with Command on desktop, but not while typing", () => {
-    expect(viewerKeyAction(key("[", { metaKey: true }), false, true)).toBe("back");
+  it("handles Command history keys only on desktop outside text fields", () => {
+    const back = key("[", { metaKey: true });
+    expect(viewerKeyAction(back, false, true)).toBe("back");
+    expect(viewerKeyAction(back, false, false)).toBeNull();
     expect(viewerKeyAction(key("ArrowLeft", { metaKey: true }), false, true)).toBe("back");
     expect(viewerKeyAction(key("]", { metaKey: true }), false, true)).toBe("forward");
     expect(viewerKeyAction(key("ArrowLeft", { metaKey: true }), true, true)).toBeNull();
@@ -86,17 +88,16 @@ describe("a key pressed while the viewer is open", () => {
   });
 
   // A key pressed inside the frame never reaches the page.
-  it("hands the app's ⌘ keys to the page, also from a text field, in the browser and the app", () => {
+  it("forwards app shortcuts from a frame, including Option Shift S on a Mac keyboard", () => {
     expect(viewerKeyAction(key("b", { metaKey: true }), false, true, true)).toBe("page");
     expect(viewerKeyAction(key("b", { metaKey: true }), false, false, true)).toBe("page");
     expect(viewerKeyAction(key("Enter", { metaKey: true }), true, false, true)).toBe("page");
     expect(viewerKeyAction(key("k", { ctrlKey: true }), false, false, false)).toBe("page");
     expect(viewerKeyAction(key("k", { metaKey: true, defaultPrevented: true }), false, false, true)).toBeNull();
     expect(viewerKeyAction(key("s"), false, false, true)).toBeNull();
-  });
-
-  it("leaves the history keys to the browser on the web", () => {
-    expect(viewerKeyAction(key("[", { metaKey: true }), false, false)).toBeNull();
+    const capture = key("Í", { code: "KeyS", altKey: true, shiftKey: true });
+    expect(viewerKeyAction(capture, false, false)).toBe("page");
+    expect(viewerKeyAction({ ...capture, shiftKey: false }, false, false)).toBeNull();
   });
 });
 
@@ -115,14 +116,10 @@ describe("the frame's history after it reaches a page of another site", () => {
   const design = new URL("https://panels.test/files/tickets/t_1/artifacts/design.html");
   const opened = nextFrameState(EMPTY_FRAME_STATE, { readable: true, url: design, canGoBack: false, canGoForward: false });
 
-  it("keeps Back live and remembers the last page it could read", () => {
+  it("remembers the last readable page and restores its history on Back", () => {
     const outside = nextFrameState(opened, { readable: false });
     expect(outside).toEqual({ url: null, canGoBack: true, canGoForward: false, outside: true, lastKnownUrl: design });
     expect(nextFrameState(outside, { readable: false }).lastKnownUrl).toEqual(design);
-  });
-
-  it("reads the frame again once Back returns it to a Regular Staff page", () => {
-    const outside = nextFrameState(opened, { readable: false });
     expect(nextFrameState(outside, { readable: true, url: design, canGoBack: false, canGoForward: true }))
       .toEqual({ url: design, canGoBack: false, canGoForward: true, outside: false, lastKnownUrl: design });
   });

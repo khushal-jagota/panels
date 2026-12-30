@@ -216,6 +216,7 @@ export function viewerKeyAction(
   mac = isMacPlatform()
 ): "page" | "back" | "forward" | null {
   if (key.defaultPrevented) return null;
+  if (key.altKey && key.shiftKey && !key.ctrlKey && !key.metaKey && "code" in key && key.code === "KeyS") return "page";
   const others = key.ctrlKey || key.altKey || key.shiftKey;
   // Escape in a text field belongs to the field, as it does on the Regular Staff page.
   if (key.key === "Escape" && !key.metaKey && !others) return editable ? null : "page";

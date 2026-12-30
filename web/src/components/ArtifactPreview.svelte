@@ -1,6 +1,7 @@
 <script lang="ts">
   import { visit } from "../lib/pageMove/visit";
   import FileBar from "../components/FileBar.svelte";
+  import { showViewer } from "../lib/capture/preview.svelte";
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { targetFromHref, isManagedFile, previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
@@ -207,6 +208,11 @@
   type FileBody = { id: number; key: string; target: ViewerTarget; reloadSignal: number; containedHref: string | null; kind: string; first: boolean };
   let nextBodyId = 0;
   let bodyKey = $derived(`${resolved.href}\n${reloadSignal}\n${containedHref ?? ""}`);
+  let captureSlot = $state<HTMLElement>();
+  $effect(() => {
+    bodyKey;
+    if (revealed && element && captureSlot) return showViewer({ root: element, slot: captureSlot, bar: !!bar });
+  });
   let bodies = $state<FileBody[]>(untrack(() => [{ id: nextBodyId++, key: bodyKey, target, reloadSignal, containedHref: null, kind: resolved.kind, first: true }]));
   $effect(() => {
     const key = bodyKey;
@@ -297,7 +303,7 @@
     {/snippet}
   </FileBar>
   <div class="ticket-artifact-body">
-    <div class="ticket-artifact-slot" use:containLinks>
+    <div class="ticket-artifact-slot" bind:this={captureSlot} use:containLinks>
       {#each bodies as body, index (body.id)}
         {@const page = body.containedHref ? undefined : openPage(body.target)}
         <div class="ticket-artifact-file" data-artifact-file use:fileBody={body}

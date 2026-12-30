@@ -35,7 +35,8 @@ export type PendingAttachment = {
   mediaType: string;
   destination: UploadDestination;
   uploadId?: string;
-  phase: "uploading" | "validating" | "ready" | "failed" | "interrupted";
+  /** A local picture can still be cropped. Only the sent-message ledger starts it. */
+  phase: "local" | "uploading" | "validating" | "ready" | "failed" | "interrupted";
   receivedBytes: number;
   error?: string;
   /** Why a ready video is only a plain file, and what the person can do. */

@@ -85,7 +85,7 @@ export function public_account(
   return {
     account_id: row.account_id,
     service: row.service,
-    service_name: row.service_name,
+    service_name: row.service === 'whatsapp' ? 'WhatsApp Business Cloud API' : row.service_name,
     name: row.name,
     auth_type: row.auth_type,
     permission,
