@@ -370,10 +370,19 @@ export function read_ticket_work(
     ),
     ...clean_record(decision_lines(sql, ticket)),
   ].sort((a, b) => a.at - b.at);
-  const proposals = workflow.stages.flatMap(({ gating_field: field, label }) => {
+  const proposals = workflow.stages.flatMap(({ gating_field: field, label, id, version }) => {
     const text = field === null ? undefined : field_values[field];
     if (text) inline?.(text);
-    return text ? [clean_record({ field: field!, label, text: proposal_text(text) })] : [];
+    return text
+      ? [
+          clean_record({
+            field: field!,
+            label,
+            stage: { id, version: worker_type === null ? null : (version ?? 1) },
+            text: proposal_text(text),
+          }),
+        ]
+      : [];
   });
   const row = sql.get<{ done_at: number | null; machine: string | null }>(
     `SELECT t.done_at,m.name AS machine FROM tickets t

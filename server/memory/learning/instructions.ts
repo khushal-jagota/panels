@@ -40,10 +40,27 @@ export function filing_instruction(
   note: string,
   points: readonly string[],
   projects: readonly string[],
+  definitions: readonly WorkerTypeDefinition[] = [],
 ) {
+  const folders = definitions.flatMap((definition) =>
+    guided_stages(definition).map((stage) =>
+      JSON.stringify({
+        worker_type: definition.worker_type,
+        stage: stage.id,
+        label: stage.label,
+        folder: `lessons/${type_folder(definition.worker_type)}/${stage_folder(stage.id)}/`,
+      }),
+    ),
+  );
+  const lesson = folders.length
+    ? `
+For evidence that matters to a stage, also create or update its lesson under the matching folder listed below. Keep reusable knowledge on GBrain's own pages. Link the lesson and its topic to each other with [[addresses]]. Use type: lesson, worker_type, stage and last_said with date and version. Keep the scope and certainty. Below <!-- timeline --> give each dated remark once with its note, stage version and exact words:
+- **YYYY-MM-DD** | [[note address]] (version N) — "words" [Source: User]
+For a finished result cite the document and note instead, marked [Source: finished work]. Do not attribute it to the User. If no version is known, say so. Treat a withdrawal as a change. Leave the overall guidance pages to the stage writer.`
+    : '';
   return framed_question(
-    WORK + '\nSaved source: ' + note,
-    [...projects, ...points].join('\n\n'),
+    WORK + lesson + '\nSaved source: ' + note,
+    [...folders, ...projects, ...points].join('\n\n'),
     '{"things":',
   );
 }
