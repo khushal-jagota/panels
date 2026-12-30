@@ -107,7 +107,7 @@ export function createArrival(page: HTMLElement, uncover: () => void) {
     const mine = revision;
     setReturningPlace(target);
     const limit = setTimeout(uncover, ARRIVAL_WAIT_MS);
-    stop = place(page, () => restore(pageScroll(page), target?.scroll ?? 0, pageLoads(page, target?.conversation?.state === "opened")), () => {
+    stop = place(page, () => target ? restore(pageScroll(page), target.scroll, pageLoads(page, target.conversation?.state === "opened")) : !pageLoads(page), () => {
       clearTimeout(limit);
       if (revision !== mine) return;
       stop = null;
