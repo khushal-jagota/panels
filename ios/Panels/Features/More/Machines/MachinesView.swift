@@ -238,7 +238,7 @@ private struct ServerMoveSheet: View {
                     .foregroundStyle(RegularStaffTheme.muted)
             }
             Section(quiet: "New server address") {
-                TextField("https://panels.example.com", text: $address)
+                TextField("https://staff.example.com", text: $address)
                     .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .accessibilityLabel("New server address").accessibilityIdentifier("server-move.address")
             }
