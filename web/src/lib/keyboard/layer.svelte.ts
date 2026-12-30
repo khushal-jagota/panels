@@ -3,7 +3,7 @@
 import { untrack } from "svelte";
 import { isChord, isMacPlatform, isTextBox, shortcutFor, type ShortcutId } from "./shortcuts";
 import { isPageBox, pageBox } from "./pageBox";
-import { goBack } from "./places";
+import { goBack } from "../pageMove/returnPlace";
 import { enterSidebar, sidebarKey } from "./sidebar";
 import { scrollPage } from "./scrollPage";
 

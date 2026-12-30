@@ -64,7 +64,8 @@
   import { retryLiveSocket } from "../lib/liveSocket";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
-  import { leaveReview, returnToReview, scrollBackTo, withKeptMessages, withoutMessages, type KeptMessages, type ReviewPass } from "../lib/review/returnPlace";
+  import { placeReview } from "../lib/pageMove/arrival";
+  import { leaveReview, returnToReview, withKeptMessages, withoutMessages, type KeptMessages, type ReviewPass } from "../lib/review/returnPlace";
   import { staffOf } from "../lib/reviewPage/facts";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
@@ -675,28 +676,22 @@
 
   let rootElement = $state<HTMLElement | null>(null);
   let cardScroll = 0;
-  $effect.pre(() => { void viewKey; cardScroll = 0; });
-  // The key can open the task before the browser delivers the last scroll event.
-  $effect(() => {
-    const save = () => {
-      const card = rootElement?.querySelector("[data-deck-place]:not(:has([data-deck-leaving])) [data-deck-scroll]");
-      if (card) cardScroll = card.scrollTop;
-    };
-    window.addEventListener("page-leave", save);
-    return () => window.removeEventListener("page-leave", save);
-  });
-  let stopReturn: (() => void) | null = null;
   let lastView: string | null = null;
   $effect(() => {
     if (viewKey === 'none') return;
-    untrack(() => {
-      stopReturn?.();
-      stopReturn = back?.place.scroll && lastView === null && viewKey === back.place.card?.key ? scrollBackTo(rootElement!, back.place.scroll) : null;
-      lastView = viewKey;
-    });
+    const top = lastView === null && viewKey === back?.place.card?.key ? back.place.scroll : 0;
+    lastView = viewKey;
+    cardScroll = 0;
+    const position = placeReview(rootElement!, top);
+    // The shortcut can leave before the browser delivers the last scroll event.
+    const save = () => { cardScroll = position.read(); };
+    window.addEventListener("page-leave", save);
+    return () => {
+      window.removeEventListener("page-leave", save);
+      position.stop?.();
+    };
   });
   onDestroy(() => {
-    stopReturn?.();
     moveOldNotes(oldVersions);
     leaveReview({ shown: shownNow, card: currentCard, scroll: cardScroll, pass, passKeys, skippedInVisit, page: currentPage, proposalTexts }, keptHere);
   });

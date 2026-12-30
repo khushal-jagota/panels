@@ -27,7 +27,7 @@
   }
 </script>
 
-<div class="settings-read" tabindex="-1" data-settings-focus>
+<div class="settings-read" tabindex="-1" data-settings-focus data-page-body-waiting={!hasData && (!shown || retrying) ? "" : undefined}>
   {#if shown && !retrying}
     <div class:settings-read-stale={hasData && first}>
       <SettingsSection {first} title={hasData ? undefined : title}><SettingsReadFailure title={failure} error={shown} onRetry={() => void retry()} /></SettingsSection>
