@@ -65,6 +65,16 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   const stored: string[] = [];
   const imports: string[] = [];
   let missing = false;
+  /** What GBrain writes on the page: it joins the parts and reads the JSON. */
+  const canvases: string[] = [];
+  const canvas_texts = (chat: object) =>
+    Object.values(
+      (chat as { mapping: Record<string, { message: { content: Canvas } }> }).mapping,
+    ).map(({ message: { content } }) => {
+      const held = JSON.parse(content.text ?? content.parts!.join(''));
+      return held.content ?? held.updates[0].replacement;
+    });
+  type Canvas = { text?: string; parts?: string[] };
   const export_body = {
     format: 'chatgpt',
     chats: ['Lanterns', 'Kites'].map((title) => ({
@@ -110,6 +120,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
               const rows = JSON.parse(data) as { title?: string; name?: string }[];
               const slugs = rows.map((row) => 'conversations/' + (row.title ?? row.name));
               const found = slugs.filter((slug) => !slug.endsWith('Empty'));
+              if (slugs[0] === 'conversations/Canvas') canvases.push(...canvas_texts(rows[0]!));
               imports.push((preview ? 'preview ' : 'save ') + slugs.join(','));
               if (slugs.includes('conversations/Damaged')) return { code: 1, err: '', out: '' };
               return {
@@ -447,6 +458,30 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     const plan = (await chats({ ...export_body, chats: mixed })).json();
     expect(plan).toEqual({ pages: 2, unchanged: 0, secrets: 4, unreadable: [1, 2] });
     expect(imports.every((one) => one.startsWith('preview '))).toBe(true);
+    // Risk: the JSON of a canvas document hides a password, or loses its other words.
+    const words =
+      'Plan\nPassword is Harbor7-lantern\nThe password is "Quiet8-meadow"\nThe "last" line';
+    const create = JSON.stringify({ name: 'Garden', content: words });
+    const canvas_message = (recipient: string, content: Canvas) => ({
+      message: { recipient: 'canmore.' + recipient, content },
+    });
+    const canvas = {
+      id: 'Canvas',
+      title: 'Canvas',
+      mapping: {
+        a: canvas_message('create_textdoc', { parts: [create.slice(0, 50), create.slice(50)] }),
+        b: canvas_message('create_textdoc', { text: create }),
+        c: canvas_message('update_textdoc', {
+          text: JSON.stringify({ updates: [{ pattern: '.*', replacement: words }] }),
+        }),
+      },
+    };
+    expect((await chats({ ...export_body, chats: [canvas] })).json().secrets).toBe(1);
+    expect(canvases).toEqual(
+      Array(3).fill(
+        'Plan\nPassword is [secret removed]\nThe password is [secret removed]\nThe "last" line',
+      ),
+    );
     const damaged = [chat_named('Damaged'), chat_named('Damaged')];
     expect((await chats({ ...export_body, chats: damaged })).statusCode).toBe(400);
     missing = true;

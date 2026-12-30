@@ -2,7 +2,7 @@ import type { CHAT_EXPORTS } from '../drivers/built_in.ts';
 import { setImmediate } from 'node:timers/promises';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
-import { clean_record } from './secrets.ts';
+import { clean_record, clean_text } from './secrets.ts';
 import { with_media_file } from './brain/media.ts';
 import type { GBrain } from './brain/gbrain.ts';
 
@@ -100,6 +100,35 @@ function sessions_of(chats: Record<string, unknown>[], sessions: Session[]) {
   });
 }
 
+/** ChatGPT keeps a canvas document as JSON in a string, where `\n` and `\"` hide a password. */
+function clean_words(text: string): string {
+  if (!/^\s*[[{]/.test(text)) return clean_text(text);
+  let held: unknown;
+  try {
+    held = JSON.parse(text);
+  } catch {
+    return clean_text(text);
+  }
+  const before = JSON.stringify(held);
+  const after = JSON.stringify(clean_record(held, clean_words));
+  return before === after ? text : after;
+}
+/** GBrain joins the parts of a canvas document before it reads the JSON. */
+function join_canvas(chat: Record<string, unknown>) {
+  if (!is_record(chat.mapping)) return chat;
+  const mapping = Object.entries(chat.mapping).map(([id, node]) => {
+    const message = is_record(node) && is_record(node.message) ? node.message : null;
+    const content = message && is_record(message.content) ? message.content : null;
+    if (!content || !/^canmore\./.test(String(message!.recipient))) return [id, node];
+    const { parts } = content;
+    if (!Array.isArray(parts) || !parts.every((part) => typeof part === 'string'))
+      return [id, node];
+    const joined = { ...message, content: { ...content, parts: [parts.join('')] } };
+    return [id, { ...(node as object), message: joined }];
+  });
+  return { ...chat, mapping: Object.fromEntries(mapping) };
+}
+
 /** One part of an export. The page sends the next part after the answer. */
 export async function selected_chats(
   { format, chats, save = false }: ChatSelection,
@@ -117,8 +146,9 @@ export async function selected_chats(
     throw new PlannerError('validation', 'Choose conversations from one supported export.');
   const cleaned: Record<string, unknown>[] = [];
   const secrets = new Set<number>();
-  for (const [index, chat] of chats.entries()) {
-    const clean = clean_record(chat);
+  for (const [index, given] of chats.entries()) {
+    const chat = join_canvas(given);
+    const clean = clean_record(chat, clean_words);
     if (JSON.stringify(clean) !== JSON.stringify(chat)) secrets.add(index);
     cleaned.push(clean);
     // A long text takes time to clean, and the server must answer others too.
