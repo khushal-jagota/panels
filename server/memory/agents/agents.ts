@@ -36,9 +36,9 @@ export interface MemoryAgentsOptions {
   readonly question_folder: string;
   readonly tools: MemoryTools;
 }
-/** One piece of work for the small or the middle model. */
+/** One piece of work for a memory model. */
 export interface AgentWork {
-  readonly size: 'small' | 'middle';
+  readonly size: 'small' | 'middle' | 'large';
   readonly text: string;
   /** The agent then has the tools in `tools.ts`: the commands of GBrain and its skills. */
   readonly uses_memory: boolean;
@@ -163,7 +163,11 @@ export class MemoryAgents {
   /** Starts one agent, waits for its last words and ends it. */
   async #run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
     const newest = work.size === 'small' ? 'newest_small_model' : 'newest_middle_model';
-    const found = await this.#find(choices[work.size], newest);
+    const found = await this.#find(
+      choices[work.size === 'large' ? 'middle' : work.size],
+      newest,
+      work.size === 'large',
+    );
     if (!found?.model_id) throw new AgentAnswerRefused('failed', 'The model is not there');
     const { question_folder: folder } = this.#options;
     mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -225,11 +229,14 @@ export class MemoryAgents {
   async #find(
     choice: ModelChoice | null,
     newest: 'newest_small_model' | 'newest_middle_model',
+    large = false,
   ): Promise<FoundModel | null> {
     const found = choice === null ? null : await this.#option(choice.backend_key);
     if (found === null) return null;
     const { option } = found;
-    const model_id = choice!.model_id ?? option[newest];
+    const family = this.#options.driver_of(option.backend_key)?.manifest.memory?.deep_model_family;
+    const deep = large && family ? newest_of_family(found.snapshot.available_models, family) : null;
+    const model_id = deep ?? choice!.model_id ?? option[newest];
     return { option, model_id };
   }
   #model({ option, model_id }: FoundModel, name: string): AgentModel {

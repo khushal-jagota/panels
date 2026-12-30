@@ -1,3 +1,4 @@
+import { search_answer } from './stage_results.ts';
 import { expect, test, vi } from 'vitest';
 import type { Talk } from '../contracts.ts';
 import { bring_pages } from './bring.ts';
@@ -5,6 +6,17 @@ import { bring_pages } from './bring.ts';
 // Risk: slow cards cost the agent the pages that it can have.
 test('slow cards leave the pages, and an unsure GBrain brings nothing', async () => {
   let pages = [{ slug: 'lessons/red', display: 'Red buttons', synopsis: 'Only for a loss.' }];
+  const copy = { slug: 'guidance/design/review', source_id: 'default' };
+  const evidence = { ...copy, slug: copy.slug + '/evidence' };
+  const named = { ...copy, slug: 'guidance/design/evidence' };
+  const named_overall = { ...named, slug: named.slug + '/evidence' };
+  const foreign = { ...copy, source_id: 'other' };
+  const result = search_answer({
+    text: JSON.stringify([copy, foreign, evidence, named, named_overall]),
+    notices: [],
+    is_error: false,
+  });
+  expect(JSON.parse(result.text)).toEqual([foreign, evidence, named_overall]);
   let cards_fail = false;
   const asked: [string, any][] = [];
   const ask = async (name: string, input: unknown) => {

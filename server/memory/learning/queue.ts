@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
 import type { OwnWords } from './contracts.ts';
@@ -6,7 +7,7 @@ import type { OwnWords } from './contracts.ts';
  * - ticket: a finished Ticket. The moment is when it was Done.
  * - day: one day of a Manager or The Boss.
  * - version: a new version of the guidance of a stage. An edit of the User becomes a note.
- * - guidance: the guidance of a stage, on the day after its lessons changed.
+ * - guidance: the guidance of a stage, as soon as its evidence changes.
  * - advice: the model and effort for a Worker type, on the day after a remark about it.
  * - working_text: how the User wants to be worked with, on the day after a remark about all work.
  * - join and remove: the skill of GBrain for idea pages, each week and each month.
@@ -54,6 +55,15 @@ export class LearningQueue {
       );
     });
   }
+  stage(subject_id: string, now: number): void {
+    const queued = this.#read((sql) =>
+      sql.get(
+        "SELECT 1 FROM learning_work WHERE kind='guidance' AND subject_id=? AND state='read' AND attempts=0 AND next_try_at<=?",
+        [subject_id, now],
+      ),
+    );
+    if (!queued) this.add({ kind: 'guidance', subject_id, moment: randomUUID() }, now);
+  }
   next(now: number): QueuedWork[] {
     const rows = this.#database.read((sql) =>
       sql.all<QueuedWork>(
@@ -61,7 +71,7 @@ export class LearningQueue {
            AND (kind<>'ticket' OR NOT EXISTS (
              SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
              AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid))
-         ORDER BY created_at,rowid LIMIT 4`,
+         ORDER BY (kind='guidance'),created_at,rowid LIMIT 4`,
         [now],
       ),
     );
@@ -125,6 +135,15 @@ export class LearningQueue {
         [note, now, work.kind, work.subject_id, work.moment],
       );
     });
+  }
+  /** Keep the work in read until all of its original parts are safe. */
+  remember_revision(note: string, words: readonly OwnWords[], points: readonly string[]) {
+    this.#database.write((tx) =>
+      tx.run('UPDATE learning_notes SET own_words=? WHERE note=?', [
+        JSON.stringify({ words, points }),
+        note,
+      ]),
+    );
   }
   pending(note: string) {
     const row = this.#database.read((sql) =>
