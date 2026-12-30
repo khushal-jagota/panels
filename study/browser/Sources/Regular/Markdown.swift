@@ -7,7 +7,7 @@ extension RegularStaffTheme.Item {static let codeSize:CGFloat=13,tableSize:CGFlo
 extension RegularStaffTheme.Radius {static let md:CGFloat=8}
 extension RegularStaffTheme.Web {static let code=RegularStaffTheme.recessed}
 extension RegularStaffTheme {
-    enum Focus {static let paragraphGap:CGFloat=12,lineSpacing:CGFloat=5,ownCodeSurface=well,codeSurface=well,bubbleOwnInk=text}
+    enum Focus {static let paragraphGap:CGFloat=8,lineSpacing:CGFloat=2,ownCodeSurface=well,codeSurface=well,bubbleOwnInk=text}
     enum PageKit {static let plotHeight:CGFloat=160,grid=border;static func seriesColor(_ name:String?,index:Int,composed:Bool)->Color {accent}}
 }
 extension ArtifactTarget {
@@ -20,7 +20,6 @@ extension EnvironmentValues {
 }
 struct PreparedSelectableText {let size:CGSize}
 func FocusTextSlice(layout:PreparedSelectableText)->some View { Unsupported("Measured focus text") }
-func ConversationCopyButton(text:String)->some View {Button("Copy"){UIPasteboard.general.string=text}.systemCopyText(text)}
 func LiveHTMLPart(address:String,label:String?,title:String,inText:Bool,home:URL,files:[String])->some View { Unsupported("Live HTML") }
 struct MessagePageLink:Hashable {
     let file:ConversationFileLink

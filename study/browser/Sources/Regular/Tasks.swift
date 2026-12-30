@@ -6,9 +6,6 @@ struct APIError: Error { let status: Int; var message: String = "" }
 typealias EmployeeConfiguration = SettingsModelWords
 extension SettingsModelWords { var employeeBackend: String { model } }
 extension AppStore { var drivers: [String]? { [] } }
-enum WorkerGroup: String { case yours = "Paired", agent = "Worker owned"
-    var title: String { rawValue }
-}
 extension SettingsResources {
     static var saved=[String:WorkerTypeRecord]()
     static func workerType(_ name: String) -> WorkerTypeRecord {

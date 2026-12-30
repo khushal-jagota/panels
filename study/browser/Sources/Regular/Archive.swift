@@ -4,13 +4,12 @@ import Foundation
 enum ManagerResources {}
 extension RequestLimits {static let short=4.0,transfer=20.0,ticketMaintenance=60.0}
 extension APIError {var isUpdateRequired:Bool {false}}
-enum AgentPageLayout {static let gutter:CGFloat=16}
 extension StageHeaderFit {static let sheetFaceSize:CGFloat=24}
 extension RegularStaffTheme {static let lift=text}
 extension ServerActionFailure {static let notConfirmed="Change unconfirmed"}
 struct ConfirmedAction {
     let unconfirmed=false
-    func run(recorded:()async throws->Bool,send:()async throws->Void)async throws {try await send()}
+    func run(recorded:()async throws->Bool,send:()async throws->Void)async throws -> String?? {try await send();return nil}
 }
 struct PaperSheet:ViewModifier {
     var isOn:Bool=true

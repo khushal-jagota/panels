@@ -7,6 +7,7 @@ struct RegularPreview: BrowserApp {
     @State private var store = AppStore()
     @State private var notifications = NotificationController()
     @State private var routes = Routes()
+    @State private var shelf = ConversationModelShelf()
     var body: some Scene {
         WindowGroup {
             NavigationStack(path: $routes.path) {
@@ -14,11 +15,17 @@ struct RegularPreview: BrowserApp {
                     NavigationLink("Settings", value: AppRoute.settings)
                     NavigationLink("Review", value: AppRoute.review)
                     NavigationLink("Task types", value: AppRoute.settingsPage(.workerTypes))
+                    NavigationLink("Chat",value:AppRoute.conversation(owner:.chief,id:"demo"))
+                    NavigationLink("The Boss",value:AppRoute.chief)
+                    NavigationLink("Lake studio",value:AppRoute.orchestrator("lake"))
                     NavigationLink("Self-improving staff",value:AppRoute.settingsPage(.memory))
                     NavigationLink("Sealed page test", value: AppRoute.sealed)
                 }.navigationTitle("Regular Staff")
                     .navigationDestination(for: AppRoute.self) { route in
                         switch route {
+                        case .conversation(let owner,let id,let linked): ConversationScreen(owner:owner,conversationID:id,linked:linked)
+                        case .chief: ChiefView(editOwner:.init())
+                        case .orchestrator(let id): OrchestratorView(managerID:id,editOwner:.init())
                         case .settings: SettingsView()
                         case .settingsPage(.machines): MachinesView()
                         case .settingsPage(.backends): BackendsView()
@@ -49,7 +56,7 @@ struct RegularPreview: BrowserApp {
                         default: Unsupported(String(describing: route))
                         }
                     }
-            }.environment(store).environment(\.openRoute, { route in routes.path.append(route) })
+            }.environment(\.conversationModels, shelf).environment(RowActions()).environment(store).environment(\.openRoute, { route in routes.path.append(route) })
         }
     }
 }
@@ -68,7 +75,7 @@ enum SettingsPage: Hashable {
     case staffMember(StaffMember), workerType(String), workerTypeStage(type: String, stage: String?), skill(String)
 }
 enum AppRoute: Hashable {
-    case chief, orchestrator(String), ticket(String), conversation(owner: ConversationOwner, id: String)
+    case chief, orchestrator(String), ticket(String), conversation(owner: ConversationOwner, id: String?, linked: Bool=false)
     case review, sealed, usage, vps, settings, updates, devices, settingsPage(SettingsPage)
 }
 @Observable final class Routes { var path: [AppRoute] = [] }

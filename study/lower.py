@@ -130,6 +130,33 @@ if '--workspace' in args:
             result=re.sub(r'(extension MemoryTokens.Counts \{[^}]*?case .object)( = value else \{ throw EmbeddedCodableError.typeMismatch \}\s*return Self\()\)',r'\1(let object)\2'+args+')',result)
         if 'let `private`: Bool' in result:
             result=result.replace('channelId: try _embeddedField(String.self, object, "channelId"), name: try _embeddedField(String.self, object, "name"), chosen:', 'channelId: try _embeddedField(String.self, object, "channelId"), name: try _embeddedField(String.self, object, "name"), private: try _embeddedField(Bool.self, object, "private"), chosen:')
+        result=result.replace("_model = StateObject(wrappedValue: model); _speech = StateObject(wrappedValue: speech)", "self.model=model; self.speech=speech")
+        result=result.replace('Text(Image(systemName: "chevron.right"))','Text("›")').replace('Text(Image(systemName: chatOpen ? "chevron.down" : "chevron.up"))','Text(chatOpen ? "⌄" : "⌃")')
+        result=result.replace('action: #selector(Coordinator.tapped)','action: coordinator.tapped').replace('selector: #selector(stepReturn)','selector: self.stepReturn').replace('@objc func ','func ')
+        if 'UIViewRepresentable where' in result:
+            result=re.sub(r'(struct [^\n]+: UIViewRepresentable where [^\n]+ \{)(?=[\s\S]*?func makeUIView\(context: Context\) -> (\w+))',r'\1\n    typealias UIViewType = \2',result)
+        # Keep subclassing and weak-self patterns lost during lowering. The app always supplies its store.
+        if "class ConversationThreadListLayout:" in result:
+            result=result.replace("[self]","[weak self]")
+            result=re.sub(r"(\[weak self\][^\n{]*? in\s+)self\.",r"\1self?.",result)
+        result=result.replace('final class UICollectionView:UIScrollView','class UICollectionView:UIScrollView')
+        result=result.replace('Task { [self] in if let self {','Task { [weak self] in if let self {')
+        result=result.replace('@Environment(AppStore.self) private var store: AppStore?', '@Environment(AppStore.self) private var store')
+        # An optional image in a builder only renders when the image exists.
+        for name in re.findall(r"static let (\w+) = UIImage\(systemName:[^\n]+\.map \{ Image\(",result):
+            result=re.sub(r"(?m)^( +)Self\."+name+r"$",r"\1if let image = Self."+name+" { image }",result)
+        # Keep a hand-written nested decoder when synthesis emits a second one.
+        for name in re.findall(r"extension ([\w.]+) \{\s+(?:private enum [^\n]+\n\s*)?init\(from decoder: EmbeddedDecoder\)",result):
+            result=re.sub(r"(extension "+re.escape(name)+r" \{\s+public static func _embeddedDecodeJSONValue[^\n]*\n(?:  [^\n]+\n)+?)  public init\(from decoder: EmbeddedDecoder\) throws [^\n]+",r"\1",result)
+        # Nested comparison extensions inherit the enclosing type's access.
+        result=re.sub(r"(?m)^extension (\w+)\.(\w+) \{(?=\n  static var _comparesInputs)",r"fileprivate extension \1.\2 {",result)
+        if 'struct AvatarColour:' in result:
+            result=result.replace('try String(from: decoder)','try decoder.singleValueContainer().decode(String.self)')
+            for field in ('avatar','avatarDefault'):
+                anchor='try _embeddedField(Avatar.self, object, "'+field+'"))'
+                additions=', colour: try _embeddedField(String.self, object, "colour")'
+                if field=='avatarDefault':additions+=', colourDefault: try _embeddedField(String.self, object, "colourDefault")'
+                result=result.replace(anchor,anchor[:-1]+additions+')')
         if result!=code:f.write_text(result)
         tmp=memo.with_suffix('.next')
         tmp.write_text(result)

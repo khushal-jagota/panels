@@ -1,26 +1,10 @@
 import SwiftUI
 import Foundation
 
-struct ConversationBody:Decodable {
-    struct Piece: Equatable {
-        var piece: String, text: String?, fileName: String?
-        var storedFileId: String?, mediaType: String?
-        var width: Int? = 820, height: Int? = 616
-        var isImage: Bool { piece=="image" }
-        var isVideo: Bool { piece=="video" }
-    }
-}
 enum FileOpening: Equatable {
     case image, video, file
     static func chat(_ name: String,image: Bool,video: Bool) -> Self { image ? .image : video ? .video : .file }
     static func sealedPage(_ url: URL?,name:String) -> URL? { url }
-}
-struct ConversationItem {
-    struct LinkedMedia: Equatable { var kind:String, width:Int?, height:Int? }
-    var linkedMedia: [String:LinkedMedia?]?
-}
-struct ConversationRow {
-    let item: ConversationItem?, id:String, pieces:[ConversationBody.Piece], text:String, attachments:[ConversationSend.Piece], own:Bool
 }
 struct ArrivingReply { let words: String; static func words(_ value:String) -> Self { .init(words:value) } }
 struct ArtifactTarget: Equatable {
@@ -69,13 +53,7 @@ struct FileWait {
     func fail(_ error: Error) {}
     func readAgain() {}
 }
-struct ConversationRowViewport {
-    static let space = "row"
-    func strip(_ set: PictureSet,takes: CGFloat) {}
-    func strip(_ set: PictureSet,startsAt: CGFloat) {}
-}
 extension EnvironmentValues {
-    @Entry var conversationRowViewport: ConversationRowViewport? = nil
 }
 struct FocusSlice<Content:View>:View {
     let margin: Double
@@ -87,10 +65,6 @@ final class ReadingPlaceView: UIView {
 }
 extension View {
     func fileWait(_ wait: Binding<FileWait>,place: FileWait.Place?,name:String,quietInLoss:Bool=false,retry:@escaping ()->Void) -> Self { self }
-}
-struct RefusedMedia: ViewModifier {
-    let refused:Bool,picture:Bool,radius:CGFloat
-    func body(content:Content) -> some View { content.opacity(refused ? 0.6 : 1) }
 }
 extension RegularStaffTheme.Web { static let border = Color.gray.opacity(0.2) }
 struct LiveMessagePages { let pages: ChatPages, conversationID:String, sequence:Int, owner:ConversationOwner? }

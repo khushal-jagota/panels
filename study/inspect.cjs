@@ -25,6 +25,7 @@ const fs=require('node:fs');
  else if(label.startsWith('!'))await p.locator('input,textarea').last().fill(label.slice(1))
  else await p.getByText(label,{exact:true}).filter({visible:true}).first().click()
  await p.waitForTimeout(1200)
+ if(label.includes("conversation-line")||label==="Chat")await p.waitForTimeout(3000)
  await capture(name)
  if(name==='sealed')console.log(await p.locator('iframe').evaluate(f=>[f.sandbox.value,f.contentDocument===null,f.srcdoc.slice(0,100)]),await p.frameLocator('iframe').locator('body').innerText())
  if(name==='appearance')console.log(await p.getByText('Theme',{exact:true}).first().evaluate(e=>{ const r=document.createRange(); r.selectNodeContents(e);const s=getSelection();s.removeAllRanges();s.addRange(r);return [s.toString(),getComputedStyle(e).userSelect] }))

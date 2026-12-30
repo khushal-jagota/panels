@@ -30,7 +30,7 @@ extension View {
     func cardError(_ text:String)->some View { preference(key:CardErrors.self,value:[text]) }
 }
 extension ResourceHandle {
-    struct Entry { let publication=1, server="demo" }
+    typealias Entry=ResourceEntry
     var entry: Entry { .init() }
     var isStale:Bool { false }
     func revalidate() async {}
@@ -46,7 +46,6 @@ extension RegularStaffTheme { static let cardEdge=Web.border,accentText=accent,a
 extension ReviewSession { func retainLoaded() {} }
 extension APIClient { func saveFiles(of proposal:TicketProposal) async {} }
 struct KeepsPagePlace: ViewModifier { func body(content:Content)->some View {content} }
-struct RecapMenu: ViewModifier { let target:Principal?; func body(content:Content)->some View {content} }
 struct ProseLinkNavigation: ViewModifier { let dock: ArtifactDock; func body(content:Content)->some View {content} }
 enum RoleName { static let boss="The Boss" }
 func SaveErrorLine(shownOnCards:[String])->some View { ForEach(shownOnCards,id:\.self) { Text($0) } }
@@ -60,7 +59,6 @@ func ReviewSummaryView(summary:ReviewSummary,workingCount:Int,isActive:Bool,wait
 }
 
 // These branches have no fixture. Keep each gap visible when reached.
-func AgentActionsSheet(target:Principal,settled:Bool?,refresh:() async->Void)->some View { Unsupported("Page actions") }
 func TicketActionsSheet(ticketID:String,ticket:TicketDetail?,manifest:String?,client:APIClient,loadError:String?,onBacklogged:()->Void,onDeleted:()->Void,refresh:() async->Void)->some View { Unsupported("Task actions") }
 func UnconfirmedBubble(message:String,run:(Undelivered.Action)->Void)->some View { Unsupported(message) }
 func ConversationMediaViewer(name:String,opening:FileOpening,page:URL?,load:(()->Void) async throws->URL)->some View { Unsupported(name) }

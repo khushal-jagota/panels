@@ -15,7 +15,8 @@ class Handler(BaseHTTPRequestHandler):
         elif name in ['LICENSE','THIRD_PARTY_NOTICES.md']: path=web/name
         elif name=='Apache-2.0.txt': path=web/'LICENSES'/name
         elif name=="update-app-icon": path=assets.parents[1]/"ios/Panels/Assets.xcassets/update-app-icon.imageset/icon-192.png"
-        elif name=="avatar.png": path=base/name
+        elif name in ["avatar.png","felt.css","felt.js"]: path=base/name
+        elif name.endswith(".felt"): path=assets.parents[1]/"web/src/lib/avatars/felt"/name
         elif name=='status.json': path=base/name
         elif path.suffix not in ['.js','.css','.wasm','.html']: return self.send_error(404)
         if not path.is_file() or path.is_symlink(): return self.send_error(404)
@@ -29,7 +30,7 @@ class Handler(BaseHTTPRequestHandler):
             state=base/"status.json"
             build=json.loads(state.read_text())["build"] if state.exists() else "initial"
             tag=('<meta name="build" content="'+html.escape(build)+'">').encode()
-            self.wfile.write(path.read_bytes().replace(b"<title>SwiftUIWeb",tag+b"<title>Regular Staff | Browser preview").replace(b'</head>', b'<link rel="stylesheet" href="preview.css"><script defer src="preview.js"></script></head>'))
+            self.wfile.write(path.read_bytes().replace(b"<title>SwiftUIWeb",tag+b"<title>Regular Staff | Browser preview").replace(b'</head>', b'<link rel="stylesheet" href="preview.css"><link rel="stylesheet" href="felt.css"><script defer src="felt.js"></script><script defer src="preview.js"></script></head>'))
         else:
             with path.open('rb') as f: shutil.copyfileobj(f,self.wfile)
 ThreadingHTTPServer(('127.0.0.1',48474),Handler).serve_forever()

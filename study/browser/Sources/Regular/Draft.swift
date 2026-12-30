@@ -3,10 +3,6 @@ import Foundation
 import UIKit
 import UniformTypeIdentifiers
 
-enum ConversationLayout {
-    static func restingInset(barAtSide: Bool) -> CGFloat { barAtSide ? 16 : 34 }
-    static let restingHeight: CGFloat = 48, cardHeight: CGFloat = 95, cardInset: CGFloat = 12
-}
 struct ConversationSend {
     struct Piece: Hashable {
         struct Saved: Hashable { var preparationError: String?; var id: String }
@@ -84,7 +80,9 @@ struct KeptAnswers {
 }
 func AnswersTile(current: @escaping () -> KeptAnswers.Summary?) -> some View { Unsupported("Saved answers") }
 struct Undelivered: Equatable {
-    enum Action { case chooseModel, copyError, dismiss, sendAgain }
+    enum Place{case chat,history}
+    var place=Place.chat,offersNewConversation=false
+    enum Action { case chooseModel, copyError, dismiss, sendAgain, copyMessage, edit, newConversation, tryAgain }
     let error: String
 }
 func UndeliveredSign(undelivered: Undelivered,open: Binding<Bool>,run: @escaping (Undelivered.Action) -> Void = { _ in }) -> some View { Unsupported(undelivered.error) }
@@ -126,16 +124,13 @@ enum ModelName { static func display(_ name: String?, in backend: TicketBackend?
 struct ConversationCommand { let displayText: String, insertionText: String, description: String }
 extension ConversationModel {
     struct Status { var turnRunning = false }
-    struct Ask { var started=false, saved=false, editors=[String:ComposerDraft]() }
     var replyAnswers: ReplyAnswers { .init() }
     var preparingOutgoingID: String? { nil }
-    var pendingRequests: [String] { [] }
-    var askDecision: Ask? { nil }
-    var lastKnownStatus: Status? { nil }
-    var composer: ComposerDraft { ComposerDraft() }
+    var pendingRequests: [ConversationStatus.RequestIdentity] { [] }
+    var askDecision: ReviewAskDecision? { nil }
+    var lastKnownStatus: Status? { .init() }
     var error: String? { nil }
     func refresh(using api: APIClient,transcript: Bool) async {}
-    func send(to owner: ConversationOwner) async -> Bool { false }
 }
 extension APIClient {
     func commands(_ id: String) async throws -> [ConversationCommand] { [] }
@@ -155,7 +150,7 @@ extension NSItemProvider {
         Task { do { result(try await loadData(),nil) } catch { result(nil,error) } }
     }
 }
-extension DynamicTypeSize { func uiFont(_ style: UIFont.TextStyle) -> UIFont { .preferredFont(forTextStyle: style) } }
+extension DynamicTypeSize { func uiFont(_ style: UIFont.TextStyle) -> UIFont { style == .title ? .systemFont(ofSize:28) : .preferredFont(forTextStyle: style) } }
 extension UIImage { func byPreparingThumbnail(ofSize: CGSize) async -> UIImage? { nil } }
 extension View {
     func screenTextInput(_ id: UUID) -> some View { accessibilityIdentifier("conversation-input") }

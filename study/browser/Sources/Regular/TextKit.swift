@@ -57,7 +57,6 @@ final class UIBarButtonItem {
     enum Side {case right}
     var text:String?,textColor:UIColor?,font:UIFont?,textAlignment:Side?
     var numberOfLines=1,isAccessibilityElement=false,isHidden=false
-    var frame=CGRect.zero
     func sizeThatFits(_ size:CGSize)->CGSize {.init(width:size.width,height:font?.lineHeight ?? 18)}
 }
 @MainActor struct InputDelegate {

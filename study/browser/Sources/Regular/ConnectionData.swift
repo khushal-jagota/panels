@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
-struct ConnectionCard {let service:String,accountId:String,serviceName:String}
+struct ConnectionCard:Equatable,Codable {
+    let service:String
+    let accountId:String
+    let serviceName:String
+}
 struct ASWebAuthenticationSessionError:Error {
     enum Code {case canceledLogin}
     var code=Code.canceledLogin

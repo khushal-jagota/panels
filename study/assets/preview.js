@@ -129,6 +129,12 @@ function refresh(){
     const widths=Array.from(range.getClientRects(),r=>r.width)
     if(widths.length>1)node.style.setProperty('--line-w',Math.ceil(Math.max(...widths))+'px')
   }
+  for(const item of nav.querySelectorAll(".layout-item:has([data-clip-path])")){
+    const rounded=item.querySelector("[data-shape-geometry=css-radius]")
+    if(!rounded)continue
+    item.style.setProperty("--rounded-corner",rounded.style.borderRadius)
+    for(const shape of item.querySelectorAll("[data-shape-paint]"))shape.style.setProperty("--shape-ink",shape.dataset.shapePaint)
+  }
   const sheet=nav.querySelector('.sheet-panel main')
   const title=nav.dataset.navigationTitle||''
   const heading=header.querySelector('h1')
@@ -405,3 +411,68 @@ function renderText(model,state){
 new MutationObserver(records=>{
   if(records.some(({target})=>target.matches('[data-chart-mark=bar] rect')))refresh()
 }).observe(document.body,{subtree:true,attributes:true,attributeFilter:['x','width','style']})
+
+// Let the browser scroll. Pass coordinates and measured hosted-cell heights
+// back to the Swift delegate and custom collection layout.
+components.define('ui-collection',()=>({
+  mount(host,root,emit,state){
+    const instance={state,live:true}
+    requestAnimationFrame(()=>{
+      if(!instance.live)return
+      const content=host.closest('.backdrop-layer')?.querySelector('[data-testid=collection-content]')
+      const list=content?.closest('.scroll-view')
+      if(!list){notice('⚠ Collection surface unavailable');return}
+      let dragging=false,stop,raf,last='',intentUntil=0
+      // Browser layout can clamp scrollTop while a cell is being measured.
+      // Only a gesture or keyboard command can start a drag in Swift.
+      const intend=()=>{intentUntil=performance.now()+400}
+      const gestures=['wheel','touchmove','pointerdown','keydown']
+      for(const type of gestures)list.addEventListener(type,intend,{passive:true})
+      const sync=()=>{
+        if(!instance.live||!list.clientHeight)return
+        const sizes=[list.clientWidth,list.clientHeight]
+        for(const row of content.querySelectorAll('[data-testid^="collection-item-"]')){
+          sizes.push(+row.dataset.testid.slice(16),row.getBoundingClientRect().height)
+        }
+        const msg='size,'+sizes.join(',')
+        if(last!==msg){last=msg;emit(msg)}
+      }
+      const resize=new ResizeObserver(()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(sync)})
+      const watch=()=>{
+        resize.observe(list)
+        for(const row of content.querySelectorAll('[data-testid^="collection-item-"]'))resize.observe(row)
+        cancelAnimationFrame(raf);raf=requestAnimationFrame(sync)
+      }
+      const observer=new MutationObserver(watch)
+      observer.observe(content,{childList:true,subtree:true})
+      watch()
+      const scroll=()=>{
+        if(!dragging&&(performance.now()>intentUntil||Math.abs(list.scrollTop-Number(instance.state.split('|')[1]))<1))return
+        if(!dragging){dragging=true;emit('drag')}
+        emit('y,'+list.scrollTop)
+        clearTimeout(stop)
+        stop=setTimeout(()=>{dragging=false;intentUntil=0;emit('end')},125)
+      }
+      const click=e=>{
+        if(e.target.closest('input,textarea,button,iframe,a'))return
+        const box=list.getBoundingClientRect()
+        emit('tap,'+(e.clientX-box.x)+','+(e.clientY-box.y))
+      }
+      list.addEventListener('scroll',scroll,{passive:true})
+      list.addEventListener('click',click)
+      const jump=()=>emit("top")
+      header.querySelector(".status").addEventListener("click",jump)
+      instance.sync=()=>requestAnimationFrame(()=>{if(instance.live&&!dragging)list.scrollTop=Number(instance.state.split('|')[1])})
+      instance.sync()
+      instance.close=()=>{
+        clearTimeout(stop);cancelAnimationFrame(raf);resize.disconnect();observer.disconnect()
+        for(const type of gestures)list.removeEventListener(type,intend)
+        list.removeEventListener('scroll',scroll);list.removeEventListener('click',click)
+        header.querySelector(".status").removeEventListener("click",jump)
+      }
+    })
+    return instance
+  },
+  update(instance,state){if(instance.state!==state){instance.state=state;instance.sync?.()}},
+  dispose(instance){instance.live=false;instance.close?.()}
+}))

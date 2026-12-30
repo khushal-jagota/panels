@@ -157,8 +157,8 @@ struct Decisions {
     func reviewerSheetClosed() {}
 }
 struct DemoPresentation {
-    struct Manager { let settled:Bool }
-    struct TaskRow { let managerTitle:String? }
+    struct Manager { let settled:Bool;var title:String {"Lake studio"} }
+    struct TaskRow { let managerTitle:String?; var managerId:String?,machineId:String?,locale:String?;let title="Lake poster",agentState="idle"; var stageDisplay:ViewTicketValue.StageDisplay? {nil} }
     var managersById:[String:Manager] { [:] }
     var ticketsById:[String:TaskRow] { [:] }
 }
@@ -168,7 +168,7 @@ struct TicketProposal {
     var commandRun:Run? { nil }
 }
 enum TicketResources {
-    struct Entry { var detail:TicketDetail? }
+    struct Entry { var detail=TicketDetail(id:"poster") }
     static func detail(_ id:String)->Entry { .init() }
 }
 extension ResourceHandle {
@@ -194,7 +194,7 @@ extension ChatPages {
     func readSent(server:String,conversationID:String?,store:LocalStore) {}
 }
 enum AnsweredPage { static func key(sequence:Int,place:String)->String { place } }
-enum PageReply { case review(ReviewItem,Bool,ReviewMessageDecision,ReviewMessageActions,ReviewMessageActions.Resolution) }
+enum PageReply { case chat(ConversationModel);case review(ReviewItem,Bool,ReviewMessageDecision,ReviewMessageActions,ReviewMessageActions.Resolution) }
 enum ArtifactDock { case conversation(ConversationOwner), reviewMessage(itemID:String) }
 extension Haptics {
     static func prepare(_ value:Self) {}

@@ -66,22 +66,26 @@ protocol UIScrollViewDelegate:AnyObject {}
     enum Traits {case image}
     var isAccessibilityElement=false, accessibilityTraits=Traits.image,contentMode=Mode.scaleAspectFit
     var image:UIImage?
-    var frame=CGRect.zero
     init(image:UIImage){self.image=image;super.init()}
 }
 @MainActor class UITapGestureRecognizer {
     var numberOfTapsRequired=1,point=CGPoint.zero
     let action:(UITapGestureRecognizer)->Void
-    init(target:UIView,action:@escaping(UITapGestureRecognizer)->Void){self.action=action}
+    var cancelsTouchesInView=false
+    init(target:AnyObject,action:@escaping(UITapGestureRecognizer)->Void){self.action=action}
     func location(in view:UIView)->CGPoint {point}
 }
 extension Color {init(white:Double,alpha:Double) {self=Color(white:white).opacity(alpha)}}
 @MainActor class UIScrollView:UIView {
-    var contentSize=CGSize.zero,contentOffset=CGPoint.zero
+    var contentSize=CGSize.zero
+    var contentOffset=CGPoint.zero {didSet {bounds.origin=contentOffset}}
+    var contentInset=UIEdgeInsets(top:0,left:0,bottom:0,right:0)
+    var adjustedContentInset:UIEdgeInsets {contentInset}
+    var isTracking=false
     weak var delegate:UIScrollViewDelegate?
     var maximumZoomScale:Double=1,minimumZoomScale:Double=1,zoomScale:Double=1
     var showsVerticalScrollIndicator=true,showsHorizontalScrollIndicator=true
-    private var image:UIImageView?,tap:UITapGestureRecognizer?
+    var image:UIImageView?,tap:UITapGestureRecognizer?
     override init(frame:CGRect){super.init(frame:frame)}
     override func layoutSubviews(){}
     func setZoomScale(_ scale:CGFloat,animated:Bool){zoomScale=scale}

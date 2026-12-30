@@ -40,6 +40,6 @@ func CACurrentMediaTime()->Double {Date().timeIntervalSince1970}
 final class CABasicAnimation {
     var fromValue=0.0,toValue=0.0,duration=0.0,repeatCount=0.0,timeOffset=0.0
     var timingFunction:CAMediaTimingFunction?
-    init(keyPath:String){}
+    let keyPath:String;var isAdditive=false;init(keyPath:String){self.keyPath=keyPath}
 }
 extension View {func quietOnPaper()->some View {foregroundStyle(RegularStaffTheme.quietLabel)}}

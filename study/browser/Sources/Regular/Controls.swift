@@ -49,7 +49,7 @@ struct UIContentUnavailableConfiguration {
     let secondaryTextProperties = Properties(color: UIColor(.secondary), font: .systemFont(ofSize: 15, weight: .regular))
 }
 struct RegularStaffSelectableText: View {
-    init(_ text: AttributedString, font:UIFont,color:UIColor,lineSpacing:CGFloat=0){self.text=text;self.font=font;self.color=color;self.lineLimit=nil}
+    init(_ text: AttributedString, font:UIFont,color:UIColor,lineSpacing:CGFloat=0,lineLimit:Int?=nil){self.text=text;self.font=font;self.color=color;self.lineLimit=lineLimit}
     let text: AttributedString, font: UIFont, color: UIColor, lineLimit: Int?
     init(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat = 0, lineLimit: Int? = nil, tracking: CGFloat = 0) {
         self.text = AttributedString(text); self.font = font; self.color = color; self.lineLimit = lineLimit

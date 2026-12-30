@@ -400,3 +400,22 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
 #embedded-app-root .list-view :is(.section-block,.backdrop-layer,.section-card):has(.section-row>.padding-box>.menu-popup){border-radius:0!important;overflow:visible!important}
 #embedded-app-root .list-view .section-row:has(.padding>.vstack>.hstack>.frame-box+.frame-box[data-frame-max-w=inf]):before{left:52px!important}
 #embedded-app-root .list-view .section-row .hstack>.frame-box+.frame-box[data-frame-max-w=inf]>.vstack>.vstack>span[data-text-fit]{letter-spacing:.30px!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item>.presentation-host:has(>.push-button>.symbol-icon){position:relative;display:flex;justify-content:center}
+#embedded-app-root>main.navigation-stack>.toolbar-item>.presentation-host>.push-button:has(>.symbol-icon){width:36px!important;min-height:36px!important;height:36px!important;padding:0!important;box-shadow:none!important;border:none!important;background:transparent!important}
+#embedded-app-root .overlay-layer>.backdrop-layer:has(>.geometry-reader):first-child:has(+.backdrop-layer>.geometry-reader){visibility:hidden}
+.scroll-view:has([data-testid=collection-content]){overflow-y:auto!important;overscroll-behavior:contain;overflow-anchor:none}
+[data-testid=collection-content]{position:relative!important;display:block!important;width:100%!important}
+[data-testid=collection-content]>*{position:absolute!important;left:0;top:0;width:100%!important}
+/* A full rectangular clip must cover the proposed size, including a wide label.
+   A square SVG mask otherwise keeps the source aspect ratio and cuts both ends. */
+#embedded-app-root [data-clip-path="M 0 0 L 100 0 L 100 100 L 0 100 Z"]{mask:none!important;overflow:hidden}
+/* A measuring background cannot propose the window height to its foreground. */
+#embedded-app-root .frame-box:has(>.overlay-layer>.backdrop-layer:first-child>.geometry-reader):has(>.overlay-layer>.backdrop-layer:nth-child(2)>.geometry-reader){height:auto!important;flex-basis:auto!important}
+#embedded-app-root .layout-item:has([data-clip-path])>.backdrop-layer{border-radius:var(--rounded-corner,0)}
+#embedded-app-root .layout-item [data-shape-geometry=css-radius] {background:var(--shape-ink)!important}
+#embedded-app-root .layout-item [data-shape-geometry=css-radius] path {display:none}
+#embedded-app-root .layout-item>.backdrop-layer>.shape-layer:has(path) {border-radius:var(--rounded-corner,0);background:var(--shape-ink)}
+#embedded-app-root .layout-item>.backdrop-layer>.shape-layer[data-shape=shape] path {display:none}
+#embedded-app-root .layout-item>.backdrop-layer>.shape-layer[data-shape=shape] {filter:drop-shadow(0 1px 2px #302c241a)}
+#phone-header .status{pointer-events:auto}
+#embedded-app-root .layout-item [data-shape-geometry=css-radius] {overflow:hidden!important}

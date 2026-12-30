@@ -36,6 +36,11 @@ final class UIPasteboard {
     var tag=0, isUserInteractionEnabled=true
     var tintColor=UIColor(.black) {didSet {tintColorDidChange()}}
     var bounds:CGRect
+    var frame = CGRect.zero
+    weak var superview:UIView?
+    var subviews:[UIView]=[]
+    var mask:UIView?
+    var fittingHeight:CGFloat=0
     let traitCollection=UITraitCollection()
     let layer=CAShapeLayer()
     var window:UIView? {self}
@@ -134,7 +139,10 @@ struct NativeContext<C> { let coordinator: C }
 extension UIViewRepresentable where Coordinator == Void { func makeCoordinator() {} }
 extension UIViewRepresentable {
     static func dismantleUIView(_ view: UIViewType, coordinator: Coordinator) {}
-    var body: some View { NativeHost(value:self) }
+    var body: some View {
+        if UIViewType.self is UICollectionView.Type {return AnyView(CollectionHost(value:self))}
+        else {return AnyView(NativeHost(value:self))}
+    }
 }
 // A redraw can give a focused field a new DOM host. Reuse its native pair
 // while editing, including the app's undo stack and uncommitted whitespace.

@@ -9,7 +9,7 @@ struct UIImage {
     init(local: String) { name = local }
     func withRenderingMode(_ mode: Mode) -> Self { self }
 }
-extension Image { init(uiImage: UIImage) { self.init(uiImage.name) } }
+extension Image { init(uiImage: UIImage) { if uiImage.name=="arrow.down" {self.init(systemName:uiImage.name)} else {self.init(uiImage.name)} } }
 enum DriverMark: Equatable {
     case initials(String), bundled(String), remote(URL, Bool)
     static func resolve(key: String, catalog: [String]?, bundled: (String) -> Bool, server: URL) -> Self { .initials(initials(key)) }
@@ -24,8 +24,6 @@ extension AppStore {
     var client: APIClient { .init() }
     var agentAccounts: AgentAccounts? { nil }
     func machineName(_ id: String?) -> String { "Demo" }
-    func savedChoice(_ owner: ConversationOwner) -> EmployeeConfiguration? { nil }
-    func refreshSavedChoice(_ owner: ConversationOwner) async {}
     func modelCatalog(_ owner: ConversationOwner, machineID: String?) -> ResourceHandle<TicketBackendCatalog> { modelCatalog(machineID: machineID) }
 }
 extension SettingsModelWords {
@@ -40,6 +38,19 @@ typealias DriverCatalog=[String]
 extension Array where Element==String { static func composerBackend(_ id: String?, in drivers: [String]?) -> String? { "Birch" } }
 struct ModelChoice { var backend = "", model = "", effort = "" }
 @Observable final class ConversationModel {
+    var rows = SampleChat.rows
+    var ownSends = 0
+    let pages = ChatPages()
+    var bodyErrors:[String:PartFailure]=[:]
+    var visibleRows=Set<String>()
+    var moving=false
+    let composer = ComposerDraft()
+    var focusReplies = FocusReplyLayouts()
+    var lens = ConversationLens.focus
+    var asksForNewConversation=false
+    var machineId:String?
+    var machineLocale:String?
+    var newConversationFor:String?
     var presentedMachineId: String?
     var conversationID: String?
     var backendKey: String?
