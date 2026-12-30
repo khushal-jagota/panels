@@ -1,5 +1,6 @@
 /** Two sides: ← goes to the list, and → goes into the page. In the list ↑ and ↓ walk, and the page follows. */
 import { stageSidebar, wideLayout } from "../stage/frame.svelte";
+import { visit } from "../pageMove/visit";
 import { comeBackTo, forgetPlaces, goQuietly } from "./places";
 
 let on = false, wasHidden = false;
@@ -75,7 +76,7 @@ const isButton = (row: HTMLElement): boolean => !row.getAttribute("href")?.start
 /** Go into the page of the row. */
 function open(row: HTMLElement): void {
   clearTimeout(following);
-  if (row.dataset.stagePlace === "settings") { leaveSidebar(); forgetPlaces(); location.hash = "#/settings"; return; }
+  if (row.dataset.stagePlace === "settings") { leaveSidebar(); forgetPlaces(); visit("#/settings"); return; }
   // Usage and Settled open in the list, so the keys stay there.
   if (isButton(row)) { row.click(); return; }
   const back = row === cardRow;
