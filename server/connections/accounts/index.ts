@@ -1,4 +1,5 @@
 /** The accounts of connected services: connect, sign in, renew, check and disconnect. */
+import { message_service } from '../../shared/message_replies.ts';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
@@ -95,6 +96,17 @@ export class Accounts {
     this.runtime = runtime;
   }
 
+  private describe(sql: ReadSql, row: AccountRow) {
+    const { permissions, ways } = this.runtime;
+    const account = data.public_account(
+      row,
+      permissions.permission(sql, row.account_id),
+      permissions.scripts(sql, row.account_id),
+    );
+    if (row.state === 'active' && ways(row.service).unavailable?.(row.account_id))
+      account.unavailable = true;
+    return account;
+  }
   async retry_google_api(account_id: string): Promise<{ checked: boolean }> {
     const row = this.read(account_id);
     if (!this.runtime.logins.google_api(row))
@@ -104,18 +116,14 @@ export class Accounts {
     return { checked: checked !== null };
   }
   list(): ConnectionAccount[] {
-    const { database, permissions } = this.runtime;
+    const { database } = this.runtime;
     return database.read((sql) =>
       data
         .list_accounts(sql)
         .filter((row) => !this.runtime.home_only(row.service))
         .map((row) => ({
           google_api: this.runtime.logins.google_api(row),
-          ...data.public_account(
-            row,
-            permissions.permission(sql, row.account_id),
-            permissions.scripts(sql, row.account_id),
-          ),
+          ...this.describe(sql, row),
         })),
     );
   }
@@ -142,13 +150,8 @@ export class Accounts {
     );
   }
   show(account_id: string): ConnectionAccount {
-    const { database, permissions } = this.runtime;
-    return database.read((sql) =>
-      data.public_account(
-        data.read_account(sql, account_id),
-        permissions.permission(sql, account_id),
-        permissions.scripts(sql, account_id),
-      ),
+    return this.runtime.database.read((sql) =>
+      this.describe(sql, data.read_account(sql, account_id)),
     );
   }
   /** An agent names an account by its ID, its address or its service. */
@@ -254,6 +257,7 @@ export class Accounts {
 
   /** The ways to connect that a service takes, with the fields of each. */
   async ways(service: string): Promise<ConnectorAuth[]> {
+    if (message_service(service)) return [];
     return this.runtime.ways(service).offered(await this.runtime.client.setup(service));
   }
   // One Google grant can cover several services.
@@ -562,6 +566,7 @@ export class Accounts {
     this.newest.set(row.account_id, {
       ...{ service, person: provider_account_id, order, disconnected: false },
     });
+    this.runtime.ways(service).connected?.(row);
     if (replaced) {
       if (replaced.connector_id) await this.forget_login(replaced.connector_id);
       if (this.runtime.logins.own_login(replaced) !== own_login)
@@ -730,8 +735,11 @@ export class Accounts {
   async check(restored = false): Promise<void> {
     const { database, client, now } = this.runtime;
     const [own, others] = [[] as AccountRow[], [] as AccountRow[]];
-    for (const row of database.read(data.list_accounts))
-      (this.runtime.home_only(row.service) ? own : others).push(row);
+    for (const row of database.read(data.list_accounts)) {
+      if (message_service(row.service)) {
+        if (row.state === 'active') await this.runtime.logins.check(row);
+      } else (this.runtime.home_only(row.service) ? own : others).push(row);
+    }
     await Promise.all(own.map((row) => this.check_own(row)));
     if (!restored && others.length === 0) return;
     const named = new Set(database.read(data.list_accounts).map((row) => row.connector_id));
@@ -741,7 +749,12 @@ export class Accounts {
     const rows = database.read((sql) =>
       data
         .list_accounts(sql)
-        .filter((row) => row.state === 'active' && !this.runtime.home_only(row.service)),
+        .filter(
+          (row) =>
+            row.state === 'active' &&
+            !message_service(row.service) &&
+            !this.runtime.home_only(row.service),
+        ),
     );
     for (const row of rows) {
       const login = row.connector_id ? logins.get(row.connector_id) : undefined;

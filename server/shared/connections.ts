@@ -38,6 +38,7 @@ export interface DisabledGoogleApi {
   address: string | null;
 }
 export interface ConnectionAccount {
+  unavailable?: boolean;
   google_api?: DisabledGoogleApi;
   account_id: string;
   service: string;

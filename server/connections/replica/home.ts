@@ -1,3 +1,4 @@
+import { message_service } from '../../shared/message_replies.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Database } from '../../core/database/contracts.ts';
@@ -57,6 +58,7 @@ export function make_replica(
     )
       return null;
     const accounts = rows.flatMap((row) => {
+      if (message_service(row.service)) return [];
       const { account } = permissions.facts(sql, row.account_id);
       if (!account) return [];
       const saved = logins.find(({ id }) => id === row.connector_id);

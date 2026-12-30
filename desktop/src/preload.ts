@@ -1,7 +1,7 @@
 // The preload script. It runs in the sandbox, where `require` reaches only Electron's
 // own modules, so it imports nothing from this package but types.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopWindowState, RegularStaffBridge, ServerSetupView, ThisMacSetupView } from './bridge';
+import type { CaptureRequest, DesktopWindowState, RegularStaffBridge, ServerSetupView, ThisMacSetupView } from './bridge';
 
 // The same name as `WINDOW_STATE_CHANNEL` in bridge.ts, which the sandbox cannot load.
 const WINDOW_STATE_CHANNEL = 'panels:window-state';
@@ -74,6 +74,35 @@ const bridge: RegularStaffBridge = {
   findNewServer: (notMine) => call('findNewServer', notMine),
 };
 
+// An artifact can call parent.panels. Only a trusted press in the top document
+// (or a shortcut from the native side) authorizes one picture of the preview.
+if (location.protocol === 'panels:' && location.host === 'app' && process.isMainFrame) {
+  let allowedUntil = 0;
+  let listening = false;
+  const allow = () => { allowedUntil = performance.now() + 500; };
+  window.addEventListener('click', event => {
+    if (event.isTrusted && event.target instanceof Element && event.target.closest('[data-point-preview]')) allow();
+  }, true);
+  window.addEventListener('keydown', event => {
+    if (event.isTrusted && event.code === 'KeyS' && event.altKey && event.shiftKey && !event.repeat) allow();
+  }, true);
+  bridge.capturePreview = bounds => {
+    if (!allowedUntil || performance.now() > allowedUntil) return Promise.reject(new Error('Press Point at preview.'));
+    allowedUntil = 0;
+    return call('capturePreview', bounds);
+  };
+  bridge.onCapture = listener => {
+    if (listening) throw new Error('Already listening.');
+    listening = true;
+    const receive = async (_event: Electron.IpcRendererEvent, id: number, request: CaptureRequest) => {
+      if (request.kind === 'point') allow();
+      try { ipcRenderer.send('panels:capture-answer', id, await listener(request)); }
+      catch { ipcRenderer.send('panels:capture-answer', id, null); }
+    };
+    ipcRenderer.on('panels:capture-request', receive);
+    return () => { listening = false; ipcRenderer.removeListener('panels:capture-request', receive); };
+  };
+}
 contextBridge.exposeInMainWorld('panels', bridge);
 
 // The window's own state, as attributes on the page root. The page styles the top row from

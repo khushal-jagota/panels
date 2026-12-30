@@ -71,7 +71,6 @@
   import { installKeyboardLayer, keyboardOverlay, registerShortcut } from "./lib/keyboard/layer.svelte";
   import { isTextBox } from "./lib/keyboard/shortcuts";
   import { pageBox, pressDecision } from "./lib/keyboard/pageBox";
-  import { startPlaces } from "./lib/keyboard/places";
   import { scrollPage } from "./lib/keyboard/scrollPage";
   import { enterSidebar } from "./lib/keyboard/sidebar";
   import HeldKeys from "./components/keyboard/HeldKeys.svelte";
@@ -83,6 +82,7 @@
   import { closeSidebar, phonePlace, startPhoneTravel } from "./lib/pageMove/travel.svelte";
   import { linuxDesktop } from "./desktop/computer";
   import { desktopBridge } from "./desktop/bridge";
+  import { answerCapture } from "./lib/capture/send";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
   import { officeLater } from "./lib/homeSetup/officeLater.svelte";
   import { joinedMachine } from "./lib/homeSetup/address";
@@ -315,6 +315,8 @@
   /** The setup of the memory has the whole pane. */
   const memorySetupOpen = $derived(route.hash === SETUP_HREF);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
+  onMount(() => desktopBridge()?.onCapture?.(request =>
+    answerCapture(request, sidebarRead ? presented?.ticketsById.values() ?? [] : [], ticketPage)));
   let connectionCard: SidebarCard | null = null;
   /** Review shows this Ticket's card. `at` makes each press a new request. */
   let reviewRequest = $state.raw<{ ticketId: string; at: number } | null>(null);
@@ -408,7 +410,6 @@
       registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),
       registerShortcut({ id: "focus", run: cycleRailFocus }),
       registerShortcut({ id: "box", available: () => route.name !== "review" && pageBox() !== null, run: () => pageBox()?.focus({ preventScroll: true }) }),
-      startPlaces(),
       registerShortcut({ id: "previous", available: () => wideLayout.current && route.name !== "review", run: () => { enterSidebar(); } }),
       ...(["approve", "sendBack"] as const).map((id) => {
         // Review has its own. On a task page the keys work on the proposal that waits there.

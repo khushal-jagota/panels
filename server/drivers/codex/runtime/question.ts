@@ -51,6 +51,8 @@ export async function answer_codex_question(
       '--ignore-user-config',
       '--ignore-rules',
       '--skip-git-repo-check',
+      '-c',
+      'agents.enabled=false',
       ...['-s', 'read-only'],
       '--json',
       '-m',

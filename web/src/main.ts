@@ -10,7 +10,11 @@ followPhoneTextSize();
 // A short tap shows its whole press, on every entry (lib/keyPress.ts).
 followKeyPresses(document);
 
-if (location.protocol === "panels:" && location.host === "setup") {
+if (location.protocol === "panels:" && location.host === "capture") {
+  void import("./desktop/CaptureWindow.svelte").then(({ default: Capture }) => {
+    mount(Capture, { target: document.getElementById("app")! });
+  });
+} else if (location.protocol === "panels:" && location.host === "setup") {
   void import("./desktop/DesktopSetup.svelte").then(({ default: Setup }) => {
     mount(Setup, { target: document.getElementById("app")! });
   });
