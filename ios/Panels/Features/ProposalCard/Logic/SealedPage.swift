@@ -251,6 +251,41 @@ struct SealedPage: Sendable {
 
     // MARK: The app's own scripts
 
+    static let picturesInWindow = """
+    (() => {
+      if (window === top || parent !== top) return;
+      // WebKit sees the full height of an expanded card. Only the app knows which rows are visible.
+      const waiting = new Map();
+      for (const image of document.querySelectorAll('img[loading="lazy"]')) {
+        if (!image.src.includes("/files/page-pictures/") || image.complete || image.closest("picture")) continue;
+        if (image.getBoundingClientRect().top < 720) continue;
+        waiting.set(image, [image.src, image.srcset]);
+        image.removeAttribute("srcset");
+        image.removeAttribute("src");
+      }
+      if (!waiting.size) return;
+      let topEdge = 0, bottomEdge = 640;
+      const show = () => {
+        for (const [image, [src, srcset]] of waiting) {
+          const box = image.getBoundingClientRect();
+          if (box.bottom < topEdge - 80 || box.top > Math.min(innerHeight, bottomEdge) + 80) continue;
+          waiting.delete(image);
+          if (image.hasAttribute("src") || image.hasAttribute("srcset")) continue;
+          if (srcset) image.srcset = srcset;
+          image.src = src;
+        }
+      };
+      addEventListener("message", ({source, data}) => {
+        if (source !== parent || !Array.isArray(data?.panelsWindow)) return;
+        [topEdge, bottomEdge] = data.panelsWindow;
+        show();
+      });
+      addEventListener("scroll", show, true);
+      addEventListener("resize", show);
+      show();
+    })();
+    """
+
     /// Runs in our page, in the app's own script world, so no HTML on the card sees it or its
     /// door to the app.
     static func relay(home: URL) -> String {
