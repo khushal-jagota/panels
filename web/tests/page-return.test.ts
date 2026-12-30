@@ -58,13 +58,15 @@ it("waits for the Manager and its lower content before clamping a return", async
   await new Promise(requestAnimationFrame);
   await new Promise(requestAnimationFrame);
   expect(uncover).not.toHaveBeenCalled();
-  // The empty dock gives the page too much room until it measures the last message.
+  // The dock can shrink the page before it measures the last message.
   content.insertAdjacentHTML("beforeend", '<div class="conversation-layer"><div data-conversation-state="rest"></div></div>');
-  height = 506;
+  height = 550;
   scroll.firstElementChild!.setAttribute("aria-busy", "false");
   await new Promise(requestAnimationFrame);
   await new Promise(requestAnimationFrame);
   expect(uncover).not.toHaveBeenCalled();
+  expect(scroll.scrollTop).toBe(522);
+  scroll.scrollTop = 506; // The browser clamps the first placement.
   height = 522;
   page.querySelector("[data-conversation-state]")!.setAttribute("data-rest-measured", "");
   await vi.waitFor(() => expect(scroll.scrollTop).toBe(522));
