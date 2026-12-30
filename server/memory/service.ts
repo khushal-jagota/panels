@@ -81,6 +81,9 @@ export type WantedChoices = Partial<Omit<MemoryChoices, 'notes_model' | 'memory_
   readonly notes_model?: WantedModel | null;
   readonly memory_model?: WantedModel | null;
 };
+const SAVE_DURING_CHAT =
+  'Save during chats: Read panels memory use get_memory_settings with {} and follow its current rule_text on substantive User messages. Read get_skill by name for brain-ops and signal-detector. Skip chat-only messages, quotes, agent text and secrets. Check recall across entities in the target source before remember. Save only new claims with provenance. Read them back. Use memory_conversation_mode for a conversation override.';
+
 const FIRST_CHOICES: MemoryChoices = {
   enabled: false,
   only_my_taste: false,
@@ -91,6 +94,7 @@ const FIRST_CHOICES: MemoryChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
+  saves_during_chat: false,
   setup_step: 'memory',
 };
 const model_choices = ({ notes_model, memory_model }: MemoryChoices): ModelChoices => ({
@@ -316,7 +320,7 @@ export class MemoryService {
     if (
       (this.importing && !this.import_read_only) ||
       !choices?.enabled ||
-      !(choices.brings_at_start || choices.brings_with_messages)
+      !(choices.brings_at_start || choices.brings_with_messages || choices.saves_during_chat)
     )
       return null;
     // A slow or broken GBrain does not hold back the text about how to work with the User.
@@ -340,9 +344,15 @@ export class MemoryService {
       };
       if (this.#options.brain.activity !== 'on') return with_text(null);
       const opens = talk.moment !== 'message' && choices.brings_at_start;
-      if (!opens && !choices.brings_with_messages) return with_text(null);
+      const lookup = opens || choices.brings_with_messages;
       const limit = AbortSignal.timeout(opens ? START_LIMIT_MS : MESSAGE_LIMIT_MS);
-      return with_text(await this.#options.brain.bring(talk, opens, limit));
+      const found = lookup ? await this.#options.brain.bring(talk, opens, limit) : null;
+      if (!this.#choices?.enabled || this.importing || !this.#choices.saves_during_chat)
+        return with_text(found);
+      return with_text({
+        pages: found?.pages ?? 0,
+        text: [found?.text, SAVE_DURING_CHAT].filter(Boolean).join('\n'),
+      });
     } catch (error) {
       console.error(`The memory brought no pages for a message: ${String(error)}`);
       return with_text(null);
@@ -670,6 +680,7 @@ export class MemoryService {
       search: key === null ? null : await search.start(key),
       answers: await agents.start(),
       suggests_claims: choices.suggests_claims,
+      saves_during_chat: choices.saves_during_chat,
       asks_models: choices.setup_step !== null,
       getting_programs,
     });

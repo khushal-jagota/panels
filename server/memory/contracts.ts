@@ -39,6 +39,7 @@ export interface MemoryChoices {
   readonly brings_with_messages: boolean;
   /** Each night lists who believes what. The User judges each claim in Review. */
   readonly suggests_claims: boolean;
+  readonly saves_during_chat: boolean;
   /** Where the person is in the setup. Null after the first good start. */
   readonly setup_step: SetupStep | null;
 }
@@ -50,6 +51,7 @@ export interface MemoryNight {
 export interface AgentsLogin {
   readonly client_id: string;
   readonly client_secret: string;
+  readonly folder_limits_removed?: boolean;
 }
 export const MAC_SOURCES = ['imessage', 'contacts'] as const;
 export type MacSource = (typeof MAC_SOURCES)[number];
@@ -66,7 +68,7 @@ export type MacSourceState =
 export interface BrainState {
   readonly database_password: string;
   readonly gbrain_token: string | null;
-  /** The login for all who are not the memory itself. GBrain saves for it only below some folders. */
+  /** The login for all who are not the memory itself. It can read and write without administration. */
   readonly agents_login?: AgentsLogin | null;
   /** The GBrain that last changed the database. */
   readonly gbrain_version: string | null;

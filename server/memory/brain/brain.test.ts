@@ -85,6 +85,7 @@ const SETTINGS = {
   search: null,
   answers: { address: 'http://127.0.0.1:1/v1', key: 'key' },
   suggests_claims: false,
+  saves_during_chat: false,
 };
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -282,11 +283,22 @@ test('a reading adds its source once, and a stop ends it', async () => {
   const { brain: make, folder, calls, reads_for_hours } = home();
   const brain = await make('1');
   await brain.run(SETTINGS);
+  expect(calls()).toContain('gbrain config set memory.auto_writeback off');
+  expect(calls().find((line) => line.includes('register-client'))).not.toContain(
+    'bound-slug-prefixes',
+  );
+  const login = folder.read_state()!.agents_login!;
+  folder.change_state({
+    agents_login: { client_id: login.client_id, client_secret: login.client_secret },
+  });
   const nights = () => calls().filter((call) => call.startsWith('gbrain dream'));
   await brain.night();
   expect(calls()).toContain('gbrain config set cycle.propose_takes.enabled false');
   expect(nights()).toEqual(['gbrain dream --source default --json']);
-  await brain.run({ ...SETTINGS, suggests_claims: true });
+  await brain.run({ ...SETTINGS, suggests_claims: true, saves_during_chat: true });
+  expect(calls()).toContain('gbrain config set memory.auto_writeback salient');
+  expect(calls()).toContain('gbrain auth rescope-client gbrain_agents --bound-slug-prefixes none');
+  expect(folder.read_state()?.agents_login?.folder_limits_removed).toBe(true);
   await brain.night();
   expect(nights().slice(2)).toEqual(
     ['quo-1', 'gmail-1', 'slack-1'].map(

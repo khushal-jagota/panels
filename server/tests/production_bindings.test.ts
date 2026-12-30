@@ -82,7 +82,13 @@ test('default production startup binds the real installer and environment runtim
   const memory = new MemoryFolder(path);
   const model = { backend_key: 'claude', model_id: null } as never;
   memory.write_choices({
-    ...{ enabled: true, only_my_taste: false, suggests_claims: true, setup_step: null },
+    ...{
+      enabled: true,
+      only_my_taste: false,
+      suggests_claims: true,
+      saves_during_chat: false,
+      setup_step: null,
+    },
     ...{ notes_model: model, memory_model: model, days_between_nights: 1, time_zone: 'UTC' },
     ...{ brings_at_start: true, brings_with_messages: true },
   });

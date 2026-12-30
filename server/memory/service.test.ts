@@ -27,6 +27,7 @@ const CHOICES: WantedChoices = {
   brings_at_start: true,
   brings_with_messages: true,
   suggests_claims: false,
+  saves_during_chat: false,
 };
 // Risk: the night starts while agents work, never starts, or starts without a model.
 // Risk: claims stay in Review after the switch is off, or a failed answer loses its claim.
@@ -296,7 +297,12 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
       })
       .then((brought) => brought?.text ?? null);
   const all = () => Promise.all([brings('start'), brings('after_compaction'), brings('message')]);
-  const { brings_at_start: _start, brings_with_messages: _messages, ...saved } = CHOICES;
+  const {
+    brings_at_start: _start,
+    brings_with_messages: _messages,
+    saves_during_chat: _save,
+    ...saved
+  } = CHOICES;
   const choose = (change: Partial<MemoryChoices>) =>
     folder.write_choices({ ...saved, ...change } as MemoryChoices);
   try {
@@ -327,6 +333,15 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     choose({ brings_at_start: false, brings_with_messages: false });
     expect(await all()).toEqual([null, null, null]);
     expect(reads).toBe(0);
+    expect(folder.read_choices()?.saves_during_chat).toBe(false);
+    choose({ brings_at_start: false, brings_with_messages: false, saves_during_chat: true });
+    for (const notice of await all()) expect(notice).toContain('get_memory_settings');
+    memory.importing = true;
+    memory.import_read_only = true;
+    expect(await all()).toEqual([null, null, null]);
+    memory.importing = false;
+    memory.import_read_only = false;
+    expect(await brings('message')).toContain('signal-detector');
     choose({});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     hangs = true;

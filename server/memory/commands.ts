@@ -24,6 +24,9 @@ export const MEMORY_AGENT_COMMANDS = [
 export const AGENT_COMMANDS: readonly string[] = [
   ...MEMORY_AGENT_COMMANDS,
   ...[
+    'correct',
+    'forget',
+    'memory_conversation_mode',
     'get_raw_data',
     'restore_page',
     'synthesize',
@@ -53,5 +56,33 @@ export const AGENT_COMMANDS: readonly string[] = [
   ...['library_cite', 'open_loops', 'household_due', 'at_risk', 'questions_list'],
   ...['questions_status', 'learned', 'onboarding_status', 'propose_jobs', 'task_context'],
 ];
-/** No agent gets these. This one opens an address that the caller names. */
-export const REFUSED_COMMANDS: readonly string[] = ['search_by_image'];
+/** Known commands outside the operations exposed by this app. */
+export const REFUSED_COMMANDS: readonly string[] = [
+  'search_by_image',
+  'action_propose',
+  'confirm_memory',
+  'extract_entities',
+  'extract_facts',
+  'forget_fact',
+  'household_add',
+  'household_mark',
+  'learned_keep',
+  'learned_undo',
+  'log_action',
+  'log_ingest',
+  'loops_close',
+  'loops_mute',
+  'loops_unmute',
+  'memory_propose',
+  'memory_write',
+  'mute_notice',
+  'onboarding_off',
+  'ontology_propose',
+  'policy_reserve',
+  'promote_guest_note',
+  'propose_decide',
+  'questions_pin',
+  'questions_refresh',
+  'questions_unpin',
+  'rate_answer',
+];

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { PlannerError } from '../../core/contracts.ts';
@@ -68,6 +68,7 @@ export interface BrainSettings {
   /** The private address where GBrain asks a model. */
   readonly answers: { readonly address: string; readonly key: string };
   readonly suggests_claims: boolean;
+  readonly saves_during_chat: boolean;
   /** Ends when the person turns the memory off, so that a download stops at once. */
   readonly getting_programs?: AbortSignal;
 }
@@ -197,11 +198,26 @@ export class Brain {
     const commands = await agents_client.commands(stopping.signal);
     return commands.filter((command) => AGENT_COMMANDS.includes(command.name));
   }
-  /** GBrain itself refuses a save outside of `AGENT_FOLDERS`, also when the page has another name. */
   async use(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     const { agents_client, stopping } = this.#ready();
     if (!AGENT_COMMANDS.includes(name))
       throw new PlannerError('not_found', 'There is no such command');
+    // GBrain's shared catalog need not publish the skills that ship with the program.
+    if (
+      name === 'get_skill' &&
+      input &&
+      typeof input === 'object' &&
+      'name' in input &&
+      Object.keys(input).length === 1 &&
+      typeof input.name === 'string' &&
+      ['brain-ops', 'signal-detector', 'correction-pipeline', 'idea-ingest'].includes(input.name)
+    ) {
+      const text = await readFile(
+        join(this.#options.programs!.skills, input.name, 'SKILL.md'),
+        'utf8',
+      );
+      return { text, is_error: false, notices: [] };
+    }
     return agents_client.use(name, input, stopping.signal);
   }
   /** On every page. */
@@ -489,7 +505,7 @@ export class Brain {
     const models = (running.models = settings.models ?? running.models);
     const gbrain = (running.gbrain = this.#gbrain(running.postgres, settings));
     const wanted: Record<string, string> = {
-      'memory.auto_writeback': 'off',
+      'memory.auto_writeback': settings.saves_during_chat ? 'salient' : 'off',
       [CLAIMS_SWITCH]: String(settings.suggests_claims),
       'cycle.propose_takes.types': JSON.stringify(CLAIM_PAGE_TYPES),
       'agent.use_gateway_loop': 'true',
@@ -539,6 +555,19 @@ export class Brain {
     }
     if (!state.agents_login)
       state = this.#update_state({ agents_login: await gbrain.new_agents_login(OWNER) });
+    else if (!state.agents_login.folder_limits_removed) {
+      // GBrain renews the grant. The next connection exchanges it for a fresh access token.
+      await gbrain.must([
+        'auth',
+        'rescope-client',
+        state.agents_login.client_id,
+        '--bound-slug-prefixes',
+        'none',
+      ]);
+      state = this.#update_state({
+        agents_login: { ...state.agents_login, folder_limits_removed: true },
+      });
+    }
     if (
       changed.length === 0 &&
       !new_service &&

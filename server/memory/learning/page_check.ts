@@ -1,4 +1,4 @@
-import { AGENT_FOLDERS } from '../brain/page_types.ts';
+import { NATIVE_FOLDERS } from '../brain/page_types.ts';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomic_write_json } from '../../environments/updates/attempts.ts';
 import type { MemoryTools } from '../agents/tools.ts';
@@ -179,7 +179,7 @@ function wrong_changes(
 }
 
 export const native_page = (slug: string) =>
-  AGENT_FOLDERS.some((prefix) => slug.startsWith(prefix));
+  NATIVE_FOLDERS.some((prefix) => slug.startsWith(prefix));
 const links = (slug: string) => slug.startsWith('taste/links/');
 const available = (slug: string) =>
   (guides(slug) || native_page(slug)) &&
@@ -316,6 +316,7 @@ const searches = [
   'search',
   'search_exact',
   'query',
+  'recall',
   'list_pages',
   'find_pages',
   'entity',
@@ -352,7 +353,7 @@ async function read_for_filing(
     ...input,
     source_ids: undefined,
     source_id: 'default',
-    include_deleted: false,
+    ...(name === 'recall' ? {} : { include_deleted: false }),
     ...(name === 'get_page' &&
     !input.body &&
     !input.cursor &&

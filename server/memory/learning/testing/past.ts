@@ -319,6 +319,7 @@ async function stop_during_load(undo: boolean) {
     days_between_nights: 1,
     only_my_taste: false,
     suggests_claims: false,
+    saves_during_chat: false,
     brings_at_start: true,
     brings_with_messages: true,
   });
