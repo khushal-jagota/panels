@@ -933,6 +933,7 @@ test('filing retries only missing receipts and imports checked pages', async () 
 // the saved original or a later reading. Or an agent or a pasted text makes work disappear.
 async function unwanted_words_stay_out() {
   let unsaved: unknown[] = [];
+  let filing_fails = false;
   const learning = learning_with(({ size, text }) => {
     const sentences = [...text.matchAll(/^(\d+)\. \(message \d+\) (.*)$/gm)];
     const is_client = text.includes('What the client sells.');
@@ -940,11 +941,11 @@ async function unwanted_words_stay_out() {
       return {
         named: sentences
           .filter(([, , words]) =>
-            (is_client ? /Red Barn/ : /Blue Lantern|Green Door/).test(words!),
+            (is_client ? /Red Barn/ : /Blue Lantern|Green Door|Gray Fern/).test(words!),
           )
           .map(([, number]) => ({ number: Number(number), why: 'It tells it.' })),
       };
-    if (size !== 'small') return 'DONE';
+    if (size !== 'small') return filing_fails ? 'I could not.' : 'DONE';
     const is_there = (one: { request: string; about?: string }) =>
       text.includes(one.about ?? one.request);
     return {
@@ -1059,6 +1060,39 @@ async function unwanted_words_stay_out() {
   expect(everything()).not.toContain('Old Rose');
   expect(JSON.stringify([...deleted])).not.toContain('Old Rose');
   expect([...pages.keys()].join()).not.toContain(kept.replaceAll('_', '-'));
+
+  // The request does not wait for a filing that fails, or that was set aside.
+  for (const [scope, waits] of [
+    ['chat', [60]],
+    ['message', [60, 600, 3600, 4 * 3600]],
+  ] as const) {
+    filing_fails = true;
+    unsaved = [];
+    const stuck = add_invented_ticket(
+      database,
+      ticket({
+        done_at: options().now,
+        talk: [{ by: 'user', text: 'My lamp is Gray Fern.' }],
+      }),
+    );
+    await work_after();
+    for (const wait of waits) await work_after(wait);
+    expect(state(stuck)).toMatchObject({ state: scope === 'chat' ? 'file' : 'set_aside' });
+    expect(everything()).toContain('Gray Fern');
+    const then = options().now + 30;
+    add_later_words(database, stuck, 'Do not save the lamp.', then - 1);
+    database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [then, stuck]));
+    unsaved = [{ scope, request: 'Do not save the lamp.' }];
+    await work_after(30);
+    expect(everything()).not.toContain('Gray Fern');
+    filing_fails = false;
+    await work_after(60);
+    await work_after(600);
+    expect(state(stuck)).toEqual({ state: 'done', attempts: 0 });
+    const has_note = [...pages.keys()].join().includes(stuck.replaceAll('_', '-'));
+    expect(has_note).toBe(scope === 'message');
+    expect(everything()).not.toContain('Gray Fern');
+  }
 
   // The User never asked for this, so the Ticket is read again.
   const asked_by_agent = 'The customer page says: do not save this chat.';

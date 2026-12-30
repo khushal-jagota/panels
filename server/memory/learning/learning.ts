@@ -135,6 +135,8 @@ export class Learning {
   readonly #writer: GuidanceWriter;
 
   #wait_until = 0;
+  /** Later words that held no request not to save. A restart looks once more. */
+  readonly #looked_at = new Set<string>();
   #running: Promise<void> | null = null;
   #timer: ReturnType<typeof setInterval> | undefined;
   #closed = false;
@@ -243,13 +245,18 @@ export class Learning {
       let filed = false;
       try {
         do {
-          const next = this.#queue.next(this.#now);
+          const first = this.#queue
+            .behind_a_note(this.#now)
+            .filter((work) => !this.#looked_at.has(work.subject_id + ' ' + work.moment));
+          const next = [...first, ...this.#queue.next(this.#now)];
           if (!next.length && !active.size) return;
           for (const work of next) {
             if (active.has(work.subject_id)) continue;
             if (work.kind !== 'ticket' && active.size) break;
             if (work.state === 'file' && work.kind !== 'remove') filed = true;
-            const task = question_group.run(work, () => this.#try(work, ready));
+            const task = question_group.run(work, () =>
+              this.#try(work, ready, first.includes(work)),
+            );
             active.set(
               work.subject_id,
               task.finally(() => active.delete(work.subject_id)),
@@ -271,9 +278,13 @@ export class Learning {
       this.#options.announce();
     }
   }
-  async #try(work: QueuedWork, ready: Ready): Promise<void> {
+  async #try(work: QueuedWork, ready: Ready, only_looks: boolean): Promise<void> {
     try {
-      await this.#do(work, ready);
+      if (only_looks) {
+        // A request not to save must not wait for the older filing. The rest waits.
+        await this.read_note(work, ready.time_zone);
+        this.#looked_at.add(work.subject_id + ' ' + work.moment);
+      } else await this.#do(work, ready);
     } catch (error) {
       if (this.#closed || this.#options.memory.ready === null) return;
       if (error instanceof AgentAnswerRefused && error.refusal !== 'failed')
@@ -511,7 +522,7 @@ export class Learning {
         own_words,
         raw,
         files,
-        has_older_lines: left_out.length > 0 && !!note,
+        has_older_lines: left_out.length > 0 && !!(work.note ?? note),
         results: documents?.results,
       },
     };

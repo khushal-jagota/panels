@@ -105,6 +105,19 @@ export class LearningQueue {
     );
     return row?.moment ?? null;
   }
+  /** Later words of a Ticket whose older note still waits for its filing, or was set aside. */
+  behind_a_note(now: number): QueuedWork[] {
+    return this.#database.read((sql) =>
+      sql.all<QueuedWork>(
+        `SELECT * FROM learning_work AS w WHERE kind='ticket' AND state='read' AND next_try_at<=?
+           AND EXISTS (SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
+             AND older.subject_id=w.subject_id AND older.note IS NOT NULL
+             AND older.state IN ('file','set_aside') AND older.rowid<w.rowid)
+         ORDER BY rowid`,
+        [now],
+      ),
+    );
+  }
   /** A later reading leaves the same out, whatever the model says then. */
   left_out(subject_id: string): LeftOut[] {
     return this.#database
@@ -125,6 +138,12 @@ export class LearningQueue {
            VALUES('left_out',?,?,'done',?,?)`,
           [subject_id, JSON.stringify(one), now, now],
         );
+      // A waiting filing still holds the words, so it reads its Ticket again.
+      tx.run(
+        `UPDATE learning_work SET state='read',attempts=0,next_try_at=0
+         WHERE kind='ticket' AND subject_id=? AND state IN ('file','set_aside') AND note IS NOT NULL`,
+        [subject_id],
+      );
     });
     if (this.left_out(subject_id).length === before)
       throw new Error('The same words are still in the work');
