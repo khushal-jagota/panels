@@ -9,6 +9,7 @@ export interface RunChoice {
   readonly reasoning_effort: string | null;
 }
 export interface SelectionChange {
+  readonly backend_key?: BackendInstanceId;
   readonly account_id?: string;
   readonly model: string;
   readonly reasoning_effort: string | null;
@@ -89,10 +90,12 @@ export function whole_pick(
 export function selection_change_of(
   pick: RunChoice | null,
   account_id?: string,
+  backend_key?: BackendInstanceId,
 ): SelectionChange | null {
   return pick === null
     ? null
     : {
+        ...(backend_key === undefined ? {} : { backend_key }),
         ...(account_id === undefined ? {} : { account_id }),
         model: pick.model,
         reasoning_effort: pick.reasoning_effort,

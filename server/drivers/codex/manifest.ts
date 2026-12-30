@@ -40,6 +40,7 @@ export const codex_manifest: DriverManifest = {
   memory: {
     small_model_family: 'luna',
     middle_model_family: 'sol',
+    deep_model_family: 'astra',
     works_without_other_tools: true,
     tokens_beside_question: 9_000,
   },

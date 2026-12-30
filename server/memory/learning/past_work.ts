@@ -9,7 +9,7 @@ import { local_time } from '../night.ts';
 import { checked_set, hash, type CheckedSet } from './checked_set.ts';
 import { each, finish, page_title, plan_import, unchanged, type Plan } from './import_plan.ts';
 import { LearnedPages } from './pages.ts';
-import { entries, read_remark } from './page_check.ts';
+import { entries, native_page, read_remark } from './page_check.ts';
 import type { Learning } from './learning.ts';
 
 interface Options {
@@ -389,7 +389,7 @@ export class PastWork {
         if (current && current.revision !== c.revision)
           await this.#pages.write(c.slug, c.before, { drop_timeline: true });
       } else if (await this.#pages.current(c.slug)) {
-        if (c.slug.startsWith('sources/')) await this.#pages.clear_original(c.slug);
+        if (c.slug.startsWith('sources/notes/')) await this.#pages.clear_original(c.slug);
         await this.#pages.remove(c.slug);
       }
     });
@@ -443,7 +443,7 @@ export class PastWork {
           lines.splice(n, 1);
         }
       c.saved = page.revision;
-      if (c.slug.startsWith('sources/')) {
+      if (c.slug.startsWith('sources/notes/')) {
         const rows = await this.#pages.originals(c.slug);
         require_that(
           p.talks
@@ -483,6 +483,9 @@ export class PastWork {
       ) {
         kept.add(c.slug);
         retain_sources(current.content);
+        if (native_page(c.slug))
+          for (const note of c.added ?? [])
+            if (current.content.includes('[[' + note + ']]')) kept.add(note);
       }
     });
     // The weekly join can move a remark to a page outside this load.

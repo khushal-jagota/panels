@@ -495,6 +495,9 @@
   }
   let accountLine = $derived.by(() => {
     if (readOnly || ownerLoading) return null;
+    if (view && composerSelection && composerSelection.backendKey !== view.backend_key) {
+      return { text: running ? "The next message will switch agents after this turn ends." : "The next message will switch agents in this chat." };
+    }
     const pickedId = switchable ? composerSelection?.accountId ?? accountId : accountId;
     const removed = removedAccount(accounts.data, pickedId);
     const removedText = removed && `${accountWasRemoved(removed.name)} Choose another one in the model menu.`;
