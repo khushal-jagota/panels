@@ -37,10 +37,11 @@ const SKILL = `Read skills/meeting-ingestion/SKILL.md and skills/meeting-ingesti
 const PREPARE =
   SKILL +
   `
-This is an unattended arrival. Prepare through Phase 5b only. Do not write. The host keeps the private draft and journal. Resolve ambiguous identities before propagation. Return JSON {"plan":"exact final write plan per the skill including proposed text, visibility, extraction and V1-V5","meetings":[{"slug":"meetings/...","entities":["people/...","companies/..."]}]}. For ambiguity or a blocking issue return {"question":"what needs resolution"}. Include every real meeting, attendee, mentioned entity, decision, open point, citation and timeline change.`;
+This is an unattended arrival. Prepare through Phase 5b only. Do not write. The host keeps the private draft and journal. Resolve ambiguous identities before propagation. Return JSON {"plan":"exact final write plan per the skill including proposed text, visibility, extraction and V1-V5","meetings":[{"slug":"meetings/...","transcript":true,"entities":["people/...","companies/..."]}]}. Set transcript to false for notes only. For ambiguity or a blocking issue return {"question":"what needs resolution"}. Include every real meeting, attendee, mentioned entity, decision, open point, citation and timeline change.`;
 
 interface Target {
   slug: string;
+  transcript: boolean;
   entities: string[];
 }
 interface Draft {
@@ -55,6 +56,7 @@ interface Draft {
 interface Effect {
   op: string;
   slug: string;
+  to?: string;
   request_id: string;
   state: 'pending' | 'committed';
 }
@@ -202,8 +204,8 @@ export class MeetingIngestion {
     const targets = new Set(
       draft.meetings.flatMap((m) => (scope === 'entities' ? [m.slug, ...m.entities] : [m.slug])),
     );
-    const allowed = (slug: string) =>
-      targets.has(slug) || draft.meetings.some((m) => slug === 'sources/' + m.slug + '-transcript');
+    for (const meeting of draft.meetings)
+      if (meeting.transcript) targets.add('sources/' + meeting.slug + '-transcript');
     const order =
       SKILL +
       `
@@ -231,7 +233,7 @@ Phase 6. The User approved only the supplied plan, scope ${scope === 'entities' 
         }
         if (!WRITE.includes(op) || !is_record(input)) throw new Error('Not a meeting write.');
         const slug = String(op === 'add_link' ? input.from : input.slug);
-        if (!allowed(slug) || (op === 'add_link' && !allowed(String(input.to))))
+        if (!targets.has(slug) || (op === 'add_link' && !targets.has(String(input.to))))
           throw new Error('Outside the approved meeting.');
         if (input.source_id !== undefined && input.source_id !== 'default')
           throw new Error('Outside the approved meeting.');
@@ -241,7 +243,13 @@ Phase 6. The User approved only the supplied plan, scope ${scope === 'entities' 
         if (journal.effects.some((other) => other !== effect && other.state === 'pending'))
           throw new Error('Check the pending GBrain write before continuing.');
         if (!effect) {
-          effect = { op, slug, request_id, state: 'pending' };
+          effect = {
+            op,
+            slug,
+            request_id,
+            state: 'pending',
+            ...(op === 'add_link' ? { to: String(input.to) } : {}),
+          };
           journal.effects.push(effect);
           atomic_write_json(path, { ...journal });
         }
@@ -275,12 +283,23 @@ Phase 6. The User approved only the supplied plan, scope ${scope === 'entities' 
       journal.effects.some((e) => e.state !== 'committed')
     )
       throw new Error('Meeting verification did not finish.');
+    const saved = new Map<string, string>();
     for (const slug of targets) {
-      if (
-        !journal.effects.some((e) => e.slug === slug && e.op !== 'add_link') ||
-        !(await this.#pages.current(slug))
-      )
+      const page = await this.#pages.current(slug);
+      if (!page || !journal.effects.some((e) => e.slug === slug && e.op !== 'add_link'))
         throw new Error('Missing meeting update.');
+      saved.set(slug, page.content);
+    }
+    const linked = (from: string, to: string) =>
+      saved.get(from)!.includes(to) ||
+      journal.effects.some((e) => e.op === 'add_link' && e.slug === from && e.to === to);
+    for (const meeting of draft.meetings) {
+      if (meeting.transcript && !linked(meeting.slug, 'sources/' + meeting.slug + '-transcript'))
+        throw new Error('Missing transcript link.');
+      if (scope === 'entities')
+        for (const entity of meeting.entities)
+          if (!linked(meeting.slug, entity) || !linked(entity, meeting.slug))
+            throw new Error('Missing meeting or entity link.');
     }
     atomic_write_json(path, { ...journal, filed: true });
     this.#next_expiry = 0;
@@ -292,6 +311,7 @@ function valid_target(value: unknown) {
     is_record(value) &&
     typeof value.slug === 'string' &&
     value.slug.startsWith('meetings/') &&
+    typeof value.transcript === 'boolean' &&
     Array.isArray(value.entities) &&
     value.entities.every(
       (slug: unknown) => typeof slug === 'string' && /^(people|companies)\//.test(slug),

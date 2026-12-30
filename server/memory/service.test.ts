@@ -630,10 +630,18 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         expect(commands).not.toContain('put_page');
         return answer({
           plan: 'Blue. Who sends the sample?',
-          meetings: [{ slug: meeting, entities }],
+          meetings: [{ slug: meeting, transcript: true, entities }],
         });
       }
       await expect(use('put_page', { slug: 'people/other' })).rejects.toThrow('Outside');
+      if (pages.has(meeting)) {
+        // Resume after the first read-back caught a missing transcript link.
+        await use('put_page', {
+          slug: meeting,
+          content: pages.get(meeting) + ' [[' + sidecar + ']]',
+        });
+        return answer({ verified: true, report: 'V6 passed' });
+      }
       const pending = await use('put_page', { slug: sidecar, content: transcript });
       await expect(use('put_page', { slug: meeting })).rejects.toThrow('pending');
       await use('get_write_request', { request_id: JSON.parse(pending.text).request_id });
@@ -675,11 +683,16 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   expect(agent).toHaveBeenCalledTimes(2);
   await expect(memory.meetings.file(id, 'first', 'entities')).rejects.toThrow('current draft');
   expect(writes).toEqual([]);
+  await expect(memory.meetings.file(id, 'second', 'entities')).rejects.toThrow(
+    'Missing transcript link',
+  );
+  expect(readdirSync(dir)).toContain(draft);
   const filing = memory.meetings.file(id, 'second', 'entities');
   const repeated = memory.meetings.file(id, 'second', 'entities');
   await filing;
   await expect(repeated).rejects.toThrow('current draft');
   expect(pages.get(sidecar)).toBe(transcript);
+  expect(pages.get(meeting)).toContain(sidecar);
   expect(pages.get(meeting)).toContain('Who sends the sample?');
   for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
   expect(writes.filter((w) => w === 'add_link')).toHaveLength(4);
