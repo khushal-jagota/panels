@@ -19,7 +19,7 @@
   <div class="learn">
     <SettingsSwitchRow label="Learn from this account" rowId={`learn:${account.account_id}`} checked={source.learns}
       save={learns => changeSources({ account_id: account.account_id, learns })}>
-      {#snippet description()}{[about, costOf(account.service), "The permissions above do not change this."].filter(Boolean).join(" ")}{#if source.channels !== null && source.learns && source.state === "active"}{" "}<ChannelsButton account={source} />{/if}{/snippet}
+      {#snippet description()}{[about, costOf(account.service), "The permissions above do not change this."].filter(Boolean).join(" ")}{#if (source.channels !== null || source.service === "googlecalendar") && source.learns && source.state === "active"}{" "}<ChannelsButton account={source} />{/if}{/snippet}
     </SettingsSwitchRow>
   </div>
 {/if}

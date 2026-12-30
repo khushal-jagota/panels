@@ -68,6 +68,12 @@ test('a pass opens one service of one account', async () => {
   expect(await ask(mail, 'https://example.com/')).toBe('no way out');
   expect(asked).toHaveLength(1);
 
+  const base = 'https://www.googleapis.com/calendar/v3/calendars';
+  const holiday = 'en.uk%23holiday%40group.v.calendar.google.com';
+  expect(await ask(calendar, `${base}/${holiday}/events`)).toBe(200);
+  expect(await ask(calendar, `${base}/${holiday}/events/a%23b`)).toBe(403);
+  expect(await ask(calendar, `${base}/a%23%2Fb/events`)).toBe(403);
+  expect(await ask(calendar, `${base}/a%2523b/events`)).toBe(403);
   // GitHub names the second page in its own way.
   const github = await door.settings({ login: login('a3'), service: 'github', person: 'mira' });
   expect(await ask(github, 'https://api.github.com/repos/mira/site/issues')).toBe(200);

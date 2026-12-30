@@ -156,7 +156,11 @@ async function send_owned(
   content: MessageContent,
   options: SendOptions,
 ): Promise<PromptDeliveryFate> {
-  const mode = options.mode ?? DEFAULT_DELIVERY_MODE;
+  const mode =
+    options.selection_change?.account_id &&
+    options.selection_change.account_id !== state.record.account_id
+      ? PromptDeliveryMode.queue
+      : (options.mode ?? DEFAULT_DELIVERY_MODE);
   const message_id = options.sender_message_id ?? `message_${randomUUID()}`;
   const accepted = await accept(host, state, message_id, () => {
     const through = options.owner_read_through_sequence;
@@ -322,17 +326,22 @@ function refused_model(
 ): string | null {
   const { conversation_id, backend_key } = state.record;
   const follows_queue = message.requested_mode === PromptDeliveryMode.queue || steer_waits;
-  const model =
-    message.selection_change?.model ??
-    (follows_queue
-      ? host.options.store.start_admission_database.read(
-          (sql) => read_next_run_choice(sql, conversation_id)?.model,
+  const choice = message.selection_change;
+  const waiting =
+    follows_queue && !choice?.account_id
+      ? host.options.store.start_admission_database.read((sql) =>
+          read_next_run_choice(sql, conversation_id),
         )
-      : null) ??
-    state.record.model;
+      : null;
+  const model = choice?.model ?? waiting?.model ?? state.record.model;
   return model === null
     ? null
-    : host.options.delivery_model_refusal(backend_key, model, conversation_id);
+    : host.options.delivery_model_refusal(
+        backend_key,
+        model,
+        conversation_id,
+        choice?.account_id ?? waiting?.account_id ?? undefined,
+      );
 }
 
 /** A message that home accepted before a restart, and never placed. */
@@ -805,6 +814,13 @@ export async function record_message_to_owner(
   require_message_content(content);
   const state = host.conversation_state(conversation_id);
   if (!state) throw new Error('no such conversation');
+  const message = () =>
+    new MessageToOwnerEventPayload({
+      ...options,
+      content,
+      sent_at_unix_milliseconds:
+        options.sent_at_unix_milliseconds ?? Math.floor(host.unix_time_now() * 1000),
+    });
   if (options.recording_receipt != null) {
     const receipt = options.recording_receipt;
     return own_settlement(
@@ -836,7 +852,7 @@ export async function record_message_to_owner(
             }
             return {
               value: undefined,
-              payloads: [new MessageToOwnerEventPayload({ ...options, content })],
+              payloads: [message()],
             };
           },
           { recording_receipt: receipt },
@@ -872,11 +888,9 @@ export async function record_message_to_owner(
         }
       }
       const rows = await host.persist(state, () =>
-        host.options.store.append_events(
-          conversation_id,
-          [new MessageToOwnerEventPayload({ ...options, content })],
-          { recording_receipt: options.recording_receipt },
-        ),
+        host.options.store.append_events(conversation_id, [message()], {
+          recording_receipt: options.recording_receipt,
+        }),
       );
       host.note_written(state, rows);
     }),

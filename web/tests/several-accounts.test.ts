@@ -86,13 +86,37 @@ describe("one row for each account", () => {
     try { expect(each()).toEqual([true, true, false]); } finally { vi.unstubAllGlobals(); }
   });
 
-  it("keeps the model and the reasoning with another account of the same program, and sends the account", () => {
-    const selection = applyComposerRunSelectionIntent(input(), { intent: "choose_backend", row: "claude" });
-    const { carriedRunSelection, picker } = resolveComposerRunControls(input({ selection }));
-    expect(picker.account).toBe("Personal");
-    const body = sendBodyFor({ message: { content: [], senderLabel: "owner", mode: "steer", messageId: "m", sentAtUnixMilliseconds: 1 },
-      runsNow: { backendKey: "claude", accountId: null, model: "small", reasoningEffort: "high" }, selection: carriedRunSelection, conversationId: null });
-    expect(body).toMatchObject({ backend_key: "claude", account_id: "claude", model: "small", reasoning_effort: "high" });
+  it("sends the chosen account with the same model and reasoning in new and running chats", () => {
+    const current = { backendKey: "claude", accountId: "acc_work", model: "small", reasoningEffort: "medium" };
+    const available = { ...several, accounts: [
+      account("claude", "Personal", { readiness: readiness("signed_in") }), ...several.accounts!.slice(1),
+      account("acc_other", "Other")
+    ] };
+    const chat = input({ accountId: current.accountId, conversationExists: true, running: true, deliveryMode: "send_now", current,
+      drivers: [{ ...DRIVERS[1]!, offers_add_account: true }], backends: [available, { ...card, backend_key: "codex" }] });
+    const choose = (row: string, from = chat) => applyComposerRunSelectionIntent(from, { intent: "choose_backend", row });
+    expect(choose("codex")).toBeNull();
+    expect(choose("acc_studio")).toBeNull();
+    expect(choose("acc_other")).toBeNull();
+    expect(choose("claude", { ...chat, drivers: [] })).toBeNull();
+
+    const fresh = { ...current, accountId: null, reasoningEffort: "high" };
+    for (const [from, runsNow, conversationId] of [[input(), fresh, null], [chat, current, "existing"]] as const) {
+      const selection = choose("claude", from);
+      const view = resolveComposerRunControls({ ...from, selection });
+      expect(view.picker.account).toBe("Personal");
+      const body = sendBodyFor({
+        message: { content: [], senderLabel: "owner", mode: view.deliveryMode, messageId: "m", sentAtUnixMilliseconds: 1 },
+        runsNow, selection: view.carriedRunSelection, conversationId
+      });
+      expect(body).toMatchObject({ backend_key: "claude", account_id: "claude", model: "small", reasoning_effort: runsNow.reasoningEffort });
+      if (conversationId) {
+        expect(view.picker.backends.find(row => row.key === "acc_other")?.reason).toContain("Sign-in");
+        expect(view.showDeliveryMode).toBe(false);
+        expect(body).toMatchObject({ conversation_id: conversationId, mode: "queue" });
+        expect(resolveComposerRunControls({ ...from, selection, running: false }).deliveryMode).toBe("steer");
+      }
+    }
 
     // On another machine the chosen agent, clicked again, is no choice, and a changed model names no account.
     const own = input({ accountId: "acc_work" });
@@ -113,6 +137,10 @@ describe("one row for each account", () => {
       current: { backendKey: "claude", accountId: "acc_work", model: "large", reasoningEffort: "medium" },
       removedAccounts: [{ account_id: "acc_work", program: "claude", name: "Work" }] });
     expect(resolveComposerRunControls(removed).picker).toMatchObject({ account: "Work", backendKey: "acc_work", modelValue: "large" });
+    const recovery = { ...removed, drivers: [{ ...DRIVERS[1]!, offers_add_account: true as const }],
+      backends: [{ ...card, readiness: readiness("signed_in") }] };
+    const selection = applyComposerRunSelectionIntent(recovery, { intent: "choose_backend", row: "claude" });
+    expect(resolveComposerRunControls({ ...recovery, selection })).toMatchObject({ picker: { account: null }, carriedRunSelection: { accountId: "claude" } });
   });
 });
 

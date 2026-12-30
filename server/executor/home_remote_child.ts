@@ -55,22 +55,29 @@ function fit_personal_skills(command: WireTypes['ChildCommand']) {
     },
     'MailboxCommand',
   );
+  const skipped: string[] = [];
   let remaining = MAX_ENVELOPE_BYTES - Buffer.byteLength(JSON.stringify(base));
   for (const copy of copies) {
     const bytes = 1 + Buffer.byteLength(JSON.stringify(copy));
-    if (bytes > remaining) continue;
+    if (bytes > remaining) {
+      skipped.push(copy.skill_name);
+      continue;
+    }
     snapshot.sources.push(copy);
     remaining -= bytes;
   }
+  return skipped;
 }
 
 export type SkillSnapshotSupplier = (
   start: ResolvedConversationStart,
+  too_large: string[],
 ) => WireTypes['CanonicalSkillSnapshot'];
 export type WorkspaceRepositorySupplier = (
   start: ResolvedConversationStart,
 ) => WireTypes['WorkspaceRepository'] | null;
 export interface RemoteChildCommands {
+  record_missing_skills?(names: string[]): void;
   start_command(child: ChildReference): WireTypes['ChildCommand'] | null;
   put(command: WireTypes['ChildCommand']): Promise<boolean>;
   /** Observe the exact durable native result after placement, outside receipt locks. */
@@ -248,9 +255,10 @@ export class MachineRemoteChild implements BackendChild {
     options: { vendor_session_cursor: string | null; require_session_load?: boolean },
   ): Promise<void> {
     const staff = this.commands.supports_staff_command?.(this.reference) === true;
+    const too_large: string[] = [];
     let snapshot: WireTypes['CanonicalSkillSnapshot'];
     try {
-      const saved = this.skill_snapshot_supplier(start);
+      const saved = this.skill_snapshot_supplier(start, too_large);
       snapshot = {
         ...saved,
         sources: saved.sources.map((source) => ({
@@ -311,8 +319,10 @@ export class MachineRemoteChild implements BackendChild {
     });
     let placed: boolean;
     try {
-      fit_personal_skills(command);
+      const missed = fit_personal_skills(command);
       placed = await this.put_initial(command);
+      if (placed && snapshot.personal_version === undefined)
+        this.commands.record_missing_skills?.([...too_large, ...(missed ?? [])]);
     } catch (error) {
       if (error instanceof ProtocolRefused) throw new backend.BackendSpawnFailed(error.message);
       throw error;

@@ -4,7 +4,7 @@ import { api, captureSuccess, expect, openPage, test } from './support/fixtures.
 const MAC = { machine_id: 'mac', name: 'Mira’s MacBook', is_away: false };
 
 test('a person connects iMessage, allows it on the Mac, and an away Mac asks for nothing', async ({ serverFactory, newContext }) => {
-  const server = await serverFactory({ environment: { PLAN_SHOW_SELF_IMPROVING_STAFF: '1' } });
+  const server = await serverFactory({});
   let state: MacSourceState | null = null;
   const pressed: string[] = [];
   const view = (): MemoryPage => ({

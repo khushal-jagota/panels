@@ -1,3 +1,4 @@
+import { skill_set } from './skill_transfers.ts';
 import { uses_home_sign_ins } from '../agent_sign_ins/index.ts';
 import type { BackendRequest, ServerMoveNotice } from './wire.generated.ts';
 /** The committed lease cache, incarnation fence, contact flush and memory-only stalls. */
@@ -281,6 +282,9 @@ export class MachinePresenceService {
     const server_move = this.closed ? null : this.server_move_notice();
     const connections_copy = this.closed ? null : this.connections_copy();
     let reply: WireValue<'LeaseReply'> = {
+      ...(request.installed_skills !== undefined && {
+        skill_version: skill_set(this.database, this.machine_id).version,
+      }),
       agent_started_turns: true,
       native_timers: true,
       ...(this.database.read((sql) => uses_home_sign_ins(sql, this.machine_id))

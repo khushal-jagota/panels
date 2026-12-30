@@ -251,23 +251,37 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       );
       let generation: string;
       try {
-        generation = await this.options.skills.install_native_skill_snapshot(
-          input.canonical_skill_snapshot,
-          {
-            root: this.options.paths.root,
-            native_home: native_home.path,
-            native_skills_directory: native_home.skills_directory,
-            skill_form: native_home.skill_form,
-            owner_kind: entry.owner.kind,
-            ...(this.options.paths.server_folders === null
-              ? {}
-              : {
-                  legacy_server_skill_parent: dirname(
-                    dirname(this.options.paths.server_folders.tickets),
-                  ),
-                }),
-          },
-        );
+        const snapshot = { ...input.canonical_skill_snapshot };
+        if (snapshot.personal_version) {
+          const transfer = this.options.skill_transfer;
+          if (!transfer) throw new Error('Personal skill transfer unavailable.');
+          await this.bring(
+            entry,
+            async (signal) => {
+              let waiting = false;
+              snapshot.personal_version = await transfer.for_start(signal, () => {
+                waiting = true;
+                report_setup('waiting_for_skills');
+              });
+              if (waiting) report_setup('preparing_workspace');
+            },
+            'Skill update failed.',
+          );
+        }
+        generation = await this.options.skills.install_native_skill_snapshot(snapshot, {
+          root: this.options.paths.root,
+          native_home: native_home.path,
+          native_skills_directory: native_home.skills_directory,
+          skill_form: native_home.skill_form,
+          owner_kind: entry.owner.kind,
+          ...(this.options.paths.server_folders === null
+            ? {}
+            : {
+                legacy_server_skill_parent: dirname(
+                  dirname(this.options.paths.server_folders.tickets),
+                ),
+              }),
+        });
       } catch (error) {
         throw new BackendSpawnFailed(
           `Canonical skill bootstrap failed: ${error instanceof Error ? error.message : String(error)}`,

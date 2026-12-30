@@ -179,7 +179,7 @@
   {#if hasQueuedActions && held?.heldPromptId && actions}
     {@const heldPromptId = held.heldPromptId}
     <QueuedMessageActions {heldPromptId} showSteer={actions.canSteer() && !switchTo} running={actions.running()} sendNowSwitches={!!switchTo && actions.running()}
-      onDiscard={() => actions.discard(heldPromptId)} onPromote={mode => actions.promote(heldPromptId, mode)}
+      onDiscard={() => actions.discard(heldPromptId)} onPromote={switchTo?.account_id && actions.running() ? undefined : mode => actions.promote(heldPromptId, mode)}
       onEdit={local && actions.canEditHeld() ? () => actions.editHeld(local!) : undefined}/>
   {/if}
   {#if canRetryUnanswered}<button type="button" data-conversation-held-send-again={local?.messageId} disabled={busy} onclick={()=>void resend()}>Try again</button>{/if}
@@ -236,7 +236,7 @@
         actions={hasHeldLineActions ? heldLineActions : undefined}/>
     {:else if hasQueuedActions && switchTo && actions?.running()}
       <div class="message-switch" data-conversation-held-switch-line>
-        <span role="status">Switches to {runValuesName(actions.models(), switchTo.model, switchTo.reasoning_effort)} when this turn ends</span>
+        <span role="status">Switches to {#if switchTo.account_id}{actions.accountName?.(switchTo.account_id) ?? "the selected account"} · {/if}{runValuesName(actions.models(), switchTo.model, switchTo.reasoning_effort)} when this turn ends</span>
         <span class="message-switch-actions">{@render heldLineActions()}</span>
       </div>
     {:else if hasQueuedActions}

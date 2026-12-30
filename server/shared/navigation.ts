@@ -19,7 +19,7 @@ export interface RecordKey {
 export type { PrincipalValue };
 
 export interface WorkerSetup {
-  step: 'preparing_workspace' | 'starting_worker';
+  step: 'preparing_workspace' | 'waiting_for_skills' | 'starting_worker';
   began_at: number;
   machine_id: string;
   /** The machine has no copy of this code yet, so the first one can take minutes. */
@@ -208,7 +208,7 @@ export interface WaitingAsk {
 export interface ConversationValue {
   first_unread_owner_message_at: number | null;
   /** Each message that the User did not finish, oldest first. */
-  waiting_messages?: Array<{ sequence: number; created_at: number }>;
+  waiting_messages?: Array<{ sequence: number; created_at: number; sent_at_ms?: number | null }>;
   /** Everything that Review shows as an ask of this conversation, oldest first. */
   waiting_asks?: WaitingAsk[];
   latest_ask_at?: number | null;
@@ -633,6 +633,7 @@ export interface NavigationReviewProposalItem extends ReviewPartItem {
 }
 
 export interface ReviewMessageItem extends ReviewConversationPartItem {
+  sent_at_ms?: number | null;
   review_item_type: 'message';
   sequence: number;
   /** The newest message that waits in the conversation. */
