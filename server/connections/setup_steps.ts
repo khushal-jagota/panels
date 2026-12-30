@@ -19,6 +19,38 @@ const step = (text: string, rest: Partial<SetupStep> = {}): SetupStep => ({
   ...rest,
 });
 
+const GOOGLE_APIS: Record<string, readonly [string, string][]> = {
+  google_search_console: [['Google Search Console API', 'searchconsole']],
+  youtube: [['YouTube Data API v3', 'youtube']],
+  google_analytics: [
+    ['Google Analytics Admin API', 'analyticsadmin'],
+    ['Google Analytics Data API', 'analyticsdata'],
+  ],
+  googleads: [['Google Ads API', 'googleads']],
+  googlephotos: [
+    ['Photos Library API', 'photoslibrary'],
+    ['Google Photos Picker API', 'photospicker'],
+  ],
+  google_bigquery: [['BigQuery API', 'bigquery']],
+  googleforms: [['Google Forms API', 'forms']],
+  googlemeet: [['Google Meet REST API', 'meet']],
+};
+
+function google_api_steps(service: string): SetupStep[] {
+  return (GOOGLE_APIS[service] ?? []).map(([name, id]) =>
+    step(
+      `Open **${name}**. Choose the project that holds your client ID. If you see **Enable**, press it and wait a few minutes. If you see **Manage**, continue.`,
+      {
+        page: {
+          label: 'Open ' + name,
+          address: `https://console.cloud.google.com/apis/library/${id}.googleapis.com`,
+        },
+        for_saved_setup: true,
+      },
+    ),
+  );
+}
+
 /** Google takes only https and no plain IP address, except on the same computer. */
 function google_takes(address: string): boolean {
   const { protocol, hostname } = new URL(address);
@@ -62,6 +94,7 @@ export function setup_steps(
         fields: true,
         help: 'Google shows the secret only once. Closed it too early? Start again at step 1.',
       }),
+      ...google_api_steps(service),
       step(
         `Press Sign in with Google and choose the same account. Tick all that Google lists, and press **Continue** until ${name} is connected.`,
         {

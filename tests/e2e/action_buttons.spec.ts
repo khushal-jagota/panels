@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, cli, decide, expect, openPage, OWNER, REPO_ROOT, test, withDatabase } from './support/fixtures.ts';
 
@@ -146,6 +146,12 @@ test('only a press of a person on a button that an agent drew does its action, o
   // A press on a picture in a card that an author drew opens it over the page, and the arrows move on.
   const stage = (id: string, field: string, more = {}) =>
     ({ id, label: field, gating_field: field, is_terminal: false, ownership_mode: 'worker', instructions: 'Do it.', ...more });
+  const folder = join(server.root, 'files', 'managers', String(id), 'artifacts');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'garden.md'), '# Garden notes');
+  const trial = new URL(server.base);
+  trial.port = server.port === 8443 ? '8444' : '8443';
+  const site = 'https://example.org/news';
   const ticket = await api.post(server, '/api/tickets', {
     title: 'Drawn card', employee_backend: 'codex', employee_launch_model: 'sample-primary', brief: 'Agreed.', project_id: project.id, manager: { kind: 'chief', id: 'chief' },
     workflow: {
@@ -155,7 +161,9 @@ test('only a press of a person on a button that an agent drew does its action, o
         stage('needs_work', 'work', {
           structure: [{ id: 'screens', kind: 'images', label: 'Screens', guidance: 'g' }],
           // The design of the coding card: a caption is as wide as its picture.
-          design: { html: '<style>.sp-images[data-as="strip"] figure { width: min-content }</style><details><summary>See more</summary><p>Two views of the day.</p></details><part name="screens"></part>' },
+          design: { html: `<style>.sp-images[data-as="strip"] figure { width: min-content }</style><details><summary>See more</summary><p>Two views of the day.</p></details><part name="screens"></part>
+            <a href="${trial.href}">Tryout</a> <a href="${site}">News</a> <a href="/files/managers/${id}/artifacts/garden.md">Notes</a>
+            <script>document.querySelector("a").click()</script>` },
         }),
         { id: 'done', label: 'Done', gating_field: null, is_terminal: true, ownership_mode: null, instructions: '' },
       ],
@@ -171,7 +179,15 @@ test('only a press of a person on a button that an agent drew does its action, o
     ticketId: drawn, stdin: '=== screens\n![Review](artifacts/review.jpg)\n![On](artifacts/on-day.webp)\n',
   });
 
-  const card = await openPage(await newContext(), server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
+  const context = await newContext();
+  const visits: string[] = [];
+  for (const address of [trial.href, site]) {
+    await context.route(address, route => {
+      visits.push(route.request().url());
+      return route.fulfill({ contentType: 'text/html', body: '<h1>Garden</h1>' });
+    });
+  }
+  const card = await openPage(context, server, `#/workspace/${drawn}`, '[data-approval-block] iframe');
   const frame = card.locator('[data-approval-block] iframe');
   const more = frame.contentFrame().getByText('See more');
   await expect(more).toBeVisible();
@@ -179,6 +195,16 @@ test('only a press of a person on a button that an agent drew does its action, o
   // The section animates to the frame's height after See more is already visible.
   await expect.poll(() => more.evaluate(() => innerHeight === Math.ceil(document.body.getBoundingClientRect().height))).toBe(true);
   await expect.poll(() => card.locator('[data-approval-block] > .page-fold').evaluate(node => node.getAnimations().length)).toBe(0);
+  expect(visits).toEqual([]);
+  for (const [name, address] of [['Tryout', trial.href], ['News', site]] as const) {
+    const opened = context.waitForEvent('page');
+    await frame.contentFrame().getByRole('link', { name }).click();
+    const tab = await opened;
+    await expect(tab).toHaveURL(address);
+    await expect(tab.getByRole('heading')).toHaveText('Garden');
+    await tab.close();
+  }
+  expect(visits).toEqual([trial.href, site]);
   const closed = await height();
   await more.click();
   await expect.poll(height).toBeGreaterThan(closed);
@@ -198,4 +224,6 @@ test('only a press of a person on a button that an agent drew does its action, o
   await expect(view).toHaveCount(0);
   await picture.evaluate((img: HTMLElement) => { img.style.cssText = 'max-height:none; max-width:none; width:800px'; });
   await expect.poll(() => width(picture)).toBe(1024);
+  await frame.contentFrame().getByRole('link', { name: 'Notes' }).click();
+  await expect(card.locator('[data-file-preview-markdown]')).toContainText('Garden notes');
 });

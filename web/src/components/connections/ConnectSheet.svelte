@@ -270,6 +270,7 @@
       {:else if way === "google"}
         {#if setup && setup.saved_setups.length > 0 && !newGoogle}
           <div class="form">
+            {#each steps.filter(item => item.for_saved_setup) as api}{@render setupStep(api)}{/each}
             {#each setup.saved_setups as saved (saved.account_id)}{@render signInKey(saved.name ? `Sign in as ${saved.name}` : "Sign in with Google", { setup_of: saved.account_id })}{/each}
             <Button class="wide" onclick={() => void change(() => { newGoogle = true; error = null; })}>Use another Google account</Button>
           </div>

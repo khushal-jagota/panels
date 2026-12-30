@@ -4,7 +4,7 @@
  * its own, so in a design this also speaks for the frames inside. */
 (() => {
   // An HTML file that a message or a proposal carries, opened as a page (`sealed_page.ts`), and the
-  // address of its home. Its page works as in a browser, so this only takes the links inside the page and to Regular Staff.
+  // address of its home.
   const home = document.documentElement.getAttribute("data-panels-file");
   // Without the app around it, nothing can open such a link.
   if (home !== null && parent === top) return;
@@ -81,26 +81,17 @@
   // HTML can move the focus here by itself, so the page must know.
   const isDirect = (event, pressed, down) => event.isTrusted && detailOf(event) > 0 && pressed === down;
 
-  // The frame cannot open a window or a page of Regular Staff, so the page opens the link. Only a direct
-  // press opens a page of Regular Staff. In a file, the browser follows a link to another place itself.
-  const homes = home === null ? [] : [home, base].map((address) => new URL(address));
+  // The app opens a pressed link. Resolve a file's relative links here, beside the file.
   const absolute = (href) => { try { return new URL(href, base).href; } catch { return href; } };
-  const isForPage = (href) => {
-    if (home === null || isClosed || href.startsWith("#")) return true;
-    try {
-      const { protocol, host, pathname, hash } = new URL(href, base);
-      return pathname === "/" && hash.startsWith("#/") && homes.some((one) => one.protocol === protocol && one.host === host);
-    } catch { return false; }
-  };
   addEventListener("click", (event) => {
     const link = event.defaultPrevented ? null : linkOf(event);
     const href = link && apply(getAttribute, link, ["href"]);
     const isInside = link && /^#(?!\/)/.test(href);
     // A closed page follows a link in itself (`stays_here.js`).
-    if (!link || !isForPage(href) || (isInside && isClosed)) return;
+    if (!link || (isInside && isClosed)) return;
     event.preventDefault();
     if (isInside) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
-    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href: isClosed && home !== null && !href.startsWith("#") ? absolute(href) : href, direct: isDirect(event, link, downOnLink) });
+    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href: home !== null && !href.startsWith("#") ? absolute(href) : href, direct: isDirect(event, link, downOnLink) });
   });
   if (home !== null) return;
 
@@ -238,7 +229,7 @@
         if (press.close) sayPressed({ close: true });
         else if (press.hold) sayPressed({ hold: press.hold });
         else if (press.key) { if (isPressed()) sayPressed({ key: press.key }); }
-        else if (isPressed()) sayPressed({ age: press.age, href: press.href, inPart: true });
+        else if (isPressed()) sayPressed({ age: press.age, href: press.href, direct: press.direct === true });
       };
     }
   });

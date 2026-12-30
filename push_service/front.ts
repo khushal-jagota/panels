@@ -36,7 +36,7 @@ export async function respond(request: Request, services: Services, now = Date.n
     const pass_id = PASS_PATH.exec(pathname)?.[1];
     if (asks_proof || (pass_id && (method === 'PUT' || method === 'DELETE'))) {
       if (!(await services.permits('passes', networks))) return too_many();
-      if (asks_proof) return await send_proof(request, services, now);
+      if (asks_proof) return await send_proof(request, services, now, networks);
       const act = method === 'PUT' ? put_pass : delete_pass;
       return await act(request, services, pass_id!, now);
     }
