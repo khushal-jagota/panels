@@ -1,5 +1,8 @@
 import { require_usable_model } from '../conversation/backend_state.ts';
-import { require_conversation_backend_key } from '../conversation/contracts.ts';
+import {
+  require_conversation_backend_key,
+  require_non_worker_backend,
+} from '../conversation/contracts.ts';
 import { validate_launch_defaults } from '../worker_settings/service.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -17,6 +20,7 @@ export function validate_launch_configuration(
   value: ManagerLaunchConfiguration,
   manager_id: string | null = null,
 ): void {
+  require_non_worker_backend(value.employee_backend);
   require_usable_model(
     sql,
     value.employee_backend,
@@ -65,6 +69,7 @@ export function parse_launch_configuration(
   const { employee_account_id, ...rest } = raw;
   const defaults = validate_launch_defaults(rest);
   const employee_backend = require_conversation_backend_key(defaults.employee_backend);
+  require_non_worker_backend(employee_backend);
   return {
     ...defaults,
     employee_backend,

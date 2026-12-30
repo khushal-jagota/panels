@@ -4,6 +4,8 @@ A Ticket can run on the computers of the company that makes its agent, with the 
 
 The Ticket, its checkout and its files stay on the home or on the machine of the Ticket. Only the agent works in the cloud. The cloud opens no connection to the home. Each answer of the Worker can end with a list of requests. The machine runs them, and sends the results back as the next message.
 
+Both programs can only run Workers. For The Boss, a Manager or an agent Reviewer, choose another program. If a home has an earlier choice saved, it stays readable. Change that choice before starting the agent.
+
 ## Claude's cloud
 
 Choose **Claude's cloud** as the agent of a Ticket, or `"employee_backend": "claude_cloud"` in `staff ticket create`. It needs:

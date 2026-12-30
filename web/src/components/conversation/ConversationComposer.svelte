@@ -106,6 +106,7 @@
     readError = null,
     onRetryModelChoices,
     onPreviewRunSelection,
+    worker = true,
     models = [],
     backends = $bindable([]),
     effortOptions = [],
@@ -169,6 +170,7 @@
     readError?: string | null;
     onRetryModelChoices?: () => Promise<void>;
     onPreviewRunSelection?: (selection: RunSelection | null) => void;
+    worker?: boolean;
     models?: readonly BackendModel[];
     backends?: readonly BackendSnapshot[];
     effortOptions?: readonly string[];
@@ -394,10 +396,12 @@
     declining = true;
     try { return await onDeclineUserInput?.() === true; } finally { declining = false; }
   }
+  import { driverFor, nonWorkerBackends } from "../../lib/drivers/presentation";
   const drivers = createQuery(() => queries.drivers());
   const accounts = createQuery(() => queries.agentAccounts());
   const answers = $derived(replyAnswers(userInput ? null : conversationId));
   setContext(shownAnswers, () => answers.text);
+  const workerOnly = $derived(!worker && backendKey && driverFor(backendKey, drivers.data?.drivers)?.worker_only);
   let runControlsInput = $derived<ComposerRunControlsInput>({
     selection: runSelection,
     readError,
@@ -408,10 +412,10 @@
     conversationExists,
     running,
     current,
-    models,
-    backends,
+    models: workerOnly ? [] : models,
+    backends: worker ? backends : nonWorkerBackends(backends, drivers.data?.drivers),
     drivers: drivers.data?.drivers,
-    effortOptions,
+    effortOptions: workerOnly ? [] : effortOptions,
     startsOnModel,
     startsOnReasoningEffort,
     inputDisabled: inputDisabled || questionUploadBusy,
