@@ -138,7 +138,7 @@ struct ReviewMessageDock: View {
                                      }, replySendError: decision.sendError,
                                      undelivered: back?.sign(draft: draft, attachments: attachments),
                                      triesAgain: back?.triesAgain(draft: draft, attachments: attachments) == true,
-                                     actUndelivered: act, onCaptureChanged: { actions.capturing = $0 })
+                                     actUndelivered: act, onCaptureChanged: { actions.capturing = $0; decision.pages.recording = $0 })
                     .disabled(!decision.loaded || decision.messages.isEmpty || decision.busy || actions.finished
                               || decision.accepted || ended != nil)
                     .opacity(ended == nil ? 1 : 0.5)
@@ -146,7 +146,7 @@ struct ReviewMessageDock: View {
                     skipButton
                     Button("Mark read") { actions.markReadWithFeedback(decision, onResolve: onResolve) }
                         .buttonStyle(ReviewButtonStyle()).accessibilityIdentifier("review.markRead")
-                        .disabled(!markReadAllowed || decision.markReadThrough == 0 || decision.busy || actions.capturing || actions.finished)
+                        .disabled(!markReadAllowed || decision.holdsDraft || decision.markReadThrough == 0 || decision.busy || actions.capturing || actions.finished)
                 }
             } else {
                 ReviewDecisionRow { skipButton }

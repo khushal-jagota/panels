@@ -64,6 +64,7 @@ struct ChatPageView: View {
         .onChange(of: row.map(ObjectIdentifier.init)) { _, _ in look() }
         .onChange(of: isFull) { _, full in if !full { look() } }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ConversationRowViewport.space)) } action: { place = $0; look() }
+        .id(page.link.address)
         .modifier(NearInScrollView(isOn: row == nil) { page.place = $0 ? .onScreen : .away })
     }
 
