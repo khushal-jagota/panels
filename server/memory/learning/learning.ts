@@ -767,12 +767,22 @@ export class Learning {
         start++;
       }
       if (multi_parts) {
-        let part_failed = false;
-        for (const part of multi_parts.parts) {
+        let failed_from = -1;
+        for (let i = 0; i < multi_parts.parts.length; i++) {
+          const part = multi_parts.parts[i]!;
           const failed = await run_question([{ original: multi_parts.original, enriched: part }]);
-          if (failed.size) part_failed = true;
+          if (failed.size) {
+            failed_from = i;
+            break;
+          }
         }
-        if (part_failed) remaining.push(multi_parts.original);
+        if (failed_from === 0) {
+          remaining.push(multi_parts.original);
+        } else if (failed_from > 0) {
+          for (let i = failed_from; i < multi_parts.parts.length; i++) {
+            remaining.push(multi_parts.parts[i]!.point);
+          }
+        }
       } else {
         const failed = await run_question(batch);
         for (const item of batch) {

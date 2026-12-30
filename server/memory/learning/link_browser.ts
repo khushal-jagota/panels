@@ -4,7 +4,8 @@
  * with loopback bypass disabled), clean environment, empty temp folder, one page at a time,
  * GET-only routing through `fetch_public`, and PID-only process cleanup.
  */
-import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -66,13 +67,21 @@ export type JsRenderResult =
       readonly reason: string;
     };
 
+export interface BrowserLaunchInfo {
+  readonly pid: number | null;
+  readonly ws_endpoint: string;
+  readonly cmdline: readonly string[];
+}
+
 export interface JsRenderOptions extends PublicFetchOptions {
   readonly temp_root?: string;
   readonly path_env?: string;
   readonly max_requests?: number;
   readonly max_total_bytes?: number;
-  /** Test hook: force missing Chromium without touching the machine's browser cache. */
+  /** Test hook: force missing or alternate Chromium without touching the machine's browser cache. */
   readonly chromium_executable?: string | null;
+  /** Test hook: inspect the real launched browser process and server endpoint. */
+  readonly on_launch?: (info: BrowserLaunchInfo) => void;
 }
 
 export type JsRenderer = (url: string, options: JsRenderOptions) => Promise<JsRenderResult>;
@@ -118,9 +127,31 @@ async function resolve_chromium_binary(override?: string | null): Promise<{
   }
 }
 
-function is_missing_browser_error(error: unknown): boolean {
+export function classify_browser_launch_error(error: unknown): string {
   const msg = error instanceof Error ? error.message : String(error);
-  return /executable doesn't exist|failed to launch|enoent|browser.*not found/i.test(msg);
+  if (/executable doesn't exist|enoent|browser.*not found/i.test(msg)) {
+    return NO_BROWSER_REASON;
+  }
+  if (/no usable sandbox|sandbox/i.test(msg)) {
+    return 'browser failed to start (sandbox unavailable)';
+  }
+  return 'browser failed to start';
+}
+
+function read_process_cmdline(pid: number | null): readonly string[] {
+  if (!pid || !Number.isSafeInteger(pid) || pid <= 1) return [];
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
+  } catch {
+    try {
+      const out = execFileSync('ps', ['-o', 'args=', '-p', String(pid)], {
+        encoding: 'utf8',
+      }).trim();
+      return out ? out.split(/\s+/) : [];
+    } catch {
+      return [];
+    }
+  }
 }
 
 async function stop_server_by_pid(server: BrowserServer | null): Promise<void> {
@@ -194,6 +225,8 @@ async function render_js_page_once(
     try {
       server = await chromium.launchServer({
         headless: true,
+        chromiumSandbox: true,
+        host: '127.0.0.1',
         ...(resolved.use_shell
           ? { channel: 'chromium-headless-shell' }
           : { executablePath: resolved.executable_path }),
@@ -202,8 +235,16 @@ async function render_js_page_once(
         timeout: Math.min(timeout_ms, 10_000),
       });
     } catch (error) {
-      if (is_missing_browser_error(error)) return { ok: false, reason: NO_BROWSER_REASON };
-      return { ok: false, reason: 'browser failed to start' };
+      return { ok: false, reason: classify_browser_launch_error(error) };
+    }
+
+    if (options.on_launch) {
+      const pid = server.process()?.pid ?? null;
+      options.on_launch({
+        pid,
+        ws_endpoint: server.wsEndpoint(),
+        cmdline: read_process_cmdline(pid),
+      });
     }
 
     const remaining = () => Math.max(1, deadline_ms - Date.now());

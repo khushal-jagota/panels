@@ -1750,10 +1750,16 @@ test('fetches User links before filing, keeps agent remarks, skips own origin, a
   ]);
 });
 
-test('sends long link text in sequential parts across questions without cutting', async () => {
+test('sends long link text in sequential parts across questions without cutting and resumes failed parts without re-filing earlier ones', async () => {
   const filing_prompts: string[] = [];
-  const long_body = 'FIRST_PART_MARKER ' + 'Ad copy example. '.repeat(4500) + 'SECOND_PART_MARKER';
-  const { database, learning, work_after } = learning_with(
+  const long_body =
+    'PART_ONE_MARKER ' +
+    'Ad copy example alpha. '.repeat(2900) +
+    'PART_TWO_MARKER ' +
+    'Ad copy example beta. '.repeat(2900) +
+    'PART_THREE_MARKER';
+  let fail_part_two_once = true;
+  const { database, learning, pages, work_after } = learning_with(
     async (asked) => {
       if (asked.text.includes('You pull out the things')) {
         return {
@@ -1766,6 +1772,36 @@ test('sends long link text in sequential parts across questions without cutting'
       if (!asked.use) return 'DONE';
       filing_prompts.push(asked.text);
       const thing_ids = [...asked.text.matchAll(/^### Thing (\d+)/gm)].map((m) => Number(m[1]));
+      if (asked.text.includes('"part":2,"total":3') && fail_part_two_once) {
+        fail_part_two_once = false;
+        return {
+          things: thing_ids.map((thing) => ({
+            thing,
+            did: 'waiting',
+            pages: [],
+            reason: 'transient error on part 2',
+          })),
+        };
+      }
+      if (asked.text.includes('https://long.example.test/full-book')) {
+        const marker = asked.text.includes('PART_ONE_MARKER')
+          ? 'PART_ONE_MARKER'
+          : asked.text.includes('PART_TWO_MARKER')
+            ? 'PART_TWO_MARKER'
+            : 'PART_THREE_MARKER';
+        const existing = pages.get('concepts/long-guide') ?? '---\ntype: concept\n---\n';
+        await asked.use('put_page', {
+          slug: 'concepts/long-guide',
+          content: `${existing}\n${marker}`,
+        });
+        return {
+          things: thing_ids.map((thing) => ({
+            thing,
+            did: 'write',
+            pages: ['concepts/long-guide'],
+          })),
+        };
+      }
       return {
         things: thing_ids.map((thing) => ({ thing, did: 'skip', pages: [], reason: 'checked' })),
       };
@@ -1797,16 +1833,29 @@ test('sends long link text in sequential parts across questions without cutting'
       ],
     }),
   );
+  // First attempt: part 1 succeeds, part 2 fails (stopping before part 3), short link succeeds.
   await work_after();
   await learning.drain();
+  // Retry after retry backoff: resumes directly from part 2 and part 3 without re-filing part 1.
+  await work_after(120 * 1000);
+  await learning.drain();
 
-  // Long guide splits into 2 sequential continuation questions, followed by the short second link.
-  expect(filing_prompts).toHaveLength(3);
-  expect(filing_prompts[0]).toContain('"part":1,"total":2');
-  expect(filing_prompts[0]).toContain('FIRST_PART_MARKER');
-  expect(filing_prompts[1]).toContain('"part":2,"total":2,"continuation":true');
-  expect(filing_prompts[1]).toContain('SECOND_PART_MARKER');
-  expect(filing_prompts[2]).toContain('Short second article text.');
+  const part1_calls = filing_prompts.filter((p) => p.includes('"part":1,"total":3'));
+  const part2_calls = filing_prompts.filter((p) => p.includes('"part":2,"total":3'));
+  const part3_calls = filing_prompts.filter((p) => p.includes('"part":3,"total":3'));
+  expect(part1_calls).toHaveLength(1);
+  expect(part2_calls).toHaveLength(2);
+  expect(part3_calls).toHaveLength(1);
+  expect(part2_calls[1]).toContain('"continuation":true');
+  expect(part3_calls[0]).toContain('"continuation":true');
+
+  // Exactly one page created, with every part written once and zero repeated text.
+  const guide_pages = [...pages.keys()].filter((k) => k.startsWith('concepts/'));
+  expect(guide_pages).toEqual(['concepts/long-guide']);
+  const body = pages.get('concepts/long-guide')!;
+  expect(body.match(/PART_ONE_MARKER/g)).toHaveLength(1);
+  expect(body.match(/PART_TWO_MARKER/g)).toHaveLength(1);
+  expect(body.match(/PART_THREE_MARKER/g)).toHaveLength(1);
   for (const prompt of filing_prompts) {
     expect(prompt.length).toBeLessThan(100_000);
   }

@@ -7,7 +7,12 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, expect, test } from 'vitest';
 import { clean_text } from '../secrets.ts';
-import { ISOLATED_BROWSER_ARGS, NO_BROWSER_REASON } from './link_browser.ts';
+import {
+  classify_browser_launch_error,
+  ISOLATED_BROWSER_ARGS,
+  NO_BROWSER_REASON,
+  type BrowserLaunchInfo,
+} from './link_browser.ts';
 import {
   extract_urls,
   fetch_public,
@@ -985,9 +990,13 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
 
     const chromium_exe = find_installed_chromium();
     if (chromium_exe) {
+      let launched: BrowserLaunchInfo | null = null;
       const rendered = await fetch_link(`http://spa.example.test:${port}/spa`, {
         ...options,
         chromium_executable: chromium_exe,
+        on_launch: (info) => {
+          launched = info;
+        },
       });
       expect(rendered).toMatchObject({
         status: 'fetched',
@@ -1000,10 +1009,45 @@ test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only
         expect(rendered.raw?.ext).toBe('.html');
         expect(rendered.raw?.safe).toBe(true);
       }
+      expect(launched).not.toBeNull();
+      const info = launched as unknown as BrowserLaunchInfo;
+      expect(new URL(info.ws_endpoint).hostname).toBe('127.0.0.1');
+      expect(info.cmdline.length).toBeGreaterThan(0);
+      expect(info.cmdline).not.toContain('--no-sandbox');
+      expect(info.cmdline).not.toContain('--disable-setuid-sandbox');
+      expect(info.cmdline).toContain('--host-resolver-rules=MAP * ~NOTFOUND');
+      expect(info.cmdline).toContain('--proxy-server=http://127.0.0.1:1');
+      expect(info.cmdline).toContain('--proxy-bypass-list=<-loopback>');
       expect(direct_tcp_connections).toBe(0);
       expect(direct_udp_packets).toBe(0);
       expect(post_requests_seen).toBe(0);
     }
+
+    // Launch failure (e.g. missing user namespaces / sandbox error) reports true reason, never "not installed"
+    expect(
+      classify_browser_launch_error(
+        new Error('browserType.launchServer: Failed to launch: No usable sandbox!'),
+      ),
+    ).toBe('browser failed to start (sandbox unavailable)');
+    expect(
+      classify_browser_launch_error(new Error('browserType.launchServer: Failed to launch: crash')),
+    ).toBe('browser failed to start');
+    expect(
+      classify_browser_launch_error(
+        new Error("browserType.launchServer: Executable doesn't exist at /missing/chrome"),
+      ),
+    ).toBe(NO_BROWSER_REASON);
+
+    const false_bin = existsSync('/bin/false') ? '/bin/false' : '/usr/bin/false';
+    const broken_exe = await fetch_link(`http://spa.example.test:${port}/spa`, {
+      ...options,
+      chromium_executable: false_bin,
+    });
+    expect(broken_exe).toEqual({
+      status: 'fetch_failed',
+      url: `http://spa.example.test:${port}/spa`,
+      reason: 'browser failed to start',
+    });
 
     // Missing browser reports the true reason so a later try can fill it
     const missing_browser = await fetch_link(`http://spa.example.test:${port}/spa`, {
