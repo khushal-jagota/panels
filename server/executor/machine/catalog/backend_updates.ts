@@ -8,7 +8,7 @@ import type { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 
 interface Job {
   readonly id: string;
-  /** The installs that a page asked for and this job answers. */
+  /** Requests for the same program while this job runs. */
   readonly asked: Set<string>;
   readonly install: boolean;
   readonly cancel: AbortController;
@@ -70,6 +70,15 @@ export class BackendUpdates {
     job.cancel.abort();
     return true;
   }
+  private async change_program<T>(change: () => Promise<T>): Promise<T> {
+    const finish = this.guard.begin_program_change();
+    if (!finish) throw new Error('Try again after the machine restarts.');
+    try {
+      return await change();
+    } finally {
+      finish();
+    }
+  }
   async start(
     key: BackendInstanceId,
     signal: AbortSignal,
@@ -80,17 +89,19 @@ export class BackendUpdates {
     /** The page's own number for an install. Asked again with it, the machine answers for that
      * install and starts no second one. So a page that lost an answer only repeats its question. */
     install_id?: string,
+    update_id?: string,
   ): Promise<BackendUpdateResult> {
     const install = install_id !== undefined;
-    const known = install ? this.status(key, install_id) : undefined;
+    const request_id = install_id ?? update_id;
+    const known = request_id ? this.status(key, request_id) : undefined;
     if (known) return known;
     const active = this.status(key);
     if (active) {
-      if (install) this.jobs.get(key)!.asked.add(install_id);
+      if (request_id) this.jobs.get(key)!.asked.add(request_id);
       return active;
     }
     const job: Job = {
-      id: install_id ?? randomUUID(),
+      id: request_id ?? randomUUID(),
       asked: new Set(),
       install,
       cancel: new AbortController(),
@@ -103,9 +114,11 @@ export class BackendUpdates {
     const task = (async () => {
       let result: BackendUpdateResult;
       try {
-        result = await update(AbortSignal.any([signal, job.cancel.signal]), (value) => {
-          job.progress = value;
-        });
+        const run = () =>
+          update(AbortSignal.any([signal, job.cancel.signal]), (value) => {
+            job.progress = value;
+          });
+        result = install ? await this.change_program(run) : await run();
       } catch {
         result = job.cancel.signal.aborted
           ? cancelled
@@ -132,14 +145,20 @@ export class BackendUpdates {
       }),
     ]);
   }
-  async write_when_idle<T>(key: string, signal: AbortSignal, write: () => Promise<T>) {
+  async write_program<T>(
+    key: string,
+    signal: AbortSignal,
+    write: () => Promise<T>,
+    beside: boolean,
+  ) {
+    if (beside) return this.change_program(write);
     const job = this.jobs.get(key);
     return this.guard.write_when_idle(
       key,
       signal,
       () => {
         if (job) delete job.workers;
-        return write();
+        return this.change_program(write);
       },
       (workers) => {
         if (job && !job.result) {

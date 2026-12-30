@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ConnectionAccount, ConnectionPermission } from "../../../../server/shared/connections";
-  import { changePermissions, disconnect, disconnectQuestion, PERMISSION_LABEL } from "../../lib/connections/connect";
+  import Button from "../Button.svelte";
+  import { signInAgain, changePermissions, disconnect, disconnectQuestion, PERMISSION_LABEL } from "../../lib/connections/connect";
   import { sayLoginNotEnded } from "../../lib/connections/loginNotEnded";
   import { nextChoice } from "../../lib/connections/nextChoice";
   import { connectionProblem } from "../../lib/connections/problem";
@@ -57,6 +58,9 @@
       title={choice.tip} onclick={() => void choose(choice.value)}>{PERMISSION_LABEL[choice.value]}</button>
   {/each}
 </div>
+{#if account.service === "imessage" && account.state === "active"}
+  <Button class="wide" onclick={() => signInAgain(account)}>Mac permissions</Button>
+{/if}
 <Fold open={shown === "custom"}><ToolChoices {account} /></Fold>
 <Fold open={account.scripts.length > 0}><ApprovedScripts {account} /></Fold>
 {#if $selfImprovingStaffIsShown}<LearnFromAccount {account} />{/if}

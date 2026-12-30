@@ -1,3 +1,6 @@
+import { AgentProgramUpdates, program_targets } from '../agent_programs.ts';
+import type { BackendHttpRuntime } from '../../../conversation/snapshot/contracts.ts';
+import { BackendLaunchGuard } from '../../../executor/machine/runner/backend_launch_guard.ts';
 import { PROTOCOL_VERSION } from '../../../execution_configuration.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -227,11 +230,60 @@ test('equal builds and an empty machine registry skip archive download and machi
   expect(f.context.provider.download_artifact).not.toHaveBeenCalled();
 });
 
-test('a known publication build requires a matching machine build even at the same revision', () => {
+test('a busy computer takes the new machine build before it updates programs while work continues', async () => {
   const f = machine_fixture();
   delete f.identity.build_id;
+  // Even the same revision needs the published machine build.
   f.identity.application_revision = f.release.manifest.app_sha;
   expect(f.service.machine_states(f.release)[0]?.changed).toBe(true);
+  const machines = () => f.service.machine_states();
+  f.attempts.create({ ...f.attempt, extra: { agent_programs: program_targets(machines()) } });
+  f.cache();
+  const signal = f.context.signal;
+  const guard = new BackendLaunchGuard();
+  const active = await guard.begin_launch('claude', signal);
+  const write = vi.fn(async () => ({ outcome: 'succeeded', detail: 'Updated', output_tail: '' }));
+  const request = () => guard.write_when_idle('codex', signal, write);
+  const programs = new AgentProgramUpdates(f.attempts, {
+    database: { read: () => [] },
+    backend_ids: ['codex'],
+    driver_of: () => null,
+    machine_catalog: () => ({
+      snapshot: async () => ({
+        installed: true,
+        update_advisory: { update_command: ['stand-in'] },
+      }),
+    }),
+    machine_backends: () => ({ available: true, request }),
+  } as unknown as BackendHttpRuntime);
+  const advance = async () => {
+    const work: Promise<void>[] = [];
+    programs.advance(f.attempts.read(), f.attempt.to_sha, machines, signal, (task) =>
+      work.push(task),
+    );
+    await Promise.all(work);
+  };
+  await advance();
+  expect(write).not.toHaveBeenCalled();
+  const target = f.service.check().target!;
+  expect(target.activate).toBe(true);
+  const before = { presence: 'present', identity: f.identity } as const;
+  expect(f.service.authorize({ ...target, identity: f.identity }, before)).toBeGreaterThan(0);
+  // No idle interval. The next lease already has work on the same computer.
+  const resumed = await guard.begin_launch('claude', signal);
+  active();
+  Object.assign(f.identity, {
+    build_id: target.build_id,
+    executor_incarnation: '33333333-3333-4333-8333-333333333333',
+  });
+  const fresh = { presence: 'present', identity: f.identity } as const;
+  for (const phase of ['ready_to_restart', 'current'] as const)
+    f.service.report({ ...target, phase, identity: f.identity }, fresh);
+  expect(machines()[0]?.state).toBe('current');
+  await advance();
+  expect(write).toHaveBeenCalledOnce();
+  expect(programs.report(f.attempts.read(), machines())[0]?.programs[0]?.state).toBe('updated');
+  resumed();
 });
 
 test.each(['darwin', 'linux'])(
