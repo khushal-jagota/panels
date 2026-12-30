@@ -107,7 +107,7 @@ components.define('text-editor',()=>({
   mount(host,root,emit,state){
     host.style.cssText='display:block;width:100%;min-height:20px;position:relative;z-index:3'
     const input=document.createElement('textarea')
-    input.style.cssText='font:15px/20px -apple-system,Arial,sans-serif;resize:none;outline:none;border:0;background:transparent;color:#302c24;display:block;padding:0;width:100%;height:20px'
+    input.style.cssText='font:15px/20px var(--phone-font);resize:none;outline:none;border:0;background:transparent;color:#302c24;display:block;padding:0;width:100%;height:20px'
     const send=kind=>emit([kind,input.selectionStart,input.selectionEnd-input.selectionStart,input.value].join('\n'))
     input.onfocus=()=>emit('focus')
     input.onblur=()=>emit('blur')

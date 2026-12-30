@@ -30,11 +30,53 @@ extension Resources {
         let account=UsageAccounts.Account(accountKey:"offline",backendKey:"Birch",accountLabel:"Lake studio",plan:nil,observedAt:"2026-12-30T00:00:00Z",windows:[sample],checking:false,failure:nil)
         return .init(value:.init(refresh:.init(running:false,accountsChecking:0,accountsInRun:0),observedAt:"2026-12-30T00:00:00Z",accounts:[account]))
     }
-    func handle(_ entry:ResourceRegistration<RecordedUsage>)->ResourceHandle<RecordedUsage> {
-        let day="2026-12-30"
-        let totals=RecordedUsageSummary.Tokens(uncachedInputTokens:480,cachedInputTokens:200,cacheCreationTokens:0,outputTokens:320,reasoningTokens:0)
-        let bucket=RecordedUsageSummary.Bucket(day:day,hourStart:nil,provider:"Birch",totals:totals,costUsd:0.14,costSource:"estimated",records:1,unpricedRecords:0)
-        let wire=RecordedUsageSummary(contractVersion:1,readAt:day+"T09:00:00Z",timeZone:"UTC",sinceDay:day,untilDay:day,buckets:[bucket],sources:[],pricing:.init(status:"fresh",source:"Demo",fetchedAt:nil))
+    @MainActor func handle(_ entry:ResourceRegistration<RecordedUsage>)->ResourceHandle<RecordedUsage> {
+        let formatter=DateFormatter()
+        formatter.timeZone=TimeZone(secondsFromGMT:0)
+        let items=URLComponents(string:entry.key)?.queryItems ?? []
+        func field(_ key:String)->String {items.first{$0.name==key}?.value ?? ""}
+        let hourly=field("resolution")=="hour"
+        let end=formatter.date(from:field("untilDay")) ?? Date(timeIntervalSince1970:1798588800)
+        let since=formatter.date(from:field("sinceDay")) ?? end
+        let days=hourly ? 1 : min(90,max(1,1+Int((end.timeIntervalSince1970-since.timeIntervalSince1970)/86400)))
+        let start=end.addingTimeInterval(-Double(days-1)*86400)
+        var buckets:[RecordedUsageSummary.Bucket]=[]
+        for n in 0..<(hourly ? 24 : days) {
+            let time=start.addingTimeInterval(Double(n)*(hourly ? 3600 : 86400))
+            let units=Double(1+(n*7)%11)*(hourly ? 1 : 24)
+            let totals=RecordedUsageSummary.Tokens(uncachedInputTokens:48*units,cachedInputTokens:20*units,cacheCreationTokens:0,outputTokens:32*units,reasoningTokens:0)
+            buckets.append(.init(day:formatter.string(from:time),hourStart:hourly ? ISO8601DateFormatter().string(from:time) : nil,provider:"Birch",totals:totals,costUsd:0.014*units,costSource:"modelPriced",records:1,unpricedRecords:0))
+        }
+        let wire=RecordedUsageSummary(hourlyStart:hourly ? start : nil,contractVersion:5,readAt:formatter.string(from:end)+"T23:59:00Z",timeZone:"UTC",sinceDay:formatter.string(from:start),untilDay:formatter.string(from:end),buckets:buckets,sources:[],pricing:.init(status:"fresh",source:"Demo",fetchedAt:nil))
         return .init(value:.init(held:true,summary:wire,machines:[]),resourceKey:entry.key)
+    }
+}
+
+// The web formatter parses timestamps only. The app groups recorded use by
+// calendar day, so identifiers must round-trip without a time or offset.
+final class DateFormatter {
+    var dateFormat=""
+    var locale=Locale(identifier:"en_US")
+    var calendar=Calendar(identifier:.gregorian)
+    var timeZone:TimeZone? = .current
+    private var local:Calendar {
+        var c=calendar
+        if let zone=timeZone {c.timeZone=zone}
+        return c
+    }
+    func date(from value:String)->Date? {
+        let n=value.split(separator:"-").compactMap{Int($0)}
+        guard n.count==3 else{return nil}
+        return local.date(from:DateComponents(year:n[0],month:n[1],day:n[2]))
+    }
+    func string(from date:Date)->String {
+        let c=local.dateComponents([.year,.month,.day,.hour,.minute],from:date)
+        let month=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][(c.month ?? 1)-1]
+        switch dateFormat {
+        case "MMM": return month
+        case "MMM d, HH:mm":return month+String(format:" %d, %02d:%02d",c.day ?? 1,c.hour ?? 0,c.minute ?? 0)
+        case "z":return timeZone?.identifier ?? "UTC"
+        default:return String(format:"%04d-%02d-%02d",c.year ?? 0,c.month ?? 0,c.day ?? 0)
+        }
     }
 }
