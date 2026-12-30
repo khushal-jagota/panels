@@ -294,7 +294,12 @@ export class MemorySources {
         const id = source_id('link', link.url);
         // GBrain refuses a public link in a process that has the door.
         const from = { options: link_options(link), environment: {} };
-        return { ...{ id, kind: 'link', account_id: null }, read: (r) => r.read({ id, from }) };
+        return {
+          ...{ id, kind: 'link', account_id: null },
+          read: async (r) => {
+            await r.read({ id, from });
+          },
+        };
       }),
     ];
   }
@@ -311,7 +316,26 @@ export class MemorySources {
       place(id, async (reading) => {
         if (has_channels(service)) this.remember_sources(account_id, person, [id]);
         const environment = await this.door.settings({ login, service, person });
-        await reading.read({ id, from: { options, environment } });
+        if (service !== 'fireflies') {
+          await reading.read({ id, from: { options, environment } });
+          return;
+        }
+        const fallback = await reading.read({
+          id,
+          from: { options, environment, summary_id: source_id(service, person) },
+        });
+        database.write((tx) => {
+          const saved = data.read_source(tx, account_id);
+          if (
+            saved.person !== person ||
+            text_of(saved.last_read, 'summary_fallback') === (fallback ?? '')
+          )
+            return;
+          data.save_source(tx, account_id, {
+            ...saved,
+            last_read: fallback ? { summary_fallback: fallback } : null,
+          });
+        });
       });
     if (has_channels(service))
       return database
@@ -500,6 +524,7 @@ export class MemorySources {
     const { account_id, service_name, name, state } = account;
     const learns = this.learns(sql, account_id);
     const { channels, last_read } = data.read_source(sql, account_id);
+    const fallback = text_of(last_read, 'summary_fallback');
     const places = has_channels(service)
       ? channels.map((channel) => source_id(service, person, channel))
       : [account_source(service, person)];
@@ -509,6 +534,11 @@ export class MemorySources {
       unreadable:
         learns &&
         places.some((id) => this.failures.has(id) || this.calendar_failures.get(id)?.size),
+      ...(learns &&
+      service === 'fireflies' &&
+      (fallback === 'access_denied' || fallback === 'unavailable')
+        ? { summary_fallback: fallback }
+        : {}),
       failed_items: learns ? failed_items(last_read) : null,
       channels: has_channels(service) ? channels.length : null,
       calendars: service === 'googlecalendar' ? channels.length || 'all' : null,

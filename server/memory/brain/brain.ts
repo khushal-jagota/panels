@@ -20,6 +20,7 @@ import type {
   MemoryCommandDescription,
   MemoryTokens,
   OutsideSource,
+  SummaryFallback,
   SearchAccess,
   Talk,
 } from '../contracts.ts';
@@ -100,6 +101,7 @@ interface RunningBrain {
   /** The sources outside that GBrain knows, asked one time. */
   sources: Set<string>;
   archived: Set<string>;
+  stopped_summaries: Set<string>;
   /** The pass for search that the programs have. */
   search_key: string | null;
   sending_pages: { readonly stop: AbortController; readonly ended: Promise<void> } | null;
@@ -302,7 +304,7 @@ export class Brain {
     await this.#until_stop(running, change);
   }
   /** Brings what is new in one source outside into the memory. */
-  async read(source: OutsideSource): Promise<void> {
+  async read(source: OutsideSource): Promise<void | SummaryFallback> {
     const running = this.#ready();
     return this.#until_stop(running, this.#read(running, source));
   }
@@ -380,6 +382,7 @@ export class Brain {
       turn: Promise.resolve(),
       sources: new Set(),
       archived: new Set(),
+      stopped_summaries: new Set(),
       search_key: null,
       sending_pages: null,
     };
@@ -726,7 +729,7 @@ export class Brain {
     void ended.then(() => running.work.delete(ended));
     return work;
   }
-  async #read(running: RunningBrain, { id, from }: OutsideSource): Promise<void> {
+  async #read(running: RunningBrain, { id, from }: OutsideSource): Promise<void | SummaryFallback> {
     const { gbrain, stopping } = running;
     const { signal } = stopping;
     if (running.archived.has(id)) throw new Error('Restore the source before reading it.');
@@ -746,13 +749,46 @@ export class Brain {
       }
     }
     const { sources } = running;
-    if (!sources.has(id)) {
-      const options = own ? ['--path', folder, '--force'] : from.options;
-      // Agents search only the shared sources.
-      await gbrain.must(['sources', 'add', id, ...options, '--federated'], { extra, signal });
-      sources.add(id);
+    const sync = async (target: string, options: readonly string[]) => {
+      if (!sources.has(target)) {
+        await gbrain.must(['sources', 'add', target, ...options, '--federated'], { extra, signal });
+        sources.add(target);
+      }
+      await gbrain.must(['sync', '--source', target], { extra, signal, limit_seconds: null });
+    };
+    if (own) return sync(id, ['--path', folder, '--force']);
+    const previous = from.summary_id;
+    if (!previous) return sync(id, from.options);
+    try {
+      await sync(id, from.options);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (
+        running.archived.has(previous) ||
+        /rate_limited|rate limited|connector_auth_required|connector_account_changed|connector_item_failures/i.test(
+          String(error),
+        )
+      )
+        throw error;
+      // set-sync off still permits an explicit sync. Never archive or delete the old pages.
+      await sync(
+        previous,
+        from.options.map((arg) => (arg === 'full' ? 'none' : arg)),
+      );
+      return /connector_access_denied|forbidden|permission|subscription|plan required/i.test(
+        String(error),
+      )
+        ? 'access_denied'
+        : 'unavailable';
     }
-    await gbrain.must(['sync', '--source', id], { extra, signal, limit_seconds: null });
+    if (
+      sources.has(previous) &&
+      !running.archived.has(previous) &&
+      !running.stopped_summaries.has(previous)
+    ) {
+      await gbrain.must(['sources', 'set-sync', previous, 'off'], { signal });
+      running.stopped_summaries.add(previous);
+    }
   }
   async #run_night({ gbrain, stopping: { signal } }: RunningBrain) {
     const { logs } = this.#options.folder;

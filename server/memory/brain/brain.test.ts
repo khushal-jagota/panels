@@ -7,6 +7,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  unlinkSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -47,7 +48,8 @@ case "$name $1" in
   "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null},{"id":"github-2","local_path":null,"archived":true}]}' ;;
-  "gbrain sync") if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
+  "gbrain sync") if [ "$3" = fireflies-full ] && [ -e "$MARKS/no-transcript" ]; then echo connector_access_denied >&2; exit 1; fi
+    if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
   "gbrain providers") [ "$6" != litellm:silent ] ;;
   "gbrain call") echo '[{"slug":"a","title":"Shop floor"}]' ;;
@@ -341,9 +343,36 @@ test('a reading adds its source once, and a stop ends it', async () => {
     ),
   );
   expect(syncs()).toHaveLength(6);
+  const full = {
+    id: 'fireflies-full',
+    from: {
+      summary_id: 'fireflies-old',
+      options: ['--kind', 'meetings', '--transcript', 'full'],
+      environment: {},
+    },
+  };
+  const refusal = join(reads_for_hours, '..', 'no-transcript');
+  writeFileSync(refusal, '');
+  expect(await brain.read(full)).toBe('access_denied');
+  expect(syncs().slice(-2)).toEqual([
+    'gbrain sync --source fireflies-full',
+    'gbrain sync --source fireflies-old',
+  ]);
+  expect(calls()).not.toContain('gbrain sources set-sync fireflies-old off');
+  unlinkSync(refusal);
+  await brain.read(full);
+  await brain.read(full);
+  expect(syncs().slice(-2)).toEqual([
+    'gbrain sync --source fireflies-full',
+    'gbrain sync --source fireflies-full',
+  ]);
+  expect(
+    calls().filter((call) => call === 'gbrain sources set-sync fireflies-old off'),
+  ).toHaveLength(1);
+  expect(calls()).not.toContain('gbrain sources archive fireflies-old');
   writeFileSync(reads_for_hours, '');
   const reading = expect(read('three')).rejects.toThrow();
-  await vi.waitFor(() => expect(syncs()).toHaveLength(7));
+  await vi.waitFor(() => expect(syncs()).toHaveLength(11));
   await brain.stop();
   await reading;
   expect(brain.activity).toBe('off');

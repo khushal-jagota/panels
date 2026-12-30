@@ -398,7 +398,8 @@ export class MemoryService {
       },
       read: async (source) => {
         this.#require_writable();
-        await this.#track_write(brain.read(source));
+        const fallback = await this.#track_write(brain.read(source));
+        if (fallback) return fallback;
         if (/^(fireflies|circleback)-/.test(source.id) && this.reading())
           await this.#track_write(this.meetings.after_sync(source.id));
       },

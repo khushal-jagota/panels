@@ -224,6 +224,7 @@ async function check_calendars() {
   const { account_id } = account;
   await sources.change({ account_id, learns: true });
   let failure: number | null = null;
+  let denied = true;
   const archived = new Set<string>();
   const read: string[][] = [];
   sources.start(() => ({
@@ -243,6 +244,7 @@ async function check_calendars() {
     read: async ({ id, from }) => {
       if ('options' in from) {
         read.push([id, ...from.options]);
+        if (from.summary_id && denied) return 'access_denied' as const;
         if (failure && from.options.includes(holiday)) throw new ServiceRefused('refused', failure);
       }
     },
@@ -316,6 +318,11 @@ async function check_calendars() {
     '--transcript',
     'full',
   ]);
+  const shown = () => sources.view().accounts.find((a) => a.account_id === recorder.account_id);
+  expect(shown()?.summary_fallback).toBe('access_denied');
+  denied = false;
+  await wait(60);
+  expect(shown()?.summary_fallback).toBeUndefined();
   expect(await sources.archive(recorder.account_id, 'archive')).toEqual({ active: 0, archived: 2 });
   expect(archived.has(previous)).toBe(true);
   expect(sources.view().accounts[0]!.learns).toBe(false);

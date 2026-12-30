@@ -15,6 +15,11 @@ export const FIRST_OFFERED = 4;
 export const WHAT_IT_LEARNS = "Your staff learns your people, promises and plans. It only reads. All your agents can use what it learns.";
 /** What a person must know before the memory reads this service. */
 export const costOf = (service: string): string | null => service === "twitter" ? "X charges you for each post that is read." : null;
+export function summaryFallback(account: MemoryAccount): string | null {
+  if (!account.summary_fallback || account.unreadable) return null;
+  const why = account.summary_fallback === "access_denied" ? "Fireflies refused access to transcripts." : "The memory could not start the full Fireflies reader.";
+  return why + " It still reads summaries and will try transcripts again.";
+}
 export const COULD_NOT_READ = "Your staff could not read it the last time.";
 /** One meeting or conversation can fail while the others are read. */
 export function failedItems({ service, failed_items: failed }: MemoryAccount): string | null {
