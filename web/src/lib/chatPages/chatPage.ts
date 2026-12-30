@@ -21,6 +21,7 @@ export type MessagePages = {
   /** The pages that have a kept copy. An older message has none, so its links to HTML files stay links. */
   places: readonly number[];
   answered: (place: number) => boolean;
+  review?: import("../review/work").ReviewMessageWork;
 };
 export type MessagePagesOf = () => MessagePages | null;
 

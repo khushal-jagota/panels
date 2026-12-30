@@ -33,6 +33,7 @@
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots, swipeCard } from "../lib/review/deckMotion";
+  import { waitingPart, revealWork } from "../lib/review/work";
   import { earlierWaits, finishParts, partsOnPage, withNews, type PagePart, type ReviewPage } from "../lib/review/arrivals";
   import { gatherLateDrafts } from "../lib/review/lateDrafts";
   import type { SendOwner } from "../lib/conversation/ownerSend";
@@ -338,6 +339,7 @@
   });
 
   const waitingCards = $derived(cards.filter((card) => !hidden(card)));
+  const pagesLeft = $derived(waitingCards.length + (currentCard?.skipped && pass === 'new' ? 1 : 0));
   // The same oldest eligible card that chooseShown will select. Keep the proposal
   // observed across the handoff so its revision stays live and mount reuses the read.
   const nextItem = $derived.by(() => {
@@ -407,15 +409,12 @@
     return result.data;
   }
 
-  /** The newest queue in place: the summary stays, and a pass starts again. */
+  /** Refresh keeps the current page, including work skipped on another device. */
   async function refresh(): Promise<void> {
     if (refreshing) return;
     refreshing = true;
     try {
-      if (!showFinal) {
-        if (textReadFailed) await proposalReads[0]?.refetch();
-        return await startPass(pass, true);
-      }
+      if (!showFinal && textReadFailed) await proposalReads[0]?.refetch();
       returnError = null;
       await readQueue();
     } catch (error) {
@@ -526,9 +525,27 @@
     if (href) window.location.hash = href;
   }
 
-  /** No other part of the card needs the owner. In the pass over the new cards, a skipped part does not. */
-  const lastToAct = (...partIds: string[]) =>
-    cardParts.every(({ id, ended }) => partIds.includes(id) || ended || (pass === 'new' && currentCard?.skippedParts.has(id)));
+  const lastToAct = (...partIds: string[]) => !waitingPart(cardParts, partIds);
+  const drafting = new SvelteSet<string>();
+
+  // Only a removal moves the reader. A new arrival or an end on another device stays still.
+  let previous: ReviewPage | null = null;
+  $effect(() => {
+    const page = currentPage;
+    const before = previous;
+    previous = page;
+    if (!page || page.card.key !== before?.card.key || heldFile || landing) return;
+    const parts = partsOnPage(page);
+    if (!partsOnPage(before).some(old => !parts.some(part => part.id === old.id))) return;
+    const target = waitingPart(parts);
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      const part = [...screenElement?.querySelectorAll<HTMLElement>("[data-deck-part]:not([data-deck-leaving])") ?? []]
+        .find(node => node.dataset.deckPart === target.id);
+      if (part) revealWork(part);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 
   /** The owner is done with a part that ended elsewhere. Alone on the page, it makes room for the next card. */
   function leaveEnded(partId: string): void {
@@ -577,7 +594,7 @@
   /** The messages that wait on the page and that the owner saw. */
   const unreadShown = $derived(cardParts.flatMap(({ message, ended }) => message && !ended && messagesShown.has(message.id) ? [message] : []));
   const pageMenu = $derived<PageMenuEntry[]>(unreadShown.length < 2 ? []
-    : [{ id: "mark-all-read", label: "Mark all read", disabled: messageBusy || landing, run: () => messagesResolved(unreadShown, false) }]);
+    : [{ id: "mark-all-read", label: "Mark all read", disabled: messageBusy || landing || unreadShown.some(({ id }) => drafting.has(id)), run: () => messagesResolved(unreadShown, false) }]);
 
   function askResolved(partId: string): void {
     const item = currentItem;
@@ -894,6 +911,7 @@
   <ReviewMessageCard item={message} {late} ended={ended ? { label: leaveLabel(id), leave: () => leaveEnded(id) } : undefined} {embedded} {replyOnly}
     sharesDraft={sharesDraft(message)} earlierWaits={currentPage !== null && earlierWaits(currentPage, message)} kept={keptHere?.messages.some((each) => each.id === id) ?? false}
     onShown={(shownId) => { messagesShown.add(shownId); }}
+    onDraft={active => active ? drafting.add(id) : drafting.delete(id)}
     onResolved={(serverHas) => messagesResolved([message], serverHas)} onBusy={partBusyChanged}/>
 {/snippet}
 
@@ -922,7 +940,7 @@
         <ReviewDeck {deck} view={viewKey} final={showFinal}>
           {#snippet character()}
             {#if showFinal}<ReviewFinalSquare avatars={avatars.data} {finalPage} />
-            {:else if currentCard}<ReviewCount left={waitingCards.length} view={seams} />{/if}
+            {:else if currentCard}<ReviewCount left={pagesLeft} view={seams} />{/if}
           {/snippet}
           {#key coverEpoch}
           {#if showFinal}

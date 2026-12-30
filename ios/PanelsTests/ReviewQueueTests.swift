@@ -9,6 +9,20 @@ final class ReviewQueueTests: XCTestCase {
     private let chiefMessage = ReviewItem(reviewItemType: "message", title: "Chief", waitingSince: 3, conversationId: "chief", ownerKind: "chief", ownerId: "chief")
     private let ask = ReviewItem(reviewItemType: "ask", title: "Manager", waitingSince: 4, conversationId: "manager", ownerKind: "manager", ownerId: "m")
 
+    func testAnAnswerLeavesOnlyTheWorkStillDue() {
+        var work = ReviewQueue.MessageWork(forms: [1: false, 2: false])
+        XCTAssertTrue(work.waitsAfter([1]))
+        XCTAssertFalse(work.waitsAfter([1, 2]))
+        XCTAssertFalse(work.waitsAfter([]), "A blank form does not prevent Mark read")
+        XCTAssertFalse(work.waitsAfter([1], typedReply: true))
+        work.forms[2] = true
+        XCTAssertTrue(work.waitsAfter([]))
+        XCTAssertTrue(work.waitsAfter([1], typedReply: true))
+        work.draft = true
+        XCTAssertTrue(work.waitsAfter([1, 2]), "A page button must not discard a draft or recording")
+        XCTAssertFalse(work.waitsAfter([1, 2], typedReply: true))
+    }
+
     func testOneWorkerWithFourCardsCountsOnce() throws {
         let data = Data(#"""
         {"available":true,"entries":[{"kind":"ticket","id":"a","title":"Pier","recap":"Ready",
@@ -233,8 +247,7 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertNil(queue.notice)
     }
 
-    /// Risk: server-marked skips, unsent skips, summary counts, and the two passes disagree.
-    func testSkipSummaryStatesAndPasses() {
+    func testFinishingNewWorkKeepsAnEarlierSkipInView() {
         var mixed = ReviewQueue()
         var prior = ticketMessage
         prior.serverSkipped = true
@@ -242,15 +255,25 @@ final class ReviewQueueTests: XCTestCase {
         mixed.startPass(.new, in: pages)
         reconcile(&mixed, pages)
         XCTAssertEqual(mixed.page, [prior, proposal])
+        XCTAssertEqual(mixed.waitingOnPage(except: proposal.id), prior)
         mixed.resolve(proposal)
         mixed.finishExit(proposal)
         reconcile(&mixed, pages)
-        XCTAssertEqual(mixed.page, [chiefMessage], "The last new card is done")
+        XCTAssertEqual(mixed.page, [prior], "An earlier skip cannot end the open page")
+        XCTAssertEqual(mixed.revealAfterRemoval(visible: []), prior.id)
+        XCTAssertNil(mixed.revealAfterRemoval(visible: [prior.id]))
+        var completed = mixed
+        completed.resolve(prior)
+        completed.finishExit(prior)
+        reconcile(&completed, [prior, chiefMessage])
+        XCTAssertEqual(completed.page, [chiefMessage])
         mixed.startPass(.skipped, in: [prior, chiefMessage])
         reconcile(&mixed, [prior, chiefMessage])
         XCTAssertEqual(mixed.page, [prior])
+    }
 
-
+    /// Risk: server-marked skips, unsent skips, summary counts, and the two passes disagree.
+    func testSkipSummaryStatesAndPasses() {
         var queue = ReviewQueue()
         let all = [proposal, ticketMessage, chiefMessage]
         queue.startPass(.new, in: all); reconcile(&queue, all)

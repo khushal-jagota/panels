@@ -94,6 +94,7 @@ extension APIClient {
 @MainActor @Observable final class ReviewMessageDecision {
     let composer: ComposerDraft
     let pages = ChatPages()
+    var holdsDraft: Bool { pages.reviewWork(item?.messageSequence).waitsAfter([]) }
     var replyAnswers: ReplyAnswers {
         guard let api, let item, let owner = item.owner, !historical else { return .init() }
         let scope = AnswersScope(server: LocalStore.server(api.baseURL), owner: owner, reviewMessageID: item.id)
@@ -106,6 +107,7 @@ extension APIClient {
         self.composer = composer
         self.savedWork = savedWork
         self.refreshSavedWork = refreshSavedWork
+        pages.reviewComposer = composer
     }
     private func saved(_ server: String) -> [PendingWork] {
         if let savedWork { return savedWork(server) }
@@ -350,10 +352,22 @@ extension APIClient {
                 senderMessageId: messageID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: item.hasOlderMessage ? 0 : through)
             message.mode = "steer"
             answers.attach(to: &message)
-            let work = PendingWork(id: messageID, created: .now, kind: .message, owner: owner, message: message, finishedSequence: item.messageSequence)
+            let partial = pages.reviewWork(item.messageSequence).waitsAfter(Set(answers.pages.map(\.place)), typedReply: !content.isEmpty)
+            if partial {
+                message.ownerReadThroughSequence = 0
+                message.ownerFinishedSequences = []
+            }
+            let work = PendingWork(id: messageID, created: .now, kind: .message, owner: owner, message: message,
+                                   finishedSequence: partial ? nil : item.messageSequence)
             do {
                 try Outbox.shared.enqueue(work, api: api)
-                didSaveReply(messageID, revision: revision, server: server, through: through, onSave: onSave)
+                if partial {
+                    pages.readSent(server: server, conversationID: id, store: .shared)
+                    pages.revealRemainingAnswer(item.messageSequence)
+                    if revision == composer.editCount { composer.draft = ""; composer.attachments = [] }
+                } else {
+                    didSaveReply(messageID, revision: revision, server: server, through: through, onSave: onSave)
+                }
                 return true
             } catch { sendError = error.localizedDescription; return false }
         }

@@ -15,6 +15,7 @@ import {
   json_body,
   log_fault,
   SECRET,
+  too_many,
   uncount_today,
   unavailable,
 } from './common.ts';
@@ -64,8 +65,15 @@ export async function send_proof(
   // A proof that must wait counts nowhere, so the front asks the sender first.
   const full = await refused_today(services.database, now, all, own);
   if (full) return full;
+  const { waits } = services.kept;
+  const left = await waits.left(networks.near, now);
+  if (left) return unavailable(left);
+  if (!(await services.permits('sender', networks))) return too_many();
   const wait = await services.proof_wait(networks);
-  if (wait) return unavailable(wait);
+  if (wait) {
+    await waits.keep(networks.near, wait, now);
+    return unavailable(wait);
+  }
   const refused = await count_today(services.database, now, all, own);
   if (refused) return refused;
   let result: AppleAnswer;
