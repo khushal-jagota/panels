@@ -469,7 +469,10 @@ export class HomeExecutorRegistry {
         'update_machine_code',
         "Update the Ticket's machine code. It cannot bring the moved Ticket's files.",
       );
-    await endpoint.mailbox.put_command_run(request, options);
+    await endpoint.mailbox.put_command_run(
+      { ...request, memory_enabled: endpoint.runs.memory_enabled() },
+      options,
+    );
   }
   /** Stops a run, as a stop of an agent turn does. A run that already ended needs nothing. */
   async stop_command_run(machine_id: string, request: CommandRunStopRequest): Promise<void> {

@@ -119,7 +119,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     machine_id: ORIGINAL_MAC_MACHINE_ID,
     changes: new ChangeSignal(),
   });
-  const runs = new MachineRuns(database, presence, mailbox);
+  const runs = new MachineRuns(database, presence, mailbox, () => true);
   const identity = {
     protocol_version: PROTOCOL_VERSION,
     spool_format_version: SPOOL_FORMAT_VERSION,
@@ -211,6 +211,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
         kind: 'start',
         previous_manager_id: 'si_existing',
         vendor_session_cursor: 'retained-provider-session',
+        memory_enabled: true,
         manager_frame: 'Grow ferns.',
       },
     ]);

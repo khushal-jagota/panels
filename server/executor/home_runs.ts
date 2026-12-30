@@ -81,6 +81,7 @@ export class MachineRuns {
   revoked_agent_gone: (() => void) | null = null;
   readonly children = new Map<string, MachineRemoteChild>();
   private readonly database: Database;
+  readonly memory_enabled: () => boolean;
   private readonly drains = new Map<string, Drain>();
   private readonly tasks = new Set<Promise<unknown>>();
   private readonly failures = new Set<unknown>();
@@ -90,7 +91,13 @@ export class MachineRuns {
   private readonly actual_settlement: Promise<void>;
   private resolve_settlement!: () => void;
   private reject_settlement!: (error: unknown) => void;
-  constructor(database: Database, presence: MachinePresenceService, mailbox: SqliteCommandMailbox) {
+  constructor(
+    database: Database,
+    presence: MachinePresenceService,
+    mailbox: SqliteCommandMailbox,
+    memory_enabled: () => boolean = () => false,
+  ) {
+    this.memory_enabled = memory_enabled;
     this.database = database;
     this.presence = presence;
     this.mailbox = mailbox;
@@ -297,7 +304,10 @@ export class MachineRuns {
     return new MachineRemoteChild(reference, this, this.read_skill_snapshot, {
       initial_history_complete: false,
       workspace_repository_supplier: this.read_workspace_repository,
-      ticket_files_supplier: this.awaited_files,
+      ticket_files_supplier: (start) => ({
+        ...this.awaited_files(start),
+        memory_enabled: this.memory_enabled(),
+      }),
       ...options,
     });
   }

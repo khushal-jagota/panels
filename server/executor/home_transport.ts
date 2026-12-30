@@ -1,3 +1,4 @@
+import { MemoryFolder } from '../memory/folder.ts';
 import { supervisor_agent_key, supervisor_with_id } from '../managers/supervisors.ts';
 import { conversations_with_queues } from '../message_delivery/data/messages.ts';
 import type { WorkspaceStates } from './contracts.ts';
@@ -130,7 +131,13 @@ export class HomeExecutor {
       machine_id: this.machine_id,
       application_revision: this.application_revision,
     });
-    this.runs = new MachineRuns(database, this.presence, this.mailbox);
+    const folder = new MemoryFolder(options.db_path);
+    this.runs = new MachineRuns(
+      database,
+      this.presence,
+      this.mailbox,
+      () => folder.read_choices()?.enabled === true,
+    );
     const staging = new FileStaging(options.db_path, this.machine_id);
     this.inbox = new MachineInbox(new InboxStore(database, staging), clock, this.runs);
     this.catalog = new HomeCatalogRelay(database, this.runs, this.presence, this.mailbox);
