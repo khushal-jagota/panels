@@ -8,7 +8,7 @@ import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { is_record } from '../../core/records.ts';
-import { plain } from './exact_words.ts';
+import { exact_words, plain } from './exact_words.ts';
 import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
 import { clean_record } from '../secrets.ts';
@@ -27,6 +27,7 @@ import { extract_urls } from './link_safety.ts';
 import {
   expand_point_with_links,
   fetch_link,
+  fetched_urls_in_point,
   LINK_PART_CHARS,
   parse_link_only_point,
   upload_link_raw,
@@ -36,6 +37,7 @@ import {
   type LinkFetcher,
   type LinkFetchOutcome,
 } from './links.ts';
+import { one_line } from './page_parts.ts';
 import { general_slugs, GuidanceWriter, guidance_lines } from './guidance.ts';
 import {
   filing_instruction,
@@ -73,6 +75,47 @@ const last_number = (points: readonly string[]) =>
   points.reduce((last, p) => Math.max(last, Number(/^### Thing (\d+)/.exec(p)?.[1] ?? 0)), 0);
 const quotations = (point: string) =>
   [...point.matchAll(/^Their words: (".*")$/gm)].map((match) => plain(JSON.parse(match[1]!)));
+
+/** Drops waiting points that carry left-out words or links after a whole or partial left_out. */
+function point_kept_after_left_out(
+  point: string,
+  kept_by_time: ReadonlyMap<number, readonly string[]>,
+  allowed_urls: ReadonlySet<string>,
+  is_at_left_out: (at: number) => boolean,
+): boolean {
+  const link_only = parse_link_only_point(point);
+  if (link_only && !allowed_urls.has(link_only.url)) return false;
+  const embedded_urls = fetched_urls_in_point(point);
+  if (
+    embedded_urls !== null &&
+    (!embedded_urls.length || !embedded_urls.every((url) => allowed_urls.has(url)))
+  ) {
+    return false;
+  }
+  const m = /^Message time \(UTC\): (.+)$/m.exec(point);
+  if (!m?.[1]) return true;
+  const at = Math.floor(Date.parse(m[1]) / 1000);
+  if (Number.isNaN(at) || !is_at_left_out(at)) return true;
+  const kept_texts = kept_by_time.get(at);
+  if (!kept_texts?.length) return false;
+  const words_match = /^Their words: (".*")$/m.exec(point);
+  const whole_match = /^Their whole message: (".*")$/m.exec(point);
+  if (!words_match && !whole_match) return false;
+  if (words_match) {
+    const words = JSON.parse(words_match[1]!) as string;
+    if (words.trim() && exact_words(kept_texts, words) === null) return false;
+  }
+  if (whole_match) {
+    const whole = JSON.parse(whole_match[1]!) as string;
+    const kept_one_line = kept_texts.map((text) => one_line(text));
+    const segments = whole
+      .split(/ (?:\[\u2026\]|\u0000) /)
+      .map((seg) => one_line(seg.endsWith('\u2026') ? seg.slice(0, -1) : seg))
+      .filter(Boolean);
+    if (segments.some((seg) => !kept_one_line.some((text) => text.includes(seg)))) return false;
+  }
+  return true;
+}
 // Keep the full results with their provenance. The ingest gate decides what to file.
 function document_items(
   work: Work,
@@ -594,7 +637,12 @@ export class Learning {
     const waiting = kept_urls
       ? raw_waiting.filter((point) => {
           const parsed = parse_link_only_point(point);
-          return !parsed || kept_urls.has(parsed.url);
+          if (parsed && !kept_urls.has(parsed.url)) return false;
+          const embedded = fetched_urls_in_point(point);
+          if (embedded !== null && (!embedded.length || !embedded.every((u) => kept_urls.has(u)))) {
+            return false;
+          }
+          return true;
         })
       : raw_waiting;
     if (!draft) {
@@ -769,20 +817,20 @@ export class Learning {
         return this.#queue.done(work, this.#now, note);
       }
       const clean_source = clean_record(source);
-      const kept_times = new Set(clean_source.said.map((s) => s.at));
+      const kept_by_time = new Map<number, string[]>();
+      for (const s of clean_source.said) {
+        const list = kept_by_time.get(s.at) ?? [];
+        list.push(s.text);
+        kept_by_time.set(s.at, list);
+      }
       allowed_urls = new Set(clean_source.said.flatMap((s) => extract_urls(s.text)));
       const is_at_left_out = (at: number) =>
         left_out.some((one) =>
           'since' in one ? at >= one.since && at < one.until : at === one.at,
         );
-      points = raw_points.filter((point) => {
-        const link_only = parse_link_only_point(point);
-        if (link_only) return allowed_urls!.has(link_only.url);
-        const m = /^Message time \(UTC\): (.+)$/m.exec(point);
-        if (!m?.[1]) return true;
-        const at = Math.floor(Date.parse(m[1]) / 1000);
-        return Number.isNaN(at) || !is_at_left_out(at) || kept_times.has(at);
-      });
+      points = raw_points.filter((point) =>
+        point_kept_after_left_out(point, kept_by_time, allowed_urls!, is_at_left_out),
+      );
       if (!points.length) return this.#queue.filed(work, this.#now, words, []);
     }
     const remaining: string[] = [];
@@ -909,6 +957,10 @@ export class Learning {
           LINK_PART_CHARS,
           allowed_urls,
         );
+        if (!parts.length) {
+          start++;
+          continue;
+        }
         if (parts.some((p) => p.deferred_for_browser)) {
           remaining.push(point);
           deferred_for_browser = true;

@@ -1523,6 +1523,25 @@ const FETCHED_LINKS_HEADER =
 const BROWSER_RETRY_NOTE =
   'The page could not be read yet because no browser could run. File the User remark now with this address and one short line that the page could not be read yet. Regular Staff will read the link when a browser is ready and add it to the page.';
 
+/** Extracts URLs from an already-expanded continuation part, or null when the point is not expanded yet. */
+export function fetched_urls_in_point(point: string): string[] | null {
+  const idx = point.indexOf(FETCHED_LINKS_HEADER);
+  if (idx === -1) return null;
+  try {
+    const parsed: unknown = JSON.parse(point.slice(idx + FETCHED_LINKS_HEADER.length));
+    if (!Array.isArray(parsed)) return [];
+    const urls: string[] = [];
+    for (const item of parsed) {
+      if (is_record(item) && typeof item.url === 'string' && item.url.trim()) {
+        urls.push(item.url);
+      }
+    }
+    return urls;
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Expands one filing point with fetched link data.
  * Long fetched texts are never cut: they expand into sequential parts, one question after another,
@@ -1537,14 +1556,21 @@ export async function expand_point_with_links(
 ): Promise<EnrichedPoint[]> {
   const thing_n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
   // Already-expanded continuation part saved for retry after an earlier part succeeded.
-  if (point.includes(FETCHED_LINKS_HEADER)) {
+  const embedded_urls = fetched_urls_in_point(point);
+  if (embedded_urls !== null) {
+    if (
+      allowed_urls &&
+      (!embedded_urls.length || !embedded_urls.every((url) => allowed_urls.has(url)))
+    ) {
+      return [];
+    }
     return [{ point, thing_n, raws: [], own_question: true }];
   }
   // Follow-up item for a link whose User remark was already filed while no browser could run.
   const link_only = parse_link_only_point(point);
   if (link_only) {
     if (allowed_urls && !allowed_urls.has(link_only.url)) {
-      return [{ point, thing_n, raws: [] }];
+      return [];
     }
     let outcome = cache.get(link_only.url);
     if (!outcome) {
