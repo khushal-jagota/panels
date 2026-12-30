@@ -450,7 +450,10 @@ export class Brain {
       }
       await gbrain.must(['apply-migrations', '--yes']);
     }
+    if (!this.#state!.personal_pages_created || restored || goes_back || version === null)
+      await gbrain.personal_pages();
     this.#update_state({
+      personal_pages_created: true,
       gbrain_version: shipped,
       database_is_changing: false,
       ...(version === null ? { applied_settings: {} } : {}),

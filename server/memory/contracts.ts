@@ -64,6 +64,7 @@ export type MacSourceState =
 
 /** What the brain keeps for itself, with the secrets of this one database. */
 export interface BrainState {
+  readonly personal_pages_created?: boolean;
   readonly database_password: string;
   readonly gbrain_token: string | null;
   /** The login for all who are not the memory itself. GBrain saves for it only below some folders. */

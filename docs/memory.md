@@ -78,6 +78,10 @@ A matching starting hash lets the whole updated page enter while preserving earl
 
 The memory waits for active filing, makes a fresh verified backup and records the intended changes before writing pages. New work continues. Requests for memory get a short answer during the pause. A server stop pauses the load at a safe step. It does not count as a failed write. A restart continues preparation if necessary, repeats the same page requests and saves talks by note and source. After checking the saved remarks and links, one database transaction saves the completion records, exact words and result. After a failed write, the server retries once. A second failure reverses the additions automatically. If that fails, memory opens for reading only. Use **Try again** in Settings to finish recovery.
 
+## Personal pages
+
+On first start, including an existing memory or a restored copy, GBrain sets up its personal layout. The three forms live beside taste. A load of past work uses this same memory. Setup keeps existing pages. Its Codex target is an isolated folder inside the memory. It installs no hooks in agent sessions. Agents read `me/facts`, `me/voice` and `me/how-i-decide` for personal context. Examples are not facts.
+
 ## What an agent gets without a search
 
 Regular Staff asks GBrain when a message goes to an agent. The same place does this for each Worker, each Manager and The Boss, for each agent program and each machine.

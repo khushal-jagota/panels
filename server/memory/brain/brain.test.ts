@@ -44,6 +44,8 @@ case "$name $1" in
   "pg_restore --data-only") printf 'COPY t (intent, state, recovery) FROM stdin;\na\\342\\200\\250page\tcommitted\t\\\\N\n\\\\.\n' ;;
   "gbrain apply-migrations") [ ! -e "$MARKS/cut-off" ] || exit 1 ;;
   "gbrain init") mkdir -p "$GBRAIN_HOME/.gbrain"; echo "{}" > "$GBRAIN_HOME/.gbrain/config.json" ;;
+  "gbrain setup") [ "$CODEX_HOME" = "$TMPDIR/personal-setup/codex" ] || exit 1
+    echo '{"brain_layout":{"pages":[{"slug":"me/facts","action":"keep"},{"slug":"me/voice","action":"write"},{"slug":"me/how-i-decide","action":"write"}]}}' ;;
   "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
@@ -354,6 +356,13 @@ test('a new version copies the database first, and the older version gets that c
   expect(existsSync(folder.programs)).toBe(false);
   expect(existsSync(folder.database)).toBe(false);
   await run('1');
+  const setups = () =>
+    calls().filter((line) => line.startsWith('gbrain setup codex --shape personal'));
+  expect(setups()).toHaveLength(1);
+  folder.change_state({ personal_pages_created: false });
+  await run('1');
+  await run('1');
+  expect(setups()).toHaveLength(2);
   await refused('1', LATER_START_BYTES);
   const unpacked = () => readdirSync(folder.programs);
   const [first] = unpacked();

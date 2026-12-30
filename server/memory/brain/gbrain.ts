@@ -90,6 +90,35 @@ export class GBrain {
     const environment = { ...this.#environment, ...extra };
     return run_command(children, [program, ...args], environment, { signal, ...limits });
   }
+  /** Shape needs a harness target. Keep its configuration inside this memory, away from real sessions. */
+  async personal_pages(): Promise<void> {
+    const home = join(this.#access.folder.temporary, 'personal-setup');
+    await mkdir(home, { recursive: true, mode: 0o700 });
+    const result = await this.must(
+      [
+        'setup',
+        'codex',
+        '--shape',
+        'personal',
+        '--no-hooks',
+        '--no-instructions',
+        '--yes',
+        '--json',
+      ],
+      { extra: { HOME: home, CODEX_HOME: join(home, 'codex'), GBRAIN_SWEEP: '0' } },
+    );
+    const { brain_layout } = JSON.parse(result) as {
+      brain_layout: { pages: { slug: string; action: string }[] };
+    };
+    for (const slug of ['me/facts', 'me/voice', 'me/how-i-decide']) {
+      if (
+        !brain_layout.pages.some(
+          (p) => p.slug === slug && (p.action === 'write' || p.action === 'keep'),
+        )
+      )
+        throw new Error('GBrain could not prepare ' + slug);
+    }
+  }
   /** GBrain asks the model one short question, on the same way as in its own work. */
   async gets_answer(model: AgentModel): Promise<boolean> {
     const asked = ['providers', 'test', '--touchpoint', 'chat', '--model', model_name(model)];
