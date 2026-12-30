@@ -170,8 +170,10 @@ describe("the motion module", () => {
 
 it("keeps window moves and page entrances in pageMove", () => {
   const outside = Object.entries(sources).filter(([path]) => !path.includes("/lib/pageMove/"));
-  const writes = /\blocation\s*\.\s*hash\s*=(?!=)|\bhistory!?\.(?:pushState|back|forward|go|traverseTo)\s*\(|\bwindow\.location\.(?:replace|assign)\s*\(/;
-  const entrance = /\.(?:destination-pane|settings-page|review-screen|board-workspace-right)\s*\{[^{}]*\banimation(?:-name)?\s*:\s*(?!none)/;
+  const writes = /\blocation\s*\.\s*hash\s*=(?!=)|\bhistory!?\.(?:pushState|replaceState|back|forward|go|traverseTo)\s*\(|\bwindow\.location\.(?:replace|assign)\s*\(/;
+  const entrance = /\bstartViewTransition\s*\(|\b(?:screen-enter|settings-page-in|page-arrives)\b|\.(?:destination-pane|settings-page|review-screen|board-workspace-right)\s*\{[^{}]*\banimation(?:-name)?\s*:\s*(?!none)/;
+  const bypass = /\.scrollTop\s*=(?!=)|\.scrollIntoView\(/;
+  expect(outside.filter(([path, text]) => path.includes("/routes/") && bypass.test(text)).map(([path]) => path)).toEqual([]);
   for (const pattern of [writes, entrance]) {
     expect(outside.filter(([, text]) => pattern.test(text)).map(([path]) => path)).toEqual([]);
   }

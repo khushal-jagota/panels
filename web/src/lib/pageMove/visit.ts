@@ -7,3 +7,7 @@ export function visit(hash: string): void {
 export function backInWindow(): void {
   window.history.back();
 }
+
+export function replaceWindowURL(url: URL): void {
+  history.replaceState(history.state, "", url);
+}

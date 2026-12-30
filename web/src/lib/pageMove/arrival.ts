@@ -114,3 +114,14 @@ export function createArrival(page: HTMLElement, uncover: () => void) {
   }
   return { start, cancel, get pending() { return !!stop; } };
 }
+
+export async function showReviewPart(screen: HTMLElement, id: string): Promise<void> {
+  stopPlacement?.();
+  await tick();
+  if (!screen.isConnected) return;
+  const scroll = screen.querySelector("[data-deck-item]:not([data-deck-leaving]) [data-deck-scroll], [data-deck-scroll]:has([data-deck-item]:not([data-deck-leaving]))");
+  const parts = "[data-deck-part]:not([data-deck-leaving])";
+  const part = [...screen.querySelectorAll<HTMLElement>(parts)].find(each => each.dataset.deckPart === id);
+  if (scroll && part) scroll.scrollTop = part === part.parentElement?.querySelector(parts) ? 0
+    : scroll.scrollTop + part.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 16;
+}

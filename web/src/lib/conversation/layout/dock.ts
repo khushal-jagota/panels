@@ -2,7 +2,7 @@ import { conversationMotion } from '../surfaceMotion';
 import { observeVisibleViewport, visibleViewport } from '../../keyboardViewport';
 import { visibleHostBounds } from './geometry';
 import { phonePlace } from '../../pageMove/travel.svelte';
-import { layoutChangesJump } from '../../artifactViewer.svelte';
+import { layoutChangesJump } from '../../pageMove/artifactViewer.svelte';
 
 /** The dock fires this on its host when `data-conversation-dock-transition` is removed, so a
  *  conversation that held work for the open wakes once, with the final geometry in place. */

@@ -1,5 +1,5 @@
 import type { TransitionConfig } from "svelte/transition";
-import { viewerFades } from "../artifactViewer.svelte";
+import { viewerFades } from "../pageMove/artifactViewer.svelte";
 import { tick } from "svelte";
 import type { Moved } from "../phone/drag";
 import { move, release, valueNow } from "../motion/engine";
