@@ -2,7 +2,6 @@ import { agent_commands } from '../skills/agent_text.ts';
 import { mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
-import { self_improving_staff_is_shown } from '../memory/shown.ts';
 import { starter_rules } from './starter_files.ts';
 
 export const LOGS_DIRECTORY = 'logs';
@@ -18,9 +17,16 @@ export function instruction_files(): string {
     .join(' and ');
 }
 
-export function agent_home_text(role: AgentHomeRole, mac?: boolean, staff = false): string {
+export function agent_home_text(
+  role: AgentHomeRole,
+  mac?: boolean,
+  staff = false,
+  memory_enabled = false,
+): string {
   const template =
-    role === 'worker' ? worker_home_text(mac) : supervisor_home_text(SUPERVISOR_PARTS[role]);
+    role === 'worker'
+      ? worker_home_text(mac, memory_enabled)
+      : supervisor_home_text(SUPERVISOR_PARTS[role], memory_enabled);
   return agent_commands(template, staff);
 }
 
@@ -68,7 +74,7 @@ You can make the page that the User sees when nothing waits for them: \`panels r
   },
 };
 
-function supervisor_home_text(parts: SupervisorParts): string {
+function supervisor_home_text(parts: SupervisorParts, memory_enabled: boolean): string {
   return `# Your home
 
 ${parts.who}
@@ -92,10 +98,10 @@ Your chat text, your commands and this folder do not reach the User. The \`panel
 ## Where things go
 
 ${parts.folders}
-${parts.more}${asks_for_problems(manager_section)}`;
+${parts.more}${memory_enabled ? '' : '\n' + retired_manager_section}`;
 }
 
-function worker_home_text(mac = process.platform === 'darwin'): string {
+function worker_home_text(mac = process.platform === 'darwin', memory_enabled: boolean): string {
   const zsh = mac
     ? `
 
@@ -112,7 +118,7 @@ After a summary of your conversation, read again: the skills \`panels\` and \`pa
 ## Pull requests
 
 If your Ticket has a starting branch, target it, unless the Ticket names another target.
-${asks_for_problems(worker_section('Regular Staff'))}
+${memory_enabled ? '' : '\n' + worker_section('Regular Staff')}
 ## Build output
 
 Put build output in \`build-cache/\`, for example \`xcodebuild -derivedDataPath build-cache/DerivedData\`. Keep only output there that you can build again, because Regular Staff can clear it. Build output that the repository reads in place, such as \`web/dist\`, stays in the worktree. Never link a worktree path into \`TMPDIR\`. Never put build output in \`artifacts/\`, because Regular Staff sends all of it to the home server.${zsh}
@@ -126,16 +132,13 @@ const bullets = `- Keep one Markdown file for each kind of problem. Give the fil
 `;
 const problem =
   'A problem is anything that went badly: a tool that failed, an instruction that was wrong or not clear, work that you had to do again, or time that you lost.';
-const manager_section = `## logs/\n\nWrite each problem in \`logs/\` the moment that it happens, so that it can be found and fixed later. ${problem}\n\n${bullets}`;
+export const retired_manager_section = `## logs/\n\nWrite each problem in \`logs/\` the moment that it happens, so that it can be found and fixed later. ${problem}\n\n${bullets}`;
 const worker_section = (name: string) =>
   `## logs/\n\nWrite down problems in \`logs/\`, so that they can be found and fixed later. ${problem}\n\n${bullets}\n${name} keeps \`logs/\` when it cleans up the rest of this home.\n`;
-/** The memory reads the finished work, so with it no agent writes lists of problems. */
-const asks_for_problems = (section: string): string =>
-  self_improving_staff_is_shown() ? '' : `\n${section}`;
 const RETIRED_SECTIONS = [
   worker_section('Regular Staff'),
   worker_section('Panels'),
-  manager_section,
+  retired_manager_section,
 ];
 async function remove_retired_sections(path: string): Promise<void> {
   const file = await realpath(path);
@@ -196,10 +199,10 @@ export async function prepare_agent_home(
   role: AgentHomeRole,
   mac?: boolean,
   staff = false,
+  memory_enabled = false,
 ): Promise<void> {
-  const is_shown = self_improving_staff_is_shown();
   // Regular Staff writes its record of the checkouts of a Ticket in `logs/`.
-  if (role === 'worker' || !is_shown)
+  if (role === 'worker' || !memory_enabled)
     await mkdir(join(folder, LOGS_DIRECTORY), { recursive: true });
   if (role !== 'worker') {
     const rules = join(folder, RULES_DIRECTORY);
@@ -210,11 +213,10 @@ export async function prepare_agent_home(
       for (const [name, rule] of Object.entries(starter_rules(role)))
         await write_when_missing(join(rules, name), rule);
   }
-  const text = agent_home_text(role, mac, staff);
+  const text = agent_home_text(role, mac, staff, memory_enabled);
   for (const name of instruction_file_names()) {
     const file = join(folder, name);
-    // This cannot be taken back, so a home keeps the section until the memory is there.
-    if (!(await write_when_missing(file, text)) && is_shown)
+    if (!(await write_when_missing(file, text)) && memory_enabled)
       await remove_retired_sections(file).catch((error: unknown) =>
         console.warn(`Cannot take the old section out of ${file}`, error),
       );

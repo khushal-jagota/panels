@@ -21,7 +21,8 @@ export function proposalNote(ticketId: string, proposal: PendingTicketProposal) 
 /** The words and files that the owner put under one version of a proposal move to another version. */
 export function moveNote(ticketId: string, from: PendingTicketProposal, to: PendingTicketProposal): void {
   const old = proposalNote(ticketId, from), next = proposalNote(ticketId, to);
-  if (old.text) {
+  // A change to the review plan gives the same content a new proposal ID, and both share one note.
+  if (old.text && proposalNoteKey(ticketId, from) !== proposalNoteKey(ticketId, to)) {
     next.text = [next.text, old.text].filter(Boolean).join("\n\n");
     old.text = "";
   }

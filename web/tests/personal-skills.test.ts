@@ -10,12 +10,16 @@ it("a late preview cannot change the text or the version selected for replacemen
   const skill = { name: "notes", description: "Summarize", files: [], agents: ["Codex"] };
   const laptop = { ...skill, machine_id: "one", id: "a", computer: "Laptop", revision: "first" };
   const desk = { ...skill, machine_id: "two", id: "b", computer: "Desk", revision: "second" };
-  const saved = { ...skill, text: "Old", body: "Old", revision: "old", computer: "Home" };
+  const saved = { ...skill, revision: "old", computer: "Home" };
   const choices = skillChoices({ mine: [saved], found: [laptop, desk, { ...desk, revision: "old" }], away: [] });
   expect(choices).toHaveLength(1);
   const choice = choices[0]!;
   expect(choice.versions).toEqual([laptop, desk]);
   expect(choice.simple).toBe(false);
+  vi.mocked(fetchJson).mockResolvedValueOnce({ text: "Saved text" });
+  await choice.show(saved);
+  expect(fetchJson).toHaveBeenLastCalledWith("/api/personal-skills/saved/notes?revision=old");
+  expect(choice.text).toBe("Saved text");
   let reply!: (result: { text: string }) => void;
   vi.mocked(fetchJson).mockReturnValueOnce(new Promise(resolve => { reply = resolve; })).mockResolvedValueOnce({ text: "From Desk" });
   const slow = choice.show(laptop);

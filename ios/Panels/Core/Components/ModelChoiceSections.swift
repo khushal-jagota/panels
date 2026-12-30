@@ -51,9 +51,11 @@ struct ModelChoiceSections: View {
     var locked = false
     /// The rows that a locked conversation can still take: the other accounts of its program.
     var unlockedProgram: String?
+    /// Only a confirmed sign-in can take over an open conversation.
+    var switchingFrom: String?
     /// The conversation lost its account, so the rows show also with one account left.
     var needsAccount = false
-    /// Said below the list, when the pick is only for the next conversation.
+    /// When the chosen account will be used.
     var note: String?
     var useTitle: String?
     /// A Worker type has no account of its own.
@@ -66,11 +68,19 @@ struct ModelChoiceSections: View {
     private var backends: [TicketBackend] { catalog.value?.pickerChoices(saved: saved, byAccount: byAccount, worker: worker, drivers: store.pickerDrivers) ?? [] }
     private var listsAccounts: Bool { needsAccount || backends.contains { $0.account != nil } }
 
-    private func pick(_ row: String) { picks.selectBackend(row, in: backends); Haptics.play(.selection) }
+    private func pick(_ row: String) {
+        picks.selectBackend(row, in: backends, keepingModel: switchingFrom != nil)
+        Haptics.play(.selection)
+    }
+
+    private func needsSignIn(_ entry: TicketBackend) -> Bool {
+        guard let switchingFrom, entry.backendKey == unlockedProgram, (entry.account?.accountId ?? entry.backendKey) != switchingFrom else { return false }
+        return entry.readiness?.login.state != "signed_in"
+    }
 
     private func accountRow(_ entry: TicketBackend) -> some View {
-        let refused = entry.account.flatMap { _ in entry.accountRefusal(machine: machine) }
-        let off = !entry.selectable || (locked && entry.backendKey != unlockedProgram && entry.id != picks.backend)
+        let refused = entry.accountRefusal(machine: machine) ?? (needsSignIn(entry) ? "Sign-in not confirmed on \(machine)" : nil)
+        let off = refused != nil || (locked && entry.backendKey != unlockedProgram && entry.id != picks.backend)
         return Button { pick(entry.id) } label: {
             HStack(spacing: RegularStaffTheme.Space.md) {
                 ConversationBackendMark(backend: entry.backendKey).accessibilityLabel(entry.label(in: store.drivers))
@@ -147,7 +157,7 @@ struct ModelChoiceSections: View {
         if let saveError { Text(saveError).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error).accessibilityIdentifier("sheet-error") }
         Button { if let selected { use(selected) } } label: {
             Text(useTitle ?? "Use \(choice?.name ?? "model")\(picks.effort.isEmpty ? "" : ", " + picks.effort)").frame(maxWidth: .infinity, minHeight: 44)
-        }.listRowBackground(RegularStaffTheme.accent).foregroundStyle(RegularStaffTheme.ink).disabled(!picks.usable(in: selected) || !canUse)
+        }.listRowBackground(RegularStaffTheme.accent).foregroundStyle(RegularStaffTheme.ink).disabled(!picks.usable(in: selected) || !canUse || selected.map(needsSignIn) == true)
             .accessibilityIdentifier("model-use")
     }
 }

@@ -1,10 +1,14 @@
-import type { FoundSkill, PersonalSkills, SavedSkill } from "../../../server/skills/personal_contracts";
+import type { FoundSkill, PersonalSkills, SavedSkill, SavedSkillSummary } from "../../../server/skills/personal_contracts";
 import { fetchJson } from "./api";
 import { mutateJson } from "./mutate";
 import { errorMessage } from "./ui";
 
 export function readSkills(machineId: string | null = null) {
   return fetchJson<PersonalSkills>("/api/personal-skills" + (machineId ? `?machine_id=${encodeURIComponent(machineId)}` : ""));
+}
+
+export function readSavedSkill(item: SavedSkillSummary) {
+  return fetchJson<SavedSkill>(`/api/personal-skills/saved/${encodeURIComponent(item.name)}?revision=${encodeURIComponent(item.revision)}`);
 }
 
 export function source(skill: FoundSkill) {
@@ -31,7 +35,7 @@ function address({ machine_id, id, revision }: FoundSkill) {
 }
 
 export class SkillChoice {
-  shown: FoundSkill | SavedSkill;
+  shown: FoundSkill | SavedSkillSummary;
   text = $state<string | undefined>();
   problem = $state<string | null>(null);
   picked = $state(false);
@@ -39,7 +43,7 @@ export class SkillChoice {
   copying = $state(false);
   copied = $state(false);
 
-  constructor(readonly name: string, readonly versions: FoundSkill[], readonly saved?: SavedSkill) {
+  constructor(readonly name: string, readonly versions: FoundSkill[], readonly saved?: SavedSkillSummary) {
     this.shown = $state.raw(versions[0]!);
   }
 
@@ -55,11 +59,10 @@ export class SkillChoice {
     }
     if (this.reading || this.text !== undefined) return;
     this.problem = null;
-    if ("text" in item) { this.text = item.text; return; }
-    if (item.error) { this.problem = item.error; return; }
+    if ("id" in item && item.error) { this.problem = item.error; return; }
     this.reading = true;
     try {
-      const result = await fetchJson<{ text: string }>("/api/personal-skills/preview", { method: "POST", body: address(item) });
+      const result = "id" in item ? await fetchJson<{ text: string }>("/api/personal-skills/preview", { method: "POST", body: address(item) }) : await readSavedSkill(item);
       if (item === this.shown) this.text = result.text;
     } catch (cause) {
       if (item === this.shown) this.problem = errorMessage(cause);

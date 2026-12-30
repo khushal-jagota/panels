@@ -12,3 +12,12 @@ export function readable_tool_call_detail(
   // Null is an answer, so no `??`.
   return hook === undefined ? detail : hook(detail);
 }
+
+// Stop at the preview boundary instead of allocating an array of the entire expanded result.
+export function tool_preview(detail: string, limit: number): string {
+  if (detail.length <= limit) return detail;
+  let end = 0;
+  for (let n = 0; n < limit && end < detail.length; n++)
+    end += detail.codePointAt(end)! > 0xffff ? 2 : 1;
+  return detail.slice(0, end);
+}

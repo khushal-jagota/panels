@@ -177,6 +177,30 @@ export class MachineHttpClient {
       )
     ).status;
   }
+  async skill_part(key: string, offset: number, signal: AbortSignal) {
+    const reply = await this.json({
+      loop: 'downloads',
+      method: 'GET',
+      path: '/api/executor/skills/' + key + '/' + offset,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return reply.body;
+  }
+  async send_skills(id: string, bytes: Buffer, signal: AbortSignal) {
+    for (let offset = 0; offset < bytes.length; offset += settings.MAX_ENVELOPE_BYTES) {
+      const reply = await this.json({
+        loop: 'downloads',
+        method: 'PUT',
+        path: '/api/executor/skills/' + encodeURIComponent(id) + '/' + offset,
+        body: bytes.subarray(offset, offset + settings.MAX_ENVELOPE_BYTES),
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      });
+      if (reply.status !== 204) throw http_error(reply.status, reply.body);
+    }
+  }
   async lease(request: LeaseRequest, signal?: AbortSignal) {
     const reply = await this.json({
       loop: 'lease',

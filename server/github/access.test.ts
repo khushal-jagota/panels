@@ -18,6 +18,8 @@ import { delete_account } from '../connections/accounts/data.ts';
 import { HomeGitHubAccess } from './access.ts';
 import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
 import { branch_heads } from './branches.ts';
+import { stored_zip } from '../tests/stored_zip.ts';
+import { preview_import } from '../skills/import_skill.ts';
 import { GitHubClient } from './client.ts';
 import { HomeGitHub } from './compose.ts';
 import * as data from './data.ts';
@@ -74,8 +76,12 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
   let heard: Heard | undefined;
   /** What GitHub answers to the next request. */
   let status = 200;
+  const call = vi.fn<GitHubClient['call']>();
+  const download_archive = vi.fn<GitHubClient['download_archive']>();
   const runtime = {
     client: {
+      call,
+      download_archive,
       access: async (login: string, repository: string) =>
         opens.get(`${login} ${repository.toLowerCase()}`) ?? null,
       repository_of_id: async (_login: string, id: string) =>
@@ -150,11 +156,37 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
     if (made.refusal) return made.refusal.message;
     return made.authorization?.replace(/^\w+ /, '') ?? null;
   };
-  return { db, access, asked, sign_ins, opens, decide, login };
+  return { db, access, asked, sign_ins, opens, decide, login, call, download_archive };
 }
 
 test('the account follows the repository, then access, then the Project, and a named account wins', async () => {
-  const { db, access, asked, login, opens } = start();
+  const { db, access, asked, login, opens, call, download_archive } = start();
+  const link = 'https://github.com/acorn-books/shop/blob/main/notes/SKILL.md';
+  const text = '---\nname: notes\ndescription: Write notes\n---\nRead the agenda.';
+  const archive = stored_zip(
+    {
+      'shop-main/notes/SKILL.md': text,
+      'shop-main/notes/run.sh': 'echo notes',
+      'shop-main/notes/link': 'outside',
+      'shop-main/other/SKILL.md': text,
+    },
+    { 'shop-main/notes/run.sh': 0o100755, 'shop-main/notes/link': 0o120777 },
+  );
+  const signed = 'https://codeload.github.com/acorn-books/shop/legacy.zip/main?token=invented';
+  call.mockImplementation(async (login) =>
+    login === 'two'
+      ? { status: 302, text: '', headers: { location: signed } }
+      : { status: 404, text: '', headers: {} },
+  );
+  download_archive.mockImplementation(async (location) =>
+    location === signed
+      ? { status: 200, stream: Readable.from([archive]) }
+      : { status: 404, stream: null },
+  );
+  const preview = () => preview_import(db, access, { link });
+  await expect(preview()).rejects.toThrow('connect a GitHub account');
+  expect(call).not.toHaveBeenCalled();
+  download_archive.mockClear();
   account(db, 'one', 'mira', 'active', 1);
   account(db, 'two', 'sam', 'active', 2);
   expect(await login(agent, api('GET', '/user'))).toBe('one');
@@ -233,6 +265,12 @@ test('the account follows the repository, then access, then the Project, and a n
   // The home reads the branches of a lost machine in the same way, and never with another login.
   const heads = () => access.branch_heads('acorn-books/shop', ['ticket/']);
   expect(await heads()).toEqual(new Map([['ticket/one', 'two']]));
+  // A private skill must use the same account as the branch reader and stay in the chosen folder.
+  expect(await preview()).toMatchObject([
+    { text, skipped: ['link (link)'], attachments: [{ path: 'run.sh', executable: true }] },
+  ]);
+  expect(call.mock.calls).toEqual([['two', { path: '/repos/acorn-books/shop/zipball/main' }]]);
+  expect(download_archive.mock.calls).toEqual([[signed]]);
   // The parts that have only the database reach the same reader.
   new HomeGitHub({ child_processes: {} as never, home_machine: () => null }).connect(
     db,
@@ -250,6 +288,7 @@ test('the account follows the repository, then access, then the Project, and a n
     await login(agent, api('POST', '/repos/acorn-books/shop/issues', { title: 'x' })),
   ).toContain('signed out');
   expect(await heads()).toBeNull();
+  await expect(preview()).rejects.toThrow('connect a GitHub account');
   expect(await author()).toBeNull();
 });
 
