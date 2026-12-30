@@ -323,6 +323,7 @@ export class MemorySources {
         const fallback = await reading.read({
           id,
           from: { options, environment, summary_id: source_id(service, person) },
+          still_learns: () => this.still_learns(account_id, person),
         });
         database.write((tx) => {
           const saved = data.read_source(tx, account_id);
@@ -432,8 +433,10 @@ export class MemorySources {
     const save = async (part: ReadPart): Promise<boolean> => {
       const { pages, last_read } = part;
       this.unsaved.set(id, part);
-      if (pages.length) {
-        await reading.read({ id, from: { pages } });
+      // Without a new meeting, an earlier one can still wait to be filed.
+      if (pages.length || service === 'circleback') {
+        const still_learns = () => this.still_learns(account_id, person);
+        await reading.read({ id, from: { pages }, still_learns });
         // A long reading that is cut again and again still gets on.
         this.failures.delete(id);
       }
@@ -514,6 +517,11 @@ export class MemorySources {
   }
   private learns(sql: ReadSql, account_id: string): boolean {
     return this.runtime.connections.permissions.built_in_is_approved(sql, account_id, MEMORY);
+  }
+  private still_learns(account_id: string, person: string | null): boolean {
+    return this.runtime.database.read(
+      (sql) => this.learns(sql, account_id) && data.read_source(sql, account_id).person === person,
+    );
   }
   private shown(
     sql: ReadSql,

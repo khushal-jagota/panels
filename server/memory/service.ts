@@ -400,8 +400,12 @@ export class MemoryService {
         this.#require_writable();
         const fallback = await this.#track_write(brain.read(source));
         if (fallback) return fallback;
-        if (/^(fireflies|circleback)-/.test(source.id) && this.reading())
-          await this.#track_write(this.meetings.after_sync(source.id));
+        const still_learns = () =>
+          this.reading() !== null &&
+          !brain.is_archived(source.id) &&
+          (source.still_learns?.() ?? true);
+        if (/^(fireflies|circleback)-/.test(source.id))
+          await this.#track_write(this.meetings.after_sync(source.id, still_learns));
       },
     };
   }

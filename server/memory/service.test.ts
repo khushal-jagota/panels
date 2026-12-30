@@ -58,6 +58,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       stop: async () => void (activity = 'off'),
       night,
       read: synced,
+      is_archived: () => false,
       claims: () => claims_read,
       judge: async ({ id }: { id: number }) => {
         if (id === 8) throw new Error('no answer');
@@ -587,6 +588,9 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   const unclear = { quote: 'Sam: Tomorrow.', question: 'Which Sam promised the sample?' };
   const waiting = { question: 'Whose call was this?', waiting_for: ['Sam Red'] };
   let blocked = false;
+  let learns = true;
+  let pause_after: string | undefined;
+  let second_meeting = false;
   let changed: string[] = [];
   let transcript = '## Summary\nWaiting for the transcript';
   let revision = 'waiting';
@@ -630,7 +634,12 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       return ok(
         data.updated_after === revision
           ? []
-          : [{ slug, source_id: source, updated_at_iso: revision }],
+          : [
+              { slug, source_id: source, updated_at_iso: revision },
+              ...(second_meeting
+                ? [{ slug: slug + '-2', source_id: source, updated_at_iso: revision + '-2' }]
+                : []),
+            ],
       );
     }
     if (op === 'get_page') {
@@ -655,11 +664,13 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       if (data.slug === sidecar) return { ...ok({ code: 'write_pending' }), is_error: true };
     }
     writes.push(op);
+    if (pause_after && data.slug === pause_after) learns = false;
     return ok(op === 'add_link' ? { status: 'ok' } : { state: 'committed' });
   });
   const agent = vi
     .spyOn(memory, 'run_agent')
-    .mockImplementation(async ({ use, text, commands, size }) => {
+    .mockImplementation(async ({ use: given, text, commands, size }) => {
+      const use = given!;
       expect(size).toBe('large');
       expect(text).toContain('skills/meeting-ingestion/hardening.md');
       expect(text).toContain('Who sends the sample?');
@@ -672,7 +683,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
         expect(text).toContain('"existing_meeting":"' + meeting + '"');
         expect(text).toContain('"recording_id":"FF-47"');
       }
-      if (!use) {
+      if (!commands!.includes('put_page')) {
         expect(commands).not.toContain('put_page');
         if (blocked) return answer(waiting);
         return answer({
@@ -696,6 +707,14 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
           slug: meeting,
           content: pages.get(meeting) + ' [[' + sidecar + ']]',
         });
+        for (const entity of entities)
+          if (!pages.has(entity)) {
+            await use('put_page', {
+              slug: entity,
+              content: transcript + ' at [[' + meeting + ']]',
+            });
+            await use('add_link', { from: meeting, to: entity });
+          }
         return answer({ verified: true, report: 'V6 passed' });
       }
       const pending = await use('put_page', { slug: sidecar, content: transcript });
@@ -731,6 +750,7 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       from: {
         pages: [{ slug, title: 'Quartz', date: '2026-03-04', type: 'meeting', text: transcript }],
       },
+      still_learns: () => learns,
     });
   };
   await sync();
@@ -784,6 +804,30 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
   expect(draft()).toBeUndefined();
   expect(pages.get(meeting)).toContain('Sam: The door password is');
   expect([...pages.values()].join()).not.toContain(password);
+  // The switch goes off during the filing of the first of two meetings.
+  revision = 'paused';
+  transcript = '## Transcript\nMira: We chose blue. Who sends the sample?';
+  second_meeting = true;
+  pages.clear();
+  writes.length = 0;
+  agent.mockClear();
+  pause_after = meeting;
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(2);
+  // The transcript and the meeting are saved. The next write, for the first person, is refused.
+  expect(writes).toEqual(['get_write_request', 'put_page']);
+  expect([...pages.keys()]).toEqual([sidecar, meeting]);
+  expect(draft()).toBeDefined();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(2);
+  pause_after = undefined;
+  learns = true;
+  second_meeting = false;
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(3);
+  expect(writes.length).toBeGreaterThan(1);
+  expect(draft()).toBeUndefined();
   // The summary and the renamed full recording have the same provider ID.
   source = 'fireflies-old';
   slug = 'meetings/2026-03-04-quartz-summary';

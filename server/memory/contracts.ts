@@ -294,6 +294,8 @@ export interface OutsideSource {
         readonly environment: Readonly<Record<string, string>>;
       }
     | { readonly pages: readonly OutsidePage[] };
+  /** False when the person turned the account off, or another person signed in, during a reading. */
+  readonly still_learns?: () => boolean;
 }
 export interface SourceArchive {
   hidden(id: string): boolean;

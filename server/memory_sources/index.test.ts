@@ -23,7 +23,7 @@ const START = Date.parse('2026-12-24T12:00:00Z') / 1000;
 type Answers = (tool: string | null, input: Record<string, unknown>) => unknown;
 const TOOLS = [
   ...['list_calls', 'list_contacts', 'list_conversations', 'list_messages'],
-  ...['list_phone_numbers', 'user_lookup_me'],
+  ...['list_phone_numbers', 'user_lookup_me', 'list_meetings'],
 ].map((name) => ({ name, description: name, operationType: 'read', inputSchema: {} }));
 /** Answers as the connector does. */
 function invented_connector(answers: Answers) {
@@ -207,7 +207,9 @@ async function check_calendars() {
   const holiday = 'en.uk#holiday@group.v.calendar.google.com';
   const shared = { id: 'team@northwind.example', summary: 'Team' };
   const items = [{ id: holiday, summary: 'Holidays' }];
-  const { sources, connect, wait } = home((_, { endpoint, query }) => {
+  let still_learns: OutsideSource['still_learns'];
+  const { sources, connect, wait } = home((tool, { endpoint, query }) => {
+    if (tool === 'list_meetings') return { meetings: [] };
     if (endpoint !== '/users/me/calendarList') throw new Error('Unexpected request');
     const page = (query as Record<string, string>).pageToken
       ? { items }
@@ -241,7 +243,8 @@ async function check_calendars() {
       },
     },
     time_zone: 'UTC',
-    read: async ({ id, from }) => {
+    read: async ({ id, from, still_learns: asks }) => {
+      still_learns = asks;
       if ('options' in from) {
         read.push([id, ...from.options]);
         if (from.summary_id && denied) return 'access_denied' as const;
@@ -323,7 +326,17 @@ async function check_calendars() {
   denied = false;
   await wait(60);
   expect(shown()?.summary_fallback).toBeUndefined();
+  expect(still_learns!()).toBe(true);
   expect(await sources.archive(recorder.account_id, 'archive')).toEqual({ active: 0, archived: 2 });
+  expect(still_learns!()).toBe(false);
+  // Without a new meeting, an earlier one can still wait to be filed.
+  still_learns = undefined;
+  const { account_id: notes } = await connect('circleback', 'Quartz');
+  await sources.change({ account_id: notes, learns: true });
+  await wait(1);
+  expect(still_learns!()).toBe(true);
+  await sources.change({ account_id: notes, learns: false });
+  expect(still_learns!()).toBe(false);
   expect(archived.has(previous)).toBe(true);
   expect(sources.view().accounts[0]!.learns).toBe(false);
   await app.close();
