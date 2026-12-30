@@ -82,6 +82,7 @@ export type ConversationStateFacts = {
   waitingOnPage?: 'approval' | null;
   workerSetup: boolean;
   firstCopy?: boolean;
+  waitingForSkills?: boolean;
   /** The Ticket's stage runs its command, and the Worker has no part in it. */
   runningCommand?: boolean;
   elapsed: string | null;
@@ -105,7 +106,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.activity === 'background' && facts.waitingForChecks) return { state: 'working', text: WAITING_FOR_CHECKS, mark: 'spinner' };
   if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
   if (facts.runningCommand) return { state: 'running-command', text: 'Running command', mark: 'spinner' };
-  if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: facts.firstCopy ? FIRST_COPY : 'Setting up', mark: 'spinner' };
+  if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: facts.waitingForSkills ? 'Waiting for skills' : facts.firstCopy ? FIRST_COPY : 'Setting up', mark: 'spinner' };
   if (facts.interrupted) return { state: 'interrupted', text: 'Stopped', mark: 'stop' };
   return { state: 'idle', text: '', mark: null };
 }

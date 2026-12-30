@@ -76,8 +76,8 @@ export function setup(
   });
   const core = new SqliteProcessConversationSystem({
     store,
-    delivery_model_refusal: (backend, model, conversation_id) =>
-      new BackendStateStore(database).delivery_model_refusal(backend, model, conversation_id),
+    delivery_model_refusal: (...args) =>
+      new BackendStateStore(database).delivery_model_refusal(...args),
     execution_refusal: (id) =>
       database.read((sql) =>
         conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),

@@ -109,8 +109,8 @@ struct ConversationTailWaits {
         heldPrompts = []; pendingMessages = []; seenInQueue = []; machineWaitingReason = nil; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; settledSequences = [:]; newestPageStart = nil
         outgoingAttachments = [:]
-        backendKey = nil; accountID = nil; selectedModel = nil; reasoningEffort = nil
-        runningModel = nil; runningEffort = nil
+        backendKey = nil; pickedAccountID = nil; selectedModel = nil; reasoningEffort = nil
+        runningModel = nil; runningEffort = nil; runningAccountID = nil
         syncOutbox()
     }
 
@@ -431,7 +431,9 @@ struct ConversationTailWaits {
         defer {
             if outgoingPreparationID == identity { outgoingPreparationID = nil; preparingOutgoingID = nil }
         }
-        guard let next = await outbox.retry(id, api: api, imageWorkStarted: composer.imageWorkStarted),
+        let original = outbox.work(LocalStore.server(api.baseURL), id: id)?.message
+        let switchTo = original?.conversationId == conversationID ? pickedAccountID : nil
+        guard let next = await outbox.retry(id, api: api, switchTo: switchTo, imageWorkStarted: composer.imageWorkStarted),
               generation == composer.generation,
               outbox.work(LocalStore.server(api.baseURL), id: next)?.rejectedPhotoDraft?.id == composer.draftKey else { return }
         if composer.editCount == revision { composer.reloadDraft() }
@@ -782,7 +784,8 @@ struct ConversationTailWaits {
     var preparingPhoto: Bool { composer.preparingPhoto || preparingOutgoingID != nil }
     var deliveryMode = "steer"
     var effectiveDeliveryMode: String {
-        !pendingRequests.isEmpty && deliveryMode == "steer" ? "queue" : deliveryMode
+        if switchingAccount && lastKnownStatus?.turnRunning == true { return "queue" }
+        return !pendingRequests.isEmpty && deliveryMode == "steer" ? "queue" : deliveryMode
     }
     /// The message whose menu asked for a new conversation. The page asks the User first.
     var newConversationFor: String?
@@ -809,6 +812,10 @@ struct ConversationTailWaits {
     func switchLine(for held: ConversationConfiguration.HeldPrompt, in backend: TicketBackend?) -> String? {
         guard lastKnownStatus?.turnRunning == true, let change = held.selectionChange else { return nil }
         let name = ConversationItemPresentation.runValuesName(model: change.model, effort: change.reasoningEffort, in: backend)
+        if let account = change.accountId {
+            let label = backend?.accounts?.first { $0.accountId == account }?.name ?? "the selected account"
+            return "Switches to \(label) · \(name) when this turn ends"
+        }
         return "Switches to \(name) when this turn ends"
     }
     func offersQueueChange(_ change: ConversationQueueChange, changing: Bool) -> Bool {
@@ -816,8 +823,15 @@ struct ConversationTailWaits {
     }
     private var outgoingAttachments: [String: [ConversationSend.Piece]] = [:]
     var backendKey: String?
-    /// The account of this conversation, or the one that a new conversation starts on.
-    var accountID: String?
+    /// The account shown in the composer. A refresh must keep a choice that has not run yet.
+    private var pickedAccountID: String?
+    private(set) var runningAccountID: String?
+    var accountID: String? { pickedAccountID ?? runningAccountID }
+    var switchingAccount: Bool { conversationID != nil && accountID != runningAccountID }
+    func canSwitchAccount(in drivers: DriverCatalog?) -> Bool {
+        guard conversationID != nil, runningAccountID != nil, let backendKey else { return false }
+        return drivers?.driver(backendKey)?.offersAddAccount == true
+    }
     var selectedModel: String?
     var reasoningEffort: String?
     // The server holds a message that names a different model until a new turn, so only a real
@@ -828,15 +842,16 @@ struct ConversationTailWaits {
     func choose(_ choice: ModelChoice, on card: TicketBackend, account: String? = nil) {
         if card.backendKey != backendKey || !card.keeps(selectedModel, picked: choice.model) { selectedModel = choice.model }
         backendKey = card.backendKey
-        if conversationID == nil { accountID = account }
+        if conversationID == nil || account != nil { pickedAccountID = account }
         reasoningEffort = choice.effort.isEmpty ? nil : choice.effort
     }
     private func configureIntent(_ message: inout ConversationSend) {
         message.mode = effectiveDeliveryMode
-        message.backendKey = conversationID == nil ? backendKey : nil
-        message.accountId = conversationID == nil ? accountID : nil
-        message.model = conversationID == nil || selectedModel != runningModel ? selectedModel : nil
-        let effortChanged = conversationID == nil || reasoningEffort != runningEffort
+        let namesAccount = conversationID == nil || switchingAccount
+        message.backendKey = namesAccount ? backendKey : nil
+        message.accountId = namesAccount ? accountID : nil
+        message.model = namesAccount || selectedModel != runningModel ? selectedModel : nil
+        let effortChanged = namesAccount || reasoningEffort != runningEffort
         message.reasoningEffort = effortChanged ? reasoningEffort : nil
         message.reasoningEffortIsSet = effortChanged
     }
@@ -1075,7 +1090,8 @@ struct ConversationTailWaits {
             selectedModel = configuration.model
             reasoningEffort = configuration.reasoningEffort
         }
-        accountID = configuration.accountId
+        if !switchingAccount || pickedAccountID == configuration.accountId { pickedAccountID = nil }
+        runningAccountID = configuration.accountId
         runningModel = configuration.model
         runningEffort = configuration.reasoningEffort
         supportsSteer = configuration.supportsSteer
@@ -1963,6 +1979,7 @@ struct ConversationTailWaits {
         do {
             let capture = try store.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: composer.draftKey)
             try outbox.enqueue(work, api: api, capturedDraft: capture)
+            if conversationID != nil { pickedAccountID = nil }
             for tile in answers.tiles where tile.answer == nil { tile.remove() }
             composer.showDraft(""); composer.showFiles([])
             syncOutbox()

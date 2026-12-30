@@ -17,7 +17,7 @@ If a new copy fails its check, Regular Staff does not keep it, and sends you a *
 - what you and your agents said
 - your [[Managers]] and your settings
 - your [[Schedules|schedules and scripts]]
-- the skills of your agents
+- the skills of your agents, and [[Your skills|your own]]
 
 ## What the whole folder adds
 

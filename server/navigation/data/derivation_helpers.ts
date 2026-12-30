@@ -5,6 +5,7 @@ import { published_attention } from '../../conversation/publication/persistence.
 import { shown_question } from '../../conversation/activity.ts';
 import { read_question } from '../../conversation/publication/questions.ts';
 import type {
+  ConversationValue,
   LifecycleSummary,
   PendingAsk,
   CurrentAttentionKnowledge,
@@ -165,9 +166,10 @@ export function asksInReview(sql: ReadSql, id: string): boolean {
 export function waitingMessages(
   sql: ReadSql,
   id: string,
-): { sequence: number; created_at: number }[] {
+): NonNullable<ConversationValue['waiting_messages']> {
   return sql.all(
-    `SELECT e.sequence,e.created_at FROM conversations c JOIN conversation_events e USING(conversation_id)
+    `SELECT e.sequence,e.created_at,json_extract(e.payload,'$.sent_at_unix_milliseconds') AS sent_at_ms
+     FROM conversations c JOIN conversation_events e USING(conversation_id)
      WHERE c.conversation_id=? AND e.kind='${USER_MESSAGE}' AND e.sequence>c.owner_read_through_sequence
        AND e.sequence NOT IN (SELECT value FROM json_each(c.owner_finished_sequences))
      ORDER BY e.sequence`,

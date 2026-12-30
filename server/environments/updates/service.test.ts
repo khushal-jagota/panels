@@ -349,7 +349,6 @@ test('a newer offer retains machine failure and recomputes interruption at the p
 
     // Risk: the old app stops although the memory has no programs for the new one, a press holds
     // back messages for a whole download, or choices that nobody can read count as "off".
-    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
     const whole = Buffer.from('programs');
     let answers = Promise.withResolvers<Response>();
     const fetch = vi.fn(() => answers.promise);

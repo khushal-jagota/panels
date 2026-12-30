@@ -54,3 +54,8 @@ export function log_backend_failure(
       `error_class=${class_name(error)}${cause} error=${JSON.stringify(logged)}`,
   );
 }
+
+/** A portable chat was refused. The prompt already has a row, so never enqueue it twice. */
+export function account_history_refusal(): string {
+  return 'The provider could not continue this chat with this account. The message is still in the chat. Choose another account and retry.';
+}

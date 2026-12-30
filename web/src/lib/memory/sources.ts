@@ -1,5 +1,5 @@
 import { MAC_SOURCES, type MemoryView } from "../../../../server/memory/contracts";
-import type { MemoryAccount, MemoryChannel, MemoryLink, MemorySourcesChange, MemorySourcesView } from "../../../../server/memory_sources/contracts";
+import type { MemoryAccount, MemoryCalendar, MemoryChannel, MemoryLink, MemorySourcesChange, MemorySourcesView } from "../../../../server/memory_sources/contracts";
 import { fetchJson } from "../api";
 import { connectService, type ConnectRequest } from "../connections/connect";
 import { mutateJson } from "../mutate";
@@ -33,6 +33,8 @@ const WITHOUT_KEY = new Set<string>(["slack", "twitter"]);
 
 export const changeSources = (change: MemorySourcesChange): Promise<MemorySourcesView> =>
   mutateJson(ROOT, { method: "PATCH", body: change, limitMs: SLACK_LIMIT_MS });
+export const readCalendars = (accountId: string) =>
+  fetchJson<{ all: boolean; calendars: MemoryCalendar[] }>(`${ROOT}/${accountId}/calendars`, { limitMs: SLACK_LIMIT_MS });
 export const readChannels = async (accountId: string): Promise<MemoryChannel[]> =>
   (await fetchJson<{ channels: MemoryChannel[] }>(`${ROOT}/${accountId}/channels`, { limitMs: SLACK_LIMIT_MS })).channels;
 export const connectSource = (service: string, name: string, connected: ConnectRequest["connected"]): void =>

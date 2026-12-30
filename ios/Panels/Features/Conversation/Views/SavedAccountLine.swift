@@ -36,7 +36,9 @@ struct SavedAccountLine: View {
         guard isCurrent else { return nil }
         let picked = model.accountID != nil || (model.backendKey != nil && model.backendKey != saved?.employeeBackend)
         return SavedAccountNote(accounts: store.agentAccounts, owner: owner, program: model.backendKey, hasConversation: model.conversationID != nil,
-                                present: model.accountID, saved: saved, chosen: picked)
+                                present: model.accountID, saved: saved, chosen: picked,
+                                switchingFrom: model.canSwitchAccount(in: store.drivers) ? model.runningAccountID : nil,
+                                running: model.lastKnownStatus?.turnRunning == true)
     }
     private var managerID: String? { if case .manager(let id) = owner { id } else { nil } }
 
