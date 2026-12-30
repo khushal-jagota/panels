@@ -95,6 +95,11 @@ export function startPageReturns(parts: {
     node.style.removeProperty("opacity");
   }
 
+  // Adding or removing the transform changes the origin of fixed HTML without resizing its slot.
+  function originChanged(): void {
+    window.dispatchEvent(new Event("page-swipe-origin"));
+  }
+
   /** Back to the page alone, or to the page with the copy that stands over it. */
   function rest(): void {
     settle = null;
@@ -103,8 +108,7 @@ export function startPageReturns(parts: {
     else frame.removeAttribute("data-page-swipe");
     frame.removeAttribute("data-page-swipe-plain");
     still(page);
-    // Removing the transform changes the origin of fixed HTML without resizing its slot.
-    window.dispatchEvent(new Event("page-swipe-rest"));
+    originChanged();
   }
 
   function setCover(copy: PageCopy | null): void {
@@ -288,7 +292,12 @@ export function startPageReturns(parts: {
       const room = sidewaysRoom(swipeTarget);
       return { back: !room.back, forward: !room.forward };
     },
-    begin(direction) { swipe = start(direction); part = 0; swipe.draw(0); },
+    begin(direction) {
+      swipe = start(direction);
+      part = 0;
+      swipe.draw(0);
+      originChanged();
+    },
     travel(px) {
       if (!swipe) return;
       part = Math.min(1, px / swipe.reach);
