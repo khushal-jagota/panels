@@ -647,7 +647,7 @@ export async function deliver_prompt(
     if (fresh) {
       const label = (key: typeof program) => built_in_driver_of(key)?.client.label ?? key;
       reservation.handover = retry
-        ? 'Continued with a written handover on the chosen account.'
+        ? 'Continuing from a written summary on the chosen account.'
         : 'Changed from ' + label(previous) + ' to ' + label(program) + '.';
     }
     reservation.messages = survivors;

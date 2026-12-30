@@ -345,6 +345,7 @@ export async function take_backend_event_with_receipt(
         host.options.store.commit_backend_event<JsonObject>(
           (tx) => {
             const conversation_id = state.record.conversation_id;
+            let account_handover = false;
             // Held before the ending is recorded, so whoever reads the ending sees that it goes on.
             if (
               live &&
@@ -357,7 +358,7 @@ export async function take_backend_event_with_receipt(
               !state.restart_retired &&
               !state.being_killed
             ) {
-              queue_notice(
+              account_handover = queue_notice(
                 tx,
                 conversation_id,
                 {
@@ -387,12 +388,13 @@ export async function take_backend_event_with_receipt(
             let written = host.options.store.append_in_transaction(
               tx,
               conversation_id,
-              error_summary !== null
+              account_handover || error_summary !== null
                 ? interpreted.payloads.map((payload) =>
                     payload instanceof TurnEndedEventPayload
                       ? new TurnEndedEventPayload({
                           ...payload,
-                          error_summary,
+                          account_handover,
+                          error_summary: error_summary ?? payload.error_summary,
                         })
                       : payload,
                   )

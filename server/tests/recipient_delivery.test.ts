@@ -36,6 +36,7 @@ import {
   ToolCallFinishedEventPayload,
   MessageToOwnerEventPayload,
 } from '../conversation/events.ts';
+import { read_page } from '../conversation/views/data/storage.ts';
 import { read_conversation_state, read_unread_messages } from '../conversation/reads.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import { buildClock, type Clock } from '../core/clock.ts';
@@ -1730,6 +1731,46 @@ test('the Chief door makes each app body whole against what runs', async () => {
     });
     await f.children.at(-1)!.finish();
     await f.core.wait_until_quiescent();
+    // The chosen Codex account rejects the transfer. Preserve the message and the reason
+    // if the one fresh attempt fails. Check the same timeline that both apps read.
+    const extra = f.database.write((tx) =>
+      add_account(tx, { program: saved.employee_backend, name: 'Report', now: 1 }),
+    );
+    sign_in(extra.account_id);
+    const before = f.store.read_conversation('chief-conversation')!.latest_sequence;
+    await send('finish the totals', { account_id: extra.account_id });
+    const transfers = f.children.length;
+    await f.children
+      .at(-1)!
+      .finish({
+        ending: 'failed',
+        account_history_refused: true,
+        error_summary: 'Refused saved chat',
+      });
+    await f.core.wait_until_quiescent();
+    const continued = await f.children.at(-1)!.inspect();
+    expect(continued.delivered_text.join('')).toContain('check the final section');
+    expect(continued.delivered_text.join('').match(/finish the totals/g)).toHaveLength(1);
+    expect(started()?.account_id).toBe(extra.account_id);
+    await f.children
+      .at(-1)!
+      .finish({ ending: 'failed', error_summary: 'Report service unavailable' });
+    await f.core.wait_until_quiescent();
+    expect(f.children).toHaveLength(transfers + 1);
+    const record = f.store
+      .read_events_after('chief-conversation', before)
+      .map((row) => row.payload);
+    expect(record.filter((p) => p.kind === 'prompt' && p.sender?.kind === 'owner')).toHaveLength(1);
+    expect(record.filter((p) => p.kind === 'turn_ended')).toHaveLength(2);
+    for (const lens of ['full', 'focus'] as const) {
+      const page = f.database.read((sql) => read_page(sql, 'chief-conversation', lens));
+      const shown = JSON.stringify(page.items);
+      expect(shown).toContain('Report service unavailable');
+      expect(shown).toContain('finish the totals');
+      expect(shown).not.toContain('Refused saved chat');
+      expect(shown).not.toContain('Continue the last unanswered');
+      expect(shown.match(/Continuing from a written summary/g)).toHaveLength(2);
+    }
     // While a turn runs, a model change waits. An effort-only change behind it keeps that model.
     await send('busy', {});
     await send('web model', {

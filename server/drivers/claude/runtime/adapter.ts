@@ -90,6 +90,7 @@ import {
   display_text,
   error_text,
   normalized_failure_summary,
+  account_history_refusal,
 } from '../../../conversation/backends/failure_summary.ts';
 
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
@@ -1098,9 +1099,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       await this.end_turn(
         turn,
         ConversationTurnEnding.failed,
-        turn.history_refused
-          ? 'The chosen account refused the saved history.'
-          : this.result_error_summary(message),
+        turn.history_refused ? account_history_refusal() : this.result_error_summary(message),
       );
     } else {
       await this.events.flush_replies(turn);

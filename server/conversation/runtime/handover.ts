@@ -9,13 +9,9 @@ import { MessageText, type MessageContent } from '../message_content.ts';
 import type { ConversationEventKind } from '../events.ts';
 import type { Message } from './contracts.ts';
 
-import { ACCOUNT_HANDOVER } from '../record/data/model_notice.ts';
+import { account_handover_notice } from '../record/data/model_notice.ts';
 export function after_account_refusal(message: Message) {
-  return (
-    message.system_generated &&
-    message.sender === null &&
-    message.sender_message_id?.startsWith(ACCOUNT_HANDOVER + ':') === true
-  );
+  return message.system_generated && account_handover_notice(message);
 }
 
 type Row = { sequence: number; kind: ConversationEventKind; payload: string };

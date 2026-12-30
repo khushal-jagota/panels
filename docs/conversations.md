@@ -151,7 +151,7 @@ A person can use several of their own accounts of one agent. `server/agent_accou
 
 Message delivery checks the account and model on the machine that runs the chat. The queue keeps the choice with the message. Before delivery, the home checks the account again and waits for the old process to stop. A fresh process resumes the [saved session](executor.md#sessions-after-an-account-change) in the same workspace. Only after the start succeeds does the home record the new account. No other chat changes.
 
-If the account is gone or signed out, the User can choose another account and retry. A missing session stops delivery. A provider can also refuse the chat after it received the message. The chat keeps the message and shows the failure. If Claude refuses the cleaned history on the first turn with another account, Regular Staff starts a fresh session on that account with a written handover. It uses the message already in the chat. A usage limit does not trigger a handover.
+If the account is gone or signed out, the User can choose another account and retry. A missing session stops delivery. A provider can also refuse the chat after it received the message. The chat keeps the message and shows the failure. If Claude or Codex refuses transferred history on the first turn with another account, Regular Staff starts one fresh session on that account with a written handover. The original message stays in the chat. If this attempt fails, the chat shows the reason for retry. A usage limit does not trigger a handover.
 
 #### Changing the program in a chat
 
