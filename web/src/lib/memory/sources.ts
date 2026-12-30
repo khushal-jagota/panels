@@ -18,7 +18,7 @@ export const costOf = (service: string): string | null => service === "twitter" 
 export function summaryFallback(account: MemoryAccount): string | null {
   if (!account.summary_fallback || account.unreadable) return null;
   const why = account.summary_fallback === "access_denied" ? "Fireflies refused access to transcripts." : "The memory could not start the full Fireflies reader.";
-  return why + " It still reads summaries and will try transcripts again.";
+  return why + " The memory still reads summaries and will try transcripts again.";
 }
 export const COULD_NOT_READ = "Your staff could not read it the last time.";
 /** One meeting or conversation can fail while the others are read. */
