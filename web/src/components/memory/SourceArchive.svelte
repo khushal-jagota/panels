@@ -28,7 +28,7 @@
   {#if error}<p role="alert">{error}</p>{/if}
   {#if counts}
     {#if counts.active}
-      <p>Archive stops new reads and hides earlier pages from search. GBrain can permanently delete the archived pages after 72 hours.</p>
+      <p>Archive stops new reads and hides earlier pages from search. The memory can delete the archived pages permanently after 72 hours.</p>
     {/if}
     {#if counts.archived}
       <p>Restore makes the archived pages searchable again.{source.startsWith("link-") ? " Reading resumes." : " Turn learning on separately to read new items."}</p>

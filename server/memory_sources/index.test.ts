@@ -305,6 +305,19 @@ async function check_calendars() {
   expect(sources.view().accounts[0]!.learns).toBe(false);
   await expect(sources.change({ account_id, learns: true })).rejects.toThrow('Restore');
   expect((await archive('restore')).json()).toEqual({ active: 3, archived: 0 });
+  const recorder = await connect('fireflies', 'Quartz');
+  await sources.change({ account_id: recorder.account_id, learns: true });
+  const previous = source_id('fireflies', 'Quartz');
+  read.push([previous]);
+  await wait(1);
+  const full = read.at(-1)!;
+  expect(full[0]).not.toBe(previous);
+  expect(full.slice(full.indexOf('--transcript'), full.indexOf('--transcript') + 2)).toEqual([
+    '--transcript',
+    'full',
+  ]);
+  expect(await sources.archive(recorder.account_id, 'archive')).toEqual({ active: 0, archived: 2 });
+  expect(archived.has(previous)).toBe(true);
   expect(sources.view().accounts[0]!.learns).toBe(false);
   await app.close();
   await sources.close();

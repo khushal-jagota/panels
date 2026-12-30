@@ -139,7 +139,8 @@ export class MemorySources {
     else if (mac) ids.add(key);
     else if (account && person && is_source(account.service)) {
       const { service } = account;
-      ids.add(source_id(service, person));
+      ids.add(account_source(service, person));
+      if (service === 'fireflies') ids.add(source_id(service, person));
       const saved = database.read((sql) => data.read_source(sql, key));
       if (saved.person === person && (has_channels(service) || service === 'googlecalendar')) {
         for (const channel of saved.channels) ids.add(source_id(service, person, channel));
@@ -318,7 +319,7 @@ export class MemorySources {
         .channels.map((channel) =>
           by_gbrain(source_id(service, person, channel), channel_options(channel, time_zone)),
         );
-    const id = source_id(service, person);
+    const id = account_source(service, person);
     const options = account_options(service, person);
     if (service === 'googlecalendar' && options) {
       return [
@@ -501,7 +502,7 @@ export class MemorySources {
     const { channels, last_read } = data.read_source(sql, account_id);
     const places = has_channels(service)
       ? channels.map((channel) => source_id(service, person, channel))
-      : [source_id(service, person)];
+      : [account_source(service, person)];
     return {
       ...{ account_id, service, service_name, name, state, learns },
       needs_sign_in: needs_sign_in(account),
@@ -613,4 +614,9 @@ function google_words(status: number, reason: string, message: string): DoorAnsw
     // Not the body of the service, but a sentence.
   }
   return { status, headers: {}, body };
+}
+
+// Transcript mode belongs to the GBrain registration. Keep the old summary source intact.
+function account_source(service: MemoryService, person: string) {
+  return service === 'fireflies' ? source_id(service, person, 'full') : source_id(service, person);
 }
