@@ -355,7 +355,7 @@ export class Learning {
     switch (work.kind) {
       case 'ticket':
       case 'day':
-        if (work.again && (await this.#file_saved_words(work))) return;
+        if (work.again && (await this.#file_saved_words(work, ready.time_zone))) return;
         return this.save_note(await this.read_note(work, ready.time_zone));
       case 'version':
         await this.#writer.write_stage_page(worker_type, stage_id, this.#ask.bind(this));
@@ -406,13 +406,7 @@ export class Learning {
     if (work.state !== 'read' || (work.kind !== 'ticket' && work.kind !== 'day'))
       throw new Error('Expected unread work');
     const { kind, subject_id, moment } = work;
-    const source = this.#read((sql): Work | null => {
-      const table = kind === 'ticket' ? 'tickets' : 'managers';
-      if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])) return null;
-      return kind === 'ticket'
-        ? read_ticket_work(sql, subject_id, time_zone)
-        : read_day_work(sql, subject_id, moment, time_zone);
-    });
+    const source = this.#source(work, time_zone);
     if (source === null) return { work, points: [], note: null };
     const ask = this.#ask.bind(this);
     let files_gone = 0;
@@ -517,23 +511,31 @@ export class Learning {
       },
     };
   }
-  /** The work itself is gone, but its words are here. True when there is nothing else to read. */
-  async #file_saved_words(work: QueuedWork): Promise<boolean> {
-    const { subject_id, kind, moment, note } = work;
-    const table = kind === 'ticket' ? 'tickets' : 'managers';
+  /** The work or its talk is gone, but its words are here. True when there is nothing else to read. */
+  async #file_saved_words(work: QueuedWork, time_zone: string): Promise<boolean> {
+    const { kind, moment, note } = work;
     const newer = kind === 'ticket' ? (this.#queue.ticket_before(work).read_until ?? 0) : 0;
+    const source = this.#source(work, time_zone);
+    const words = note ? this.#queue.own_words(note) : [];
     // The Ticket ended again meanwhile, and that reading covered all of it.
     if (newer >= Number(moment)) this.#queue.done(work, this.#now);
-    else if (this.#read((sql) => sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])))
-      return false;
+    else if (source && (source.said.length || !words.length)) return false;
     else if (!note) this.#queue.done(work, this.#now);
     else {
       const page = await this.#pages.current(note);
       if (page) await this.#pages.write(note, with_facts(page.content));
-      const words = this.#queue.own_words(note);
       this.#queue.file(work, this.#now, note, words, words.map(saved_point));
     }
     return true;
+  }
+  #source({ kind, subject_id, moment }: QueuedWork, time_zone: string): Work | null {
+    return this.#read((sql) => {
+      const table = kind === 'ticket' ? 'tickets' : 'managers';
+      if (!sql.get(`SELECT 1 FROM ${table} WHERE id=?`, [subject_id])) return null;
+      return kind === 'ticket'
+        ? read_ticket_work(sql, subject_id, time_zone)
+        : read_day_work(sql, subject_id, moment, time_zone);
+    });
   }
   /** A separate import can stop after reading and resume with the same lines. */
   async save_note({

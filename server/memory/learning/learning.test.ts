@@ -394,9 +394,20 @@ async function earlier_work_is_filed_again() {
       JSON.stringify([{ text: 'Keep the seeds.', at: START, answers: '', answered: null }]),
     ]);
   });
+  // The Boss is here, but the talk of this day is not.
+  database.write((tx) => {
+    tx.run(
+      `INSERT INTO learning_work(kind,subject_id,moment,state,created_at,updated_at,note,again)
+       VALUES('day','chief','2026-03-03','read',8,8,'sources/notes/2026-03-03-chief',1)`,
+    );
+    tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
+      'sources/notes/2026-03-03-chief',
+      JSON.stringify([{ text: 'Keep the pots.', at: START, answers: '', answered: null }]),
+    ]);
+  });
   const queue = new LearningQueue(database);
   queue.stage('coding/needs_what_changes', START, 1);
-  expect(queue.view(START)).toMatchObject({ waiting: 0, again: { left: 4, total: 4 } });
+  expect(queue.view(START)).toMatchObject({ waiting: 0, again: { left: 5, total: 5 } });
   const today = add_invented_ticket(
     database,
     ticket({ title: 'today', done_at: START, talk: [{ by: 'user', text: 'Pick orchard 9.' }] }),
@@ -415,7 +426,8 @@ async function earlier_work_is_filed_again() {
   const filing_of = (text: string) => filings().filter((one) => one.text.includes(text));
   for (const id of [...ids, 't_gone', today])
     expect(state(id)).toEqual({ state: 'done', attempts: 0 });
-  expect(filings()).toHaveLength(6);
+  expect(filings()).toHaveLength(7);
+  expect(filing_of('Keep the pots.')).toHaveLength(1);
   expect(filing_of('Keep the seeds.')).toHaveLength(1);
   expect(filing_of('without words')[0]!.text).toContain('Pages that name this source: []');
   expect(filing_of(today)[0]!.text).not.toContain('An earlier version filed');
@@ -437,7 +449,7 @@ async function earlier_work_is_filed_again() {
         ? ['file']
         : [],
   );
-  expect(steps).toEqual(['file', 'stage', 'file', 'file', 'file', 'file', 'stage', 'file']);
+  expect(steps).toEqual(['file', 'stage', 'file', 'file', 'file', 'file', 'file', 'stage', 'file']);
   expect(queue.view(START + DAY).again).toBeNull();
   expect(
     database.read((sql) =>
