@@ -9,7 +9,8 @@
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
   import { setupJustFinished } from "../../lib/homeSetup/justFinished.svelte";
   import { mutateJson } from "../../lib/mutate";
-  import { ConnectionChoice, readFoundConnections } from "../../lib/connections/found.svelte";
+  import type { WaitingReadNotice } from "../../../../server/connections/found_contracts";
+  import { ConnectionChoice, foundNames, readFoundConnections } from "../../lib/connections/found.svelte";
   import { readSkills, skillChoices, type SkillChoice } from "../../lib/personalSkills.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
@@ -107,6 +108,7 @@
   let choices = $state.raw<SkillChoice[]>([]);
   let connectionChoices = $state.raw<ConnectionChoice[]>([]);
   let away = $state<string[]>([]);
+  let waitingReads = $state.raw<readonly WaitingReadNotice[]>([]);
   let unreadable = $state<{ program: string; computer: string }[]>([]);
   let brought = $state(false);
   const beforeSkills = $derived<HomeSetupStep>(joinedMachine ? "agents" : hasCoding ? "github" : "packages");
@@ -124,7 +126,9 @@
     if (skillScan) choices = skillChoices(skillScan);
     if (connScan) {
       unreadable = [...connScan.unreadable];
-      const found = connScan.items.map(item => new ConnectionChoice(item)).filter(choice => choice.selectable || choice.item.connected);
+      waitingReads = connScan.waiting;
+      const nameOf = foundNames(connScan.items);
+      const found = connScan.items.map(item => new ConnectionChoice(item, nameOf(item))).filter(choice => choice.selectable || choice.item.connected);
       connectionChoices = found.some(choice => !choice.item.connected) ? found : [];
     }
     away = [...new Set([...(skillScan?.away ?? []), ...(connScan?.away ?? [])])];
@@ -172,7 +176,7 @@
     <ConnectGitHub onback={() => { step = "packages"; }} ondone={offerSkills} />
   {:else if step === "bring"}
     {#if choices.length || connectionChoices.length}
-      <BringAlong {choices} {connectionChoices} {away} {unreadable} bind:brought onback={() => { step = beforeSkills; }} ondone={afterSkills} />
+      <BringAlong {choices} {connectionChoices} {away} {unreadable} {waitingReads} bind:brought onback={() => { step = beforeSkills; }} ondone={afterSkills} />
     {:else}
       <OfficeStep name="bring" title="Looking on your computers." wide>
         <RowSkeletons rows={4} icon label="Looking on your computers…" />

@@ -2,13 +2,17 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect } from 'vitest';
-import {
-  list_found_connections,
-  read_connection_for_copy,
-  url_needs_sealing,
-} from '../connections/discovery.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { url_needs_sealing } from '../../../connections/address_fingerprint.ts';
+import { found_items, prepare_copy, scan_servers } from '../connections/discovery.ts';
+import type { ExtractedServer, ScanRequest } from '../connections/discovery.ts';
+import { ConnectionReader } from '../connections/reader.ts';
 import {
   clear_observed_runtime_tools,
+  list_observed_runtime_tools,
   record_observed_runtime_tools,
 } from '../connections/observed_tools.ts';
 
@@ -16,6 +20,95 @@ function put(home: string, rel: string, content: string): void {
   const full = join(home, rel);
   mkdirSync(dirname(full), { recursive: true });
   writeFileSync(full, content, 'utf8');
+}
+
+function list_found_connections(
+  request: ScanRequest,
+  { include_runtime_tools = true }: { include_runtime_tools?: boolean } = {},
+) {
+  const steps = [...scan_servers(request)];
+  const servers = steps.flatMap((step) => (step.step === 'server' ? [step.server] : []));
+  const unreadable = steps.flatMap((step) => (step.step === 'unreadable' ? [step.program] : []));
+  return {
+    items: found_items(servers, include_runtime_tools ? list_observed_runtime_tools() : []),
+    unreadable_programs: [...new Set(unreadable)].sort(),
+  };
+}
+function read_connection_for_copy(request: ScanRequest, id: string, revision: string) {
+  let found: ExtractedServer | null = null;
+  for (const step of scan_servers(request))
+    if (step.step === 'server' && step.server.id === id) found ??= step.server;
+  return prepare_copy(found, revision, request.environment);
+}
+
+/** Gap: a read waits for a question of macOS. The service, a copy and a stop must not wait. */
+export async function check_waiting_read(): Promise<void> {
+  const home = mkdtempSync(join(tmpdir(), 'rs-mcp-waiting-'));
+  const pipe = join(home, 'pipe');
+  const starts = join(home, 'starts');
+  const pids = () => (existsSync(starts) ? readFileSync(starts, 'utf8').trim().split('\n') : []);
+  const alive = (pid: string) => {
+    try {
+      return process.kill(Number(pid), 0);
+    } catch {
+      return false;
+    }
+  };
+  execFileSync('mkfifo', [pipe]);
+  const server = { url: 'https://tools.invented.example/mcp', headers: { 'X-Key': '${TOKEN}' } };
+  const projects = { [join(home, 'Documents/slow')]: {}, [join(home, 'quick')]: {} };
+  put(home, '.claude.json', JSON.stringify({ mcpServers: { garden: server }, projects }));
+  put(home, '.codex/config.toml', '[mcp_servers.shed]\nurl = "https://shed.invented.example/mcp"');
+  const reader = new ConnectionReader(
+    home,
+    { TOKEN: 'INVENTED_WAITING_KEY' },
+    {
+      entry: fileURLToPath(new URL('./blocked_read_main.ts', import.meta.url)),
+      look_milliseconds: 2_500,
+    },
+  );
+  let longest = 0;
+  let last = performance.now();
+  const beat = setInterval(() => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  }, 10);
+  try {
+    const [first, second] = await Promise.all([reader.look(), reader.look()]);
+    const waiting = { program: 'Claude Code', folder: 'slow' };
+    expect(first).toMatchObject({ waiting, unreadable_programs: [] });
+    expect(second.waiting).toEqual(waiting);
+    expect(first.servers.map(({ name }) => name).sort()).toEqual(['garden', 'shed']);
+    expect(JSON.stringify(first)).not.toMatch(/TOKEN|INVENTED|https:/);
+    expect((await reader.look()).waiting).toEqual(waiting);
+    expect(pids()).toHaveLength(1);
+
+    const { id, revision } = first.servers.find(({ name }) => name === 'garden')!;
+    expect(await reader.copy(id, revision)).toMatchObject({
+      ok: true,
+      headers: [{ name: 'X-Key', value: 'INVENTED_WAITING_KEY' }],
+    });
+    expect(await reader.copy('gone', revision)).toMatchObject({ ok: false, code: 'changed' });
+    // A thread of the service that stands still for a moment is normal under load. Seconds are not.
+    expect(longest).toBeLessThan(1_500);
+
+    // The person answers. The same look ends, and the next one is new.
+    writeFileSync(pipe, 'yes');
+    expect(await reader.look()).toMatchObject({ waiting: null });
+    const before_stop = reader.look();
+    while (pids().length < 4 || !alive(pids().at(-1)!)) await delay(20);
+    await delay(200);
+    const waits = pids().at(-1)!;
+    const stopped = performance.now();
+    reader.stop();
+    expect(performance.now() - stopped).toBeLessThan(500);
+    await expect(before_stop).rejects.toThrow('stopped too early');
+    expect(alive(waits)).toBe(false);
+  } finally {
+    clearInterval(beat);
+    reader.stop();
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 
 export function check_connection_discovery(): void {

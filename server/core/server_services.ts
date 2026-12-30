@@ -10,6 +10,7 @@ import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
 import { personal_skill_routes } from '../skills/personal_routes.ts';
 import { ConnectionCopyInbox } from '../connections/copy_inbox.ts';
+import { FoundMarks } from '../connections/found_marks.ts';
 import { found_connection_routes } from '../connections/found_routes.ts';
 import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
 import { Subagents } from '../subagents/index.ts';
@@ -623,6 +624,7 @@ export class ServerServices {
       allowance_refresh: { backends: backendServices },
     };
     const connection_copy_inbox = new ConnectionCopyInbox();
+    const found_marks = new FoundMarks(executor);
     const app = await createApp(config, {
       own_app: (created) => {
         this.app.own(created);
@@ -648,6 +650,7 @@ export class ServerServices {
             executor,
             connections,
             copy_inbox: connection_copy_inbox,
+            marks: found_marks,
           }),
         },
         {
@@ -664,7 +667,7 @@ export class ServerServices {
           ? [{ prefix: '/api', routes: create_command_approval_routes(command_approvals) }]
           : []),
         ...(subagents ? [{ prefix: '/api', routes: create_subagent_routes(subagents) }] : []),
-        { prefix: '/api', routes: createConnectionRoutes(connections ?? null) },
+        { prefix: '/api', routes: createConnectionRoutes(connections ?? null, found_marks) },
         { prefix: '', routes: createSignInReturnRoute(connections ?? null) },
         { prefix: '', routes: createServiceFileRoute(connections ?? null) },
         {

@@ -339,6 +339,8 @@ export type DiscoveryResult = {
   skills?: DiscoveredSkill[];
   text?: string;
   unreadable_programs?: string[];
+  waiting_folder?: string;
+  waiting_program?: string;
 };
 export type DurableAnswer = {
   accepted_at_vps_ms: number;

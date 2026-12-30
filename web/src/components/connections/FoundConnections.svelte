@@ -7,7 +7,7 @@
     asksThePerson,
     copyRefusal,
     copyFoundConnection,
-    foundDisplayName,
+    foundNames,
     foundReason,
     foundWhere,
   } from "../../lib/connections/found.svelte";
@@ -46,6 +46,14 @@
   const copyable = $derived(visible.filter((item) => item.copyable));
   const uncopyable = $derived(visible.filter((item) => !item.copyable));
 
+  const nameOf = $derived(foundNames(visible));
+  function connect(item: FoundConnectionView, refusal = {}): void {
+    connectFound(item, () => {
+      copiedIds = { ...copiedIds, [keyOf(item)]: true };
+      oncopied?.();
+    }, refusal);
+  }
+
   async function doCopy(item: FoundConnectionView): Promise<void> {
     const key = keyOf(item);
     busy = { ...busy, [key]: true };
@@ -58,7 +66,7 @@
       await queryClient.invalidateQueries({ queryKey: queries.connections().queryKey });
       oncopied?.();
     } catch (cause) {
-      if (asksThePerson(cause)) connectFound(item, copyRefusal(cause));
+      if (asksThePerson(cause)) connect(item, copyRefusal(cause));
       else {
         errors = { ...errors, [key]: errorMessage(cause) };
         if (copyRefusal(cause).code === "changed") oncopied?.();
@@ -73,15 +81,15 @@
   {@const key = keyOf(item)}
   <div class="found" data-found-connection={item.id}>
     <div class="row">
-      <ServiceIcon service={item.known_service?.service ?? `mcp:${item.host ?? item.name}`} name={foundDisplayName(item)} />
-      <span class="name">{foundDisplayName(item)}</span>
+      <ServiceIcon service={item.known_service?.service ?? `mcp:${item.host ?? item.name}`} name={nameOf(item)} />
+      <span class="name">{nameOf(item)}</span>
       <span class="meta">{item.copyable ? foundWhere(item) : foundReason(item)}</span>
       {#if item.connected || copiedIds[key]}<span class="is">Connected</span>
       {:else if item.copyable}
-        <Button disabled={busy[key]} aria-label={`Copy ${foundDisplayName(item)}`} onclick={() => void doCopy(item)}>
+        <Button disabled={busy[key]} aria-label={`Copy ${nameOf(item)}`} onclick={() => void doCopy(item)}>
           {busy[key] ? "Copying…" : errors[key] ? "Try again" : "Copy"}
         </Button>
-      {:else if canOfferConnect(item)}<Button aria-label={`Connect ${foundDisplayName(item)}`} disabled={busy[key]} onclick={() => { if (item.known_service) connectFound(item); else void doCopy(item); }}>Connect</Button>{/if}
+      {:else if canOfferConnect(item)}<Button aria-label={`Connect ${nameOf(item)}`} disabled={busy[key]} onclick={() => { if (item.known_service) connect(item); else void doCopy(item); }}>Connect</Button>{/if}
     </div>
     {#if errors[key]}<p class="error" role="alert">{errors[key]}</p>{/if}
   </div>

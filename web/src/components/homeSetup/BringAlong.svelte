@@ -1,8 +1,9 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
+  import type { WaitingReadNotice } from "../../../../server/connections/found_contracts";
   import type { SkillChoice } from "../../lib/personalSkills.svelte";
-  import { foundInSetup, type ConnectionChoice } from "../../lib/connections/found.svelte";
+  import { foundInSetup, waitingText, type ConnectionChoice } from "../../lib/connections/found.svelte";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
@@ -10,11 +11,12 @@
   import FoundSkillRow from "../skills/FoundSkillRow.svelte";
   import StageMark from "../StageMark.svelte";
 
-  let { choices, connectionChoices = [], away, unreadable = [], brought = $bindable(), onback, ondone }: {
+  let { choices, connectionChoices = [], away, unreadable = [], waitingReads = [], brought = $bindable(), onback, ondone }: {
     choices: SkillChoice[];
     connectionChoices?: ConnectionChoice[];
     away: string[];
     unreadable?: { program: string; computer: string }[];
+    waitingReads?: readonly WaitingReadNotice[];
     brought: boolean;
     onback: () => void;
     ondone: () => Promise<void>;
@@ -135,7 +137,7 @@
             <ServiceIcon service={choice.item.known_service?.service ?? `mcp:${choice.item.host ?? choice.item.name}`} name={choice.name} />
             <b class="grow">{choice.name}</b>
             {#if isHere(choice)}<span>✓ Brought</span>
-            {:else if choice.needsPrompt}<Button disabled={busy} aria-label={`${choice.asks}: ${choice.name}`} onclick={() => choice.connect(active)}>{choice.asks}</Button>
+            {:else if choice.needsPrompt}<Button disabled={busy} aria-label={`${choice.asks}: ${choice.name}`} onclick={() => choice.connect()}>{choice.asks}</Button>
             {:else if choice.problem}<Button disabled={busy} onclick={() => void bring([], [choice])}>Try again</Button>
             {:else}<span><StageMark state="current-running" aria-hidden="true" />Bringing</span>{/if}
           </div>
@@ -146,6 +148,7 @@
 
     {#if !brought}
       {#each unreadable as notice}<p>Could not read the MCP file of {notice.program} on {notice.computer}.</p>{/each}
+      {#each waitingReads as notice}<p>{waitingText(notice)}</p>{/each}
       {#each away as computer}<p>{computer} did not answer. Try again in Settings.</p>{/each}
     {/if}
   </div>
@@ -172,8 +175,10 @@
   .group button:hover { color:var(--tone-strong); }
   .row { min-height:44px; font:14px/20px var(--font-ui); }
   .grow { flex:1; }
-  .conn-row { display:flex; align-items:center; gap:9px; min-height:44px; padding:0 14px; border-radius:8px; cursor:pointer; font:14px/20px var(--font-ui); }
-  .conn-row b { flex:none; max-width:60%; }
+  .conn-row { display:flex; align-items:center; gap:9px; min-height:44px; padding:4px 14px; border-radius:8px; cursor:pointer; font:14px/20px var(--font-ui); }
+  .conn-row b { flex:0 1 auto; max-width:75%; }
+  /* The end of the name can be the only difference between two rows. */
+  .conn-row b, .row .grow { overflow-wrap:anywhere; white-space:normal; }
   .conn-row small { flex:1; min-width:0; overflow:hidden; color:var(--tone-secondary); font-size:13px; text-overflow:ellipsis; white-space:nowrap; }
   .conn-row .here { flex:none; }
   input { flex:none; width:19px; height:19px; margin:0; accent-color:var(--tone-strong); cursor:pointer; }

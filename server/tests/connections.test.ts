@@ -34,11 +34,12 @@ import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
 import { check_found_connections } from '../connections/testing/found_connections.ts';
+import { found_items } from '../executor/machine/connections/discovery.ts';
+import { ConnectionReader } from '../executor/machine/connections/reader.ts';
 import {
-  list_found_connections,
-  read_connection_for_copy,
-} from '../executor/machine/connections/discovery.ts';
-import { check_connection_discovery } from '../executor/machine/testing/connection_discovery.ts';
+  check_connection_discovery,
+  check_waiting_read,
+} from '../executor/machine/testing/connection_discovery.ts';
 import { is_listed_read, named_tools } from '../connections/permissions/logic/built_in_scripts.ts';
 import { check_tool_addresses } from '../connections/testing/plain_addresses.ts';
 import { check_request_words } from '../connections/testing/request_words.ts';
@@ -49,6 +50,7 @@ import { GitHubClient } from '../github/client.ts';
 import { HomeGitHub } from '../github/compose.ts';
 import { GIT_TOOLS, MATCHED_TOOLS } from '../github/logic/tools.ts';
 import { check_named_is_sent } from '../github/testing/plain_requests.ts';
+import { FoundMarks } from '../connections/found_marks.ts';
 import { createConnectionRoutes } from '../connections/routes.ts';
 import { setup_steps } from '../connections/setup_steps.ts';
 import type { Acted, Caller, ServiceProgram } from '../connections/contracts.ts';
@@ -132,9 +134,11 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
     (settings) => (connector = new InventedConnector(settings)),
     open,
   );
+  const row = { id: 'row', key_state: 'in_env', key_hash: 'print' } as never;
+  const found_marks = new FoundMarks({ ask_discovery: async () => ({ connections: [row] }) });
   const app = await createApp(config, {
     database: f.database,
-    areas: [{ prefix: '/api', routes: createConnectionRoutes(operations) }],
+    areas: [{ prefix: '/api', routes: createConnectionRoutes(operations, found_marks) }],
   });
   cleanups.push(async () => {
     await app.close();
@@ -1753,7 +1757,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(unsettled_restore(connection_paths(config.db_path).directory)).toBeNull();
 
   // A Google setup works for one Google account, so each account signs in with its own.
-  const sign_in = async (service: string, person: string, extra: object = {}) => {
+  const sign_in = async (service: string | undefined, person: string, extra: object = {}) => {
     connector.person = person;
     const started = (await call('POST', '/sign-ins', { service, ...extra })).json();
     return (await call('GET', '/sign-ins/' + started.attempt_id)).json().account_id;
@@ -1763,6 +1767,14 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   await sign_in('gmail', 'ben@invented.example', client('of-ben'));
   expect(await sign_in('gmail', 'ada@invented.example', { account_id: ada })).toBe(ada);
   expect(connector.client).toBe('of-ada');
+  // An MCP server names no person. Its account keeps the mark of its row, also after a new sign-in.
+  const mark_of = (account_id: string) => operations.accounts.read(account_id).provider_account_id;
+  const mcp_address = 'https://rows.invented.example/mcp';
+  const found = { machine_id: 'air', id: 'row' };
+  const of_row = await sign_in(undefined, '', { mcp_address, found });
+  expect(mark_of(of_row)).toBe('mcp-key:air/print');
+  expect(await sign_in(undefined, '', { mcp_address, account_id: of_row })).toBe(of_row);
+  expect(mark_of(of_row)).toBe('mcp-key:air/print');
   // Risk: a login that comes back during a move is saved after the copy, and is lost.
   runtime.core.write_admission.close('move', 'sealed', 'move');
   await expect(operations.accounts.finish_sign_in('?state=x', 'https://h.example')).rejects.toThrow(
@@ -1817,9 +1829,13 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
   await check_connector_borders(process, real.files, { github: MATCHED_TOOLS }, named_tools());
   check_connection_discovery();
-  await check_found_connections(runtime, {
-    list: list_found_connections,
-    copy: read_connection_for_copy,
+  await check_waiting_read();
+  await check_found_connections(runtime, ({ account_home, environment }) => {
+    const reader = new ConnectionReader(account_home, environment);
+    return {
+      list: async () => ({ connections: found_items((await reader.look()).servers, []) }),
+      copy: (id, revision) => reader.copy(id, revision),
+    };
   });
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
@@ -1835,7 +1851,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   ).toBe(200);
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
-}, 90_000);
+}, 120_000);
 
 /**
  * An action uses the login that it was asked for. Gap: an account keeps its ID when it gets another

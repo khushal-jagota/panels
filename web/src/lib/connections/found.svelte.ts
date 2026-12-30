@@ -2,6 +2,7 @@ import type { ConnectionAccount } from "../../../../server/shared/connections";
 import type {
   FoundConnectionsResponse,
   FoundConnectionView,
+  WaitingReadNotice,
 } from "../../../../server/connections/found_contracts";
 import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
@@ -49,12 +50,15 @@ export function foundDisplayName(item: FoundConnectionView): string {
 }
 
 /** Opens our own connection for a server that cannot come as it is. */
-export function connectFound(item: FoundConnectionView, refusal: CopyRefusal = {}): void {
+export function connectFound(item: FoundConnectionView, onconnected: () => void, refusal: CopyRefusal = {}): void {
+  const found = { machine_id: item.machine_id, id: item.id };
   const way = refusal.code === "missing_env" || refusal.code === "key_elsewhere" ? "key" : "sign_in";
   if (item.known_service) {
     connectService({
       service: item.known_service.service,
       name: item.known_service.name,
+      found,
+      onconnected,
       ...(way === "key" ? { initialWay: way } : {}),
     });
     return;
@@ -65,6 +69,9 @@ export function connectFound(item: FoundConnectionView, refusal: CopyRefusal = {
     : `${why}Its address can hold a key, so it stays in the file. Paste the full address from ${item.program}.`;
   connectService({
     service: null,
+    found,
+    onconnected,
+    keyOptional: !refusal.mcp_address,
     name: foundDisplayName(item),
     mcpAddress: refusal.mcp_address ?? `https://${item.host}/`,
     initialWay: way,
@@ -82,6 +89,26 @@ function foundPrograms(item: FoundConnectionView): string {
 }
 export const foundWhere = (item: FoundConnectionView): string =>
   `${foundPrograms(item)}, ${words(item.computers)}`;
+
+/** Rows with one name also say what tells them apart, first their name in the file of the person. */
+export function foundNames(items: readonly FoundConnectionView[]): (item: FoundConnectionView) => string {
+  const rows = items.filter((item) => item.kind !== "account_tool");
+  const names = new Map(items.map((item) => [item, foundDisplayName(item)]));
+  for (const more of [(item: FoundConnectionView) => item.name, (item: FoundConnectionView) => words(item.computers), foundPrograms]) {
+    const taken = rows.map((item) => names.get(item));
+    const same = rows.filter((item) => taken.filter((name) => name === names.get(item)).length > 1);
+    for (const item of same) {
+      const name = names.get(item)!;
+      if (more(item).toLowerCase() !== name.toLowerCase()) names.set(item, `${name}, ${more(item)}`);
+    }
+  }
+  return (item) => names.get(item) ?? foundDisplayName(item);
+}
+
+export const waitingText = ({ program, folder, computer }: WaitingReadNotice): string =>
+  folder
+    ? `${computer} still waits for the folder ${folder} of ${program}. It can show a question on its screen.`
+    : `${computer} still waits for the MCP file of ${program}.`;
 
 export function foundReason(item: FoundConnectionView): string {
   if (item.kind === "account_tool")
@@ -144,18 +171,17 @@ export class ConnectionChoice {
   copied = $state(false);
   needsPrompt = $state(false);
   private refusal = $state.raw<CopyRefusal>({});
-  private earlier = $state.raw<ReadonlySet<string> | null>(null);
   problem = $state<string | null>(null);
 
-  constructor(item: FoundConnectionView) {
+  readonly name: string;
+
+  constructor(item: FoundConnectionView, name = foundDisplayName(item)) {
     this.item = item;
+    this.name = name;
   }
 
   get id(): string {
     return `${this.item.machine_id}:${this.item.id}`;
-  }
-  get name(): string {
-    return foundDisplayName(this.item);
   }
   get copyable(): boolean {
     return this.item.copyable;
@@ -196,14 +222,12 @@ export class ConnectionChoice {
   get asks(): string {
     return ["missing_env", "key_elsewhere"].includes(this.refusal.code ?? "") ? "Paste its key" : "Sign in";
   }
-  /** The person finished it in the connect sheet. Another key for the same host does not count. */
+  /** Our own connection to a listed service also counts if its sign-in ended after the sheet closed. */
   isConnected(accounts: readonly ConnectionAccount[]): boolean {
     const service = this.item.known_service?.service;
-    if (service) return accounts.some((account) => account.service === service);
-    return accounts.some(({ account_id, service }) => service === `mcp:${this.item.host}` && this.earlier?.has(account_id) === false);
+    return service !== undefined && accounts.some((account) => account.service === service);
   }
-  connect(accounts: readonly ConnectionAccount[]): void {
-    this.earlier = new Set(accounts.map(({ account_id }) => account_id));
-    connectFound(this.item, this.refusal);
+  connect(): void {
+    connectFound(this.item, () => { this.copied = true; }, this.refusal);
   }
 }

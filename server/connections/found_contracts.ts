@@ -21,11 +21,6 @@ export interface FoundConnectionItem {
   readonly account?: string;
 }
 
-export interface MachineFoundConnections {
-  readonly items: readonly FoundConnectionItem[];
-  readonly unreadable_programs: readonly string[];
-}
-
 export interface ObservedRuntimeTool {
   readonly program: string;
   readonly name: string;
@@ -89,9 +84,17 @@ export interface UnreadableProgramNotice {
   readonly computer: string;
 }
 
+/** A read that did not come back. macOS can wait for an answer on the screen of that computer. */
+export interface WaitingReadNotice {
+  readonly program: string;
+  readonly folder: string | null;
+  readonly computer: string;
+}
+
 export interface FoundConnectionsResponse {
   readonly items: readonly FoundConnectionView[];
   readonly away: readonly string[];
   readonly unreadable: readonly UnreadableProgramNotice[];
+  readonly waiting: readonly WaitingReadNotice[];
   readonly account_notices: Readonly<Record<string, string>>;
 }

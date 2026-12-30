@@ -40,7 +40,9 @@ import {
   mac_agent_process_platform,
 } from '../platform.ts';
 import { FilesService } from '../files.ts';
-import { list_found_connections, read_connection_for_copy } from '../connections/discovery.ts';
+import { found_items } from '../connections/discovery.ts';
+import { list_observed_runtime_tools } from '../connections/observed_tools.ts';
+import { ConnectionReader } from '../connections/reader.ts';
 import { string_too_long, skill_storage_message } from '../../../skills/size.ts';
 import { SkillTransfer } from '../skills/transfer.ts';
 import { MachineSkillsPublisher } from '../skills/index.ts';
@@ -126,6 +128,7 @@ export class MachineHostService {
   readonly github: GitHubMachine;
   readonly github_access: MachineGitHubAccess;
   readonly connections: MachineDoor;
+  private readonly connection_reader: ConnectionReader;
   readonly github_door: GitHubAtMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
@@ -223,6 +226,10 @@ export class MachineHostService {
       ask: (backend_key, signal) => this.client.agent_sign_in(backend_key, signal),
     });
     const adapters = bindings.adapters(this);
+    this.connection_reader = new ConnectionReader(
+      expand_executor_path('~', adapters.environment),
+      adapters.environment,
+    );
     const skill_transfer = new SkillTransfer(
       configuration.paths.root,
       (key, offset) => this.client.skill_part(key, offset, this.controller.signal),
@@ -401,29 +408,26 @@ export class MachineHostService {
       discover_skills: async (request) => {
         const account_home = expand_executor_path('~', adapters.environment);
         if (request.operation === 'list_connections') {
-          const found = list_found_connections(
-            { account_home, environment: adapters.environment },
-            { include_runtime_tools: request.include_runtime_tools },
-          );
+          const { servers, unreadable_programs, waiting } = await this.connection_reader.look();
+          const observed =
+            request.include_runtime_tools !== false ? list_observed_runtime_tools() : [];
           return {
-            connections: found.items.map(({ projects, ...rest }) => ({
+            connections: found_items(servers, observed).map(({ projects, ...rest }) => ({
               ...rest,
               ...(projects ? { projects: [...projects] } : {}),
             })),
-            ...(found.unreadable_programs.length
-              ? { unreadable_programs: [...found.unreadable_programs] }
+            ...(unreadable_programs.length
+              ? { unreadable_programs: [...unreadable_programs] }
               : {}),
+            ...(waiting ? { waiting_program: waiting.program } : {}),
+            ...(waiting?.folder ? { waiting_folder: waiting.folder } : {}),
           };
         }
         if (request.operation === 'copy_connection') {
           if (!request.id || !request.revision || !request.copy_token) {
             return { error: 'Missing connection copy details.', error_code: 'changed' };
           }
-          const read = read_connection_for_copy(
-            { account_home, environment: adapters.environment },
-            request.id,
-            request.revision,
-          );
+          const read = await this.connection_reader.copy(request.id, request.revision);
           if (!read.ok) {
             const { message, code, mcp_address, header_name } = read;
             return {
@@ -892,6 +896,7 @@ export class MachineHostService {
       this.runner.seal();
       this.child_processes.seal();
       this.one_shot_children.seal();
+      this.connection_reader.stop();
       this.controller.abort();
       for (const owner of [
         this.gateway,

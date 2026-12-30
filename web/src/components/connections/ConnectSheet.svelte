@@ -64,7 +64,7 @@
     : phase === "done" && message_service(request?.service ?? "") ? "Ask an agent to read a chat or write a reply. Your permissions in Connections control when agents ask before sending."
     : phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
     : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
-  const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
+  const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: request?.keyOptional ? "Key, if it needs one" : "Key", input_type: "password", required: !request?.keyOptional, secret: true, placeholder: null, description: null }] }
     : setup?.key_ways[0]);
   const keyPage = $derived(keyWay?.fields.map(field => field.description?.match(/https:\/\/[^\s"'<>)]+[^\s"'<>).,;:]/)?.[0]).find(Boolean));
   /** A saved setup signs in, and a new account can still bring its own. */
@@ -133,11 +133,13 @@
   function finish(accountId: string | null): void {
     connectedAccount = accountId;
     if (request?.service === null) connectedHost = new URL(address.trim()).host;
+    request?.onconnected?.();
     phase = "done"; entered = {}; pageUrl = ""; userCode = null;
   }
 
   const target = () => ({
     ...(request!.service === null ? { mcp_address: address.trim() } : { service: request!.service }),
+    ...(request!.found ? { found: request!.found } : {}),
     ...(request!.account ? { account_id: request!.account.account_id } : {}),
   });
   const filled = (fields: readonly SetupField[]) =>

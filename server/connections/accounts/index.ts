@@ -46,6 +46,8 @@ interface Attempt {
   /** The iPhone app opened the sign-in, so the last page sends the person back to it. */
   readonly from_iphone: boolean;
   readonly target: string | null;
+  /** The rows of a computer that this sign-in is for. */
+  readonly found_marks: readonly string[];
   readonly order: number;
   result: ConnectAttempt | null;
   finishing: Promise<void> | null;
@@ -284,6 +286,7 @@ export class Accounts {
       /** Uses the setup of this account again. */
       setup_of: string | null;
       from_iphone: boolean;
+      found_marks?: readonly string[];
     },
     public_origin: string,
   ): Promise<ConnectStarted> {
@@ -318,6 +321,7 @@ export class Accounts {
     this.attempts.set(started.attempt_id, {
       ...{ sign_in, service, from_iphone, order },
       target: account_id,
+      found_marks: request.found_marks ?? [],
       result: null,
       finishing: null,
     });
@@ -349,18 +353,24 @@ export class Accounts {
     request: FieldsEntered & {
       service: string;
       account_id: null;
-      service_name: string;
+      service_name?: string;
       key_mark: string;
       found_marks: readonly string[];
     },
   ): Promise<ConnectionAccount> {
     const { key_mark, found_marks, ...entered } = request;
     const same = this.runtime.database.write((tx) => {
-      const row = data
-        .list_accounts(tx)
-        .find((item) => copied_marks(item.provider_account_id).includes(key_mark));
+      const rows = data.list_accounts(tx);
+      const has = (item: AccountRow, mark: string) =>
+        copied_marks(item.provider_account_id).includes(mark);
+      const same_key = rows.find((item) => has(item, key_mark));
+      // A new key for a row whose old key stopped goes to the account of that row.
+      const row =
+        same_key ??
+        rows.find((item) => item.state !== 'active' && found_marks.some((mark) => has(item, mark)));
       if (!row) return null;
-      const person = copied_person([...copied_marks(row.provider_account_id), ...found_marks]);
+      const known = same_key ? copied_marks(same_key.provider_account_id) : [key_mark];
+      const person = copied_person([...known, ...found_marks]);
       data.keep_copied_from(tx, row.account_id, person, this.runtime.now());
       return { ...row, provider_account_id: person };
     });
@@ -380,6 +390,7 @@ export class Accounts {
     mcp_sealed_endpoint?: string;
     person?: string;
     service_name?: string;
+    found_marks?: readonly string[];
   }): Promise<ConnectionAccount> {
     const order = ++this.last_order;
     this.connecting += 1;
@@ -387,7 +398,7 @@ export class Accounts {
       const { service, account_id } = request;
       const mcp_address = request.mcp_address ?? this.saved_address(account_id);
       const login = await this.runtime.ways(service).connect({ ...request, mcp_address });
-      return await this.adopt(service, account_id, order, login, request.service_name);
+      return await this.adopt(service, account_id, order, login, request);
     });
     return await connected.finally(() => (this.connecting -= 1));
   }
@@ -443,7 +454,7 @@ export class Accounts {
     return attempt.result ?? { attempt_id, state: 'waiting', account_id: null };
   }
   private async finish_attempt(attempt: Attempt): Promise<void> {
-    const { sign_in, service, target, order } = attempt;
+    const { sign_in, service, target, order, found_marks } = attempt;
     const { attempt_id } = sign_in.started;
     const answer = await sign_in.poll().catch((error: unknown): SignInState => {
       if (sign_in.started.expires_at > this.runtime.now()) throw error;
@@ -455,7 +466,9 @@ export class Accounts {
       return;
     }
     try {
-      const { account_id } = await this.adopt(service, target, order, answer.login);
+      const { account_id } = await this.adopt(service, target, order, answer.login, {
+        found_marks,
+      });
       attempt.result = { attempt_id, state: 'connected', account_id };
     } catch (error) {
       // The service gives its approval only one time, so another look brings nothing.
@@ -517,13 +530,17 @@ export class Accounts {
     target: string | null,
     order: number,
     { connector_service, mcp_address, setup, login_id, person, auth_type, own_login }: NewLogin,
-    service_name_override?: string,
+    { service_name, found_marks = [] }: { service_name?: string; found_marks?: readonly string[] },
   ): Promise<ConnectionAccount> {
     const { client, database, cards, permissions, now } = this.runtime;
     const known = this.runtime.service(service);
     const login = login_id === null ? null : await client.login(login_id);
     if (login && mcp_address) await client.read_mcp_tools(connector_service, login.id);
-    const provider_account_id = person ?? (login && own_account_id(login));
+    // An MCP server names no person, so its account has room for the marks.
+    const provider_account_id =
+      person ??
+      (login && own_account_id(login)) ??
+      (found_marks.length ? copied_person(found_marks) : null);
     const next = {
       connector_service,
       mcp_address,
@@ -582,7 +599,16 @@ export class Accounts {
       if (current) {
         // Here, because the User can still answer a card until the last one is closed.
         if (!is_same) permissions.end_trust(tx, current.account_id);
-        data.use_login(tx, current.account_id, next, now());
+        const marked = current.provider_account_id;
+        data.use_login(
+          tx,
+          current.account_id,
+          // Only the marks of its rows on computers. The name of a person must not stay.
+          marked && next.provider_account_id === null && is_copied(marked)
+            ? { ...next, provider_account_id: marked }
+            : next,
+          now(),
+        );
         if (script) permissions.approve_built_in(tx, current.account_id, script, 'everything');
         const row = data.read_account(tx, current.account_id);
         return { row, replaced: is_same_login(current, row) ? null : current };
@@ -590,7 +616,7 @@ export class Accounts {
       const created = {
         account_id: randomUUID(),
         service,
-        service_name: service_name_override || known.name,
+        service_name: service_name || known.name,
         ...next,
         ...permissions.starting(service),
         state: 'active' as const,

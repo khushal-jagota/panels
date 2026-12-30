@@ -1,16 +1,10 @@
 /**
- * Machine-side reader for MCP servers across all supported agent programs.
+ * What the MCP files of the agent programs hold. These reads can wait for a person or a network,
+ * so only `read_main.ts` does them, in a process of its own. `reader.ts` is the way in.
  *
- * Security invariants:
- * - Scan (`list_found_connections`) NEVER returns keys, header values, or full URLs (host only).
- * - Safe-by-default URL sealing: any URL not in our catalog and not made purely of listed plain
- *   path words (such as `mcp` or `sse`) is treated as secret-bearing and sealed.
- * - Inline login fields (`oauth`, `oauth_client_secret`, etc.) are dropped immediately on read.
- * - Command helpers (`headersHelper`, `!command`) are never executed.
- * - Environment variables are NEVER read during scan; during copy, only the single named variable
- *   for that specific server is read.
- * - Symlinks on parent folders (e.g. ~/.claude, ~/.config) and files are resolved strictly within
- *   account_home. Unreadable files report only the program name, never any file contents.
+ * - A look never gives a key, a header value or a full address. Only a copy does, for one server.
+ * - A login field in a file is dropped at once, and a command that prints a key never runs.
+ * - A link is followed only inside `account_home`. An error never holds text of a file.
  */
 import { createHash } from 'node:crypto';
 import { constants, fstatSync, lstatSync, readdirSync, readSync, realpathSync } from 'node:fs';
@@ -23,12 +17,11 @@ import type {
   DriverManifest,
 } from '../../../drivers/core/manifest.ts';
 import { home_path } from '../../../drivers/core/paths.ts';
-import { SIGN_IN_ADDRESSES } from '../../../connections/catalog/sign_in_addresses.ts';
+import { compute_key_hash, url_needs_sealing } from '../../../connections/address_fingerprint.ts';
 import type {
   FoundConnectionItem,
   FoundKeyState,
   HeaderCopyEntry,
-  MachineFoundConnections,
   ObservedRuntimeTool,
 } from '../../../connections/found_contracts.ts';
 import {
@@ -37,7 +30,6 @@ import {
   open_directory_descriptor,
   open_relative,
 } from '../platform.ts';
-import { list_observed_runtime_tools } from './observed_tools.ts';
 import { parse_mcp_config_text } from './parsers.ts';
 
 const MAX_CONFIG_BYTES = 2 * 1024 * 1024;
@@ -45,21 +37,7 @@ const MAX_CONFIG_BYTES = 2 * 1024 * 1024;
 const TRANSPORT_HEADERS =
   /^(?:host|content-length|content-type|accept|connection|transfer-encoding|mcp-session-id|mcp-protocol-version)$/i;
 const UNPROVEN_VAR_HINT = /\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[^}]+\})|\{env:[^}]+\}/;
-/** A list of words, because a random key can also be short lowercase letters. */
-const PLAIN_PATH_SEGMENT =
-  /^(?:mcp|sse|http|https|stream|streamable|message|messages|api|server|servers|public|remote|hosted|gateway|connect|tools|rpc|rest|v[0-9]{1,2})$/;
-const KNOWN_CATALOG_URLS = new Set(
-  Object.values(SIGN_IN_ADDRESSES).map((addr) => {
-    try {
-      const u = new URL(addr);
-      return u.origin + u.pathname.replace(/\/+$/, '');
-    } catch {
-      return addr;
-    }
-  }),
-);
-
-interface ExtractedServer {
+export interface ExtractedServer {
   readonly id: string;
   readonly name: string;
   readonly program: string;
@@ -69,7 +47,7 @@ interface ExtractedServer {
   readonly revision: string;
   readonly key_hash?: string;
   readonly project?: string;
-  /** Secret fields kept strictly in machine memory during a copy operation; never returned by list. */
+  /** Only a copy gets this. A look drops it before it leaves the process that reads. */
   readonly secret?: {
     readonly endpoint: string;
     readonly endpoint_has_secret: boolean;
@@ -80,7 +58,7 @@ interface ExtractedServer {
   };
 }
 
-interface ConnectionCopyReadResult {
+export interface ConnectionCopyReadResult {
   readonly ok: true;
   readonly id: string;
   readonly revision: string;
@@ -93,7 +71,7 @@ interface ConnectionCopyReadResult {
   readonly headers: readonly HeaderCopyEntry[];
 }
 
-interface ConnectionCopyReadError {
+export interface ConnectionCopyReadError {
   readonly ok: false;
   readonly code:
     'changed' | 'missing_env' | 'key_elsewhere' | 'needs_sign_in' | 'not_copyable' | 'unreadable';
@@ -104,12 +82,30 @@ interface ConnectionCopyReadError {
   readonly header_name?: string;
 }
 
-interface DiscoveryEnvironment {
+type Environment = Readonly<Record<string, string | undefined>>;
+type ReadManifest = Pick<DriverManifest, 'home' | 'mcp_config'>;
+export interface ScanRequest {
   readonly account_home: string;
-  readonly environment: Readonly<Record<string, string | undefined>>;
-  readonly manifests?: readonly Pick<DriverManifest, 'home' | 'mcp_config'>[];
-  readonly observed_tools?: readonly ObservedRuntimeTool[];
+  /** Only the variables of `HOME_VARIABLES`. */
+  readonly environment: Environment;
+  /** Files that an earlier read still waits for. */
+  readonly skip?: readonly string[];
 }
+export type ScanStep =
+  | {
+      readonly step: 'reading';
+      readonly program: string;
+      readonly folder?: string;
+      readonly path: string;
+    }
+  | { readonly step: 'unreadable'; readonly program: string }
+  | { readonly step: 'server'; readonly server: ExtractedServer };
+
+const MANIFESTS: readonly ReadManifest[] = BUILT_IN_MANIFESTS.map(({ manifest }) => manifest);
+/** The variables that move the settings folder of a program. */
+export const HOME_VARIABLES: readonly string[] = [
+  ...new Set(MANIFESTS.flatMap(({ home }) => (home ? [home.environment_name] : []))),
+];
 
 type SafeReadResult =
   | { readonly status: 'missing' }
@@ -196,9 +192,9 @@ function read_safe_file(account_home: string, file_path: string): SafeReadResult
 }
 
 function resolve_driver_files(
-  manifest: Pick<DriverManifest, 'home' | 'mcp_config'>,
+  manifest: ReadManifest,
   account_home: string,
-  environment: Readonly<Record<string, string | undefined>>,
+  environment: Environment,
 ): string[] {
   const mcp = manifest.mcp_config;
   if (!mcp) return [];
@@ -262,22 +258,6 @@ function get_dot_path(obj: Record<string, unknown>, path: string): unknown {
     cur = cur[part];
   }
   return cur;
-}
-
-/**
- * Safe-by-default check: an MCP URL is plain ONLY if it has no query, fragment, or userinfo, AND
- * either matches a known catalog address or has only the listed path words (e.g. `mcp`, `sse`, `v1`).
- * Everything else (UUIDs, base64 tokens, mixed-case IDs, query params, userinfo) is sealed.
- */
-export function url_needs_sealing(url: URL): boolean {
-  if (url.search || url.hash || url.username || url.password) return true;
-  const normalized = url.origin + url.pathname.replace(/\/+$/, '');
-  if (KNOWN_CATALOG_URLS.has(normalized)) return false;
-  const segments = url.pathname.split('/').filter(Boolean);
-  for (const segment of segments) {
-    if (!PLAIN_PATH_SEGMENT.test(segment)) return true;
-  }
-  return false;
 }
 
 interface VarAnalysis {
@@ -351,7 +331,7 @@ function analyze_value(
 function resolve_env_value(
   value: string,
   syntax: DriverMcpEnvSyntax,
-  environment: Readonly<Record<string, string | undefined>>,
+  environment: Environment,
 ): { ok: true; value: string } | { ok: false } {
   let missing = false;
   const lookup = (name: string, fallback?: string): string => {
@@ -394,25 +374,6 @@ function split_header_prefix(name: string, value: string): HeaderCopyEntry {
     if (match) return { name, prefix: match[1]!, value: match[2]! };
   }
   return { name, prefix: '', value };
-}
-
-/** Two programs can write the same key in different forms, so both sides use the split header. */
-function compute_key_hash(
-  endpoint: string,
-  headers: readonly HeaderCopyEntry[],
-  variables: readonly string[] = [],
-): string {
-  const url = new URL(endpoint);
-  url.pathname = url.pathname.replace(/\/+$/, '');
-  const normalized_headers = headers
-    .map(({ name, prefix, value }) =>
-      JSON.stringify([name.toLowerCase(), prefix.trim().toLowerCase(), value]),
-    )
-    .sort();
-  return createHash('sha256')
-    .update(JSON.stringify(['rs-mcp-fp', url.href, normalized_headers, variables]))
-    .digest('hex')
-    .slice(0, 24);
 }
 
 function extract_one_server(
@@ -592,8 +553,6 @@ function extract_one_server(
 function collect_servers_from_doc(
   doc: Record<string, unknown>,
   mcp: DriverMcpConfig,
-  account_home: string,
-  unreadable_programs: Set<string>,
   override_project?: string,
   override_paths?: readonly string[],
 ): ExtractedServer[] {
@@ -645,39 +604,6 @@ function collect_servers_from_doc(
     }
   }
 
-  // Project-local MCP files (such as `.mcp.json` or `.codex/config.toml`) in folders listed by the program.
-  if (!override_project && mcp.project_dir_files) {
-    const dirs = get_dot_path(doc, mcp.project_dir_files.dirs_root);
-    if (is_obj(dirs)) {
-      for (const folder_path of Object.keys(dirs)) {
-        const folder_label = basename(folder_path) || folder_path;
-        for (const rel of mcp.project_dir_files.files) {
-          const read = read_safe_file(account_home, join(folder_path, rel));
-          if (read.status === 'missing') continue;
-          if (read.status === 'unreadable') {
-            unreadable_programs.add(mcp.program_name);
-            continue;
-          }
-          const subdoc = parse_mcp_config_text(read.text, mcp.project_dir_files.format);
-          if (!subdoc) {
-            unreadable_programs.add(mcp.program_name);
-            continue;
-          }
-          out.push(
-            ...collect_servers_from_doc(
-              subdoc,
-              mcp,
-              account_home,
-              unreadable_programs,
-              folder_label,
-              mcp.project_dir_files.server_paths,
-            ),
-          );
-        }
-      }
-    }
-  }
-
   if (!override_project && mcp.agent_list_servers) {
     const list = doc[mcp.agent_list_servers.list_key];
     if (Array.isArray(list)) {
@@ -701,104 +627,93 @@ function collect_servers_from_doc(
   return out;
 }
 
-function scan_all_servers(env: DiscoveryEnvironment): {
-  readonly servers: (ExtractedServer & { readonly projects: readonly string[] })[];
-  readonly unreadable_programs: string[];
-} {
-  const manifests = env.manifests ?? BUILT_IN_MANIFESTS.map((d) => d.manifest);
-  // Null stands for a server that works in every folder.
-  const merged = new Map<string, { server: ExtractedServer; places: Set<string | null> }>();
-  const unreadable_programs = new Set<string>();
-
-  for (const manifest of manifests) {
+/** Says what it reads before each read, because the read can wait for a person. */
+export function* scan_servers(request: ScanRequest): Generator<ScanStep> {
+  const { account_home, environment } = request;
+  const skip = new Set(request.skip);
+  const in_projects: { folder: string; mcp: DriverMcpConfig }[] = [];
+  function* read(
+    mcp: DriverMcpConfig,
+    path: string,
+    format: DriverMcpConfig['format'],
+    folder?: string,
+  ): Generator<ScanStep, Record<string, unknown> | null> {
+    if (skip.has(path)) return null;
+    yield { step: 'reading', program: mcp.program_name, ...(folder ? { folder } : {}), path };
+    const file = read_safe_file(account_home, path);
+    if (file.status === 'missing') return null;
+    const doc = file.status === 'ok' ? parse_mcp_config_text(file.text, format) : null;
+    if (!doc) yield { step: 'unreadable', program: mcp.program_name };
+    return doc;
+  }
+  for (const manifest of MANIFESTS) {
     const mcp = manifest.mcp_config;
     if (!mcp) continue;
-    for (const file_path of resolve_driver_files(manifest, env.account_home, env.environment)) {
-      const read = read_safe_file(env.account_home, file_path);
-      if (read.status === 'missing') continue;
-      const doc = read.status === 'ok' ? parse_mcp_config_text(read.text, mcp.format) : null;
-      if (!doc) {
-        unreadable_programs.add(mcp.program_name);
-        continue;
-      }
-      for (const server of collect_servers_from_doc(
-        doc,
-        mcp,
-        env.account_home,
-        unreadable_programs,
-      )) {
-        const place = server.project ?? null;
-        const existing = merged.get(server.id);
-        if (existing) existing.places.add(place);
-        else merged.set(server.id, { server, places: new Set([place]) });
-      }
+    yield { step: 'reading', program: mcp.program_name, path: account_home };
+    for (const path of resolve_driver_files(manifest, account_home, environment)) {
+      const doc = yield* read(mcp, path, mcp.format);
+      if (!doc) continue;
+      for (const server of collect_servers_from_doc(doc, mcp)) yield { step: 'server', server };
+      const folders = mcp.project_dir_files && get_dot_path(doc, mcp.project_dir_files.dirs_root);
+      if (is_obj(folders))
+        for (const folder of Object.keys(folders)) in_projects.push({ folder, mcp });
     }
   }
-
-  return {
-    servers: [...merged.values()].map(({ server, places }) => ({
-      ...server,
-      projects: places.has(null) ? [] : [...places].filter((place) => place !== null),
-    })),
-    unreadable_programs: [...unreadable_programs].sort(),
-  };
-}
-
-/** Secret-free list of MCP servers and observed runtime account/plugin tools on this machine. */
-export function list_found_connections(
-  env: DiscoveryEnvironment,
-  options: { include_runtime_tools?: boolean } = {},
-): MachineFoundConnections {
-  const { servers, unreadable_programs } = scan_all_servers(env);
-  const items: FoundConnectionItem[] = servers.map((server) => ({
-    id: server.id,
-    name: server.name,
-    program: server.program,
-    host: server.host,
-    kind: server.kind,
-    key_state: server.key_state,
-    revision: server.revision,
-    ...(server.key_hash ? { key_hash: server.key_hash } : {}),
-    ...(server.projects.length ? { projects: server.projects } : {}),
-  }));
-
-  if (options.include_runtime_tools !== false) {
-    const observed = env.observed_tools ?? list_observed_runtime_tools();
-    for (const tool of observed) {
-      const id = createHash('sha256')
-        .update(JSON.stringify([tool.kind, tool.program, tool.account ?? '', tool.name]))
-        .digest('hex')
-        .slice(0, 24);
-      items.push({
-        id,
-        name: tool.name,
-        program: tool.program,
-        host: null,
-        kind: tool.kind,
-        key_state: 'stays',
-        revision: id,
-        ...(tool.account ? { account: tool.account } : {}),
-      });
+  // These come last. A Mac can ask the person about such a folder, and the rest must not wait.
+  for (const { folder, mcp } of in_projects) {
+    const { files, format, server_paths } = mcp.project_dir_files!;
+    const label = basename(folder) || folder;
+    for (const file of files) {
+      const doc = yield* read(mcp, join(folder, file), format, label);
+      if (!doc) continue;
+      for (const server of collect_servers_from_doc(doc, mcp, label, server_paths))
+        yield { step: 'server', server };
     }
   }
-
-  return {
-    items,
-    unreadable_programs,
-  };
 }
 
-/**
- * Re-read one specific server after the User presses Copy or Bring.
- * Resolves any referenced environment variable by name. Never logs or persists the result.
- */
-export function read_connection_for_copy(
-  env: DiscoveryEnvironment,
-  id: string,
+/** One item for each server, without anything secret. */
+export function found_items(
+  servers: readonly ExtractedServer[],
+  observed: readonly ObservedRuntimeTool[],
+): FoundConnectionItem[] {
+  // Null stands for a server that works in every folder.
+  const merged = new Map<string, { server: ExtractedServer; places: Set<string | null> }>();
+  for (const server of servers) {
+    const place = server.project ?? null;
+    const existing = merged.get(server.id);
+    if (existing) existing.places.add(place);
+    else merged.set(server.id, { server, places: new Set([place]) });
+  }
+  const items = [...merged.values()].map(({ server, places }): FoundConnectionItem => {
+    const { id, name, program, host, kind, key_state, revision, key_hash } = server;
+    const projects = places.has(null) ? [] : [...places].filter((place) => place !== null);
+    return {
+      ...{ id, name, program, host, kind, key_state, revision },
+      ...(key_hash ? { key_hash } : {}),
+      ...(projects.length ? { projects } : {}),
+    };
+  });
+  for (const tool of observed) {
+    const id = createHash('sha256')
+      .update(JSON.stringify([tool.kind, tool.program, tool.account ?? '', tool.name]))
+      .digest('hex')
+      .slice(0, 24);
+    items.push({
+      ...{ id, name: tool.name, program: tool.program, host: null, kind: tool.kind },
+      ...{ key_state: 'stays', revision: id },
+      ...(tool.account ? { account: tool.account } : {}),
+    });
+  }
+  return items;
+}
+
+/** Puts the value of each variable that this one server names in its place. */
+export function prepare_copy(
+  match: ExtractedServer | null,
   expected_revision: string,
+  environment: Environment,
 ): ConnectionCopyReadResult | ConnectionCopyReadError {
-  const { servers } = scan_all_servers(env);
-  const match = servers.find((s) => s.id === id);
   if (!match || match.revision !== expected_revision) {
     return {
       ok: false,
@@ -844,7 +759,7 @@ export function read_connection_for_copy(
       ...by_hand,
     };
 
-  const resolved_url_res = resolve_env_value(endpoint, env_syntax, env.environment);
+  const resolved_url_res = resolve_env_value(endpoint, env_syntax, environment);
   if (!resolved_url_res.ok) {
     return missing_env;
   }
@@ -863,7 +778,7 @@ export function read_connection_for_copy(
 
   const headers: HeaderCopyEntry[] = [];
   if (bearer_env_var) {
-    const val = env.environment[bearer_env_var];
+    const val = environment[bearer_env_var];
     if (!val) {
       return missing_env;
     }
@@ -871,13 +786,13 @@ export function read_connection_for_copy(
   }
   for (const h of raw_headers) {
     if (h.env_var) {
-      const val = env.environment[h.env_var];
+      const val = environment[h.env_var];
       if (!val) {
         return missing_env;
       }
       headers.push(split_header_prefix(h.name, val));
     } else {
-      const res = resolve_env_value(h.value, env_syntax, env.environment);
+      const res = resolve_env_value(h.value, env_syntax, environment);
       if (!res.ok) {
         return missing_env;
       }

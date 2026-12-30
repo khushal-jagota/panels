@@ -12,7 +12,7 @@ const takes: Readonly<Record<string, (url: URL, headers: Headers) => number>> = 
       ? 200
       : 401,
   'address.invented.example': (url) =>
-    /^\/s\/INVENTED_address_key_[12]\/mcp$/.test(url.pathname) ? 200 : 404,
+    /^\/s\/INVENTED_address_key_[123]\/mcp$/.test(url.pathname) ? 200 : 404,
 };
 
 dns.lookup = (async () => [{ address: '93.184.216.34', family: 4 }]) as never;

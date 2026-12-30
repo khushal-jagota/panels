@@ -11,12 +11,15 @@ import type { Accounts } from './accounts/index.ts';
 import { service_catalog, service_of_address } from './catalog/index.ts';
 import { SIGN_IN_ADDRESSES } from './catalog/sign_in_addresses.ts';
 import type { ConnectionCopyInbox } from './copy_inbox.ts';
+import { found_mark } from './found_marks.ts';
+import type { FoundMarks } from './found_marks.ts';
 import type {
   ConnectionCopySecretPayload,
   FoundConnectionItem,
   FoundConnectionView,
   FoundConnectionsResponse,
   UnreadableProgramNotice,
+  WaitingReadNotice,
 } from './found_contracts.ts';
 
 function required_field(body: unknown, key: string): string {
@@ -80,12 +83,6 @@ interface SavedAccount {
   readonly service: string;
   readonly copied_from: readonly string[];
 }
-/** A variable can hold another key on each computer, so its mark names the computer. */
-const found_mark = (
-  { key_state, key_hash }: Pick<FoundConnectionItem, 'key_state' | 'key_hash'>,
-  machine_id: string,
-): string => (key_state === 'in_env' ? `${machine_id}/${key_hash}` : key_hash!);
-
 function build_found_view(
   item: FoundConnectionItem,
   machine_id: string,
@@ -103,15 +100,18 @@ function build_found_view(
       // Such a server always asks for a sign-in, and its agent program keeps that login.
       (item.key_state === 'none' && !(item.host && service_with_sign_in(item.host))));
   const has_key = ['in_file', 'in_env', 'in_address'].includes(item.key_state);
+  const mark = found_mark(item, machine_id);
   const connected = accounts.some((account) => {
-    if (item.key_hash && account.copied_from.includes(found_mark(item, machine_id))) return true;
+    if (mark && account.copied_from.includes(mark)) return true;
     const same_service =
       account.service === known_service?.service ||
       (item.host !== null && account.service === `mcp:${item.host}`);
-    // Two keys of one server are two connections. A person types the key that a variable lacked.
+    // Two keys of one server are two connections. A listed service names its person, so it has no mark.
     return (
       same_service &&
-      (!copyable || !has_key || (item.key_state === 'in_env' && !account.copied_from.length))
+      (!copyable ||
+        !has_key ||
+        (item.key_state === 'in_env' && account.service === known_service?.service))
     );
   });
   return {
@@ -166,8 +166,9 @@ export function found_connection_routes(options: {
   readonly executor: Pick<HomeExecutorRegistry, 'ask_discovery'> | null | undefined;
   readonly connections: { readonly accounts: Pick<Accounts, 'connect_copied'> } | null | undefined;
   readonly copy_inbox: ConnectionCopyInbox;
+  readonly marks: FoundMarks;
 }): FastifyPluginAsync<AreaServices> {
-  const { executor, connections, copy_inbox } = options;
+  const { executor, connections, copy_inbox, marks } = options;
 
   return async (app, { database, identity }) => {
     app.addHook('preHandler', async (request) => {
@@ -214,6 +215,7 @@ export function found_connection_routes(options: {
         const raw_entries: { view: FoundConnectionView; mark: string | null }[] = [];
         const away: string[] = [];
         const unreadable: UnreadableProgramNotice[] = [];
+        const waiting: WaitingReadNotice[] = [];
         const account_notices: Record<string, string> = {};
 
         for (let i = 0; i < machines.length; i++) {
@@ -226,15 +228,20 @@ export function found_connection_routes(options: {
           for (const program of result.unreadable_programs ?? []) {
             unreadable.push({ program, computer: machine.name });
           }
+          if (result.waiting_program)
+            waiting.push({
+              program: result.waiting_program,
+              folder: result.waiting_folder ?? null,
+              computer: machine.name,
+            });
+          marks.remember(machine.machine_id, result.connections);
           for (const raw of result.connections) {
             const view = build_found_view(raw, machine.machine_id, machine.name, accounts);
             raw_entries.push({
               view,
-              mark: raw.key_hash
-                ? found_mark(raw, machine.machine_id)
-                : raw.kind === 'local'
-                  ? `${machine.machine_id}/local/${raw.name}`
-                  : null,
+              mark:
+                found_mark(raw, machine.machine_id) ??
+                (raw.kind === 'local' ? `${machine.machine_id}/local/${raw.name}` : null),
             });
             if (view.kind === 'account_tool' && view.account && view.known_service) {
               const { service } = view.known_service;
@@ -251,7 +258,7 @@ export function found_connection_routes(options: {
           (one, other) =>
             Number(other.kind === 'account_tool') - Number(one.kind === 'account_tool'),
         );
-        return { items, away, unreadable, account_notices };
+        return { items, away, unreadable, waiting, account_notices };
       },
     );
 

@@ -12,9 +12,15 @@ import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import { create_connections } from '../compose.ts';
 import { ConnectorProcess } from '../connector/process.ts';
 import { ConnectionCopyInbox } from '../copy_inbox.ts';
-import type { ConnectionCopySecretPayload, FoundConnectionView } from '../found_contracts.ts';
-import type { FoundConnectionsResponse, MachineFoundConnections } from '../found_contracts.ts';
+import type {
+  ConnectionCopySecretPayload,
+  FoundConnectionItem,
+  FoundConnectionsResponse,
+  FoundConnectionView,
+} from '../found_contracts.ts';
+import { FoundMarks } from '../found_marks.ts';
 import { found_connection_routes } from '../found_routes.ts';
+import { createConnectionRoutes } from '../routes.ts';
 import { connection_paths } from '../vault.ts';
 
 type Runtime = Parameters<typeof create_connections>[0];
@@ -22,21 +28,24 @@ interface Computer {
   readonly account_home: string;
   readonly environment: Record<string, string>;
 }
-interface Reader {
-  list(computer: Computer): MachineFoundConnections;
+type OpenReader = (computer: Computer) => {
+  list(): Promise<{ connections: FoundConnectionItem[] }>;
   copy(
-    computer: Computer,
     id: string,
     revision: string,
-  ):
+  ): Promise<
     | ({ ok: true } & Omit<ConnectionCopySecretPayload, 'copy_token'>)
-    | { ok: false; code: string; message: string; mcp_address?: string; header_name?: string };
-}
+    | { ok: false; code: string; message: string; mcp_address?: string; header_name?: string }
+  >;
+};
 
 const claude = (servers: object) => JSON.stringify({ mcpServers: servers });
 const TOOLS = 'https://tools.invented.example/mcp';
 
-export async function check_found_connections(shared: Runtime, reader: Reader): Promise<void> {
+export async function check_found_connections(
+  shared: Runtime,
+  open_reader: OpenReader,
+): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'found-connections-'));
   const put = (path: string, text: string) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -66,6 +75,7 @@ export async function check_found_connections(shared: Runtime, reader: Reader): 
       away: { url: 'https://away.invented.example/mcp', headers: { 'X-Key': 'INVENTED_AWAY_KEY' } },
       near: { url: 'http://127.0.0.1:9/mcp', headers: { 'X-Key': 'INVENTED_NEAR_KEY' } },
       empty: { url: TOOLS, headers: { 'X-Key': '${NOT_SET}' } },
+      sealed: { url: 'https://address.invented.example/s/${NOT_SET}/mcp' },
     }),
   );
   put('air/.codex/config.toml', `[mcp_servers.of_codex]\nurl = "${TOOLS}"\n${bearer}\n`);
@@ -102,43 +112,46 @@ export async function check_found_connections(shared: Runtime, reader: Reader): 
   );
   const inbox = new ConnectionCopyInbox();
   let home_away = false;
+  const readers = new Map(
+    Object.entries(computers).map(([machine_id, computer]) => [machine_id, open_reader(computer)]),
+  );
+  const executor: ConstructorParameters<typeof FoundMarks>[0] = {
+    async ask_discovery(machine_id, { operation, id, revision, copy_token }) {
+      const reader = readers.get(machine_id);
+      if (!reader) return null;
+      if (operation === 'list_connections') {
+        const { connections } = await reader.list();
+        return {
+          connections: connections.map(({ projects, ...item }) => ({
+            ...item,
+            ...(projects ? { projects: [...projects] } : {}),
+          })),
+        };
+      }
+      const read = await reader.copy(id!, revision!);
+      if (!read.ok) {
+        const { message, code, mcp_address, header_name } = read;
+        return { error: message, error_code: code, mcp_address, header_name };
+      }
+      const payload = { ...read, copy_token: copy_token! };
+      expect(inbox.deliver('another-machine', payload)).toBe(false);
+      if (home_away) return { error: 'Try again.', error_code: 'home_away' };
+      expect(inbox.deliver(machine_id, payload)).toBe(true);
+      expect(inbox.deliver(machine_id, payload)).toBe(false);
+      return {};
+    },
+  };
   const app = await createApp(shared.config, {
     database,
     areas: [
       {
         prefix: '/api',
         routes: found_connection_routes({
-          connections,
-          copy_inbox: inbox,
-          executor: {
-            async ask_discovery(machine_id, { operation, id, revision, copy_token }) {
-              const computer = computers[machine_id];
-              if (!computer) return null;
-              if (operation === 'list_connections') {
-                const { items, unreadable_programs } = reader.list(computer);
-                return {
-                  connections: items.map(({ projects, ...item }) => ({
-                    ...item,
-                    ...(projects ? { projects: [...projects] } : {}),
-                  })),
-                  unreadable_programs: [...unreadable_programs],
-                };
-              }
-              const read = reader.copy(computer, id!, revision!);
-              if (!read.ok) {
-                const { message, code, mcp_address, header_name } = read;
-                return { error: message, error_code: code, mcp_address, header_name };
-              }
-              const payload = { ...read, copy_token: copy_token! };
-              expect(inbox.deliver('another-machine', payload)).toBe(false);
-              if (home_away) return { error: 'Try again.', error_code: 'home_away' };
-              expect(inbox.deliver(machine_id, payload)).toBe(true);
-              expect(inbox.deliver(machine_id, payload)).toBe(false);
-              return {};
-            },
-          },
+          ...{ connections, executor, copy_inbox: inbox, marks: new FoundMarks(executor) },
         }),
       },
+      // Marks of its own, so it knows no look, as after a new start of the home.
+      { prefix: '/api', routes: createConnectionRoutes(connections, new FoundMarks(executor)) },
     ],
   });
   const answers: string[] = [];
@@ -214,10 +227,50 @@ export async function check_found_connections(shared: Runtime, reader: Reader): 
     expect(connections.accounts.read(open.account_id).state).toBe('active');
     expect(await tools(open)).toEqual(['read_notes']);
 
-    expect(accounts()).toHaveLength(before + 6);
+    // The person pastes what the file does not have. The account belongs to that row then.
+    const paste = async (name: string, entered: object) => {
+      const { machine_id, id } = named(await look(), name);
+      const answer = await app.inject({
+        method: 'POST',
+        url: '/api/connections/keys',
+        payload: { auth_type: 'api_key', found: { machine_id, id }, ...entered },
+      });
+      answers.push(answer.body);
+      return answer.json();
+    };
+    const same_key = { fields: { apiKey: 'INVENTED_HEADER_KEY_1' }, header_name: 'X-Key' };
+    expect((await paste('empty', { mcp_address: TOOLS, ...same_key })).account_id).toBe(
+      header.account_id,
+    );
+    const address = 'https://address.invented.example/s/INVENTED_address_key_3/mcp';
+    const pasted = await paste('sealed', { mcp_address: address, fields: {} });
+    expect(pasted).toMatchObject({ state: 'active' });
+    expect(await tools(pasted)).toEqual(['read_notes']);
+    // Its key stopped, so the next one goes to the same account.
+    database.write((tx) =>
+      tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id=?", [
+        pasted.account_id,
+      ]),
+    );
+    expect(named(await look(), 'sealed').connected).toBe(false);
+    expect((await paste('sealed', { mcp_address: address, fields: {} })).account_id).toBe(
+      pasted.account_id,
+    );
+
+    expect(accounts()).toHaveLength(before + 7);
     const connected = (await look()).filter((item) => item.connected).map(({ name }) => name);
     expect(connected.sort()).toEqual(
-      ['bearer', 'first', 'header', 'of_codex', 'of_codex', 'open', 'second'].sort(),
+      [
+        'bearer',
+        'empty',
+        'first',
+        'header',
+        'of_codex',
+        'of_codex',
+        'open',
+        'sealed',
+        'second',
+      ].sort(),
     );
 
     // No key in an answer, the database or a file of the connector.
