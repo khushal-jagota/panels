@@ -155,7 +155,12 @@ export async function plan_import(
     const old = live.get(slug);
     let next = content;
     const added = new Set<string>();
-    if (!slug.startsWith('sources/')) {
+    if (slug.startsWith('sources/notes/')) {
+      // Older exports disabled fact extraction. Only the checked note header changes on import.
+      next = content.replace(/^---\n[\s\S]*?\n---\n/, (header) =>
+        header.replace('\nfacts_backstop: "off"\n', '\n'),
+      );
+    } else {
       const base = set.bases.get(slug);
       const full = old && base === hash(old.content);
       const previous = entries(old?.content ?? '').filter(read_remark);

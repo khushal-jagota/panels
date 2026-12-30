@@ -133,3 +133,7 @@ Publication never changes Tailscale Serve. If the private route is lost, run the
 - `server/installation/service_definition.ts`: every service of a home and of a joined machine, and the list of their files.
 - `ops/panels-environments/`: the other user units of the VPS.
 - `scripts/dev`: the npm launcher for development. Development state stays separate from the installed app.
+
+### Mac Messages helper
+
+The Mac launcher contains Regular Staff Messages Helper with its own bundle identifier and Automation entitlement. The Mac build signs it before signing the launcher. Promotion verifies the helper and signs it with the same team as the launcher. The comparison checks the executable without its signature and compares the resources byte for byte. The clean Mac check uses ad hoc signatures only. It checks initial access without granting any permissions.
