@@ -1227,7 +1227,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       .filter(([slug]) => slug.startsWith('guidance/'))
       .map(([, page]) => page)
       .join(''),
-  ).not.toContain('ankle ached');
+  ).toContain('By hand. ankle ached');
   await work_after(DAY);
   expect(last_question()).toContain('By hand, again.');
 
