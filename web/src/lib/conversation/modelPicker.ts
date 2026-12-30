@@ -27,6 +27,12 @@ export type ModelPickerBackend = Readonly<{
   reason?: string | null;
 }>;
 
+export function pickerRowText(row: ModelPickerBackend, ringText: string | null) {
+  const description = [row.reason, ringText].filter(Boolean).join(" ") || undefined;
+  const detail = !row.reason && row.detail === ringText ? undefined : row.detail;
+  return { detail, description };
+}
+
 export type ModelPickerView = Readonly<{
   /** The key of the chosen row. */
   backendKey: string | null;

@@ -30,7 +30,7 @@ The same menu has **Sign in with another account**. That one replaces the login 
 
 ## See how much is left
 
-Each account has its own row, such as **Claude Work**, with how much is left, for example "12% left". If an account has several limits, the number is the lowest one. So before you give out a large piece of work, you can see which account has room for it. [[Costs and limits]] says what a limit is.
+Each account has its own row, such as **Claude Work**, with a ring that shows how much is left in the web and desktop message box. Point at the row or ring to see the percentage. If an account has several limits, the number is the lowest one. So before you give out a large piece of work, you can see which account has room for it. [[Costs and limits]] says what a limit is.
 
 ## Choose the account
 
