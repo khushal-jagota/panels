@@ -29,6 +29,7 @@ export interface Device {
 export interface DeviceEvents {
   qr(code: string): void;
   changed(): void;
+  phoneAvailable?(): void;
   lost(): void;
   save(batch: Batch): void;
   clear(chat: string, id?: string): void;
@@ -332,8 +333,10 @@ export class Messages implements WaysToSignIn {
         return answer({ ...history.contact(chat), ...local });
       const oldest = history.oldest(chat);
       const older = oldest
-        ? await link.device.older(oldest).catch(() => 'unavailable')
-        : 'no message to start from';
+        ? await link.device
+            .older(oldest)
+            .catch(() => 'Older messages are unavailable for now. Check the phone.')
+        : 'No local message is available as a starting point. The phone can have more history.';
       if (this.links.get(link.id) !== link) return failed('changed', 'The link changed.');
       return answer({ ...history.contact(chat), ...history.read(chat, '', offset), older });
     }

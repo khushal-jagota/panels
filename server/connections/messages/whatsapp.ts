@@ -173,6 +173,7 @@ export async function connect_whatsapp(
       }
       if (connection === 'open') {
         connected = true;
+        events.phoneAvailable?.();
         events.changed();
         const me = jidNormalizedUser(state.creds.me?.id);
         identify(jidNormalizedUser(state.creds.me?.lid), me);
@@ -295,7 +296,9 @@ export async function connect_whatsapp(
           ),
         });
     });
-    current.ev.on('messages.upsert', ({ messages }) => {
+    current.ev.on('messages.upsert', ({ messages, requestId }) => {
+      if (closed || current !== socket) return;
+      if (requestId || messages.some((item) => item.key.fromMe)) events.phoneAvailable?.();
       for (const value of messages) {
         if (!value.key.fromMe || !value.message) continue;
         const notice = getHistoryMsg(value.message);
