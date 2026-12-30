@@ -1523,7 +1523,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       // only two words.
       shorter: [
         { lines: numbers(/`git`/), rule: 'Use `git`.' },
-        { lines: numbers(/2 notes/), rule: 'Send notes.' },
+        { lines: numbers(/2 notes/), rule: 'Send 12.' },
         { lines: numbers(/Stop there|Mine/), rule: 'M' },
         { lines: numbers(/Stop there/), rule: 'Stop.' },
       ],

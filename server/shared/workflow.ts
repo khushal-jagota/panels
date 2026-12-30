@@ -133,7 +133,7 @@ export interface WaitingGuidance {
   readonly review_questions: readonly string[];
   readonly reason: string;
   readonly problem: string | null;
-  /** What stays of the text of today, word for word, when the User says yes. */
+  /** The rules that stay when the User says yes: each line of today word for word, or its shorter rule. */
   readonly hard_facts?: string;
   /** The rules of the text of today that the new text says in fewer words, with their old lines. */
   readonly shorter?: readonly { readonly rule: string; readonly lines: readonly string[] }[];

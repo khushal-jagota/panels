@@ -195,7 +195,10 @@ function why_not_shorter(
   if (old.some(is_of_the_user)) return 'the User wrote an old line';
   if (old.some((line) => line.text !== line.shown || line.text.startsWith('```')))
     return 'an old line has a secret or a block of code';
-  const missing = exact_parts(text).filter((part) => !rule.includes(part));
+  const numbers_of_rule: readonly string[] = rule.match(/\d+/g) ?? [];
+  const missing = exact_parts(text).filter((part) =>
+    /^\d+$/.test(part) ? !numbers_of_rule.includes(part) : !rule.includes(part),
+  );
   return missing.length ? `it misses ${missing.join(', ')}` : null;
 }
 
