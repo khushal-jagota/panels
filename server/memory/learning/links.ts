@@ -38,7 +38,7 @@ import { own_words_of, stage_name } from './note.ts';
 
 const exec_file_async = promisify(execFile);
 
-const LINK_PART_CHARS = 64_000;
+export const LINK_PART_CHARS = 64_000;
 const PDF_TIMEOUT_SECONDS = 30;
 const FETCH_CONCURRENCY = 4;
 const MEMORY_SCRIPT: BuiltInScript = { built_in: 'memory', name: 'Self-improving staff' };
@@ -1374,7 +1374,6 @@ export function with_user_link_context(
   found: Work,
   pieces: readonly (readonly Piece[])[],
   time_zone: string,
-  restricted: boolean,
   own_origin?: string | null,
 ): string[] {
   const next_points = [...points];
@@ -1395,7 +1394,7 @@ export function with_user_link_context(
     if (!public_urls.length) continue;
     public_urls_by_message.set(i, public_urls);
     const next_line = found.said[i]!.next;
-    if (next_line && !restricted) {
+    if (next_line) {
       remarks_by_message.set(i, written_after(next_line));
     }
   }
@@ -1444,9 +1443,7 @@ export function with_user_link_context(
         `Where: message ${msg_index + 1} of the note, ${where}`,
         `Message time (UTC): ${new Date(said.at * 1000).toISOString()}`,
         `Their whole message: ${JSON.stringify(cut(own, 3000))}`,
-        restricted
-          ? ''
-          : `What it answered: ${said.answers ? JSON.stringify(cut(said.answers.text, 3000)) : 'nothing that Regular Staff kept.'}`,
+        `What it answered: ${said.answers ? JSON.stringify(cut(said.answers.text, 3000)) : 'nothing that Regular Staff kept.'}`,
         remark ? `What an agent said about the link: ${remark}` : '',
       ]
         .filter(Boolean)
@@ -1512,13 +1509,15 @@ export async function expand_point_with_links(
   fetch_one: LinkFetcher,
   cache: Map<string, LinkFetchOutcome> = new Map(),
   max_part_chars = LINK_PART_CHARS,
+  allowed_urls?: ReadonlySet<string>,
 ): Promise<EnrichedPoint[]> {
   const thing_n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
   // Already-expanded continuation part saved for retry after an earlier part succeeded.
   if (point.includes(FETCHED_LINKS_HEADER)) {
     return [{ point, thing_n, raws: [], own_question: true }];
   }
-  const urls = user_urls_in_point(point);
+  const raw_urls = user_urls_in_point(point);
+  const urls = allowed_urls ? raw_urls.filter((u) => allowed_urls.has(u)) : raw_urls;
   if (!urls.length) return [{ point, thing_n, raws: [] }];
 
   const missing = urls.filter((url) => !cache.has(url));

@@ -1,3 +1,4 @@
+import { account_handover_notice } from '../../record/data/model_notice.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { readable_tool_call_detail, tool_preview } from '../../tool_detail.ts';
 import { launches_subagent } from '../../recognized_tool_calls.ts';
@@ -127,7 +128,9 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':
       // A Worker step that did not reach the Worker needs a restart, so Focus shows it.
-      return is_worker_step_opener(payload) || from_owner(payload);
+      return (
+        account_handover_notice(payload) || is_worker_step_opener(payload) || from_owner(payload)
+      );
     case 'prompt_discarded':
       return from_owner(payload);
     case 'message_to_owner':

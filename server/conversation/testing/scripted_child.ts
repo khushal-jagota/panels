@@ -284,7 +284,11 @@ export class ScriptedChild implements BackendChild {
   }
 
   async finish(
-    options: { ending?: 'completed' | 'failed'; error_summary?: string | null } = {},
+    options: {
+      ending?: 'completed' | 'failed';
+      error_summary?: string | null;
+      account_history_refused?: boolean;
+    } = {},
   ): Promise<void> {
     await this.#request('finish', options);
     await this.flush_events();

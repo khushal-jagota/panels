@@ -65,6 +65,18 @@ function only_words(text: string): { words: string; places: number[] } {
   }
   return { words, places };
 }
+/** Where each stretch of the words stands in the message. */
+export function exact_places(text: string, quoted: string): [number, number][] | null {
+  const { words, places } = only_words(text);
+  for (const pieces of ways_to_read(one_line(quoted))) {
+    const found = in_order(
+      words,
+      pieces.map((piece) => only_words(piece).words),
+    );
+    if (found) return found.map(({ from, to }) => [places[from]!, places[to - 1]! + 1]);
+  }
+  return null;
+}
 /** The words as they stand in the message. Only the letters of the quotation must be the same. */
 export function exact_words(said: readonly string[], quoted: string): string | null {
   const messages = said.map((text) => ({ text, ...only_words(text) }));

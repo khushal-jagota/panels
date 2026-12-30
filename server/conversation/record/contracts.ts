@@ -256,6 +256,11 @@ export interface ConversationStoreOptions extends RecordParticipants {
   readonly integer_now?: () => number;
 }
 export interface DeliveredPromptOptions {
+  readonly handover?: string;
+  readonly new_session?: Pick<
+    ConversationRecord,
+    'backend_key' | 'account_id' | 'vendor_session_cursor' | 'composer_catalog'
+  >;
   readonly prompt: PromptEventPayload;
   readonly model_change: ModelChangedEventPayload | null;
   readonly extra_prompts?: readonly PromptEventPayload[];

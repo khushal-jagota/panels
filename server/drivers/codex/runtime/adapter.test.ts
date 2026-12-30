@@ -62,6 +62,7 @@ async function setup(
     model?: string;
     reasoning_effort?: string | null;
     vendor_session_cursor?: string | null;
+    previous_account_id?: string;
     worker?: boolean;
     notice?: B.SessionNotice;
     before_thread?: (methods: string[]) => Promise<void>;
@@ -120,6 +121,7 @@ async function setup(
   const start = new ResolvedConversationStart({
     conversation_id: 'conversation',
     shared_skill_originals: started.shared_skill_originals,
+    previous_account_id: started.previous_account_id,
     backend_key: parse_backend_instance_id('codex'),
     model: started.model ?? 'test-model',
     reasoning_effort: started.reasoning_effort === undefined ? 'low' : started.reasoning_effort,
@@ -590,6 +592,7 @@ async function thread_starts_with_its_effort(cursor: string | null, method: stri
       model: use_default ? '' : 'test-model',
       reasoning_effort,
       vendor_session_cursor: cursor,
+      previous_account_id: cursor ? 'first' : undefined,
     });
     const [, params] = state.calls.find(([called]) => called === method)!;
     if (use_default) {
@@ -622,6 +625,34 @@ async function thread_starts_with_its_effort(cursor: string | null, method: stri
     expect((params as { config: Record<string, unknown> }).config.model_reasoning_effort).toBe(
       reasoning_effort ?? undefined,
     );
+    // A transfer can start and then be refused. A fresh handover that also fails must stop.
+    if (reasoning_effort === 'low') {
+      for (const id of ['native', 'later']) {
+        if (id === 'later') {
+          const later = state.prompt();
+          await Promise.resolve();
+          state.reply(2, { turn: { id, status: 'inProgress' } });
+          await later;
+        }
+        await state.handler.on_notification('turn/completed', {
+          threadId: 'thread',
+          turn: {
+            id,
+            status: 'failed',
+            error: {
+              message: 'invalid_encrypted_content',
+              codexErrorInfo: null,
+              additionalDetails: null,
+            },
+          },
+        });
+      }
+      expect(
+        state.report.mock.calls.flatMap(([, event]) =>
+          event instanceof B.TurnEnded ? [event.account_history_refused] : [],
+        ),
+      ).toEqual([cursor ? true : undefined, undefined]);
+    }
     await state.child.stop();
   }
   if (cursor === null) return;

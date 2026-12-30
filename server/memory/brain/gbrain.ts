@@ -47,6 +47,7 @@ export function model_name(model: AgentModel): string {
 }
 type RunOptions = Parameters<typeof run_command>[3] & { readonly extra?: Environment };
 interface GBrainSource {
+  readonly archived: boolean;
   readonly id: string;
   /** The folder of its pages. Null when they are only in the database. */
   readonly local_path: string | null;

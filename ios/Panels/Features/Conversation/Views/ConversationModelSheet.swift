@@ -86,8 +86,12 @@ struct ConversationModelSheet: View {
         guard canPickAccount, let program = model.backendKey, let list = catalog.value else { return false }
         return list.card(program, account: model.accountID, in: store.agentAccounts) == nil
     }
-    private var savesNext: Bool { canSaveNext && !picks.backend.isEmpty && picks.backend != presentRow }
+    private var changesProgram: Bool { locked && !picks.backend.isEmpty && PickerRow.program(picks.backend) != model.runningProgram }
+    private var savesNext: Bool { !changesProgram && canSaveNext && !picks.backend.isEmpty && picks.backend != presentRow }
     private var nextNote: String? {
+        if changesProgram {
+            return model.lastKnownStatus?.turnRunning == true ? "The next message will switch agents after this turn ends." : "The next message will switch agents in this chat."
+        }
         if switchable && !picks.backend.isEmpty && picks.backend != presentRow {
             return model.lastKnownStatus?.turnRunning == true
                 ? "The next message will use this account after this turn ends."
@@ -120,7 +124,12 @@ struct ConversationModelSheet: View {
         guard savesNext, let id = owner.launchDefaultsID else {
             let replaced = model.accountID ?? saved?.employeeAccountId
             let program = (model.accountID == nil ? saved?.employeeBackend : model.backendKey) ?? card.backendKey
-            let account = locked && !switchable ? nil : card.accountToSend(replacing: replaced, of: program, in: store.agentAccounts)
+            let account: String?
+            if locked && (changesProgram || model.runningProgram != model.backendKey) {
+                account = card.account?.accountId ?? card.backendKey
+            } else {
+                account = locked && !switchable ? nil : card.accountToSend(replacing: replaced, of: program, in: store.agentAccounts)
+            }
             model.choose(picks, on: card, account: account)
             Haptics.play(.success); return dismiss()
         }
@@ -138,10 +147,10 @@ struct ConversationModelSheet: View {
         NavigationStack {
             Form {
                 ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: model.backendKey, machine: store.machineName(model.presentedMachineId),
-                                    locked: locked, unlockedProgram: canPickAccount ? model.backendKey : nil,
+                                    locked: false, unlockedProgram: canPickAccount ? model.backendKey : nil,
                                     switchingFrom: switchable ? model.runningAccountID : nil, needsAccount: lostAccount, note: nextNote,
                                     useTitle: savesNext ? "Save for the next conversation" : nil,
-                                    worker: worker, canUse: !action.busy && (!locked || (canPickAccount && PickerRow.program(picks.backend) == model.backendKey) || picks.backend == presentRow), saveError: action.error, use: use)
+                                    worker: worker, canUse: !action.busy && (!locked || changesProgram || PickerRow.program(picks.backend) == model.runningProgram && model.runningProgram != model.backendKey || (canPickAccount && PickerRow.program(picks.backend) == model.backendKey) || picks.backend == presentRow), saveError: action.error, use: use)
             }.regularStaffScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, saved: model.backendKey, worker: worker, start: start))
