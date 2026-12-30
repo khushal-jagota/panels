@@ -98,11 +98,12 @@ export class OwnProgramAtHome implements PageSignIn {
     return this.after_changes(() => this.open_attempt());
   }
   private async open_attempt(): Promise<string> {
+    // First, so that an approved older sign-in saves nothing during the check below.
+    await this.end_attempt();
     // An earlier check can have seen the version before an update.
     await this.checking;
     const problem = await this.check_program();
     if (problem !== null) throw refused(problem);
-    await this.end_attempt();
     const folder = `${this.folder}.next`;
     await rm(folder, { recursive: true, force: true });
     await make_private(folder);
@@ -174,7 +175,7 @@ export class OwnProgramAtHome implements PageSignIn {
     return (await this.openai.models(secret)).map((model) => this.recipe.offered(model));
   }
   async close(): Promise<void> {
-    // The attempt stays the newest one, so a stop does not drop a sign-in that is approved.
+    // Not `end_attempt`: a stop is no sign-out, so an approved sign-in can still be saved.
     void this.attempt?.engine.shutdown();
     await this.asking?.catch(() => {});
   }
@@ -238,9 +239,9 @@ export class OwnProgramAtHome implements PageSignIn {
       return await this.alone(async () => {
         await make_private(folder);
         const token = await this.recipe.token(this.program(folder)).catch(() => null);
+        this.check_newest(engine);
         if (token === null)
           throw refused(`${this.agent.label} did not keep the sign-in. Start it again.`);
-        this.check_newest(engine);
         await this.remove();
         await rename(folder, this.folder);
         this.token = token;
