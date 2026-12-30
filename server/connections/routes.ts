@@ -69,11 +69,10 @@ export function createConnectionRoutes(
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     if (operations && !services.config.test_mode) {
-      const prepared = operations.discovery
-        .prepare()
-        .catch((error) => console.warn('Could not prepare tool search', String(error)));
-      app.addHook('onReady', async () => {
-        await prepared;
+      app.addHook('onListen', async () => {
+        await operations.discovery
+          .prepare()
+          .catch((error) => console.warn('Could not prepare tool search', String(error)));
       });
     }
     const active = (): ConnectionOperations => {
