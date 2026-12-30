@@ -33,4 +33,4 @@ export interface SkillPreview {
   attachments: SkillFile[];
   skipped: string[];
 }
-export type ImportChoice = SkillPreview | { error: string };
+export type ImportChoice = SkillPreview | { label: string; error: string };

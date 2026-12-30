@@ -15,7 +15,7 @@ import type {
   SavedSkill,
   SkillFile,
 } from './personal_contracts.ts';
-import { private_entry } from './private_entry.ts';
+import { private_path } from './private_entry.ts';
 import { reserved_skill_name, skill_revision } from './personal_revision.ts';
 
 interface Copy {
@@ -124,13 +124,7 @@ function require_clean(text: string) {
   if (/\p{Surrogate}/u.test(text))
     throw new PlannerError('validation', 'This text is not valid Unicode.');
 }
-export function check_personal_skill(
-  sql: ReadSql,
-  computer: string,
-  text: string,
-  files: SkillFile[],
-  shared_folder?: string,
-) {
+export function personal_skill_name(text: string): string {
   require_clean(text);
   const [lines] = frontmatter_bounds(text);
   const name = parseDocument(lines.join(''), { version: '1.1' }).get('name');
@@ -139,6 +133,17 @@ export function check_personal_skill(
       'validation',
       'Use a skill name with lowercase letters, numbers, hyphens or underscores.',
     );
+  require_clean(name);
+  return name;
+}
+export function check_personal_skill(
+  sql: ReadSql,
+  computer: string,
+  text: string,
+  files: SkillFile[],
+  shared_folder?: string,
+) {
+  const name = personal_skill_name(text);
   if (
     reserved_skill_name(name) ||
     sql.get('SELECT 1 FROM managed_skills WHERE skill_name=? COLLATE NOCASE', [name])
@@ -148,8 +153,8 @@ export function check_personal_skill(
       'That name belongs to Regular Staff. Choose another skill name.',
     );
   for (const file of files) {
-    if (file.path.split('/').some(private_entry))
-      throw new PlannerError('validation', 'This skill includes a private file.');
+    if (private_path(file.path))
+      throw new PlannerError('validation', 'This skill includes a hidden file or a synced folder.');
     require_clean(file.path);
     require_clean(Buffer.from(file.content, 'base64').toString('utf8'));
   }

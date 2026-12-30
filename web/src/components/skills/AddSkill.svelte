@@ -105,7 +105,7 @@
       {:else}
         {#each choices as item, index}
           {#if "error" in item}
-            <p role="alert">{item.error}</p>
+            <div><b>{item.label}</b><p role="alert">{item.error}</p></div>
           {:else}
             {#if choices.length > 1}
               <label>
@@ -115,7 +115,12 @@
             {:else}<b>{item.name}</b>{/if}
             {#if picked.includes(index)}
               <SkillText text={item.text} files={item.attachments.map(file => file.path)} />
-              {#if item.skipped.length}<p>Left out {new Intl.ListFormat("en").format(item.skipped)}.</p>{/if}
+              {#if item.skipped.length}
+                <div>
+                  <p>Left out</p>
+                  <ul>{#each item.skipped as path}<li>{path}</li>{/each}</ul>
+                </div>
+              {/if}
               {#if item.attachments.length}<p>Scripts are copied with the other files. Nothing runs during import.</p>{/if}
             {/if}
           {/if}
@@ -145,5 +150,6 @@
   b { color:var(--tone-primary); font-weight:var(--weight-title); }
   input[type="checkbox"] { grid-row:span 2; width:18px; height:18px; margin:2px 0; accent-color:var(--tone-strong); }
   p { margin:0; color:var(--tone-secondary); font-size:var(--type-small); }
+  ul { margin:var(--space-1) 0 0; padding-left:1.25em; font:var(--type-small)/1.5 var(--font-mono); color:var(--tone-secondary); }
   p[role="alert"] { color:var(--accent-error); }
 </style>

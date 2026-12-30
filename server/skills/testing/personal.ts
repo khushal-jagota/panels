@@ -137,12 +137,35 @@ export function skill_settings_fixture(database: Database) {
       expect((await preview_archive({ '../escape': 'outside' })).statusCode).toBe(400);
       const archive = await preview_archive({
         'report/.env': fake_key,
+        'report/synced/example.txt': fake_key,
+        'report/design-tokens/tokens.json': '{}',
+        'mcp-builder/SKILL.md': text.replace('name: report', 'name: mcp-builder'),
+        'mcp-builder/config.json': '{}',
+        'vercel-cli-with-tokens/SKILL.md': text.replace(
+          'name: report',
+          'name: vercel-cli-with-tokens',
+        ),
+        'vercel-cli-with-tokens/auth-setup/config.json': fake_key,
         'report/scripts/table.sh': 'echo table',
       });
       expect(archive.statusCode, archive.body).toBe(200);
-      const [choice] = archive.json();
-      expect(choice.skipped).toEqual(['hidden files']);
+      const [choice, builder, refusedSkill] = archive.json();
+      expect(builder).toMatchObject({
+        name: 'mcp-builder',
+        attachments: [{ path: 'config.json' }],
+      });
+      expect(refusedSkill).toEqual({
+        label: 'vercel-cli-with-tokens',
+        error: expect.stringMatching(/key/),
+      });
+      expect(archive.body).not.toContain(fake_key);
+      expect(choice.skipped).toEqual(['.env (hidden)', 'synced/example.txt (synced folder)']);
       expect(choice.attachments).toEqual([
+        {
+          path: 'design-tokens/tokens.json',
+          content: Buffer.from('{}').toString('base64'),
+          executable: false,
+        },
         {
           path: 'scripts/table.sh',
           content: Buffer.from('echo table').toString('base64'),

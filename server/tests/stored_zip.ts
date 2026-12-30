@@ -1,5 +1,8 @@
 import { crc32 } from 'node:zlib';
-export function stored_zip(entries: Record<string, Buffer | string>): Buffer {
+export function stored_zip(
+  entries: Record<string, Buffer | string>,
+  modes: Record<string, number> = {},
+): Buffer {
   const files: Buffer[] = [],
     central: Buffer[] = [];
   let offset = 0;
@@ -22,6 +25,7 @@ export function stored_zip(entries: Record<string, Buffer | string>): Buffer {
     header.writeUInt32LE(data.length, 20);
     header.writeUInt32LE(data.length, 24);
     header.writeUInt16LE(file_name.length, 28);
+    header.writeUInt32LE((modes[name] ?? 0) * 65536, 38);
     header.writeUInt32LE(offset, 42);
     files.push(local, file_name, data);
     central.push(header, file_name);

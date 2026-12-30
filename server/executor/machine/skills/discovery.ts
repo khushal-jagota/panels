@@ -89,11 +89,12 @@ function supporting_files(folder: number): string[] {
   function walk(dir: number, prefix: string, depth: number): void {
     if (depth > 32) throw new Refused(too_large);
     for (const name of read_directory_names(dir)) {
-      if (private_entry(name) || (!prefix && name === 'SKILL.md')) continue;
+      if (!prefix && name === 'SKILL.md') continue;
+      const type = entry_type(dir, name);
+      if (private_entry(name, type === constants.S_IFDIR)) continue;
       if (++entries > 1024) throw new Refused(too_large);
       if (/[\\\p{Cc}\p{Cs}]/u.test(name)) throw new Refused(unreadable);
       const path = prefix + name;
-      const type = entry_type(dir, name);
       if (type === constants.S_IFDIR)
         with_fd(open_relative(dir, name, directory_open_flags), (child) =>
           walk(child, path + '/', depth + 1),

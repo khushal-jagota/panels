@@ -59,19 +59,21 @@ export function check_discovery(root: string) {
     const scripts = join(dir, 'scripts');
     mkdirSync(scripts);
     mkdirSync(join(dir, '.private'));
-    for (const file of [
-      '.private/test',
-      '.env',
-      'scripts/.env',
-      'settings.local.json',
+    mkdirSync(join(dir, 'synced'));
+    for (const file of ['.private/test', '.env', 'scripts/.env', 'synced/example'])
+      writeFileSync(join(dir, file), key);
+    const visible = [
       'auth.json',
+      'config.json',
+      'config.toml',
+      'credentials.json',
       'mcp.json',
       'mcp_servers.json',
       'sample_mcp_settings.json',
-      'config.toml',
-      'credentials.json',
-    ])
-      writeFileSync(join(dir, file), key);
+      'settings.local.json',
+      'tokens.json',
+    ];
+    for (const file of visible) writeFileSync(join(dir, file), '{}');
     symlinkSync(dir, join(scripts, 'loop'));
     symlinkSync(join(dir, '.env'), join(dir, 'linked'));
     const script = '#!/bin/sh\necho example\n';
@@ -85,7 +87,7 @@ export function check_discovery(root: string) {
       name: 'compose',
       description: 'Read the sample.',
       agents: ['Codex'],
-      files: ['sample.bin', 'scripts/config.sh'],
+      files: [...visible, 'sample.bin', 'scripts/config.sh'].sort(),
     });
     const { id, revision } = row;
     const text = source('compose');
@@ -93,13 +95,22 @@ export function check_discovery(root: string) {
     expect(discover_skills(home, { operation: 'copy', id, revision })).toEqual({
       text,
       files: [
+        ...visible.map((path) => ({
+          path,
+          content: Buffer.from('{}').toString('base64'),
+          executable: false,
+        })),
         { path: 'sample.bin', content: binary.toString('base64'), executable: false },
         {
           path: 'scripts/config.sh',
           content: Buffer.from(script).toString('base64'),
           executable: true,
         },
-      ],
+      ].sort((a, b) => (a.path < b.path ? -1 : 1)),
+    });
+    writeFileSync(join(dir, 'tokens.json'), key);
+    expect(discover_skills(home, { operation: 'copy', id, revision })).toEqual({
+      error: expect.stringMatching(/key/),
     });
     writeFileSync(join(dir, 'SKILL.md'), text + 'changed');
     expect(discover_skills(home, { operation: 'copy', id, revision })).toEqual({
