@@ -37,12 +37,21 @@ function part(name: string): ReviewPart {
   return { review_item_type: "message", ...each, ...owner, conversation_id: kind, sequence: number, latest_sequence: number };
 }
 /** The page of one person with these parts, in the order of the queue. */
-function card(parts: string[]): WebReviewCard {
+function card(parts: string[], sentAt: Record<string, number> = {}): WebReviewCard {
   return { key: "ticket:t", manager_id: null, skipped: false, skippedParts: new Set(), skipTarget: { kind: "ticket", id: "t", marks: {} }, item: {
-    review_item_type: "page", ...owner, conversation_id: null, title: "T", waiting_since: 1, recap: "", parts: parts.map(part),
+    review_item_type: "page", ...owner, conversation_id: null, title: "T", waiting_since: 1, recap: "", parts: parts.map(id => ({ ...part(id), sent_at_ms: sentAt[id] })),
   } };
 }
 const name = ({ id, ended }: PagePart) => id + (ended ? " ended" : "");
+
+// One delayed queue read can contain messages from both sides of opening in the same second.
+it("labels only the message sent while the card was open", () => {
+  const opening = card(["a6"]);
+  const updated = card(["a6", "b7", "c7"], { b7: 7299, c7: 7301 });
+  const before = withNews(null, opening, () => false, () => true, 7300);
+  const after = withNews(before, updated, () => false, () => true, 7300, 7500);
+  expect(after?.groups.map(group => group.map(name))).toEqual([["a6", "b7"], ["c7"]]);
+});
 
 // Risk: the page that the owner reads moves or goes, because something changed in the background.
 it("lets the queue only add parts or mark them as ended, and the owner take them away one by one", () => {
