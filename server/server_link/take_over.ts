@@ -4,6 +4,7 @@ import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { checkpointDatabase, createDatabase } from '../core/database/index.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
+import { refuse_unfinished_restore } from '../environments/backup/unfinished_restore.ts';
 import { linux_machine_root, unit_directory } from '../installation/service_definition.ts';
 import { every_form, INSTALLED_NAMES } from '../installation/names.ts';
 import { valid_uuid } from '../execution_identity.ts';
@@ -84,6 +85,7 @@ export async function take_over_machines(
   account_home: string,
   environment: Readonly<NodeJS.ProcessEnv>,
 ): Promise<{ readonly move_number: number; readonly machine_name: string }> {
+  refuse_unfinished_restore(database_path);
   const database = createDatabase(database_path);
   try {
     const location = database.read(read_server_location);
