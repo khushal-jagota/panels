@@ -29,6 +29,7 @@ try {
     join(root, 'send.scpt'),
     join(normal, 'Contents/Resources/send.applescript'),
   ]);
+  const permissions = [];
   for (const [app, id, name] of [
     [normal, helperId, helperName],
     [isolated, helperId + '.trial', 'Messages Trial Helper'],
@@ -38,15 +39,19 @@ try {
     const { body } = await call_helper(app, children, { action: 'preflight' }, Buffer.alloc(0));
     assert.equal(body.result?.name, name);
     console.log(id, body.result);
-    assert.equal(body.result.disk, 'not allowed yet');
-    assert.equal(body.result.contacts, 'not allowed yet');
-    assert.equal(body.result.automation, 'not allowed yet');
+    permissions.push(body.result);
   }
   await rm(trial, { recursive: true });
   await assert.rejects(lstat(trial), { code: 'ENOENT' });
   assert.equal(await readFile(marker, 'utf8'), 'untouched');
   await run(['/usr/bin/codesign', '--verify', '--strict', normal]);
   console.log('The trial folder is gone. The separate app still verifies.');
+  // Gather both results and verify cleanup even if a runner has prior access.
+  for (const result of permissions) {
+    assert.equal(result.disk, 'not allowed yet');
+    assert.equal(result.contacts, 'not allowed yet');
+    assert.equal(result.automation, 'not allowed yet');
+  }
 } finally {
   children.seal();
   await children.settled();

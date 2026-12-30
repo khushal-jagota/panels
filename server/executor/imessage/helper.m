@@ -109,13 +109,13 @@ static NSDictionary *deliver(NSDictionary *request, NSData *bytes) {
     }
 }
 
-// Check access without reading data or asking the person. The Automation check
-// can only tell us the decision when the target is running.
-static NSDictionary *preflight(void) {
-    int fd = open("/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY | O_CLOEXEC);
+// A signed-out installation can have no database. Check the protected
+// Messages directory itself without listing it or reading any file.
+static NSDictionary *preflight(NSString *base) {
+    int fd = open(base.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     int status = errno;
     if (fd >= 0) close(fd);
-    NSString *disk = fd >= 0 ? @"allowed" : ((status == EPERM || status == EACCES) ? @"not allowed yet" : @"unknown");
+    NSString *disk = fd >= 0 ? @"allowed" : (status == EPERM ? @"not allowed yet" : @"unknown");
     NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithBundleIdentifier:@"com.apple.MobileSMS"];
     OSStatus automation = AEDeterminePermissionToAutomateTarget(target.aeDesc,typeWildCard,typeWildCard,false);
     return @{@"result":@{
@@ -129,9 +129,9 @@ static NSDictionary *preflight(void) {
 
 static NSDictionary *handle(NSDictionary *request, NSData *bytes, NSData **output) {
     NSString *action = request[@"action"];
-    if ([action isEqual:@"preflight"]) return preflight();
-    BOOL setup = [@[@"disk",@"contacts",@"automation",@"status"] containsObject:action];
     NSString *base = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Messages"];
+    if ([action isEqual:@"preflight"]) return preflight(base);
+    BOOL setup = [@[@"disk",@"contacts",@"automation",@"status"] containsObject:action];
     sqlite3 *db = NULL;
     @try {
         if (sqlite3_open_v2([base stringByAppendingPathComponent:@"chat.db"].fileSystemRepresentation,&db,SQLITE_OPEN_READONLY,NULL) != SQLITE_OK ||
