@@ -1044,7 +1044,7 @@ async function files_of_unwanted_words_stay_out() {
   const offered: string[] = [];
   const filed: string[] = [];
   let secret = 'between us';
-  const { database, pages, asked, work_after, learning, memory, state } = learning_with(
+  const { database, pages, originals, asked, work_after, learning, memory, state } = learning_with(
     async ({ size, text, pictures, media, use }) => {
       if (text.startsWith('The User asked an agent not to keep'))
         return {
@@ -1117,6 +1117,20 @@ async function files_of_unwanted_words_stay_out() {
   // The first question finds the request. The next one has only the files that stay.
   expect(offered.map((text) => text.match(/^\{"id":/gm)!.length)).toEqual([6, 3]);
   expect(filed).toEqual(['photo of beds', 'photo of white']);
+  // Nothing about the other files is written: no address, no words of their message.
+  const ids = offered.map((text) => [...text.matchAll(/^\{"id":"(\w+)"/gm)].map(([, one]) => one!));
+  const left_out = ids[0]!.filter((one) => !ids[1]!.includes(one));
+  expect(left_out).toHaveLength(3);
+  const written = JSON.stringify([
+    ...pages,
+    ...originals,
+    asked.filter(({ use }) => use).map(({ text }) => text),
+    database.read((sql) => sql.all('SELECT * FROM learning_notes')),
+    database.read((sql) => sql.all('SELECT * FROM learning_work')),
+  ]);
+  expect(written).toContain(ids[1]![0]);
+  for (const words of [...left_out, 'between us', 'Here it is again', 'f_secret', 'f_silent'])
+    expect(written).not.toContain(words);
   expect(pages.get('projects/garden-beds')).toContain('could not be read yet.');
 
   const stored = () =>
