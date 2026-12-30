@@ -1,3 +1,4 @@
+import { private_entry } from '../../../skills/private_entry.ts';
 import { createHash } from 'node:crypto';
 import { constants, fstatSync, lstatSync, readSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -38,16 +39,6 @@ const changed = 'This skill changed. Check it again before copying.';
 const too_large = 'This skill is too large to copy.';
 const key_found = 'This skill contains a key. Remove the key before copying.';
 const unreadable = 'This skill could not be read.';
-function private_entry(name: string): boolean {
-  if (name.startsWith('.') || name.toLowerCase() === 'synced') return true;
-  const private_name =
-    /(?:^|[-_.])(?:mcp(?:servers?|settings|credentials)?|settings|config|auth|credentials?|logins?|oauth|tokens?)(?:[-_.]|$)/i;
-  return (
-    private_name.test(name) &&
-    (!name.includes('.') || /\.(?:jsonc?|toml|ya?ml|db|sqlite|txt|ini|conf|env)$/i.test(name))
-  );
-}
-
 class Refused extends Error {}
 
 function check_keys(value: string): void {

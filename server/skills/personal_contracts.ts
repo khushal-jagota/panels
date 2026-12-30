@@ -1,4 +1,4 @@
-import type { DiscoveredSkill } from '../executor/wire.generated.ts';
+import type { DiscoveredSkill, SkillFile } from '../executor/wire.generated.ts';
 export type {
   DiscoveryRequest,
   DiscoveryResult,
@@ -24,3 +24,13 @@ export interface PersonalSkills {
   found: FoundSkill[];
   away: string[];
 }
+
+export interface SkillPreview {
+  name: string;
+  description: string;
+  text: string;
+  revision: string;
+  attachments: SkillFile[];
+  skipped: string[];
+}
+export type ImportChoice = SkillPreview | { error: string };

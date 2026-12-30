@@ -287,6 +287,13 @@ export class HomeGitHubAccess extends GitHubAccess {
       if (!first.has(repository.full_name)) first.set(repository.full_name, repository);
     return { repositories: [...first.values()], not_listed };
   }
+  async read_skill_object(repository: string, object: string) {
+    const named = { repository, repository_id: null };
+    const { account } = await this.choice.choose(null, { account: null, path: '' }, named, null);
+    const call = (login: string | null) =>
+      this.client.call(login, { path: `/repos/${repository}/git/${object}` });
+    return account?.state === 'active' ? this.with_login(account, call) : call(null);
+  }
   /** Null when no connected account can answer. No login of this computer takes its place. */
   async branch_heads(
     repository: string,
