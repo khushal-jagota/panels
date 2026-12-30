@@ -1972,7 +1972,25 @@ async function check_personal_replies(
     expect(connected.json().state).toBe('connected');
     return connected.json().account_id as string;
   };
+  const discover = async (query: string) => {
+    const matches = (await call('GET', '/search?query=' + encodeURIComponent(query))).json();
+    return matches.find((hit: { service: string }) => hit.service === 'whatsapp_personal');
+  };
+  const preview = await discover('whatsapp');
+  expect(preview.accounts).toEqual([]);
+  expect(preview.tools).toContainEqual(
+    expect.objectContaining({ tool: 'read_chat', effect: 'read' }),
+  );
+  expect(
+    (await call('GET', '/accounts/whatsapp_personal/tools?tool=write_answer')).json(),
+  ).toMatchObject({
+    account: null,
+    tools: [{ tool: 'write_answer', effect: 'change', input_schema: expect.any(Object) }],
+  });
   const account = await link();
+  const after = await discover('read my chats');
+  expect(after.accounts).toMatchObject([{ account_id: account }]);
+  expect(after.tools).toContainEqual(expect.objectContaining({ tool: 'read_chat' }));
   const peer = { chat: 'chat-a', recipient: '+12025550111', name: 'Alex', unread: 2 };
   const question = {
     chat: peer.chat,
