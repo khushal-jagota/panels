@@ -1805,6 +1805,10 @@ async function media_after_cleanup() {
         const thing = Number(n);
         const selected = items.filter((i) => i.things.includes(thing));
         const missing = unavailable.filter((i) => i.things.includes(thing));
+        if (!selected.length && !missing.length) {
+          things.push({ thing, did: 'skip', reason: 'The document has no files.' });
+          continue;
+        }
         const target = selected[0]?.target ?? missing[0]?.target;
         const slug = target ?? 'projects/weather-' + thing;
         const lines = [
@@ -1926,6 +1930,12 @@ async function media_after_cleanup() {
   rmSync(photos, { recursive: true });
   rmSync(artifacts, { recursive: true });
   expect(
-    readFileSync(join(folder.files, photo.split('/files/memory/')[1]!.split(')')[0]!), 'utf8'),
+    readFileSync(
+      join(
+        folder.files,
+        photo.split('blue umbrella')[1]!.split('/files/memory/')[1]!.split(')')[0]!,
+      ),
+      'utf8',
+    ),
   ).toBe('blue umbrella');
 }
