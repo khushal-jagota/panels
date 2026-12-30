@@ -34,7 +34,7 @@ const WORK =
   FILING +
   `
 
-Report each outcome as JSON with the item number, decision, destinations and reason. Example: {"things":[{"thing":1,"did":"write","pages":["slug"]}]}. Mark unfinished items "waiting".`;
+Report one outcome per item. Use "write" or "update" for committed saves and list only the pages whose content you saved. Use "skip" with a reason when the gate declines the item or it is already filed. Use "waiting" for unfinished work or errors. Return JSON like {"things":[{"thing":1,"did":"write","pages":["slug"]}]}.`;
 
 export function filing_instruction(
   note: string,
