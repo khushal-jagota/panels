@@ -13,7 +13,7 @@ test('a person connects iMessage, allows it on the Mac, and an away Mac asks for
     search_service: null, search_key_refused: false, activity: 'on', programs_download: null, night_runs: false, next_night: null, last_night: null, problem: null, agents: [],
     macs: [{ ...MAC, is_away: state?.kind === 'away' }],
     mac_sources: { imessage: state && { machine_id: MAC.machine_id, machine_name: MAC.name, on: true, state }, contacts: null },
-    learning: { waiting: 0, set_aside: 0, first_removal: null },
+    learning: { waiting: 0, set_aside: 0, first_removal: null, again: null },
   });
   const context = await newContext();
   await context.route(/\/api\/memory(\/mac-sources\/.*)?(\?.*)?$/, async (route) => {

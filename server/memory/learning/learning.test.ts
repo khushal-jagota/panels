@@ -320,7 +320,9 @@ const ticket = (change: Partial<InventedTicket>): InventedTicket => ({
 /** Risk: an update loses remarks, files a note two times, or holds up the work of today. */
 async function earlier_work_is_filed_again() {
   const old_lesson = 'lessons/coding/what-changes/orchard';
-  const trial = learning_with(({ size, text }) => {
+  let stops = true;
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const trial = learning_with(async ({ size, text, use }) => {
     if (size === 'small') return { things: [point('Pick orchard 0.')] };
     if (text.startsWith('Update the overall'))
       return {
@@ -330,9 +332,14 @@ async function earlier_work_is_filed_again() {
         reason: 'Known.',
         used: [old_lesson],
       };
-    // The agent rewrites the old page and forgets a remark.
-    if (text.includes('Pages that name this source') && text.includes(old_lesson))
-      trial.pages.set(old_lesson, lesson_with([]));
+    // The agent rewrites the old page and forgets a remark. The first time it stops right after that.
+    if (text.includes('Pages that name this source') && text.includes(old_lesson)) {
+      await use!('put_page', { slug: old_lesson, content: lesson_with([]) });
+      if (stops) {
+        stops = false;
+        throw new Error('The agent stopped');
+      }
+    }
     return 'DONE';
   });
   const { database, pages, asked, work_after, state, start_again, changed_notes } = trial;
@@ -408,7 +415,7 @@ async function earlier_work_is_filed_again() {
   const filing_of = (text: string) => filings().filter((one) => one.text.includes(text));
   for (const id of [...ids, 't_gone', today])
     expect(state(id)).toEqual({ state: 'done', attempts: 0 });
-  expect(filings()).toHaveLength(5);
+  expect(filings()).toHaveLength(6);
   expect(filing_of('Keep the seeds.')).toHaveLength(1);
   expect(filing_of('without words')[0]!.text).toContain('Pages that name this source: []');
   expect(filing_of(today)[0]!.text).not.toContain('An earlier version filed');
@@ -421,7 +428,8 @@ async function earlier_work_is_filed_again() {
   expect([...pages.keys()].filter((slug) => slug.includes(silent.replaceAll('_', '-')))).toEqual([
     note_of(silent),
   ]);
-  // The work of today changes the page of its stage at once. The four earlier ones change it together.
+  // The work of today changes the page of its stage at once. The earlier ones change it together.
+  // The filing that stopped comes back later and leaves the page of the lesson as it was.
   const steps = asked.flatMap(({ text }) =>
     text.startsWith('Update the overall')
       ? ['stage']
@@ -429,7 +437,7 @@ async function earlier_work_is_filed_again() {
         ? ['file']
         : [],
   );
-  expect(steps).toEqual(['file', 'stage', 'file', 'file', 'file', 'file', 'stage']);
+  expect(steps).toEqual(['file', 'stage', 'file', 'file', 'file', 'file', 'stage', 'file']);
   expect(queue.view(START + DAY).again).toBeNull();
   expect(
     database.read((sql) =>

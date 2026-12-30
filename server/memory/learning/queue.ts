@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
 import type { OwnWords } from './contracts.ts';
+import type { LearnedPage } from './pages.ts';
 
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
@@ -45,6 +46,8 @@ interface SavedNote {
   /** Null when nothing waits for a page. */
   readonly points: string[] | null;
   readonly results?: QueuedResults;
+  /** For work that is filed again: each page as it was before the agent first changed it. */
+  readonly before?: readonly LearnedPage[];
 }
 
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
@@ -168,14 +171,31 @@ export class LearningQueue {
     const saved = JSON.parse(row.own_words) as OwnWords[] | SavedNote;
     return Array.isArray(saved) ? { words: saved, points: null } : saved;
   }
+  /** Saved before the change, so a stop in the middle still knows each remark. */
+  page_before(note: string, page: LearnedPage): void {
+    this.#database.write((tx) =>
+      tx.run(
+        `UPDATE learning_notes SET own_words=json_set(own_words,'$.before',
+           json_insert(coalesce(json_extract(own_words,'$.before'),'[]'),'$[#]',json(?)))
+         WHERE note=? AND NOT EXISTS (SELECT 1 FROM json_each(own_words,'$.before')
+           WHERE json_extract(value,'$.slug')=?)`,
+        [JSON.stringify(page), note, page.slug],
+      ),
+    );
+  }
   queued_results(note: string): QueuedResults {
     return this.pending(note).results ?? {};
   }
   filed(work: QueuedWork, now: number, words: OwnWords[], points: string[]) {
-    const results = this.queued_results(work.note!);
+    const { results = {}, before } = this.pending(work.note!);
     const saved: OwnWords[] | SavedNote =
       points.length || Object.keys(results).length
-        ? { words, points: points.length ? points : null, results }
+        ? {
+            words,
+            points: points.length ? points : null,
+            results,
+            ...(points.length && { before }),
+          }
         : words;
     this.#database.write((tx) => {
       tx.run('UPDATE learning_notes SET own_words=? WHERE note=?', [

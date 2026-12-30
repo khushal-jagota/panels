@@ -106,6 +106,7 @@ function document_items(
   }
   return { items, results };
 }
+const REWRITES_A_PAGE = ['put_page', 'edit_page', 'append_page', 'delete_page', 'revert_version'];
 const CHECK_SECONDS = 60;
 /** The agent has no use left, or somebody must sign in. The work itself did not fail. */
 const AGENT_WAIT_SECONDS = 900;
@@ -354,7 +355,7 @@ export class Learning {
     switch (work.kind) {
       case 'ticket':
       case 'day':
-        if (work.again && this.#file_saved_words(work)) return;
+        if (work.again && (await this.#file_saved_words(work))) return;
         return this.save_note(await this.read_note(work, ready.time_zone));
       case 'version':
         await this.#writer.write_stage_page(worker_type, stage_id, this.#ask.bind(this));
@@ -517,7 +518,7 @@ export class Learning {
     };
   }
   /** The work itself is gone, but its words are here. True when there is nothing else to read. */
-  #file_saved_words(work: QueuedWork): boolean {
+  async #file_saved_words(work: QueuedWork): Promise<boolean> {
     const { subject_id, kind, moment, note } = work;
     const table = kind === 'ticket' ? 'tickets' : 'managers';
     const newer = kind === 'ticket' ? (this.#queue.ticket_before(work).read_until ?? 0) : 0;
@@ -527,6 +528,8 @@ export class Learning {
       return false;
     else if (!note) this.#queue.done(work, this.#now);
     else {
+      const page = await this.#pages.current(note);
+      if (page) await this.#pages.write(note, with_facts(page.content));
       const words = this.#queue.own_words(note);
       this.#queue.file(work, this.#now, note, words, words.map(saved_point));
     }
@@ -671,7 +674,9 @@ export class Learning {
     const remaining: string[] = [];
     const projects = this.#projects(work);
     const earlier = work.again
-      ? await this.#pages.read([...new Set(await this.#pages.backlinks(note))])
+      ? (await this.#pages.read([...new Set(await this.#pages.backlinks(note))])).map(
+          ({ slug }) => slug,
+        )
       : null;
     for (let start = 0; start < points.length;) {
       const batch: string[] = [];
@@ -692,9 +697,14 @@ export class Learning {
           batch,
           projects,
           ready.only_my_taste ? [] : this.#read(read_definitions),
-          earlier?.map(({ slug }) => slug),
+          earlier,
         ),
         use: async (name, input) => {
+          if (work.again && REWRITES_A_PAGE.includes(name) && is_record(input)) {
+            const slug = String(input.slug);
+            const page = await this.#pages.current(slug);
+            if (page) this.#queue.page_before(note, { slug, content: page.content });
+          }
           const result = await this.#options.memory.use_for_learning(name, input);
           if (
             !result.is_error &&
@@ -735,7 +745,7 @@ export class Learning {
       if (start < points.length)
         this.#queue.filed(work, this.#now, words, [...remaining, ...points.slice(start)]);
     }
-    if (earlier) await this.#pages.keep_remarks(earlier);
+    await this.#pages.keep_remarks(this.#queue.pending(note).before ?? []);
     await this.#pages_changed(work.updated_at, ready, [], work.again);
     this.#queue.filed(work, this.#now, words, remaining);
     if (remaining.length) throw new Error('Some points are still waiting for a page');
