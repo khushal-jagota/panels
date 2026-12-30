@@ -20,6 +20,7 @@ struct RegularPreview: BrowserApp {
                     .navigationDestination(for: AppRoute.self) { route in
                         switch route {
                         case .settings: SettingsView()
+                        case .settingsPage(.machines): MachinesView()
                         case .settingsPage(.memory): MemoryPage()
                         case .settingsPage(.memoryChannels(let account)): MemoryChannelsPage(account:account)
                         case .settingsPage(.connections): ConnectionsView()

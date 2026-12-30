@@ -3,19 +3,10 @@ import Foundation
 
 struct ViewOwner {}
 struct ViewWindowRequest {}
-struct ConversationSignal {
-    struct Activity {let holdsWork:Bool,busyWords:String}
-    let messageForOwner:Bool,activity:Activity?,spokenState:String
-}
 extension AppStore {
-    var machines:[String] {["Demo"]}
     func setNavigationDemand(_ name:String,selected:ViewOwner,windows:[ViewWindowRequest]) {}
     func setNavigationDemand(_ name:String,_ windows:[ViewWindowRequest]) {}
     func withdrawNavigationDemand(_ name:String) {}
-}
-enum TicketMachine {
-    static func name(_ locale:String?,machineId:String?,machineName:String?,machines:[String])->String {machineName ?? "Demo"}
-    static func symbol(machineId:String?,machines:[String])->String {"desktopcomputer"}
 }
 extension RegularStaffTheme {
     enum Spinner {static let stroke:CGFloat=2, trackOpacity=0.3, compact:CGFloat=14,small:CGFloat=16,regular:CGFloat=20}

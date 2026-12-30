@@ -18,7 +18,6 @@ extension ResourceHandle {
     var key:String {resourceKey ?? String(describing:T.self)}
     var failure:ServerReadFailure? {nil}
 }
-extension TicketMachine {static func symbol(icon:String?)->String {icon ?? "desktopcomputer"}}
 extension RegularStaffTheme {static let progressTrack=Web.border,success=Color.green}
 extension RegularStaffTheme.PageKit {static let attention=Color.orange}
 extension View {func listSectionSpacing(_ gap:CGFloat)->some View {accessibilityIdentifier("compact-groups")}}
@@ -45,6 +44,8 @@ extension APIClient {
         var payload=Data()
         if url.path.hasPrefix("/api/connections/accounts/"),let key=url.path.split(separator:"/").dropFirst(3).first,["park","lake"].contains(String(key)) {
             payload=try await accessResponse(String(key),method:request.httpMethod,body:request.httpBody)
+        } else if url.path.hasPrefix("/api/machines/"),request.httpMethod=="PATCH",let body=request.httpBody {
+            try await editLocalMachine(String(url.path.dropFirst("/api/machines/".count)),body)
         } else if url.path=="/api/memory/sources/lake/channels" {
             payload=Data(#"{"channels":[{"channelId":"drafts","name":"drafts","private":false,"chosen":true},{"channelId":"prints","name":"prints","private":false,"chosen":false}]}"#.utf8)
         } else if url.path=="/api/agent-access",let body=request.httpBody {

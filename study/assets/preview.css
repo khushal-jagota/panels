@@ -301,3 +301,4 @@ body:has(#embedded-app-root>main>.toolbar-item[data-toolbar-placement=cancellati
 #embedded-app-root .section-row .padding-box:has(.layout-item>[data-testid^="connection-permission."]) :is(.vstack,.backdrop-layer,.padding){width:100%!important;box-sizing:border-box!important;justify-items:stretch!important}
 /* Preserve the positions and widths returned by Swift Layout.placeSubviews. */
 #embedded-app-root .layout-item>.push-button[data-testid^="connection-permission."]{width:100%!important;justify-content:center!important}
+#embedded-app-root .list-view .section-row button.push-button.button-bordered-prominent{padding:0 15px!important;min-height:34px!important;border-radius:20px!important;background:var(--ink)!important;color:white!important}

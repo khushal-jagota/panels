@@ -156,7 +156,6 @@ struct Decisions {
     func finishExit(_ item:ReviewItem) { result=messageDecisions.current.result; exits+=1 }
     func reviewerSheetClosed() {}
 }
-struct Principal:Hashable { let kind:String,id:String }
 struct DemoPresentation {
     struct Manager { let settled:Bool }
     struct TaskRow { let managerTitle:String? }
