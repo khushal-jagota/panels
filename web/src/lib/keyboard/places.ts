@@ -1,3 +1,5 @@
+import { visit } from "../pageMove/visit";
+
 /** Esc returns to a card from its task, and from Settings to the page before. There is no longer way back: after that comes the sidebar. */
 let before: string | null = null;
 let quiet = false;
@@ -20,7 +22,7 @@ export function goQuietly(hash: string): void {
   if (location.hash === hash) return;
   quiet = true;
   before = null;
-  location.hash = hash;
+  visit(hash);
 }
 export function forgetPlaces(): void { before = null; quiet = true; setTimeout(() => { quiet = false; }, 300); }
 export function comeBackTo(hash: string): void { before = hash || "#/review"; quiet = false; keep = true; setTimeout(() => { keep = false; }, 300); }
@@ -29,6 +31,6 @@ export function goBack(): boolean {
   before = null;
   if (to === null || to === location.hash) return false;
   quiet = true;
-  location.hash = to;
+  visit(to);
   return true;
 }
