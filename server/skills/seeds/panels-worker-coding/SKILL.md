@@ -17,7 +17,7 @@ Each stage is named for what the ticket needs next; your step is to give it that
 
 ### How to complete ticket stages effectively
 
-- **needs\_what\_changes** — a good **What Changes** names what needs to change to achieve what the Brief outlines, in plain language. It does not need to explain how we will do those things. Where the data comes from is useful here, the structure of the function is not. Use system diagrams where they are clearer than text.
+- **needs\_what\_changes** — Write **What Changes** in plain language. Name the main changes needed to meet the full request. It does not need to explain how we will do those things. Where the data comes from is useful here, the structure of the function is not. Use system diagrams where they are clearer than text.
 
   Settle anything whose answer changes what we do or guard. Investigate, do not build. Leave anything that only changes how the work gets done. Mention guards, added machinery, commitments, or limits where relevant, with their reasons. Say plainly what the Ticket cannot establish. Include one sentence on what we will prove and why.
 
