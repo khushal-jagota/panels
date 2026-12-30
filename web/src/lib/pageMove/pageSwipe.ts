@@ -20,7 +20,7 @@ import { GIVE_PX, GIVE_SOFTNESS_PX, PRESS_SLACK_PX, SHORT_REACH_PX, SHORT_SHIFT_
 import { depth } from "../pageSwipe/logic/depth";
 import { createSwipeGesture, swipeGoes, type SwipeDirection } from "../pageSwipe/logic/gesture";
 import type { PageCopy } from "../pageSwipe/pageCopies";
-import { layerIsOpen, sidewaysRoom } from "../pageSwipe/pageState";
+import { layerIsOpen, pageLoads, sidewaysRoom } from "../pageSwipe/pageState";
 import { pageCover, setReturningPlace } from "../pageSwipe/pagePlace.svelte";
 
 /** The part of the Navigation API that the swipe reads. TypeScript's DOM types lack it. */
@@ -326,13 +326,16 @@ export function startPageReturns(parts: {
     const saved = pages.get(to);
     if (!saved) return;
     const { copy, place } = saved;
-    if (copy && (back || place.conversation?.state !== "opened")) {
+    arrival.start(back ? place : { ...place, conversation: null });
+    if (!copy || !back && place.conversation?.state === "opened") return;
+    const mine = trip;
+    requestAnimationFrame(() => {
+      if (mine !== trip || !arrival.pending || swipe || !pageLoads(page)) return;
       setCover(copy);
       layer.append(copy.node);
       copy.placeScrolls();
       rest();
-    }
-    arrival.start(back ? place : { ...place, conversation: null });
+    });
   });
 
   function copyShows(target: EventTarget | null): boolean {
