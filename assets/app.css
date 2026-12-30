@@ -278,21 +278,6 @@ strong {
   margin-top: var(--space-3);
 }
 
-.screen-enter {
-  animation: screen-enter var(--motion-slow) var(--motion-ease);
-}
-
-@keyframes screen-enter {
-  from {
-    opacity: 0;
-    transform: translateY(var(--space-2));
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 /* Markdown is rendered in tickets, previews, and conversation turns. Keep the
  * rendered surface itself shrinkable so an intrinsically wide child can never
  * widen the route that contains it. The child decides whether it wraps or gets

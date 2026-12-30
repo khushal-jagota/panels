@@ -130,7 +130,7 @@ Messages can hold Markdown tables. For a bar or line chart, write a closed `pane
 
 ## Connections
 
-For mail, calendars and other services, start with `staff service list`. Use `staff service tools` and `staff service run` with the connected account.
+For any outside service, start with `staff service search "operation"`, prefer a connected account, and ask for sign-in only when the task needs it. If no action fits, search again with other words and `--service SERVICE`, then use `staff service tools SERVICE` as a fallback before saying the task is impossible.
 
 If the service needs a connection or a new sign-in, run `staff service request SERVICE --reason TEXT` once. For a calendar with no known provider, use `googlecalendar`. Name the service in the reason so the User can name another one. Wait for the answer.
 

@@ -19,7 +19,7 @@ const complete_page = (count: number) => ({
 
 // The CLI transport keeps wire numbers as exact markers, but a search result must still print a
 // usable UTC time.
-test('conversation search prints a usable message reference and continuation', async () => {
+test('search commands print usable numbers and follow-up commands', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue(
     parse_numeric_json(
       JSON.stringify({
@@ -70,6 +70,28 @@ test('conversation search prints a usable message reference and continuation', a
     expect(output.stdout).toContain('1970-01-02T00:00:00.000Z  Release notes  ·  User');
     expect(output.stdout).toContain('ticket-session #25');
     expect(output.stdout).toContain('--cursor next-page');
+
+    request.mockResolvedValueOnce(
+      parse_numeric_json(
+        JSON.stringify([
+          {
+            name: 'Dropbox',
+            service: 'dropbox',
+            accounts: [],
+            more: 12,
+            tools: [{ tool: 'list_folder', description: 'List files.' }],
+          },
+        ]),
+      ),
+    );
+    const result = await run(['service', 'search', 'list files'], SERVER);
+    expect(result.stdout).toContain(
+      "12 more tools · staff service search 'list files' --service dropbox",
+    );
+    expect(result.stdout).toContain("staff service request dropbox --reason 'list files'");
+    expect(request).toHaveBeenCalledWith(expect.anything(), 'GET', '/api/connections/search', {
+      params: { query: 'list files' },
+    });
   } finally {
     request.mockRestore();
   }
