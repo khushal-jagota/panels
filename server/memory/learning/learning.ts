@@ -1,4 +1,5 @@
 import { question_group } from '../agents/agents.ts';
+import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
 import { is_whole_ticket, type LeftOut } from './left_out.ts';
@@ -38,7 +39,7 @@ import {
 import { edit_page, note_page, original_parts, reading_questions, text_parts } from './note.ts';
 import { PageCheck } from './page_check.ts';
 import { LearnedPages } from './pages.ts';
-import { LearningQueue, type QueuedWork } from './queue.ts';
+import { LearningQueue, type QueuedResults, type QueuedWork } from './queue.ts';
 import {
   read_day_work,
   read_ticket_work,
@@ -60,21 +61,30 @@ function document_items(
   work: Work,
   files: ReturnType<typeof read_proposal_files>[],
   points: readonly string[],
+  queued: QueuedResults,
 ) {
   let n = points.reduce(
     (last, p) => Math.max(last, Number(/^### Thing (\d+)/.exec(p)?.[1] ?? 0)),
     0,
   );
   const items: string[] = [];
+  const results: Record<string, string> = {};
   for (const [index, proposal] of work.proposals.entries()) {
-    for (const { path, text } of [
+    for (const [file, { path, text }] of [
       { path: proposal.field, text: proposal.text },
       ...(files[index] ?? []),
-    ]) {
+    ].entries()) {
+      const key = `${proposal.field}-${file + 1}`;
+      results[key] = createHash('sha256')
+        .update(JSON.stringify([proposal.label, path, text]))
+        .digest('hex');
+      if (queued[key] === results[key]) continue;
       const parts = text.match(/[\s\S]{1,64000}/gu) ?? [];
       for (const [i, part] of parts.entries()) {
         const document = {
           worker: work.id,
+          worker_type: work.worker_type,
+          stage: proposal.stage,
           title: work.title,
           date: work.date,
           result: proposal.label,
@@ -92,7 +102,7 @@ function document_items(
       }
     }
   }
-  return items;
+  return { items, results };
 }
 const CHECK_SECONDS = 60;
 /** The agent has no use left, or somebody must sign in. The work itself did not fail. */
@@ -151,7 +161,7 @@ export class Learning {
   }
   async imported(since: number, withdrawn: string[] = []) {
     const ready = this.#options.memory.ready;
-    return ready ? this.#plan_guidance(since, ready, withdrawn) : [];
+    return ready ? this.#pages_changed(since, ready, withdrawn) : [];
   }
   start(): void {
     this.#timer = setInterval(() => this.#check(), CHECK_SECONDS * 1000);
@@ -345,11 +355,13 @@ export class Learning {
         return this.save_note(await this.read_note(work, ready.time_zone));
       case 'version':
         await this.#writer.write_stage_page(worker_type, stage_id);
-        this.#replace_dropped_text(worker_type, stage_id, ready);
         return this.#take_edit(work, worker_type, stage_id, ready);
       case 'guidance':
-        if (!ready.only_my_taste && !(await this.#writer.rewrite_stage(worker_type, stage_id)))
-          this.#plan_rewrite('guidance', subject_id, ready);
+        if (
+          !ready.only_my_taste &&
+          !(await this.#writer.rewrite_stage(worker_type, stage_id, moment.startsWith('replace:')))
+        )
+          return; // Keep the work pending if a hand edit won the race.
         break;
       case 'advice':
         if (!ready.only_my_taste) await this.#writer.rewrite_advice(worker_type);
@@ -359,7 +371,7 @@ export class Learning {
         break;
       case 'join':
         await this.#work_in_pages(JOIN_INSTRUCTION);
-        await this.#plan_guidance(work.updated_at, ready);
+        await this.#pages_changed(work.updated_at, ready);
         break;
       case 'remove':
         if (work.state === 'read' && !this.#queue.removal_allowed()) {
@@ -466,14 +478,34 @@ export class Learning {
     if (!result) return { work, note, delays, points: [] };
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    const { page, own_words } = note_page(found, result.remarks, result.pieces, time_zone);
+    const existing = !is_new && note ? await this.#pages.current(slug) : null;
+    const { page, own_words } = existing
+      ? { page: existing.content, own_words: this.#queue.own_words(slug) }
+      : note_page(found, result.remarks, result.pieces, time_zone);
+    const documents = results
+      ? document_items(
+          found,
+          files,
+          result.points,
+          existing ? this.#queue.queued_results(slug) : {},
+        )
+      : null;
     const raw = { lines: found.lines, proposals: found.proposals };
     return {
       work,
       note,
       delays,
-      points: [...result.points, ...(results ? document_items(found, files, result.points) : [])],
-      draft: { slug, page, own_words, raw, files, has_older_lines: left_out.length > 0 && !!note },
+      points: [...result.points, ...(documents?.items ?? [])],
+      draft: {
+        preserve: !!existing,
+        slug,
+        page,
+        own_words,
+        raw,
+        files,
+        has_older_lines: left_out.length > 0 && !!note,
+        results: documents?.results,
+      },
     };
   }
   /** A separate import can stop after reading and resume with the same lines. */
@@ -494,11 +526,11 @@ export class Learning {
       }
     }
     if (!draft) return this.#queue.done(work, this.#now, note ?? undefined);
-    const { slug, page, own_words, raw, files, has_older_lines } = draft;
-    await this.#pages.write(slug, page);
+    const { slug, page, own_words, raw, files, has_older_lines, results } = draft;
+    if (!draft.preserve) await this.#pages.write(slug, page);
     if (has_older_lines) await this.#pages.clear_original(slug);
     await this.#keep_original(slug, raw, files);
-    this.#queue.file(work, this.#now, slug, own_words, points);
+    this.#queue.file(work, this.#now, slug, own_words, points, results);
   }
   async #keep_original(
     slug: string,
@@ -635,28 +667,58 @@ export class Learning {
         size += point.length;
         start++;
       }
+      const saved = new Set<string>();
       const answer = await this.#options.memory.run_agent({
-        size: 'middle',
+        size: 'large',
         uses_memory: true,
-        text: filing_instruction(note, batch, projects),
-        use: (name, input) => this.#options.memory.use_for_learning(name, input),
+        text: filing_instruction(
+          note,
+          batch,
+          projects,
+          ready.only_my_taste ? [] : this.#read(read_definitions),
+        ),
+        use: async (name, input) => {
+          const result = await this.#options.memory.use_for_learning(name, input);
+          if (
+            !result.is_error &&
+            ['put_page', 'edit_page', 'append_page', 'add_timeline_entry'].includes(name)
+          ) {
+            const receipt = json_answer(result.text);
+            if (
+              receipt.state === 'committed' &&
+              (receipt.status === 'created_or_updated' || receipt.status === 'ok') &&
+              typeof receipt.slug === 'string'
+            )
+              saved.add(receipt.slug);
+          }
+          return result;
+        },
       });
       const decisions = json_answer(answer.text).things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
       for (const point of batch) {
         const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
-        const decision = decisions.find((one) => is_record(one) && one.thing === n);
+        const matches = decisions.filter((one) => is_record(one) && one.thing === n);
+        const decision = matches.length === 1 ? matches[0] : null;
         if (
-          !decision ||
-          !decision.did ||
-          ['waiting', 'failed', 'unresolved'].includes(decision.did)
+          decision?.did === 'skip' &&
+          typeof decision.reason === 'string' &&
+          decision.reason.trim()
         )
-          remaining.push(point);
+          continue;
+        if (
+          (decision?.did === 'write' || decision?.did === 'update') &&
+          Array.isArray(decision.pages) &&
+          decision.pages.length &&
+          decision.pages.every((page: unknown) => typeof page === 'string' && saved.has(page))
+        )
+          continue;
+        remaining.push(point);
       }
       if (start < points.length)
         this.#queue.filed(work, this.#now, words, [...remaining, ...points.slice(start)]);
     }
-    await this.#plan_guidance(work.updated_at, ready);
+    await this.#pages_changed(work.updated_at, ready);
     this.#queue.filed(work, this.#now, words, remaining);
     if (remaining.length) throw new Error('Some points are still waiting for a page');
   }
@@ -670,26 +732,13 @@ export class Learning {
     });
   }
   /** One rewrite when the day is over, however often this asks. */
-  #plan_rewrite(
-    kind: 'guidance' | 'advice' | 'working_text',
-    subject_id: string,
-    { time_zone }: Ready,
-  ): void {
+  #plan_rewrite(kind: 'advice' | 'working_text', subject_id: string, { time_zone }: Ready): void {
     const { date } = local_time(this.#options.now(), time_zone);
     const { until } = day_bounds(date, time_zone);
     this.#queue.add({ kind, subject_id, moment: date }, this.#now, until);
   }
-  /** A change by hand drops the text that waited, so the memory writes it again. */
-  #replace_dropped_text(worker_type: string, stage_id: string, ready: Ready): void {
-    const { stage, learning } = this.#read((sql) => ({
-      stage: find_definition(sql, worker_type)?.stages.find(({ id }) => id === stage_id),
-      learning: read_stage_learning(sql, worker_type, stage_id),
-    }));
-    if (stage && !learning.waiting && (!stage.learned || learning.guidance_locked))
-      this.#plan_rewrite('guidance', `${worker_type}/${stage_id}`, ready);
-  }
-  /** Each stage whose lessons changed gets one rewrite, and so does the text for Managers. */
-  async #plan_guidance(
+  /** Stage evidence is ready now. The other writers keep their own schedule. */
+  async #pages_changed(
     changed_after: number,
     ready: Ready,
     withdrawn: string[] = [],
@@ -706,6 +755,7 @@ export class Learning {
       this.#plan_rewrite('working_text', HOME, ready);
     const definitions = this.#read(read_definitions);
     const lessons = await this.#pages.list('lesson', 'lessons/', changed_after - 1);
+    const scheduled = new Set<string>();
     for (const slug of new Set([
       ...lessons,
       ...withdrawn.filter((s) => s.startsWith('lessons/')),
@@ -717,9 +767,10 @@ export class Learning {
       const stage = guided_stages(definition).find(({ id }) => stage_folder(id) === folder);
       if (folder === MODEL_FOLDER) this.#plan_rewrite('advice', worker_type, ready);
       else if (stage) {
-        this.#plan_rewrite('guidance', `${worker_type}/${stage.id}`, ready);
         const label = `${definition.label} · ${stage.label}`;
         const key = `${worker_type}/${stage.id}`;
+        if (!scheduled.has(key)) this.#queue.stage(key, this.#now);
+        scheduled.add(key);
         if (!withdrawn.includes(slug) || checked.has(key)) continue;
         checked.add(key);
         if ((await this.#pages.list('lesson', `lessons/${type}/${folder}/`)).length) continue;

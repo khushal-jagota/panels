@@ -20,6 +20,7 @@ export interface ToolRequest {
   };
 }
 const text = { type: 'string' } as const;
+const SCHEMA = 'docs/GBRAIN_RECOMMENDED_SCHEMA.md';
 const TOOLS = [
   {
     name: 'list_commands',
@@ -38,7 +39,7 @@ const TOOLS = [
   },
   {
     name: 'read_skill',
-    description: 'Reads one file of the skills of GBrain, such as skills/ingest/SKILL.md.',
+    description: `Reads a GBrain skill such as skills/ingest/SKILL.md or ${SCHEMA}.`,
     inputSchema: { type: 'object', required: ['path'], properties: { path: text } },
   },
 ];
@@ -50,6 +51,8 @@ async function use_tool(
 ): Promise<MemoryCommandAnswer> {
   const answer = (value: string) => ({ is_error: false, text: value, notices: [] });
   if (name === 'read_skill') {
+    if (given.path === SCHEMA)
+      return answer(await readFile(new URL(SCHEMA, import.meta.url), 'utf8'));
     const root = resolve(tools.skills_folder ?? '');
     const path = resolve(root, String(given.path).replace(/^skills\//, ''));
     if (tools.skills_folder === null || !path.startsWith(root + sep))
