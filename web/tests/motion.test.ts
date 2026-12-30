@@ -114,7 +114,8 @@ describe("the motion module", () => {
     vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
     const content = { scrollHeight: 218, offsetWidth: 400, getBoundingClientRect() { return { height: this.scrollHeight }; } };
     let finish!: () => void;
-    const node = { firstElementChild: content, animate: (frames: Keyframe[]) => {
+    let fitting = false;
+    const node = { firstElementChild: content, querySelector: () => fitting ? content : null, animate: (frames: Keyframe[]) => {
       plays.push(frames);
       return { finished: new Promise<void>(resolve => { finish = resolve; }), cancel() {} };
     } } as unknown as HTMLElement;
@@ -123,9 +124,15 @@ describe("the motion module", () => {
     const stage = fold({ ...node }, { open: true, contentKey: "first" });
     resized();
     expect(plays).toHaveLength(0);
+    // A live page moves its own rows. The fold must remember where it ended without moving twice.
+    fitting = true;
+    content.scrollHeight = 260;
+    resized();
+    expect(plays).toHaveLength(0);
+    fitting = false;
     content.scrollHeight = 116;
     await stage.update({ open: true, contentKey: "revision" });
-    expect(height(plays[0][0])).toBe(218);
+    expect(height(plays[0][0])).toBe(260);
     expect(height(plays[0].at(-1)!)).toBeCloseTo(116, 0);
     finish();
     await Promise.resolve();

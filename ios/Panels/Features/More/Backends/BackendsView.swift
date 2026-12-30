@@ -158,9 +158,16 @@ private struct BackendMachineList: View {
         let result = lastInstall == nil ? model.results[key] : nil
         let actions = BackendRowActions(machines(backend, .signIn), signsOut: store.drivers?.driver(key)?.signsOut == true, chosen: machine.machineId)
         let status = BackendWords.status(card, checksForUpdates: backend.checksForUpdates, refreshing: model.refreshing, checkFailed: model.checkError != nil)
+        let login: String?
+        if backend.name != nil, case .in(let address)? = card?.login, let address, address.contains("@") {
+            login = address
+        } else {
+            login = nil
+        }
+        let email = AgentAccounts.email(login, under: [backend.name ?? ""])
         let logins = BackendWords.logins(store.machines.map { machine in
             (machine.name, machine.available != false, self.card(backend, on: machine.machineId))
-        }, several: backend.several)
+        }, several: backend.several, shownLogin: login)
         let left = backend.several ? backend.account.flatMap { self.left(key, $0.accountId) } : nil
         // The version and the update belong to the program, so only its first row has them.
         let first = backend.isFirst
@@ -172,6 +179,7 @@ private struct BackendMachineList: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(backend.label).foregroundStyle(RegularStaffTheme.text)
                     + Text(backend.name.map { " " + $0 + (backend.account?.isDefault == true ? ", default" : "") } ?? "").foregroundStyle(RegularStaffTheme.muted)
+                if let email { note(email).lineLimit(1).help(email) }
                 if first { note(status) }
                 if let models = card?.readiness?.models, let reason = models.reason, card?.refreshFailure == nil, !first || models.loading != true { note(reason) }
                 if first, let lastInstall { note(lastInstall) }
@@ -180,7 +188,7 @@ private struct BackendMachineList: View {
                 if let setUp { note(setUp) }
                 if let left { note(left) }
                 if first, card?.refreshFailure != nil, !model.refreshing { note(BackendWords.readFailure(backend.label, machine: machine.name, readAt: card?.readAt)) }
-            }.systemCopyText([backend.fullLabel, first ? status : nil, first ? lastInstall : nil, first && missing ? card?.installNote : nil, logins, setUp, left].compactMap { $0 }.joined(separator: "\n"))
+            }.systemCopyText([backend.fullLabel, email, first ? status : nil, first ? lastInstall : nil, first && missing ? card?.installNote : nil, logins, setUp, left].compactMap { $0 }.joined(separator: "\n"))
         } menu: {
             if !actions.menu.isEmpty || hasAccountItems(backend) { menu(backend, actions) }
         } below: {
