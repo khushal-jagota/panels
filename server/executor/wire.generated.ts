@@ -299,6 +299,18 @@ export type ConversationRoleMaterials = {
   role_text: string;
 };
 export type ConversationTurnEnding = 'completed' | 'failed' | 'interrupted';
+export type DiscoveredConnection = {
+  account?: string;
+  host: string | null;
+  id: string;
+  key_hash?: string;
+  key_state: 'in_file' | 'in_env' | 'in_address' | 'elsewhere' | 'none' | 'stays';
+  kind: 'remote' | 'local' | 'account_tool' | 'plugin_server';
+  name: string;
+  program: string;
+  projects?: string[];
+  revision: string;
+};
 export type DiscoveredSkill = {
   agents: string[];
   description: string;
@@ -309,17 +321,26 @@ export type DiscoveredSkill = {
   revision: string;
 };
 export type DiscoveryRequest = {
+  copy_token?: string;
   id?: string;
-  operation: 'list' | 'preview' | 'copy' | 'issues';
+  include_runtime_tools?: boolean;
+  operation: 'list' | 'preview' | 'copy' | 'issues' | 'list_connections' | 'copy_connection';
   revision?: string;
   transfer_id?: string;
 };
 export type DiscoveryResult = {
+  connections?: DiscoveredConnection[];
   error?: string;
+  error_code?: string;
   files?: SkillFile[];
+  header_name?: string;
+  mcp_address?: string;
   shared_folder?: string;
   skills?: DiscoveredSkill[];
   text?: string;
+  unreadable_programs?: string[];
+  waiting_folder?: string;
+  waiting_program?: string;
 };
 export type DurableAnswer = {
   accepted_at_vps_ms: number;
@@ -475,6 +496,7 @@ export type LeaseRequest = {
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
+  found_connections?: boolean;
   github?: boolean;
   github_relay?: boolean;
   going_to_sleep?: boolean;
