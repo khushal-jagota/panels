@@ -1,3 +1,4 @@
+import { duringCompaction } from '../../../core/database/index.ts';
 import type { Database, TransactionSql } from '../../../core/database/contracts.ts';
 import { RequestWorker } from '../../../core/request_worker.ts';
 import type { WriteAdmission } from '../../../environments/write_admission.ts';
@@ -56,7 +57,7 @@ export function build_facts_batch(tx: TransactionSql, conversation_id: string): 
      ), bounds AS (
        SELECT sequence, sum(bytes) OVER (ORDER BY sequence) - bytes AS previous_bytes FROM sizes
      )
-     SELECT sequence, kind, payload FROM conversation_events
+     SELECT sequence, kind, CASE WHEN kind='tool_call_finished' THEN json_remove(payload,'$.detail') ELSE payload END AS payload FROM conversation_events
      WHERE conversation_id=? AND sequence>? AND sequence<=(
        SELECT max(sequence) FROM bounds WHERE previous_bytes<?
      ) ORDER BY sequence`,
@@ -110,7 +111,7 @@ export function start_facts_rebuild(
       pending = admission
         .lease('write', async (admitted) => {
           if (!admitted) return schedule(WRITE_LOCK_RETRY_MILLISECONDS);
-          const more = await commands.ask();
+          const more = await duringCompaction(database, () => commands.ask());
           retry = FACT_REBUILD_FIRST_RETRY_MS;
           if (more) schedule(COMMAND_BATCH_PAUSE_MS);
           else await commands.stop();
@@ -157,6 +158,10 @@ export function start_facts_rebuild(
     if (stopped) return;
     if (is_write_contention(error)) return schedule(WRITE_LOCK_RETRY_MILLISECONDS);
     console.error('Conversation facts rebuild failed', current, error);
+    if (compacting && save_error_kind(error) === 'permanent') {
+      void commands.stop();
+      return;
+    }
     if (current && save_error_kind(error) === 'permanent') {
       after = current;
       current = undefined;
