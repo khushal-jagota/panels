@@ -32,8 +32,7 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'home_files.ts': /^server\/(?:environments\/(?:backup|server_state)|server_move)\//,
   'compose.ts': /^server\/core\/server_services\.ts$/,
   'routes.ts': /^server\/core\/server_services\.ts$/,
-  'found_routes.ts':
-    /^server\/(?:core\/server_services\.ts$|executor\/machine\/testing\/connection_discovery\.ts$)/,
+  'found_routes.ts': /^server\/core\/server_services\.ts$/,
   'copy_inbox.ts': /^server\/(?:app\.ts$|core\/server_services\.ts$|executor\/app_transport\.ts$)/,
   'observed_tools.ts': /^server\/(?:drivers\/|executor\/machine\/)/,
   'discovery.ts': /^server\/executor\/machine\//,

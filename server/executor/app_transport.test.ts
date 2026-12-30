@@ -1,3 +1,4 @@
+import { prove_skill_transfer } from './testing/skill_transfer.ts';
 import { add_account } from '../agent_accounts/index.ts';
 import { machine_event_routes } from '../environments/vps_metrics/routes.ts';
 import { failure_sources } from '../environments/vps_metrics/data/failure_sources.ts';
@@ -839,6 +840,14 @@ test('machine code on the home account reaches executor routes, and only those, 
     await client.use_saved_credential(credential_file);
     expect(client.machine_credential).toBe(grant.credential);
     expect('error' in (await client.lease(lease))).toBe(false);
+    await prove_skill_transfer(
+      database,
+      registry,
+      client,
+      ORIGINAL_MAC_MACHINE_ID,
+      lease,
+      join(dirname(path), 'personal-machine'),
+    );
     // Failure queries must use the machine identity that the server authenticated, even before a
     // failure.
     const source = (now: number) =>

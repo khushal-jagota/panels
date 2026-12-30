@@ -1,160 +1,241 @@
 /**
- * Proves custom MCP headers and sealed secret-bearing MCP URLs end-to-end against a real
- * OpenConnector child process:
- * - Invented keys never stand in plain text in the connector SQLite database (custom_mcp or connections).
- * - Sealed URLs survive a full connector process restart and a second key at the same host.
- * - Direct copy delivery via ConnectionCopyInbox is single-use and machine-bound.
+ * From the file on a computer to the account at home, with the real reader, routes and connector.
+ * Only the network and the link between the machines are invented.
  */
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import type { SpawnOptions } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import BetterSqlite3 from 'better-sqlite3';
+import { dirname, join } from 'node:path';
 import { expect } from 'vitest';
-import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
-import { ConnectorClient } from '../connector/client.ts';
+import { createApp } from '../../app.ts';
+import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
+import { create_connections } from '../compose.ts';
 import { ConnectorProcess } from '../connector/process.ts';
 import { ConnectionCopyInbox } from '../copy_inbox.ts';
-import { match_known_service } from '../found_routes.ts';
+import type { ConnectionCopySecretPayload, FoundConnectionView } from '../found_contracts.ts';
+import type { FoundConnectionsResponse, MachineFoundConnections } from '../found_contracts.ts';
+import { found_connection_routes } from '../found_routes.ts';
+import { connection_paths } from '../vault.ts';
 
-function assert_no_secret_on_disk(dir: string, secrets: readonly string[]): void {
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name);
-    try {
-      const raw = readFileSync(full);
-      for (const secret of secrets) {
-        expect(raw.includes(Buffer.from(secret, 'utf8')), `${secret} found in ${name}`).toBe(false);
-      }
-    } catch {
-      // Directory or unreadable file.
-    }
-  }
+type Runtime = Parameters<typeof create_connections>[0];
+interface Computer {
+  readonly account_home: string;
+  readonly environment: Record<string, string>;
+}
+interface Reader {
+  list(computer: Computer): MachineFoundConnections;
+  copy(
+    computer: Computer,
+    id: string,
+    revision: string,
+  ):
+    | ({ ok: true } & Omit<ConnectionCopySecretPayload, 'copy_token'>)
+    | { ok: false; code: string; message: string; mcp_address?: string; header_name?: string };
 }
 
-export async function check_found_connections(): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), 'rs-connector-sealed-'));
-  const procs: ConnectorProcess[] = [];
+const claude = (servers: object) => JSON.stringify({ mcpServers: servers });
+const TOOLS = 'https://tools.invented.example/mcp';
+
+export async function check_found_connections(shared: Runtime, reader: Reader): Promise<void> {
+  const root = mkdtempSync(join(tmpdir(), 'found-connections-'));
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  const computers: Record<string, Computer> = {
+    'found-air': {
+      account_home: join(root, 'air'),
+      environment: { TOKEN: 'INVENTED_BEARER_KEY_1' },
+    },
+    'found-studio': {
+      account_home: join(root, 'studio'),
+      environment: { TOKEN: 'INVENTED_BEARER_KEY_2' },
+    },
+  };
+  const bearer = 'bearer_token_env_var = "TOKEN"';
+  put(
+    'air/.claude.json',
+    claude({
+      header: { url: TOOLS, headers: { 'X-Key': 'INVENTED_HEADER_KEY_1', Accept: 'text/plain' } },
+      bearer: { url: TOOLS, headers: { Authorization: 'Bearer INVENTED_BEARER_KEY_1' } },
+      wrong: { url: TOOLS, headers: { Authorization: 'Bearer INVENTED_WRONG_KEY' } },
+      first: { url: 'https://address.invented.example/s/INVENTED_address_key_1/mcp' },
+      second: { url: 'https://address.invented.example/s/INVENTED_address_key_2/mcp' },
+      open: { url: 'https://open.invented.example/mcp' },
+      login: { url: 'https://sign-in.invented.example/mcp' },
+      away: { url: 'https://away.invented.example/mcp', headers: { 'X-Key': 'INVENTED_AWAY_KEY' } },
+      near: { url: 'http://127.0.0.1:9/mcp', headers: { 'X-Key': 'INVENTED_NEAR_KEY' } },
+      empty: { url: TOOLS, headers: { 'X-Key': '${NOT_SET}' } },
+    }),
+  );
+  put('air/.codex/config.toml', `[mcp_servers.of_codex]\nurl = "${TOOLS}"\n${bearer}\n`);
+  put('studio/.codex/config.toml', `[mcp_servers.of_codex]\nurl = "${TOOLS}"\n${bearer}\n`);
+  put(
+    'studio/.claude.json',
+    claude({ header: { url: TOOLS + '/', headers: { 'x-key': 'INVENTED_HEADER_KEY_1' } } }),
+  );
+
+  const { database } = shared;
+  const config = { ...shared.config, db_path: join(root, 'home/db.sqlite') };
+  mkdirSync(join(root, 'home'));
+  for (const [machine_id, name] of [
+    ['found-air', 'MacBook Air'],
+    ['found-studio', 'Mac Studio'],
+  ] as const)
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES(?,?,'laptop','jade',0)",
+        [machine_id, name],
+      ),
+    );
+  const children: OwnedChildProcesses = Object.create(shared.child_processes);
+  children.spawn = ((command: string, args: readonly string[], options: SpawnOptions) =>
+    shared.child_processes.spawn(
+      command,
+      ['--import', new URL('./invented_mcp_network.ts', import.meta.url).href, ...args],
+      options,
+    )) as OwnedChildProcesses['spawn'];
+  const connections = create_connections(
+    { ...shared, config },
+    {},
+    (settings) => new ConnectorProcess(children, settings),
+  );
+  const inbox = new ConnectionCopyInbox();
+  let home_away = false;
+  const app = await createApp(shared.config, {
+    database,
+    areas: [
+      {
+        prefix: '/api',
+        routes: found_connection_routes({
+          connections,
+          copy_inbox: inbox,
+          executor: {
+            async ask_discovery(machine_id, { operation, id, revision, copy_token }) {
+              const computer = computers[machine_id];
+              if (!computer) return null;
+              if (operation === 'list_connections') {
+                const { items, unreadable_programs } = reader.list(computer);
+                return {
+                  connections: items.map(({ projects, ...item }) => ({
+                    ...item,
+                    ...(projects ? { projects: [...projects] } : {}),
+                  })),
+                  unreadable_programs: [...unreadable_programs],
+                };
+              }
+              const read = reader.copy(computer, id!, revision!);
+              if (!read.ok) {
+                const { message, code, mcp_address, header_name } = read;
+                return { error: message, error_code: code, mcp_address, header_name };
+              }
+              const payload = { ...read, copy_token: copy_token! };
+              expect(inbox.deliver('another-machine', payload)).toBe(false);
+              if (home_away) return { error: 'Try again.', error_code: 'home_away' };
+              expect(inbox.deliver(machine_id, payload)).toBe(true);
+              expect(inbox.deliver(machine_id, payload)).toBe(false);
+              return {};
+            },
+          },
+        }),
+      },
+    ],
+  });
+  const answers: string[] = [];
+  const look = async () => {
+    const answer = await app.inject({ method: 'GET', url: '/api/connections/found' });
+    answers.push(answer.body);
+    return answer.json<FoundConnectionsResponse>().items;
+  };
+  const named = (items: readonly FoundConnectionView[], name: string, computer = 'MacBook Air') =>
+    items.find((item) => item.name === name && item.computers.includes(computer))!;
+  const copy = async (name: string, computer?: string) => {
+    const { machine_id, id, revision } = named(await look(), name, computer);
+    const answer = await app.inject({
+      method: 'POST',
+      url: '/api/connections/found/copy',
+      payload: { machine_id, id, revision },
+    });
+    answers.push(answer.body);
+    return answer.json();
+  };
+  const accounts = () =>
+    connections.accounts.list().filter(({ service }) => service.includes('invented.example'));
+  const before = accounts().length;
   try {
-    const encryption_key = 'invented-vault-passphrase-for-test-only';
-    const HOST = 'https://mcp.invented.example';
-    const make_client = () => {
-      const children = new ChildProcesses();
-      const proc = new ConnectorProcess(children, () => ({ directory: dir, encryption_key }));
-      procs.push(proc);
-      return { proc, client: new ConnectorClient(proc) };
-    };
+    // One key in two programs with two spellings, and on two computers, is one row.
+    const found = await look();
+    expect([...named(found, 'header').computers].sort()).toEqual(['Mac Studio', 'MacBook Air']);
+    expect(named(found, 'header').programs).toEqual(['Claude Code']);
+    expect(found.filter(({ name }) => name === 'of_codex')).toHaveLength(2);
+    expect(found.some(({ connected }) => connected)).toBe(false);
 
-    const { proc: proc1, client: client1 } = make_client();
+    // Every refusal keeps nothing.
+    home_away = true;
+    expect((await copy('header')).error.message).toBe('Try again.');
+    home_away = false;
+    expect((await copy('wrong')).error.message).toBe(
+      'tools.invented.example did not accept this key.',
+    );
+    for (const name of ['away', 'near'])
+      expect((await copy(name)).error.message).toBe('Only MacBook Air can reach it.');
+    expect((await copy('empty')).error.detail).toEqual({
+      code: 'missing_env',
+      mcp_address: TOOLS,
+      header_name: 'X-Key',
+    });
+    expect((await copy('login')).error.detail).toEqual({
+      code: 'needs_sign_in',
+      mcp_address: 'https://sign-in.invented.example/mcp',
+    });
+    expect(accounts()).toHaveLength(before);
 
-    // 1. Custom header name (X-Custom-Key).
-    const HEADER_SECRET = 'INVENTED_CUSTOM_HEADER_KEY_8811';
-    const custom_svc = await client1.mcp_service(`${HOST}/custom`, {
-      auth: 'headers',
-      headers: [{ name: 'X-Custom-Key', prefix: '' }],
-    });
-    const custom_login = await client1.connect_with_fields(custom_svc, {
-      'X-Custom-Key': HEADER_SECRET,
-    });
-    expect(await client1.login(custom_login.id)).toMatchObject({
-      service: custom_svc,
-      status: 'active',
-    });
+    const header = await copy('header');
+    expect(header).toMatchObject({ state: 'active', name: null });
+    expect((await copy('header')).account_id).toBe(header.account_id);
 
-    // 2. Sealed URL (key in query string) + second key at the same host.
-    const URL_SECRET_1 = 'INVENTED_SEALED_URL_KEY_9944';
-    const URL_SECRET_2 = 'INVENTED_SEALED_URL_SECOND_9966';
-    const sealed_svc = await client1.mcp_service(`${HOST}/mcp?api_key=${URL_SECRET_1}`, {
-      auth: 'headers',
-      sealed_endpoint: true,
-    });
-    const login1 = await client1.connect_with_fields(sealed_svc, {
-      'X-Regular-Staff-Sealed-Endpoint': `${HOST}/mcp?api_key=${URL_SECRET_1}`,
-    });
-    const sealed_svc_2 = await client1.mcp_service(`${HOST}/mcp?api_key=${URL_SECRET_2}`, {
-      auth: 'headers',
-      sealed_endpoint: true,
-    });
-    expect(sealed_svc_2).toBe(sealed_svc);
-    const login2 = await client1.connect_with_fields(sealed_svc_2, {
-      'X-Regular-Staff-Sealed-Endpoint': `${HOST}/mcp?api_key=${URL_SECRET_2}`,
-    });
-    expect(login2.id).not.toBe(login1.id);
+    // The variable of one computer holds the key that stands in a file. The other holds another key.
+    const with_bearer = await copy('bearer');
+    expect((await copy('of_codex')).account_id).toBe(with_bearer.account_id);
+    expect(named(await look(), 'of_codex', 'Mac Studio').connected).toBe(false);
+    expect((await copy('of_codex', 'Mac Studio')).account_id).not.toBe(with_bearer.account_id);
 
-    await proc1.stop();
+    // Two addresses of one host are two servers, each with its own tools.
+    const [first, second] = [await copy('first'), await copy('second')];
+    const tools = async ({ account_id }: { account_id: string }) =>
+      (await connections.tools(account_id)).tools.map(({ tool }) => tool);
+    expect(await tools(first)).toEqual(['read_notes']);
+    expect(await tools(second)).toEqual(['second_tool']);
 
-    const db_file = readdirSync(dir).find((f) => f.endsWith('.db') || f.endsWith('.sqlite'));
-    expect(db_file).toBeTruthy();
-    const db = new BetterSqlite3(join(dir, db_file!), { readonly: true });
-    try {
-      const mcp_rows = db
-        .prepare('SELECT service, endpoint FROM custom_mcp WHERE service = ?')
-        .all(sealed_svc) as Array<{ service: string; endpoint: string }>;
-      expect(mcp_rows).toHaveLength(1);
-      expect(mcp_rows[0]!.endpoint).toBe(`${HOST}/`);
-    } finally {
-      db.close();
-    }
-    assert_no_secret_on_disk(dir, [HEADER_SECRET, URL_SECRET_1, URL_SECRET_2]);
+    // A server without a key has a login too, or the hourly check signs its account out.
+    const open = await copy('open');
+    database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
+    await connections.accounts.check();
+    expect(connections.accounts.read(open.account_id).state).toBe('active');
+    expect(await tools(open)).toEqual(['read_notes']);
 
-    // 3. Survives a full connector restart with both keys at the same host.
-    const { client: client2 } = make_client();
-    expect(await client2.login(login1.id)).toMatchObject({ service: sealed_svc, status: 'active' });
-    expect(await client2.login(login2.id)).toMatchObject({ service: sealed_svc, status: 'active' });
-    expect(await client2.login(custom_login.id)).toMatchObject({
-      service: custom_svc,
-      status: 'active',
-    });
+    expect(accounts()).toHaveLength(before + 6);
+    const connected = (await look()).filter((item) => item.connected).map(({ name }) => name);
+    expect(connected.sort()).toEqual(
+      ['bearer', 'first', 'header', 'of_codex', 'of_codex', 'open', 'second'].sort(),
+    );
 
-    // 4. Direct copy inbox is single-use and machine-bound; catalog matching works.
-    const inbox = new ConnectionCopyInbox();
-    const slot = inbox.open('machine-1', 'srv-1', 'rev-1', 5_000);
-    expect(
-      inbox.deliver('machine-2', {
-        copy_token: slot.token,
-        id: 'srv-1',
-        revision: 'rev-1',
-        name: 'linear',
-        host: 'mcp.linear.app',
-        endpoint: 'https://mcp.linear.app/mcp',
-        endpoint_has_secret: false,
-        key_hash: 'hash-1',
-        headers: [{ name: 'Authorization', prefix: 'Bearer ', value: 'INVENTED_DIRECT_KEY' }],
-        no_auth: false,
-      }),
-    ).toBe(false);
-    expect(
-      inbox.deliver('machine-1', {
-        copy_token: slot.token,
-        id: 'srv-1',
-        revision: 'rev-1',
-        name: 'linear',
-        host: 'mcp.linear.app',
-        endpoint: 'https://mcp.linear.app/mcp',
-        endpoint_has_secret: false,
-        key_hash: 'hash-1',
-        headers: [{ name: 'Authorization', prefix: 'Bearer ', value: 'INVENTED_DIRECT_KEY' }],
-        no_auth: false,
-      }),
-    ).toBe(true);
-    expect(
-      inbox.deliver('machine-1', {
-        copy_token: slot.token,
-        id: 'srv-1',
-        revision: 'rev-1',
-        name: 'linear',
-        host: 'mcp.linear.app',
-        endpoint: 'https://mcp.linear.app/mcp',
-        endpoint_has_secret: false,
-        key_hash: 'hash-1',
-        headers: [],
-        no_auth: false,
-      }),
-    ).toBe(false);
-    const payload = await slot.wait;
-    expect(payload.headers[0]?.value).toBe('INVENTED_DIRECT_KEY');
-    expect(match_known_service('linear', 'mcp.linear.app')?.service).toBe('linear');
-    expect(match_known_service('github', 'api.githubcopilot.com')?.service).toBe('github');
+    // No key in an answer, the database or a file of the connector.
+    await connections.close({ deadline: performance.now() / 1000 + 10 });
+    const { directory } = connection_paths(config.db_path);
+    const files = readdirSync(directory, { recursive: true, withFileTypes: true }).filter((file) =>
+      file.isFile(),
+    );
+    expect(files.length).toBeGreaterThan(0);
+    const places = [
+      ...answers,
+      ...files.map((file) => readFileSync(join(file.parentPath, file.name)).toString('latin1')),
+      JSON.stringify(database.read((sql) => sql.all('SELECT * FROM connection_accounts'))),
+    ];
+    for (const place of places) expect(place).not.toMatch(/INVENTED_\w*KEY/i);
   } finally {
-    for (const proc of procs) await proc.stop().catch(() => {});
-    rmSync(dir, { recursive: true, force: true });
+    await app.close();
+    await connections.close({ deadline: performance.now() / 1000 + 10 });
+    rmSync(root, { recursive: true, force: true });
   }
 }

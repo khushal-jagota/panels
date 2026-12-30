@@ -279,8 +279,17 @@ The provider in `server/connections/imessage` uses the ordinary Connections perm
 
 ## Found on your computers
 
-Each joined machine reads the MCP config files declared on every supported driver's manifest (`server/drivers/core/manifest.ts`) via one shared reader (`server/executor/machine/connections/discovery.ts`). Scans include project-scoped servers and drop inline login fields immediately in machine code. Scans never read keys, header values, secret URLs, or environment variables.
+Each joined machine reads the MCP files that the manifest of each driver names (`server/drivers/core/manifest.ts`). One reader does this for all programs: `server/executor/machine/connections/discovery.ts`. It never changes a file, and it ignores the logins that a program keeps in its own sign-in files.
 
-Running Claude Code and Codex sessions report connected account tools and plugin servers into `server/executor/machine/connections/observed_tools.ts`, which Settings shows alongside file-based connections. Setup shows only file-based connections.
+**A look** sends the name, the host, the program, the project folders and the state of the key. It never sends a key, a header value, an address or an environment variable. It also sends a one-way fingerprint of the address and the key, so that the home can see that two programs use the same connection. A link in the path is followed only inside the home folder. If a file is there but cannot be read, the page names the program and the computer.
 
-After the User presses Copy or Bring, the machine re-reads that one entry (and reads one named environment variable if referenced) and sends secrets directly to the home over `/api/executor/connection-copy` into `ConnectionCopyInbox`. Secrets never enter the command mailbox, journal, outbox, logs, or machine disk. Connections supports custom header names (`auth: 'headers'`) and stores secret-bearing MCP addresses sealed inside the connector's encrypted credential store while keeping only the host/origin in plain text (`server/connections/connector/child.ts` swaps the sealed URL in on outbound requests and strips the internal header).
+**Project servers** come from the private list of Claude Code, from `.mcp.json` and from `.codex/config.toml`. The reader opens only the folders that Claude Code or Codex lists itself. On a Mac, a listed folder in Documents, Desktop, Downloads or iCloud Drive can make macOS ask for access.
+
+Running Claude Code and Codex sessions report account tools and plugin servers (`server/executor/machine/connections/observed_tools.ts`). Settings shows them. Setup shows only connections from files.
+
+**Copy and Bring** read that one entry again, and one environment variable if the entry names one. The machine sends the key directly to the home (`/api/executor/connection-copy`) with a token that works once. The key never enters the command mailbox, a journal, a log or the disk of the machine. The home connects to the server before it saves anything.
+
+- An address is plain text only if it is the address of a service in the catalog, or if its path has only plain words such as `mcp` or `sse`. Every other address goes sealed into the encrypted login of the connector. `server/connections/connector/child.ts` puts it back on the outbound request.
+- A server without a key connects without a login. If it asks for one, the sign-in opens.
+- If a key is missing or is not in the file, the sheet asks the person for it. The answer holds the address only if that address is plain.
+- An account keeps the fingerprint of its key and the places where it was found. The same key from a second program or computer does not make a second account, and the row says "Connected" after a reload. An account that the person makes by hand in the sheet has no such places, so its row can still offer "Copy".

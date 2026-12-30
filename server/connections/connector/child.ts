@@ -48,7 +48,7 @@ const current_call = new AsyncLocalStorage<Seen>();
 /** With these, no request reached the service. */
 const NOT_SENT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']);
 /** Internal header carrying a sealed full MCP URL from the encrypted credential store; stripped before leaving this process. */
-export const SEALED_ENDPOINT_HEADER = 'x-regular-staff-sealed-endpoint';
+const SEALED_ENDPOINT_HEADER = 'x-regular-staff-sealed-endpoint';
 watch_addresses();
 const send = globalThis.fetch;
 globalThis.fetch = async (input, init) => {

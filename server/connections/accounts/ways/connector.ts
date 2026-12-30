@@ -1,7 +1,7 @@
 /** The ways of the connector: a page of the service, a key, other fields, or an MCP address. */
 import { PlannerError } from '../../../core/contracts.ts';
 import { CONNECT_ATTEMPT_SECONDS } from '../../configuration.ts';
-import { FIELDS_REFUSED, login_state } from '../../connector/client.ts';
+import { ADDRESS_REFUSED, FIELDS_REFUSED, login_state } from '../../connector/client.ts';
 import type { ConnectorClient } from '../../connector/client.ts';
 import type { Permissions } from '../../permissions/index.ts';
 import type { AccountRow } from '../data.ts';
@@ -99,59 +99,44 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
       fields,
       mcp_headers,
       mcp_sealed_endpoint,
-      mcp_no_auth,
       person,
     }) {
-      if (mcp_address && mcp_no_auth) {
-        const connector_service = await client.mcp_service(mcp_address, { auth: 'none' });
-        if (!(await client.read_mcp_tools(connector_service, null))) {
-          throw new PlannerError('validation', FIELDS_REFUSED);
-        }
-        return {
-          connector_service,
-          mcp_address,
-          setup: null,
-          login_id: null,
-          ...(person ? { person } : {}),
-          auth_type: 'no_auth',
-          own_login: null,
-        };
-      }
-      const sealed = Boolean(mcp_sealed_endpoint);
+      // The connector keeps no login for a server without one, so its address takes that place.
+      const sealed_endpoint =
+        mcp_sealed_endpoint ?? (mcp_headers?.length === 0 ? mcp_address : undefined);
       // A listed service takes a key itself. Only a service that a person added needs its address.
       const connector_service = mcp_address
-        ? await client.mcp_service(mcp_address, {
-            auth: 'headers',
-            headers: mcp_headers,
-            sealed_endpoint: sealed,
-          })
+        ? await client
+            .mcp_service(sealed_endpoint ?? mcp_address, {
+              auth: 'headers',
+              headers: mcp_headers,
+              sealed_endpoint: Boolean(sealed_endpoint),
+            })
+            .catch((error: unknown) => {
+              throw error instanceof PlannerError && error.message === ADDRESS_REFUSED
+                ? new PlannerError('validation', ADDRESS_REFUSED, { mcp_answer: 'not_reached' })
+                : error;
+            })
         : service;
-      const mcp_values: Record<string, string> = {};
-      if (sealed && mcp_sealed_endpoint) {
-        mcp_values['X-Regular-Staff-Sealed-Endpoint'] = mcp_sealed_endpoint;
-      }
-      if (mcp_headers && mcp_headers.length > 0) {
-        for (const h of mcp_headers) {
-          if (h.name in fields) mcp_values[h.name] = fields[h.name]!;
-        }
-      } else if (!sealed) {
-        mcp_values.Authorization = fields.apiKey ?? '';
-      }
+      const mcp_values = {
+        ...(sealed_endpoint ? { 'X-Regular-Staff-Sealed-Endpoint': sealed_endpoint } : {}),
+        ...(mcp_headers ? fields : { Authorization: fields.apiKey ?? '' }),
+      };
       const login = await (mcp_address
         ? client.connect_with_fields(connector_service, mcp_values)
         : auth_type === 'api_key'
           ? client.connect_with_key(connector_service, fields)
           : client.connect_with_fields(connector_service, fields));
       // The connector saves a key for an address without a try.
-      if (mcp_address && !(await client.read_mcp_tools(connector_service, login.id))) {
+      const answer = mcp_address
+        ? await client.read_mcp_tools(connector_service, login.id)
+        : 'works';
+      if (answer !== 'works') {
         await client.disconnect(login, false);
-        throw new PlannerError('validation', FIELDS_REFUSED);
+        throw new PlannerError('validation', FIELDS_REFUSED, { mcp_answer: answer });
       }
-      // Never persist a secret-bearing URL in connection_accounts.mcp_address.
-      const stored_mcp_address =
-        sealed && mcp_address ? new URL(mcp_address).origin + '/' : mcp_address;
       return {
-        ...{ connector_service, mcp_address: stored_mcp_address, setup: null },
+        ...{ connector_service, mcp_address, setup: null },
         ...{ login_id: login.id, ...(person ? { person } : {}), auth_type: null, own_login: null },
       };
     },

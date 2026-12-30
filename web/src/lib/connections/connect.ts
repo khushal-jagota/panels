@@ -21,6 +21,10 @@ export type ConnectRequest = {
   mcpAddress?: string;
   /** Preferred starting way when opening from a discovered connection. */
   initialWay?: "sign_in" | "key";
+  /** The header that takes the key, if it is not the usual one. */
+  headerName?: string;
+  /** Says why the person must do something here. */
+  note?: string;
   /** Stands above Done when the service is connected, and gets the ID of its account. */
   connected?: Snippet<[string]>;
 };

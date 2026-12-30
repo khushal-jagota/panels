@@ -1,6 +1,6 @@
 /** Shared contracts for MCP connections discovered on joined computers. */
 
-export type FoundConnectionKind = 'remote' | 'local' | 'account_tool' | 'plugin_server';
+type FoundConnectionKind = 'remote' | 'local' | 'account_tool' | 'plugin_server';
 
 export type FoundKeyState = 'in_file' | 'in_env' | 'in_address' | 'elsewhere' | 'none' | 'stays';
 
@@ -51,9 +51,11 @@ export interface ConnectionCopySecretPayload {
   readonly host: string;
   readonly endpoint: string;
   readonly endpoint_has_secret: boolean;
+  /** Fingerprint of the address with the real key. */
   readonly key_hash: string;
+  /** Fingerprint that the look gave for this row. It differs from key_hash if the file names a variable. */
+  readonly found_hash: string;
   readonly headers: readonly HeaderCopyEntry[];
-  readonly no_auth: boolean;
 }
 
 export interface FoundConnectionView {
@@ -76,7 +78,7 @@ export interface FoundConnectionView {
   readonly known_service: { readonly service: string; readonly name: string } | null;
   /** Whether the User can press Copy directly on this row. */
   readonly copyable: boolean;
-  /** True when an active connection with the same key fingerprint is already saved. */
+  /** True when Connections has it already. A key counts only if it is the same key. */
   readonly connected: boolean;
   /** Whether this row is GitHub (always uses our GitHub sign-in, never copies a key from file). */
   readonly is_github: boolean;

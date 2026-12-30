@@ -1,14 +1,14 @@
 <script lang="ts">
-  import type { ImportChoice, SavedSkill, SkillPreview } from "../../../../server/skills/personal_contracts";
+  import type { ImportChoice, SavedSkill, SavedSkillSummary, SkillPreview } from "../../../../server/skills/personal_contracts";
   import { fetchJson } from "../../lib/api";
-  import { blobToBase64 } from "../../lib/encoding";
+  import { onDestroy } from "svelte";
   import { mutateJson } from "../../lib/mutate";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
   import ExpandingRow from "../connections/ExpandingRow.svelte";
   import SkillText from "./SkillText.svelte";
 
-  let { saved, onadded }: { saved: SavedSkill[]; onadded: (items: SavedSkill[]) => void } = $props();
+  let { saved, onadded }: { saved: SavedSkillSummary[]; onadded: (items: SavedSkill[]) => void } = $props();
   let row: ExpandingRow;
   let input = $state<HTMLInputElement>();
   let over = $state(false);
@@ -26,7 +26,20 @@
   const duplicate = $derived(new Set(names).size !== names.length);
   const ready = $derived(source === "write" ? name && draft.description.trim() && draft.instructions.trim() : selected.length && !duplicate);
 
+  let review = "";
+  let closed = false;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  function discard() {
+    clearInterval(timer);
+    if (review) {
+      void fetchJson("/api/personal-skills/import/" + review, { method: "DELETE", keepalive: true }).catch(() => {});
+      review = "";
+    }
+  }
+  onDestroy(() => { closed = true; discard(); });
+
   function back() {
+    discard();
     problem = "";
     choices = [];
     picked = [];
@@ -44,8 +57,18 @@
         return;
       }
       if (file?.size === 0) { problem = "This file is empty."; return; }
-      const body = file ? { filename: file.name, content: await blobToBase64(file) } : { link: link.trim() };
-      choices = await fetchJson<ImportChoice[]>("/api/personal-skills/import", { method: "POST", body });
+      const path = "/api/personal-skills/import";
+      const result = await fetchJson<{id: string; choices: ImportChoice[]}>(
+        file ? path + "?filename=" + encodeURIComponent(file.name) : path,
+        file ? { method: "POST", transport: "http", body: file, headers: { "Content-Type": "application/zip" } }
+          : { method: "POST", body: { link: link.trim() } }
+      );
+      review = result.id;
+      if (closed) { discard(); return; }
+      timer = setInterval(() => {
+        void fetchJson(path + "/" + review, { method: "PUT" }).catch(() => {});
+      }, 5 * 60 * 1000);
+      choices = result.choices;
       picked = choices.length === 1 ? [0] : [];
     } catch (cause) { problem = errorMessage(cause); }
     finally { busy = false; }
@@ -58,9 +81,10 @@
     const revision = (key: string) => replacing.find(item => item.name === key)?.revision;
     const body = source === "write"
       ? { source, ...draft, name, replace_revision: revision(name) }
-      : { source, skills: selected.map(item => ({ ...item, replace_revision: revision(item.name) })) };
+      : { source, review, skills: selected.map(item => ({ index: choices.indexOf(item), revision: item.revision, replace_revision: revision(item.name) })) };
     try {
       const items = await mutateJson<SavedSkill[]>("/api/personal-skills/add", { method: "POST", body });
+      review = "";
       onadded(items);
       row.collapse();
       link = "";

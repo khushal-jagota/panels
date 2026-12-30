@@ -1,15 +1,15 @@
 <script lang="ts">
   import { useQueryClient } from "@tanstack/svelte-query";
   import type { FoundConnectionView } from "../../../../server/connections/found_contracts";
-  import { connectService } from "../../lib/connections/connect";
   import {
     canOfferConnect,
+    connectFound,
+    asksThePerson,
+    copyRefusal,
     copyFoundConnection,
     foundDisplayName,
     foundReason,
     foundWhere,
-    isMissingEnvError,
-    needsSignInDetail,
   } from "../../lib/connections/found.svelte";
   import { kept } from "../../lib/keptPage.svelte";
   import { queries } from "../../lib/queryCatalogue";
@@ -36,40 +36,15 @@
 
   const keyOf = (item: FoundConnectionView) => `${item.machine_id}:${item.id}`;
   const visible = $derived(
-    items.filter((item) => {
-      if (item.connected) return false;
-      if (
-        item.kind === "account_tool" &&
-        item.known_service &&
-        connectedServices.has(item.known_service.service)
-      ) {
-        return false;
-      }
-      return true;
-    }),
+    items.filter(
+      (item) =>
+        item.kind !== "account_tool" ||
+        !item.known_service ||
+        !connectedServices.has(item.known_service.service),
+    ),
   );
-  const copyable = $derived(visible.filter((item) => item.copyable && !copiedIds[keyOf(item)]));
+  const copyable = $derived(visible.filter((item) => item.copyable));
   const uncopyable = $derived(visible.filter((item) => !item.copyable));
-
-  function openConnect(
-    item: FoundConnectionView,
-    options: { askKey?: boolean; mcpAddress?: string } = {},
-  ): void {
-    if (item.known_service) {
-      connectService({
-        service: item.known_service.service,
-        name: item.known_service.name,
-        ...(options.askKey ? { initialWay: "key" } : {}),
-      });
-      return;
-    }
-    connectService({
-      service: null,
-      name: foundDisplayName(item),
-      mcpAddress: options.mcpAddress ?? (item.host ? `https://${item.host}/` : ""),
-      initialWay: options.askKey || item.key_state === "elsewhere" ? "key" : "sign_in",
-    });
-  }
 
   async function doCopy(item: FoundConnectionView): Promise<void> {
     const key = keyOf(item);
@@ -83,15 +58,10 @@
       await queryClient.invalidateQueries({ queryKey: queries.connections().queryKey });
       oncopied?.();
     } catch (cause) {
-      if (isMissingEnvError(cause)) {
-        openConnect(item, { askKey: true });
-      } else {
-        const signIn = needsSignInDetail(cause);
-        if (signIn) {
-          openConnect(item, { askKey: false, mcpAddress: signIn.mcpAddress });
-        } else {
-          errors = { ...errors, [key]: errorMessage(cause) };
-        }
+      if (asksThePerson(cause)) connectFound(item, copyRefusal(cause));
+      else {
+        errors = { ...errors, [key]: errorMessage(cause) };
+        if (copyRefusal(cause).code === "changed") oncopied?.();
       }
     } finally {
       busy = { ...busy, [key]: false };
@@ -99,26 +69,29 @@
   }
 </script>
 
+{#snippet row(item: FoundConnectionView)}
+  {@const key = keyOf(item)}
+  <div class="found" data-found-connection={item.id}>
+    <div class="row">
+      <ServiceIcon service={item.known_service?.service ?? `mcp:${item.host ?? item.name}`} name={foundDisplayName(item)} />
+      <span class="name">{foundDisplayName(item)}</span>
+      <span class="meta">{item.copyable ? foundWhere(item) : foundReason(item)}</span>
+      {#if item.connected || copiedIds[key]}<span class="is">Connected</span>
+      {:else if item.copyable}
+        <Button disabled={busy[key]} aria-label={`Copy ${foundDisplayName(item)}`} onclick={() => void doCopy(item)}>
+          {busy[key] ? "Copying…" : errors[key] ? "Try again" : "Copy"}
+        </Button>
+      {:else if canOfferConnect(item)}<Button aria-label={`Connect ${foundDisplayName(item)}`} disabled={busy[key]} onclick={() => { if (item.known_service) connectFound(item); else void doCopy(item); }}>Connect</Button>{/if}
+    </div>
+    {#if errors[key]}<p class="error" role="alert">{errors[key]}</p>{/if}
+  </div>
+{/snippet}
+
 {#if copyable.length}
   <div class="part">
     <h3>Connections that we can copy</h3>
-    <p class="lead">The key comes too. Then every agent on every machine has the same connection.</p>
-    {#each copyable.slice(0, copyShown.value) as item (keyOf(item))}
-      {@const key = keyOf(item)}
-      <div class="row" data-found-connection={item.id}>
-        <ServiceIcon service={item.known_service?.service ?? `mcp:${item.host ?? item.name}`} name={foundDisplayName(item)} />
-        <div class="info">
-          <span class="name">{foundDisplayName(item)}</span>
-          <span class="meta">
-            {foundWhere(item)}{#if item.projects.length}{" · Copy makes it work for all agents."}{/if}
-          </span>
-          {#if errors[key]}<span class="error" role="alert">{errors[key]}</span>{/if}
-        </div>
-        <Button disabled={busy[key]} onclick={() => void doCopy(item)}>
-          {busy[key] ? "Copying…" : errors[key] ? "Try again" : "Copy"}
-        </Button>
-      </div>
-    {/each}
+    <p>The key comes too. Then every agent on every machine has the same connection.</p>
+    {#each copyable.slice(0, copyShown.value) as item (keyOf(item))}{@render row(item)}{/each}
     {#if copyable.length > copyShown.value}
       <button type="button" class="disclosure-row more" onclick={() => { copyShown.value += 12; }}>Show more</button>
     {/if}
@@ -128,19 +101,8 @@
 {#if uncopyable.length}
   <div class="part">
     <h3>Connections that we cannot copy</h3>
-    <p class="lead">We recommend ours in their place, because every agent on every machine then has the same tools. These still work where they are, without the permissions on this page.</p>
-    {#each uncopyable.slice(0, otherShown.value) as item (keyOf(item))}
-      <div class="row" data-found-connection={item.id}>
-        <ServiceIcon service={item.known_service?.service ?? `mcp:${item.host ?? item.name}`} name={foundDisplayName(item)} />
-        <div class="info">
-          <span class="name">{foundDisplayName(item)}</span>
-          <span class="meta">{foundReason(item)}</span>
-        </div>
-        {#if canOfferConnect(item)}
-          <Button onclick={() => openConnect(item)}>Connect</Button>
-        {/if}
-      </div>
-    {/each}
+    <p>We recommend ours in their place, because every agent on every machine then has the same tools. These still work where they are, without the permissions on this page.</p>
+    {#each uncopyable.slice(0, otherShown.value) as item (keyOf(item))}{@render row(item)}{/each}
     {#if uncopyable.length > otherShown.value}
       <button type="button" class="disclosure-row more" onclick={() => { otherShown.value += 12; }}>Show more</button>
     {/if}
@@ -148,14 +110,21 @@
 {/if}
 
 <style>
-  .part { margin-top:var(--space-4); }
-  .part:first-child { margin-top:0; }
-  h3 { margin:0 0 var(--space-1); padding:0 var(--space-4); font-size:var(--type-row); font-weight:600; color:var(--tone-primary); }
-  .lead { margin:0 0 var(--space-2); padding:0 var(--space-4); font-size:var(--type-small); line-height:1.5; color:var(--tone-tertiary); text-wrap:pretty; }
-  .row { display:flex; align-items:center; gap:9px; min-height:48px; padding:6px var(--space-4); border-radius:var(--radius-lg); }
-  .info { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
-  .name { font-size:var(--type-body); color:var(--tone-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .meta { font-size:var(--type-small); color:var(--tone-tertiary); overflow-wrap:anywhere; }
-  .error { font-size:var(--type-small); color:var(--accent-error); }
+  .part { margin-top:var(--space-6); }
+  h3 { margin:0; padding:0 var(--space-4); font-size:var(--type-row); font-weight:500; line-height:var(--button-height); color:var(--tone-secondary); }
+  p { margin:0; padding:0 var(--space-4) var(--space-2); max-width:76ch; font-size:var(--type-small); line-height:1.5; color:var(--tone-tertiary); text-wrap:pretty; }
+  .row { display:flex; align-items:center; gap:9px; min-height:42px; padding:0 var(--space-4); font-size:var(--type-body); color:var(--tone-primary); }
+  .name { flex:0 0 auto; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .meta { min-width:0; margin-left:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--type-small); color:var(--tone-tertiary); }
+  .row > :global(.button) { flex:none; margin-left:3px; }
+  .is { flex:none; margin-left:3px; font-size:var(--type-small); color:var(--tone-secondary); }
+  .error { color:var(--accent-error); }
   .more { position:relative; width:100%; min-height:42px; padding:0 var(--space-4) 0 calc(var(--space-4) + 25px); border:0; border-radius:var(--radius-lg); background:none; color:var(--tone-tertiary); font:var(--type-body) var(--font-ui); text-align:start; cursor:pointer; }
+  /* The reason must stay readable on a phone. */
+  @media (max-width:720px) {
+    .row { display:grid; grid-template-columns:16px minmax(0, 1fr) auto; row-gap:0; padding-block:var(--space-2); }
+    .name { max-width:none; }
+    .meta { grid-area:2 / 2 / auto / 3; margin:0; white-space:normal; }
+    .row > :global(.button), .is { grid-area:1 / 3 / span 2 / auto; }
+  }
 </style>

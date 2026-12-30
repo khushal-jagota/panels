@@ -3,7 +3,7 @@
  *
  * Security invariants:
  * - Scan (`list_found_connections`) NEVER returns keys, header values, or full URLs (host only).
- * - Safe-by-default URL sealing: any URL not in our catalog and not made purely of plain short
+ * - Safe-by-default URL sealing: any URL not in our catalog and not made purely of listed plain
  *   path words (such as `mcp` or `sse`) is treated as secret-bearing and sealed.
  * - Inline login fields (`oauth`, `oauth_client_secret`, etc.) are dropped immediately on read.
  * - Command helpers (`headersHelper`, `!command`) are never executed.
@@ -41,9 +41,13 @@ import { list_observed_runtime_tools } from './observed_tools.ts';
 import { parse_mcp_config_text } from './parsers.ts';
 
 const MAX_CONFIG_BYTES = 2 * 1024 * 1024;
+/** The connection sets these itself, and none of them holds a key. */
+const TRANSPORT_HEADERS =
+  /^(?:host|content-length|content-type|accept|connection|transfer-encoding|mcp-session-id|mcp-protocol-version)$/i;
 const UNPROVEN_VAR_HINT = /\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[^}]+\})|\{env:[^}]+\}/;
-/** Plain short path words allowed in an unsealed MCP URL (no UUIDs, no base64, no mixed-case tokens). */
-const SAFE_PATH_SEGMENT = /^(?:[a-z]{1,12}|v[0-9]{1,2})$/;
+/** A list of words, because a random key can also be short lowercase letters. */
+const PLAIN_PATH_SEGMENT =
+  /^(?:mcp|sse|http|https|stream|streamable|message|messages|api|server|servers|public|remote|hosted|gateway|connect|tools|rpc|rest|v[0-9]{1,2})$/;
 const KNOWN_CATALOG_URLS = new Set(
   Object.values(SIGN_IN_ADDRESSES).map((addr) => {
     try {
@@ -73,11 +77,10 @@ interface ExtractedServer {
     readonly raw_headers: readonly { name: string; value: string; env_var?: string }[];
     readonly bearer_env_var?: string;
     readonly env_syntax: DriverMcpEnvSyntax;
-    readonly no_auth: boolean;
   };
 }
 
-export interface ConnectionCopyReadResult {
+interface ConnectionCopyReadResult {
   readonly ok: true;
   readonly id: string;
   readonly revision: string;
@@ -86,17 +89,22 @@ export interface ConnectionCopyReadResult {
   readonly endpoint: string;
   readonly endpoint_has_secret: boolean;
   readonly key_hash: string;
+  readonly found_hash: string;
   readonly headers: readonly HeaderCopyEntry[];
-  readonly no_auth: boolean;
 }
 
-export interface ConnectionCopyReadError {
+interface ConnectionCopyReadError {
   readonly ok: false;
-  readonly code: 'changed' | 'missing_env' | 'not_copyable' | 'unreadable';
+  readonly code:
+    'changed' | 'missing_env' | 'key_elsewhere' | 'needs_sign_in' | 'not_copyable' | 'unreadable';
   readonly message: string;
+  /** For the person who finishes it by hand. Only an address that can hold no key. */
+  readonly mcp_address?: string;
+  /** The header that the missing key belongs in, if it is not the usual one. */
+  readonly header_name?: string;
 }
 
-export interface DiscoveryEnvironment {
+interface DiscoveryEnvironment {
   readonly account_home: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly manifests?: readonly Pick<DriverManifest, 'home' | 'mcp_config'>[];
@@ -258,7 +266,7 @@ function get_dot_path(obj: Record<string, unknown>, path: string): unknown {
 
 /**
  * Safe-by-default check: an MCP URL is plain ONLY if it has no query, fragment, or userinfo, AND
- * either matches a known catalog address or has only plain short path words (e.g. `mcp`, `sse`, `v1`).
+ * either matches a known catalog address or has only the listed path words (e.g. `mcp`, `sse`, `v1`).
  * Everything else (UUIDs, base64 tokens, mixed-case IDs, query params, userinfo) is sealed.
  */
 export function url_needs_sealing(url: URL): boolean {
@@ -267,7 +275,7 @@ export function url_needs_sealing(url: URL): boolean {
   if (KNOWN_CATALOG_URLS.has(normalized)) return false;
   const segments = url.pathname.split('/').filter(Boolean);
   for (const segment of segments) {
-    if (!SAFE_PATH_SEGMENT.test(segment)) return true;
+    if (!PLAIN_PATH_SEGMENT.test(segment)) return true;
   }
   return false;
 }
@@ -388,26 +396,21 @@ function split_header_prefix(name: string, value: string): HeaderCopyEntry {
   return { name, prefix: '', value };
 }
 
-/** One-way fingerprint of a server's endpoint + credentials for cross-program/reload deduplication. */
+/** Two programs can write the same key in different forms, so both sides use the split header. */
 function compute_key_hash(
-  host: string,
   endpoint: string,
-  headers: readonly { name: string; value: string; env_var?: string }[],
-  bearer_env_var?: string,
+  headers: readonly HeaderCopyEntry[],
+  variables: readonly string[] = [],
 ): string {
-  const normalized_headers = [...headers]
-    .map((h) => [h.name.toLowerCase(), h.value, h.env_var ?? ''])
-    .sort((a, b) => a[0]!.localeCompare(b[0]!));
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        'rs-mcp-fp',
-        host.toLowerCase(),
-        endpoint,
-        normalized_headers,
-        bearer_env_var ?? '',
-      ]),
+  const url = new URL(endpoint);
+  url.pathname = url.pathname.replace(/\/+$/, '');
+  const normalized_headers = headers
+    .map(({ name, prefix, value }) =>
+      JSON.stringify([name.toLowerCase(), prefix.trim().toLowerCase(), value]),
     )
+    .sort();
+  return createHash('sha256')
+    .update(JSON.stringify(['rs-mcp-fp', url.href, normalized_headers, variables]))
     .digest('hex')
     .slice(0, 24);
 }
@@ -495,7 +498,7 @@ function extract_one_server(
 
   if (is_obj(source[headers_field])) {
     for (const [hname, hval] of Object.entries(source[headers_field])) {
-      if (typeof hval !== 'string') continue;
+      if (typeof hval !== 'string' || TRANSPORT_HEADERS.test(hname)) continue;
       const analysis = analyze_value(hval, mcp.env_syntax, mcp.bang_command_values);
       if (analysis.has_command) has_command_helper = true;
       if (analysis.has_var) has_var = true;
@@ -535,7 +538,15 @@ function extract_one_server(
     key_state = 'none';
   }
 
-  const key_hash = compute_key_hash(host, raw_url, raw_headers, bearer_env_var);
+  // A variable is not read here, so this value names the reference and not its key.
+  const key_hash = compute_key_hash(
+    raw_url,
+    raw_headers.map((header) => split_header_prefix(header.name, header.value)),
+    [
+      ...raw_headers.flatMap(({ name, env_var }) => (env_var ? [`${name}=${env_var}`] : [])),
+      ...(bearer_env_var ? [bearer_env_var] : []),
+    ].sort(),
+  );
 
   const revision = createHash('sha256')
     .update(
@@ -557,12 +568,6 @@ function extract_one_server(
     .digest('hex')
     .slice(0, 24);
 
-  const can_copy =
-    key_state === 'in_file' ||
-    key_state === 'in_env' ||
-    key_state === 'in_address' ||
-    key_state === 'none';
-
   return {
     id,
     name,
@@ -573,19 +578,14 @@ function extract_one_server(
     revision,
     key_hash,
     ...(project ? { project } : {}),
-    ...(can_copy
-      ? {
-          secret: {
-            endpoint: raw_url,
-            endpoint_has_secret,
-            key_hash,
-            raw_headers,
-            bearer_env_var,
-            env_syntax: mcp.env_syntax,
-            no_auth: key_state === 'none',
-          },
-        }
-      : {}),
+    secret: {
+      endpoint: raw_url,
+      endpoint_has_secret,
+      key_hash,
+      raw_headers,
+      bearer_env_var,
+      env_syntax: mcp.env_syntax,
+    },
   };
 }
 
@@ -702,25 +702,21 @@ function collect_servers_from_doc(
 }
 
 function scan_all_servers(env: DiscoveryEnvironment): {
-  readonly servers: ExtractedServer[];
+  readonly servers: (ExtractedServer & { readonly projects: readonly string[] })[];
   readonly unreadable_programs: string[];
 } {
   const manifests = env.manifests ?? BUILT_IN_MANIFESTS.map((d) => d.manifest);
-  const merged = new Map<string, ExtractedServer & { projects_list: string[] }>();
+  // Null stands for a server that works in every folder.
+  const merged = new Map<string, { server: ExtractedServer; places: Set<string | null> }>();
   const unreadable_programs = new Set<string>();
 
   for (const manifest of manifests) {
     const mcp = manifest.mcp_config;
     if (!mcp) continue;
-    const files = resolve_driver_files(manifest, env.account_home, env.environment);
-    for (const file_path of files) {
+    for (const file_path of resolve_driver_files(manifest, env.account_home, env.environment)) {
       const read = read_safe_file(env.account_home, file_path);
       if (read.status === 'missing') continue;
-      if (read.status === 'unreadable') {
-        unreadable_programs.add(mcp.program_name);
-        continue;
-      }
-      const doc = parse_mcp_config_text(read.text, mcp.format);
+      const doc = read.status === 'ok' ? parse_mcp_config_text(read.text, mcp.format) : null;
       if (!doc) {
         unreadable_programs.add(mcp.program_name);
         continue;
@@ -731,25 +727,18 @@ function scan_all_servers(env: DiscoveryEnvironment): {
         env.account_home,
         unreadable_programs,
       )) {
+        const place = server.project ?? null;
         const existing = merged.get(server.id);
-        if (existing) {
-          if (server.project && !existing.projects_list.includes(server.project)) {
-            existing.projects_list.push(server.project);
-          }
-          continue;
-        }
-        merged.set(server.id, {
-          ...server,
-          projects_list: server.project ? [server.project] : [],
-        });
+        if (existing) existing.places.add(place);
+        else merged.set(server.id, { server, places: new Set([place]) });
       }
     }
   }
 
   return {
-    servers: [...merged.values()].map(({ projects_list, ...rest }) => ({
-      ...rest,
-      ...(projects_list.length ? { project: projects_list.join(', ') } : {}),
+    servers: [...merged.values()].map(({ server, places }) => ({
+      ...server,
+      projects: places.has(null) ? [] : [...places].filter((place) => place !== null),
     })),
     unreadable_programs: [...unreadable_programs].sort(),
   };
@@ -760,59 +749,17 @@ export function list_found_connections(
   env: DiscoveryEnvironment,
   options: { include_runtime_tools?: boolean } = {},
 ): MachineFoundConnections {
-  const manifests = env.manifests ?? BUILT_IN_MANIFESTS.map((d) => d.manifest);
-  const merged = new Map<string, { item: FoundConnectionItem; projects: string[] }>();
-  const unreadable_programs = new Set<string>();
-
-  for (const manifest of manifests) {
-    const mcp = manifest.mcp_config;
-    if (!mcp) continue;
-    const files = resolve_driver_files(manifest, env.account_home, env.environment);
-    for (const file_path of files) {
-      const read = read_safe_file(env.account_home, file_path);
-      if (read.status === 'missing') continue;
-      if (read.status === 'unreadable') {
-        unreadable_programs.add(mcp.program_name);
-        continue;
-      }
-      const doc = parse_mcp_config_text(read.text, mcp.format);
-      if (!doc) {
-        unreadable_programs.add(mcp.program_name);
-        continue;
-      }
-      for (const server of collect_servers_from_doc(
-        doc,
-        mcp,
-        env.account_home,
-        unreadable_programs,
-      )) {
-        const existing = merged.get(server.id);
-        if (existing) {
-          if (server.project && !existing.projects.includes(server.project)) {
-            existing.projects.push(server.project);
-          }
-          continue;
-        }
-        merged.set(server.id, {
-          item: {
-            id: server.id,
-            name: server.name,
-            program: server.program,
-            host: server.host,
-            kind: server.kind,
-            key_state: server.key_state,
-            revision: server.revision,
-            ...(server.key_hash ? { key_hash: server.key_hash } : {}),
-          },
-          projects: server.project ? [server.project] : [],
-        });
-      }
-    }
-  }
-
-  const items: FoundConnectionItem[] = [...merged.values()].map(({ item, projects }) => ({
-    ...item,
-    ...(projects.length ? { projects } : {}),
+  const { servers, unreadable_programs } = scan_all_servers(env);
+  const items: FoundConnectionItem[] = servers.map((server) => ({
+    id: server.id,
+    name: server.name,
+    program: server.program,
+    host: server.host,
+    kind: server.kind,
+    key_state: server.key_state,
+    revision: server.revision,
+    ...(server.key_hash ? { key_hash: server.key_hash } : {}),
+    ...(server.projects.length ? { projects: server.projects } : {}),
   }));
 
   if (options.include_runtime_tools !== false) {
@@ -837,7 +784,7 @@ export function list_found_connections(
 
   return {
     items,
-    unreadable_programs: [...unreadable_programs].sort(),
+    unreadable_programs,
   };
 }
 
@@ -868,14 +815,38 @@ export function read_connection_for_copy(
   }
 
   const { endpoint, raw_headers, bearer_env_var, env_syntax } = match.secret;
+  const named_header = raw_headers.find(({ name }) => !/^authorization$/i.test(name));
+  const by_hand = {
+    // A variable in an address makes no plain word, so that address needs sealing too.
+    ...(url_needs_sealing(new URL(endpoint)) ? {} : { mcp_address: endpoint }),
+    ...(!bearer_env_var && raw_headers.length === 1 && named_header
+      ? { header_name: named_header.name }
+      : {}),
+  };
+  const missing_env = {
+    ok: false,
+    code: 'missing_env',
+    message: 'Its key is not set on this computer.',
+    ...by_hand,
+  } as const;
+  if (match.key_state === 'elsewhere')
+    return {
+      ok: false,
+      code: 'key_elsewhere',
+      message: 'Its key is not in the file.',
+      ...by_hand,
+    };
+  if (match.key_state === 'stays')
+    return {
+      ok: false,
+      code: 'needs_sign_in',
+      message: 'Its login stays in its program.',
+      ...by_hand,
+    };
 
   const resolved_url_res = resolve_env_value(endpoint, env_syntax, env.environment);
   if (!resolved_url_res.ok) {
-    return {
-      ok: false,
-      code: 'missing_env',
-      message: 'Its key is not set on this computer.',
-    };
+    return missing_env;
   }
   const resolved_endpoint = resolved_url_res.value;
   let parsed_endpoint: URL;
@@ -894,11 +865,7 @@ export function read_connection_for_copy(
   if (bearer_env_var) {
     const val = env.environment[bearer_env_var];
     if (!val) {
-      return {
-        ok: false,
-        code: 'missing_env',
-        message: 'Its key is not set on this computer.',
-      };
+      return missing_env;
     }
     headers.push({ name: 'Authorization', prefix: 'Bearer ', value: val });
   }
@@ -906,21 +873,13 @@ export function read_connection_for_copy(
     if (h.env_var) {
       const val = env.environment[h.env_var];
       if (!val) {
-        return {
-          ok: false,
-          code: 'missing_env',
-          message: 'Its key is not set on this computer.',
-        };
+        return missing_env;
       }
       headers.push(split_header_prefix(h.name, val));
     } else {
       const res = resolve_env_value(h.value, env_syntax, env.environment);
       if (!res.ok) {
-        return {
-          ok: false,
-          code: 'missing_env',
-          message: 'Its key is not set on this computer.',
-        };
+        return missing_env;
       }
       headers.push(split_header_prefix(h.name, res.value));
     }
@@ -934,8 +893,8 @@ export function read_connection_for_copy(
     host: parsed_endpoint.host,
     endpoint: resolved_endpoint,
     endpoint_has_secret,
-    key_hash: match.secret.key_hash,
+    key_hash: compute_key_hash(resolved_endpoint, headers),
+    found_hash: match.secret.key_hash,
     headers,
-    no_auth: headers.length === 0 && !endpoint_has_secret,
   };
 }

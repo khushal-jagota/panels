@@ -43,12 +43,10 @@ export interface FieldsEntered {
   readonly mcp_address: string | null;
   readonly auth_type: 'api_key' | 'custom_credential';
   readonly fields: Record<string, string>;
-  /** Custom MCP header definitions (names and prefixes only) when connecting an MCP address. */
+  /** The headers of an MCP address. An empty list means that it takes no key. */
   readonly mcp_headers?: readonly { readonly name: string; readonly prefix: string }[];
   /** Full secret-bearing MCP URL to store sealed in the connector credential store, never in plain text. */
   readonly mcp_sealed_endpoint?: string;
-  /** True when the MCP server accepts requests with no authentication. */
-  readonly mcp_no_auth?: boolean;
   /** Optional one-way fingerprint for deduplicating copied MCP accounts across reloads and machines. */
   readonly person?: string;
 }

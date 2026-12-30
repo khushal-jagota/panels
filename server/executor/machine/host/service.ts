@@ -41,6 +41,8 @@ import {
 } from '../platform.ts';
 import { FilesService } from '../files.ts';
 import { list_found_connections, read_connection_for_copy } from '../connections/discovery.ts';
+import { string_too_long, skill_storage_message } from '../../../skills/size.ts';
+import { SkillTransfer } from '../skills/transfer.ts';
 import { MachineSkillsPublisher } from '../skills/index.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
@@ -221,6 +223,30 @@ export class MachineHostService {
       ask: (backend_key, signal) => this.client.agent_sign_in(backend_key, signal),
     });
     const adapters = bindings.adapters(this);
+    const skill_transfer = new SkillTransfer(
+      configuration.paths.root,
+      (key, offset) => this.client.skill_part(key, offset, this.controller.signal),
+      async (copies) => {
+        const drivers = [
+          ...adapters.drivers,
+          ...adapters
+            .added_accounts()
+            .map(({ program, account_id }) => adapters.account(program, account_id)),
+        ];
+        const homes = drivers.flatMap(({ host, manifest }) =>
+          host.home && manifest.home
+            ? [
+                {
+                  path: host.home,
+                  skills_directory: manifest.home.skills.directory,
+                  skill_form: manifest.home.skills.form,
+                },
+              ]
+            : [],
+        );
+        await this.skills.update_personal(configuration.paths.root, homes, copies);
+      },
+    );
     this.github = new GitHubMachine({
       environment: adapters.environment,
       executable_path: (name) => adapters.executable_path(name),
@@ -338,6 +364,7 @@ export class MachineHostService {
           }),
         files: this.files,
         skills: this.skills,
+        skill_transfer,
         message_files: new ConversationMessageFiles(configuration.paths.message_files_anchor),
         on_failure,
       },
@@ -398,7 +425,13 @@ export class MachineHostService {
             request.revision,
           );
           if (!read.ok) {
-            return { error: read.message, error_code: read.code };
+            const { message, code, mcp_address, header_name } = read;
+            return {
+              error: message,
+              error_code: code,
+              ...(mcp_address ? { mcp_address } : {}),
+              ...(header_name ? { header_name } : {}),
+            };
           }
           const delivered = await this.client.deliver_connection_copy({
             copy_token: request.copy_token,
@@ -409,12 +442,27 @@ export class MachineHostService {
             endpoint: read.endpoint,
             endpoint_has_secret: read.endpoint_has_secret,
             key_hash: read.key_hash,
+            found_hash: read.found_hash,
             headers: read.headers,
-            no_auth: read.no_auth,
           });
           return delivered ? {} : { error: 'Try again.', error_code: 'home_away' };
         }
-        return await this.files.discover_skills(account_home, request);
+        const result =
+          request.operation === 'issues'
+            ? { error: [...skill_transfer.issues, ...this.skills.issues].join(' ') }
+            : await this.files.discover_skills(account_home, request);
+        if (!request.transfer_id) return result;
+        try {
+          await this.client.send_skills(
+            request.transfer_id,
+            Buffer.from(JSON.stringify(result)),
+            this.controller.signal,
+          );
+        } catch (error) {
+          if (string_too_long(error)) return { error: skill_storage_message };
+          throw error;
+        }
+        return {};
       },
       mac_sources: {
         answer: async (request) => {
@@ -588,6 +636,8 @@ export class MachineHostService {
       updates: this.updates,
       server_move: this.server_move,
       use_home_sign_ins: (in_use) => this.agent_sign_ins.use(in_use),
+      skill_transfer,
+      skill_issues: () => !!(skill_transfer.issues.length || this.skills.issues.length),
       after_lease: (connections_copy) => {
         this.follow_file_sync();
         this.connections.leased(connections_copy);

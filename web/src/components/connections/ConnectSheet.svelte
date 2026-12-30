@@ -87,7 +87,7 @@
     turn += 1;
     clearTimeout(timer);
     request = next;
-    step = 0; newGoogle = false; address = next.mcpAddress ?? ""; customHeader = null; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null; connectedAccount = null;
+    step = 0; newGoogle = false; address = next.mcpAddress ?? ""; customHeader = next.headerName ?? null; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null; connectedAccount = null;
     openDialog(dialog);
     dialog.focus({ preventScroll: true });
     void read();
@@ -267,7 +267,8 @@
         <h2 id={heading}>{title}</h2>
         {#if line}<span>{line}</span>{/if}
       </div>
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if error}<p class="error" role="alert">{error}</p>
+      {:else if request.note && phase === "form"}<p class="center">{request.note}</p>{/if}
       {#if phase === "done"}
         {#if connectedAccount && request.connected}{@render request.connected(connectedAccount)}{/if}
         <Button variant="primary" class="wide" onclick={close}>Done</Button>

@@ -5,6 +5,7 @@ import type {
 } from "../../../../server/connections/found_contracts";
 import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
+import { connectService } from "./connect";
 import { errorMessage } from "../ui";
 
 export async function readFoundConnections(
@@ -34,25 +35,12 @@ export async function copyFoundConnection(
   });
 }
 
-export function copyErrorDetail(cause: unknown): { code?: string; mcp_address?: string } | null {
-  if (!cause || typeof cause !== "object") return null;
-  const detail = (cause as { detail?: { code?: unknown; mcp_address?: unknown } }).detail;
-  if (!detail || typeof detail !== "object") return null;
-  return {
-    code: typeof detail.code === "string" ? detail.code : undefined,
-    mcp_address: typeof detail.mcp_address === "string" ? detail.mcp_address : undefined,
-  };
-}
-
-export function isMissingEnvError(cause: unknown): boolean {
-  return copyErrorDetail(cause)?.code === "missing_env";
-}
-
-export function needsSignInDetail(cause: unknown): { mcpAddress?: string } | null {
-  const detail = copyErrorDetail(cause);
-  if (detail?.code !== "needs_sign_in") return null;
-  return { mcpAddress: detail.mcp_address };
-}
+type CopyRefusal = { code?: string; mcp_address?: string; header_name?: string };
+const ASKS_THE_PERSON = new Set(["missing_env", "key_elsewhere", "needs_sign_in"]);
+export const copyRefusal = (cause: unknown): CopyRefusal =>
+  ((cause as { detail?: CopyRefusal } | null)?.detail ?? {});
+/** True when a sign-in or a key from the person can still connect it. */
+export const asksThePerson = (cause: unknown): boolean => ASKS_THE_PERSON.has(copyRefusal(cause).code ?? "");
 
 export function foundDisplayName(item: FoundConnectionView): string {
   if (item.known_service) return item.known_service.name;
@@ -60,35 +48,61 @@ export function foundDisplayName(item: FoundConnectionView): string {
   return item.name;
 }
 
-export function foundWhere(item: FoundConnectionView): string {
-  const programs = item.programs.length ? item.programs.join(", ") : item.program;
-  const computers = item.computers.length ? item.computers.join(", ") : item.computer;
-  const scope =
-    item.projects.length === 1
-      ? `${programs}, only in ${item.projects[0]}`
-      : item.projects.length > 1
-        ? `${programs}, only in ${item.projects.length} projects`
-        : programs;
-  return `${scope}, ${computers}`;
+/** Opens our own connection for a server that cannot come as it is. */
+export function connectFound(item: FoundConnectionView, refusal: CopyRefusal = {}): void {
+  const way = refusal.code === "missing_env" || refusal.code === "key_elsewhere" ? "key" : "sign_in";
+  if (item.known_service) {
+    connectService({
+      service: item.known_service.service,
+      name: item.known_service.name,
+      ...(way === "key" ? { initialWay: way } : {}),
+    });
+    return;
+  }
+  const why = refusal.code === "missing_env" ? `Its key is not set on ${item.computer}. ` : "";
+  const note = refusal.mcp_address
+    ? why
+    : `${why}Its address can hold a key, so it stays in the file. Paste the full address from ${item.program}.`;
+  connectService({
+    service: null,
+    name: foundDisplayName(item),
+    mcpAddress: refusal.mcp_address ?? `https://${item.host}/`,
+    initialWay: way,
+    ...(refusal.header_name && way === "key" ? { headerName: refusal.header_name } : {}),
+    ...(note ? { note } : {}),
+  });
 }
 
+const words = (names: readonly string[]) => new Intl.ListFormat("en-US").format(names);
+
+function foundPrograms(item: FoundConnectionView): string {
+  const { projects } = item;
+  const place = projects.length === 0 ? "" : `, only in ${projects.length === 1 ? projects[0] : `${projects.length} projects`}`;
+  return words(item.programs) + place;
+}
+export const foundWhere = (item: FoundConnectionView): string =>
+  `${foundPrograms(item)}, ${words(item.computers)}`;
+
 export function foundReason(item: FoundConnectionView): string {
-  if (item.kind === "account_tool" && item.account) {
-    return `In your ${item.account} account, ${item.computer}`;
-  }
-  if (item.kind === "plugin_server") {
-    return `Plugin in ${item.program}, ${item.computer}`;
-  }
-  if (item.is_github) {
-    return `Sign in with GitHub in Connections, ${foundWhere(item)}`;
-  }
-  if (item.kind === "local") {
-    return `Local program in ${foundWhere(item)}`;
-  }
-  if (item.key_state === "elsewhere") {
-    return `Its key is not in the file, ${foundWhere(item)}`;
-  }
+  if (item.kind === "account_tool")
+    return `In your ${item.account} account, only for agents on ${words(item.programs)}`;
+  if (item.kind === "plugin_server") return `Comes with a plugin of ${foundWhere(item)}`;
+  if (item.is_github) return `You sign in at GitHub. ${foundWhere(item)}`;
+  if (item.kind === "local") return `Runs only on ${words(item.computers)}, for ${foundPrograms(item)}`;
+  if (item.key_state === "elsewhere") return `Its key is not in the file of ${foundWhere(item)}`;
   return `Its login stays in ${foundWhere(item)}`;
+}
+
+/** What "Bring" asks of the person for this one. */
+export function foundInSetup(item: FoundConnectionView): string {
+  const start = item.copyable
+    ? item.key_state === "none"
+      ? "It has no key."
+      : "Its key comes too."
+    : item.key_state === "elsewhere" && item.kind === "remote" && !item.is_github
+      ? "You paste its key."
+      : "You sign in once.";
+  return `${start} ${foundPrograms(item)}`;
 }
 
 export function canOfferConnect(item: FoundConnectionView): boolean {
@@ -129,8 +143,8 @@ export class ConnectionChoice {
   picked = $state(false);
   copied = $state(false);
   needsPrompt = $state(false);
-  promptAddress = $state<string | undefined>(undefined);
-  promptWay = $state<"sign_in" | "key">("sign_in");
+  private refusal = $state.raw<CopyRefusal>({});
+  private earlier = $state.raw<ReadonlySet<string> | null>(null);
   problem = $state<string | null>(null);
 
   constructor(item: FoundConnectionView) {
@@ -150,7 +164,7 @@ export class ConnectionChoice {
     return canOfferConnect(this.item);
   }
   get selectable(): boolean {
-    return this.copyable || this.connectable;
+    return !this.item.connected && (this.copyable || this.connectable);
   }
 
   pick(on: boolean): void {
@@ -160,9 +174,9 @@ export class ConnectionChoice {
   async copy(): Promise<ConnectionAccount | null> {
     this.problem = null;
     this.needsPrompt = false;
-    if (!this.item.copyable) {
+    this.refusal = {};
+    if (this.item.known_service && !this.item.copyable) {
       this.needsPrompt = true;
-      this.promptWay = this.item.key_state === "elsewhere" ? "key" : "sign_in";
       return null;
     }
     try {
@@ -170,20 +184,26 @@ export class ConnectionChoice {
       this.copied = true;
       return account;
     } catch (cause) {
-      if (isMissingEnvError(cause)) {
+      if (asksThePerson(cause)) {
+        this.refusal = copyRefusal(cause);
         this.needsPrompt = true;
-        this.promptWay = "key";
-        return null;
-      }
-      const signIn = needsSignInDetail(cause);
-      if (signIn) {
-        this.needsPrompt = true;
-        this.promptAddress = signIn.mcpAddress;
-        this.promptWay = "sign_in";
-        return null;
-      }
-      this.problem = errorMessage(cause);
+      } else this.problem = errorMessage(cause);
       return null;
     }
+  }
+
+  /** The word on the button of a connection that waits for the person. */
+  get asks(): string {
+    return ["missing_env", "key_elsewhere"].includes(this.refusal.code ?? "") ? "Paste its key" : "Sign in";
+  }
+  /** The person finished it in the connect sheet. Another key for the same host does not count. */
+  isConnected(accounts: readonly ConnectionAccount[]): boolean {
+    const service = this.item.known_service?.service;
+    if (service) return accounts.some((account) => account.service === service);
+    return accounts.some(({ account_id, service }) => service === `mcp:${this.item.host}` && this.earlier?.has(account_id) === false);
+  }
+  connect(accounts: readonly ConnectionAccount[]): void {
+    this.earlier = new Set(accounts.map(({ account_id }) => account_id));
+    connectFound(this.item, this.refusal);
   }
 }

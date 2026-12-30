@@ -107,6 +107,7 @@
   let choices = $state.raw<SkillChoice[]>([]);
   let connectionChoices = $state.raw<ConnectionChoice[]>([]);
   let away = $state<string[]>([]);
+  let unreadable = $state<{ program: string; computer: string }[]>([]);
   let brought = $state(false);
   const beforeSkills = $derived<HomeSetupStep>(joinedMachine ? "agents" : hasCoding ? "github" : "packages");
 
@@ -121,7 +122,11 @@
       readFoundConnections(joinedMachine, { setup: true }).catch(() => null),
     ]);
     if (skillScan) choices = skillChoices(skillScan);
-    if (connScan) connectionChoices = connScan.items.filter(item => !item.connected).map(item => new ConnectionChoice(item));
+    if (connScan) {
+      unreadable = [...connScan.unreadable];
+      const found = connScan.items.map(item => new ConnectionChoice(item)).filter(choice => choice.selectable || choice.item.connected);
+      connectionChoices = found.some(choice => !choice.item.connected) ? found : [];
+    }
     away = [...new Set([...(skillScan?.away ?? []), ...(connScan?.away ?? [])])];
   }
   async function offerSkills() {
@@ -167,7 +172,7 @@
     <ConnectGitHub onback={() => { step = "packages"; }} ondone={offerSkills} />
   {:else if step === "bring"}
     {#if choices.length || connectionChoices.length}
-      <BringAlong {choices} {connectionChoices} {away} bind:brought onback={() => { step = beforeSkills; }} ondone={afterSkills} />
+      <BringAlong {choices} {connectionChoices} {away} {unreadable} bind:brought onback={() => { step = beforeSkills; }} ondone={afterSkills} />
     {:else}
       <OfficeStep name="bring" title="Looking on your computers." wide>
         <RowSkeletons rows={4} icon label="Looking on your computers…" />

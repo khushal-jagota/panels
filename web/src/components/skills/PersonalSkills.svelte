@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { PersonalSkills, SavedSkill } from "../../../../server/skills/personal_contracts";
-  import { oldToolWarningForSkill } from "../../lib/connections/found.svelte";
+  import { fetchJson } from "../../lib/api";
   import { kept } from "../../lib/keptPage.svelte";
   import { readSkills, skillChoices, type SkillChoice } from "../../lib/personalSkills.svelte";
   import { errorMessage } from "../../lib/ui";
@@ -58,7 +58,17 @@
     } catch (cause) { problem = errorMessage(cause); }
     finally { looking = false; }
   }
-  onMount(() => { void look(); });
+  let delivery = $state.raw<{name:string;message:string}[]>([]);
+  async function checkDelivery() {
+    try { delivery = await fetchJson("/api/personal-skills/delivery"); }
+    catch (cause) { problem = errorMessage(cause); }
+  }
+  onMount(() => {
+    void look();
+    void checkDelivery();
+    const timer = window.setInterval(() => { if (!document.hidden) void checkDelivery(); }, 5000);
+    return () => window.clearInterval(timer);
+  });
 
   function reviewAll() {
     found.value = choices.length;
@@ -74,11 +84,13 @@
   }
 
   function added(items: SavedSkill[]) {
-    for (const item of items.reverse()) change(item.name, item);
+    for (const item of items.reverse()) change(item.name, item, false);
+    void checkDelivery();
   }
 
-  function change(name: string, saved: SavedSkill | null) {
+  function change(name: string, saved: SavedSkill | null, refresh = true) {
     if (!skills) return;
+    if (refresh) void checkDelivery();
     const rest = skills.mine.filter(item => item.name !== name);
     skills = { ...skills, mine: saved ? [saved, ...rest] : rest };
     // A change can make the original version available again. Keep other previews open.
@@ -89,10 +101,13 @@
 
 <section>
   <h2>Skills</h2>
+  {#each delivery as item}
+    <p role="status"><b>{item.name}</b> {item.message}</p>
+  {/each}
   {#if looking && !skills}<RowSkeletons rows={2} icon label="Loading your skills…" />
   {:else if skills}
     {#each skills.mine.slice(0, mine.value) as item (item.name)}
-      <SavedSkillRow {item} oldTool={oldToolWarningForSkill(item.text, connectedServices)} onchange={saved => change(item.name, saved)} />
+      <SavedSkillRow {item} {connectedServices} onchange={saved => change(item.name, saved)} />
     {:else}<p>None yet. We recommend as few as possible.</p>{/each}
     {#if skills.mine.length > mine.value}<button type="button" class="disclosure-row more" onclick={() => { mine.value += 12; }}>Show more</button>{/if}
     <AddSkill saved={skills.mine} onadded={added} />

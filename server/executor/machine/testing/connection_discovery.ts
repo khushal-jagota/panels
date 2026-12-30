@@ -7,7 +7,6 @@ import {
   read_connection_for_copy,
   url_needs_sealing,
 } from '../connections/discovery.ts';
-import { build_found_view, merge_found_views } from '../../../connections/found_routes.ts';
 import {
   clear_observed_runtime_tools,
   record_observed_runtime_tools,
@@ -335,6 +334,7 @@ export function check_connection_discovery(): void {
       ok: false,
       code: 'missing_env',
       message: 'Its key is not set on this computer.',
+      mcp_address: expect.stringMatching(/^https:/),
     });
 
     // 2. Safe-by-default URL sealing: base64 path, UUID path, mixed-case path, query string -> all sealed.
@@ -355,6 +355,8 @@ export function check_connection_discovery(): void {
     ).toBe(true);
     expect(url_needs_sealing(new URL('https://mcp.linear.app/mcp'))).toBe(false);
     expect(url_needs_sealing(new URL('https://tools.acme.example/api/v1/mcp'))).toBe(false);
+    // A key can also be short and lowercase.
+    expect(url_needs_sealing(new URL('https://tools.acme.example/qhzjkwpvxb/mcp'))).toBe(true);
 
     const urlHome = make_home();
     put(
@@ -380,7 +382,15 @@ export function check_connection_discovery(): void {
     expect(urlItems.find((i) => i.name === 'n8n')?.key_state).toBe('in_address');
     expect(urlItems.find((i) => i.name === 'actions')?.key_state).toBe('in_address');
 
-    // Server with no key (`none`) IS copyable with `no_auth: true`.
+    // The person finishes a helper by hand. The answer has no part of an address with a key.
+    const helper = items.find((i) => i.name === 'helperSrv')!;
+    const by_hand = read_connection_for_copy(
+      { account_home: home, environment: env },
+      helper.id,
+      helper.revision,
+    );
+    expect(by_hand).toMatchObject({ ok: false, code: 'key_elsewhere' });
+    // A server without a key can be copied too.
     const noAuthItem = urlItems.find((i) => i.name === 'noAuthSrv')!;
     expect(noAuthItem.key_state).toBe('none');
     const noAuthCopy = read_connection_for_copy(
@@ -390,7 +400,7 @@ export function check_connection_discovery(): void {
     );
     expect(noAuthCopy.ok).toBe(true);
     if (noAuthCopy.ok) {
-      expect(noAuthCopy.no_auth).toBe(true);
+      expect(noAuthCopy.headers).toEqual([]);
       expect(noAuthCopy.endpoint_has_secret).toBe(false);
     }
 
@@ -437,11 +447,20 @@ export function check_connection_discovery(): void {
     );
     mkdirSync(join(linkHome, '.config'), { recursive: true });
     symlinkSync(join(linkHome, 'dotfiles/opencode'), join(linkHome, '.config/opencode'));
+    // The whole folder is a link, as with a folder of dotfiles.
+    put(
+      linkHome,
+      'dotfiles/factory/mcp.json',
+      '{"mcpServers":{"linkedFolder":{"url":"https://folder.acme.example/mcp"}}}',
+    );
+    symlinkSync(join(linkHome, 'dotfiles/factory'), join(linkHome, '.factory'));
     symlinkSync(join(outsideDir, 'outside.json'), join(linkHome, '.claude.json'));
     put(linkHome, '.codex/config.toml', 'not valid === [ toml \n');
     const linkScan = list_found_connections({ account_home: linkHome, environment: {} });
     expect(linkScan.items.some((i) => i.name === 'linkedSrv')).toBe(true);
-    expect(linkScan.unreadable_programs).toContain('Claude Code');
+    expect(linkScan.items.some((i) => i.name === 'linkedFolder')).toBe(true);
+    // Claude Code: a link that leaves the home folder. Codex: a broken file.
+    expect(linkScan.unreadable_programs).toEqual(['Claude Code', 'Codex']);
     expect(JSON.stringify(linkScan)).not.toContain('INVENTED_OUTSIDE_SECRET');
     expect(JSON.stringify(linkScan)).not.toContain('INVENTED_LINKED_KEY');
 
@@ -466,53 +485,14 @@ export function check_connection_discovery(): void {
     put(
       projHome,
       'code/orchard/.codex/config.toml',
-      '[mcp_servers.orchardApi]\nurl = "https://orchard.acme.example/mcp"\n[mcp_servers.orchardApi.http_headers]\nX-Key = "INVENTED_ORCHARD_KEY"\n',
+      'instructions = """\n[mcp_servers.only_a_text]\nurl = "https://text.acme.example/mcp"\n"""\n[mcp_servers.orchardApi]\nurl = "https://orchard.acme.example/mcp"\n[mcp_servers.orchardApi.http_headers]\nX-Key = "INVENTED_ORCHARD_KEY"\n',
     );
     const projScan = list_found_connections({ account_home: projHome, environment: {} });
     expect(projScan.items.find((i) => i.name === 'gardenDb')?.projects).toEqual(['garden-site']);
     expect(projScan.items.find((i) => i.name === 'orchardApi')?.projects).toEqual(['orchard']);
+    expect(projScan.items).toHaveLength(2);
 
-    // 5. Cross-program/computer deduplication & persisted connected state.
-    const dupA = build_found_view(
-      {
-        id: 'a',
-        name: 'acme',
-        program: 'Claude Code',
-        host: 'tools.acme.example',
-        kind: 'remote',
-        key_state: 'in_file',
-        revision: 'r1',
-        key_hash: 'samehash123',
-      },
-      'm1',
-      'MacBook Air',
-      new Set(['mcp-key:samehash123']),
-    );
-    const dupB = build_found_view(
-      {
-        id: 'b',
-        name: 'acme',
-        program: 'Codex',
-        host: 'tools.acme.example',
-        kind: 'remote',
-        key_state: 'in_file',
-        revision: 'r2',
-        key_hash: 'samehash123',
-      },
-      'm2',
-      'VPS 1',
-      new Set(['mcp-key:samehash123']),
-    );
-    const merged = merge_found_views([
-      { view: dupA, key_hash: 'samehash123' },
-      { view: dupB, key_hash: 'samehash123' },
-    ]);
-    expect(merged).toHaveLength(1);
-    expect(merged[0]!.programs).toEqual(['Claude Code', 'Codex']);
-    expect(merged[0]!.computers).toEqual(['MacBook Air', 'VPS 1']);
-    expect(merged[0]!.connected).toBe(true);
-
-    // 6. Observed runtime tools included in Settings, excluded in setup.
+    // 5. Observed runtime tools included in Settings, excluded in setup.
     const rtHome = make_home();
     record_observed_runtime_tools('Claude Code', [
       { program: 'Claude Code', account: 'Claude', name: 'Gmail', kind: 'account_tool' },

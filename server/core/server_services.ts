@@ -638,7 +638,10 @@ export class ServerServices {
       uploads,
       areas: [
         ...areas.areas,
-        { prefix: '/api', routes: personal_skill_routes(executor, github_access) },
+        {
+          prefix: '/api',
+          routes: personal_skill_routes(executor, github_access, () => changes.emit()),
+        },
         {
           prefix: '/api',
           routes: found_connection_routes({

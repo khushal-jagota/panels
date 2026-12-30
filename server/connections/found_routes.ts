@@ -6,6 +6,7 @@ import { is_record } from '../core/records.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { list_machines } from '../machines/data.ts';
 import { list_accounts } from './accounts/data.ts';
+import { copied_marks } from './accounts/logic/account_identity.ts';
 import type { Accounts } from './accounts/index.ts';
 import { service_catalog, service_of_address } from './catalog/index.ts';
 import { SIGN_IN_ADDRESSES } from './catalog/sign_in_addresses.ts';
@@ -30,26 +31,27 @@ function normalize_token(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
+/** The service of our list that signs in at this host. */
+function service_with_sign_in(host: string) {
+  const listed = Object.entries(SIGN_IN_ADDRESSES).find(
+    ([, address]) => new URL(address).host === host.toLowerCase(),
+  );
+  const entry = listed && service_catalog().services.find(({ service }) => service === listed[0]);
+  return entry ? { service: entry.service, name: entry.name } : null;
+}
+
 /** Match a discovered server name or host to a known Regular Staff catalog service (if any). */
-export function match_known_service(
+function match_known_service(
   name: string,
   host: string | null,
 ): { readonly service: string; readonly name: string } | null {
   const catalog = service_catalog();
   const norm_name = normalize_token(name.replace(/^plugin:[^:]+:/i, ''));
 
+  const at_host = host && service_with_sign_in(host);
+  if (at_host) return at_host;
   if (host) {
     const lower_host = host.toLowerCase();
-    for (const [service_id, url_str] of Object.entries(SIGN_IN_ADDRESSES)) {
-      try {
-        if (new URL(url_str).host.toLowerCase() === lower_host) {
-          const entry = catalog.services.find((s) => s.service === service_id);
-          if (entry) return { service: entry.service, name: entry.name };
-        }
-      } catch {
-        // Ignore malformed catalog address.
-      }
-    }
     if (
       lower_host === 'api.githubcopilot.com' ||
       lower_host.endsWith('.github.com') ||
@@ -74,11 +76,21 @@ export function match_known_service(
   return null;
 }
 
-export function build_found_view(
+interface SavedAccount {
+  readonly service: string;
+  readonly copied_from: readonly string[];
+}
+/** A variable can hold another key on each computer, so its mark names the computer. */
+const found_mark = (
+  { key_state, key_hash }: Pick<FoundConnectionItem, 'key_state' | 'key_hash'>,
+  machine_id: string,
+): string => (key_state === 'in_env' ? `${machine_id}/${key_hash}` : key_hash!);
+
+function build_found_view(
   item: FoundConnectionItem,
   machine_id: string,
   computer: string,
-  connected_fingerprints: ReadonlySet<string> = new Set(),
+  accounts: readonly SavedAccount[] = [],
 ): FoundConnectionView {
   const known_service = match_known_service(item.name, item.host);
   const is_github = known_service?.service === 'github';
@@ -88,10 +100,20 @@ export function build_found_view(
     (item.key_state === 'in_file' ||
       item.key_state === 'in_env' ||
       item.key_state === 'in_address' ||
-      item.key_state === 'none');
-  const connected = Boolean(
-    item.key_hash && connected_fingerprints.has(`mcp-key:${item.key_hash}`),
-  );
+      // Such a server always asks for a sign-in, and its agent program keeps that login.
+      (item.key_state === 'none' && !(item.host && service_with_sign_in(item.host))));
+  const has_key = ['in_file', 'in_env', 'in_address'].includes(item.key_state);
+  const connected = accounts.some((account) => {
+    if (item.key_hash && account.copied_from.includes(found_mark(item, machine_id))) return true;
+    const same_service =
+      account.service === known_service?.service ||
+      (item.host !== null && account.service === `mcp:${item.host}`);
+    // Two keys of one server are two connections. A person types the key that a variable lacked.
+    return (
+      same_service &&
+      (!copyable || !has_key || (item.key_state === 'in_env' && !account.copied_from.length))
+    );
+  });
   return {
     id: item.id,
     machine_id,
@@ -113,55 +135,36 @@ export function build_found_view(
   };
 }
 
-/** Merge identical remote servers (same host + same key_hash) across programs and computers into one row. */
-export function merge_found_views(
-  entries: readonly { readonly view: FoundConnectionView; readonly key_hash?: string }[],
+/** One row for the same server with the same key, also from another program or computer. */
+function merge_found_views(
+  entries: readonly { readonly view: FoundConnectionView; readonly mark: string | null }[],
 ): FoundConnectionView[] {
-  const by_key = new Map<
-    string,
-    {
-      view: FoundConnectionView;
-      programs: string[];
-      computers: string[];
-      projects: string[];
-    }
-  >();
-  const out: FoundConnectionView[] = [];
-
-  for (const { view, key_hash } of entries) {
-    if (!key_hash || view.kind !== 'remote') {
-      out.push(view);
+  const rows = new Map<string, FoundConnectionView>();
+  for (const { view, mark } of entries) {
+    const key = mark ?? `${view.machine_id}:${view.id}`;
+    const row = rows.get(key);
+    if (!row) {
+      rows.set(key, view);
       continue;
     }
-    const existing = by_key.get(key_hash);
-    if (!existing) {
-      const bucket = {
-        view,
-        programs: [...view.programs],
-        computers: [...view.computers],
-        projects: [...view.projects],
-      };
-      by_key.set(key_hash, bucket);
-      continue;
-    }
-    for (const p of view.programs) if (!existing.programs.includes(p)) existing.programs.push(p);
-    for (const c of view.computers) if (!existing.computers.includes(c)) existing.computers.push(c);
-    for (const pr of view.projects) if (!existing.projects.includes(pr)) existing.projects.push(pr);
+    const joined = (one: readonly string[], other: readonly string[]) => [
+      ...new Set([...one, ...other]),
+    ];
+    rows.set(key, {
+      ...row,
+      programs: joined(row.programs, view.programs),
+      computers: joined(row.computers, view.computers),
+      // An empty list means that it works in every folder of one of them.
+      projects:
+        row.projects.length && view.projects.length ? joined(row.projects, view.projects) : [],
+    });
   }
-
-  const merged_remotes = [...by_key.values()].map(({ view, programs, computers, projects }) => ({
-    ...view,
-    programs,
-    computers,
-    projects,
-  }));
-  return [...merged_remotes, ...out];
+  return [...rows.values()];
 }
 
 export function found_connection_routes(options: {
   readonly executor: Pick<HomeExecutorRegistry, 'ask_discovery'> | null | undefined;
-  readonly connections:
-    { readonly accounts: Pick<Accounts, 'connect_with_fields'> } | null | undefined;
+  readonly connections: { readonly accounts: Pick<Accounts, 'connect_copied'> } | null | undefined;
   readonly copy_inbox: ConnectionCopyInbox;
 }): FastifyPluginAsync<AreaServices> {
   const { executor, connections, copy_inbox } = options;
@@ -181,16 +184,17 @@ export function found_connection_routes(options: {
       async (request): Promise<FoundConnectionsResponse> => {
         const include_runtime_tools = request.query.setup !== '1';
         // Short read: Only registered machine identities and active account fingerprints are needed.
-        const { machines, connected_fingerprints } = database.read((sql) => ({
+        const { machines, accounts } = database.read((sql) => ({
           machines: list_machines(sql).filter(
             (machine) =>
               !request.query.machine_id || machine.machine_id === request.query.machine_id,
           ),
-          connected_fingerprints: new Set(
-            list_accounts(sql)
-              .filter((row) => row.state === 'active' && row.provider_account_id !== null)
-              .map((row) => row.provider_account_id!),
-          ),
+          accounts: list_accounts(sql)
+            .filter((row) => row.state === 'active')
+            .map((row) => ({
+              service: row.service,
+              copied_from: copied_marks(row.provider_account_id),
+            })),
         }));
 
         const results = await Promise.all(
@@ -207,7 +211,7 @@ export function found_connection_routes(options: {
           }),
         );
 
-        const raw_entries: { view: FoundConnectionView; key_hash?: string }[] = [];
+        const raw_entries: { view: FoundConnectionView; mark: string | null }[] = [];
         const away: string[] = [];
         const unreadable: UnreadableProgramNotice[] = [];
         const account_notices: Record<string, string> = {};
@@ -223,20 +227,30 @@ export function found_connection_routes(options: {
             unreadable.push({ program, computer: machine.name });
           }
           for (const raw of result.connections) {
-            const view = build_found_view(
-              raw,
-              machine.machine_id,
-              machine.name,
-              connected_fingerprints,
-            );
-            raw_entries.push({ view, key_hash: raw.key_hash });
+            const view = build_found_view(raw, machine.machine_id, machine.name, accounts);
+            raw_entries.push({
+              view,
+              mark: raw.key_hash
+                ? found_mark(raw, machine.machine_id)
+                : raw.kind === 'local'
+                  ? `${machine.machine_id}/local/${raw.name}`
+                  : null,
+            });
             if (view.kind === 'account_tool' && view.account && view.known_service) {
-              account_notices[view.known_service.service] = view.account;
+              const { service } = view.known_service;
+              account_notices[service] = view.account;
+              // A copied connection stands under its address and not under the name of the service.
+              const address = SIGN_IN_ADDRESSES[service];
+              if (address) account_notices[service_of_address(address)] = view.account;
             }
           }
         }
 
-        const items = merge_found_views(raw_entries);
+        // The tools of an account stand first, because most people know those best.
+        const items = merge_found_views(raw_entries).sort(
+          (one, other) =>
+            Number(other.kind === 'account_tool') - Number(one.kind === 'account_tool'),
+        );
         return { items, away, unreadable, account_notices };
       },
     );
@@ -269,6 +283,8 @@ export function found_connection_routes(options: {
           slot.cancel();
           throw new PlannerError('validation', result.error, {
             ...(result.error_code ? { code: result.error_code } : {}),
+            ...(result.mcp_address ? { mcp_address: result.mcp_address } : {}),
+            ...(result.header_name ? { header_name: result.header_name } : {}),
           });
         }
         payload = await slot.wait;
@@ -286,44 +302,43 @@ export function found_connection_routes(options: {
         );
       }
 
-      const safe_origin = new URL(payload.endpoint).origin + '/';
-      const service = service_of_address(safe_origin);
-      const mcp_headers = payload.headers.map(({ name, prefix }) => ({ name, prefix }));
-      const fields = Object.fromEntries(payload.headers.map(({ name, value }) => [name, value]));
-      const person = payload.key_hash ? `mcp-key:${payload.key_hash}` : undefined;
-
+      const origin = new URL(payload.endpoint).origin + '/';
+      const only_there = new PlannerError('validation', `Only ${machine.name} can reach it.`);
+      let service: string;
       try {
-        return await connections.accounts.connect_with_fields({
+        service = service_of_address(origin);
+      } catch {
+        throw only_there;
+      }
+      try {
+        return await connections.accounts.connect_copied({
           service,
           account_id: null,
-          mcp_address: payload.endpoint_has_secret ? safe_origin : payload.endpoint,
+          mcp_address: payload.endpoint_has_secret ? origin : payload.endpoint,
           auth_type: 'custom_credential',
-          fields,
-          mcp_headers,
+          fields: Object.fromEntries(payload.headers.map(({ name, value }) => [name, value])),
+          mcp_headers: payload.headers.map(({ name, prefix }) => ({ name, prefix })),
           ...(payload.endpoint_has_secret ? { mcp_sealed_endpoint: payload.endpoint } : {}),
-          ...(payload.no_auth ? { mcp_no_auth: true } : {}),
-          ...(person ? { person } : {}),
           service_name: known?.name ?? payload.host,
+          key_mark: payload.key_hash,
+          found_marks:
+            payload.found_hash === payload.key_hash ? [] : [`${machine_id}/${payload.found_hash}`],
         });
       } catch (error) {
-        if (error instanceof PlannerError) {
-          const msg = error.message;
-          if (/public address|ENOTFOUND|ECONNREFUSED|EHOSTUNREACH/i.test(msg)) {
-            throw new PlannerError('validation', `Only ${machine.name} can reach it.`);
-          }
-          // A server with no key in the file that refuses no-auth needs a sign-in.
-          if (payload.no_auth) {
-            throw new PlannerError('validation', 'This server needs a sign-in.', {
-              code: 'needs_sign_in',
-              ...(payload.endpoint_has_secret ? {} : { mcp_address: payload.endpoint }),
-            });
-          }
-          if (/did not answer/i.test(msg)) {
-            throw new PlannerError('validation', `Only ${machine.name} can reach it.`);
-          }
-          throw error;
-        }
-        throw new PlannerError('validation', `Only ${machine.name} can reach it.`);
+        if (!(error instanceof PlannerError)) throw error;
+        const { mcp_answer } = error.detail;
+        if (mcp_answer === 'not_reached') throw only_there;
+        if (mcp_answer === 'login_refused' && !payload.headers.length)
+          throw new PlannerError('validation', 'This server asks for a sign-in.', {
+            code: 'needs_sign_in',
+            // The browser gets an address only if it can hold no key.
+            ...(payload.endpoint_has_secret ? {} : { mcp_address: payload.endpoint }),
+          });
+        if (mcp_answer === 'login_refused')
+          throw new PlannerError('validation', `${payload.host} did not accept this key.`);
+        if (mcp_answer)
+          throw new PlannerError('validation', `${payload.host} refused the connection.`);
+        throw error;
       }
     });
   };

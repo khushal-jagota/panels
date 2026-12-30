@@ -93,10 +93,9 @@
   const unreadableNotices = $derived(foundConnections?.unreadable ?? []);
   const lookingAny = $derived((foundSkills?.looking ?? true) || lookingConnections);
   const foundConnectionItems = $derived(foundConnections?.items ?? []);
-  const visibleFoundConnections = $derived(foundConnectionItems.filter(item => !item.connected));
   const hasAnyFound = $derived(
     skillChoices.length > 0 ||
-      visibleFoundConnections.length > 0 ||
+      foundConnectionItems.length > 0 ||
       awayComputers.length > 0 ||
       unreadableNotices.length > 0,
   );
@@ -245,8 +244,10 @@
             </div>
           {/if}
           <FoundConnections items={foundConnectionItems} connectedServices={connected} oncopied={() => void lookConnections()} />
-          {#each unreadableNotices as notice}<p class="about">Could not read the MCP file of {notice.program} on {notice.computer}.</p>{/each}
-          {#each awayComputers as computer}<p class="about">{computer} did not answer. What it has shows when it is back.</p>{/each}
+          <div class="notices">
+  {#each unreadableNotices as notice}<p class="about">Could not read the MCP file of {notice.program} on {notice.computer}.</p>{/each}
+            {#each awayComputers as computer}<p class="about">{computer} is away. What it has shows when it is back.</p>{/each}
+          </div>
           {#if awayComputers.length || unreadableNotices.length || skillChoices.some(choice => choice.problem || choice.versions.some(item => item.error))}
             <div class="retry"><Button variant="ghost" disabled={copyingSkills || lookingAny} onclick={lookAll}>Look again</Button></div>
           {/if}
@@ -271,7 +272,7 @@
   .connections > :global(.connection-switch) { margin-top:var(--page-block-gap); margin-inline:var(--space-4); }
   .heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; padding-right:calc(var(--space-4) - var(--button-pad-x)); }
   h2 { margin:0 0 var(--space-1); padding:0 var(--space-4); font-size:var(--type-page-section); font-weight:var(--weight-page-section); color:var(--tone-primary); }
-  h3 { margin:0 0 var(--space-1); padding:0 var(--space-4); font-size:var(--type-row); font-weight:600; color:var(--tone-primary); }
+  h3 { margin:0; padding:0 var(--space-4); font-size:var(--type-row); font-weight:500; line-height:var(--button-height); color:var(--tone-secondary); }
   .add-body { padding-top:var(--space-2); }
   .settings-search { margin:0 var(--space-4) var(--space-2); }
   .chips { display:flex; flex-wrap:wrap; gap:6px; padding:0 var(--space-4) var(--space-2); }
@@ -290,6 +291,8 @@
   .about { color:var(--tone-tertiary); }
   .danger-note { color:var(--tone-secondary); }
   .not-ended a { color:var(--tone-strong); }
+  .notices { margin-top:var(--space-4); }
+  .notices:empty { display:none; }
   .retry { padding:var(--space-1) calc(var(--space-4) - var(--button-pad-x)); }
   @media (max-width:720px) { .chips button { min-height:34px; } }
   @media (prefers-reduced-motion:reduce) { .results { animation:none; } .chips button { transition:none; } }

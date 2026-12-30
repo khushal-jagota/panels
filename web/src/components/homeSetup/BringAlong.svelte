@@ -1,12 +1,8 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
+  import { queries } from "../../lib/queryCatalogue";
   import type { SkillChoice } from "../../lib/personalSkills.svelte";
-  import { connectService } from "../../lib/connections/connect";
-  import {
-    foundDisplayName,
-    foundReason,
-    foundWhere,
-    type ConnectionChoice,
-  } from "../../lib/connections/found.svelte";
+  import { foundInSetup, type ConnectionChoice } from "../../lib/connections/found.svelte";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
@@ -14,10 +10,11 @@
   import FoundSkillRow from "../skills/FoundSkillRow.svelte";
   import StageMark from "../StageMark.svelte";
 
-  let { choices, connectionChoices = [], away, brought = $bindable(), onback, ondone }: {
+  let { choices, connectionChoices = [], away, unreadable = [], brought = $bindable(), onback, ondone }: {
     choices: SkillChoice[];
     connectionChoices?: ConnectionChoice[];
     away: string[];
+    unreadable?: { program: string; computer: string }[];
     brought: boolean;
     onback: () => void;
     ondone: () => Promise<void>;
@@ -37,6 +34,12 @@
   let bringing = $state(false);
   let continuing = $state(false);
   let problem = $state<string | null>(null);
+  const accounts = createQuery(() => queries.connections());
+  const active = $derived((accounts.data?.accounts ?? []).filter(({ state }) => state === "active"));
+  const isHere = (choice: ConnectionChoice) => choice.copied || (choice.needsPrompt && choice.isConnected(active));
+  const waiting = $derived(pickedConnections.filter(choice => choice.needsPrompt && !isHere(choice)).length);
+  const free = $derived(connectionChoices.filter(choice => choice.selectable));
+  const allConnections = $derived(free.every(choice => choice.picked));
   const failed = $derived(
     pickedSkills.some(choice => choice.problem) || pickedConnections.some(choice => choice.problem),
   );
@@ -52,26 +55,10 @@
           : "Bring your skills."
       : failed
         ? "Some did not come."
+        : waiting
+          ? waiting === 1 ? "One more thing." : `${waiting} more things.`
         : "They are here.",
   );
-
-  function promptConnect(choice: ConnectionChoice): void {
-    const item = choice.item;
-    if (item.known_service) {
-      connectService({
-        service: item.known_service.service,
-        name: item.known_service.name,
-        ...(choice.promptWay === "key" ? { initialWay: "key" } : {}),
-      });
-      return;
-    }
-    connectService({
-      service: null,
-      name: foundDisplayName(item),
-      mcpAddress: choice.promptAddress ?? (item.host ? `https://${item.host}/` : ""),
-      initialWay: choice.promptWay,
-    });
-  }
 
   async function bring(skillsList: SkillChoice[], connsList: ConnectionChoice[]) {
     bringing = true;
@@ -79,8 +66,6 @@
     for (const choice of skillsList) await choice.copy();
     for (const choice of connsList) await choice.copy();
     bringing = false;
-    const firstPrompt = connsList.find(choice => choice.needsPrompt);
-    if (firstPrompt) promptConnect(firstPrompt);
   }
 
   async function next() {
@@ -97,12 +82,13 @@
     {#if hasSkills}<span class="advice">We recommend as few as possible. Open a skill to read it.</span>{/if}
   {:else if bringing}This takes a moment.
   {:else if failed}You can also try again later in Settings.
+  {:else if waiting}You can also do this later in Settings.
   {:else}Every agent on every machine has them. You can change them in Settings.{/if}
 {/snippet}
 
 <OfficeStep name="bring" {title} {lead} onback={busy ? undefined : onback} wide>
   <div class="list" aria-busy={bringing}>
-    {#if hasSkills}
+    {#if hasSkills && (!brought || pickedSkills.length)}
       <div class="group">
         <h2>Skills</h2>
         {#if !brought && simple.length > 1}
@@ -125,29 +111,31 @@
       {/if}
     {/if}
 
-    {#if hasConnections}
-      <div class="group" class:spaced={hasSkills}>
+    {#if hasConnections && (!brought || pickedConnections.length)}
+      <div class="group" class:spaced={hasSkills && (!brought || pickedSkills.length > 0)}>
         <h2>Connections</h2>
+        {#if !brought && free.length > 1}
+          <button type="button" aria-label={allConnections ? "Take none of the connections" : "Take all connections"}
+            onclick={() => { const on = !allConnections; for (const choice of free) choice.pick(on); }}>{allConnections ? "None" : "All"}</button>
+        {/if}
       </div>
       {#if !brought}
         {#each connectionChoices as choice (choice.id)}
-          <label class="conn-row" class:disabled={!choice.selectable}>
-            <input type="checkbox" disabled={!choice.selectable} checked={choice.picked}
-              onchange={event => choice.pick((event.currentTarget as HTMLInputElement).checked)} />
+          <label class="conn-row">
             <ServiceIcon service={choice.item.known_service?.service ?? `mcp:${choice.item.host ?? choice.item.name}`} name={choice.name} />
-            <span class="conn-info">
-              <b>{choice.name}</b>
-              <small>{choice.copyable ? foundWhere(choice.item) : foundReason(choice.item)}</small>
-            </span>
-            {#if !choice.copyable && choice.connectable}<small class="hint">Asks after Bring</small>{/if}
+            <b>{choice.name}</b>
+            <small>{choice.item.connected ? "" : foundInSetup(choice.item)}</small>
+            {#if choice.item.connected}<small class="here">Connected</small>
+            {:else}<input type="checkbox" aria-label={`Bring ${choice.name}`} checked={choice.picked} onchange={event => choice.pick(event.currentTarget.checked)} />{/if}
           </label>
         {/each}
       {:else}
         {#each pickedConnections as choice (choice.id)}
           <div class="row">
-            <b>{choice.name}</b>
-            {#if choice.copied}<span>✓ Brought</span>
-            {:else if choice.needsPrompt}<Button disabled={busy} onclick={() => promptConnect(choice)}>Connect</Button>
+            <ServiceIcon service={choice.item.known_service?.service ?? `mcp:${choice.item.host ?? choice.item.name}`} name={choice.name} />
+            <b class="grow">{choice.name}</b>
+            {#if isHere(choice)}<span>✓ Brought</span>
+            {:else if choice.needsPrompt}<Button disabled={busy} aria-label={`${choice.asks}: ${choice.name}`} onclick={() => choice.connect(active)}>{choice.asks}</Button>
             {:else if choice.problem}<Button disabled={busy} onclick={() => void bring([], [choice])}>Try again</Button>
             {:else}<span><StageMark state="current-running" aria-hidden="true" />Bringing</span>{/if}
           </div>
@@ -157,6 +145,7 @@
     {/if}
 
     {#if !brought}
+      {#each unreadable as notice}<p>Could not read the MCP file of {notice.program} on {notice.computer}.</p>{/each}
       {#each away as computer}<p>{computer} did not answer. Try again in Settings.</p>{/each}
     {/if}
   </div>
@@ -182,10 +171,12 @@
   .group button { padding:2px 0; border:0; background:none; color:var(--tone-secondary); font:12.5px/18px var(--font-ui); cursor:pointer; }
   .group button:hover { color:var(--tone-strong); }
   .row { min-height:44px; font:14px/20px var(--font-ui); }
-  .conn-row { display:flex; align-items:center; gap:10px; min-height:44px; padding:6px 14px; border-radius:8px; cursor:pointer; font:14px/20px var(--font-ui); }
-  .conn-row.disabled { opacity:.75; cursor:default; }
-  .conn-info { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
-  .conn-info small, .hint { color:var(--tone-secondary); font-size:12.5px; line-height:17px; }
+  .grow { flex:1; }
+  .conn-row { display:flex; align-items:center; gap:9px; min-height:44px; padding:0 14px; border-radius:8px; cursor:pointer; font:14px/20px var(--font-ui); }
+  .conn-row b { flex:none; max-width:60%; }
+  .conn-row small { flex:1; min-width:0; overflow:hidden; color:var(--tone-secondary); font-size:13px; text-overflow:ellipsis; white-space:nowrap; }
+  .conn-row .here { flex:none; }
+  input { flex:none; width:19px; height:19px; margin:0; accent-color:var(--tone-strong); cursor:pointer; }
   b { min-width:0; overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
   .row span { flex:none; display:flex; align-items:center; gap:6px; color:var(--tone-secondary); font-size:13px; }
   .list p { margin:0 14px 10px; color:var(--tone-secondary); font:13px/20px var(--font-ui); }

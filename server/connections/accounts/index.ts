@@ -24,10 +24,21 @@ import type { Permissions } from '../permissions/index.ts';
 import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
 import type { Logins } from './logins.ts';
-import { own_account_id } from './logic/account_identity.ts';
+import {
+  copied_marks,
+  copied_person,
+  is_copied,
+  own_account_id,
+} from './logic/account_identity.ts';
 import { has_string } from './logic/has_string.ts';
 import { is_same_login, signed_in_again } from './logic/made_for.ts';
-import type { NewLogin, SignInState, StartedSignIn, WaysToSignIn } from './ways/contracts.ts';
+import type {
+  FieldsEntered,
+  NewLogin,
+  SignInState,
+  StartedSignIn,
+  WaysToSignIn,
+} from './ways/contracts.ts';
 
 interface Attempt {
   readonly sign_in: StartedSignIn;
@@ -330,6 +341,35 @@ export class Accounts {
       }
     }
   }
+  /**
+   * Connects a server that a computer has. The same key stays one account, also from another
+   * program or computer. `found_marks` names the rows that this key was copied from.
+   */
+  async connect_copied(
+    request: FieldsEntered & {
+      service: string;
+      account_id: null;
+      service_name: string;
+      key_mark: string;
+      found_marks: readonly string[];
+    },
+  ): Promise<ConnectionAccount> {
+    const { key_mark, found_marks, ...entered } = request;
+    const same = this.runtime.database.write((tx) => {
+      const row = data
+        .list_accounts(tx)
+        .find((item) => copied_marks(item.provider_account_id).includes(key_mark));
+      if (!row) return null;
+      const person = copied_person([...copied_marks(row.provider_account_id), ...found_marks]);
+      data.keep_copied_from(tx, row.account_id, person, this.runtime.now());
+      return { ...row, provider_account_id: person };
+    });
+    if (same?.state === 'active') return this.show(same.account_id);
+    return await this.connect_with_fields({
+      ...entered,
+      person: same?.provider_account_id ?? copied_person([key_mark, ...found_marks]),
+    });
+  }
   async connect_with_fields(request: {
     service: string;
     account_id: string | null;
@@ -338,7 +378,6 @@ export class Accounts {
     fields: Record<string, string>;
     mcp_headers?: readonly { readonly name: string; readonly prefix: string }[];
     mcp_sealed_endpoint?: string;
-    mcp_no_auth?: boolean;
     person?: string;
     service_name?: string;
   }): Promise<ConnectionAccount> {
@@ -484,7 +523,7 @@ export class Accounts {
     const known = this.runtime.service(service);
     const login = login_id === null ? null : await client.login(login_id);
     if (login && mcp_address) await client.read_mcp_tools(connector_service, login.id);
-    const provider_account_id = (login ? own_account_id(login) : null) ?? person ?? null;
+    const provider_account_id = person ?? (login && own_account_id(login));
     const next = {
       connector_service,
       mcp_address,
@@ -492,7 +531,7 @@ export class Accounts {
       provider_account_id,
       // People and agents choose between accounts of a program by the name that the service knows.
       name:
-        provider_account_id && !provider_account_id.startsWith('mcp-key:')
+        provider_account_id && !is_copied(provider_account_id)
           ? login && own_login === null
             ? login.displayName
             : provider_account_id

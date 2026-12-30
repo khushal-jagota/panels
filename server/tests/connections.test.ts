@@ -34,6 +34,10 @@ import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
 import { check_found_connections } from '../connections/testing/found_connections.ts';
+import {
+  list_found_connections,
+  read_connection_for_copy,
+} from '../executor/machine/connections/discovery.ts';
 import { check_connection_discovery } from '../executor/machine/testing/connection_discovery.ts';
 import { is_listed_read, named_tools } from '../connections/permissions/logic/built_in_scripts.ts';
 import { check_tool_addresses } from '../connections/testing/plain_addresses.ts';
@@ -1813,7 +1817,10 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
   await check_connector_borders(process, real.files, { github: MATCHED_TOOLS }, named_tools());
   check_connection_discovery();
-  await check_found_connections();
+  await check_found_connections(runtime, {
+    list: list_found_connections,
+    copy: read_connection_for_copy,
+  });
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();
@@ -1828,7 +1835,7 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   ).toBe(200);
   expect(tool_effect('okta', 'lifecycle_user', 'read', false)).toBe('change');
   expect(statSync(connection_paths(config.db_path).key).mode & 0o777).toBe(0o600);
-}, 60_000);
+}, 90_000);
 
 /**
  * An action uses the login that it was asked for. Gap: an account keeps its ID when it gets another

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { SavedSkill } from "../../../../server/skills/personal_contracts";
+  import { readSavedSkill } from "../../lib/personalSkills.svelte";
+  import type { SavedSkill, SavedSkillSummary } from "../../../../server/skills/personal_contracts";
+  import { oldToolWarningForSkill } from "../../lib/connections/found.svelte";
   import { mutateJson } from "../../lib/mutate";
   import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
@@ -8,7 +10,7 @@
   import SkillIcon from "./SkillIcon.svelte";
   import SkillText from "./SkillText.svelte";
 
-  let { item, oldTool = null, onchange }: { item: SavedSkill; oldTool?: { name: string } | null; onchange: (saved: SavedSkill | null) => void } = $props();
+  let { item, connectedServices = [], onchange }: { item: SavedSkillSummary; connectedServices?: readonly { service: string; name: string }[]; onchange: (saved: SavedSkill | null) => void } = $props();
   let draft = $state<Pick<SavedSkill, "description" | "body" | "revision"> | null>(null);
   const meta = $derived(item.inactive === "standard" ? "Standard skill in use" : item.inactive === "invalid" ? "Invalid copy · Not in use" : item.computer);
   let busy = $state(false);
@@ -32,6 +34,10 @@
   }
 </script>
 
+{#snippet remove()}
+  <DangerButton label="Remove" question={item.inactive ? "Remove your copy?" : "Remove for every agent?"} busy={busy ? "Removing…" : null} onconfirm={() => void change()} />
+{/snippet}
+
 <ExpandingRow rowId={`saved-skill:${item.name}`} name={item.name} {meta}>
   {#snippet icon()}<SkillIcon />{/snippet}
   {#if item.inactive === "standard"}
@@ -47,14 +53,26 @@
       </div>
     </form>
   {:else}
-    {#if item.inactive !== "invalid"}<SkillText text={item.text} files={item.files} />{/if}
-    {#if oldTool}
-      <p class="warn" role="status">It names the old {oldTool.name} tools, so it can fail. Edit it to say “{oldTool.name}”.</p>
+    {#if item.inactive === "invalid"}
+      {@render remove()}
+    {:else}
+      {#await readSavedSkill(item)}
+        <span>Reading skill…</span>
+      {:then detail}
+        {@const oldTool = oldToolWarningForSkill(detail.text, connectedServices)}
+        <SkillText text={detail.text} files={detail.files} />
+        {#if oldTool}
+          <p class="warn" role="status">It names the old {oldTool.name} tools, so it can fail. Edit it to say “{oldTool.name}”.</p>
+        {/if}
+        <div class="settings-actions">
+          <Button disabled={busy} onclick={() => { draft = { description: detail.description, body: detail.body, revision: detail.revision }; problem = null; }}>Edit</Button>
+          {@render remove()}
+        </div>
+      {:catch error}
+        <p role="alert">{errorMessage(error)}</p>
+        {@render remove()}
+      {/await}
     {/if}
-    <div class="settings-actions">
-      {#if item.inactive !== "invalid"}<Button disabled={busy} onclick={() => { draft = { description: item.description, body: item.body, revision: item.revision }; problem = null; }}>Edit</Button>{/if}
-      <DangerButton label="Remove" question={item.inactive ? "Remove your copy?" : "Remove for every agent?"} busy={busy ? "Removing…" : null} onconfirm={() => void change()} />
-    </div>
   {/if}
   {#if problem}<p role="alert">{problem}</p>{/if}
 </ExpandingRow>
