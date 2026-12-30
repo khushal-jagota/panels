@@ -13,17 +13,23 @@ export async function open_test_openai(now_ms: () => number) {
   /** When each access token ends. */
   const ends = new Map<string, number>();
   const state = {
-    nonce: '',
     /** Each value that must stay secret. */
     secrets: [] as string[],
     renewals: 0,
     /** Set: the answer to the next requests for a token. */
     refusal: null as { status: number; error: string } | null,
-    /** The answer to a renewal waits for it. The old lasting token is used up then. */
+    /** Each answer waits for it. The old lasting token of a renewal is used up then. */
     hold: null as Promise<void> | null,
+    /** The requests that waited. */
+    held: 0,
   };
   const server = createServer(async (request, response) => {
     const form = new URLSearchParams(await text(request));
+    if (form.get('grant_type') === 'refresh_token') state.renewals++;
+    if (state.hold !== null) {
+      state.held++;
+      await state.hold;
+    }
     const answer = (status: number, value: unknown) =>
       response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
     if (request.url === '/keys') return answer(200, { keys: [await exportJWK(publicKey)] });
@@ -35,16 +41,12 @@ export async function open_test_openai(now_ms: () => number) {
       return response.writeHead(400, { 'content-type': 'text/plain' }).end('Bad Request');
     }
     if (request.url !== '/token') return answer(200, {});
-    if (form.get('grant_type') === 'refresh_token') {
-      state.renewals++;
-      await state.hold;
-    }
     if (state.refusal) return answer(state.refusal.status, { error: state.refusal.error });
     const [access_token, refresh_token] = [`access-${randomUUID()}`, `refresh-${randomUUID()}`];
     state.secrets.push(access_token, refresh_token);
     ends.set(access_token, now_ms() + TOKEN_SECONDS * 1000);
     const seconds = Math.floor(now_ms() / 1000);
-    const id_token = await new SignJWT({ nonce: state.nonce, email: 'person@example.invalid' })
+    const id_token = await new SignJWT({ nonce: form.get('code'), email: 'person@example.invalid' })
       .setProtectedHeader({ alg: 'RS256' })
       .setIssuer(origin)
       .setAudience('issued-client')
@@ -81,8 +83,12 @@ export async function open_test_openai(now_ms: () => number) {
     /** The address where the browser of a person ends after the page at `address`. */
     person_signs_in(address: string): string {
       const asked = new URL(address).searchParams;
-      state.nonce = asked.get('nonce')!;
-      const answer = { code: 'invented', client_id: 'issued-client', state: asked.get('state')! };
+      // The code carries the nonce, so an older sign-in stays good after a newer one.
+      const answer = {
+        code: asked.get('nonce')!,
+        client_id: 'issued-client',
+        state: asked.get('state')!,
+      };
       return `${asked.get('redirect_uri')}?${new URLSearchParams(answer)}`;
     },
     close: () => server.close(),

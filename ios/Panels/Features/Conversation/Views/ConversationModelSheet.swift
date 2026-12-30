@@ -69,6 +69,7 @@ struct ConversationModelSheet: View {
     @State private var read = ModelListRead()
     @State private var picks = ModelChoice()
     @State private var action = SheetAction()
+    private var worker: Bool { if case .ticket = owner { true } else { false } }
     private var locked: Bool { model.conversationID != nil }
     private var saved: EmployeeConfiguration? { store.savedChoice(owner) }
     /// The row of the open conversation.
@@ -133,10 +134,10 @@ struct ConversationModelSheet: View {
                 ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saved: model.backendKey, machine: store.machineName(model.presentedMachineId),
                                     locked: locked, unlockedProgram: canSaveNext ? model.backendKey : nil, needsAccount: lostAccount, note: nextNote,
                                     useTitle: savesNext ? "Save for the next conversation" : nil,
-                                    canUse: !action.busy && (!locked || savesNext || picks.backend == presentRow), saveError: action.error, use: use)
+                                    worker: worker, canUse: !action.busy && (!locked || savesNext || picks.backend == presentRow), saveError: action.error, use: use)
             }.regularStaffScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-                .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, saved: model.backendKey, start: start))
+                .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, saved: model.backendKey, worker: worker, start: start))
         }.presentationDragIndicator(.visible)
     }
 }

@@ -70,7 +70,7 @@ function home(agents: readonly string[]) {
 // Risk: two renewals at one time use up the lasting sign-in, a machine without the mark gets a
 // token, or a token or a key is readable in the database. Also proved here: a machine gets the
 // sign-ins of its own agents, a second home on the same data renews nothing, and a lost key of the
-// home stops nothing.
+// home stops nothing, and an older sign-in or key never replaces a newer one or a sign-out.
 test('one sign-in gives each marked machine a token, one renewal serves all that ask, and each secret is sealed and is missing after its key is lost', async () => {
   const { database, sign_ins, second, machine_id, program_signs_in } = home([
     'codex',
@@ -227,7 +227,112 @@ test('one sign-in gives each marked machine a token, one renewal serves all that
   await sign_ins.sign_out('codex');
   expect(sign_ins.list()[0]).toMatchObject({ state: 'ended', task_count: 0 });
   a_lost_key_stops_nothing(database);
-});
+  await the_newest_sign_in_counts();
+}, 20_000);
+
+/** The older answer comes last, after a sign-out or a newer sign-in. */
+async function the_newest_sign_in_counts() {
+  const { database, sign_ins, machine_id, sign_in, program_signs_in } = home([
+    'codex',
+    'claude',
+    'opencode',
+  ]);
+  const state = (agent: string) => database.read((sql) => sign_ins.state(sql, agent));
+  const secret = async (agent: string) => (await sign_ins.material(agent, machine_id)).secret;
+  /** OpenAI holds back its answer to `ask` until `meanwhile` is done. */
+  const late_openai = async <T>(ask: () => Promise<T>, meanwhile: () => Promise<unknown>) => {
+    const answer = Promise.withResolvers<void>();
+    const { held } = openai.state;
+    openai.state.hold = answer.promise;
+    const asked = Promise.allSettled([ask()]);
+    await vi.waitFor(() => expect(openai.state.held).toBe(held + 1), 5000);
+    openai.state.hold = null;
+    await meanwhile();
+    answer.resolve();
+    return (await asked)[0];
+  };
+  const refused = (message: string) => ({
+    status: 'rejected',
+    reason: { message: expect.stringContaining(message) },
+  });
+  expect(await late_openai(sign_in, () => sign_ins.sign_out('codex'))).toMatchObject(
+    refused('You signed out'),
+  );
+  expect(state('codex')).toBe('none');
+  const start = () => sign_ins.start('codex', { another_account: false });
+  expect(await late_openai(sign_in, start)).toMatchObject(refused('a newer sign-in'));
+  expect(state('codex')).toBe('none');
+  expect(await late_openai(sign_in, sign_in)).toMatchObject(refused('a newer sign-in'));
+
+  const works = () => Response.json({ data: [] });
+  /** The company holds back its answer to `ask` until `meanwhile` is done. */
+  const late_company = async <T>(
+    ask: () => Promise<T>,
+    meanwhile: () => Promise<unknown>,
+    response = works(),
+  ) => {
+    const answer = Promise.withResolvers<Response>();
+    company = () => answer.promise;
+    const asked = Promise.allSettled([ask()]);
+    company = works;
+    await meanwhile();
+    answer.resolve(response);
+    return (await asked)[0];
+  };
+  const give = (key: string) => () => sign_ins.save_key('claude', key);
+  expect(await late_company(give('older-key'), () => sign_ins.sign_out('claude'))).toMatchObject(
+    refused('You signed out'),
+  );
+  expect(state('claude')).toBe('none');
+  expect(await late_company(give('older-key'), give('newest-key'))).toMatchObject(
+    refused('a newer key'),
+  );
+
+  // A sign-out also ends a sign-in that is just opening.
+  const open = () => sign_ins.start('opencode', { another_account: false });
+  const opening = open();
+  await sign_ins.sign_out('opencode');
+  const back = program.person_signs_in(await opening);
+  await expect(sign_ins.finish('opencode', back)).rejects.toThrow('No sign-in is open');
+
+  database.write((tx) => sign_ins.use_on(tx, machine_id));
+  // The newer sign-in got its tokens first.
+  expect(await secret('codex')).toBe(openai.state.secrets.at(-4));
+  expect(await secret('claude')).toBe('newest-key');
+  // The person gives the same key again while the home tests it.
+  now += 11 * 60_000;
+  const refusal = Response.json({}, { status: 401 });
+  expect(await late_company(() => secret('claude'), give('newest-key'), refusal)).toMatchObject({
+    value: 'newest-key',
+  });
+  expect(database.read((sql) => sign_ins.signed_in_at_ms(sql, 'claude'))).toBe(now);
+
+  // Two starts at one time: the program of the older one must not run on.
+  now = Date.now();
+  const [first, second] = (await Promise.all([open(), open()])).map(program.person_signs_in);
+  await expect(fetch(first!)).rejects.toThrow();
+  await sign_ins.finish('opencode', second!);
+  // The older sign-in is approved, and its program is slow to give the token.
+  program.order({ token_seconds: 200, renewal: 'slow' });
+  const renewals = program.calls('renewal');
+  const older = Promise.allSettled([program_signs_in()]);
+  await vi.waitFor(() => expect(program.calls('renewal')).toBe(renewals + 1), 5000);
+  program.order({ token_seconds: 200, renewal: 'works' });
+  expect(await program_signs_in()).toMatchObject({ state: 'signed_in' });
+  expect((await older)[0]).toMatchObject(refused('A newer sign-in or a sign-out'));
+  // The home gives up a sign-in while the person makes a new one.
+  program.order({ renewal: 'refused' });
+  now = Date.now() + 201_000;
+  await expect(secret('opencode')).rejects.toMatchObject({ code: 'retry_later' });
+  now += 16 * 60_000;
+  const ask = () => secret('opencode');
+  const sign_in_again = () => {
+    program.order({ token_seconds: 3600, renewal: 'works' });
+    return program_signs_in();
+  };
+  expect(await late_openai(ask, sign_in_again)).toMatchObject({ reason: { code: 'retry_later' } });
+  expect(state('opencode')).toBe('signed_in');
+}
 
 function a_lost_key_stops_nothing(database: Database) {
   const name = 'agent_key:invented';

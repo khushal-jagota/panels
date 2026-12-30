@@ -161,7 +161,7 @@
     {/if}
   </div>
   {#snippet buttons()}
-    <Button variant="primary" disabled={continuing || ready.length === 0 && onTheirWay(rows, watch.started).length === 0 && !machineId} onclick={() => void next()}>Continue</Button>
+    <Button variant="primary" disabled={continuing || !machineId && ![...ready, ...onTheirWay(rows, watch.started)].some(row => !row.driver.worker_only)} onclick={() => void next()}>Continue</Button>
     {#if problem}<p class="office-problem" role="alert">{problem}</p>{/if}
   {/snippet}
 </OfficeStep>

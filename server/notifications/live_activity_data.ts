@@ -215,7 +215,8 @@ export function reserve_live_activity(
   const attempt_id = sql.get<{ id: number }>('SELECT last_insert_rowid() AS id')!.id;
   sql.run(
     `UPDATE notification_live_activities SET generation=?,state_version=state_version+1,
-    phase=?,started_at=?,pending_attempt_id=?,last_attempt_at=?,updated_at=? WHERE device_id=?`,
+    phase=?,started_at=?,pending_attempt_id=?,last_attempt_at=?,updated_at=?,
+    next_attempt_at=CASE WHEN ? THEN NULL ELSE next_attempt_at END WHERE device_id=?`,
     [
       plan.generation,
       plan.kind === 'start' ? 'starting' : plan.kind === 'end' ? 'ending' : row.phase,
@@ -223,6 +224,7 @@ export function reserve_live_activity(
       attempt_id,
       now,
       now,
+      plan.kind === 'end' ? 1 : 0,
       device_id,
     ],
   );

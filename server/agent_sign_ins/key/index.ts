@@ -35,6 +35,8 @@ export class KeySignIn implements HomeSignIn {
   private readonly send: typeof fetch;
   private tested_at_ms = -Infinity;
   private testing: Promise<void> | null = null;
+  /** Stands for the newest key that a person gave. Null after a sign-out. */
+  private newest: symbol | null = null;
   constructor(
     name: PrivateTextName,
     recipe: HomeKey,
@@ -67,7 +69,16 @@ export class KeySignIn implements HomeSignIn {
   async save_key(text: string): Promise<HomeSignInView> {
     const key = text.trim();
     if (!/^[\x21-\x7e]+$/.test(key)) throw this.not_accepted();
+    const given = (this.newest = Symbol());
     const tested = await this.test(key);
+    // A person can sign out or give another key while the company answers.
+    if (this.newest !== given)
+      throw new PlannerError(
+        'validation',
+        this.newest === null
+          ? 'You signed out, so this key does not count.'
+          : 'You gave a newer key, so only that one counts.',
+      );
     if (tested === 'refused') throw this.not_accepted();
     if (tested === 'no_answer')
       throw new PlannerError(
@@ -79,6 +90,7 @@ export class KeySignIn implements HomeSignIn {
     return this.view();
   }
   async sign_out(): Promise<void> {
+    this.newest = null;
     this.texts.remove(this.name);
   }
   async material(): Promise<AgentSignInMaterial> {
@@ -107,8 +119,10 @@ export class KeySignIn implements HomeSignIn {
     this.testing ??= this.test(saved.key)
       .then((tested) => {
         this.tested_at_ms = this.now_ms();
-        // A person can save another key while the company answers.
-        if (tested === 'no_answer' || this.read()?.key !== saved.key) return;
+        const now = this.read();
+        // A person can save another key, or this one again, while the company answers.
+        if (now?.key !== saved.key || now.signed_in_at_ms !== saved.signed_in_at_ms) return;
+        if (tested === 'no_answer') return;
         this.save(tested === 'refused' ? { ...saved, refused: true } : { ...saved, ...tested });
       })
       .finally(() => (this.testing = null));

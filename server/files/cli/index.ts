@@ -48,7 +48,7 @@ export async function run_file_command(
   let named: Copied;
   try {
     root = await mkdtemp(join(inv.environment.TMPDIR || tmpdir(), 'panels-file-'));
-    named = await copy(inv, address, root, limits.bytes);
+    named = await copy_served_file(inv, address, root, limits.bytes);
   } catch (error) {
     if (root !== undefined) await rm(root, { recursive: true, force: true });
     return explain(inv, address, error);
@@ -88,7 +88,7 @@ export async function run_file_command(
       else {
         seen.add(needed.address);
         try {
-          const copied = await copy(inv, needed.address, root, limits.bytes - bytes);
+          const copied = await copy_served_file(inv, needed.address, root, limits.bytes - bytes);
           bytes += copied.size;
           files.push(copied.path);
           pages.push(copied);
@@ -129,7 +129,12 @@ export async function read_served_file(inv: Invocation, address: string): Promis
   }
 }
 /** The copy keeps the folders of the address, so links between files still work. */
-async function copy(inv: Invocation, address: string, root: string, room: number): Promise<Copied> {
+export async function copy_served_file(
+  inv: Invocation,
+  address: string,
+  root: string,
+  room: number,
+): Promise<Copied> {
   const first = await read_part(inv, address, 0);
   if (first.size > room)
     throw new NotCopied(

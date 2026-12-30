@@ -49,6 +49,8 @@ export class OwnProgramAtHome implements PageSignIn {
   private readonly may_renew: () => boolean;
   private readonly folder: string;
   private attempt: Attempt | null = null;
+  /** One start or sign-out at a time, so that each one ends the attempt before it. */
+  private changing: Promise<unknown> = Promise.resolve();
   private token: HomeProgramToken | null = null;
   private asking: Promise<HomeProgramToken> | null = null;
   private failing: { readonly since_ms: number; readonly again_at_ms: number } | null = null;
@@ -92,12 +94,16 @@ export class OwnProgramAtHome implements PageSignIn {
     return { kind: 'address', company, page: null, pays: 'plan', ends_at: null, problem };
   }
   /** Gives the address that the person opens. The old sign-in stays until the new one is complete. */
-  async start(): Promise<string> {
+  start(): Promise<string> {
+    return this.after_changes(() => this.open_attempt());
+  }
+  private async open_attempt(): Promise<string> {
+    // First, so that an approved older sign-in saves nothing during the check below.
+    await this.end_attempt();
     // An earlier check can have seen the version before an update.
     await this.checking;
     const problem = await this.check_program();
     if (problem !== null) throw refused(problem);
-    await this.end_attempt();
     const folder = `${this.folder}.next`;
     await rm(folder, { recursive: true, force: true });
     await make_private(folder);
@@ -152,10 +158,12 @@ export class OwnProgramAtHome implements PageSignIn {
     });
     return Promise.race([attempt.done, late]);
   }
-  async sign_out(): Promise<void> {
-    await this.end_attempt();
-    await rm(`${this.folder}.next`, { recursive: true, force: true });
-    await this.alone(() => this.remove());
+  sign_out(): Promise<void> {
+    return this.after_changes(async () => {
+      await this.end_attempt();
+      await rm(`${this.folder}.next`, { recursive: true, force: true });
+      await this.alone(() => this.remove());
+    });
   }
   async material(): Promise<AgentSignInMaterial> {
     const { secret, ends_at_ms } = await this.current();
@@ -167,7 +175,8 @@ export class OwnProgramAtHome implements PageSignIn {
     return (await this.openai.models(secret)).map((model) => this.recipe.offered(model));
   }
   async close(): Promise<void> {
-    void this.end_attempt();
+    // Not `end_attempt`: a stop is no sign-out, so an approved sign-in can still be saved.
+    void this.attempt?.engine.shutdown();
     await this.asking?.catch(() => {});
   }
 
@@ -195,8 +204,11 @@ export class OwnProgramAtHome implements PageSignIn {
     const saved = this.read();
     if (saved === null || saved.ended) throw this.needed();
     if (this.now_ms() - this.failing.since_ms >= GIVE_UP_MS && (await this.openai.answers())) {
-      await this.save({ ...saved, ended: true });
-      throw this.needed();
+      // A new sign-in or a sign-out while OpenAI answers takes `failing` away.
+      await this.alone(async () => {
+        if (this.failing !== null) await this.save({ ...saved, ended: true });
+      });
+      if (this.view().state !== 'signed_in') throw this.needed();
     }
     throw new PlannerError('retry_later', `${this.agent.label} cannot renew its sign-in now.`);
   }
@@ -215,18 +227,19 @@ export class OwnProgramAtHome implements PageSignIn {
   }
   /** Takes the new sign-in when the program ended well, and only then removes the old one. */
   private async complete(engine: SignInEngine, folder: string): Promise<HomeSignInView> {
-    let session = engine.read();
-    while (session?.state === 'pending') {
+    let session;
+    do {
       await sleep(250);
       session = engine.read();
-    }
-    if (this.attempt?.engine === engine) this.attempt = null;
+    } while (session?.state === 'pending');
     try {
+      this.check_newest(engine);
       if (session?.state !== 'confirmed')
         throw refused('ChatGPT did not finish the sign-in. Start it again.');
       return await this.alone(async () => {
         await make_private(folder);
         const token = await this.recipe.token(this.program(folder)).catch(() => null);
+        this.check_newest(engine);
         if (token === null)
           throw refused(`${this.agent.label} did not keep the sign-in. Start it again.`);
         await this.remove();
@@ -241,7 +254,14 @@ export class OwnProgramAtHome implements PageSignIn {
       });
     } finally {
       await rm(folder, { recursive: true, force: true });
+      // Not earlier: the next start waits for this one, because both work in the same folder.
+      if (this.attempt?.engine === engine) this.attempt = null;
     }
+  }
+  /** A person can sign out or start again while the program works. */
+  private check_newest(engine: SignInEngine): void {
+    if (this.attempt?.engine !== engine)
+      throw refused('A newer sign-in or a sign-out came later, so this sign-in does not count.');
   }
   private async end_attempt(): Promise<void> {
     const { attempt } = this;
@@ -257,6 +277,11 @@ export class OwnProgramAtHome implements PageSignIn {
     this.token = null;
     this.failing = null;
     await rm(this.folder, { recursive: true, force: true });
+  }
+  private after_changes<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.changing.then(work);
+    this.changing = done.catch(() => {});
+    return done;
   }
   private alone<T>(work: () => Promise<T>): Promise<T> {
     const done = this.turn.then(work);

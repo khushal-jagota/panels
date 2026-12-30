@@ -1,4 +1,5 @@
 /** Checks of what a proposal shows. `proposal_parts.test.ts` runs them. */
+import { film_key, film_name, film_marker } from '../files/film_copies.ts';
 import { Readable } from 'node:stream';
 import { expect } from 'vitest';
 import { createApp } from '../app.ts';
@@ -137,11 +138,14 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
   const kept = () => [...database.read(stored_proposal_files)];
 
   // More than the 1 MB that a machine carries in one command, and that a part could have.
-  const large = `<title>Large</title><p title="a&quot;b">${'x'.repeat(1_500_000)}</p>`;
+  const largeText = `<title>Large</title><p title="a&quot;b">${'x'.repeat(1_500_000)}</p>`;
+  const movie = film_name('clip.mp4');
+  const large = largeText + '<video src="' + film_marker(movie) + '"></video>';
   const first = file(
     '<p>Hi</p>\n\n![Large](artifacts/large.html)\n[open](artifacts/large.html)\n- See ![Shot](artifacts/a.png).',
     {
       'artifacts/large.html': await upload('large.html', large),
+      [film_key('artifacts/large.html') + movie]: await upload('clip.mp4', '0123456789'),
       'artifacts/a.png': await upload('a.png', 'png'),
     },
   );
@@ -186,7 +190,22 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
     );
   }
   const part = (await app.inject(`${from_file}?panels_file_part=0`)).json();
-  expect(part.size).toBe(large.length);
+  // The old reader still gets the same bytes across a part boundary. A new reader can seek.
+  const legacy = large.replace(film_marker(movie), 'data:video/mp4;base64,MDEyMzQ1Njc4OQ==');
+  expect(part.size).toBe(legacy.length);
+  const last = (await app.inject(from_file + '?panels_file_part=' + (legacy.length - 20))).json();
+  expect(Buffer.from(last.base64, 'base64').toString()).toBe(legacy.slice(-20));
+  const compact = (await app.inject(from_file + '?page_films=1&panels_file_part=0')).json();
+  expect(compact.size).toBe(large.length);
+  const film = new URL(compact.films.urls[film_marker(movie)]).pathname;
+  const slice = await app.inject({ url: film, headers: { range: 'bytes=4-6' } });
+  expect(slice.statusCode).toBe(206);
+  expect(slice.body).toBe('456');
+  for (const suffix of ['?extra', '/next'])
+    expect((await app.inject(film + suffix)).statusCode).toBe(404);
+  expect((await app.inject({ url: film, headers: { 'x-plan-actor': 'unknown' } })).statusCode).toBe(
+    404,
+  );
   const written_part = (await app.inject(`${written}?panels_file_part=3`)).json();
   expect(Buffer.from(written_part.base64, 'base64').toString()).toBe('Hi</p>');
   expect(written_part).toMatchObject({ size: 9, version: written!.split('/')[5] });
