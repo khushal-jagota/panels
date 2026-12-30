@@ -46,7 +46,7 @@ case "$name $1" in
   "gbrain init") mkdir -p "$GBRAIN_HOME/.gbrain"; echo "{}" > "$GBRAIN_HOME/.gbrain/config.json" ;;
   "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
-  "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null}]}' ;;
+  "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null},{"id":"github-2","local_path":null,"archived":true}]}' ;;
   "gbrain sync") if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
   "gbrain jobs") exec sleep 600 ;;
   "gbrain providers") [ "$6" != litellm:silent ] ;;
@@ -293,14 +293,19 @@ test('a reading adds its source once, and a stop ends it', async () => {
     'gbrain config set dream.patterns.enabled true',
     'gbrain config set dream.patterns.source_slug_prefix sources/notes',
   ]);
-  expect(nights()).toEqual(['gbrain dream --source default --json']);
+  const account_nights = (claims: boolean) =>
+    ['quo-1', 'gmail-1', 'slack-1'].map((id) => {
+      const phases =
+        id === 'quo-1'
+          ? 'lint backlinks sync extract extract_facts recompute_emotional_weight extract_atoms consolidate conversation_facts_backfill enrich_thin schema-suggest'
+          : 'extract extract_facts recompute_emotional_weight';
+      return `gbrain dream --source ${id} --phase ${phases.replaceAll(' ', ' --phase ')}${claims ? ' --phase propose_takes' : ''} --json`;
+    });
+  const shared = 'gbrain dream --source default --json';
+  expect(nights()).toEqual([shared, ...account_nights(false)]);
   await brain.run({ ...SETTINGS, suggests_claims: true });
   await brain.night();
-  expect(nights().slice(2)).toEqual(
-    ['quo-1', 'gmail-1', 'slack-1'].map(
-      (id) => `gbrain dream --source ${id} --phase propose_takes --json`,
-    ),
-  );
+  expect(nights().slice(4)).toEqual([shared, ...account_nights(true)]);
   const claims = await brain.claims();
   expect(claims).toEqual([
     {

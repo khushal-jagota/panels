@@ -729,15 +729,20 @@ export class Brain {
   }
   async #run_night({ gbrain, stopping: { signal } }: RunningBrain) {
     const { logs } = this.#options.folder;
-    const night = await gbrain.run(['dream', '--source', 'default', '--json'], {
-      limit_seconds: null,
-      signal,
-    });
-    signal.throwIfAborted();
-    const claims_failed = await this.#find_outside_claims(gbrain, signal);
-    writeFileSync(join(logs, 'last-night.json'), night.out + night.err + claims_failed, {
-      mode: 0o600,
-    });
+    const reports: string[] = [];
+    let completed = true;
+    for (const { id, archived } of await gbrain.sources()) {
+      if (archived) continue;
+      const phases = night_phases(id, this.#state!.applied_settings[CLAIMS_SWITCH] === 'true');
+      const result = await gbrain.run(
+        ['dream', '--source', id, ...phases.flatMap((phase) => ['--phase', phase]), '--json'],
+        { limit_seconds: null, signal },
+      );
+      signal.throwIfAborted();
+      if (result.code !== 0) completed = false;
+      reports.push(result.out + result.err);
+    }
+    writeFileSync(join(logs, 'last-night.json'), reports.join('\n'), { mode: 0o600 });
     const health = await gbrain.run(['doctor', '--alert', '--json'], { signal });
     signal.throwIfAborted();
     if (health.code !== 0)
@@ -746,25 +751,9 @@ export class Brain {
     const was_unknown = this.#state!.health_unknown;
     this.#update_state({ health_unknown: unknown });
     return {
-      completed: night.code === 0 && claims_failed === '',
+      completed,
       healthy: health.code !== HEALTH_ACT && !(unknown && was_unknown),
     };
-  }
-
-  /** The night reads claims only on the own pages of the memory. The answer is what failed. */
-  async #find_outside_claims(gbrain: GBrain, signal: AbortSignal): Promise<string> {
-    if (this.#state!.applied_settings[CLAIMS_SWITCH] !== 'true') return '';
-    let failed = '';
-    for (const { id } of await gbrain.sources()) {
-      if (id === 'default') continue;
-      const { code, out, err } = await gbrain.run(
-        ['dream', '--source', id, '--phase', 'propose_takes', '--json'],
-        { limit_seconds: null, signal },
-      );
-      signal.throwIfAborted();
-      if (code !== 0) failed += out + err;
-    }
-    return failed;
   }
 
   async #stop_programs(seconds: number): Promise<void> {
@@ -798,4 +787,24 @@ export class Brain {
       }),
     );
   }
+}
+
+// GBrain's cycle/phase-scope.ts reserves shared work for default. An implicit
+// non-default dream runs freshness only, so name the source phases explicitly.
+function night_phases(id: string, claims: boolean): string[] {
+  if (id === 'default') return [];
+  const folder = /^(twitter|quo|circleback)-/.test(id);
+  const phases = ['extract', 'extract_facts', 'recompute_emotional_weight'];
+  if (folder) {
+    phases.unshift('lint', 'backlinks', 'sync');
+    phases.push(
+      'extract_atoms',
+      'consolidate',
+      'conversation_facts_backfill',
+      'enrich_thin',
+      'schema-suggest',
+    );
+  }
+  if (claims) phases.push('propose_takes');
+  return phases;
 }

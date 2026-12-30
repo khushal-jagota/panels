@@ -124,7 +124,7 @@ GBrain counts the failures of a step and stops asking after three in a day. The 
 
 A claim says who believes what, and how sure they are. The switch "Suggest claims" in Settings is off at first, and GBrain then skips the step and uses no tokens for it. With the switch on, the night reads new and changed pages of the types in `CLAIM_PAGE_TYPES` (`server/memory/brain/claims.ts`): email, Slack, iMessage, conversations, meetings, people and companies. The notes, the lessons, the taste and the guidance are not among them.
 
-- GBrain's night looks for claims only in its own pages. So after it, Regular Staff runs that one step again for each other source, for example a mail account.
+- Shared work runs once on the default source. Each active connector runs GBrain's extraction, fact and emotional weight phases. X, Quo and Circleback use folders, so they also run the file and background phases from GBrain's source list. The claims switch adds claim suggestions to each account. Archived sources skip the night and the claims list.
 - A claim counts only after the User accepts it. They wait on [one card in Review](review.md#the-claims-of-the-night). Only the User can judge them, and no agent.
 - The words of a claim stay in GBrain. The database holds one row, `waiting_claims`: how many wait, the newest one, since when, and the skip.
 - The claims are read beside the other work, after each start, change and night, so that many of them hold nothing up. One call gives the titles of all pages of a source.
