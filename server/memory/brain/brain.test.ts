@@ -425,6 +425,11 @@ async function a_pdf_gives_its_words_and_pictures() {
       '1 0.4 0 rg 100 200 m 300 500 l 500 200 l f BT /F 14 Tf 72 100 Td (A sip of moun-) Tj 0 -16 Td (tain air.) Tj ET',
     `BT /Japanese 9 Tf 20 700 Td <${hex(japanese)}> Tj ET`,
     `BT /Unknown 9 Tf 20 700 Td <${hex(japanese)}> Tj ET`,
+    words + [660, 640, 620].map((y) => `72 ${y} m 400 ${y} l S\n`).join(''),
+    words + '72 660 m 400 660 l S 72 660 m 72 600 l S\n',
+    // Lines under three words, and one under a title.
+    words +
+      '72 695 m 110 695 l S 150 680 m 190 680 l S 90 665 m 150 665 l S 72 720 m 500 720 l S\n',
   ];
   const stream = (values: string, data: string) =>
     `<<${values}/Length ${data.length}>>stream\n${data}\nendstream`;
@@ -435,7 +440,7 @@ async function a_pdf_gives_its_words_and_pictures() {
   ];
   const objects = [
     '<</Type/Catalog/Pages 2 0 R>>',
-    `<</Type/Pages/Count 5/Kids[${contents.map((_, index) => `${11 + index * 2} 0 R`).join(' ')}]>>`,
+    `<</Type/Pages/Count ${contents.length}/Kids[${contents.map((_, index) => `${11 + index * 2} 0 R`).join(' ')}]>>`,
     '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
     stream(
       '/Type/XObject/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/ASCIIHexDecode',
@@ -470,17 +475,15 @@ async function a_pdf_gives_its_words_and_pictures() {
   const access = { children, folder, program: 'gbrain' };
   const { text, pictures: count } = await read(objects);
   const pages = text.split('\f');
-  expect(text.match(/Warm tea for cold hills/g)).toHaveLength(3);
+  expect(text.match(/Warm tea for cold hills/g)).toHaveLength(6);
   expect(pages[2]).toContain('A sip of moun-\ntain air.');
   expect(pages[3]).toBe(japanese);
-  expect(pages.map((page) => page.includes('could not be read'))).toEqual([
-    ...[false, false, false, false],
-    true,
-  ]);
-  // The photo, the drawing and the unknown letters. The page with a white sheet and lines stays text.
-  expect(count).toBe(3);
+  expect(pages.findIndex((page) => page.includes('could not be read'))).toBe(4);
+  expect(text.match(/could not be read/g)).toHaveLength(1);
+  // The photo, the drawing, the unknown letters and two tables. Single lines stay text.
+  expect(count).toBe(5);
   expect(pictures.map((picture) => picture.subarray(1, 4).toString())).toEqual(
-    Array(3).fill('PNG'),
+    Array(5).fill('PNG'),
   );
   expect(spawn.mock.calls.map(([, , options]) => options!.env)).toEqual([{}]);
 
