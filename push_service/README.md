@@ -16,13 +16,13 @@ Each answer is JSON with a `code`. Times to wait (`retry_after`) are in seconds.
 - `POST /v1/proofs`: a phone asks for the proof of its alert token. The service sends it through Apple, in an alert without a sound. Answers: `asked`, `bad_request`, `limit`, `unavailable`.
 - `PUT /v1/passes/ID` and `DELETE /v1/passes/ID`: a phone makes, renews or deletes its pass for one home, with its phone key. Answers: `saved`, `deleted`, `bad_request`, `wrong_key`, `proof_needed`, `old_revision`, `limit`, `unavailable`.
 - `POST /v1/send`: a home sends an alert or a card to one address. Answers: `sent`, `bad_request`, `gone`, `limit`, `unavailable`.
-- `GET /health`: the state of the service.
+- `GET /health`: the state of the service. It can also answer `limit`.
 
 The proof is one fixed secret for each alert token, made from the secret `PROOF_KEY`. The service stores nothing about it. A new pass, and a pass with a new alert token, needs it. A renewal does not.
 
-One phone is one proven alert token. The tokens of its cards never count for that. In one day, a phone can get 500 alerts, 50 card starts, 500 card updates and ends, and 50 more ends. A send that Apple does not take because of a fault does not count. A phone can have ten passes. A new one closes the pass with the oldest renewal. It can make 50 new passes a day, and renewals do not count. An alert token can get five proofs a day.
+One phone is one proven alert token. The tokens of its cards never count for that. In one day, a phone can get 500 alerts, 50 card starts, 500 card updates and ends, and 50 more ends. A send that Apple does not take because of a fault does not count for the phone. A phone can have ten passes. A new one closes the pass with the oldest renewal. It can make 50 new passes and 200 renewals a day. An alert token can get five proofs a day.
 
-One network address can make about 20 requests for proofs and passes a minute, and one wide IPv6 network (/48) about 100. Ten proofs can be on their way to Apple at the same time, on their own connection.
+Ten proofs can be on their way to Apple at the same time, on their own connection.
 
 If Apple refuses a token, the service pauses the address for one day, and then tries again. It never deletes an address for this, because our own wrong setting gives the same answer. It deletes an address only when Apple says that the token is dead.
 
@@ -73,6 +73,47 @@ continue. Browsers, the web app on the Home Screen and the Mac app do not use th
 
 The setting moves with the home. Test mode has no service unless an address is set.
 
+## Limits of the whole service
+
+| What | Limit | Where |
+| --- | --- | --- |
+| Requests of one network address | About 300 a minute, and 1,500 for a wide IPv6 network (/48) | `wrangler.jsonc` |
+| Requests for proofs and passes of one network address | About 20 a minute, and 100 for a wide IPv6 network | `wrangler.jsonc` |
+| Sends to known addresses | 30,000 a day | `ALL_SENDS_PER_DAY` in `sending.ts` |
+| New and renewed passes | 10,000 a day | `ALL_PASS_CHANGES` in `passes.ts` |
+| Proofs | 10,000 a day | `ALL_PROOFS_PER_DAY` in `proofs.ts` |
+| Size of a request | 4 KB. The largest correct one has 3,919 bytes. | `BODY_MAX_BYTES` in `common.ts` |
+| Processor time of one request | 50 ms | `wrangler.jsonc` |
+| Containers | One, of the size `lite` | `wrangler.jsonc` |
+
+A day is a UTC day. When a daily total is reached, the answer is `unavailable` with a `retry_after` until the next day. Nothing is written then, and neither the sender nor Apple is asked. A delete of a pass never waits for a total. The three totals are separate, so sends continue when no more proofs are possible. A request that failed at Apple stays in the total. This command shows the totals:
+
+```sh
+npx wrangler@4.176.2 d1 execute regularstaff-push --remote --command "SELECT day, subject, total FROM counts WHERE subject LIKE 'all %'"
+```
+
+The totals keep the database inside the 50 million rows that the plan includes in a month. We measured the rows written, with indexes: at most 6 for a send, 23 for a new or renewed pass, 4 for its delete and 5 for a proof. The daily job deletes later what they made. A pass is deleted only once, and a second delete writes nothing. With all totals reached on 31 days, this is about 23 million rows. Measure again when you change a total, a table or an index.
+
+A fault at a send or a proof writes at most two lines in the log, so the totals limit them too. Other faults of the front write about one line a minute for each running copy of the Worker.
+
+## Rules in front of the service
+
+Make these rules in the Cloudflare dashboard, for `regularstaff.com`, before the first deploy of the service. Cloudflare checks them before a request reaches the Worker.
+
+1. The one free [rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/): 50 requests in 10 seconds for each IP address, then Block for 10 seconds. The free plan can match only the path, so the rule is for all addresses of `regularstaff.com`. Check first that no other one uses `/v1/`.
+
+```
+starts_with(http.request.uri.path, "/v1/")
+```
+
+2. One free [custom rule](https://developers.cloudflare.com/waf/custom-rules/) with the action Block. `/health` stays open, because the checks in this file need it.
+
+```
+http.host eq "push.regularstaff.com" and not starts_with(http.request.uri.path, "/v1/") and http.request.uri.path ne "/health"
+```
+
+3. Bot Fight Mode must stay off. A home is a server, and [Cloudflare says](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/) that this mode can challenge such requests. It is for the whole domain, and no custom rule can make an exception.
+
 ## First setup
 
 Do this only when the User approved it. Use an approved revision. Run the commands in `push_service/` on VPS 1. They use Wrangler 4.176.2.
@@ -105,7 +146,7 @@ rm -r "$DOCKER_CONFIG"; unset DOCKER_CONFIG
 
 The last digest must be the same as `IMAGE`. The copy itself was tested with a local storage, and not yet with Cloudflare.
 
-4. Run `npx wrangler@4.176.2 d1 create regularstaff-push`. Replace only `SET_AT_FIRST_SETUP` in `wrangler.jsonc` with the ID, and merge that change. From that revision, run:
+4. Make the [rules in front of the service](#rules-in-front-of-the-service). Then run `npx wrangler@4.176.2 d1 create regularstaff-push`. Replace only `SET_AT_FIRST_SETUP` in `wrangler.jsonc` with the ID, and merge that change. From that revision, run:
 
 ```sh
 npx wrangler@4.176.2 d1 execute regularstaff-push --remote --file schema.sql
@@ -114,7 +155,7 @@ npx wrangler@4.176.2 deploy
 
 If Wrangler asks to replace an existing record, stop. The first start of the container can take some minutes. Watch how long it takes. If a start needs more than ten minutes, the front stops the container and starts it again without an end. Then make `FIRST_ANSWER_MS` in `host.ts` higher and deploy again. After the start, `/health` must say `"sender": true` and `NoKey` for both topics.
 
-5. In the Cloudflare dashboard, set a billing alert. It warns, and it does not stop the service.
+5. In the Cloudflare dashboard, check that the spending limits for Workers and Durable Objects are set, and a billing alert. The alert warns, and it does not stop the service.
 6. Make the secret for the proofs. It goes directly to Cloudflare and does not appear on the screen.
 
 ```sh
@@ -186,7 +227,7 @@ npx wrangler@4.176.2 d1 execute regularstaff-push --remote --command "UPDATE add
 
 ## Publish a change
 
-Run the test and the type check, then deploy from an approved revision. The sender starts again with each deploy, which takes some seconds.
+Run the test and the type check, then deploy from an approved revision. The sender starts again with each deploy, which takes some seconds. If the image or its settings changed, the old and the new container can run together for a short time.
 
 ```sh
 scripts/dev npm --prefix server run test -- tests/push_service.test.ts
