@@ -18,6 +18,7 @@ schema = 'docs/GBRAIN_RECOMMENDED_SCHEMA.md'
 evaluation = {'docs/eval/METRIC_GLOSSARY.md', 'docs/eval/SEARCH_MODE_METHODOLOGY.md'}
 documents = {}
 skills = 0
+resolver = conventions = False
 with tarfile.open(sys.argv[1], 'r|gz') as archive:
     for member in archive:
         if not member.isfile() or not member.name.startswith(prefix):
@@ -27,12 +28,19 @@ with tarfile.open(sys.argv[1], 'r|gz') as archive:
             if path.startswith('skills/migrations/'):
                 continue
             skills += path.endswith('/SKILL.md')
+            resolver |= path == 'skills/RESOLVER.md'
+            conventions |= path.startswith('skills/conventions/')
             text = archive.extractfile(member).read().decode()
-            paths.update(re.findall(r'docs/[\w./-]+?\.md\b', text))
+            for ref in re.findall(r'docs/[\w./-]+\.[a-zA-Z0-9]+\b', text):
+                if ref == 'docs/report.docx':
+                    continue  # An example of a local attachment.
+                if not ref.endswith('.md'):
+                    raise ValueError(f'Check the document format of {ref} in {path}')
+                paths.add(ref)
         elif path.startswith('docs/') and path.endswith('.md') or path.removeprefix('internal/') in evaluation:
             documents[path] = archive.extractfile(member).read().decode()
-if not skills:
-    raise ValueError('No installed skills in the pinned source archive')
+if not (skills and resolver and conventions):
+    raise ValueError('The archive must include skills, RESOLVER.md and shared conventions')
 for path in evaluation & paths:
     if path not in documents:
         documents[path] = documents['internal/' + path]

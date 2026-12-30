@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
@@ -284,6 +284,14 @@ test('an agent that works in the memory has only the commands and the skills', a
     expect(await call('read_skill', { path: 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' })).toMatchObject(
       ok(expect.stringContaining('Compiled Truth + Timeline')),
     );
+    const chosen = readFileSync(
+      new URL('../../../scripts/gbrain-reading.txt', import.meta.url),
+      'utf8',
+    )
+      .trim()
+      .split('\n');
+    const index = readFileSync(new URL('docs/guides.txt', import.meta.url), 'utf8').split('\n');
+    expect(index).toEqual(expect.arrayContaining(chosen));
     const guide = 'docs/guides/search-modes.md';
     expect(await call('read_skill', { path: 'docs/guides.txt' })).toMatchObject(
       ok(expect.stringContaining(guide)),

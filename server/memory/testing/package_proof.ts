@@ -624,12 +624,21 @@ note(
   const { answer_tools } = await at('memory/agents/tools.ts');
   const skills_folder = join(m.memory, 'programs', programs()[0]!, 'gbrain/skills');
   const references = new Set<string>();
-  for (const file of readdirSync(skills_folder, { recursive: true, encoding: 'utf8' })) {
+  const files = readdirSync(skills_folder, { recursive: true, encoding: 'utf8' });
+  note(
+    'The resolver and shared conventions ship with the skills',
+    files.includes('RESOLVER.md') &&
+      files.some((f) => f.startsWith('conventions/') && f.endsWith('.md')),
+  );
+  for (const file of files) {
     if (!file.endsWith('.md') || file.startsWith('migrations/')) continue;
     const source = readFileSync(join(skills_folder, file), 'utf8');
     // docs/report.docx is a local attachment in an example.
-    for (const path of source.match(/docs\/[\w./-]+?\.md\b/g) ?? []) references.add(path);
+    for (const path of source.match(/docs\/[\w./-]+\.[a-zA-Z0-9]+\b/g) ?? [])
+      if (path !== 'docs/report.docx') references.add(path);
   }
+  const index = readFileSync(join(app, 'server/memory/agents/docs/guides.txt'), 'utf8');
+  for (const path of index.split('\n')) if (path.startsWith('docs/')) references.add(path);
   const missing: string[] = [];
   for (const path of references) {
     const { result } = await answer_tools(
