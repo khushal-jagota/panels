@@ -11,7 +11,6 @@ import {
   hash_of,
   is_whole,
   json_body,
-  next_day_seconds,
   SECRET,
   unavailable,
 } from './common.ts';
@@ -22,6 +21,8 @@ export const ADDRESS_KINDS = ['alert', 'card_start', 'card_update'] as const;
 export type AddressKind = (typeof ADDRESS_KINDS)[number];
 const PASSES_PER_PHONE = 10;
 const UNUSED_DAYS = 90;
+/** For all phones together: new, renewed and deleted passes. */
+const ALL_PASS_CHANGES = { subject: 'all pass changes', most: 10_000 };
 /** For one phone. Far above a normal day. Renewals do not count. */
 const NEW_PASSES_PER_DAY = 50;
 
@@ -106,9 +107,14 @@ export async function put_pass(
 
   if (known?.phone !== pass.phone && !(await proves(proof_key, pass.pairs[0].token, pass.proof)))
     return answer(403, 'proof_needed');
-  const subject = `new passes:${pass.phone}`;
-  if (!known && !(await count_today(database, subject, NEW_PASSES_PER_DAY, now)))
-    return answer(429, 'limit', { retry_after: next_day_seconds(now) });
+  const new_passes = { subject: `new passes:${pass.phone}`, most: NEW_PASSES_PER_DAY };
+  const refused = await count_today(
+    database,
+    now,
+    ALL_PASS_CHANGES,
+    known ? undefined : new_passes,
+  );
+  if (refused) return refused;
 
   // Revisions start at one. Only the winning transaction sees zero until its last statement.
   const taken = 'EXISTS (SELECT 1 FROM passes WHERE id = ? AND revision = 0)';
@@ -166,7 +172,11 @@ export async function delete_pass(
   if (!key) return bad_request();
   const key_hash = await hash_of(key);
   // A home gets an address only after its pass was saved, so an unknown pass gives no right.
-  if (!(await find_pass(database, id))) return answer(200, 'deleted');
+  const known = await find_pass(database, id);
+  if (!known) return answer(200, 'deleted');
+  if (known.key_hash !== key_hash) return answer(403, 'wrong_key');
+  const refused = await count_today(database, now, ALL_PASS_CHANGES);
+  if (refused) return refused;
   const [marked] = await database.batch([
     database
       .prepare(

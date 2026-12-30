@@ -10,8 +10,12 @@
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
   // worker.ts reads the sender as text and gives it to the container.
   "build": { "command": "cp sender.ts sender.txt", "watch_dir": "sender.ts" },
+  // Far above what one request needs. README.md holds all limits.
+  "limits": { "cpu_ms": 50 },
   "version_metadata": { "binding": "VERSION" },
   "ratelimits": [
+    { "name": "REQUESTS", "namespace_id": "2603", "simple": { "limit": 300, "period": 60 } },
+    { "name": "WIDE_REQUESTS", "namespace_id": "2604", "simple": { "limit": 1500, "period": 60 } },
     { "name": "PASS_REQUESTS", "namespace_id": "2601", "simple": { "limit": 20, "period": 60 } },
     { "name": "WIDE_PASS_REQUESTS", "namespace_id": "2602", "simple": { "limit": 100, "period": 60 } },
   ],
