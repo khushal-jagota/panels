@@ -4,30 +4,6 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { compareSignedPayload, compare_signed_programs } from './promote_mac.ts';
 
-test('promotion allows only the build identity bytes in the runtime marker', async () => {
-  const work = await mkdtemp(join(tmpdir(), 'mac-promotion-'));
-  const before = join(work, 'before'),
-    after = join(work, 'after');
-  const original = '{"application_revision":"ab","build_id":"old"}\n';
-  try {
-    await mkdir(before);
-    await writeFile(join(before, 'mac-runtime.json'), original);
-    await writeFile(join(before, 'manifest.json'), '{"source_digest":"qualified"}');
-    await cp(before, after, { recursive: true });
-    await writeFile(join(after, 'mac-runtime.json'), original.replace('old', 'new'));
-    await compareSignedPayload(before, after, 'old', 'new');
-    await writeFile(join(after, 'mac-runtime.json'), original.replace('old', 'new').trimEnd());
-    await expect(compareSignedPayload(before, after, 'old', 'new')).rejects.toThrow();
-    await writeFile(join(after, 'mac-runtime.json'), original.replace('old', 'new'));
-    await writeFile(join(after, 'manifest.json'), '{"source_digest":"different"}');
-    await expect(compareSignedPayload(before, after, 'old', 'new')).rejects.toThrow(
-      /manifest.json/,
-    );
-  } finally {
-    await rm(work, { recursive: true, force: true });
-  }
-});
-
 /** A program with 80 free bytes in the last page of its __LINKEDIT, as the Messages helper has. */
 function program(signature_bytes: number, memory_bytes: number) {
   const linkedit = 32,
@@ -53,9 +29,31 @@ function program(signature_bytes: number, memory_bytes: number) {
   return bytes;
 }
 
-test('a larger signature may add a page to a program and nothing else', () => {
-  const original = program(0x4fb0, 0x8000);
-  const compare = (signed: Buffer) => compare_signed_programs(original, signed, 'helper');
+test('promotion allows only a new build identity and a larger signature', async () => {
+  const work = await mkdtemp(join(tmpdir(), 'mac-promotion-'));
+  const before = join(work, 'before'),
+    after = join(work, 'after');
+  const original = '{"application_revision":"ab","build_id":"old"}\n';
+  try {
+    await mkdir(before);
+    await writeFile(join(before, 'mac-runtime.json'), original);
+    await writeFile(join(before, 'manifest.json'), '{"source_digest":"qualified"}');
+    await cp(before, after, { recursive: true });
+    await writeFile(join(after, 'mac-runtime.json'), original.replace('old', 'new'));
+    await compareSignedPayload(before, after, 'old', 'new');
+    await writeFile(join(after, 'mac-runtime.json'), original.replace('old', 'new').trimEnd());
+    await expect(compareSignedPayload(before, after, 'old', 'new')).rejects.toThrow();
+    await writeFile(join(after, 'mac-runtime.json'), original.replace('old', 'new'));
+    await writeFile(join(after, 'manifest.json'), '{"source_digest":"different"}');
+    await expect(compareSignedPayload(before, after, 'old', 'new')).rejects.toThrow(
+      /manifest.json/,
+    );
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+
+  const compare = (signed: Buffer) =>
+    compare_signed_programs(program(0x4fb0, 0x8000), signed, 'helper');
   compare(program(0x5070, 0xc000));
   expect(() => compare(program(0x5070, 0x8000))).toThrow();
   expect(() => compare(program(0x5070, 0x10000))).toThrow();
