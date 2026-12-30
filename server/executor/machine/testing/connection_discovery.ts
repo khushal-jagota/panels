@@ -1,29 +1,28 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { list_found_connections, read_connection_for_copy } from './discovery.ts';
-import { clear_observed_runtime_tools, record_observed_runtime_tools } from './observed_tools.ts';
+import { expect } from 'vitest';
+import { list_found_connections, read_connection_for_copy } from '../connections/discovery.ts';
+import {
+  clear_observed_runtime_tools,
+  record_observed_runtime_tools,
+} from '../connections/observed_tools.ts';
 
-const dirs: string[] = [];
-function make_home(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'rs-mcp-discovery-'));
-  dirs.push(dir);
-  return dir;
-}
 function put(home: string, rel: string, content: string): void {
   const full = join(home, rel);
   mkdirSync(dirname(full), { recursive: true });
   writeFileSync(full, content, 'utf8');
 }
 
-afterEach(() => {
-  clear_observed_runtime_tools();
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
-});
-
-describe('20-agent MCP discovery and secret safety', () => {
-  it('reads invented MCP config files for all 20 supported agent programs', () => {
+export function check_connection_discovery(): void {
+  const dirs: string[] = [];
+  const make_home = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rs-mcp-discovery-'));
+    dirs.push(dir);
+    return dir;
+  };
+  try {
+    // 1. All 20 supported agent programs with invented files and keys.
     const home = make_home();
     const env = {
       INV_CODEX_TOK: 'INVENTED_CODEX_ENV_101',
@@ -42,7 +41,6 @@ describe('20-agent MCP discovery and secret safety', () => {
       INV_FX_TOK: 'INVENTED_FX_ENV_114',
     };
 
-    // 1. Claude Code: user-wide, project-scoped (merged when identical), headersHelper
     put(
       home,
       '.claude.json',
@@ -79,8 +77,6 @@ describe('20-agent MCP discovery and secret safety', () => {
         },
       }),
     );
-
-    // 2. Codex: TOML + env fields + inline oauth_client_secret stripped
     put(
       home,
       '.codex/config.toml',
@@ -95,8 +91,6 @@ describe('20-agent MCP discovery and secret safety', () => {
         'oauth_client_secret = "INVENTED_CODEX_OAUTH_SECRET"',
       ].join('\n'),
     );
-
-    // 3. Antigravity: serverUrl, unproven var -> elsewhere, authProviderType -> stays
     put(
       home,
       '.gemini/config/mcp_config.json',
@@ -113,26 +107,12 @@ describe('20-agent MCP discovery and secret safety', () => {
         },
       }),
     );
-
-    // 4. OpenCode: JSONC + v2 mcp.servers + {env:VAR}
     put(
       home,
       '.config/opencode/opencode.jsonc',
       `// OpenCode comment
-      {
-        "mcp": {
-          "servers": {
-            "ocServer": {
-              "type": "remote",
-              "url": "https://oc.acme.example/mcp",
-              "headers": { "X-Token": "{env:INV_OC_TOK}" },
-            },
-          },
-        },
-      }`,
+      { "mcp": { "servers": { "ocServer": { "type": "remote", "url": "https://oc.acme.example/mcp", "headers": { "X-Token": "{env:INV_OC_TOK}" }, }, }, } }`,
     );
-
-    // 5. GitHub Copilot: $VAR
     put(
       home,
       '.copilot/mcp-config.json',
@@ -145,22 +125,16 @@ describe('20-agent MCP discovery and secret safety', () => {
         },
       }),
     );
-
-    // 6. Grok Build: TOML
     put(
       home,
       '.grok/config.toml',
       '[mcp_servers.grokSrv]\nurl = "https://grok.acme.example/mcp"\n[mcp_servers.grokSrv.headers]\nAuthorization = "Bearer ${INV_GROK_TOK}"\n',
     );
-
-    // 7. Kilo Code: JSONC
     put(
       home,
       '.config/kilo/kilo.jsonc',
       `/* comment */ { "mcp": { "kiloSrv": { "type": "remote", "url": "https://kilo.acme.example/mcp", "headers": { "X-Key": "{env:INV_KILO_TOK}" } } } }`,
     );
-
-    // 8. Cline: inline oauth dropped -> stays; unproven var -> elsewhere
     put(
       home,
       '.cline/data/settings/cline_mcp_settings.json',
@@ -177,8 +151,6 @@ describe('20-agent MCP discovery and secret safety', () => {
         },
       }),
     );
-
-    // 9. Kimi Code: bearerTokenEnvVar
     put(
       home,
       '.kimi-code/mcp.json',
@@ -188,15 +160,11 @@ describe('20-agent MCP discovery and secret safety', () => {
         },
       }),
     );
-
-    // 10. Qoder: JSONC + qoder_url -> stays
     put(
       home,
       '.qoder/settings.json',
       `// Qoder settings\n{ "mcpServers": { "qoderManaged": { "url": "https://qoder.acme.example/mcp", "qoder_url": true } } }`,
     );
-
-    // 11. Factory Droid: .factory/mcp.json
     put(
       home,
       '.factory/mcp.json',
@@ -209,8 +177,6 @@ describe('20-agent MCP discovery and secret safety', () => {
         },
       }),
     );
-
-    // 12. Muse Code: .config/muse/settings.json
     put(
       home,
       '.config/muse/settings.json',
@@ -223,8 +189,6 @@ describe('20-agent MCP discovery and secret safety', () => {
         },
       }),
     );
-
-    // 13. Oh My Pi: !command never executed -> elsewhere + profile glob
     put(
       home,
       '.omp/agent/mcp.json',
@@ -249,8 +213,6 @@ describe('20-agent MCP discovery and secret safety', () => {
         },
       }),
     );
-
-    // 14. Pi: !command -> elsewhere
     put(
       home,
       '.pi/agent/mcp.json',
@@ -263,22 +225,16 @@ describe('20-agent MCP discovery and secret safety', () => {
         },
       }),
     );
-
-    // 15. Hermes Agent: YAML
     put(
       home,
       '.hermes/config.yaml',
       'mcp_servers:\n  hermesSrv:\n    url: https://hermes.acme.example/mcp\n    headers:\n      Authorization: "Bearer ${env:INV_HERMES_TOK}"\n',
     );
-
-    // 16. Maki: TOML local program (array command)
     put(
       home,
       '.config/maki/mcp.toml',
       '[mcp.makiLocal]\ncommand = ["npx", "-y", "invented-mcp", "--token=INVENTED_ARG_SECRET"]\n',
     );
-
-    // 17. Mistral Vibe: TOML [[mcp_servers]] list + config.d/*.toml
     put(
       home,
       '.vibe/config.toml',
@@ -289,8 +245,6 @@ describe('20-agent MCP discovery and secret safety', () => {
       '.vibe/config.d/extra.toml',
       '[[mcp_servers]]\nname = "vibeExtra"\nurl = "https://vibe2.acme.example/mcp"\n',
     );
-
-    // 18. Letta Code: agents[].mcpServers list
     put(
       home,
       '.letta/settings.json',
@@ -309,8 +263,6 @@ describe('20-agent MCP discovery and secret safety', () => {
         ],
       }),
     );
-
-    // 19. Mastra Code: ~/.mastracode/mcp.json
     put(
       home,
       '.mastracode/mcp.json',
@@ -323,8 +275,6 @@ describe('20-agent MCP discovery and secret safety', () => {
         },
       }),
     );
-
-    // 20. fx: bearer_token_env + header_env
     put(
       home,
       '.fx/mcp.json',
@@ -337,8 +287,6 @@ describe('20-agent MCP discovery and secret safety', () => {
 
     const items = list_found_connections({ account_home: home, environment: env });
     const serialized = JSON.stringify(items);
-
-    // Prove ZERO invented secrets appear anywhere in scan output.
     for (const secret of [
       'INVENTED_CLAUDE_KEY_001',
       'INVENTED_PROJ_KEY_002',
@@ -350,26 +298,15 @@ describe('20-agent MCP discovery and secret safety', () => {
     ]) {
       expect(serialized).not.toContain(secret);
     }
-
-    // All 20 programs detected.
-    const programs = new Set(items.map((i) => i.program));
-    expect(programs.size).toBe(20);
-
-    // Project-scoped servers with identical key merged into one row with both folder names.
-    const proj = items.find((i) => i.name === 'projApi');
-    expect(proj?.projects).toEqual(['garden-site', 'other-app']);
-
-    // Cline oauth dropped -> stays; unproven var -> elsewhere (row shown, never guessed).
+    expect(new Set(items.map((i) => i.program)).size).toBe(20);
+    expect(items.find((i) => i.name === 'projApi')?.projects).toEqual(['garden-site', 'other-app']);
     expect(items.find((i) => i.name === 'clineOauth')?.key_state).toBe('stays');
     expect(items.find((i) => i.name === 'clineVar')?.key_state).toBe('elsewhere');
     expect(items.find((i) => i.name === 'agyUnproven')?.key_state).toBe('elsewhere');
-
-    // Command helpers never executed -> elsewhere.
     expect(items.find((i) => i.name === 'helperSrv')?.key_state).toBe('elsewhere');
     expect(items.find((i) => i.name === 'ompCmd')?.key_state).toBe('elsewhere');
     expect(items.find((i) => i.name === 'piSrv')?.key_state).toBe('elsewhere');
 
-    // Codex env vars resolve ONLY on copy, and fail with missing_env when unset.
     const codexItem = items.find((i) => i.name === 'codexApi')!;
     const copied = read_connection_for_copy(
       { account_home: home, environment: env },
@@ -383,75 +320,71 @@ describe('20-agent MCP discovery and secret safety', () => {
         { name: 'X-Extra', prefix: '', value: 'INVENTED_CODEX_HDR_102' },
       ]);
     }
-    const missing = read_connection_for_copy(
-      { account_home: home, environment: {} },
-      codexItem.id,
-      codexItem.revision,
-    );
-    expect(missing).toEqual({
+    expect(
+      read_connection_for_copy(
+        { account_home: home, environment: {} },
+        codexItem.id,
+        codexItem.revision,
+      ),
+    ).toEqual({
       ok: false,
       code: 'missing_env',
       message: 'Its key is not set on this computer.',
     });
-  });
 
-  it('detects keys in URLs, strips them from scan, and catches changes before copy', () => {
-    const home = make_home();
+    // 2. Keys in URLs stripped from scan and stale revisions rejected before copy.
+    const urlHome = make_home();
     put(
-      home,
+      urlHome,
       '.claude.json',
       JSON.stringify({
         mcpServers: {
-          urlKey: {
-            url: 'https://mcp.secret.example/v1/mcp?token=INVENTED_URL_SECRET_9944',
-          },
+          urlKey: { url: 'https://mcp.secret.example/v1/mcp?token=INVENTED_URL_SECRET_9944' },
         },
       }),
     );
-
-    const items = list_found_connections({ account_home: home, environment: {} });
-    expect(items).toHaveLength(1);
-    const item = items[0]!;
-    expect(item.host).toBe('mcp.secret.example');
-    expect(item.clean_address).toBeNull();
-    expect(item.key_state).toBe('in_address');
-    expect(JSON.stringify(items)).not.toContain('INVENTED_URL_SECRET_9944');
-
-    // Mutate file before copy -> revision mismatch stops copy cleanly.
+    const urlItems = list_found_connections({ account_home: urlHome, environment: {} });
+    expect(urlItems).toHaveLength(1);
+    expect(urlItems[0]!.host).toBe('mcp.secret.example');
+    expect(urlItems[0]!.clean_address).toBeNull();
+    expect(urlItems[0]!.key_state).toBe('in_address');
+    expect(JSON.stringify(urlItems)).not.toContain('INVENTED_URL_SECRET_9944');
     put(
-      home,
+      urlHome,
       '.claude.json',
       JSON.stringify({
         mcpServers: {
-          urlKey: {
-            url: 'https://mcp.secret.example/v1/mcp?token=INVENTED_DIFFERENT_KEY',
-          },
+          urlKey: { url: 'https://mcp.secret.example/v1/mcp?token=INVENTED_DIFFERENT_KEY' },
         },
       }),
     );
     const stale = read_connection_for_copy(
-      { account_home: home, environment: {} },
-      item.id,
-      item.revision,
+      { account_home: urlHome, environment: {} },
+      urlItems[0]!.id,
+      urlItems[0]!.revision,
     );
     expect(stale.ok).toBe(false);
     if (!stale.ok) expect(stale.code).toBe('changed');
-  });
 
-  it('includes observed runtime account tools in Settings but excludes them in setup', () => {
-    const home = make_home();
+    // 3. Observed runtime tools included in Settings, excluded in setup.
+    const rtHome = make_home();
     record_observed_runtime_tools('Claude Code', [
       { program: 'Claude Code', account: 'Claude', name: 'Gmail', kind: 'account_tool' },
     ]);
-    const inSettings = list_found_connections(
-      { account_home: home, environment: {} },
-      { include_runtime_tools: true },
-    );
-    const inSetup = list_found_connections(
-      { account_home: home, environment: {} },
-      { include_runtime_tools: false },
-    );
-    expect(inSettings.some((i) => i.name === 'Gmail' && i.account === 'Claude')).toBe(true);
-    expect(inSetup).toHaveLength(0);
-  });
-});
+    expect(
+      list_found_connections(
+        { account_home: rtHome, environment: {} },
+        { include_runtime_tools: true },
+      ).some((i) => i.name === 'Gmail' && i.account === 'Claude'),
+    ).toBe(true);
+    expect(
+      list_found_connections(
+        { account_home: rtHome, environment: {} },
+        { include_runtime_tools: false },
+      ),
+    ).toHaveLength(0);
+  } finally {
+    clear_observed_runtime_tools();
+    while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+  }
+}

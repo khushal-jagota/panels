@@ -9,20 +9,12 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
+import { expect } from 'vitest';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { ConnectorClient } from '../connector/client.ts';
 import { ConnectorProcess } from '../connector/process.ts';
 import { ConnectionCopyInbox } from '../copy_inbox.ts';
 import { match_known_service } from '../found_routes.ts';
-
-const cleanups: (() => Promise<void>)[] = [];
-
-afterEach(async () => {
-  while (cleanups.length) {
-    await cleanups.pop()!();
-  }
-});
 
 function assert_no_secret_on_disk(dir: string, secrets: readonly string[]): void {
   for (const name of readdirSync(dir)) {
@@ -38,20 +30,16 @@ function assert_no_secret_on_disk(dir: string, secrets: readonly string[]): void
   }
 }
 
-describe('connector custom headers and sealed MCP URLs', () => {
-  it('stores custom headers and sealed URLs encrypted, survives restart and a second key at the same host', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rs-connector-sealed-'));
-    cleanups.push(async () => rmSync(dir, { recursive: true, force: true }));
-
+export async function check_found_connections(): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'rs-connector-sealed-'));
+  const procs: ConnectorProcess[] = [];
+  try {
     const encryption_key = 'invented-vault-passphrase-for-test-only';
     const HOST = 'https://mcp.invented.example';
-
     const make_client = () => {
       const children = new ChildProcesses();
       const proc = new ConnectorProcess(children, () => ({ directory: dir, encryption_key }));
-      cleanups.push(async () => {
-        await proc.stop();
-      });
+      procs.push(proc);
       return { proc, client: new ConnectorClient(proc) };
     };
 
@@ -81,7 +69,6 @@ describe('connector custom headers and sealed MCP URLs', () => {
     const login1 = await client1.connect_with_fields(sealed_svc, {
       'X-Regular-Staff-Sealed-Endpoint': `${HOST}/mcp?api_key=${URL_SECRET_1}`,
     });
-    // Second key at the same host reuses the sealed connector service and gets its own login row.
     const sealed_svc_2 = await client1.mcp_service(`${HOST}/mcp?api_key=${URL_SECRET_2}`, {
       auth: 'headers',
       sealed_endpoint: true,
@@ -94,9 +81,6 @@ describe('connector custom headers and sealed MCP URLs', () => {
 
     await proc1.stop();
 
-    // Inspect the connector's own SQLite store directly:
-    // - custom_mcp.endpoint must hold ONLY the origin (`https://mcp.invented.example/`), NEVER the query/key.
-    // - NO raw file in the connector directory may contain any invented secret in plain text.
     const db_file = readdirSync(dir).find((f) => f.endsWith('.db') || f.endsWith('.sqlite'));
     expect(db_file).toBeTruthy();
     const db = new BetterSqlite3(join(dir, db_file!), { readonly: true });
@@ -113,19 +97,16 @@ describe('connector custom headers and sealed MCP URLs', () => {
 
     // 3. Survives a full connector restart with both keys at the same host.
     const { client: client2 } = make_client();
-    const reloaded1 = await client2.login(login1.id);
-    const reloaded2 = await client2.login(login2.id);
-    const reloadedCustom = await client2.login(custom_login.id);
-    expect(reloaded1).toMatchObject({ service: sealed_svc, status: 'active' });
-    expect(reloaded2).toMatchObject({ service: sealed_svc, status: 'active' });
-    expect(reloadedCustom).toMatchObject({ service: custom_svc, status: 'active' });
-  }, 30_000);
+    expect(await client2.login(login1.id)).toMatchObject({ service: sealed_svc, status: 'active' });
+    expect(await client2.login(login2.id)).toMatchObject({ service: sealed_svc, status: 'active' });
+    expect(await client2.login(custom_login.id)).toMatchObject({
+      service: custom_svc,
+      status: 'active',
+    });
 
-  it('delivers direct copy secrets once via ConnectionCopyInbox and matches catalog services', async () => {
+    // 4. Direct copy inbox is single-use and machine-bound; catalog matching works.
     const inbox = new ConnectionCopyInbox();
     const slot = inbox.open('machine-1', 'srv-1', 'rev-1', 5_000);
-
-    // Wrong machine is rejected.
     expect(
       inbox.deliver('machine-2', {
         copy_token: slot.token,
@@ -139,8 +120,6 @@ describe('connector custom headers and sealed MCP URLs', () => {
         no_auth: false,
       }),
     ).toBe(false);
-
-    // Authenticated machine succeeds once; replay is rejected.
     expect(
       inbox.deliver('machine-1', {
         copy_token: slot.token,
@@ -167,10 +146,12 @@ describe('connector custom headers and sealed MCP URLs', () => {
         no_auth: false,
       }),
     ).toBe(false);
-
     const payload = await slot.wait;
     expect(payload.headers[0]?.value).toBe('INVENTED_DIRECT_KEY');
     expect(match_known_service('linear', 'mcp.linear.app')?.service).toBe('linear');
     expect(match_known_service('github', 'api.githubcopilot.com')?.service).toBe('github');
-  });
-});
+  } finally {
+    for (const proc of procs) await proc.stop().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

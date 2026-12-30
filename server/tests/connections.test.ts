@@ -33,6 +33,8 @@ import { check_shared_sign_in } from '../connections/testing/shared_sign_in.ts';
 import { check_early_renewal } from '../connections/testing/early_renewal.ts';
 import { check_machine_without_home, check_what_travels } from '../connections/testing/replica.ts';
 import { check_connector_borders } from '../connections/testing/connector_borders.ts';
+import { check_found_connections } from '../connections/testing/found_connections.ts';
+import { check_connection_discovery } from '../executor/machine/testing/connection_discovery.ts';
 import { is_listed_read, named_tools } from '../connections/permissions/logic/built_in_scripts.ts';
 import { check_tool_addresses } from '../connections/testing/plain_addresses.ts';
 import { check_request_words } from '../connections/testing/request_words.ts';
@@ -1810,6 +1812,8 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
   const { tools } = await real.tools(ada);
   expect(tools.find(({ tool }) => tool === 'send_email')!.effect).toBe('change');
   await check_connector_borders(process, real.files, { github: MATCHED_TOOLS }, named_tools());
+  check_connection_discovery();
+  await check_found_connections();
   await check_tool_addresses(runtime.child_processes);
   await check_early_renewal();
   await check_sign_in_faults();

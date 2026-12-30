@@ -128,6 +128,7 @@ export function found_connection_routes(options: {
       '/connections/found',
       async (request): Promise<FoundConnectionsResponse> => {
         const include_runtime_tools = request.query.setup !== '1';
+        // Short read: Only registered machine identities are needed to dispatch the lookup.
         const machines = database
           .read(list_machines)
           .filter(
@@ -181,6 +182,7 @@ export function found_connection_routes(options: {
       const id = required_field(request.body, 'id');
       const revision = required_field(request.body, 'revision');
 
+      // Short read: Only the name and identity of the target machine are needed.
       const machine = database.read(list_machines).find((m) => m.machine_id === machine_id);
       if (!machine) throw new PlannerError('not_found', 'This computer is no longer available.');
 
