@@ -28,7 +28,6 @@ import {
 } from './contracts.ts';
 import type {
   ConversationViewItem,
-  ConversationViewRow,
   ConversationViewLens,
   ConversationViewPage,
   ConversationViewSnapshot,
@@ -53,6 +52,7 @@ import {
   ViewBodyChanged,
   ViewBodyRequestInvalid,
   _body,
+  _payload,
   _row_record,
   body_content,
   render_item,
@@ -246,17 +246,16 @@ async function finish_items(
   conversation_id: string,
   items: ConversationViewItem[],
 ): Promise<void> {
-  const body = (item: ConversationViewRow) =>
-    item.body.kind === 'inline'
-      ? item.body.value
-      : runtime.database.read((sql) =>
-          _body(sql, conversation_id, _row_record(sql, conversation_id, item.source_sequence)),
-        );
   if (runtime.database.read((sql) => gets_page_links(sql, runtime.client)))
     for (const item of items) {
       if (item.kind !== 'row' || item.row_kind !== 'agent_message') continue;
       const { sequence } = item.order;
-      const value = body(item);
+      const value =
+        item.body.kind === 'inline'
+          ? item.body.value
+          : runtime.database.read((sql) =>
+              _body(sql, conversation_id, _row_record(sql, conversation_id, sequence)),
+            );
       if (value.kind !== 'agent_message') continue;
       const message = { conversation_id, sequence, pages: item.pages ?? [] };
       const content = pages_as_file_links(message, value.content);
@@ -268,7 +267,11 @@ async function finish_items(
   if (!runtime.manager_links && runtime.client?.kind !== 'ios') {
     for (const item of items) {
       if (item.kind !== 'row' || item.row_kind !== 'manager_created') continue;
-      const value = body(item);
+      const value =
+        item.body.kind === 'inline'
+          ? item.body.value
+          : // Short read: A deferred title needs one event by its conversation and sequence primary key.
+            runtime.database.read((sql) => _payload(sql, conversation_id, item.source_sequence));
       if (value.kind !== 'manager_created') continue;
       // The message renderer reads Markdown. Keep the title literal.
       const title = value.title.replace(/\s+/g, ' ').replace(/[!-/:-@\[-`{-~]/g, '\\$&');
