@@ -1,3 +1,4 @@
+import { SystemNoticeEventPayload } from '../../events.ts';
 import { compress_result, read_payload, save_result } from './tool_results.ts';
 import { is_subagent_id } from '../../../agent_identity/subagents.ts';
 import { TURN_STARTS } from '../../../shared/conversation.ts';
@@ -844,7 +845,10 @@ export class ConversationStore
     options: DeliveredPromptOptions,
   ): readonly StoredConversationEvent[] {
     const prompts = [options.prompt, ...(options.extra_prompts ?? [])];
-    const payloads = options.model_change === null ? prompts : [options.model_change, ...prompts];
+    const change = options.handover
+      ? new SystemNoticeEventPayload({ notice_text: 'Chat handover: ' + options.handover })
+      : options.model_change;
+    const payloads = change === null ? prompts : [change, ...prompts];
     return this.#write((tx) => {
       const written = this.#insert_rows(tx, conversation_id, payloads, {
         lifecycle: options.lifecycle,
@@ -856,6 +860,19 @@ export class ConversationStore
         composed_content_delivered: options.composed_content_delivered ?? true,
         sender_message_ids: prompts.map((prompt) => prompt.sender_message_id),
       });
+      if (options.new_session) {
+        const session = options.new_session;
+        tx.run(
+          'UPDATE conversations SET backend_key=?,account_id=?,vendor_session_cursor=?,composer_catalog=? WHERE conversation_id=?',
+          [
+            session.backend_key,
+            session.account_id,
+            session.vendor_session_cursor,
+            composer_catalog_to_json(session.composer_catalog),
+            conversation_id,
+          ],
+        );
+      }
       if (options.model_change !== null) {
         tx.run('UPDATE conversations SET model=?,reasoning_effort=? WHERE conversation_id=?', [
           options.model_change.model,
