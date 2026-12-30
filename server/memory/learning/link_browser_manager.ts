@@ -407,18 +407,28 @@ async function extract_zip_safely(zip_path: string, destination: string): Promis
   });
 }
 
-async function stop_server_by_pid(server: BrowserServer | null): Promise<void> {
-  if (!server) return;
-  const proc = server.process();
+function kill_server_pid(server: BrowserServer | null, signal: NodeJS.Signals): void {
+  const proc = server?.process();
   const pid = proc?.pid;
-  await Promise.race([server.close().catch(() => {}), sleep(3000)]);
   if (proc && proc.exitCode === null && pid) {
     try {
-      process.kill(pid, 'SIGKILL');
+      process.kill(pid, signal);
     } catch {
       // Already exited.
     }
   }
+}
+
+async function stop_server_by_pid(server: BrowserServer | null, fast = false): Promise<void> {
+  if (!server) return;
+  if (fast) {
+    kill_server_pid(server, 'SIGTERM');
+    await Promise.race([server.close().catch(() => {}), sleep(300)]);
+    kill_server_pid(server, 'SIGKILL');
+    return;
+  }
+  await Promise.race([server.close().catch(() => {}), sleep(1500)]);
+  kill_server_pid(server, 'SIGKILL');
 }
 
 /**
@@ -586,6 +596,23 @@ export async function probe_browser_candidate(
 
   let server: BrowserServer | null = null;
   let browser: Browser | null = null;
+  const limit_signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+  const deadline_hit = new Promise<'deadline'>((resolve_hit) => {
+    if (limit_signal.aborted) {
+      resolve_hit('deadline');
+      return;
+    }
+    limit_signal.addEventListener(
+      'abort',
+      () => {
+        kill_server_pid(server, 'SIGKILL');
+        resolve_hit('deadline');
+      },
+      { once: true },
+    );
+  });
+  const until_abort = <T>(work: Promise<T>): Promise<T | 'deadline'> =>
+    limit_signal.aborted ? Promise.resolve('deadline') : Promise.race([work, deadline_hit]);
 
   try {
     const { chromium } = await import('playwright-core');
@@ -597,7 +624,7 @@ export async function probe_browser_candidate(
       PATH: options.path_env ?? process.env.PATH ?? '',
     };
     try {
-      server = await chromium.launchServer({
+      const launch_promise = chromium.launchServer({
         headless: true,
         chromiumSandbox: true,
         host: '127.0.0.1',
@@ -606,7 +633,17 @@ export async function probe_browser_candidate(
         args: ISOLATED_BROWSER_ARGS,
         timeout: PROBE_TIMEOUT_MS,
       });
+      void launch_promise.then(
+        (late_server) => {
+          if (limit_signal.aborted && !server) void stop_server_by_pid(late_server, true);
+        },
+        () => {},
+      );
+      const launched = await until_abort(launch_promise);
+      if (launched === 'deadline') return { ok: false, reason: 'browser probe timed out' };
+      server = launched;
     } catch (error) {
+      if (limit_signal.aborted) return { ok: false, reason: 'browser probe timed out' };
       return diagnose_launch_failure(candidate.resolved_path, error, platform, options);
     }
 
@@ -622,24 +659,49 @@ export async function probe_browser_candidate(
       return { ok: false, reason: 'rejected: browser started without sandbox', cmdline };
     }
 
-    browser = await chromium.connect(ws_endpoint, { timeout: PROBE_TIMEOUT_MS });
-    const context = await browser.newContext({
-      serviceWorkers: 'block',
-      acceptDownloads: false,
-      javaScriptEnabled: true,
-      userAgent: GENERAL_USER_AGENT,
-      bypassCSP: false,
-    });
-    await context.routeWebSocket('**/*', (ws) => {
-      void ws.close({ code: 1008, reason: 'blocked' }).catch(() => {});
-    });
-    const page = await context.newPage();
-    await context.route('**/*', async (route) => {
-      if (route.request().url() === 'http://probe.example.test/check') {
-        await route.fulfill({
-          status: 200,
-          headers: { 'content-type': 'text/html; charset=utf-8' },
-          body: `<!doctype html><html><body>
+    const connected = await until_abort(
+      chromium.connect(ws_endpoint, { timeout: PROBE_TIMEOUT_MS }),
+    );
+    if (connected === 'deadline') {
+      return { ok: false, reason: 'browser probe timed out', cmdline, ws_endpoint };
+    }
+    browser = connected;
+
+    const context = await until_abort(
+      browser.newContext({
+        serviceWorkers: 'block',
+        acceptDownloads: false,
+        javaScriptEnabled: true,
+        userAgent: GENERAL_USER_AGENT,
+        bypassCSP: false,
+      }),
+    );
+    if (context === 'deadline') {
+      return { ok: false, reason: 'browser probe timed out', cmdline, ws_endpoint };
+    }
+    const ws_routed = await until_abort(
+      context.routeWebSocket('**/*', (ws) => {
+        void ws.close({ code: 1008, reason: 'blocked' }).catch(() => {});
+      }),
+    );
+    if (ws_routed === 'deadline') {
+      return { ok: false, reason: 'browser probe timed out', cmdline, ws_endpoint };
+    }
+    const page = await until_abort(context.newPage());
+    if (page === 'deadline') {
+      return { ok: false, reason: 'browser probe timed out', cmdline, ws_endpoint };
+    }
+    const routed = await until_abort(
+      context.route('**/*', async (route) => {
+        if (limit_signal.aborted) {
+          await route.abort('blockedbyclient');
+          return;
+        }
+        if (route.request().url() === 'http://probe.example.test/check') {
+          await route.fulfill({
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+            body: `<!doctype html><html><body>
             <div id="out"></div>
             <img src="http://127.0.0.1:${probe_port}/img.png" />
             <script>
@@ -651,17 +713,29 @@ export async function probe_browser_candidate(
               })();
             </script>
           </body></html>`,
-        });
-        return;
-      }
-      await route.abort('blockedbyclient');
-    });
+          });
+          return;
+        }
+        await route.abort('blockedbyclient');
+      }),
+    );
+    if (routed === 'deadline') {
+      return { ok: false, reason: 'browser probe timed out', cmdline, ws_endpoint };
+    }
 
-    await page.goto('http://probe.example.test/check', {
-      waitUntil: 'networkidle',
-      timeout: PROBE_TIMEOUT_MS,
-    });
-    const text = await page.textContent('#out').catch(() => '');
+    const navigated = await until_abort(
+      page.goto('http://probe.example.test/check', {
+        waitUntil: 'networkidle',
+        timeout: PROBE_TIMEOUT_MS,
+      }),
+    );
+    if (navigated === 'deadline') {
+      return { ok: false, reason: 'browser probe timed out', cmdline, ws_endpoint };
+    }
+    const text = await until_abort(page.textContent('#out').catch(() => ''));
+    if (text === 'deadline') {
+      return { ok: false, reason: 'browser probe timed out', cmdline, ws_endpoint };
+    }
     if (direct_arrivals > 0) {
       return {
         ok: false,
@@ -680,10 +754,13 @@ export async function probe_browser_candidate(
     }
     return { ok: true, reason: 'ok', cmdline, ws_endpoint };
   } catch (error) {
+    if (limit_signal.aborted) return { ok: false, reason: 'browser probe timed out' };
     return diagnose_launch_failure(candidate.resolved_path, error, platform, options);
   } finally {
-    await browser?.close().catch(() => {});
-    await stop_server_by_pid(server);
+    if (!limit_signal.aborted && browser) {
+      await Promise.race([browser.close().catch(() => {}), sleep(500)]);
+    }
+    await stop_server_by_pid(server, limit_signal.aborted);
     await new Promise<void>((r) => listener.close(() => r()));
     await rm(empty_home, { recursive: true, force: true });
   }
