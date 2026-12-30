@@ -131,3 +131,9 @@ describe("the frame's history after it reaches a page of another site", () => {
     expect(nextFrameState(EMPTY_FRAME_STATE, { readable: false }).canGoBack).toBe(false);
   });
 });
+
+it("forwards Option Shift S from the preview even when the keyboard produces a symbol", () => {
+  const key = { code: "KeyS", key: "Í", altKey: true, ctrlKey: false, shiftKey: true, metaKey: false, defaultPrevented: false };
+  expect(viewerKeyAction(key, false, false)).toBe("page");
+  expect(viewerKeyAction({ ...key, shiftKey: false }, false, false)).toBeNull();
+});

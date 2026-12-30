@@ -341,6 +341,42 @@ describe('the ledger', () => {
     return posted;
   }
 
+  it('routes a capture and its note to one Worker without marking the thread read', async () => {
+    const { answerCapture, captureWorkers } = await import('../src/lib/capture/send');
+    const { attachmentUploadAdapter } = await import('../src/lib/conversation/attachmentUploads/adapter');
+    const { sentMessageLedgerFor } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
+    const row = { id: 'target', title: 'Sales', conversation_id: 'c' } as import('../src/lib/navigation/presentation').NavigationTicket;
+    const worker = captureWorkers([row], null)[0];
+    const ledger = sentMessageLedgerFor({ kind: 'ticket', id: row.id });
+    const service = uploadService(async id => service.status(id));
+    const reserve = vi.spyOn(attachmentUploadAdapter, 'reserve').mockImplementation(service.reserve);
+    vi.spyOn(attachmentUploadAdapter, 'transfer').mockImplementation(service.transfer);
+    const send = vi.fn(async () => ({ fate: 'accepted' as const, conversation_id: 'c' }));
+    const stop = ledger.useTransport(send);
+    try {
+      const result = await answerCapture({ kind: 'send', send: { worker, png: 'data:image/png;base64,AQID', note: 'Check the total' } }, [row], null);
+      expect(result).toEqual({ status: 'sent' });
+      expect(reserve.mock.calls[0][0]).toEqual({ kind: 'ticket', id: row.id, expected_conversation_id: 'c' });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({
+        conversation_id: 'c', owner_read_through_sequence: 0,
+        content: [{ piece: 'text', text: 'Check the total' }, expect.objectContaining({ piece: 'attachment_upload', upload_id: 'u1' })]
+      }));
+    } finally { stop(); }
+  });
+
+  it('starts a locally cropped picture once the send is saved', async () => {
+    const service = uploadService(async id => service.status(id));
+    const ledger = new SentMessageLedger('capture', null, service);
+    const posted = sending(ledger);
+    const picture = upload(1, { phase: 'local' });
+    expect(service.reserve).not.toHaveBeenCalled();
+    await ledger.add(message({ kind: 'waiting' }, { uploads: [picture] }));
+    await vi.waitFor(() => expect(posted).toEqual(['m']));
+    expect(service.reserve).toHaveBeenCalledTimes(1);
+    expect(service.transfer).toHaveBeenCalledTimes(1);
+  });
+
   it('sends every screen\'s messages in one line: a file on its way keeps its place, a paused message steps aside', async () => {
     let finish!: () => void;
     const service = uploadService(async id => { await new Promise<void>(resolve => { finish = resolve; }); return (await service.status(id)); });

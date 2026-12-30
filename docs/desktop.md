@@ -180,6 +180,16 @@ When the person changes to a different server, no draft, message or decision for
 
 ## Mac behavior
 
+### Show a Worker
+
+Bridge 9 adds optional Preview capture and the capture shortcut. Older shells can still use the screens. In Regular Staff, the Add menu and Option + Shift + S take the visible Preview with Electron. The preload requires a trusted press or a native shortcut. The main process checks the focused window, frame and rectangle. This path needs no Screen Recording permission.
+
+Outside Regular Staff, Option + Shift + S uses the front window on macOS. The first use can prompt for Screen Recording. In the Regular Staff menu, turn off **Use ⌥⇧S in Other Apps** to return the shortcut to Google Sheets or another app. A shortcut already taken by another app leaves the switch off.
+
+The packaged helper reads the front process and the first visible layer-zero window for that process. Electron lists window thumbnails. Only the matching window ID can enter the panel. If the front window changes during capture, the app discards the result. A separate local page at `panels://capture/` has only two calls, for the selection source and the send. It cannot change the server. Closing or navigating the main window closes the panel. The panel sends only on request, to a Worker and conversation still present in the same home. An uncertain result tells the User to check the conversation before sending again.
+
+### App and installation
+
 The app uses the same Regular Staff app icon as the iPhone and the web. `scripts/app-icons/make_app_icons.py` makes every icon file from one master picture in that folder. For the Mac it compiles the square picture as an Icon Composer file with Apple's actool, so macOS 26 and later cut the rounded shape themselves at every size. An icon that came only as a pre-shaped icns got a grey plate at 16 and 32 px. The compiled catalog also holds flat images for earlier macOS, and actool writes a fallback icns. The signed bundle supplies the icon and the Regular Staff name to macOS.
 
 The release publishes identical copies as `Regular-Staff.dmg` and `Panels-mac-arm64.dmg`. The signed, notarized DMG offers `Regular Staff.app` for the usual drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
