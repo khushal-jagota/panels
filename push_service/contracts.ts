@@ -8,6 +8,8 @@ export interface AppleRequest {
   payload: string;
   /** Proofs go to tokens that nobody proved yet, so they stay away from the messages. */
   proof?: true;
+  /** Who asked for this proof. The sender keeps a hash for at most one hour if Apple refuses it. */
+  networks?: Networks;
 }
 export interface AppleAnswer {
   /** Zero means that Apple gave no answer. */
@@ -38,6 +40,8 @@ export interface Services {
   /** The secret that makes the proofs. */
   proof_key: string | undefined;
   send(request: AppleRequest): Promise<AppleAnswer>;
+  /** Seconds that a proof for these networks must wait. */
+  proof_wait(networks: Networks): Promise<number>;
   health(): Promise<HealthState>;
   /** False when one of these networks made too many of these requests in the last minute. */
   permits(requests: 'all' | 'passes', networks: Networks): Promise<boolean>;

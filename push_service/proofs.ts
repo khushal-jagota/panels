@@ -8,6 +8,7 @@ import {
   bad_request,
   bytes_of,
   count_today,
+  refused_today,
   exact_fields,
   hash_of,
   hex_of,
@@ -18,7 +19,7 @@ import {
   unavailable,
 } from './common.ts';
 import { APP_TOPIC } from './topics.ts';
-import type { AppleAnswer, Services } from './contracts.ts';
+import type { AppleAnswer, Networks, Services } from './contracts.ts';
 
 /** For all phones together. A question that Apple does not take counts here too. */
 const ALL_PROOFS_PER_DAY = 10_000;
@@ -48,6 +49,7 @@ export async function send_proof(
   request: Request,
   services: Services,
   now: number,
+  networks: Networks,
 ): Promise<Response> {
   const token = exact_fields(await json_body(request), ['token'])?.token;
   if (typeof token !== 'string' || !APPLE_TOKEN.test(token)) return bad_request();
@@ -58,7 +60,13 @@ export async function send_proof(
   );
   const subject = `proof:${await hash_of(token)}`;
   const all = { subject: 'all proofs', most: ALL_PROOFS_PER_DAY };
-  const refused = await count_today(services.database, now, all, { subject, most: PROOFS_PER_DAY });
+  const own = { subject, most: PROOFS_PER_DAY };
+  // A proof that must wait counts nowhere, so the front asks the sender first.
+  const full = await refused_today(services.database, now, all, own);
+  if (full) return full;
+  const wait = await services.proof_wait(networks);
+  if (wait) return unavailable(wait);
+  const refused = await count_today(services.database, now, all, own);
   if (refused) return refused;
   let result: AppleAnswer;
   try {
@@ -76,6 +84,7 @@ export async function send_proof(
         proof: hex_of(signed),
       }),
       proof: true,
+      networks,
     });
   } catch {
     // The sender stopped in the middle, so the phone can still get it.

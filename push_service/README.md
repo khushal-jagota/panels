@@ -7,7 +7,7 @@ It is not live yet. It is separate from the website and from the list of package
 - **The front** is a Cloudflare Worker with one D1 database. `proofs.ts` sends the proof that a phone needs for a pass. `passes.ts` keeps which address leads to which Apple token. `sending.ts` turns a request of a home into a request to Apple.
 - **The sender** (`sender.ts`) is one Node process in a Cloudflare Container. Only the front can reach it. It holds the connections to Apple and has the key in memory. `host.ts` starts it.
 
-It keeps no messages, names, home addresses or network addresses. Addresses and phone keys are stored as hashes. A daily job at 00:05 UTC deletes the counts of earlier days and each pass that nobody used or renewed for 90 days. The restore history of D1 (Time Travel) can hold deleted rows for 30 days on the paid plan, and nobody can turn it off.
+It keeps no messages, names, home addresses or network addresses. If Apple refuses a proof, a hash of the network address that asked stays in memory for at most one hour. It is never in the log or the database. Addresses and phone keys are stored as hashes. A daily job at 00:05 UTC deletes the counts of earlier days and each pass that nobody used or renewed for 90 days. The restore history of D1 (Time Travel) can hold deleted rows for 30 days on the paid plan, and nobody can turn it off.
 
 ## Requests
 
@@ -21,6 +21,8 @@ Each answer is JSON with a `code`. Times to wait (`retry_after`) are in seconds.
 The proof is one fixed secret for each alert token, made from the secret `PROOF_KEY`. The service stores nothing about it. A new pass, and a pass with a new alert token, needs it. A renewal does not.
 
 One phone is one proven alert token. The tokens of its cards never count for that. In one day, a phone can get 500 alerts, 50 card starts, 500 card updates and ends, and 50 more ends. A send that Apple does not take because of a fault does not count for the phone. A phone can have ten passes. A new one closes the pass with the oldest renewal. It can make 50 new passes and 200 renewals a day. An alert token can get five proofs a day.
+
+The service asks Apple for fewer proofs after refusals. After three in an hour, a network address can ask once in ten minutes. A wide IPv6 network (/48) can ask once a minute after 30. After 20 refusals of all networks in ten minutes, Apple gets at most ten proofs a minute. If Apple closes the connection for proofs, it opens again after one second, and then after twice the time, up to five minutes. A proof that must wait gets `unavailable` with `retry_after` and counts nowhere. Messages and cards never wait for this. The numbers are in `sender.ts`.
 
 Ten proofs can be on their way to Apple at the same time, on their own connection.
 
