@@ -1,3 +1,4 @@
+import { sidebarHasKeys } from "./keyboard/sidebar";
 export const RAIL_MIN_WIDTH = 232;
 export const RAIL_MAX_WIDTH = 520;
 export const RAIL_DEFAULT_WIDTH = "clamp(17rem, 22vw, 20rem)";
@@ -138,7 +139,7 @@ export function createRailPreviewInput(show: (target: HTMLElement, immediate: bo
     focus(event: FocusEvent) {
       const focused = event.target as HTMLElement | null;
       const target = focused?.matches ? focused : event.currentTarget as HTMLElement;
-      if (!pointerPressed && target.matches(":focus-visible")) { held = false; show(target, true); }
+      if (!pointerPressed && !sidebarHasKeys() && target.matches(":focus-visible")) { held = false; show(target, true); }
     },
     down(event: PointerEvent) {
       cancel();

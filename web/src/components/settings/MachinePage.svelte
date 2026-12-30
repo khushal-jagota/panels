@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
   /* This page names what it removed, and the list says so once after it returns there. */
   let removedName = $state<string | null>(null);
@@ -58,7 +59,7 @@
   $effect(() => {
     if (!name || removal.data?.machine !== null) return;
     removedName = name;
-    location.hash = settingsHref("machines");
+    visit(settingsHref("machines"));
   });
 
   async function send(path: "remove" | "gone") {

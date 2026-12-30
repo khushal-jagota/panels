@@ -162,7 +162,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     };
     requestAnimationFrame(tick);
   });
-  await page.keyboard.press('s');
+  await page.keyboard.press('ArrowRight');
   await expect(title).toHaveText(next.title);
   await expect(first.locator('[data-accept]')).toBeVisible();
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
@@ -252,7 +252,7 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     requestAnimationFrame(tick);
   });
   try {
-    await page.keyboard.press('s');
+    await page.keyboard.press('ArrowRight');
     await expect(reviewFront(page).locator('[data-review-return]')).toBeVisible();
     await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
   } finally {
@@ -493,7 +493,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await settleAnimations(page);
   await captureSuccess(page, 'late-parts-4-replied.png');
   // The question is the top part now. The key does not approve the proposal below it.
-  await expect(front.locator('.review-keys')).not.toContainText('send back');
+  await expect(front.locator('.review-keys')).not.toContainText('decide');
   await page.keyboard.press('ControlOrMeta+Enter');
   await expect(page.locator('[data-ceiling-picker-choice]:visible')).toHaveCount(0);
   await question.locator('[data-review-ask-choice="Composer"]').click();
@@ -503,7 +503,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await expect(question).toHaveCount(0);
   await expect(page.locator('[data-deck-part][data-deck-leaving]')).toHaveCount(0);
   await expect(accept).toBeVisible();
-  await expect(front.locator('.review-keys')).toContainText('send back');
+  await expect(front.locator('.review-keys')).toContainText('decide');
 
   // A form in a late proposal gives its answer to the decision, while a message still stands above it.
   const form = await reviewTicket(server, String(project.id), 'Late form');
@@ -512,7 +512,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   await page.locator('[data-stage-top-line] [data-skip]').click();
   await expect(front.locator(`[data-ticket-id="${form}"]`)).toBeVisible();
   await expect(message.locator('[data-review-mark-read]')).toBeEnabled();
-  await proposeAsWorker(server, form, '<form data-answers><button name="Layout" value="Tabs">Tabs</button> <button name="Layout" value="Cards">Cards</button></form>');
+  await proposeAsWorker(server, form, '<form data-answers><button name="Layout" value="Tabs">Tabs</button> <button name="Layout" value="Cards">Cards</button> <input name="Reason" aria-label="Reason"></form>');
   await front.frameLocator('iframe.sp-frame').getByRole('button', { name: 'Cards' }).click();
   const answers = front.locator('.chat-attachments [data-answers-tile]');
   await expect(answers).toHaveText(/Layout\s*Cards/);
@@ -524,12 +524,28 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   expect((await accept.boundingBox())!.y).toBeGreaterThan((await message.boundingBox())!.y);
   await captureSuccess(page, 'late-parts-5-form.png');
   const decided = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes(`/api/tickets/${form}/decision-operations/`));
-  await accept.click();
-  await page.locator('[data-ceiling-picker-choice="needs_implementation"]:visible').click();
-  await page.locator('[data-scope-holder="owner"]:visible').click();
+  // Risk: a person presses ⌘↩ in a field to send the answers, and that approves the proposal.
+  await message.locator('[data-review-mark-read]').click();
+  await expect(message).toHaveCount(0);
+  const decisions: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('/decision-operations/')) decisions.push(request.url()); });
+  const reason = front.frameLocator('iframe.sp-frame').getByLabel('Reason');
+  // The page takes back a focus that a script gave, so each press starts with a click.
+  await reason.click();
+  await page.keyboard.type('Less to read');
+  await page.keyboard.press('ControlOrMeta+Shift+Enter');
+  await expect(front.locator('[data-send-back]')).toBeFocused();
+  await reason.click();
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(accept).toBeFocused();
+  await settleAnimations(page);
+  expect(decisions).toEqual([]);
+  await page.keyboard.press('ControlOrMeta+Enter');
   const decision = await decided;
   expect((await decision.json()).receipt.outcome).toBe('applied');
-  expect(await (await page.request.get(decision.url())).text()).toContain('- Layout: Cards');
+  const saved = await (await page.request.get(decision.url())).text();
+  expect(saved).toContain('- Layout: Cards');
+  expect(saved).toContain('- Reason: Less to read');
 });
 
 test('a pasted proposal note keeps the artifact decisions at the bottom', async ({ railServer, newContext }) => {

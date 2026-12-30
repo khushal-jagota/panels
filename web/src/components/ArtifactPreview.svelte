@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import FileBar from "../components/FileBar.svelte";
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
@@ -30,6 +31,7 @@
   import type { SendOwner } from "../lib/conversation/ownerSend";
   import { conversationOf, fileOwner, type AnsweredMessage } from "../lib/sendAnswers";
   import { watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
+  import { sendCardKey } from "../lib/keyboard/pageBox";
   import PageReply from "./PageReply.svelte";
   import { offerAnswers } from "../lib/replyAnswers.svelte";
 
@@ -145,7 +147,7 @@
     if (file && history) history.follow(file);
     // A link to the page under the viewer moves nothing, so the viewer only goes away.
     else if (parseShellDestination(hash).hash === window.location.hash) onClose();
-    else window.location.hash = hash;
+    else visit(hash);
   }
 
   function registerFrame(element: HTMLIFrameElement): () => void {
@@ -175,10 +177,10 @@
       key: (action, event) => {
         // Escape and the app's ⌘ keys belong to the page under the viewer, which knows whether
         // the conversation is open over it. A key pressed inside the frame never reaches it.
-        if (action === "page") window.dispatchEvent(new KeyboardEvent("keydown", {
+        if (action === "page") sendCardKey(() => window.dispatchEvent(new KeyboardEvent("keydown", {
           key: event.key, code: event.code, repeat: event.repeat, metaKey: event.metaKey, ctrlKey: event.ctrlKey,
           altKey: event.altKey, shiftKey: event.shiftKey, bubbles: true, cancelable: true
-        }));
+        })));
         else if (action === "back") back();
         else forward();
       }

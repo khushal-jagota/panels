@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   import { floatingPanel } from "../../lib/floatingPanel";
   import { messageDraftKey, textDraft } from "../../lib/conversation/composerDraft";
   import { linkLabels } from "../../lib/markdownLinks";
@@ -21,7 +22,7 @@
     const draft = textDraft(messageDraftKey({ kind: "manager", id: managerId }));
     // Words that the person did not send yet stay in front.
     if (!draft.text.includes(REQUEST)) draft.text = [draft.text.trimEnd(), REQUEST].filter(Boolean).join("\n\n");
-    window.location.hash = workspaceAddress({ kind: "manager", id: managerId, page: "conversation" });
+    visit(workspaceAddress({ kind: "manager", id: managerId, page: "conversation" }));
   }
   function close(): void { open = false; card?.focus({ preventScroll: true }); }
   function key(event: KeyboardEvent): void {

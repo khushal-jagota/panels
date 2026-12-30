@@ -105,11 +105,23 @@
   let decisionRow = $state<HTMLElement | null>(null);
   // Enter in the note cannot know which decision is meant, so it shows the choices: the focus
   // ring breathes once around each decision button that can be used, then leaves.
+  // So the focus goes to the two buttons: the arrows choose, and Enter does it. Without a note
+  // there is one meaning, which the keyboard layer has.
   function flashDecisions(): void {
-    if (!decisionRow) return;
-    decisionRow.classList.remove("flash");
-    void decisionRow.offsetWidth;
-    decisionRow.classList.add("flash");
+    const empty = !note.text.trim() && !hasAttachments;
+    ((empty ? decisionRow?.querySelector<HTMLButtonElement>("[data-accept]:not(:disabled)") : null)
+      ?? decisionRow?.querySelector<HTMLButtonElement>("[data-send-back]:not(:disabled)")
+      ?? decisionRow?.querySelector<HTMLButtonElement>("[data-accept]:not(:disabled)"))?.focus();
+  }
+  let choosing = $state<"sendBack" | "approve" | null>(null);
+  function chosen(event: FocusEvent): void {
+    const button = event.target as HTMLElement;
+    choosing = button.matches("[data-send-back]") ? "sendBack" : button.matches("[data-accept]") ? "approve" : null;
+  }
+  /** While the keys choose, the pointer moves the same choice, as in a menu. */
+  function pointed(event: PointerEvent): void {
+    const button = choosing ? (event.target as HTMLElement).closest<HTMLButtonElement>("[data-send-back], [data-accept]") : null;
+    if (button && !button.disabled && button !== document.activeElement && !scopePicker?.expanded) button.focus({ preventScroll: true });
   }
   let note = $derived(proposalNote(ticketId, proposal));
   const answersScope = $derived(proposalAnswers(ticketId, proposal));
@@ -218,6 +230,10 @@
     if (approvesDirectly) {
       originalPlan=plan;
       void sendApproval({ holder, ...(finalApproval ? {} : { ceiling:"done" }) });
+    } else if (choosing && event instanceof MouseEvent && event.detail === 0 && nextCeiling && (plan?.[nextCeiling] ?? holder)) {
+      // Enter on the choice keeps the plan of the Ticket. ↓ opens the list to change it.
+      originalPlan=plan;
+      void sendApproval({ holder: plan?.[nextCeiling] ?? holder, ceiling: nextCeiling });
     } else if (scopePicker?.expanded) scopePicker.close();
     else openApproval(button);
   }
@@ -274,7 +290,8 @@
   </div>
   <div class="actions" data-made={made ? "" : undefined}>
     {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
-    <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="decision" class:choosing={choosing !== null} data-decision-row bind:this={decisionRow} onfocusin={chosen} onfocusout={() => { choosing = null; }} onpointermove={pointed}>
       {#if ended}
         <Button variant="secondary" data-review-leave-ended onclick={ended.leave}>{ended.label}</Button>
       {:else if made}
@@ -341,6 +358,9 @@
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
   .decision :global(.button:is([data-accept], [data-send-back]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   .decision :global(.button:is([data-accept], [data-send-back]):hover:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
+  /* The one that Enter does wears the same blue as a hover, and only one is blue at a time. */
+  .decision.choosing :global(.button:is([data-accept], [data-send-back]):not(:focus):hover:not(:disabled)) { background:var(--button-secondary-fill); color:var(--tone-primary); }
+  .decision.choosing :global(.button:is([data-accept], [data-send-back]):focus:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); outline:0; }
   .decision-earlier { grid-column:1 / -1; margin-top:var(--space-5); }
   .decision-line { grid-column:1 / -1; margin:var(--space-3) 0 0; text-align:right; font-size:var(--type-small); line-height:18px; color:var(--tone-secondary); }
   .decision-line b, .decision-made b { font-weight:500; color:var(--tone-primary); }

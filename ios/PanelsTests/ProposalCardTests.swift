@@ -104,6 +104,20 @@ final class ProposalCardTests: XCTestCase {
                        [true, true, true, false, false, false, false])
     }
 
+    /// A held press can outlast a timer. Only the latest height counts when the finger lifts.
+    @MainActor func testCardKeepsItsPlaceUntilRelease() {
+        let frame = SealedFrame(page: SealedPage(baseCSS: "", script: ""), home: URL(string: "https://panels.test")!)
+        frame.hear(.height(260))
+        frame.touch(true)
+        frame.hear(.height(120))
+        frame.hear(.height(170))
+        XCTAssertEqual(frame.placeHeight, 260)
+        frame.touch(false)
+        XCTAssertEqual(frame.placeHeight, 170)
+        frame.hear(.height(100))
+        XCTAssertEqual(frame.placeHeight, 100)
+    }
+
     /// Risk: HTML of an agent presses a button that its page did not save, or one with other words.
     func testAPressInHTMLNeedsTheSavedNameAndWords() {
         func press(_ name: Any, _ words: String) -> String? {

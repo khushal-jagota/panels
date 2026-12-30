@@ -17,6 +17,7 @@ struct SealedHTMLView<Instead: View>: View {
     /// The web view stands in the full screen until that has closed.
     @State private var inFull = false
     @State private var wait = FileWait()
+    @Environment(\.conversationRowViewport) private var row
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
     @Environment(\.inReviewCard) private var inCard
@@ -68,7 +69,7 @@ struct SealedHTMLView<Instead: View>: View {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 8) {
                     if let leftOut = frame.leftOut { LeftOutLine(leftOut: leftOut) }
-                    if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touchBegan)
+                    if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touch)
                         .onAppear { frame.showPictures(at: 0) } }
                 }
                     .padding(.horizontal, 16)
@@ -109,8 +110,10 @@ struct SealedHTMLView<Instead: View>: View {
     }
 
     private var page: some View {
-        Group {
-            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull && !frame.isAsleep && isHere, wakes: frame.wakes, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touchBegan) }
+        let height = frame.placeHeight
+        let _ = row?.page(frame, takes: height)
+        return Group {
+            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull && !frame.isAsleep && isHere, wakes: frame.wakes, height: height, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touch) }
             else { Color.clear }
         }
         .onGeometryChange(for: CGRect.self) { proxy in
@@ -121,7 +124,8 @@ struct SealedHTMLView<Instead: View>: View {
         }
         .opacity(frame.isShown ? 1 : 0)
         .overlay { if !frame.isShown { LiveHTMLSkeleton().accessibilityElement().accessibilityLabel("Loading \(title)") } }
-        .frame(height: frame.placeHeight)
+        .frame(height: height)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ConversationRowViewport.space)).maxY } action: { row?.size(frame, anchorAt: $0) }
         .fileWait($wait, place: frame.webView == nil && !frame.isPart ? wait.place : nil, name: title) { wait.readAgain() }
         .background { if inCard && !inStrip { swipeRegion } }
         .overlay(alignment: .bottom) {
@@ -197,9 +201,16 @@ class ReadingPlaceView: UIView {
         return above is UICollectionView ? nil : above as? UIScrollView
     }
 
+    var isAboveReader: Bool {
+        guard let scroll else { return false }
+        return convert(bounds, to: scroll).maxY <= scroll.contentOffset.y + scroll.adjustedContentInset.top
+    }
+
     /// iOS moves the scroll itself when the content gets shorter near its end, so the old place counts.
-    func noteReadingPlace(next: CGFloat) {
-        if next != bounds.height { before = scroll.map { (bounds.height, $0.contentOffset.y) } }
+    func noteReadingPlace(next: CGFloat, whole: Bool = false) {
+        guard next != bounds.height, let scroll else { return }
+        if whole, !isAboveReader { return }
+        before = (bounds.height, scroll.contentOffset.y)
     }
 
     override func layoutSubviews() {
@@ -224,7 +235,7 @@ private struct SealedWebHost: UIViewRepresentable {
     var isShown = true
     /// The HTML scrolls in its place on a page.
     var isWindow = false
-    let touched: () -> Void
+    let touched: (Bool) -> Void
 
     func makeUIView(context: Context) -> Host { Host(touched) }
     func updateUIView(_ view: Host, context: Context) {
@@ -232,8 +243,8 @@ private struct SealedWebHost: UIViewRepresentable {
             view.subviews.forEach { $0.removeFromSuperview() }
             view.addSubview(web)
         }
+        if isShown, let height, view.height != height { view.noteReadingPlace(next: height, whole: view.isShown) }
         view.height = height
-        if isShown, !view.isShown, let height { view.noteReadingPlace(next: height) }
         view.isShown = isShown
         view.fades = fades
         view.passesOn.isEnabled = isWindow
@@ -247,11 +258,11 @@ private struct SealedWebHost: UIViewRepresentable {
         let passesOn = PassesOnDrag()
         private let fade = CAGradientLayer()
 
-        init(_ touched: @escaping () -> Void) {
+        init(_ touched: @escaping (Bool) -> Void) {
             super.init(frame: .zero)
             clipsToBounds = true
             fade.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
-            addGestureRecognizer(TouchDown(touched))
+            addGestureRecognizer(PageTouch(touched))
             addGestureRecognizer(passesOn)
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -296,14 +307,21 @@ private struct SealedWebHost: UIViewRepresentable {
         }
     }
 
-    private final class TouchDown: UIGestureRecognizer {
-        private let touched: () -> Void
-        init(_ touched: @escaping () -> Void) {
+    private final class PageTouch: UIGestureRecognizer {
+        private let touched: (Bool) -> Void
+        init(_ touched: @escaping (Bool) -> Void) {
             self.touched = touched
             super.init(target: nil, action: nil)
             cancelsTouchesInView = false
+            delaysTouchesEnded = false
         }
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { touched(); state = .failed }
+        override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { touched(true) }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            if numberOfTouches <= touches.count { state = .failed }
+        }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+        override func reset() { super.reset(); touched(false) }
     }
 }
 

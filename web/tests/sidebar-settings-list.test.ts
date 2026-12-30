@@ -2,7 +2,7 @@
 import { createRawSnippet, flushSync, mount, unmount } from "svelte";
 import { expect, it } from "vitest";
 import StageBottomCard from "../src/components/stage/StageBottomCard.svelte";
-import { rememberPlace } from "../src/lib/settings/returnPlace";
+import { rememberPlace } from "../src/lib/pageMove/returnPlace";
 
 it("closes and opens the Settings list on a Settings page without leaving the page", () => {
   rememberPlace("#/workspace/manager/m_before");

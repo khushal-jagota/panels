@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import FileBar from "../components/FileBar.svelte";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
@@ -66,7 +67,7 @@
 
   function close(): void {
     if (onClose) onClose();
-    else window.location.hash = "#/workspace";
+    else visit("#/workspace");
   }
   function changeFile(file: ViewerTarget | null): void {
     if (!file) close();
@@ -82,7 +83,7 @@
   {#if target?.kind === "conversation-file"}
     {@const file = resolvePreview(target)}
     <FileBar {file} onClose={close}><span class="ticket-artifact-name">{file.label}</span></FileBar>
-    <FileDocument {target} registerArtifactFrame={(frame) => hearFileLinks(frame, (hash) => { window.location.hash = hash; }, (preview) => { window.location.hash = preview; })} />
+    <FileDocument {target} registerArtifactFrame={(frame) => hearFileLinks(frame, visit, visit)} />
   {:else if target}
     <ManagerFrame owner={owner ? { kind: owner.kind, id: owner.id } : undefined} openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
       <p>{linkLabels(owner?.title ?? "Artifact")}</p>

@@ -1,5 +1,6 @@
+import { backInWindow } from "./pageMove/visit";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "./compactLayout";
-import { pageSwipeWheel } from "./pageSwipe/pageSwipe";
+import { pageSwipeWheel } from "./pageMove/pageSwipe";
 import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
 import { TIMINGS, cssTiming } from "./motion/timings";
@@ -301,7 +302,7 @@ function readFrame(frame: HTMLIFrameElement): FrameReading {
  * history.
  */
 export function frameBack(frame: HTMLIFrameElement, state: FrameState): void {
-  if (state.outside) window.history.back();
+  if (state.outside) backInWindow();
   else void navigationOf(frame)?.back();
 }
 
