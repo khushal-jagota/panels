@@ -101,7 +101,22 @@ To compare two screens in a proposal or a message to the User, put these two lin
 
 Attach another file in the same way. It follows the words. To place it, write `[name.csv](name.csv)` alone on a line, with its words on the line above.
 
-HTML in a message to the User runs live in the chat. Use it when they must choose, compare or try something, and plain text for the rest. Write a complete element, such as `<div>...</div>`, that starts on its own line. For a large page, put `![Name](/files/.../page.html)` alone on its line. To ask questions, put named fields in `<form data-answers>`. The answers come to you as a message, and a page takes one answer.
+Start with the question. Keep prose short. Give the design room.
+
+Start a line with plain HTML. Fragments inherit styles. Doctypes opt out. One answer per page.
+
+```html
+<form data-answers>
+  <p>Visit day?</p>
+  <label><input type="radio" name="Day" value="Monday" required> Monday</label>
+  <label><input type="radio" name="Day" value="Tuesday"> Tuesday</label>
+  <p><button class="main">Review answers</button></p>
+</form>
+```
+
+Check both views and the answer before sending `![Visit](/files/.../visit.html)`.
+
+`staff message preview visit.html --press Monday --press "Review answers"`
 
 Messages can hold Markdown tables. For a bar or line chart, write a closed `panels-chart` fence and send the text with `--body-file`:
 

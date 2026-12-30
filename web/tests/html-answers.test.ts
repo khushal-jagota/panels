@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { expect, it, vi } from "vitest";
+import { answersKind } from "../src/lib/chatPages/chatPage";
 import script from "../../assets/htmlAnswers.js?raw";
 import AnswersTile from "../src/components/AnswersTile.svelte";
 import { noteWithAnswers, pressedText, type GoingAnswers } from "../src/lib/htmlAnswers";
@@ -133,6 +134,23 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   expect(one<HTMLTextAreaElement>("textarea").value).toBe("Three");
   expect(answersIn(scope).text).toBe(text.replace("One\n  Two", "Three"));
   close();
+
+  // A multi-step form can create its first named field at the end. Its submit button opens a draft.
+  const form = '<form data-answers><button>Review</button></form>';
+  expect(answersKind(form)).toBe("review");
+  expect(answersKind('<form data-answers><button name="Day">Friday</button></form>')).toBe("press");
+  expect(answersKind('<form data-answers><input name="Day"></form>')).toBe("form");
+  expect(answersKind('<form data-answers><input type="submit"></form>')).toBe("review");
+  const finalStep = "message:final";
+  close = await open(finalStep, form);
+  try {
+    one("form").insertAdjacentHTML("beforeend", '<input type="hidden" name="Day" value="Friday">');
+    await settle();
+    expect(answersIn(finalStep).text).toContain("Day: Friday");
+  } finally {
+    close();
+    forgetAnswers(finalStep);
+  }
 
   // The page marks the pressed button itself, before Regular Staff hears the press.
   const own = "proposal:t_1:options:1";

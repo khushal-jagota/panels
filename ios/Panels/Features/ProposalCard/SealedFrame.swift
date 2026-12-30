@@ -34,7 +34,10 @@ import WebKit
     @ObservationIgnored var loadsAtOnce = 1
 
     /// A live page in a chat: a press on its button can send, or it needs a button that sends.
-    enum AnswersKind: String { case press, form }
+    enum AnswersKind: String { case press, form, review }
+    private var reviewing = false
+    var offersForm: Bool { answersKind == .form || (answersKind == .review && reviewing) }
+    @ObservationIgnored var onReview: (() -> Void)?
     private(set) var answersKind: AnswersKind?
     /// What was sent from the page. Its forms show it and take no other answer.
     var lockedAnswers: [PageAnswers.Field]? {
@@ -199,7 +202,7 @@ import WebKit
             guard let html = try? await read(), !Task.isCancelled, webView === shown else { return }
             access = now
             guard html.isClosed != isClosed else { return }
-            stop("closed"); answersKind = nil; restart()
+            stop("closed"); answersKind = nil; reviewing = false; restart()
         }
     }
 
@@ -251,6 +254,9 @@ import WebKit
         content.addUserScript(WKUserScript(source: SealedPage.noDirectConnections, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         content.addUserScript(WKUserScript(source: SealedPage.relay(home: home), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
         content.addUserScript(WKUserScript(source: SealedPage.touches, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
+        if onAnswers != nil {
+            content.addUserScript(WKUserScript(source: SealedPage.formWarning, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
+        }
         #if os(iOS)
         hasPictures = isPart && films.contains { $0.contains("/page-pictures/") }
         if hasPictures {
@@ -302,7 +308,14 @@ import WebKit
             guard answers.first else { changed = .now; onAnswers?(); return }
             webView?.callAsyncJavaScript("panelsFill(fields, part)", arguments: ["fields": kept.forPage, "part": answers.part.map { $0 as Any } ?? NSNull()], in: nil, in: Self.world)
         // Two quick taps or edits can add the same number of lines.
-        case .interaction: grown = nil
+        case .interaction(let edited):
+            grown = nil
+            if edited { reviewing = false }
+        case .review:
+            // Only the private press port can reveal a draft. Send belongs to the composer.
+            guard lockedAnswers == nil, answersScope != nil, answersKind == .review || answersKind == .form else { return }
+            reviewing = true
+            onReview?()
         case .height(let height):
             guard isFull?.wrappedValue != true else { return }
             if isPart {

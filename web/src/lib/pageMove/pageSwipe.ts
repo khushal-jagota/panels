@@ -333,7 +333,9 @@ export function startPageReturns(parts: {
     if (!arrival.pending && !cover) pages.save(from);
     arrival.cancel();
     uncover();
-    if (pageAt(from) === pageAt(to) || blockScroll.request) return;
+    // Review restores its live card. A saved deck can hide a message that arrived while away.
+    const destination = pageAt(to);
+    if (destination === "review" || destination === pageAt(from) || blockScroll.request) return;
     const saved = pages.get(to);
     if (!saved) return;
     const { copy, place } = saved;

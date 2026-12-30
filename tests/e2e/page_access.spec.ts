@@ -282,6 +282,77 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await expect(large).toHaveAttribute('aria-pressed', 'false');
   });
 
+  await test.step('the page can offer a valid reply only after a real press', async () => {
+    for (const closed of [false, true]) {
+      await choose(closed ? 'acceptEdits' : 'bypassPermissions');
+      const question = closed ? 'Closed visit' : 'Open visit';
+      await connectedMessage(server, 'ferns', managerPrincipal(String(id)), question + '\n\n' +
+        '<form data-answers><div class="choices" style="display:grid;grid-template-columns:1fr 1fr">' +
+        '<label><input type="radio" style="display:none"><span style="display:block">One</span></label>' +
+        '<label><input type="radio" style="display:none"><span style="display:block">Two</span></label></div>' +
+        '<input name="City" required>' +
+        (closed ? '<button>Review answers</button>' : '<p><button class="main">Review answers</button></p>') + '</form>');
+      const visit = await newContext();
+      await keepHttpRequests(visit);
+      const view = await visit.newPage();
+      const requests: string[] = [];
+      await view.route(/\/conversation\/send$/, route => {
+        requests.push(route.request().postDataJSON().content[0].text);
+        return route.fulfill({ json: { conversation_id: 'ferns', fate: 'refused', refusal_reason: 'write_to_backend_failed' } });
+      });
+      await view.goto(`${server.base}/#/workspace/manager/${id}`);
+      await openConversationLayer(view);
+      const message = view.locator('[data-message-part=words]').filter({ hasText: question });
+      const outer = message.frameLocator('[data-chat-page] iframe');
+      const inside = closed ? outer.frameLocator('iframe') : outer;
+      const button = inside.getByRole('button', { name: 'Review answers' });
+      const field = inside.locator('[name=City]');
+      const tile = view.locator('[data-composer] [data-answers-tile]');
+      await pageShows(message);
+      await expect.poll(async () => (await message.locator('[data-chat-page]').boundingBox())?.width).toBeGreaterThanOrEqual(240);
+      const row = inside.locator('.choices');
+      const width = await row.evaluate(element => element.clientWidth);
+      await expect.poll(() => row.locator('span').first().evaluate(element => element.clientWidth)).toBeCloseTo(width / 2, 0);
+      const gap = () => field.evaluate(input =>
+        input.closest('form')!.querySelector('button')!.getBoundingClientRect().top - input.getBoundingClientRect().bottom);
+      expect(await gap()).toBeCloseTo(12, 0);
+      await field.evaluate(input => input.setAttribute('style', 'width:100%'));
+      expect(await gap()).toBeCloseTo(0, 0);
+      await field.evaluate(input => input.setAttribute('style', ''));
+      expect(await gap()).toBeCloseTo(12, 0);
+      await button.click();
+      await expect(tile).toHaveCount(0);
+      await field.fill('Berlin');
+      await button.evaluate((element: HTMLButtonElement) => {
+        element.click();
+        element.form!.requestSubmit(element);
+        parent.postMessage({ panels: 'review', review: true }, '*');
+      });
+      await view.waitForTimeout(150);
+      await expect(tile).toHaveCount(0);
+      await button.click();
+      await expect(tile).toContainText(/City\s*Berlin/);
+      await expect(view.locator('[data-composer] [role=status]')).toHaveText(
+        closed ? 'Check answers, then press ↑ to send.' : 'Press ↑ to send.',
+      );
+      if (closed) await expect(view.locator('[data-conversation-send]')).toBeDisabled();
+      await expect(view.locator('[data-conversation-send]')).toBeEnabled();
+      await field.fill('');
+      await expect(tile).toHaveCount(0);
+      await field.fill('Paris');
+      await button.press('Enter');
+      await expect(tile).toContainText(/City\s*Paris/);
+      await view.getByRole('button', {name:'Remove answers'}).click();
+      await expect(tile).toHaveCount(0);
+      await button.click();
+      await expect(tile).toContainText(/City\s*Paris/);
+      expect(requests).toEqual([]);
+      await view.locator('[data-conversation-send]').click();
+      await expect.poll(() => requests).toEqual(['Answers:\n- City: Paris']);
+      await view.close();
+    }
+  });
+
   await test.step('a small form from before saved copies offers its answers in the reply box', async () => {
     await choose('acceptEdits');
     await connectedMessage(server, 'ferns', managerPrincipal(String(id)), 'Where?\n\n<form data-answers><input name="City"></form>');
