@@ -354,6 +354,7 @@ struct SealedPage: Sendable {
       let button, warning;
       const clear = () => { warning?.remove(); warning = null; };
       addEventListener("input", clear, true);
+      addEventListener("pointerdown", clear, true);
       addEventListener("click", event => {
         if (!event.isTrusted) return;
         const target = event.target.closest("button,input");
@@ -369,14 +370,23 @@ struct SealedPage: Sendable {
         if (warning) return;
         warning = document.createElement("span");
         warning.setAttribute("role", "alert");
-        warning.style.cssText = "display:block;margin-bottom:8px;color:var(--bad,currentColor)";
+        // Adding a row can fold the page behind Show all. Float above the press instead.
+        warning.popover = "manual";
+        warning.style.cssText = "position:fixed;inset:auto;margin:0;pointer-events:none;box-sizing:border-box;" +
+          "max-width:100%;padding:6px 10px;border:1px solid;border-radius:8px;overflow-wrap:anywhere;" +
+          "font:14px/1.4 system-ui;background:Canvas;color:var(--bad,CanvasText)";
         // A radio label names one option. The legend names the question.
         const label = field.type === "radio"
           ? field.closest("fieldset")?.querySelector(":scope > legend")
           : field.labels?.[0];
         const title = label?.innerText.trim();
         warning.textContent = (title ? title + " · " : "") + field.validationMessage;
-        button.before(warning);
+        document.body.append(warning);
+        warning.showPopover();
+        const box = button.getBoundingClientRect();
+        const above = box.top - warning.offsetHeight - 6;
+        warning.style.left = Math.max(0, Math.min(box.left, innerWidth - warning.offsetWidth)) + "px";
+        warning.style.top = Math.max(0, above >= 0 ? above : Math.min(box.bottom + 6, innerHeight - warning.offsetHeight)) + "px";
       }, true);
     })();
     """
