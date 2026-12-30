@@ -316,8 +316,8 @@ export const above_timeline = (content: string) =>
     .replace(/^---\n[\s\S]*?\n---\n/, '')
     .split(TIMELINE)[0]!
     .trim();
-/** Notes of earlier versions turned the reading of facts off. Only the header changes. */
+/** Notes of earlier versions turned the reading of facts off. Only the header changes. GBrain saves its own quotes. */
 export const with_facts = (content: string) =>
   content.replace(/^---\n[\s\S]*?\n---\n/, (header) =>
-    header.replace('\nfacts_backstop: "off"\n', '\n'),
+    header.replace(/\nfacts_backstop: (["']?)off\1\n/, '\n'),
   );

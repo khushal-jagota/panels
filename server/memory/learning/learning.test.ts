@@ -367,7 +367,7 @@ async function earlier_work_is_filed_again() {
   pages.set(note_of(words), '---\ntype: source\n---\n\nWords taken out.');
   pages.set(
     note_of(edited),
-    '---\ntype: source\nfacts_backstop: "off"\ntitle: Pears\n---\n\nAdded by hand.',
+    "---\ntype: source\nfacts_backstop: 'off'\ntitle: Pears\n---\n\nAdded by hand.",
   );
   changed_notes.add(note_of(edited));
   database.write((tx) => {
