@@ -151,6 +151,15 @@ export class LearningQueue {
       );
     });
   }
+  /** A restart goes on with these points. The words and the queued results stay. */
+  still_waiting(note: string, points: readonly string[]): void {
+    this.#database.write((tx) =>
+      tx.run(
+        "UPDATE learning_notes SET own_words=json_set(own_words,'$.points',json(?)) WHERE note=?",
+        [JSON.stringify(points), note],
+      ),
+    );
+  }
   pending(note: string): SavedNote {
     const row = this.#database.read((sql) =>
       sql.get<{ own_words: string }>('SELECT own_words FROM learning_notes WHERE note=?', [note]),

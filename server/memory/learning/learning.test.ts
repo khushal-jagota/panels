@@ -2013,6 +2013,16 @@ async function media_after_cleanup() {
   expect(hidden_page).not.toContain('Garden1234');
   expect(hidden_page).not.toContain('/files/memory/');
   expect(() => readdirSync(join(folder.files, hidden_slug))).toThrow();
+  // The same work ends again with no new words or files.
+  database.write((tx) => tx.run('UPDATE tickets SET done_at=done_at+60 WHERE id=?', [id]));
+  const asked = batches.length;
+  await work_after(120);
+  await learning.drain();
+  const readings = database.read((sql) =>
+    sql.all('SELECT state FROM learning_work WHERE subject_id=?', [id]),
+  );
+  expect(readings).toEqual([{ state: 'done' }, { state: 'done' }]);
+  expect([remarks, batches.length]).toEqual([1, asked]);
   rmSync(photos, { recursive: true });
   rmSync(artifacts, { recursive: true });
   expect(

@@ -40,6 +40,8 @@ export class Media {
   readonly reviewed = new Map<string, string>();
   readonly links = new Map<string, { where: string; words: string }>();
   readonly saved = new Set<string>();
+  /** When the User last got or reviewed a file. */
+  newest = 0;
   add(name: string, path: string, where: string, words: string) {
     if (media_file(name)) this.keep(path, { name, where, words, read: () => readFile(path) });
   }
@@ -50,7 +52,10 @@ export class Media {
   inline = (text: string, at: number, place: string, field?: string) => {
     const where = place + ' at ' + at;
     if (field) this.reviewed.set(field, where);
+    const before = this.links.size + this.items.size;
     this.scan(text, where);
+    if (field || this.links.size + this.items.size > before)
+      this.newest = Math.max(this.newest, at);
   };
   scan(text: string, where: string) {
     const around = (index: number) =>
@@ -87,6 +92,7 @@ export class Media {
     for (const { at, conversation_id, stored_file_id, name, packed, where, words } of this
       .messages) {
       if (at < from || (!packed && !media_file(name))) continue;
+      this.newest = Math.max(this.newest, at);
       try {
         const file = store.path_of(conversation_id, stored_file_id);
         if (packed) this.scan(await readFile(file, 'utf8'), where);

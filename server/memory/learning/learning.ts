@@ -456,7 +456,7 @@ export class Learning {
         ? await who_wrote(found.said, (text) => ask('middle', text))
         : [];
     const result =
-      is_new || candidates.length
+      is_new || (candidates.length && (read_until === null || media.newest > read_until))
         ? await extract(found, pieces, time_zone, ask, restricted, reconsidered, candidates)
         : results
           ? { pieces, remarks: [], points: [] }
@@ -684,11 +684,7 @@ export class Learning {
       0,
     );
     const checkpoint = (start: number, pending: string[] = []) =>
-      this.#queue.remember_revision(note, words, [
-        ...remaining,
-        ...pending,
-        ...points.slice(start),
-      ]);
+      this.#queue.still_waiting(note, [...remaining, ...pending, ...points.slice(start)]);
     const projects = this.#projects(work);
     for (let start = 0; start < points.length;) {
       const batch: string[] = [];
