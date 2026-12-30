@@ -48,6 +48,8 @@ Regular Staff does not delete a computer that holds work which is not pushed. On
 | Antigravity | A Gemini key from Google. You pay for what you use. |
 | GitHub Copilot, Factory Droid, Qoder, Kilo Code, fx, Oh My Pi, Maki, MastraCode | A key. The setup shows where you get it. |
 
+Codex is the one that we have run with a real account, on a ChatGPT plan, so it is a good one to start with. The others are set up in the same way.
+
 To use your Claude plan in the cloud, give the task to [[Claude's cloud and Codex Cloud|Claude's cloud]].
 
 ## What it costs
