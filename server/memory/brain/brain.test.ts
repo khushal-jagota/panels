@@ -74,8 +74,8 @@ case "$name $1" in
         return response.end(JSON.stringify({ result: { tools } }));
       }
       const command=body&&JSON.parse(body).params.name;
-      if (command === "get_skill" && JSON.parse(body).params.arguments.name === "ingest" && request.headers.authorization === "Bearer gbrain_token")
-        return response.end(JSON.stringify({ result: { content: [{ type: "text", text: "How to file." }] } }));
+      if (command === "get_skill" && JSON.parse(body).params.arguments.name === "memory-care" && request.headers.authorization === "Bearer gbrain_token")
+        return response.end(JSON.stringify({ result: { content: [{ type: "text", text: "How to correct." }] } }));
       const text = command==="get_page"? JSON.stringify({slug:"projects/weather",content:"[Original](/files/memory/projects/weather/"+"a".repeat(64)+".png)"}): command + " " + request.headers.authorization;
       response.end(JSON.stringify({ result: { content: [{ type: "text", text }] } }));
     }).listen(Number(process.argv[1]), "127.0.0.1");
@@ -302,8 +302,8 @@ test('a reading adds its source once, and a stop ends it', async () => {
   expect(nights()).toEqual(['gbrain dream --source default --json']);
   for (const name of ['publish_skills', 'publish_advisor'])
     expect(calls()).toContain('gbrain config set mcp.' + name + ' true');
-  const skill = await brain.use_for_learning('get_skill', { name: 'ingest' });
-  expect(skill.text).toContain('How to file.');
+  const skill = await brain.use_for_learning('get_skill', { name: 'memory-care' });
+  expect(skill.text).toContain('How to correct.');
   await Promise.all([brain.commands(), brain.use('search', {})]);
   const lists = () => calls().filter((call) => call === 'tools/list');
   expect(lists()).toHaveLength(1);

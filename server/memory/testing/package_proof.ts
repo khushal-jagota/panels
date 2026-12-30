@@ -419,10 +419,30 @@ const text_from_outside = async () => {
   try {
     front.start();
     await until(async () => (await front.view()).activity === 'on', 90);
-    const ingest = await front.use_for_learning('get_skill', { name: 'ingest' });
+    const { answer_tools } = await at('memory/agents/tools.ts');
+    const { unpacked_programs } = await at('memory/brain/programs.ts');
+    const { MemoryFolder } = await at('memory/folder.ts');
+    const installed = unpacked_programs(new MemoryFolder(database_of(m)));
+    const ingest = await answer_tools(
+      {
+        commands: () => front.commands(OWNER),
+        use: (name: string, input: unknown) => front.use_for_learning(name, input),
+        skills_folder: installed.skills,
+      },
+      {
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'read_skill', arguments: { path: 'skills/ingest/SKILL.md' } },
+      },
+    );
     note(
-      'The default filing login reads ingest',
-      !ingest.is_error && !!JSON.parse(ingest.text).body,
+      'The default filer reads the installed ingest skill',
+      !ingest.result.isError && ingest.result.content[0].text.includes('ingest'),
+    );
+    const shared = await front.use_for_learning('get_skill', { name: 'memory-care' });
+    note(
+      'The filing login reads the shared memory-care skill',
+      !shared.is_error && !!JSON.parse(shared.text).body,
     );
     const outside = (title: string, text: string) => ({
       ...{ slug: `mail/${title.toLowerCase().replace(' ', '-')}`, type: 'note', title },
