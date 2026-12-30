@@ -623,7 +623,7 @@ export class Learning {
     const { words, points } = this.#queue.pending(note);
     if (points === null) return this.#queue.reread(work);
     const filed_before = await this.#pages.filed_before(note);
-    const batch_size = 6;
+    const batch_size = 10;
     const remaining: string[] = [];
     const open: LessonNotUsed[] = [];
     for (let start = 0; start < points.length; start += batch_size) {
@@ -704,6 +704,10 @@ export class Learning {
           if (!Array.isArray(decision.pages) || !decision.pages.length) return point;
           const saved = new Set<string>();
           const general = craft || point.includes('\nWidth: general.');
+          const lesson = !ready.only_my_taste && /^Kind: craft\b/m.test(point);
+          const hint = lesson
+            ? 'A duplicate here needs a lesson for this kind of work and stage.'
+            : 'A duplicate here needs a page outside the project.';
           for (const slug of decision.pages) {
             if (typeof slug !== 'string') return point;
             const quotes = await tools.saved_words(slug, duplicate);
@@ -711,12 +715,15 @@ export class Learning {
             const local = slug.startsWith('in-projects/');
             if (project && (!local || (folder && !slug.startsWith('in-projects/' + folder + '/'))))
               continue;
-            if (duplicate && general && local) continue;
+            if (duplicate && general && (local || (lesson && !slug.startsWith('lessons/'))))
+              continue;
             for (const quote of quotes) saved.add(quote);
           }
           if (words.every((word) => saved.has(word))) return null;
           const [heading, ...evidence] = point.split('\nTheir words: ');
-          return [heading, ...evidence.filter((_, index) => !saved.has(words[index]!))].join(
+          const retry =
+            duplicate && general && !heading!.endsWith(hint) ? heading + '\n' + hint : heading;
+          return [retry, ...evidence.filter((_, index) => !saved.has(words[index]!))].join(
             '\nTheir words: ',
           );
         };

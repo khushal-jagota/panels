@@ -1287,13 +1287,14 @@ async function filing_with_a_wider_reading() {
     await put(local, second);
     await put(local, first);
     await put(named, second);
+    await put('taste/filters', second);
     await put(chart, permission);
     return (
       JSON.stringify({
         things: [
           { thing: 1, did: 'made', pages: [local] },
           { thing: 2, did: 'made', pages: [named] },
-          { thing: 3, did: 'left out', reason: 'duplicate', pages: [named] },
+          { thing: 3, did: 'left out', reason: 'duplicate', pages: [named, 'taste/filters'] },
           { thing: 4, did: 'made', pages: [chart] },
         ],
       }) + '\nDONE'
@@ -1319,6 +1320,7 @@ async function filing_with_a_wider_reading() {
   expect(item.pages.get(named)).toContain(second);
   expect(item.state(id)).toEqual({ state: 'file', attempts: 1 });
   await item.work_after(60);
+  expect(item.asked.filter((one) => one.use)[1]?.text).toContain('A duplicate here needs a lesson');
   expect(item.pages.get('lessons/coding/what-changes/filters')).toContain(second);
   expect(item.state(id)).toEqual({ state: 'done', attempts: 0 });
 }
