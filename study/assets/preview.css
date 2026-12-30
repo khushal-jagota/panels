@@ -306,3 +306,76 @@ body:has(#embedded-app-root>main>.toolbar-item[data-toolbar-placement=cancellati
 #embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]:has(>.push-button>span:not(.symbol-icon,.icon-label)){width:max-content!important;height:44px!important}
 #embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]>.push-button:has(>span:not(.symbol-icon,.icon-label)){position:relative;width:auto!important;min-width:max-content!important;height:44px!important;min-height:44px!important;padding-inline:16px!important;background:transparent!important;box-shadow:none!important;border:none!important;white-space:nowrap!important;color:var(--ink)!important}
 #embedded-app-root .list-view .section-row summary>.backdrop-layer>.frame-box:has(>.hstack>.symbol-icon:first-child+.passthrough,>.hstack>.symbol-icon:first-child+span+.symbol-icon){padding-inline:12px!important}
+/* Inline titles share the toolbar with Back. A custom principal item draws its own title. */
+#embedded-app-root>main.navigation-stack[data-navigation-title-display-mode=inline]:not(:has(>.toolbar-item[data-toolbar-placement=principal])){--bar:116px}
+body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #phone-header h1{top:73.667px;left:50%;transform:translateX(-50%);white-space:nowrap;font:600 17px/20.67px var(--phone-font)!important;letter-spacing:-.28px!important}
+#embedded-app-root .overlay-layer[data-navigation-title-display-mode=inline]>.scroll-view>.padding>.vstack,
+#embedded-app-root .overlay-layer[data-navigation-title-display-mode=inline]>.scroll-view>.padding>.vstack>.backdrop-layer{width:100%!important}
+#embedded-app-root .overlay-layer[data-navigation-title-display-mode=inline]>.scroll-view>.padding>.vstack>span{line-height:24px!important}
+#embedded-app-root .list-view .section-heading>span:not(.symbol-icon,.sheet-panel *){font-weight:600!important;letter-spacing:.03px}
+#embedded-app-root .list-view .section-heading>.vstack>span+span:not(.symbol-icon){font-weight:400!important;letter-spacing:.26px;line-height:18px!important}
+#embedded-app-root .list-view .section-heading>.frame-box>.vstack>.padding+span{line-height:33px!important}
+#embedded-app-root .list-view .section-heading>.frame-box>.vstack>.padding+span+span{line-height:18.67px!important}
+#embedded-app-root .list-view .section-heading .frame-box[data-frame-w="52.0"]>span:not(.symbol-icon){font:600 28px/33px var(--phone-font)!important}
+#embedded-app-root .list-view .section-heading:has(>.scroll-view){padding:0!important;height:44px!important}
+#embedded-app-root .list-view .section-heading>.scroll-view span:not(.symbol-icon){letter-spacing:.05px}
+#embedded-app-root .list-view .section-trailer{padding:7px 16px 4.67px!important;display:block!important;box-sizing:border-box;width:100%!important}
+#embedded-app-root .list-view .section-trailer>span,
+#embedded-app-root .section-row .toggle-switch>.vstack>.overlay-layer span{line-height:18px!important;font-size:13px!important;letter-spacing:.24px!important;text-wrap:wrap!important}
+#embedded-app-root .list-view>.frame-box:has(.section-trailer)+.frame-box:not(:has(.section-heading)){margin-top:-17.33px!important}
+#embedded-app-root .list-view .section-row .toggle-switch>.check-input{right:-4px}
+#embedded-app-root .list-view .section-row .toggle-switch>.check-input:not(:checked){background:#c6c5c7!important}
+#embedded-app-root .section-row .toggle-switch>.vstack>span:first-child{line-height:18px!important}
+#embedded-app-root .section-row .toggle-switch>.vstack:has(>.overlay-layer){gap:4px!important}
+#embedded-app-root .list-view .section-row .hstack.toggle-switch>.flex-spacer{flex:0 0 8px!important}
+#embedded-app-root .section-row>.padding-box:has(>.backdrop-layer>.navigation-link){padding-block:15px!important}
+#embedded-app-root .section-row:has(.navigation-link .picture-view){min-height:66px!important}
+#embedded-app-root .section-row:has(.navigation-link .picture-view):after{left:52px}
+#embedded-app-root .section-row .navigation-link .padding:has(>.frame-box>.picture-view){margin-inline:-2px}
+#embedded-app-root .section-row:has(.navigation-link .picture-view)+.section-row:before{left:52px!important}
+#embedded-app-root .section-row:has(.padding>.hstack>.vstack):before{left:52px}
+#embedded-app-root .section-row .toggle-switch:has(>.vstack>span+span)>.vstack>span+span{line-height:18px!important}
+#embedded-app-root .list-view .section-row>.padding-box:has(>.vstack>.padding>.hstack>.button-custom){padding-block:14px!important}
+#embedded-app-root .section-row .hstack:has(>.button-custom)>.frame-box>.vstack span{line-height:21px!important;text-wrap:wrap!important;max-width:11em!important}
+#embedded-app-root .section-row .hstack:has(>.button-custom)>.frame-box>.vstack span+span{line-height:18px!important}
+#embedded-app-root .section-row .hstack>.button-custom>.backdrop-layer{border-radius:8px;overflow:hidden}
+#embedded-app-root .section-row .hstack>.button-custom>.backdrop-layer span{font-weight:600!important}
+#embedded-app-root .section-row .hstack:has(>.field-input[data-submit-label=search]){gap:10px!important}
+#embedded-app-root .section-row .hstack>.field-input[data-submit-label=search]{height:22px!important;font-size:17px!important}
+#embedded-app-root .section-row .hstack>.field-input[data-submit-label=search]::placeholder{color:#bfbdbe!important}
+#embedded-app-root .section-row>.padding-box:has(>.frame-box[data-frame-min-h="44.0"],>.push-button>.frame-box[data-frame-min-h="44.0"]){padding-block:15px!important}
+#embedded-app-root .section-block>.section-card:has(.field-input[data-submit-label=search],.layout-item){background:transparent!important}
+#embedded-app-root .section-row>.padding-box:has(.layout-item>[data-testid^="connection-permission."]){padding:3px 0!important}
+#embedded-app-root .section-row:has(>.padding-box>.layout-box .button-plain){min-height:52px!important}
+#embedded-app-root .section-row>.padding-box:has(>.layout-box .button-plain){padding-right:8px!important}
+#embedded-app-root .section-row .padding>.vstack>.hstack>button.button-borderless,#embedded-app-root .list-view .section-heading button.push-button>span:not(.symbol-icon){color:#007aff!important}
+#embedded-app-root .list-view .section-heading button.push-button>span:not(.symbol-icon){font:400 15px/18px var(--phone-font)!important}
+#embedded-app-root .list-view .section-heading:has(>.hstack>.push-button){min-height:38px!important}
+#embedded-app-root .list-view .section-heading>.vstack:has(>span+span){gap:2px!important}
+#embedded-app-root .list-view .section-heading>:is(.vstack,.hstack)>span:first-child:not(.symbol-icon){font-weight:600!important;letter-spacing:0!important}
+#embedded-app-root .list-view .section-trailer>span{display:block;width:100%!important;text-align:left!important}
+#embedded-app-root .list-view .section-row .layout-box>.menu-popup>summary>.frame-box>.hstack{gap:2px!important}
+#embedded-app-root .list-view .section-row .layout-box>.menu-popup>summary{width:max-content!important}
+#embedded-app-root .list-view .section-row .navigation-link img.picture-view{transform:translateX(-2px)}
+#embedded-app-root .list-view .section-row .toggle-switch>.check-input{transform:translateX(1px)}
+#embedded-app-root .list-view .section-row .padding>.vstack>.hstack:has(>.push-button)>span:first-child,
+#embedded-app-root .list-view .section-row .labeled-content [role=definition]>span:not([style*="--digit-tracking"]){letter-spacing:.28px!important}
+#embedded-app-root .section-row .padding>.presentation-host .lazy-cell>.fixed>span{line-height:21.33px!important;letter-spacing:.04px!important}
+#embedded-app-root .section-row .hstack>.fixed>.push-button>.padding>.backdrop-layer span{letter-spacing:.25px!important}
+#embedded-app-root .section-row .hstack>.flex-spacer+.button-custom>.backdrop-layer span{letter-spacing:.16px!important}
+#embedded-app-root .section-row .push-button>.frame-box>.hstack>.flex-spacer+.symbol-icon[data-symbol="checkmark"] svg{transform:scaleY(1.38);stroke-width:2.55}
+#embedded-app-root .section-row .toggle-switch>.vstack>.overlay-layer span{letter-spacing:.24px!important}
+#embedded-app-root .section-row .padding>.presentation-host .lazy-cell>.fixed>span:not(.rich-text-run){letter-spacing:.09px!important}
+@supports not (font: -apple-system-body) {
+  #phone-header h1[data-spacing=short]{letter-spacing:-.64px}
+  #phone-header h1[data-spacing=long]{letter-spacing:-.155px}
+}
+#embedded-app-root .list-view .section-row .layout-box>.menu-popup>summary .hstack>.symbol-icon:last-child{width:14px!important;flex-basis:14px!important}
+#embedded-app-root .section-row>.padding-box:has(>.padding>.presentation-host .lazy-cell),
+#embedded-app-root .overlay-layer[data-navigation-title-display-mode=inline]>.scroll-view>.padding>.vstack>.backdrop-layer{justify-items:start!important}
+#embedded-app-root .section-row .hstack:has(>.button-custom)>.frame-box>.vstack>span:first-child{max-width:11em!important}
+#embedded-app-root .list-view .section-row>.padding-box:has(>.padding>.presentation-host .lazy-cell),
+#embedded-app-root .overlay-layer[data-navigation-title-display-mode=inline]>.scroll-view>.padding>.vstack>.backdrop-layer{justify-content:start!important;grid-template-columns:100%!important}
+#embedded-app-root .list-view .section-row>.padding-box>.padding:has(>.presentation-host .lazy-cell),
+#embedded-app-root .overlay-layer[data-navigation-title-display-mode=inline]>.scroll-view>.padding>.vstack>.backdrop-layer>.padding{justify-self:start!important}
+#embedded-app-root .section-row button>.frame-box[data-content-transition=opacity]>span{letter-spacing:.1px}

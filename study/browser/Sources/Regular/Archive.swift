@@ -19,7 +19,7 @@ struct PaperSheet:ViewModifier {
 enum ContainerPlacement {case navigation}
 extension View {func containerBackground(_ color:Color,for placement:ContainerPlacement)->some View {background(color)}}
 extension Date.FormatStyle {
-    init(locale:Locale,calendar:Calendar,timeZone:TimeZone){self.init()}
+    init(locale:Locale,calendar:Calendar,timeZone:TimeZone){self=Date.FormatStyle().locale(Locale(identifier:"en-GB"))}
 }
 @Observable final class Archive {
     static let shared=Archive()

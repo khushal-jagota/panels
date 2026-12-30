@@ -4,7 +4,7 @@ import SwiftUI
 import Foundation
 extension RegularStaffTheme.TypeScale {static let readingSize:CGFloat=15}
 extension RegularStaffTheme.Item {static let codeSize:CGFloat=13,tableSize:CGFloat=14,radius:CGFloat=12,well=RegularStaffTheme.well}
-extension RegularStaffTheme.Radius {static let md:CGFloat=10}
+extension RegularStaffTheme.Radius {static let md:CGFloat=8}
 extension RegularStaffTheme.Web {static let code=RegularStaffTheme.recessed}
 extension RegularStaffTheme {
     enum Focus {static let paragraphGap:CGFloat=12,lineSpacing:CGFloat=5,ownCodeSurface=well,codeSurface=well,bubbleOwnInk=text}

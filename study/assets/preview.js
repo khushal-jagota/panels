@@ -124,7 +124,11 @@ function refresh(){
   const sheet=nav.querySelector('.sheet-panel main')
   const title=nav.dataset.navigationTitle||''
   const heading=header.querySelector('h1')
-  if(heading.textContent!==title)heading.textContent=title
+  if(heading.textContent!==title){
+    heading.textContent=title
+    // Fallback optical spacing for short and long multiword headlines.
+    heading.dataset.spacing=!title.includes(' ')?'normal':title.length<10?'short':title.length>=18?'long':'normal'
+  }
   header.querySelector('button').hidden=!(+nav.dataset.navigationDepth)
   header.classList.toggle('sheet-open',!!sheet)
   if(sheet){

@@ -73,7 +73,6 @@ More/Memory/StaffMemory.swift
 More/Machines/MachineModels.swift
 More/Machines/MachinesView.swift
 ../Models/WorkspaceModels.swift
-../Core/AgeText.swift
 Machines/WorkMove.swift
 Machines/WorkMoveEverythingSheet.swift
 Machines/WorkMoveSheet.swift
