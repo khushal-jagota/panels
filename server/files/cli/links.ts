@@ -21,7 +21,8 @@ export function file_address(link: string): string | null {
   let path = link.trim();
   if (
     /^\/files\/memory\/(?:[\p{L}\p{N}_-]+\/)+[0-9a-f]{64}\.[a-z0-9]+$/u.test(path) ||
-    SERVICE_FILE.test(path)
+    SERVICE_FILE.test(path) ||
+    /^\/api\/conversation\/conversations\/[a-zA-Z0-9_-]+\/files\/[a-zA-Z0-9_-]+$/.test(path)
   )
     return path;
   if (path.startsWith('file://')) {

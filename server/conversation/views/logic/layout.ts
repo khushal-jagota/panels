@@ -1,3 +1,4 @@
+import { account_handover_notice } from '../../record/data/model_notice.ts';
 import type { ConversationEventPayload, ConversationTurnEnding } from '../../events.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewRowKind } from '../contracts.ts';
 import { opens_focus_turn, sent_at_milliseconds } from './bodies.ts';
@@ -316,6 +317,12 @@ export function belongs(
     return scope.kind === 'timeline' ? full : scope.kind === 'turn' && group.turn_key === scope.key;
   }
   const row = s.rows.get(item.sequence)!;
+  // Keep the original turn and the internal continuation in history. Only the single
+  // handover line belongs in the chat. A failed continuation still shows its reason.
+  const source = row.payload;
+  if (source.kind === 'turn_ended' && source.account_handover) return false;
+  if (source.kind === 'prompt' && source.system_generated && account_handover_notice(source))
+    return false;
   if (scope.kind === 'work_group') return row.work_group_key === scope.key;
   if (scope.kind === 'turn')
     return (

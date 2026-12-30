@@ -67,22 +67,27 @@ function choice<T extends string>(
     throw new Error(`${JSON.stringify(value)} is not a valid ${label}`);
   return value as T;
 }
+const SAVED_KINDS = ['owner', 'chief', 'manager', 'ticket', 'reviewer'] as const;
+/** Not null: a record without a sender can be an old message of the User. */
+const UNKNOWN: Principal = { kind: 'unidentified', id: 'unknown' };
+/** The web app reads some labels as the User, so an unknown one loses its label. */
+const label = (stored: ObjectValue, key: string, by: Principal | null) =>
+  by === UNKNOWN ? 'Unknown' : text(stored, key);
 function principal(stored: ObjectValue, key: string): Principal | null {
   const value = stored[key];
   if (value === null || value === undefined) return null;
   const fields = object(value, `${key} must be a principal object or absent`);
-  if (typeof fields.kind !== 'string' || typeof fields.id !== 'string')
-    throw new Error(`${key} must contain text kind and id`);
-  const kind = fields.kind;
+  if (typeof fields.kind !== 'string') throw new Error(`${key} must contain text kind and id`);
   // An external sender may message the Chief. It reads back as no sender; its label names it.
-  if (key === 'sender' && kind === 'unidentified') return null;
-  if (!['owner', 'chief', 'manager', 'ticket'].includes(kind))
-    throw new Error(`'${kind}' is not a valid PrincipalKind`);
+  if (key === 'sender' && fields.kind === 'unidentified') return null;
+  const kind = SAVED_KINDS.find((saved) => saved === fields.kind);
+  if (!kind) return UNKNOWN;
+  if (typeof fields.id !== 'string') throw new Error(`${key} must contain text kind and id`);
   if (!fields.id || fields.id.trim() !== fields.id)
     throw new Error('principal id must be non-empty and must not contain outer whitespace');
   if ((kind === 'owner' || kind === 'chief') && fields.id !== kind)
     throw new Error(`${kind} principal id must be ${kind}`);
-  return { kind: kind as Principal['kind'], id: fields.id };
+  return { kind, id: fields.id };
 }
 function senderFields(stored: ObjectValue) {
   return {
@@ -95,10 +100,11 @@ function senderFields(stored: ObjectValue) {
 function promptFields(stored: ObjectValue) {
   const references = stored.recovery_references ?? [];
   if (!Array.isArray(references)) throw new Error('recovery_references must be a list');
+  const fields = senderFields(stored);
   return {
     content: message_content_from_stored(stored),
-    sender_label: text(stored, 'sender_label'),
-    ...senderFields(stored),
+    sender_label: label(stored, 'sender_label', fields.sender),
+    ...fields,
     recovery_references: references.map((value) => {
       const reference = object(value, 'recovery reference must be an object');
       return new DeploymentRecoveryReference({
@@ -124,7 +130,7 @@ function step_decisions(stored: ObjectValue): E.StepDecision[] {
       field_label: text(fields, 'field_label'),
       proposal_id: optionalNumber(fields, 'proposal_id', true),
       decided_by,
-      decided_by_label: text(fields, 'decided_by_label'),
+      decided_by_label: label(fields, 'decided_by_label', decided_by),
       note: optionalText(fields, 'note'),
       attachment_count,
       worker_text: text(fields, 'worker_text'),
@@ -350,7 +356,7 @@ export function conversation_event_payload_from_canonical_json(
         recipient: fields.recipient,
         urgent: 'urgent' in stored && boolean(stored, 'urgent'),
         content: message_content_from_stored(stored),
-        sender_label: text(stored, 'sender_label'),
+        sender_label: label(stored, 'sender_label', fields.sender),
       });
     }
     case 'message_to_agent': {
@@ -362,7 +368,7 @@ export function conversation_event_payload_from_canonical_json(
         sender: fields.sender,
         recipient: fields.recipient,
         content: message_content_from_stored(stored),
-        sender_label: text(stored, 'sender_label'),
+        sender_label: label(stored, 'sender_label', fields.sender),
         delivery_failure: optionalText(stored, 'delivery_failure'),
       });
     }
@@ -577,6 +583,7 @@ export function conversation_event_payload_from_canonical_json(
             : choice(result, E.AutomaticCompactionResult, 'AutomaticCompactionResult'),
         saved_session_missing: stored.saved_session_missing === true,
         sign_in_needed: stored.sign_in_needed === true,
+        account_handover: stored.account_handover === true,
       });
     }
   }
@@ -833,6 +840,7 @@ export function conversation_event_payload_json_object(
         ...minted('automatic_compaction_result', payload.automatic_compaction_result),
         ...(payload.saved_session_missing ? { saved_session_missing: true } : {}),
         ...(payload.sign_in_needed ? { sign_in_needed: true } : {}),
+        ...(payload.account_handover ? { account_handover: true } : {}),
       };
   }
 }

@@ -612,6 +612,9 @@ In an open chat with Claude or Codex, the model picker can select another signed
 that machine. The next message carries the choice in the same conversation. If a turn is running,
 the message waits in the queue. The choice leaves the defaults for new conversations alone.
 
+The model picker also lets the User choose a model of another program in the same chat.
+The next message opens a fresh session with a written handover. A folded line marks the change.
+
 Connections shows the accounts, the keys and the list of services of the home. [Connections](../docs/connections.md)
 has the rules. The list comes once from `/api/connections/catalog`, and `ConnectionIcons` cuts each icon
 out of one picture for each theme. `ConnectSheet` is the one sheet that connects a service or signs an

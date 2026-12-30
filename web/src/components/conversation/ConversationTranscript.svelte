@@ -123,7 +123,8 @@
     {:else if item.row.kind === "system_notice"}
       {@const text = item.row.noticeText}
       {#snippet noticeWords()}{@render lineWords(text)}{/snippet}
-      <ConversationItem icon="model" label="Model" details={text ? noticeWords : undefined}
+      <ConversationItem icon="model" label={text.startsWith("Chat handover: ") ? "Chat handover" : "Model"}
+        preview={text.startsWith("Chat handover: ") ? text.slice(15) : undefined} details={text ? noticeWords : undefined}
         copyText={() => text} data-conversation-row="system_notice"/>
     {:else if item.row.kind === "ticket_created"}
       <TicketLinkRow kind="ticket_created" ticketId={item.row.ticketId} title={item.row.title} />
