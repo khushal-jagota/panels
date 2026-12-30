@@ -107,13 +107,13 @@ const worker = create_worker({
     wait,
     ask_machine: (question, submission_id) => request(question, { submission_id }),
   }),
-  async ticket() {
+  async ticket(with_project) {
     const shown = await run('panels', ['ticket', 'show', '--json']);
     if (shown.code) throw new TurnFailed(`The home did not show the Ticket: ${shown.stderr}`);
     const { header } = JSON.parse(shown.stdout) as {
       header: { stage: string; starting_branch: string | null };
     };
-    return { ...header, project: await repository() };
+    return { ...header, project: with_project ? await repository() : null };
   },
   new_name: () => randomUUID(),
   now_ms: Date.now,

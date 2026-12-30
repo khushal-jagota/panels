@@ -2,7 +2,10 @@ import { canonical_principal } from '../../agent_identity/data.ts';
 import { pack_page } from '../../cli/pack_page.ts';
 import type { Principal } from '../../core/contracts.ts';
 import type { Database } from '../../core/database/contracts.ts';
-import { read_file_for_agent } from '../../files/agent_file.ts';
+import { dirname, join } from 'node:path';
+import type { PageFile } from '../../files/page_pictures.ts';
+import { copy_film } from '../../files/film_copies.ts';
+import { file_for_agent, read_file_for_agent } from '../../files/agent_file.ts';
 import { file_address } from '../../files/cli/links.ts';
 import { file_type } from '../../files/mime.ts';
 import { agent_of, keep_writers, named_writers } from '../../files/page_writers.ts';
@@ -29,6 +32,7 @@ interface Copy {
   readonly html: string;
   /** The files in the copy, for a later try. Empty when no file can still come. */
   readonly files: ReadonlyMap<string, Buffer>;
+  readonly films?: ReadonlyMap<string, PageFile>;
   /** Files that can still come. */
   readonly missing: number;
   /** Files that do not fit. A new try cannot change that. */
@@ -186,12 +190,45 @@ export class KeptMessagePages {
     if (!address || !html) return null;
     const missing = new Set<string>();
     const too_large = new Set<string>();
-    const packed = await pack_page(read_part, address, html, missing, {
-      most: MOST_BYTES,
-      too_large,
-    });
+    const films = new Map(before?.films);
+    const folder = join(
+      dirname(this.#db_path),
+      'files',
+      'conversations',
+      conversation_id,
+      page_file_id(key) + '.films',
+    );
+    let room = MOST_BYTES;
+    const packed = await pack_page(
+      read_part,
+      address,
+      html,
+      missing,
+      {
+        most: MOST_BYTES,
+        too_large,
+      },
+      async (needed, available) => {
+        let film = films.get(needed);
+        if (!film) {
+          const source = file_for_agent(this.#database, this.#db_path, agent, needed);
+          if (!source || !('file' in source)) return null;
+          const copy = await copy_film(
+            folder,
+            source.file,
+            needed,
+            Math.min(room, available),
+          ).catch(() => null);
+          if (!copy || copy === 'too_large') return copy;
+          films.set(needed, (film = copy));
+        }
+        room -= Math.ceil(film.size / 3) * 4;
+        return film;
+      },
+    );
     const copy: Copy = {
       html,
+      films,
       files: missing.size ? files : new Map(),
       missing: missing.size,
       too_large: too_large.size,

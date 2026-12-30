@@ -5,18 +5,20 @@ import Observation
 struct FiledHTML: Equatable, Sendable {
     var text: String
     var isClosed = false
+    var films: [String] = []
     /// The modes at the time of the read.
     var access: String? = nil
 
     /// On the phone, one line stands before the HTML.
-    private struct Mark: Codable { let isClosed: Bool; let access: String? }
+    private struct Mark: Codable { let isClosed: Bool; let access: String?; let films: [String]? }
     var saved: Data {
-        get throws { try JSONEncoder().encode(Mark(isClosed: isClosed, access: access)) + Data("\n".utf8) + Data(text.utf8) }
+        get throws { try JSONEncoder().encode(Mark(isClosed: isClosed, access: access, films: films.isEmpty ? nil : films)) + Data("\n".utf8) + Data(text.utf8) }
     }
     init(text: String, isClosed: Bool = false, access: String? = nil) { self.text = text; self.isClosed = isClosed; self.access = access }
     init?(saved: Data) {
         guard let end = saved.firstIndex(of: UInt8(ascii: "\n")), let mark = try? JSONDecoder().decode(Mark.self, from: saved[..<end]) else { return nil }
         self.init(text: String(decoding: saved[saved.index(after: end)...], as: UTF8.self), isClosed: mark.isClosed, access: mark.access)
+        films = mark.films ?? []
     }
 
     func isCurrent(_ now: AgentsAskFirst?) -> Bool {

@@ -17,11 +17,26 @@ export async function read_file_for_agent(
   address: string,
   most_bytes = Infinity,
 ): Promise<Buffer | 'too_large' | null> {
+  const found = file_for_agent(database, db_path, agent, address);
+  if (!found) return null;
+  if ('html' in found) return Buffer.from(found.html);
   const read = async (path: string) =>
     (await stat(path)).size > most_bytes ? 'too_large' : readFile(path);
+  try {
+    return await read(found.file);
+  } catch {
+    return null;
+  }
+}
+export function file_for_agent(
+  database: Database,
+  db_path: string,
+  agent: Principal,
+  address: string,
+) {
   const [family, ...names] = address_names(address);
   try {
-    if (family === 'chief') return await read(resolveChiefFile(db_path, names.join('/')));
+    if (family === 'chief') return { file: resolveChiefFile(db_path, names.join('/')) };
     const [owner, ...rest] = names;
     const path = rest.join('/');
     const kind = family === 'tickets' ? 'ticket' : 'manager';
@@ -44,17 +59,16 @@ export async function read_file_for_agent(
       }
       return stored_id && read_filed_file(sql, db_path, owner!, stored_id);
     });
-    if (kept && 'html' in kept) return Buffer.from(kept.html);
-    return await read(
-      kept
-        ? kept.file
-        : resolveFile(
-            db_path,
-            kind,
-            owner!,
-            path,
-            kind === 'manager' && agent.kind === 'ticket' ? ARTIFACTS_DIRECTORY : '',
-          ),
+    return (
+      kept || {
+        file: resolveFile(
+          db_path,
+          kind,
+          owner!,
+          path,
+          kind === 'manager' && agent.kind === 'ticket' ? ARTIFACTS_DIRECTORY : '',
+        ),
+      }
     );
   } catch {
     return null;

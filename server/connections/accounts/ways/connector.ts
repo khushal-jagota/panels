@@ -56,7 +56,7 @@ export const ENDS_SIGN_INS: ReadonlySet<string> = new Set([
 export interface ConnectorWaysRuntime {
   readonly client: ConnectorClient;
   readonly permissions: Pick<Permissions, 'for_regular_staff'>;
-  readonly logins: Pick<Logins, 'open'>;
+  readonly logins: Pick<Logins, 'open' | 'remember_check'>;
   now(): number;
 }
 export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
@@ -119,11 +119,15 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
       const { connector_id } = logins.open(
         await permissions.for_regular_staff(account_id, [tool], {}, row),
       );
-      return (
-        login_state(
-          await client.run(connector_service, tool, connector_id!, {}, mcp_address !== null),
-        ) === 'works'
+      const answer = await client.run(
+        connector_service,
+        tool,
+        connector_id!,
+        {},
+        mcp_address !== null,
       );
+      logins.remember_check(row, answer);
+      return login_state(answer) === 'works';
     },
     end: async () => null,
     can_end: (row, others) =>

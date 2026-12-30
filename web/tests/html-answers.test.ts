@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import script from "../../assets/htmlAnswers.js?raw";
 import AnswersTile from "../src/components/AnswersTile.svelte";
 import { noteWithAnswers, pressedText, type GoingAnswers } from "../src/lib/htmlAnswers";
-import { answersIn, answersSent, forgetAnswers, hearAnswers, placeAnswers } from "../src/lib/htmlAnswersKept.svelte";
+import { answersIn, answersSent, forgetAnswers, hearAnswers, pageAnswers, placeAnswers } from "../src/lib/htmlAnswersKept.svelte";
 import { closeMediaViewer, mediaViewer } from "../src/lib/mediaViewer.svelte";
 
 // Risk: what the User chose and wrote does not reach the agent, is gone when the page opens again,
@@ -72,6 +72,56 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
     .toEqual(["true", false, "One\nTwo"]);
   close();
 
+  // A page can rebuild the field on every input, including the one from the locked fill.
+  const saved = pageAnswers(scope, "/page.html")!;
+  for (const timing of ["after lock", "during locked fill", "on selection"]) {
+    const copy = scope + timing;
+    hearAnswers(copy, "/page.html", "page.html", { ...saved, panels: "answers", first: false }, () => {});
+    close = await open(copy);
+    const send = (lock: boolean) => window.dispatchEvent(new MessageEvent("message", {
+      source: window, data: { panels: "fill", lock, fields: lock ? saved.fields : undefined }
+    }));
+    const box = one<HTMLTextAreaElement>("textarea");
+    const replace = () => {
+      const next = document.createElement("textarea");
+      next.name = box.name;
+      one("textarea").replaceWith(next);
+    };
+    let events = 0;
+    box.form!.oninput = (event) => {
+      if (event.target instanceof HTMLTextAreaElement && ++events <= 2) replace();
+    };
+    const cards = one('[value="Cards"]');
+    let updates = 0;
+    const render = new MutationObserver((changes) => {
+      updates += changes.length;
+      if (updates === 1) replace();
+      else render.disconnect();
+    });
+    if (timing === "on selection") {
+      cards.setAttribute("aria-pressed", "false");
+      render.observe(cards, { attributes: true, attributeFilter: ["aria-pressed"] });
+    }
+    if (timing === "during locked fill") box.value = "";
+    send(true);
+    if (timing === "after lock") replace();
+    await settle();
+    const next = one<HTMLTextAreaElement>("textarea");
+    expect.soft(next, timing).not.toBe(box);
+    expect.soft([next.value, next.inert], timing).toEqual(["One\nTwo", true]);
+    await settle();
+    render.disconnect();
+    expect.soft(events, timing).toBe(timing === "during locked fill" ? 1 : 0);
+    expect.soft(updates, timing).toBe(timing === "on selection" ? 1 : 0);
+    expect.soft(cards.getAttribute("aria-pressed"), timing).toBe("true");
+    expect.soft(answersIn(copy).text, timing).toBe(text);
+    send(false);
+    expect.soft([next.inert, one<HTMLFormElement>("form").inert], timing).toEqual([false, false]);
+    close();
+    await Promise.resolve();
+    forgetAnswers(copy);
+  }
+
   // The person types before the kept answers come back.
   close = await open(scope, PAGE, () => {
     const box = one<HTMLTextAreaElement>("textarea");
@@ -83,6 +133,17 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   expect(one<HTMLTextAreaElement>("textarea").value).toBe("Three");
   expect(answersIn(scope).text).toBe(text.replace("One\n  Two", "Three"));
   close();
+
+  // The page marks the pressed button itself, before Regular Staff hears the press.
+  const own = "proposal:t_1:options:1";
+  close = await open(own, `<form data-answers><button name="Size" value="S" aria-pressed="true">S</button><button name="Size" value="L">L</button></form>`);
+  const sizes = [...document.querySelectorAll("button")];
+  for (const button of sizes) button.onclick = () => { for (const other of sizes) other.setAttribute("aria-pressed", String(other === button)); };
+  sizes[1]!.click();
+  await settle();
+  expect(answersIn(own).text).toBe("Answers in “Settings”:\n- Size: L");
+  close();
+  forgetAnswers(own);
 
   expect(noteWithAnswers("", text)).toBe(text);
 

@@ -57,8 +57,9 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
       Element.prototype.matches = () => false;
       document.getElementById('late').addEventListener('click', () => { document.getElementById('late').href = '${other}/late'; });
     </script>`;
+  const tryout = other.replace('localhost', '127.0.0.1') + '/tryout';
   const card = `<p id="ran">Not run</p><script>document.getElementById('ran').textContent = 'Run';</script>
-    <label><input type="checkbox" name="fern" data-answers>Fern</label> <button id="go" data-panels="tell">Tell all</button> <a id="usage" href="#/settings/usage">Usage</a> <a id="site" href="${other}/link">Site</a>${asks}`;
+    <label><input type="checkbox" name="fern" data-answers>Fern</label> <button id="go" data-panels="tell">Tell all</button> <a id="usage" href="#/settings/usage">Usage</a> <a id="site" href="${other}/link">Site</a> <a id="trial" href="${tryout}">Tryout</a>${asks}`;
 
   const project = await api.post(server, '/api/projects', { name: 'Garden' });
   const { id } = await api.post(server, '/api/managers', { title: 'Ferns', project_id: String(project.id) });
@@ -157,6 +158,19 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await page.keyboard.press('Escape');
     await expect(box).toHaveCount(0);
     const link = page.locator('dialog[data-outside-link]');
+    await context.route(tryout, route => route.fulfill({ contentType: 'text/html', body: '<h1>Tryout</h1>' }));
+    await inside.locator('#trial').click();
+    await expect(link).toContainText(tryout);
+    const opened = context.waitForEvent('page');
+    await link.getByRole('button', { name: 'Open' }).click();
+    const tab = await opened;
+    await expect(tab).toHaveURL(tryout);
+    await tab.close();
+    await expect(link).toBeHidden();
+    await inside.locator('#usage').click();
+    await expect(link).toContainText('#/settings/usage');
+    await link.getByRole('button', { name: 'Cancel' }).click();
+    await expect(link).toBeHidden();
     await inside.locator('#site').click();
     await expect(link).toContainText(`${other}/link`);
     await link.getByRole('button', { name: 'Cancel' }).click();
@@ -181,6 +195,8 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await link.getByRole('button', { name: 'Cancel' }).click();
     await expect(link).toBeHidden();
     await file.locator('#next').click();
+    await expect(link).toContainText(address('next.html'));
+    await link.getByRole('button', { name: 'Open' }).click();
     await expect(page.frameLocator('iframe[data-file-preview-html]').last().frameLocator('iframe').locator('h1')).toHaveText('Next');
     await page.waitForTimeout(1500);
     const questions: string[] = [];
@@ -246,4 +262,38 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   await expect(bubble.getByRole('button', { name: /^Open/ })).toHaveCount(0);
   await expect(page.locator('[data-message-part="page"]').getByRole('button', { name: /^Open/ })).toHaveCount(1);
   outside.close();
+
+  await test.step('a choice can clear an extra option and still toggle off', async () => {
+    const form = await context.newPage();
+    await form.setContent(`<form data-answers>
+      <button name="Size">Small</button><button name="Size">Large</button>
+      <button name="Extra" aria-pressed="true">Extra</button>
+    </form>`);
+    await form.addScriptTag({ path: join(import.meta.dirname, '../../assets/htmlAnswers.js') });
+    const large = form.getByText('Large');
+    const extra = form.getByText('Extra');
+    await large.evaluate(button => button.addEventListener('click', () => {
+      document.querySelector<HTMLButtonElement>('[name=Extra]')!.click();
+    }, { once: true }));
+    await large.click();
+    await expect(extra).toHaveAttribute('aria-pressed', 'false');
+    await expect(large).toHaveAttribute('aria-pressed', 'true');
+    await large.click();
+    await expect(large).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  await test.step('a small form from before saved copies offers its answers in the reply box', async () => {
+    await choose('acceptEdits');
+    await connectedMessage(server, 'ferns', managerPrincipal(String(id)), 'Where?\n\n<form data-answers><input name="City"></form>');
+    withDatabase(server, db => db.write(tx => {
+      tx.run("DELETE FROM conversation_message_pages WHERE conversation_id='ferns' AND sequence=(SELECT max(sequence) FROM conversation_message_pages WHERE conversation_id='ferns')");
+    }));
+    const old = await (await newContext()).newPage();
+    await old.goto(`${server.base}/#/workspace/manager/${id}`);
+    await openConversationLayer(old);
+    const city = old.locator('[data-message-part=words]').filter({ hasText: 'Where?' }).locator('[data-chat-page][data-small]');
+    await city.frameLocator('iframe').frameLocator('iframe').locator('[name=City]').fill('Berlin');
+    await expect(old.locator('[data-composer] [data-answers-tile]')).toContainText(/City\s*Berlin/);
+    await expect(old.locator('[data-conversation-send]')).toBeEnabled();
+  });
 });

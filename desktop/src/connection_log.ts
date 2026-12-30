@@ -132,8 +132,8 @@ async function send(): Promise<void> {
   // dropped like a stored one. A 429 or 503 keeps the batch.
   const stored = status >= 200 && status < 300;
   if (!stored && ![400, 413, 422].includes(status)) { scheduleSend(status === 429 ? TOO_MANY_BATCHES_MS : RETRY_MS); return; }
-  // Newer events may have joined the queue during the send. The sent ones are the oldest.
-  queue = list.slice(batch.length);
+  // The cap can evict part of the batch during the send. Equal events can be distinct records.
+  queue = list.filter(event => !batch.includes(event));
   writeJson(EVENTS_FILE, queue);
   if (queue.length > 0) scheduleSend(SEND_DELAY_MS);
 }

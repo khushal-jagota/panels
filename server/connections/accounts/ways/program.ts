@@ -32,7 +32,9 @@ export function program_ways(
     login_id: home_only ? null : (await client.connect_with_key(service, { apiKey: login })).id,
     ...{ person, auth_type, own_login: login },
   });
-  const end = async (row: AccountRow): Promise<boolean | null> => {
+  const end = async (
+    row: Pick<AccountRow, 'auth_type' | 'sealed_login'>,
+  ): Promise<boolean | null> => {
     const login = row.auth_type === SHORT_CODE ? logins.own_login(row) : null;
     return login === null ? null : await program.sign_in.end(login);
   };

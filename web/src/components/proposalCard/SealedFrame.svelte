@@ -11,7 +11,7 @@
   import { keepHeight, lastHeight } from "../../lib/proposalCard/htmlHeights";
   import { queueHtml } from "../../lib/proposalCard/htmlQueue";
   import { CLOSED_PAGE_ADDRESS } from "../../../../server/shared/closedPages.ts";
-  import { isClosedPage } from "../../lib/proposalCard/filedHtml";
+  import { isClosedPage,pageFilms } from "../../lib/proposalCard/filedHtml";
   import { askOutside } from "../../lib/outsideLink.svelte";
   import { readAnswersMessage, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
   import { hearAnswers, placeAnswers } from "../../lib/htmlAnswersKept.svelte";
@@ -22,7 +22,7 @@
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, heightKey, pictures = 0, address = id, html, title: name, read, isClosed = () => isClosedPage(address), files = new Set(), part = false, inText = false, scrolls = false, firstHeight, small = false, onsettled, instead, onact, onpicture, original, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
+  let { id, heightKey, pictures = 0, address = id, html, title: name, read, isClosed = () => isClosedPage(address), part = false, inText = false, scrolls = false, firstHeight, small = false, onsettled, instead, onact, onpicture, original, inside, scale = 1, onsay, onstop, answers = null, file = address, bar }: {
     /** Names this HTML. The same HTML always has the same name. For HTML in a part or a text, it is its address. */
     id: string;
     heightKey?: string;
@@ -35,8 +35,6 @@
     read?: () => Promise<string>;
     /** After the read: the agent that wrote this HTML asks first. */
     isClosed?: () => boolean;
-    /** The files that a link in a design can open. */
-    files?: ReadonlySet<string>;
     /** HTML in a part or a text has a limit to its height. A design is the whole card. */
     part?: boolean;
     /** HTML in a text can be a whole page with its own look. */
@@ -114,7 +112,7 @@
   /** The page is too long for a text, so its frame has the address. */
   let source = $state<string | null>(null);
   /** The page of an agent that asks first runs in a page of the home, which asks for it. */
-  let closedPage = $state.raw<{ attributes: string; styles: string; inside: string; html: string } | null>(null);
+  let closedPage = $state.raw<{ frameUrl:string; attributes: string; styles: string; inside: string; html: string } | null>(null);
   /** The height of the line over a closed page. */
   let above = 0;
   const placed = $derived(page !== null || source !== null || closedPage !== null);
@@ -197,8 +195,9 @@
       wholePage = inText && hasMargins;
       const theme = themeCss(appearance.theme);
       const holds = wholePage ? "page" : part || inside !== undefined ? "part" : "design";
-      if (isClosed()) closedPage = { ...frameStart(theme, holds), inside: inside ?? "", html };
-      else page = frameDocument((inside ?? "") + html, theme, holds);
+      const films = pageFilms(address, html);
+      if (isClosed()) closedPage = { frameUrl: films ? CLOSED_PAGE_ADDRESS+"?films="+films.id:CLOSED_PAGE_ADDRESS, ...frameStart(theme, holds), inside: inside ?? "", html };
+      else page = frameDocument((inside ?? "") + html, theme, holds, Object.values(films?.urls ?? {}));
     }
     // Without this, HTML that does not answer would run on.
     const wait = setTimeout(() => { if (!answered) { stop(); stopped = "did not answer"; } },
@@ -305,7 +304,7 @@
         if (data.answer) answerPress = { ...data.answer, at };
         if (at > backAt) pressedAt = at;
         if (data.picture !== undefined) onpicture?.(data.picture);
-        if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files, data.direct === true);
+        if (data.href !== undefined && data.direct) follow(data.href);
       };
     } else if (message.kind === "ready") {
       answered = true;
@@ -339,15 +338,20 @@
   }
   let lastOver = 0;
   let grownAt = -Infinity;
-  function follow(href: string, files: ReadonlySet<string>, direct: boolean): void {
-    const target = frameLink(href, { origins: [location.origin, regularStaffOrigin()], files });
-    if (!target || !link || (target.kind === "page" && !direct)) return;
-    if (target.kind === "outside" && closedPage) return askOutside(target.href);
-    if (target.kind === "page" && openInApp) return openInApp(new URL(target.href, location.href));
-    link.href = target.href;
-    if (target.kind === "outside") link.target = "_blank";
-    else link.removeAttribute("target");
-    link.click();
+  function follow(href: string): void {
+    const home = regularStaffOrigin();
+    const target = frameLink(href, home);
+    if (!target) return;
+    const open = () => {
+      if (!link) return;
+      if (target.kind === "page" && openInApp) return openInApp(new URL(target.href, location.href));
+      link.href = target.href;
+      if (target.kind === "outside") link.target = "_blank";
+      else link.removeAttribute("target");
+      link.click();
+    };
+    if (closedPage) askOutside(new URL(target.href, home).href, open);
+    else open();
   }
 
   /** HTML can take the focus by itself. A person goes there with a press or with Tab. In all other
@@ -444,7 +448,7 @@
       </div>
     {:else}
       {#if placed}
-        <iframe bind:this={frame} class="sp-frame" class:waits={!shown} {title} sandbox={FRAME_SEAL} srcdoc={page ?? undefined} src={closedPage ? CLOSED_PAGE_ADDRESS : source ?? undefined}
+        <iframe bind:this={frame} class="sp-frame" class:waits={!shown} {title} sandbox={FRAME_SEAL} srcdoc={page ?? undefined} src={closedPage ? closedPage.frameUrl : source ?? undefined}
           onload={() => { if (source) { answered = true; settleHeight(); } }} style:color-scheme={appearance.theme}
           style:height={inside !== undefined ? `${100 / scale}%` : frameHeight === null ? undefined : `${frameHeight}px`}
           style:width={inside !== undefined ? `${100 / scale}%` : undefined} style:transform={scale === 1 ? undefined : `scale(${scale})`}></iframe>

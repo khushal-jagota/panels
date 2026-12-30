@@ -43,6 +43,7 @@ import {
   PromptDeliveryRefused,
   PromptDeliveryStarted,
   require_conversation_backend_key,
+  require_non_worker_backend,
 } from '../conversation/contracts.ts';
 import type {
   ConversationSystem,
@@ -744,6 +745,7 @@ export async function start_agent_conversation(
     required_manager_id?: string | null;
   },
 ): Promise<LinkedConversation> {
+  require_non_worker_backend(values.backend_key);
   const request = start_request(database, options.conversation_id, values);
   const recipient = supervisor_of_agent_key(agent_key);
   const moved =

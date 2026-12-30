@@ -11,8 +11,6 @@ struct CardDesignSource {
     /// This design cannot run closed.
     struct StandardLook: Error {}
 
-    var files: Set<String> { Set(Self.links(card.structure, card.values)) }
-
     func read(_ design: String, theme: SealedPage.Theme, files: CardFiles) async throws -> FiledHTML {
         async let template = files.html(design)
         // A picture is large, so a short name stands for it while the text fills.
@@ -31,7 +29,7 @@ struct CardDesignSource {
         let filed = try await template, isClosed = filed.isClosed || pages.values.contains(where: \.isClosed)
         // A part is a frame with scripts of ours, and they do not run there. The standard look has the same parts.
         if isClosed, !pages.isEmpty { throw StandardLook() }
-        let frames = pages.mapValues { page.frame($0.text, theme: theme, holds: .part) }
+        let frames = pages.mapValues { page.frame($0.text, theme: theme, holds: .part, films: $0.films) }
         let picture: (String) -> String = { pictures[$0]?.name ?? "" }
         let parts = CardPartHTML(edited: card.editedAt != nil, picture: picture, page: { frames[$0] ?? "" }, size: { pictures[$0]?.size })
         var filled = CardDesign(picture: picture, part: parts.standard).fill(filed.text, card: card)
@@ -43,7 +41,9 @@ struct CardDesignSource {
             }
             filled = filled.replacingOccurrences(of: picture.name, with: picture.data)
         }
-        return FiledHTML(text: "<style>\(cardCSS)</style>\(filled)", isClosed: isClosed)
+        var result = FiledHTML(text: "<style>\(cardCSS)</style>\(filled)", isClosed: isClosed)
+        result.films = filed.films + pages.values.flatMap(\.films)
+        return result
     }
 
     private static func each<Found>(_ parts: [ProposalPart], _ values: [String: PageJSON], _ find: (ProposalPart, PageJSON) -> [Found]) -> [Found] {
@@ -58,16 +58,6 @@ struct CardDesignSource {
     }
     fileprivate static func pages(_ card: ProposalCard) -> [String] {
         each(card.structure, card.values) { part, value in part.kind == .html ? [value["address"].text] : [] }
-    }
-    private static func links(_ parts: [ProposalPart], _ values: [String: PageJSON]) -> [String] {
-        each(parts, values) { part, value in
-            switch part.kind {
-            case .text: CardMarkdownHTML.links(value.text)
-            case .table: value.cardRows.joined().flatMap(CardMarkdownHTML.links)
-            case .file: [value["address"].text]
-            default: []
-            }
-        }
     }
 }
 

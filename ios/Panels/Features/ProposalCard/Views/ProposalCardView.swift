@@ -80,7 +80,7 @@ private struct CardDesignView<Standard: View>: View {
         ZStack {
             if let frame, let place {
                 let source = CardDesignSource(card: card, page: .bundled, cardCSS: SealedPage.cardCSS)
-                SealedHTMLView(frame: frame, title: "Proposal", holds: .design, files: source.files, isFull: .constant(false),
+                SealedHTMLView(frame: frame, title: "Proposal", holds: .design, isFull: .constant(false),
                                read: { try await source.read(design, theme: $0, files: place.files) }) { standard }
             } else { Color.clear.frame(height: 120) }
         }
