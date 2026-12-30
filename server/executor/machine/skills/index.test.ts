@@ -50,9 +50,10 @@ test('publication links or copies into the home skills folder the driver names',
   const publisher = new MachineSkillsPublisher((error) => {
     throw error;
   });
-  const publish = (skill_form: 'links' | 'copies', text = '') =>
+  const publish = (skill_form: 'links' | 'copies', text = '', personal_version?: string) =>
     publisher.install_native_skill_snapshot(
       {
+        ...(personal_version && { personal_version }),
         required_skill_names: ['panels', 'panels-worker'],
         sources: ['panels', 'panels-worker'].map((name) => {
           const source = skill(name);
@@ -108,6 +109,14 @@ test('publication links or copies into the home skills folder the driver names',
       await check_script_updates(publisher, root, form);
       await check_start_with_personal_folder(form);
     }
+    const state = join(root, 'state');
+    const version = await check_download_failures(publisher, state);
+    await publish('copies', '', version);
+    for (const name of ['garden', 'recovered'])
+      expect(readFileSync(join(skills, name, 'SKILL.md'), 'utf8')).toBe(skill(name).source_text);
+    const installed = readdirSync(skills);
+    for (const name of ['missing', 'unavailable', 'damaged']) expect(installed).not.toContain(name);
+    await check_account_refresh(publisher, state, home);
     rmSync(link, { recursive: true });
     writeFileSync(link, 'a file blocking a skill');
     await expect(publish('copies')).rejects.toThrow('refuses entry: panels');
@@ -260,50 +269,8 @@ async function check_script_updates(
   rmSync(join(root, 'skills/notes'));
 }
 
-test('one unavailable account does not prevent an update to the next account', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'skill-accounts-')));
-  roots.push(root);
-  const state = join(root, 'state'),
-    home = join(root, 'available'),
-    blocked = join(root, 'unavailable');
-  mkdirSync(home);
-  writeFileSync(blocked, 'This account is unavailable.');
-  const publisher = new MachineSkillsPublisher((error) => {
-    throw error;
-  });
-  const copy = (text: string) => ({
-    name: 'garden',
-    digest: createHash('sha256').update(text).digest('hex'),
-    source: { ...skill('garden'), personal: true, source_text: skill('garden').source_text + text },
-  });
-  try {
-    await publisher.update_personal(state, [], [copy('First')]);
-    await publisher.install_native_skill_snapshot(
-      { personal_version: 'first', required_skill_names: ['panels'], sources: [skill('panels')] },
-      {
-        root: state,
-        native_home: home,
-        native_skills_directory: 'skills',
-        skill_form: 'copies',
-        owner_kind: 'conversation',
-      },
-    );
-    const file = join(home, 'skills/garden/SKILL.md');
-    expect(readFileSync(file, 'utf8')).toContain('First');
-    await publisher.update_personal(
-      state,
-      [blocked, home].map((path) => ({ path, skills_directory: 'skills', skill_form: 'copies' })),
-      [copy('Second')],
-    );
-    expect(readFileSync(file, 'utf8')).toContain('Second');
-  } finally {
-    await publisher.stop({ deadline: performance.now() / 1000 + 5 });
-  }
-});
-
-test('a responsive home can fail one file repeatedly without holding the other skills back', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'skill-replies-')));
-  roots.push(root);
+// The same account must receive each good file, then keep receiving updates.
+async function check_download_failures(publisher: MachineSkillsPublisher, state: string) {
   const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
   const files = new Map<string, Buffer>();
   const entries = ['missing', 'unavailable', 'damaged', 'recovered', 'garden'].map((name) => {
@@ -315,9 +282,8 @@ test('a responsive home can fail one file repeatedly without holding the other s
   const index = Buffer.from(JSON.stringify(entries)),
     version = hash(index);
   let interrupted = true;
-  const installed: string[] = [];
   const transfer = new SkillTransfer(
-    root,
+    state,
     async (key) => {
       if (key === 'current') return Buffer.from(version);
       if (key === version) return index;
@@ -338,14 +304,39 @@ test('a responsive home can fail one file repeatedly without holding the other s
       return file;
     },
     async (copies) => {
-      installed.push(...copies.map((copy) => copy.name));
+      await publisher.update_personal(state, [], copies);
     },
   );
   await transfer.for_start(AbortSignal.timeout(6000), () => {});
-  expect(installed).toEqual(['recovered', 'garden']);
   expect(transfer.issues).toEqual([
     expect.stringMatching(/missing.*404/),
     expect.stringMatching(/unavailable.*500/),
     expect.stringMatching(/damaged.*did not match/),
   ]);
-});
+  return transfer.installed;
+}
+
+async function check_account_refresh(
+  publisher: MachineSkillsPublisher,
+  state: string,
+  home: string,
+) {
+  const blocked = join(state, 'unavailable');
+  writeFileSync(blocked, 'This account is unavailable.');
+  const source = {
+    ...skill('garden'),
+    personal: true,
+    source_text: skill('garden').source_text + 'Second',
+  };
+  const digest = createHash('sha256').update(JSON.stringify(source)).digest('hex');
+  await publisher.update_personal(
+    state,
+    [blocked, home].map((path) => ({
+      path,
+      skills_directory: 'agent/skills',
+      skill_form: 'copies',
+    })),
+    [{ name: 'garden', digest, source }],
+  );
+  expect(readFileSync(join(home, 'agent/skills/garden/SKILL.md'), 'utf8')).toBe(source.source_text);
+}
