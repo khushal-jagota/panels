@@ -168,6 +168,11 @@ test('a write has a result only after it ended', async () => {
     expect(saved()?.result).toContain(result);
     expect(changed()).toBe(result !== refused.stdout);
   }
+  for (const prefix of ['', 'panels ', 'staff ']) {
+    const { ask, ran } = setup(() => ({ code: 0, stdout: 'filed' }));
+    expect(await ask(prefix + 'ticket propose', 'Count.')).toBe('filed');
+    expect(ran[0]!.args).toEqual(['ticket', 'propose', '--stage', 'needs_count']);
+  }
   // A stop ends a command that still runs, and the write stays open.
   const stop = new AbortController();
   const { ask, saved } = setup(
