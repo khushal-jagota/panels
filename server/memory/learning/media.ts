@@ -1,7 +1,7 @@
 import type { Picture } from '../agents/tools.ts';
 import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import { PlannerError } from '../../core/contracts.ts';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -17,7 +17,7 @@ import { is_record } from '../../core/records.ts';
 import { supervisor } from './records.ts';
 import { framed_question, json_answer } from './json_question.ts';
 import { FILING } from './instructions.ts';
-import { randomUUID } from 'node:crypto';
+
 import { media_file, with_media_file } from '../brain/media.ts';
 import { MemoryFolder } from '../folder.ts';
 import { clean_text } from '../secrets.ts';
@@ -29,6 +29,8 @@ type Item = { name: string; path: string } | { name: string; bytes: Buffer };
 type Ready = { file: string; data: Buffer; name: string; document: string; pictures: Picture[] };
 const detected = (value: string) =>
   clean_text(value) !== value || /\[secret removed\]|<REDACTED:/i.test(value);
+const links_to = (body: string, slug: string) =>
+  body.includes('[[' + slug + ']]') || body.includes('[[' + slug + '|');
 const order =
   FILING +
   '\n' +
@@ -60,10 +62,12 @@ export class Media {
   };
   async collect(database: Database, db: string, work: Work, from: number) {
     const store = new ConversationMessageFiles(db);
-    for (const { at, conversation_id, stored_file_id, name } of this.messages) {
-      if (at < from || !media_file(name)) continue;
+    for (const { at, conversation_id, stored_file_id, name, packed } of this.messages) {
+      if (at < from || (!packed && !media_file(name))) continue;
       try {
-        this.add(name, store.path_of(conversation_id, stored_file_id));
+        const file = store.path_of(conversation_id, stored_file_id);
+        if (packed) this.inline(await readFile(file, 'utf8'));
+        else this.add(name, file);
       } catch (error) {
         if (!(error instanceof MessageFileMissing)) throw error;
       }
@@ -190,13 +194,12 @@ async function file_batch(
       const page = await pages.current(slug);
       const marker = items[index]!.marker;
       const link = '[Original](/files/memory/' + slug + '/' + item.file + ')';
-      if (!page || (note && !page.content.includes('[[' + note + ']]')))
-        throw new Error('Missing work link');
+      if (!page || (note && !links_to(page.content, note))) throw new Error('Missing work link');
       for (const entity of result.entities) {
         if (
           typeof entity !== 'string' ||
-          !page.content.includes('[[' + entity) ||
-          !(await pages.current(entity))?.content.includes('[[' + slug)
+          !links_to(page.content, entity) ||
+          !links_to((await pages.current(entity))?.content ?? '', slug)
         )
           throw new Error('Missing entity link');
       }

@@ -5,6 +5,7 @@ import type { OwnWords } from './contracts.ts';
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
  * - day: one day of a Manager or The Boss.
+ * - media: files shared with the User or sent by the User during one Ticket or day.
  * - version: a new version of the guidance of a stage. An edit of the User becomes a note.
  * - guidance: the guidance of a stage, on the day after its lessons changed.
  * - advice: the model and effort for a Worker type, on the day after a remark about it.

@@ -29,7 +29,7 @@ export type InventedLine =
       readonly image?: string;
     }
   /** The agent sends it with the command for messages. */
-  | { readonly to: Principal; readonly text: string }
+  | { readonly to: Principal; readonly text: string; readonly image?: string }
   /** The label of the proposal. Without a text, only the Ticket can have it. */
   | { readonly filed: string; readonly text?: string | null }
   /** An answer to a question of the Worker. Old records do not say who gave it. */

@@ -1660,7 +1660,11 @@ async function media_after_cleanup() {
   const id = add_invented_ticket(
     database,
     ticket({
-      talk: [{ by: 'user', text: 'Keep the rain.', image: 'f_picture' }],
+      talk: [
+        { by: 'user', text: 'Keep the rain.', image: 'f_picture' },
+        { to: OWNER, text: 'Here is the second picture.', image: 'f_sent' },
+        { by: 'agent', text: 'Internal', image: 'f_internal' },
+      ],
       proposals: {
         what_changes:
           '<img src="data:image/png;base64,' +
@@ -1677,6 +1681,8 @@ async function media_after_cleanup() {
   mkdirSync(photos, { recursive: true });
   mkdirSync(artifacts, { recursive: true });
   writeFileSync(join(photos, 'f_picture'), 'blue umbrella');
+  writeFileSync(join(photos, 'f_sent'), 'white cloud');
+  writeFileSync(join(photos, 'f_internal'), 'unshared');
   writeFileSync(join(artifacts, 'unshared.png'), 'ignore');
   writeFileSync(join(artifacts, 'notes.docx'), 'password: Garden1234');
   writeFileSync(join(artifacts, 'forecast.pdf'), 'The weather on Tuesday');
@@ -1684,7 +1690,8 @@ async function media_after_cleanup() {
   await learning.drain();
   expect(batches).toBe(1);
   const entries = [...pages].filter(([slug]) => slug.startsWith('projects/weather-'));
-  expect(entries).toHaveLength(4);
+  expect(entries).toHaveLength(5);
+  expect(entries.some(([, p]) => p.includes('white cloud'))).toBe(true);
   expect(entries.some(([, p]) => p.includes('yellow sun'))).toBe(true);
   const [slug, photo] = entries.find(([, page]) => page.includes('blue umbrella'))!;
   expect(origins.get(slug)).toBe('tool_output');

@@ -1,3 +1,4 @@
+import { file_inside } from '../files/logic/paths.ts';
 import type { ReadPicture } from './brain/media.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -426,8 +427,8 @@ export class MemoryService {
       const slug = id;
       const page = await this.use(caller, 'get_page', { source_id: 'default', slug });
       if (!page.is_error && JSON.parse(page.text).slug === slug) {
-        const path = join(this.#options.folder.files, name);
-        if (existsSync(path)) return path;
+        const path = file_inside(this.#options.folder.files, name);
+        if (path) return path;
       }
     }
     throw new PlannerError('not_found', 'This original is not available.');

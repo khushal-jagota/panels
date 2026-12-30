@@ -1,4 +1,6 @@
 /** Reads finished work from the records of Regular Staff. A model has no part in who said what. */
+import { pages_of_event } from '../../conversation/message_pages/data.ts';
+import { page_file_id } from '../../shared/message_pages.ts';
 import { actor_name } from '../../agent_identity/data.ts';
 import { is_record } from '../../core/records.ts';
 import { proposal_text } from './files.ts';
@@ -61,6 +63,7 @@ export type Attachment = {
   conversation_id: string;
   stored_file_id: string;
   name: string;
+  packed?: true;
   at: number;
 };
 interface TalkLine extends Line {
@@ -86,14 +89,14 @@ function conversation_lines(
   attachments?: Attachment[],
   shared?: (text: string, at: number) => void,
 ): TalkLine[] {
-  const rows = sql.all<EventRow>(
-    `SELECT kind,payload,created_at FROM conversation_events
+  const rows = sql.all<EventRow & { sequence: number }>(
+    `SELECT sequence,kind,payload,created_at FROM conversation_events
      WHERE conversation_id=? AND kind IN (${LINE_KINDS.map(() => '?').join(',')})
        AND created_at>=? AND created_at<? ORDER BY sequence`,
     [conversation_id, ...LINE_KINDS, from, until],
   );
   const questions = new Map<string, Line>();
-  return rows.flatMap(({ kind, payload, created_at: at }): TalkLine[] => {
+  return rows.flatMap(({ kind, payload, sequence, created_at: at }): TalkLine[] => {
     const event = conversation_event_payload_from_canonical_json(
       kind as ConversationEventKind,
       payload,
@@ -114,7 +117,18 @@ function conversation_lines(
             at,
           });
     }
-    if (event.kind === 'message_to_owner') shared?.(message_content_text(event.content), at);
+    if (event.kind === 'message_to_owner') {
+      shared?.(message_content_text(event.content), at);
+      if (attachments)
+        for (const place of pages_of_event(event).keys())
+          attachments.push({
+            conversation_id,
+            stored_file_id: page_file_id({ sequence, place }),
+            name: 'message.html',
+            packed: true,
+            at,
+          });
+    }
     switch (event.kind) {
       case 'prompt': {
         // A step text repeats a decision, and the record of the decision has it.
@@ -346,7 +360,10 @@ export function read_ticket_work(
   };
   const lines: TalkLine[] = [
     ...clean_record(
-      filed_lines(sql, ticket).map((line) => ({ ...line, text: proposal_text(line.text) })),
+      filed_lines(sql, ticket).map((line) => {
+        inline?.(line.text);
+        return { ...line, text: proposal_text(line.text) };
+      }),
     ),
     ...conversations.flatMap(({ conversation_id }) =>
       conversation_lines(sql, conversation_id, 'worker', 0, undefined, attachments, inline),
