@@ -28,7 +28,7 @@ import { UPDATE_HEALTH_TIMEOUT_SECONDS } from '../../updates/configuration.ts';
 import { healthy } from '../../updates/installer/health.ts';
 import { HOME_HEALTH_TIMEOUT_SECONDS } from '../../../installation/configuration.ts';
 import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
-import type { MachineUpdateState } from '../../updates/view_contracts.d.ts';
+import type { AgentProgramReport, MachineUpdateState } from '../../updates/view_contracts.d.ts';
 import { smoke_file_turn, verify_smoke_history } from '../../../tools/smoke/steps.ts';
 import { DEFAULT_BACKEND_PEER_REPLY } from '../../../tools/smoke/codex_peer.ts';
 import { credential_path } from '../../../executor/credential_file.ts';
@@ -827,6 +827,28 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         await slot.getByText('This update stops active work', { exact: false }).count(),
         0,
       );
+      // These reports stay until dismissed. Neither can hide a stale update on the second load.
+      if (!alreadyQuiet) {
+        if (
+          settled.agent_programs?.some(
+            (m: AgentProgramReport) => m.programs.length || m.state !== 'done',
+          )
+        ) {
+          await slot.locator('[data-status-state="agent-programs"] button.dismiss').click();
+        }
+        if (settled.release_page?.waits) {
+          const [seen] = await Promise.all([
+            page.waitForResponse(
+              (r) =>
+                r.request().method() === 'POST' &&
+                new URL(r.url()).pathname ===
+                  `/api/updates/attempts/${settled.attempt.attempt_id}/release-page-seen`,
+            ),
+            slot.locator('[data-status-state="what-has-changed"] button.dismiss').click(),
+          ]);
+          assert.ok(seen.ok(), 'The home did not save the release page dismissal');
+        }
+      }
       await cards.waitFor({ state: 'detached' });
     };
     await reopen();
