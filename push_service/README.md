@@ -7,7 +7,7 @@ It is not live yet. It is separate from the website and from the list of package
 - **The front** is a Cloudflare Worker with one D1 database. `proofs.ts` sends the proof that a phone needs for a pass. `passes.ts` keeps which address leads to which Apple token. `sending.ts` turns a request of a home into a request to Apple.
 - **The sender** (`sender.ts`) is one Node process in a Cloudflare Container. Only the front can reach it. It holds the connections to Apple and has the key in memory. `host.ts` starts it.
 
-It keeps no messages, names, home addresses or network addresses. If Apple refuses a proof, a hash of the network address that asked stays in memory for at most one hour. It is never in the log or the database. Addresses and phone keys are stored as hashes. A daily job at 00:05 UTC deletes the counts of earlier days and each pass that nobody used or renewed for 90 days. The restore history of D1 (Time Travel) can hold deleted rows for 30 days on the paid plan, and nobody can turn it off.
+It keeps no messages, names, home addresses or network addresses. If Apple refuses a proof, a hash of the network address that asked stays in the memory of the sender for at most one hour. The front uses such a hash until the wait of that network ends, which is ten minutes at most, and clears it at its next request. It keeps at most 1,000 and drops the oldest first. A hash is never in the log or the database. Addresses and phone keys are stored as hashes. A daily job at 00:05 UTC deletes the counts of earlier days and each pass that nobody used or renewed for 90 days. The restore history of D1 (Time Travel) can hold deleted rows for 30 days on the paid plan, and nobody can turn it off.
 
 ## Requests
 
@@ -22,7 +22,7 @@ The proof is one fixed secret for each alert token, made from the secret `PROOF_
 
 One phone is one proven alert token. The tokens of its cards never count for that. In one day, a phone can get 500 alerts, 50 card starts, 500 card updates and ends, and 50 more ends. A send that Apple does not take because of a fault does not count for the phone. A phone can have ten passes. A new one closes the pass with the oldest renewal. It can make 50 new passes and 200 renewals a day. An alert token can get five proofs a day.
 
-The service asks Apple for fewer proofs after refusals. After three in an hour, a network address can ask once in ten minutes. A wide IPv6 network (/48) can ask once a minute after 30. After 20 refusals of all networks in ten minutes, Apple gets at most ten proofs a minute. If Apple closes the connection for proofs, it opens again after one second, and then after twice the time, up to five minutes. A proof that must wait gets `unavailable` with `retry_after` and counts nowhere. Messages and cards never wait for this. The numbers are in `sender.ts`.
+The service asks Apple for fewer proofs after refusals. After three in an hour, a network address can ask once in ten minutes. A wide IPv6 network (/48) can ask once a minute after 30. After 20 refusals of all networks in ten minutes, Apple gets at most ten proofs a minute. If Apple closes the connection for proofs, it opens again after one second, and then after twice the time, up to five minutes. A proof that must wait gets `unavailable` with `retry_after` and counts nowhere. The front keeps this answer for that network until the wait ends. Messages and cards never wait for this. The numbers are in `sender.ts`.
 
 Ten proofs can be on their way to Apple at the same time, on their own connection.
 
@@ -81,6 +81,7 @@ The setting moves with the home. Test mode has no service unless an address is s
 | --- | --- | --- |
 | Requests of one network address | About 300 a minute, and 1,500 for a wide IPv6 network (/48) | `wrangler.jsonc` |
 | Requests for proofs and passes of one network address | About 20 a minute, and 100 for a wide IPv6 network | `wrangler.jsonc` |
+| Questions of one network address to the sender, for the health or for the wait of a proof | About 10 a minute, and 30 for a wide IPv6 network | `wrangler.jsonc` |
 | Sends to known addresses | 30,000 a day | `ALL_SENDS_PER_DAY` in `sending.ts` |
 | New and renewed passes | 10,000 a day | `ALL_PASS_CHANGES` in `passes.ts` |
 | Proofs | 10,000 a day | `ALL_PROOFS_PER_DAY` in `proofs.ts` |
@@ -210,7 +211,7 @@ npx wrangler@4.176.2 d1 execute regularstaff-push --remote --command "DELETE FRO
 
 `curl -s https://push.regularstaff.com/health`
 
-It sends no notification. The sender asks Apple about a token that no phone has. `BadDeviceToken` is the good answer: Apple knows our key and our topic. The answer of Apple holds for five minutes and the whole state for two, so wait seven minutes after a repair. A new key or a deploy asks again at once.
+It sends no notification. The sender asks Apple about a token that no phone has. `BadDeviceToken` is the good answer: Apple knows our key and our topic. Answers are kept for a short time: the answer of Apple for five minutes, the whole state for one, and the answer of the front for one more. So a fault shows after two minutes at most, and an answer of Apple after seven. Wait as long after a repair. A new key or a deploy asks again at once.
 
 | `false` | Meaning | What to do |
 | --- | --- | --- |

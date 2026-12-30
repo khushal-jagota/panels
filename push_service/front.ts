@@ -1,6 +1,6 @@
-import { answer, log_fault, unavailable } from './common.ts';
+import { answer, log_fault, too_many, unavailable } from './common.ts';
 import type { Networks, Services } from './contracts.ts';
-import { health_answer } from './health.ts';
+import { ask_health, health_answer } from './health.ts';
 import { delete_pass, put_pass } from './passes.ts';
 import { send_proof } from './proofs.ts';
 import { send } from './sending.ts';
@@ -25,12 +25,17 @@ export function networks_of(address: string): Networks {
 export async function respond(request: Request, services: Services, now = Date.now()) {
   const { pathname } = new URL(request.url);
   const { method } = request;
-  const too_many = () => answer(429, 'limit', { retry_after: 60 });
+  const { kept } = services;
   try {
+    kept.waits.forget(now);
     const networks = networks_of(request.headers.get('cf-connecting-ip') ?? 'unknown');
     if (!(await services.permits('all', networks))) return too_many();
-    if (pathname === '/health' && method === 'GET')
-      return await health_answer(services.database, services.health);
+    if (pathname === '/health' && method === 'GET') {
+      if (!kept.health.has(now) && !(await services.permits('sender', networks))) return too_many();
+      const state = kept.health.get(now, () => ask_health(services.database, services.health));
+      services.finish(state);
+      return health_answer(await state);
+    }
     if (pathname === '/v1/send' && method === 'POST') return await send(request, services, now);
     const asks_proof = pathname === '/v1/proofs' && method === 'POST';
     const pass_id = PASS_PATH.exec(pathname)?.[1];
