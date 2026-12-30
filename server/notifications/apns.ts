@@ -152,7 +152,11 @@ export class TokenAPNsAdapter implements APNsAdapter {
         request.setTimeout(APNS_TIMEOUT_SECONDS * 1000, () =>
           request.destroy(new Error('APNs request timeout')),
         );
-        request.on('end', () => resolve({ status, body: Buffer.concat(chunks).toString('utf8') }));
+        request.on('end', () => {
+          // A connection that breaks before the headers can end the stream without an error.
+          if (status === 0) reject(new Error('APNs stream ended without an answer'));
+          else resolve({ status, body: Buffer.concat(chunks).toString('utf8') });
+        });
         request.end(payload);
       });
     } catch (error) {
