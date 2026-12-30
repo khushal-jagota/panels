@@ -1647,7 +1647,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
       new ToolCallFinishedEventPayload({
         tool_call_id: 'count',
         tool_call_status: 'completed',
-        detail: '27 rows',
+        detail: 'Checked an archive row. '.repeat(400) + '27 rows',
       }),
       user('Correction: use the green draft instead.'),
       user('Decision: keep all columns.'),
@@ -1690,6 +1690,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
       'Draft.csv](/api/conversation/conversations/chief-conversation/files/draft)',
     );
     expect(context).toContain('27 rows');
+    expect(context).not.toContain('zstd');
     expect(context).not.toContain('private tool input');
     expect(context).toContain('staff api GET');
     expect(context.length).toBeLessThan(68000);

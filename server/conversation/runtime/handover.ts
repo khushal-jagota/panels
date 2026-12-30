@@ -4,7 +4,7 @@ import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { unfinished_messages } from '../../message_delivery/data/moved_messages.ts';
 import { read_work } from '../../work_moves/data.ts';
-import { conversation_event_payload_from_canonical_json } from '../record/codec.ts';
+import { read_payload } from '../record/data/tool_results.ts';
 import { MessageText, type MessageContent } from '../message_content.ts';
 import type { ConversationEventKind } from '../events.ts';
 import type { Message } from './contracts.ts';
@@ -56,7 +56,12 @@ export function handover(sql: ReadSql, id: string, retry = false): string {
   let omitted = false;
   const take = (row: Row, required = false) => {
     if (history.has(row.sequence)) return true;
-    const event = conversation_event_payload_from_canonical_json(row.kind, row.payload);
+    const event = read_payload(
+      sql,
+      { conversation_id: id, sequence: row.sequence },
+      row.kind,
+      row.payload,
+    );
     let line: string;
     switch (event.kind) {
       case 'prompt':
