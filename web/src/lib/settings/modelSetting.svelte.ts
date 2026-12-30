@@ -11,7 +11,7 @@ export type ModelDoor = {
 };
 
 /** A model in Settings that saves as soon as a person chooses it. */
-export function createModelSetting(value: () => EmployeeConfigurationSnapshot, door: () => ModelDoor) {
+export function createModelSetting(value: () => EmployeeConfigurationSnapshot, door: () => ModelDoor, worker = true) {
   // Save can finish before the query refreshes. Each open starts from the last saved value.
   let saved = $derived(value());
   let original: EmployeeConfigurationSnapshot;
@@ -31,10 +31,10 @@ export function createModelSetting(value: () => EmployeeConfigurationSnapshot, d
     }
   }
 
-  const editor = createEmployeeConfigurationEditor(() => saved, async (next) => (saved = await send(next)));
+  const editor = createEmployeeConfigurationEditor(() => saved, async (next) => (saved = await send(next)), undefined, worker);
   const error = $derived(editor.saveError
     ? saveFailureText(editor.saveError, "Could not save. Regular Staff did not change the model.")
-    : editor.backendsError ? errorMessage(editor.backendsError) : null);
+    : editor.backendsError ? errorMessage(editor.backendsError) : editor.workerOnly ? "This program can only run Workers. Choose another program." : null);
   return {
     editor,
     get error() { return error; },

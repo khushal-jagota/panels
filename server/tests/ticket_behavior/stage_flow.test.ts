@@ -362,6 +362,30 @@ test(
     const manager = await world.create_manager();
     const ticket = await world.create({ supervisor: { manager }, ceiling: 'needs_what_changes' });
     const agent = { kind: 'agent', id: 'codex/gpt-5.5/high' };
+    for (const program of ['codex_cloud', 'claude_cloud']) {
+      const reviewer = { kind: 'agent', id: program + '/model/' };
+      const refused = { error: { message: expect.stringContaining('only run Workers') } };
+      expect(
+        (
+          await world.owner.edit(ticket, {
+            stage_reviewers: { needs_what_changes: reviewer },
+          })
+        ).body,
+      ).toMatchObject(refused);
+      const schedule = await world.manager(manager).request('POST', '/schedules/daily', {
+        ticket: {
+          title: 'Daily',
+          brief: 'Count.',
+          worker_type: 'coding',
+          ceiling: 'needs_what_changes',
+          ceiling_holder: reviewer,
+        },
+        zone: 'UTC',
+        times: ['10:00'],
+        daily: true,
+      });
+      expect(schedule.body).toMatchObject(refused);
+    }
     const note = 'Check it on a phone.';
     const chosen = await world.owner.edit(ticket, {
       stage_reviewers: { needs_what_changes: agent },

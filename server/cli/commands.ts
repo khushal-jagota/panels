@@ -315,7 +315,16 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         'The script that sends this. The User approves a script once for one account. A changed script asks again.',
     });
   command('service list', 'List the connected accounts and what each one allows.', [json_output()]);
-  command('service tools', 'List the tools of one account, and what each one does now.', [
+  command(
+    'service search',
+    'Search first for any outside service. Describe the operation in a few words. If none of the actions fits, search inside the service with --service and other words before saying the task is impossible.',
+    [
+      argument('query', '<WORDS>', text, {}),
+      option('service', '--service <SERVICE>', text, { description: 'Search only this service.' }),
+      json_output(),
+    ],
+  );
+  command('service tools', 'List tools for one account or preview a service before sign-in.', [
     SERVICE_ACCOUNT(),
     option('search', '--search <TEXT>', text, { description: 'Only tools with these words.' }),
     option('tool', '--tool <NAME>', text, { description: 'Show one tool and its input.' }),
@@ -1329,7 +1338,29 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       audience: 'host',
     },
   );
-  group('message', 'Check the delivery of a message you sent.');
+  group('message', 'Preview a message or check its delivery.');
+  command(
+    'message preview',
+    'Draw a local HTML page as a message in chat and Review on desktop and phone. No delivery or network access. Use --inline to preview the text of a message instead.',
+    [
+      argument('path', '<FILE>', readable_file, {}),
+      option('inline', '--inline', boolean, {
+        default: false,
+        description: 'Read message text with inline HTML.',
+      }),
+      option('press', '--press <LABEL>', text, {
+        repeat: true,
+        description: 'Press a visible label or button in order. Repeat for each step.',
+      }),
+      option('fill', '--fill <NAME=VALUE>', text, {
+        repeat: true,
+        description: 'Fill a named field before pressing. Repeat for each field.',
+      }),
+      out_folder(),
+      json_output(),
+    ],
+    { audience: 'everyone' },
+  );
   command(
     'message status',
     'Show delivery status for a message ID from send-message.',

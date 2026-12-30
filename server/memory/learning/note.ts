@@ -34,6 +34,7 @@ export function reading_questions(
   said_pieces: readonly (readonly Piece[])[],
   instruction: string,
   starts: string,
+  part_characters = PART_CHARACTERS,
 ): string[] {
   const messages = said_pieces.values();
   const lines = work.lines.map((line) => {
@@ -59,7 +60,7 @@ export function reading_questions(
   const parts: string[][] = [[]];
   let size = 0;
   for (const line of lines) {
-    if (size + line.length > PART_CHARACTERS && parts.at(-1)!.length) {
+    if (size + line.length > part_characters && parts.at(-1)!.length) {
       parts.push([]);
       size = 0;
     }

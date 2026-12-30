@@ -8,6 +8,8 @@ type Source = {
   page: string;
   sequence?: number;
   place?: number;
+  closed?: boolean;
+  dismiss?: () => void;
 };
 
 // Keep the link after the viewer closes. A Review reply sees only its own message.

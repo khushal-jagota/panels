@@ -1,6 +1,6 @@
 /** The files of the Ticket that a cloud Worker reads and writes. Text only. */
-import { constants } from 'node:fs';
-import { mkdir, open, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { closeSync, openSync, constants, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import type { Outcome } from './read.ts';
 
@@ -60,32 +60,37 @@ export async function put_file(
   name: string,
   number: number,
   text: string,
+  before_change: () => Promise<void>,
 ): Promise<Outcome> {
   if (!NAME.test(name)) return 'Refused: a name has only letters, digits, ".", "_" and "-".';
   if (!Number.isSafeInteger(number) || number < 1) return 'Refused: a part has a number from 1.';
   const folder = join(parts, name);
-  await mkdir(folder, { recursive: true });
-  const have = async () => new Set(await readdir(folder));
-  if (number > 1 && !(await have()).has(String(number - 1)))
-    return `Refused: part ${number - 1} is missing.`;
-  await writeFile(join(folder, String(number)), text);
-  const numbers = await have();
   let content = '';
-  // A later part of an earlier file with this name is not in the new one.
-  for (let at = 1; at <= number && numbers.has(String(at)); at += 1)
-    content += await readFile(join(folder, String(at)), 'utf8');
+  for (let at = 1; at < number; at += 1) {
+    try {
+      content += await readFile(join(folder, String(at)), 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+        return `Refused: part ${at} is missing.`;
+      throw error;
+    }
+  }
+  content += text;
   const problem = await check_paths(content, artifacts);
   if (problem && /\.(?:html?|css|svg|md)$/i.test(name)) return `Refused: ${problem}`;
+  const path = join(await realpath(artifacts), name);
+  await before_change();
+  if (number === 1) {
+    rmSync(folder, { recursive: true, force: true });
+    mkdirSync(folder, { recursive: true });
+  }
+  writeFileSync(join(folder, String(number)), text);
   const { O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW } = constants;
-  const file = await open(
-    join(await realpath(artifacts), name),
-    O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW,
-    0o644,
-  );
+  const file = openSync(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o644);
   try {
-    await file.writeFile(content);
+    writeFileSync(file, content);
   } finally {
-    await file.close();
+    closeSync(file);
   }
   return { did: `Saved artifacts/${name}, ${Buffer.byteLength(content)} bytes.` };
 }

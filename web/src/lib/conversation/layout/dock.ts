@@ -1,8 +1,8 @@
 import { conversationMotion } from '../surfaceMotion';
 import { observeVisibleViewport, visibleViewport } from '../../keyboardViewport';
 import { visibleHostBounds } from './geometry';
-import { phonePlace } from '../../phone/travel.svelte';
-import { layoutChangesJump } from '../../artifactViewer.svelte';
+import { phonePlace } from '../../pageMove/travel.svelte';
+import { layoutChangesJump } from '../../pageMove/artifactViewer.svelte';
 
 /** The dock fires this on its host when `data-conversation-dock-transition` is removed, so a
  *  conversation that held work for the open wakes once, with the final geometry in place. */
@@ -154,7 +154,11 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
       lastHeight = layer.getBoundingClientRect().height;
       // The page under a floating dock keeps this much room at its end, so its last line can
       // always scroll clear of the dock however tall a draft or an unread excerpt makes it.
-      if (state !== 'opened' && !host.hasAttribute('data-conversation-dock-transition')) set('--conversation-layer-height', lastHeight);
+      if (state !== 'opened' && !host.hasAttribute('data-conversation-dock-transition')) {
+        set('--conversation-layer-height', lastHeight);
+        // A message preview changes the bottom of the document. Publish readiness after its height.
+        pane.toggleAttribute('data-rest-measured', !pane.hasAttribute('data-rest-pending'));
+      }
       if (reader && state !== 'opened' && !host.hasAttribute('data-conversation-dock-transition')) readerHeight = reader.getBoundingClientRect().height;
     }
     if (composer) {
@@ -174,7 +178,7 @@ export function conversationDock(host: HTMLElement): { destroy(): void } {
     } else schedule();
   });
   sizes.observe(host);
-  children.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-conversation-state'] });
+  children.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-conversation-state', 'data-rest-pending'] });
   host.addEventListener('pointerdown', press, true);
   host.addEventListener('click', activateBackground);
   window.addEventListener('pointermove', movePress, true);

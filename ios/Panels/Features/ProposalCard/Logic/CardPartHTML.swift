@@ -119,13 +119,6 @@ enum CardMarkdownHTML {
     static func inline(_ source: String) -> String {
         InlineMarkdown.render(source, baseURL: nil).runsHTML
     }
-
-    /// The address of each link, spelled as `inline` spells it.
-    static func links(_ source: String) -> [String] {
-        ArtifactMarkdownBlock.parse(source).filter { $0.kind != .code }.flatMap { block in
-            block.inlineText(baseURL: nil).runs.compactMap { $0.link?.relativeString }
-        }
-    }
 }
 
 private extension AttributedString {

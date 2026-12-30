@@ -10,7 +10,11 @@ followPhoneTextSize();
 // A short tap shows its whole press, on every entry (lib/keyPress.ts).
 followKeyPresses(document);
 
-if (location.protocol === "panels:" && location.host === "setup") {
+if (location.protocol === "panels:" && location.host === "capture") {
+  void import("./desktop/CaptureWindow.svelte").then(({ default: Capture }) => {
+    mount(Capture, { target: document.getElementById("app")! });
+  });
+} else if (location.protocol === "panels:" && location.host === "setup") {
   void import("./desktop/DesktopSetup.svelte").then(({ default: Setup }) => {
     mount(Setup, { target: document.getElementById("app")! });
   });
@@ -22,6 +26,11 @@ if (location.protocol === "panels:" && location.host === "setup") {
   window.addEventListener("message", event => {
     if (event.source !== parent || event.origin !== "panels://app") return;
     void import("./lib/desktopPreview").then(({ hostDesktopPreview }) => hostDesktopPreview(event));
+  });
+} else if (window.panelsMessagePicture) {
+  const props = window.panelsMessagePicture;
+  void import("./components/conversation/MessagePicture.svelte").then(({ default: MessagePicture }) => {
+    mount(MessagePicture, { target: document.getElementById("app")!, props });
   });
 } else if (window.panelsCardPicture) {
   const props = window.panelsCardPicture;

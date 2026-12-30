@@ -99,6 +99,58 @@ test('preset saves keep independent model and workflow edits and reject competin
         ],
       ),
     );
+    for (const employee_backend of ['codex_cloud', 'claude_cloud']) {
+      const payload = { ...defaults, employee_backend };
+      expect(
+        (await pick({ ...payload, edited_from: (await settings()).launch_defaults })).statusCode,
+      ).toBe(200);
+      for (const url of ['/api/managers/launch-defaults', '/api/managers/chief/launch-defaults']) {
+        const response = await app.inject({ method: 'PUT', url, payload });
+        expect(response.json()).toMatchObject({
+          error: { message: expect.stringContaining('only run Workers') },
+        });
+      }
+      const current = (await app.inject({ url })).json();
+      const reviewer = employee_backend + '/model/';
+      for (const change of [
+        { reviewer },
+        {
+          ownership_mode: 'command',
+          command: {
+            text: 'npm test',
+            time_limit_seconds: 600,
+            secret_names: [],
+            safe_to_rerun: false,
+          },
+          after_fail: [{ label: 'Fix', reviewer }],
+        },
+      ]) {
+        const stages = current.stages.map((s: object, i: number) =>
+          i === 1 ? { ...s, ...change } : s,
+        );
+        const response = await save({ ...current, stages, edited_from: current });
+        expect(response.json()).toMatchObject({
+          error: { message: expect.stringContaining('only run Workers') },
+        });
+      }
+    }
+    expect(
+      (await pick({ ...next, edited_from: (await settings()).launch_defaults })).statusCode,
+    ).toBe(200);
+    database.write((tx) =>
+      tx.run("UPDATE manager_launch_defaults SET employee_backend='codex_cloud'"),
+    );
+    expect((await app.inject('/api/managers/launch-defaults')).json().employee_backend).toBe(
+      'codex_cloud',
+    );
+    const inherited = await app.inject({
+      method: 'POST',
+      url: '/api/managers',
+      payload: { title: 'Books', frame: 'Books' },
+    });
+    expect(inherited.json()).toMatchObject({
+      error: { message: expect.stringContaining('only run Workers') },
+    });
     const machine_id = database.read(home_machine_id);
     const machine = `/api/machines/${machine_id}`;
     const model = (name: string) => ({ ...defaults, employee_launch_model: name });

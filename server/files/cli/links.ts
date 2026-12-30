@@ -88,6 +88,7 @@ export function page_references(address: string, source: string): PageReference[
 }
 /** A link of a page or a style sheet, with its place in the source. */
 interface PlacedLink {
+  picture?: { at: number; attributes: Map<string, string> };
   readonly link: string;
   readonly start: number;
   readonly end: number;
@@ -102,6 +103,7 @@ export async function replace_references(
   replace: (address: string) => Promise<string | null>,
   /** A link to a file that this page cannot have. */
   refuse: (link: string) => void = () => {},
+  image?: (value: string, attributes: Map<string, string>) => string,
 ): Promise<string> {
   const css = /\.css$/i.test(address);
   const known = new Map<string, string>();
@@ -114,6 +116,10 @@ export async function replace_references(
     const target = known.get(placed.link.trim());
     const value = target ? await replace(target) : null;
     if (value === null || placed.start < from) continue;
+    if (image && placed.picture && placed.picture.at >= from) {
+      out.push(source.slice(from, placed.picture.at), image(value, placed.picture.attributes));
+      from = placed.picture.at;
+    }
     out.push(source.slice(from, placed.start), value + (/#.*$/.exec(placed.link)?.[0] ?? ''));
     from = placed.end;
   }
@@ -158,7 +164,7 @@ function placed_html_links(html: string): PlacedLink[] {
   let at = 0;
   for (;;) {
     at = html.indexOf('<', at);
-    if (at < 0) return links;
+    if (at < 0) return links.sort((a, b) => a.start - b.start);
     if (html.startsWith('<!--', at)) {
       const end = html.indexOf('-->', at + 4);
       if (end < 0) return links;
@@ -169,6 +175,8 @@ function placed_html_links(html: string): PlacedLink[] {
     at += 1;
     if (!name) continue;
     const tag = read_attributes(html, at + name.length);
+    const picture =
+      name === 'img' ? { at: at + name.length, attributes: tag.attributes } : undefined;
     at = tag.end;
     if (name !== 'link' || LOADED_LINK.test(tag.attributes.get('rel') ?? ''))
       for (const attribute of LOADS[name] ?? []) {
@@ -177,6 +185,7 @@ function placed_html_links(html: string): PlacedLink[] {
         const value = html.slice(found, found + tag.attributes.get(attribute)!.length);
         if (attribute !== 'srcset')
           links.push({
+            picture,
             link: value.replaceAll('&amp;', '&'),
             start: found,
             end: found + value.length,
@@ -185,6 +194,7 @@ function placed_html_links(html: string): PlacedLink[] {
           for (const item of value.matchAll(/(?:^|,)\s*([^\s,]+)/g)) {
             const start = found + item.index + item[0].length - item[1]!.length;
             links.push({
+              picture,
               link: item[1]!.replaceAll('&amp;', '&'),
               start,
               end: start + item[1]!.length,

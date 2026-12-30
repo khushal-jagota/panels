@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
-  import { closesWithBack } from "../../lib/phone/travel.svelte";
+  import { closesWithBack } from "../../lib/pageMove/travel.svelte";
   import "./settings.css";
 
   let { title, wide = false, scrimCancels = false, onCancel, onClosed, children, ...rest }: {

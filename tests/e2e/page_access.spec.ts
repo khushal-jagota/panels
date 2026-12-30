@@ -57,8 +57,9 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
       Element.prototype.matches = () => false;
       document.getElementById('late').addEventListener('click', () => { document.getElementById('late').href = '${other}/late'; });
     </script>`;
+  const tryout = other.replace('localhost', '127.0.0.1') + '/tryout';
   const card = `<p id="ran">Not run</p><script>document.getElementById('ran').textContent = 'Run';</script>
-    <label><input type="checkbox" name="fern" data-answers>Fern</label> <button id="go" data-panels="tell">Tell all</button> <a id="usage" href="#/settings/usage">Usage</a> <a id="site" href="${other}/link">Site</a>${asks}`;
+    <label><input type="checkbox" name="fern" data-answers>Fern</label> <button id="go" data-panels="tell">Tell all</button> <a id="usage" href="#/settings/usage">Usage</a> <a id="site" href="${other}/link">Site</a> <a id="trial" href="${tryout}">Tryout</a>${asks}`;
 
   const project = await api.post(server, '/api/projects', { name: 'Garden' });
   const { id } = await api.post(server, '/api/managers', { title: 'Ferns', project_id: String(project.id) });
@@ -157,6 +158,19 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await page.keyboard.press('Escape');
     await expect(box).toHaveCount(0);
     const link = page.locator('dialog[data-outside-link]');
+    await context.route(tryout, route => route.fulfill({ contentType: 'text/html', body: '<h1>Tryout</h1>' }));
+    await inside.locator('#trial').click();
+    await expect(link).toContainText(tryout);
+    const opened = context.waitForEvent('page');
+    await link.getByRole('button', { name: 'Open' }).click();
+    const tab = await opened;
+    await expect(tab).toHaveURL(tryout);
+    await tab.close();
+    await expect(link).toBeHidden();
+    await inside.locator('#usage').click();
+    await expect(link).toContainText('#/settings/usage');
+    await link.getByRole('button', { name: 'Cancel' }).click();
+    await expect(link).toBeHidden();
     await inside.locator('#site').click();
     await expect(link).toContainText(`${other}/link`);
     await link.getByRole('button', { name: 'Cancel' }).click();
@@ -181,12 +195,14 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     await link.getByRole('button', { name: 'Cancel' }).click();
     await expect(link).toBeHidden();
     await file.locator('#next').click();
+    await expect(link).toContainText(address('next.html'));
+    await link.getByRole('button', { name: 'Open' }).click();
     await expect(page.frameLocator('iframe[data-file-preview-html]').last().frameLocator('iframe').locator('h1')).toHaveText('Next');
     await page.waitForTimeout(1500);
     const questions: string[] = [];
     page.on('request', (request) => { if (request.url().endsWith('/paper.pdf')) questions.push(request.method()); });
     await page.goto(`${server.base}/#/preview?source=manager&manager=${id}&path=artifacts%2Fpaper.pdf`);
-    await expect(page.getByRole('link', { name: 'Download paper.pdf' })).toBeVisible();
+    await expect(page.locator('.ticket-artifact-bar').getByRole('link', { name: 'Download paper.pdf' })).toBeVisible();
     // The app asks one time for each opening.
     await page.waitForTimeout(1000);
     expect(questions).toEqual(['HEAD']);
@@ -246,4 +262,124 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   await expect(bubble.getByRole('button', { name: /^Open/ })).toHaveCount(0);
   await expect(page.locator('[data-message-part="page"]').getByRole('button', { name: /^Open/ })).toHaveCount(1);
   outside.close();
+
+  await test.step('a choice can clear an extra option and still toggle off', async () => {
+    const form = await context.newPage();
+    await form.setContent(`<form data-answers>
+      <button name="Size">Small</button><button name="Size">Large</button>
+      <button name="Extra" aria-pressed="true">Extra</button>
+    </form>`);
+    await form.addScriptTag({ path: join(import.meta.dirname, '../../assets/htmlAnswers.js') });
+    const large = form.getByText('Large');
+    const extra = form.getByText('Extra');
+    await large.evaluate(button => button.addEventListener('click', () => {
+      document.querySelector<HTMLButtonElement>('[name=Extra]')!.click();
+    }, { once: true }));
+    await large.click();
+    await expect(extra).toHaveAttribute('aria-pressed', 'false');
+    await expect(large).toHaveAttribute('aria-pressed', 'true');
+    await large.click();
+    await expect(large).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  await test.step('the page can offer a valid reply only after a real press', async () => {
+    for (const closed of [false, true]) {
+      await choose(closed ? 'acceptEdits' : 'bypassPermissions');
+      const question = closed ? 'Closed visit' : 'Open visit';
+      await connectedMessage(server, 'ferns', managerPrincipal(String(id)), question + '\n\n' +
+        '<form data-answers><div class="choices" style="display:grid;grid-template-columns:1fr 1fr">' +
+        '<label><input type="radio" style="display:none"><span style="display:block">One</span></label>' +
+        '<label><input type="radio" style="display:none"><span style="display:block">Two</span></label></div>' +
+        '<input name="City" required>' +
+        (closed ? '<button>Review answers</button>' : '<p><button class="main">Review answers</button></p>') + '</form>');
+      const visit = await newContext();
+      await keepHttpRequests(visit);
+      const view = await visit.newPage();
+      const requests: string[] = [];
+      await view.route(/\/conversation\/send$/, route => {
+        requests.push(route.request().postDataJSON().content[0].text);
+        return route.fulfill({ json: { conversation_id: 'ferns', fate: 'refused', refusal_reason: 'write_to_backend_failed' } });
+      });
+      await view.goto(`${server.base}/#/workspace/manager/${id}`);
+      await openConversationLayer(view);
+      const message = view.locator('[data-message-part=words]').filter({ hasText: question });
+      const outer = message.frameLocator('[data-chat-page] iframe');
+      const inside = closed ? outer.frameLocator('iframe') : outer;
+      const button = inside.getByRole('button', { name: 'Review answers' });
+      const field = inside.locator('[name=City]');
+      const tile = view.locator('[data-composer] [data-answers-tile]');
+      await pageShows(message);
+      await expect.poll(async () => (await message.locator('[data-chat-page]').boundingBox())?.width).toBeGreaterThanOrEqual(240);
+      const row = inside.locator('.choices');
+      const width = await row.evaluate(element => element.clientWidth);
+      await expect.poll(() => row.locator('span').first().evaluate(element => element.clientWidth)).toBeCloseTo(width / 2, 0);
+      const gap = () => field.evaluate(input =>
+        input.closest('form')!.querySelector('button')!.getBoundingClientRect().top - input.getBoundingClientRect().bottom);
+      expect(await gap()).toBeCloseTo(12, 0);
+      await field.evaluate(input => input.setAttribute('style', 'width:100%'));
+      expect(await gap()).toBeCloseTo(0, 0);
+      await field.evaluate(input => input.setAttribute('style', ''));
+      expect(await gap()).toBeCloseTo(12, 0);
+      const choice = await field.evaluate(input => {
+        const label = document.createElement('label');
+        label.innerHTML = '<input type="radio"> <strong>Park</strong> · 12 seats<br><small>By the river</small>';
+        input.after(label);
+        const box = (selector: string) => label.querySelector(selector)!.getBoundingClientRect();
+        const radio = box('input'), name = box('strong'), detail = box('small');
+        const space = input.closest('form')!.querySelector('button')!.getBoundingClientRect().top - label.getBoundingClientRect().bottom;
+        label.remove();
+        return {
+          aligned: radio.right < name.left && Math.abs(radio.top + radio.height / 2 - name.top - name.height / 2) < 2,
+          column: name.left === detail.left && name.bottom <= detail.top,
+          space,
+        };
+      });
+      expect(choice).toEqual({ aligned: true, column: true, space: 12 });
+      await button.click();
+      await expect(tile).toHaveCount(0);
+      await field.fill('Berlin');
+      await button.evaluate((element: HTMLButtonElement) => {
+        element.click();
+        element.form!.requestSubmit(element);
+        parent.postMessage({ panels: 'review', review: true }, '*');
+      });
+      await view.waitForTimeout(150);
+      await expect(tile).toHaveCount(0);
+      await button.click();
+      await expect(tile).toContainText(/City\s*Berlin/);
+      await expect(view.locator('[data-composer] [role=status]')).toHaveText(
+        closed ? 'Check answers, then press ↑ to send.' : 'Press ↑ to send.',
+      );
+      if (closed) await expect(view.locator('[data-conversation-send]')).toBeDisabled();
+      await expect(view.locator('[data-conversation-send]')).toBeEnabled();
+      await field.fill('');
+      await expect(tile).toHaveCount(0);
+      await field.fill('Paris');
+      await button.press('Enter');
+      await expect(tile).toContainText(/City\s*Paris/);
+      await view.getByRole('button', {name:'Remove answers'}).click();
+      await expect(tile).toHaveCount(0);
+      await button.click();
+      await expect(tile).toContainText(/City\s*Paris/);
+      expect(requests).toEqual([]);
+      await view.locator('[data-conversation-send]').click();
+      await expect.poll(() => requests).toEqual(['Answers:\n- City: Paris']);
+      await view.close();
+    }
+  });
+
+  await test.step('a small form from before saved copies offers its answers in the reply box', async () => {
+    await choose('acceptEdits');
+    await connectedMessage(server, 'ferns', managerPrincipal(String(id)), 'Where?\n\n<form data-answers><input name="City"></form>');
+    withDatabase(server, db => db.write(tx => {
+      tx.run("DELETE FROM conversation_message_pages WHERE conversation_id='ferns' AND sequence=(SELECT max(sequence) FROM conversation_message_pages WHERE conversation_id='ferns')");
+    }));
+    const old = await (await newContext()).newPage();
+    await old.goto(`${server.base}/#/workspace/manager/${id}`);
+    await openConversationLayer(old);
+    const city = old.locator('[data-message-part=words]').filter({ hasText: 'Where?' }).locator('[data-chat-page][data-small]');
+    await city.frameLocator('iframe').frameLocator('iframe').locator('[name=City]').fill('Berlin');
+    await expect(old.locator('[data-composer] [data-answers-tile]')).toContainText(/City\s*Berlin/);
+    await expect(old.locator('[data-conversation-send]')).toBeEnabled();
+  });
 });

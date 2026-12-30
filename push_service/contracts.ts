@@ -1,3 +1,5 @@
+import type { KeptAnswers } from './kept.ts';
+
 /** What the front and the sender say to each other. Each version accepts the form of the last one. */
 export interface AppleRequest {
   token: string;
@@ -8,6 +10,8 @@ export interface AppleRequest {
   payload: string;
   /** Proofs go to tokens that nobody proved yet, so they stay away from the messages. */
   proof?: true;
+  /** Who asked for this proof. The sender keeps a hash for at most one hour if Apple refuses it. */
+  networks?: Networks;
 }
 export interface AppleAnswer {
   /** Zero means that Apple gave no answer. */
@@ -33,14 +37,21 @@ export interface Statement {
   first<Row>(): Promise<Row | null>;
   run(): Promise<unknown>;
 }
+/** `sender` is a question to the sender that is not a push: its health, or if a proof must wait. */
+export type RequestKind = 'all' | 'passes' | 'sender';
 export interface Services {
   database: Database;
   /** The secret that makes the proofs. */
   proof_key: string | undefined;
   send(request: AppleRequest): Promise<AppleAnswer>;
+  /** Seconds that a proof for these networks must wait. */
+  proof_wait(networks: Networks): Promise<number>;
   health(): Promise<HealthState>;
-  /** False when one of these networks made too many pass requests in the last minute. */
-  permits(networks: Networks): Promise<boolean>;
+  /** False when one of these networks made too many of these requests in the last minute. */
+  permits(requests: RequestKind, networks: Networks): Promise<boolean>;
+  kept: KeptAnswers;
+  /** Lets work end after its request, because other requests can wait for it. */
+  finish(work: Promise<unknown>): void;
 }
 export interface Networks {
   near: string;
