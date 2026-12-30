@@ -7,7 +7,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, expect, test } from 'vitest';
-import { clean_text, clean_text_async } from '../secrets.ts';
+import { clean_text, clean_text_async, stop_secret_worker } from '../secrets.ts';
 import {
   classify_browser_launch_error,
   ISOLATED_BROWSER_ARGS,
@@ -998,6 +998,17 @@ test('parses a 10 MB page with unclosed tags quickly', async () => {
     expect(token_res.text).not.toContain(long_access.slice(0, 24));
     expect(token_res.text).not.toContain(long_access.slice(-24));
     expect(token_res.raw?.safe).toBe(false);
+  }
+  // Point 4: if the worker thread stops while a new request arrives, the new request still gets
+  // its answer on a fresh thread (old thread exit never rejects the new thread's waiter).
+  const restart_sample = `${'z'.repeat(20 * 1024)} password: ${pw_val} end`;
+  const restart_expected = clean_text(restart_sample);
+  for (let i = 0; i < 10; i++) {
+    expect(await clean_text_async(restart_sample)).toBe(restart_expected);
+    const stopping = stop_secret_worker();
+    const answer = await clean_text_async(restart_sample);
+    await stopping;
+    expect(answer).toBe(restart_expected);
   }
 }, 20_000);
 

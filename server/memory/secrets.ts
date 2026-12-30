@@ -1,4 +1,4 @@
-import { Worker } from 'node:worker_threads';
+import { RequestWorker } from '../core/request_worker.ts';
 import { providers } from './gitleaks.ts';
 
 const REMOVED = '[secret removed]';
@@ -182,84 +182,14 @@ export function clean_text(text: string): string {
 }
 
 const WORKER_THRESHOLD = 16 * 1024;
-const WORKER_IDLE_MS = 15_000;
+const secret_thread = new RequestWorker<
+  { readonly op: 'clean' | 'is_clean'; readonly text: string },
+  string | boolean
+>(new URL('./secrets_worker.ts', import.meta.url));
 
-interface PendingJob {
-  readonly resolve: (value: string | boolean) => void;
-  readonly reject: (error: Error) => void;
-}
-
-let clean_worker: Worker | null = null;
-let clean_worker_idle: ReturnType<typeof setTimeout> | null = null;
-let next_job_id = 1;
-const pending_jobs = new Map<number, PendingJob>();
-
-function schedule_worker_idle(): void {
-  if (clean_worker_idle) {
-    clearTimeout(clean_worker_idle);
-    clean_worker_idle = null;
-  }
-  if (pending_jobs.size > 0 || !clean_worker) return;
-  clean_worker_idle = setTimeout(() => {
-    clean_worker_idle = null;
-    if (pending_jobs.size === 0 && clean_worker) {
-      const w = clean_worker;
-      clean_worker = null;
-      void w.terminate();
-    }
-  }, WORKER_IDLE_MS);
-  clean_worker_idle.unref();
-}
-
-function get_clean_worker(): Worker {
-  if (clean_worker) return clean_worker;
-  const worker = new Worker(new URL('./secrets_worker.ts', import.meta.url), { execArgv: [] });
-  worker.unref();
-  worker.on(
-    'message',
-    (msg: { id: number; ok: boolean; text?: string; safe?: boolean; error?: string }) => {
-      const job = pending_jobs.get(msg.id);
-      if (!job) return;
-      pending_jobs.delete(msg.id);
-      if (msg.ok) {
-        job.resolve(msg.text !== undefined ? msg.text : Boolean(msg.safe));
-      } else {
-        job.reject(new Error(msg.error ?? 'Secret cleaning worker failed'));
-      }
-      schedule_worker_idle();
-    },
-  );
-  const fail_all = (err: Error) => {
-    if (clean_worker === worker) clean_worker = null;
-    if (clean_worker_idle) {
-      clearTimeout(clean_worker_idle);
-      clean_worker_idle = null;
-    }
-    for (const [id, job] of pending_jobs) {
-      pending_jobs.delete(id);
-      job.reject(err);
-    }
-  };
-  worker.on('error', (err) => fail_all(err instanceof Error ? err : new Error(String(err))));
-  worker.on('exit', (code) => {
-    if (pending_jobs.size > 0) fail_all(new Error(`Secret cleaning worker exited (${code})`));
-    if (clean_worker === worker) clean_worker = null;
-  });
-  clean_worker = worker;
-  return worker;
-}
-
-function run_in_worker(op: 'clean' | 'is_clean', text: string): Promise<string | boolean> {
-  if (clean_worker_idle) {
-    clearTimeout(clean_worker_idle);
-    clean_worker_idle = null;
-  }
-  const worker = get_clean_worker();
-  const id = next_job_id++;
-  return new Promise<string | boolean>((resolve, reject) => {
-    pending_jobs.set(id, { resolve, reject });
-    worker.postMessage({ id, op, text });
-  });
+/** Stops the secret-cleaning worker thread (restarts on demand for the next request). */
+export function stop_secret_worker(): Promise<void> {
+  return secret_thread.stop();
 }
 
 /**
@@ -268,7 +198,7 @@ function run_in_worker(op: 'clean' | 'is_clean', text: string): Promise<string |
  */
 export async function clean_text_async(text: string): Promise<string> {
   if (text.length <= WORKER_THRESHOLD) return clean_text(text);
-  return (await run_in_worker('clean', text)) as string;
+  return (await secret_thread.ask({ op: 'clean', text })) as string;
 }
 
 /**
@@ -280,7 +210,7 @@ export async function is_secret_clean_async(text: string): Promise<boolean> {
     const cleaned = clean_text(text);
     return cleaned === text && !/\[secret removed\]|<REDACTED:/i.test(cleaned);
   }
-  return (await run_in_worker('is_clean', text)) as boolean;
+  return (await secret_thread.ask({ op: 'is_clean', text })) as boolean;
 }
 
 /** Work records and command arguments are JSON. Keep their shape for the next reader. */
