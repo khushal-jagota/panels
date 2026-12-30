@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import { agent_home_text, prepare_agent_home, write_manager_frame } from './agent_home.ts';
 import { starter_rules } from './starter_files.ts';
 
@@ -18,7 +18,6 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'panels-agent-home-'));
 });
 afterEach(() => {
-  vi.unstubAllEnvs();
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -27,7 +26,7 @@ test('a new home gets the initial files and folders for its role, and what a Man
   expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readdirSync(join(home, 'rules'))).toEqual(['start-rules.md']);
-  expect(readdirSync(join(home, 'logs'))).toEqual([]);
+  expect(readdirSync(home)).not.toContain('logs');
   // Risk: a rule that the agent took out comes back at the next start.
   rmSync(join(home, 'rules', 'start-rules.md'));
   const edited = Buffer.from(
@@ -61,7 +60,7 @@ test('a new home gets the initial files and folders for its role, and what a Man
   const agents = readFileSync(join(home, 'AGENTS.md'), 'utf8');
   expect(agents).toMatch(/^## What this Manager is for\n/);
   expect(agents.endsWith(`${frame.trim()}\n\nNo title here.\n`)).toBe(true);
-  expect(readdirSync(home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'logs', 'rules']);
+  expect(readdirSync(home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'rules']);
   // The two names can be one file.
   rmSync(join(home, 'AGENTS.md'));
   symlinkSync('CLAUDE.md', join(home, 'AGENTS.md'));
@@ -112,7 +111,7 @@ test.each(['manager', 'worker'] as const)(
 );
 
 // Risk: an old home goes on asking for lists of problems, or loses what the agent wrote around
-// that request. Or the request goes away while the memory is hidden, and nothing replaces it.
+// that request.
 test('an old home stops asking for lists of problems', async () => {
   // A link without its target must not stop the start.
   symlinkSync('missing.md', join(home, 'AGENTS.md'));
@@ -132,13 +131,6 @@ ${starts[role]} can be found and fixed later. A problem is anything that went ba
 ${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this home.\n' : ''}`;
     const file = join(home, 'CLAUDE.md');
     const router = `# My router\n\n${old}\n## My notes\n\nA line of my own.\n`;
-    writeFileSync(file, router);
-    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '');
-    expect(agent_home_text(role)).toContain(old.replace('Panels keeps', 'Regular Staff keeps'));
-    await prepare_agent_home(home, role);
-    expect(readFileSync(file, 'utf8')).toBe(router);
-    expect(readdirSync(home)).toContain('logs');
-    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
     expect(agent_home_text(role)).not.toContain('## logs/');
     const check = async (label: string, input: string, expected: string) => {
       writeFileSync(file, input);
