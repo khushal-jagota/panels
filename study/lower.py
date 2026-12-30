@@ -91,3 +91,6 @@ if '--workspace' in args:
         # WebFoundation's compact formatter truncates and ignores precision.
         result=re.sub(r'([\w.]+)\.formatted\(\.number\.notation\(\.compactName\)\.precision\(\.fractionLength\(0\.\.\.1\)\)\)',r'PreviewNumber.compact(\1)',result)
         if result!=code:f.write_text(result)
+        # Bridge the app's section heading and explicitly unwrap optional rows.
+        result=result.replace('Section(quiet: ', 'Section(').replace('Spacer(); detail?.lineLimit(1)', 'Spacer(); if let detail { detail.lineLimit(1) }').replace('{ name; detail }','{ name; if let detail { detail } }')
+        if result!=code:f.write_text(result)

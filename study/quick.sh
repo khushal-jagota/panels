@@ -20,7 +20,7 @@ if [[ "$2" == quick-link ]]; then exec python3 study/relink.py "$out" "${flags[@
 if [[ "$2" == quick-part ]]; then
     src=()
     for file in "$tree"/Sources/Regular/*.swift; do
-        case "${file##*/}" in UsageView.swift|UsageModels.swift|VPS*.swift|Update*.swift|Devices*.swift|Schedule*.swift|FormattedText*.swift|ConnectionIcons.swift|FeltAvatarView.swift|StaffView.swift|AgentProgramsSection.swift|Load.swift|ScreenState.swift|RingSpinner.swift|PictureViewer.swift|ArtifactImageView.swift|Picture*.swift|ArtifactMarkdown*.swift|PageChartPresentation.swift|ReviewView.swift|ReviewStyle.swift|ReviewMessageCard.swift|ConversationComposer.swift|WorkerType*.swift|Settings*.swift|PageContracts.swift|ConversationModelSheet.swift) ;; *) src+=(-primary-file);; esac
+        case "${file##*/}" in UsageView.swift|UsageModels.swift|VPS*.swift|Update*.swift|Devices*.swift|Schedule*.swift|FormattedText*.swift|ConnectionIcons.swift|FeltAvatarView.swift|StaffView.swift|AgentProgramsSection.swift|ManagerRetirement*.swift|Archived*.swift|FormSheet.swift|Load.swift|ScreenState.swift|RingSpinner.swift|PictureViewer.swift|ArtifactImageView.swift|Picture*.swift|ArtifactMarkdown*.swift|PageChartPresentation.swift|ReviewView.swift|ReviewStyle.swift|ReviewMessageCard.swift|ConversationComposer.swift|WorkerType*.swift|Settings*.swift|PageContracts.swift|ConversationModelSheet.swift) ;; *) src+=(-primary-file);; esac
         src+=("$file")
     done
     exec swiftc -frontend -typecheck "${flags[@]//-Xfrontend/-disable-llvm-verify}" "${src[@]}"

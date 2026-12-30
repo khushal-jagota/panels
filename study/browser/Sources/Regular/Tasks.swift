@@ -27,8 +27,7 @@ extension SettingsResources {
                                     "profile": .object(["specialist_skill":.string(name.lowercased())])]))
     }
 }
-enum LaunchModelOwner { case boss, manager, workerType(String) }
-func LaunchModelSheet(_ owner: LaunchModelOwner, saved: EmployeeConfiguration) -> some View { Unsupported("Change model") }
+enum LaunchModelOwner:Hashable { case boss, manager, workerType(String) }
 extension EnvironmentValues {
     @Entry var openRoute: (AppRoute) -> Void = { _ in }
 }

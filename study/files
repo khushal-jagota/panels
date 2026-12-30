@@ -55,3 +55,5 @@ Orchestrator/Components/ManagerRetirementSheet.swift
 Orchestrator/Components/ArchivedManagerLine.swift
 Orchestrator/Logic/ManagerRetirement.swift
 ../Core/Components/FormSheet.swift
+More/Settings/LaunchModelSheet.swift
+../Core/Components/ModelChoiceSections.swift

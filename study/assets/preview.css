@@ -262,3 +262,15 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]>.too
 #embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]>.menu-popup>summary[aria-haspopup]{width:28px!important;margin:4px auto!important;min-width:28px!important}
 #embedded-app-root .list-view .section-row>.padding-box>.padding>.vstack:has(>.segmented-picker)>.vstack>span[data-text-fit]{width:100%!important;max-width:100%!important;--sl-text-w:100%!important}
 #embedded-app-root .sheet-panel .section-heading span:not(.symbol-icon){letter-spacing:normal!important}
+/* A sheet or an editing toolbar owns Cancel and Save. */
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=cancellation-action]{left:16px!important;right:auto!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item:is([data-toolbar-placement=cancellation-action],[data-toolbar-placement=confirmation-action]) .push-button{width:auto!important;padding-inline:16px!important;font:17px var(--phone-font)!important}
+body:has(#embedded-app-root>main>.toolbar-item[data-toolbar-placement=cancellation-action]) #phone-header button{display:none}
+#embedded-app-root .list-view .section-heading>.hstack:has(.flex-spacer){width:100%!important}
+#embedded-app-root .list-view .section-row>.padding-box:has(>.vstack>.hstack){padding-block:15px!important}
+#embedded-app-root .list-view .section-row>.padding-box>.vstack>.hstack+.padding span{font-size:13px!important;line-height:16px!important}
+#embedded-app-root .sheet-panel .section-row>.padding-box:has(>.picker-control){padding-inline:16px!important}
+#embedded-app-root .sheet-panel .backdrop-layer[data-foreground-style=white]:has(.push-button){border-radius:22px;overflow:hidden}
+#embedded-app-root .sheet-panel .backdrop-layer[data-foreground-style=white] .push-button{color:white!important;background:transparent!important;width:100%!important}
+#embedded-app-root .picker-control[data-picker-style=inline]:has(option:only-child):after{content:"✓";clip-path:none;background:none;width:auto;color:#4761a0;height:auto}
+#embedded-app-root .picker-control[data-picker-style=inline]>.select-menu{color:var(--ink)!important}

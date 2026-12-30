@@ -50,7 +50,7 @@ enum SettingsServerAddress {
 enum ServerActionFailure {
     static func unsaved(_ text: String, mark: String = " • ") -> String { "Not saved" + mark + text }
 }
-struct SettingsModelWords {
+struct SettingsModelWords:Equatable {
     let model: String
     let effort: String?
     var account: String? = nil
@@ -69,14 +69,14 @@ struct ResourceHandle<T> {
     func refreshNow() async { refreshAction?() }
 }
 struct Resources { func handle<T>(_ data: T) -> ResourceHandle<T> { .init(value: data) } }
-struct TicketBackendCatalog { let backends: [TicketBackend] = [] }
+struct TicketBackendCatalog { let backends: [TicketBackend] = ["Birch","Cedar","Ember"].map{ TicketBackend(id:$0) } }
 struct SettingsWorkers { let workers = SettingsWorker.samples }
 struct SettingsWorkerTypes { let workerTypes = SettingsWorker.samples }
 enum SettingsResources {
     static let workers = SettingsWorkers()
     static let workerTypes = SettingsWorkerTypes()
 }
-extension SettingsWorker { var launchDefaults: SettingsModelWords { words } }
+extension SettingsWorker { @MainActor var launchDefaults: SettingsModelWords { StaffData.shared.models[.workerType(label)] ?? words } }
 struct SettingsWorker: Identifiable {
     let label: String
     let stages: [String]

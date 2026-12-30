@@ -9,6 +9,7 @@ struct SettingsSkills {let skills:[ManagedSkill]}
 struct SettingsDangerousMode {let enabled:Bool}
 @Observable final class StaffData {
     static let shared=StaffData()
+    var models=[LaunchModelOwner:EmployeeConfiguration]()
     var settings=false
     var connections=false
     var skills:[ManagedSkill]=[
@@ -19,11 +20,11 @@ struct SettingsDangerousMode {let enabled:Bool}
     var programs=AgentPrograms(programs:[AgentProgram(program:"birch",label:"Birch",modes:[.init(id:"ask",label:"Ask",detail:"Ask before edits."),.init(id:"edit",label:"Edit",detail:"Allow local edits.")],mode:"ask",detail:nil,installed:true,working:0,takesChange:"now",missingSandbox:[])])
 }
 extension SettingsWorkers {
-    @MainActor struct Chief {let label="The Boss",launchDefaults=SettingsModelWords(model:"Birch",effort:nil),skill=StaffData.shared.skills[0]}
+    @MainActor struct Chief {var launchDefaults:SettingsModelWords {StaffData.shared.models[.boss] ?? .init(model:"Birch",effort:nil)};let label="The Boss",skill=StaffData.shared.skills[0]}
     @MainActor var chiefOfStaff:Chief {.init()}
 }
 extension SettingsResources {
-    static let managerDefaults=SettingsModelWords(model:"Cedar",effort:nil)
+    @MainActor static var managerDefaults:SettingsModelWords {StaffData.shared.models[.manager] ?? .init(model:"Cedar",effort:nil)}
     @MainActor static var skills:SettingsSkills {.init(skills:StaffData.shared.skills)}
     @MainActor static var dangerousMode:SettingsDangerousMode {.init(enabled:StaffData.shared.settings)}
 }

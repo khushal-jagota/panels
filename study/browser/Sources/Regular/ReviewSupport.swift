@@ -30,7 +30,7 @@ extension View {
     func cardError(_ text:String)->some View { preference(key:CardErrors.self,value:[text]) }
 }
 extension ResourceHandle {
-    struct Entry { let publication=1 }
+    struct Entry { let publication=1, server="demo" }
     var entry: Entry { .init() }
     var isStale:Bool { false }
     func revalidate() async {}
