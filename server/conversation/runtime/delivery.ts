@@ -1,4 +1,4 @@
-import { handover, after_account_refusal } from './handover.ts';
+import { read_handover, after_account_refusal } from './handover.ts';
 import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { default_model_refusal } from '../backend_state.ts';
 import {
@@ -629,9 +629,7 @@ export async function deliver_prompt(
     const incoming = fresh
       ? prefix_message_content_text(
           sender_content,
-          host.options.store.start_admission_database.read((sql) =>
-            handover(sql, state.record.conversation_id, !!retry),
-          ),
+          await read_handover(host.options, state.record.conversation_id, !!retry),
           ROLE_TEXT_PROMPT_SEPARATOR,
         )
       : sender_content;

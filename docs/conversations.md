@@ -157,7 +157,7 @@ If the account is gone or signed out, the User can choose another account and re
 
 In a chat with The Boss, a Manager or a Worker, the User can choose a model from another program on the same machine. The current turn finishes first. The next message starts a fresh session in the same workspace. The chat records a single folded line with that message. A failed start leaves the previous session selected. Switching back includes the intervening work.
 
-The home builds the handover from the work record and this conversation's notebook. It gives priority to the User's words, then recent replies and command outcomes. It orders them by sequence and keeps the new message intact. The agent can read omitted messages and fetch attachments by their links with the ordinary permissions of the chat. The handover omits private reasoning, raw tool calls and attachment contents. See `server/conversation/runtime/handover.ts`.
+The home uses its background reader for long reads to build the handover from the work record and this conversation's notebook. It gives priority to the User's words, then recent replies and command outcomes. It orders them by sequence and keeps the new message intact. The agent can read omitted messages and fetch attachments by their links with the ordinary permissions of the chat. The handover omits private reasoning, raw tool calls and attachment contents. See `server/conversation/runtime/handover.ts`.
 
 #### Removal of an account
 

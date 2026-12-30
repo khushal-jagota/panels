@@ -121,6 +121,7 @@ export function create_production_conversation_core(
     write_admission: context.write_admission,
     remote_recovery: executor_remote_recovery(context.database, () => system),
     store: context.record.store,
+    readers: context.record.readers,
     backend_registry: current.registry,
     execution_refusal: current.execution_refusal,
     delivery_model_refusal: (...args) =>

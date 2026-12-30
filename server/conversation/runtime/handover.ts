@@ -7,11 +7,22 @@ import { read_work } from '../../work_moves/data.ts';
 import { read_payload } from '../record/data/tool_results.ts';
 import { MessageText, type MessageContent } from '../message_content.ts';
 import type { ConversationEventKind } from '../events.ts';
-import type { Message } from './contracts.ts';
+import type { ConversationCoreOptions, Message } from './contracts.ts';
 
 import { account_handover_notice } from '../record/data/model_notice.ts';
 export function after_account_refusal(message: Message) {
   return message.system_generated && account_handover_notice(message);
+}
+
+export async function read_handover(
+  { readers, store }: Pick<ConversationCoreOptions, 'readers' | 'store'>,
+  conversation_id: string,
+  retry: boolean,
+): Promise<string> {
+  if (!readers)
+    return store.start_admission_database.read((sql) => handover(sql, conversation_id, retry));
+  const body = await readers.run('conversation_handover', { conversation_id, retry }, 'long');
+  return JSON.parse(body.toString());
 }
 
 type Row = { sequence: number; kind: ConversationEventKind; payload: string };
