@@ -6,6 +6,13 @@ import type { GBrainAccess } from './gbrain.ts';
 import { run_command } from '../command.ts';
 
 import type { Picture } from '../agents/tools.ts';
+/** So many pictures of one file go into one question. */
+export const PICTURES_AT_ONCE = 16;
+export interface Document {
+  readonly text: string;
+  /** All pictures of the file, also those that were not read now. */
+  readonly pictures: number;
+}
 export type ReadPicture = (picture: Picture) => Promise<void>;
 export const pictures: Record<string, string> = {
   '.png': 'image/png',
@@ -60,11 +67,17 @@ export async function read_media(
   }: Pick<GBrainAccess, 'children' | 'program' | 'signal' | 'folder' | 'home_environment'>,
   path: string,
   read_picture: ReadPicture,
-): Promise<string> {
+  from = 0,
+): Promise<Document> {
+  let count = 0;
+  const is_shown = () => {
+    const index = count++;
+    return index >= from && index < from + PICTURES_AT_ONCE;
+  };
   const ext = extname(path);
   if (pictures[ext]) {
     await read_picture({ mimeType: pictures[ext], data: await readFile(path, 'base64') });
-    return '';
+    return { text: '', pictures: 1 };
   }
   const home = await mkdtemp(join(folder.temporary, 'document-'));
   try {
@@ -101,6 +114,7 @@ export async function read_media(
           await run(['pdftocairo', '-svg', '-f', n, '-l', n, path, drawing]);
           if (!has_drawing(await readFile(drawing, 'utf8'))) continue;
         }
+        if (!is_shown()) continue;
         await run([
           'pdftoppm',
           '-png',
@@ -119,7 +133,7 @@ export async function read_media(
           data: await readFile(join(home, 'scan.png'), 'base64'),
         });
       }
-      return text;
+      return { text, pictures: count };
     }
     // capture writes its conversion. Use a disposable offline brain to read it before filing.
     const root = join(home, 'pages');
@@ -140,7 +154,7 @@ export async function read_media(
       for await (const entry of zip.eachEntry()) {
         if (!/^(?:word|ppt|xl)\/media\//.test(entry.fileName)) continue;
         const mimeType = pictures[extname(entry.fileName).toLowerCase()];
-        if (mimeType)
+        if (mimeType && is_shown())
           await read_picture({
             mimeType,
             data: (await buffer(await zip.openReadStreamPromise(entry))).toString('base64'),
@@ -149,7 +163,7 @@ export async function read_media(
     } finally {
       zip.close();
     }
-    return converted.replace(/^---\n[\s\S]*?\n---\n/, '');
+    return { text: converted.replace(/^---\n[\s\S]*?\n---\n/, ''), pictures: count };
   } finally {
     await rm(home, { recursive: true, force: true });
   }

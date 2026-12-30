@@ -71,7 +71,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       run: async () => void (memory_activity = 'on'),
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
-      read_media: async () => '',
+      read_media: async () => ({ text: '', pictures: 0 }),
       store_media: async () => {},
       use: async (name, input) =>
         name === 'get_page' && String((input as { slug: string }).slug).startsWith('media/')
@@ -81,7 +81,19 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
               notices: [],
             }
           : { is_error: false, text: name, notices: [] },
-      use_for_learning: async (name) => ({ is_error: false, text: name, notices: [] }),
+      use_for_learning: async (name, input) => {
+        const { slug } = input as { slug?: string };
+        return {
+          is_error: false,
+          text: slug
+            ? JSON.stringify({
+                ...{ slug, revision: 'r' },
+                content: `[Original](/files/memory/${slug}/${'a'.repeat(64)}.png) Withheld: ${'c'.repeat(64)}.png`,
+              })
+            : name,
+          notices: [],
+        };
+      },
       bring: async () => null,
       night: async () => null,
       read: async () => {},
@@ -314,6 +326,11 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         expect(Buffer.from(file.json().base64, 'base64').toString()).toBe('red umbrella');
       } else expect(file.statusCode).toBe(404);
     }
+    // The page is there, and it names this file, but it does not link it.
+    const withheld = 'media/' + 'a'.repeat(64) + '/' + 'c'.repeat(64) + '.png';
+    writeFileSync(join(memory_folder.files, withheld), 'a password');
+    const unlinked = await app.inject({ url: '/files/memory/' + withheld, headers: workerHeaders });
+    expect(unlinked.statusCode).toBe(404);
     memory_agent_is_there = false;
     expect(await change_memory({ only_my_taste: true })).toMatchObject({
       statusCode: 200,
