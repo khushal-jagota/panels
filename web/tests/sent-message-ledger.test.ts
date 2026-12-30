@@ -346,7 +346,11 @@ describe('the ledger', () => {
     const { attachmentUploadAdapter } = await import('../src/lib/conversation/attachmentUploads/adapter');
     const { sentMessageLedgerFor } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
     const row = { id: 'target', title: 'Sales', conversation_id: 'c' } as import('../src/lib/navigation/presentation').NavigationTicket;
-    const worker = captureWorkers([row], null)[0];
+    const workers = captureWorkers([row, { ...row, id: 'done', terminal: true },
+      { ...row, id: 'broken', integrity_error: { reason: 'missing' } },
+      { ...row, id: 'new', conversation_id: null }], row.id);
+    expect(workers.map(w => [w.id, w.current])).toEqual([['target', true], ['new', false]]);
+    const request = { kind: 'send' as const, send: { worker: workers[0], png: 'data:image/png;base64,AQID', note: 'Check the total' } };
     const ledger = sentMessageLedgerFor({ kind: 'ticket', id: row.id });
     const service = uploadService(async id => service.status(id));
     const reserve = vi.spyOn(attachmentUploadAdapter, 'reserve').mockImplementation(service.reserve);
@@ -354,8 +358,16 @@ describe('the ledger', () => {
     const send = vi.fn(async () => ({ fate: 'accepted' as const, conversation_id: 'c' }));
     const stop = ledger.useTransport(send);
     try {
-      const result = await answerCapture({ kind: 'send', send: { worker, png: 'data:image/png;base64,AQID', note: 'Check the total' } }, [row], null);
-      expect(result).toEqual({ status: 'sent' });
+      expect(await answerCapture(request, [{ ...row, conversation_id: 'changed' }], null))
+        .toMatchObject({ status: 'error', reason: expect.stringContaining('conversation changed') });
+      expect(await answerCapture({ kind: 'send', send: { ...request.send, png: 'data:,' } }, [row], null))
+        .toMatchObject({ status: 'error' });
+      expect(reserve).not.toHaveBeenCalled();
+      expect(await answerCapture(request, [row], null)).toEqual({ status: 'sent' });
+      expect(reserve).toHaveBeenCalledTimes(1);
+      const file = reserve.mock.calls[0][1];
+      expect(file.type).toBe('image/png');
+      expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3]);
       expect(reserve.mock.calls[0][0]).toEqual({ kind: 'ticket', id: row.id, expected_conversation_id: 'c' });
       expect(send).toHaveBeenCalledTimes(1);
       expect(send).toHaveBeenCalledWith(expect.objectContaining({
@@ -365,25 +377,18 @@ describe('the ledger', () => {
     } finally { stop(); }
   });
 
-  it('starts a locally cropped picture once the send is saved', async () => {
-    const service = uploadService(async id => service.status(id));
-    const ledger = new SentMessageLedger('capture', null, service);
-    const posted = sending(ledger);
-    const picture = upload(1, { phase: 'local' });
-    expect(service.reserve).not.toHaveBeenCalled();
-    await ledger.add(message({ kind: 'waiting' }, { uploads: [picture] }));
-    await vi.waitFor(() => expect(posted).toEqual(['m']));
-    expect(service.reserve).toHaveBeenCalledTimes(1);
-    expect(service.transfer).toHaveBeenCalledTimes(1);
-  });
-
   it('sends every screen\'s messages in one line: a file on its way keeps its place, a paused message steps aside', async () => {
     let finish!: () => void;
-    const service = uploadService(async id => { await new Promise<void>(resolve => { finish = resolve; }); return (await service.status(id)); });
+    const service = uploadService(async id => {
+      if (id === 'u1') await new Promise<void>(resolve => { finish = resolve; });
+      return service.status(id);
+    });
     const ledger = new SentMessageLedger('order', null, service);
     const posted = sending(ledger);
     await ledger.add(message({ kind: 'waiting', paused: 'Kept' }, { messageId: 'aside', sentAtUnixMilliseconds: 1 }));
-    await ledger.add(message({ kind: 'waiting' }, { messageId: 'file', sentAtUnixMilliseconds: 2, uploads: [upload(1)] }));
+    const picture = upload(2, { phase: 'local' });
+    expect(service.reserve).not.toHaveBeenCalled();
+    await ledger.add(message({ kind: 'waiting' }, { messageId: 'file', sentAtUnixMilliseconds: 2, uploads: [upload(1), picture] }));
     await ledger.add(message({ kind: 'waiting' }, { messageId: 'words', sentAtUnixMilliseconds: 3 }));
     await ledger.add(message({ kind: 'waiting' }, { messageId: 'reply', sentFrom: 'review', sentAtUnixMilliseconds: 4 }));
     await vi.waitFor(() => expect(service.transfer).toHaveBeenCalled());
@@ -391,6 +396,9 @@ describe('the ledger', () => {
     expect(ledger.lineIsBusy).toBe(true);
     finish();
     await vi.waitFor(() => expect(posted).toEqual(['file', 'words', 'reply']));
+    expect(service.reserve).toHaveBeenCalledTimes(2);
+    expect(service.transfer).toHaveBeenCalledTimes(2);
+    expect(picture.phase).toBe('ready');
     expect(ledger.find('aside')?.fate.kind).toBe('waiting');
     await ledger.retry('aside');
     await vi.waitFor(() => expect(posted).toEqual(['file', 'words', 'reply', 'aside']));
