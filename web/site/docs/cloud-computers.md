@@ -43,12 +43,14 @@ Regular Staff does not delete a computer that holds work which is not pushed. On
 
 | Agent | You use |
 | --- | --- |
-| Codex, OpenCode, Pi | Your ChatGPT plan. You [[AI accounts\|sign in]] with ChatGPT. |
+| Codex | Your ChatGPT plan. You sign in with ChatGPT in the setup. |
+| OpenCode, Pi | Your ChatGPT plan. You sign in one time for each, through its own program. Install that first on the computer where Regular Staff lives: OpenCode 2.6.7 or newer, or Pi 1.11.0 or newer. |
 | Claude | A key from Anthropic. You pay for what you use. |
 | Antigravity | A Gemini key from Google. You pay for what you use. |
-| GitHub Copilot, Factory Droid, Qoder, Kilo Code, fx, Oh My Pi, Maki, MastraCode | A key. The setup shows where you get it. |
+| Oh My Pi, Maki, MastraCode | One key from OpenAI for all three. You pay for what you use. |
+| GitHub Copilot, Factory Droid, Qoder, Kilo Code, fx | A key from the company of the agent. |
 
-Codex is the one that we have run with a real account, on a ChatGPT plan, so it is a good one to start with. The others are set up in the same way.
+Codex is the one that we have run there with a real account, on a ChatGPT plan, so it is a good one to start with. The cloud computer is the same for all of them.
 
 To use your Claude plan in the cloud, give the task to [[Claude's cloud and Codex Cloud|Claude's cloud]].
 
