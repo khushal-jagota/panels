@@ -72,8 +72,7 @@ export type ConnectionLinkReader = (url: URL) => Promise<LinkFetchOutcome | null
 export type LinkFetcher = (url: string) => Promise<LinkFetchOutcome>;
 
 export interface ServiceBases {
-  readonly x_syndication?: string;
-  readonly x_oembed?: string;
+  readonly fxtwitter?: string;
   readonly youtube_oembed?: string;
   readonly youtube_watch?: string;
   readonly tiktok_oembed?: string;
@@ -370,159 +369,309 @@ function is_pdf_response(content_type: string, url: string, body: Buffer): boole
 }
 
 const X_HOSTS = new Set(['x.com', 'twitter.com', 'mobile.x.com', 'mobile.twitter.com']);
-const X_THREAD_NOTICE = 'the rest of the thread is not read';
+const MAX_X_THREAD_HOPS = 5;
+const X_CONTINUATION_THRESHOLD = 20;
 
-function parse_x_status_id(url: URL): string | null {
+interface ParsedXStatus {
+  readonly user: string;
+  readonly id: string;
+}
+
+function parse_x_status(url: URL): ParsedXStatus | null {
   const host = url.hostname.toLowerCase().replace(/^www\./, '');
   if (!X_HOSTS.has(host)) return null;
-  const match =
-    /^\/(?:i\/(?:web\/)?status|[a-zA-Z0-9_]{1,20}\/status(?:es)?)\/(\d{1,25})(?:\/|$)/i.exec(
-      url.pathname,
-    );
-  return match?.[1] ?? null;
+  const i_match = /^\/i\/(?:web\/)?status\/(\d{1,25})(?:\/|$)/i.exec(url.pathname);
+  if (i_match?.[1]) return { user: 'i', id: i_match[1] };
+  const user_match = /^\/([a-zA-Z0-9_]{1,20})\/status(?:es)?\/(\d{1,25})(?:\/|$)/i.exec(
+    url.pathname,
+  );
+  if (user_match?.[1] && user_match[2]) return { user: user_match[1], id: user_match[2] };
+  return null;
 }
 
-function x_syndication_token(id: string): string {
-  return ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '') || '1';
+function fx_author_label(post: Readonly<Record<string, unknown>>): string | null {
+  const author = is_record(post.author) ? post.author : null;
+  if (!author) return null;
+  const name = typeof author.name === 'string' ? author.name.trim() : '';
+  const screen = typeof author.screen_name === 'string' ? author.screen_name.trim() : '';
+  return name && screen ? `${name} (@${screen})` : screen ? `@${screen}` : name || null;
 }
 
-function handle_from_author_url(author_url: unknown): string | null {
-  if (typeof author_url !== 'string') return null;
-  try {
-    const seg = new URL(author_url).pathname.split('/').filter(Boolean)[0];
-    return seg && /^[a-zA-Z0-9_]{1,20}$/.test(seg) ? `@${seg}` : null;
-  } catch {
-    return null;
+function fx_article_parts(post: Readonly<Record<string, unknown>>): {
+  readonly title: string | null;
+  readonly body: string;
+} {
+  if (!is_record(post.article)) return { title: null, body: '' };
+  const art = post.article;
+  const title = typeof art.title === 'string' && art.title.trim() ? art.title.trim() : null;
+  const paragraphs: string[] = [];
+  if (is_record(art.content) && Array.isArray(art.content.blocks)) {
+    for (const block of art.content.blocks as unknown[]) {
+      if (!is_record(block) || typeof block.text !== 'string') continue;
+      const line = block.text.trim();
+      if (line) paragraphs.push(line);
+    }
   }
+  if (!paragraphs.length && typeof art.preview_text === 'string' && art.preview_text.trim()) {
+    paragraphs.push(art.preview_text.trim());
+  }
+  return { title, body: paragraphs.join('\n\n') };
 }
 
+function fx_post_text(post: Readonly<Record<string, unknown>>): {
+  readonly article_title: string | null;
+  readonly text: string;
+} {
+  const raw_text =
+    is_record(post.raw_text) && typeof post.raw_text.text === 'string'
+      ? post.raw_text.text.trim()
+      : '';
+  const plain_text = typeof post.text === 'string' ? post.text.trim() : '';
+  const main = raw_text || plain_text;
+  const article = fx_article_parts(post);
+
+  const parts: string[] = [];
+  if (article.title && article.body) {
+    parts.push(`${article.title}\n\n${article.body}`);
+    if (main && !/^https?:\/\/\S+$/i.test(main) && main !== article.title) {
+      parts.unshift(main);
+    }
+  } else if (main) {
+    parts.push(main);
+  }
+
+  const quote = is_record(post.quote)
+    ? post.quote
+    : is_record(post.quoted_tweet)
+      ? post.quoted_tweet
+      : null;
+  if (quote) {
+    const q_author = fx_author_label(quote) ?? 'unknown';
+    const q_text = (
+      (is_record(quote.raw_text) && typeof quote.raw_text.text === 'string'
+        ? quote.raw_text.text
+        : typeof quote.text === 'string'
+          ? quote.text
+          : '') || ''
+    ).trim();
+    if (q_text) parts.push(`Quoted post (${q_author}):\n${q_text}`);
+  }
+
+  if (is_record(post.media) && Array.isArray(post.media.photos)) {
+    const alts = (post.media.photos as unknown[])
+      .map((p) => (is_record(p) && typeof p.altText === 'string' ? p.altText.trim() : ''))
+      .filter(Boolean);
+    if (alts.length) parts.push(`Image alt text: ${alts.join(' | ')}`);
+  }
+
+  return { article_title: article.title, text: parts.join('\n\n').trim() };
+}
+
+function fx_is_service_down(res: Awaited<ReturnType<typeof fetch_public>>): boolean {
+  if (!res.ok) return res.kind !== 'blocked';
+  return res.status === 429 || res.status >= 500;
+}
+
+/**
+ * Fetches an X thread or single post (including X articles) via api.fxtwitter.com.
+ * Sends only the post address/ID (no User login or metadata).
+ */
 async function fetch_x_post(
   raw_url: string,
-  tweet_id: string,
+  parsed_x: ParsedXStatus,
   options: LinkFetchOptions,
 ): Promise<LinkFetchOutcome> {
-  const syndication_base =
-    options.service_bases?.x_syndication ?? 'https://cdn.syndication.twimg.com';
-  const oembed_base = options.service_bases?.x_oembed ?? 'https://publish.twitter.com';
+  const base = options.service_bases?.fxtwitter ?? 'https://api.fxtwitter.com';
   const json_opts: PublicFetchOptions = { ...options, accept: 'application/json' };
-  const canonical = `https://x.com/i/status/${tweet_id}`;
+  const canonical = `https://x.com/${parsed_x.user}/status/${parsed_x.id}`;
 
-  // 1. Public embed syndication JSON (supports long note_tweet, dates, quoted post, alt text).
-  const syndication_url = `${syndication_base}/tweet-result?id=${encodeURIComponent(tweet_id)}&lang=en&token=${encodeURIComponent(x_syndication_token(tweet_id))}`;
-  let last_reason = 'not found';
-  const syn = await fetch_public(syndication_url, json_opts);
-  if (!syn.ok) {
-    if (syn.kind === 'timeout') last_reason = 'timeout';
-  } else if (syn.status === 200) {
-    try {
-      const raw_str = syn.body.toString('utf8');
-      const data: unknown = JSON.parse(raw_str);
-      if (is_record(data)) {
-        const note_text =
-          is_record(data.note_tweet) &&
-          is_record(data.note_tweet.note_tweet_results) &&
-          is_record(data.note_tweet.note_tweet_results.result) &&
-          typeof data.note_tweet.note_tweet_results.result.text === 'string'
-            ? data.note_tweet.note_tweet_results.result.text
-            : null;
-        const main_text = (note_text ?? (typeof data.text === 'string' ? data.text : '')).trim();
-        const user = is_record(data.user) ? data.user : null;
-        const name = user && typeof user.name === 'string' ? user.name.trim() : '';
-        const screen = user && typeof user.screen_name === 'string' ? user.screen_name.trim() : '';
-        const author =
-          name && screen ? `${name} (@${screen})` : screen ? `@${screen}` : name || null;
-        const published = typeof data.created_at === 'string' ? data.created_at.trim() : null;
+  const posts_by_id = new Map<string, Record<string, unknown>>();
+  const raw_responses: unknown[] = [];
+  const incomplete_reasons: string[] = [];
 
-        const parts: string[] = [];
-        if (main_text) parts.push(main_text);
-        if (is_record(data.quoted_tweet)) {
-          const qt = data.quoted_tweet;
-          const q_user = is_record(qt.user) ? qt.user : null;
-          const q_handle =
-            q_user && typeof q_user.screen_name === 'string' ? `@${q_user.screen_name}` : 'unknown';
-          const q_text = typeof qt.text === 'string' ? qt.text.trim() : '';
-          if (q_text) parts.push(`Quoted post (${q_handle}):\n${q_text}`);
-        }
-        if (Array.isArray(data.mediaDetails)) {
-          const alts = (data.mediaDetails as unknown[])
-            .map((m) =>
-              is_record(m) && typeof m.ext_alt_text === 'string' ? m.ext_alt_text.trim() : '',
-            )
-            .filter(Boolean);
-          if (alts.length) parts.push(`Image alt text: ${alts.join(' | ')}`);
-        }
-        const text = parts.join('\n\n').trim();
-        if (text) {
-          return sanitize_outcome({
-            status: 'fetched',
-            url: raw_url,
-            final_url: canonical,
-            kind: 'x_post',
-            title: author ? `Post by ${author} on X` : 'Post on X',
-            author,
-            published,
-            site: 'X',
-            notice: X_THREAD_NOTICE,
-            text,
-            raw: {
-              ext: '.json',
-              bytes: syn.body,
-              safe: is_secret_clean(raw_str) && is_secret_clean(text),
-            },
-          });
-        }
-      }
-    } catch {
-      // Fall through to oEmbed.
+  let request_id = parsed_x.id;
+  let saw_down = false;
+  let terminal_reason: string | null = null;
+  let thread_ok = false;
+
+  for (let hop = 0; hop < MAX_X_THREAD_HOPS; hop++) {
+    const res = await fetch_public(`${base}/2/thread/${encodeURIComponent(request_id)}`, json_opts);
+    if (fx_is_service_down(res)) {
+      saw_down = true;
+      if (hop > 0) incomplete_reasons.push('later posts in the thread were not read');
+      break;
     }
-  } else {
-    last_reason = status_failure_reason(syn.status);
+    if (!res.ok) {
+      if (res.kind === 'blocked') return { status: 'internal_skipped', url: raw_url };
+      break;
+    }
+    if (res.status >= 400) {
+      if (hop === 0) terminal_reason = status_failure_reason(res.status);
+      else incomplete_reasons.push('later posts in the thread were not read');
+      break;
+    }
+    let data: unknown;
+    try {
+      data = JSON.parse(res.body.toString('utf8'));
+    } catch {
+      saw_down = true;
+      if (hop > 0) incomplete_reasons.push('later posts in the thread were not read');
+      break;
+    }
+    if (!is_record(data)) {
+      saw_down = true;
+      break;
+    }
+    raw_responses.push(data);
+    thread_ok = true;
+
+    const batch: Record<string, unknown>[] = [];
+    if (Array.isArray(data.thread) && data.thread.length) {
+      for (const item of data.thread as unknown[]) {
+        if (is_record(item)) batch.push(item);
+      }
+    } else if (is_record(data.status)) {
+      batch.push(data.status);
+    }
+
+    const prev_last_id = [...posts_by_id.keys()].at(-1) ?? null;
+    for (const item of batch) {
+      const id = typeof item.id === 'string' ? item.id : null;
+      if (id && !posts_by_id.has(id)) posts_by_id.set(id, item);
+    }
+    const next_last_id = [...posts_by_id.keys()].at(-1) ?? null;
+
+    // api.fxtwitter.com/2/thread caps each response around 31 posts forward from the requested ID.
+    // Follow up from the last returned post ID to verify completeness or collect the rest.
+    if (
+      batch.length >= X_CONTINUATION_THRESHOLD &&
+      next_last_id &&
+      next_last_id !== prev_last_id &&
+      next_last_id !== request_id
+    ) {
+      if (hop === MAX_X_THREAD_HOPS - 1) {
+        incomplete_reasons.push(`thread may be incomplete (read ${posts_by_id.size} posts)`);
+        break;
+      }
+      request_id = next_last_id;
+      continue;
+    }
+    break;
   }
 
-  // 2. Fallback: public X oEmbed endpoint (no paid API, no login).
-  const oembed_url = `${oembed_base}/oembed?url=${encodeURIComponent(canonical)}&omit_script=true`;
-  const emb = await fetch_public(oembed_url, json_opts);
-  if (!emb.ok) {
-    return {
-      status: 'fetch_failed',
-      url: raw_url,
-      reason: emb.kind === 'timeout' ? 'timeout' : last_reason,
-    };
+  // Also fetch /<user>/status/<id> when thread fetch did not return posts or when the target
+  // post looks like an X Article / link-only stub (the single-status endpoint includes article blocks).
+  const target_from_thread = posts_by_id.get(parsed_x.id);
+  const target_preview = target_from_thread ? fx_post_text(target_from_thread) : null;
+  const needs_single =
+    !posts_by_id.size ||
+    (target_from_thread &&
+      !is_record(target_from_thread.article) &&
+      (!target_preview?.text ||
+        /^https?:\/\/(?:t\.co|x\.com\/i\/article)\S*$/i.test(target_preview.text)));
+
+  if (needs_single) {
+    const single_res = await fetch_public(
+      `${base}/${encodeURIComponent(parsed_x.user)}/status/${encodeURIComponent(parsed_x.id)}`,
+      json_opts,
+    );
+    if (fx_is_service_down(single_res)) {
+      saw_down = true;
+    } else if (single_res.ok && single_res.status === 200) {
+      try {
+        const single_data: unknown = JSON.parse(single_res.body.toString('utf8'));
+        if (is_record(single_data) && is_record(single_data.tweet)) {
+          raw_responses.push(single_data);
+          const tweet = single_data.tweet;
+          const id = typeof tweet.id === 'string' ? tweet.id : parsed_x.id;
+          posts_by_id.set(id, tweet);
+        }
+      } catch {
+        saw_down = true;
+      }
+    } else if (single_res.ok && single_res.status >= 400 && !thread_ok) {
+      terminal_reason ??= status_failure_reason(single_res.status);
+    }
   }
-  if (emb.status >= 400) {
-    return { status: 'fetch_failed', url: raw_url, reason: status_failure_reason(emb.status) };
+
+  if (!posts_by_id.size) {
+    if (saw_down) return { status: 'fetch_failed', url: raw_url, reason: 'not read yet' };
+    return { status: 'fetch_failed', url: raw_url, reason: terminal_reason ?? 'not found' };
   }
-  try {
-    const raw_str = emb.body.toString('utf8');
-    const data: unknown = JSON.parse(raw_str);
-    if (!is_record(data)) return { status: 'fetch_failed', url: raw_url, reason: 'no text' };
-    const html = typeof data.html === 'string' ? data.html : '';
-    const text = html_to_plain_text(html);
-    if (!text) return { status: 'fetch_failed', url: raw_url, reason: 'no text' };
-    const author_name = typeof data.author_name === 'string' ? data.author_name.trim() : '';
-    const handle = handle_from_author_url(data.author_url);
-    const author =
-      author_name && handle ? `${author_name} (${handle})` : author_name || handle || null;
-    return sanitize_outcome({
-      status: 'fetched',
-      url: raw_url,
-      final_url: typeof data.url === 'string' ? data.url : canonical,
-      kind: 'x_post',
-      title: author ? `Post by ${author} on X` : 'Post on X',
-      author,
-      published: null,
-      site: 'X',
-      notice: X_THREAD_NOTICE,
-      text,
-      raw: {
-        ext: '.json',
-        bytes: emb.body,
-        safe: is_secret_clean(raw_str) && is_secret_clean(text),
-      },
-    });
-  } catch {
+
+  const ordered = [...posts_by_id.values()];
+  const first = ordered[0]!;
+  const author = fx_author_label(first);
+  const first_screen =
+    is_record(first.author) && typeof first.author.screen_name === 'string'
+      ? first.author.screen_name.toLowerCase()
+      : null;
+  if (
+    typeof first.replying_to_status === 'string' &&
+    first.replying_to_status &&
+    !posts_by_id.has(first.replying_to_status) &&
+    typeof first.replying_to === 'string' &&
+    first_screen &&
+    first.replying_to.toLowerCase() === first_screen
+  ) {
+    incomplete_reasons.unshift('earlier posts in the thread were not read');
+  }
+
+  const published =
+    typeof first.created_at === 'string' && first.created_at.trim()
+      ? first.created_at.trim()
+      : null;
+
+  let article_title: string | null = null;
+  const rendered: string[] = [];
+  for (const post of ordered) {
+    const part = fx_post_text(post);
+    if (!article_title && part.article_title) article_title = part.article_title;
+    if (part.text) rendered.push(part.text);
+  }
+
+  if (!rendered.length) {
     return { status: 'fetch_failed', url: raw_url, reason: 'no text' };
   }
+
+  const total = rendered.length;
+  const text =
+    total === 1
+      ? rendered[0]!
+      : rendered.map((body, idx) => `${idx + 1}/${total}: ${body}`).join('\n\n');
+  const title =
+    article_title ??
+    (total > 1
+      ? author
+        ? `Thread by ${author} on X (${total} posts)`
+        : `Thread on X (${total} posts)`
+      : author
+        ? `Post by ${author} on X`
+        : 'Post on X');
+  const notice = incomplete_reasons.length ? [...new Set(incomplete_reasons)].join('; ') : null;
+  const raw_str = JSON.stringify(
+    raw_responses.length === 1 ? raw_responses[0] : raw_responses,
+    null,
+    2,
+  );
+
+  return sanitize_outcome({
+    status: 'fetched',
+    url: raw_url,
+    final_url: typeof first.url === 'string' ? first.url : canonical,
+    kind: 'x_post',
+    title,
+    author,
+    published,
+    site: 'X',
+    notice,
+    text,
+    raw: {
+      ext: '.json',
+      bytes: Buffer.from(raw_str, 'utf8'),
+      safe: is_secret_clean(raw_str) && is_secret_clean(text),
+    },
+  });
 }
 
 const YOUTUBE_HOSTS = new Set([
@@ -874,9 +1023,9 @@ export async function fetch_link(
     return { status: 'internal_skipped', url: raw_url };
   }
 
-  const x_id = parse_x_status_id(parsed);
-  if (x_id) {
-    return fetch_x_post(raw_url, x_id, options);
+  const x_status = parse_x_status(parsed);
+  if (x_status) {
+    return fetch_x_post(raw_url, x_status, options);
   }
   const yt_id = parse_youtube_video_id(parsed);
   if (yt_id) {

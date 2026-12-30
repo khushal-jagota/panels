@@ -415,101 +415,150 @@ test('falls back to a connected account on login wall and enriches batch points 
   expect(html_to_plain_text('<p>One &mdash; two</p><script>bad()</script>')).toBe('One — two');
 });
 
-test('reads a single X post from public embed syndication with fallback to oEmbed and thread notice', async () => {
-  let mode: 'syndication' | 'oembed' | 'missing' = 'syndication';
+test('reads whole X threads, long thread continuations, X articles, and service-down via fxtwitter', async () => {
+  const make_post = (id: string, text: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    url: `https://x.com/riyashah/status/${id}`,
+    text,
+    created_at: '2026-12-10T10:00:00.000Z',
+    author: { name: 'Riya Shah', screen_name: 'riyashah' },
+    ...extra,
+  });
+
   const { port, options } = await stand_in_server((req, res) => {
-    if (req.url?.startsWith('/tweet-result')) {
-      if (mode === 'syndication') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            text: 'Short preview',
-            note_tweet: {
-              note_tweet_results: {
-                result: {
-                  text: 'Slideshow ad tip: open with a stark before/after card on slide one.',
-                },
-              },
-            },
-            created_at: '2026-12-10T10:00:00.000Z',
-            user: { name: 'Riya Shah', screen_name: 'riyashah' },
-            quoted_tweet: {
-              text: 'Keep slide captions under seven words.',
-              user: { screen_name: 'adlab' },
-            },
-          }),
-        );
-        return;
-      }
-      res.writeHead(404);
-      res.end('not found');
+    // 25-post thread split across two /2/thread responses (20 + 5)
+    if (req.url === '/2/thread/1001') {
+      const batch = Array.from({ length: 20 }, (_, i) =>
+        make_post(String(1001 + i), `Point ${i + 1} of the slideshow ad thread.`),
+      );
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ code: 200, status: batch[0], thread: batch }));
       return;
     }
-    if (req.url?.startsWith('/oembed')) {
-      if (mode === 'oembed') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            author_name: 'Riya Shah',
-            author_url: 'https://twitter.com/riyashah',
-            url: 'https://twitter.com/riyashah/status/1900000000000000001',
-            html: '<blockquote class="twitter-tweet"><p>Fallback oEmbed post text about slideshow ads.</p>&mdash; Riya Shah (@riyashah)</blockquote>',
+    if (req.url === '/2/thread/1020') {
+      const batch = Array.from({ length: 25 }, (_, i) =>
+        make_post(String(1001 + i), `Point ${i + 1} of the slideshow ad thread.`),
+      );
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ code: 200, status: batch[19], thread: batch }));
+      return;
+    }
+    if (req.url === '/2/thread/1025') {
+      const batch = Array.from({ length: 25 }, (_, i) =>
+        make_post(String(1001 + i), `Point ${i + 1} of the slideshow ad thread.`),
+      );
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ code: 200, status: batch[24], thread: batch }));
+      return;
+    }
+    // Truncated thread whose follow-up fails
+    if (req.url === '/2/thread/2001') {
+      const batch = Array.from({ length: 20 }, (_, i) =>
+        make_post(String(2001 + i), `Part ${i + 1}`),
+      );
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ code: 200, status: batch[0], thread: batch }));
+      return;
+    }
+    if (req.url === '/2/thread/2020') {
+      res.writeHead(503);
+      res.end('temporarily unavailable');
+      return;
+    }
+    // X article: /2/thread returns link-only stub, /riyashah/status/3001 returns article blocks
+    if (req.url === '/2/thread/3001') {
+      const stub = make_post('3001', 'https://t.co/articlelink');
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ code: 200, status: stub, thread: [stub] }));
+      return;
+    }
+    if (req.url === '/riyashah/status/3001') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          code: 200,
+          tweet: make_post('3001', 'https://t.co/articlelink', {
+            article: {
+              title: 'Why Slideshow Ads Win',
+              content: {
+                blocks: [
+                  { text: 'First card sets the contrast in under three seconds.' },
+                  { text: 'Second card shows the proof before the offer.' },
+                ],
+              },
+            },
           }),
-        );
-        return;
-      }
-      res.writeHead(404);
-      res.end('missing');
+        }),
+      );
+      return;
+    }
+    // Service down
+    if (req.url === '/2/thread/4001' || req.url === '/riyashah/status/4001') {
+      res.writeHead(503);
+      res.end('service down');
       return;
     }
     res.writeHead(404);
-    res.end();
+    res.end('not found');
   });
 
   const x_opts: LinkFetchOptions = {
     ...options,
-    service_bases: {
-      x_syndication: `http://syn.example.test:${port}`,
-      x_oembed: `http://pub.example.test:${port}`,
-    },
+    service_bases: { fxtwitter: `http://fx.example.test:${port}` },
   };
 
-  const primary = await fetch_link('https://x.com/riyashah/status/1900000000000000001', x_opts);
-  expect(primary).toMatchObject({
+  // Complete 25-post thread
+  const full = await fetch_link('https://x.com/riyashah/status/1001', x_opts);
+  expect(full).toMatchObject({
     status: 'fetched',
     kind: 'x_post',
+    title: 'Thread by Riya Shah (@riyashah) on X (25 posts)',
     author: 'Riya Shah (@riyashah)',
-    published: '2026-12-10T10:00:00.000Z',
     site: 'X',
-    notice: 'the rest of the thread is not read',
+    notice: null,
   });
-  if (primary.status === 'fetched') {
-    expect(primary.text).toContain('stark before/after card on slide one');
-    expect(primary.text).toContain('Quoted post (@adlab):');
-    expect(primary.raw?.ext).toBe('.json');
-    expect(primary.raw?.safe).toBe(true);
+  if (full.status === 'fetched') {
+    expect(full.text).toContain('1/25: Point 1 of the slideshow ad thread.');
+    expect(full.text).toContain('25/25: Point 25 of the slideshow ad thread.');
+    expect(full.raw?.ext).toBe('.json');
+    expect(full.raw?.safe).toBe(true);
   }
 
-  mode = 'oembed';
-  const fallback = await fetch_link(
-    'https://twitter.com/riyashah/status/1900000000000000001',
-    x_opts,
-  );
-  expect(fallback).toMatchObject({
+  // Incomplete long thread notes the gap
+  const partial = await fetch_link('https://x.com/riyashah/status/2001', x_opts);
+  expect(partial).toMatchObject({
     status: 'fetched',
     kind: 'x_post',
-    author: 'Riya Shah (@riyashah)',
-    notice: 'the rest of the thread is not read',
+    notice: 'later posts in the thread were not read',
   });
-  if (fallback.status === 'fetched') {
-    expect(fallback.text).toContain('Fallback oEmbed post text about slideshow ads.');
+
+  // X Article via single status endpoint
+  const article = await fetch_link('https://x.com/riyashah/status/3001', x_opts);
+  expect(article).toMatchObject({
+    status: 'fetched',
+    kind: 'x_post',
+    title: 'Why Slideshow Ads Win',
+    author: 'Riya Shah (@riyashah)',
+    notice: null,
+  });
+  if (article.status === 'fetched') {
+    expect(article.text).toContain('First card sets the contrast in under three seconds.');
+    expect(article.text).toContain('Second card shows the proof before the offer.');
   }
 
-  mode = 'missing';
-  const missing = await fetch_link('https://x.com/riyashah/status/1900000000000000002', x_opts);
+  // Service down -> "not read yet" so a later try fills it
+  const down = await fetch_link('https://x.com/riyashah/status/4001', x_opts);
+  expect(down).toEqual({
+    status: 'fetch_failed',
+    url: 'https://x.com/riyashah/status/4001',
+    reason: 'not read yet',
+  });
+
+  // Missing post -> "not found"
+  const missing = await fetch_link('https://x.com/riyashah/status/9999', x_opts);
   expect(missing).toEqual({
     status: 'fetch_failed',
-    url: 'https://x.com/riyashah/status/1900000000000000002',
+    url: 'https://x.com/riyashah/status/9999',
     reason: 'not found',
   });
 });
