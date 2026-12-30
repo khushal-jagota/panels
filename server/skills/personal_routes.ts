@@ -7,16 +7,12 @@ import { list_machines } from '../machines/data.ts';
 import { copy_skill, edit_personal_skill, remove_personal_skill } from './personal.ts';
 import { read_answer } from '../database_readers/index.ts';
 import type { DiscoveryRequest } from './personal_contracts.ts';
-
-function field(body: unknown, key: string) {
-  const value = is_record(body) && body[key];
-  if (typeof value !== 'string' || !value.trim())
-    throw new PlannerError('validation', 'The skill needs a ' + key + '.');
-  return value;
-}
+import type { SkillGitHub } from './github_import.ts';
+import { add_skills, field, preview_import } from './import_skill.ts';
 
 export function personal_skill_routes(
   executor: Pick<HomeExecutorRegistry, 'ask_discovery'> | null | undefined,
+  github?: SkillGitHub,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, { database, identity, readers }) => {
     app.addHook('preHandler', async (request) => {
@@ -86,6 +82,12 @@ export function personal_skill_routes(
         );
       });
     }
+    app.post('/personal-skills/import', async (request) =>
+      preview_import(database, github, request.body),
+    );
+    app.post('/personal-skills/add', async (request) =>
+      database.write((tx) => add_skills(tx, request.body)),
+    );
     app.patch<{ Params: { name: string } }>('/personal-skills/:name', async (request) =>
       database.write((tx) =>
         edit_personal_skill(

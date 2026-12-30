@@ -15,6 +15,7 @@ import type {
   SavedSkill,
   SkillFile,
 } from './personal_contracts.ts';
+import { private_path } from './private_entry.ts';
 import { reserved_skill_name, skill_revision } from './personal_revision.ts';
 
 interface Copy {
@@ -123,6 +124,50 @@ function require_clean(text: string) {
   if (/\p{Surrogate}/u.test(text))
     throw new PlannerError('validation', 'This text is not valid Unicode.');
 }
+export function personal_skill_name(text: string): string {
+  require_clean(text);
+  const [lines] = frontmatter_bounds(text);
+  const name = parseDocument(lines.join(''), { version: '1.1' }).get('name');
+  if (typeof name !== 'string' || !is_new_skill_name(name))
+    throw new PlannerError(
+      'validation',
+      'Use a skill name with lowercase letters, numbers, hyphens or underscores.',
+    );
+  require_clean(name);
+  return name;
+}
+export function check_personal_skill(
+  sql: ReadSql,
+  computer: string,
+  text: string,
+  files: SkillFile[],
+  shared_folder?: string,
+) {
+  const name = personal_skill_name(text);
+  if (
+    reserved_skill_name(name) ||
+    sql.get('SELECT 1 FROM managed_skills WHERE skill_name=? COLLATE NOCASE', [name])
+  )
+    throw new PlannerError(
+      'validation',
+      'That name belongs to Regular Staff. Choose another skill name.',
+    );
+  for (const file of files) {
+    if (private_path(file.path))
+      throw new PlannerError('validation', 'This skill includes a hidden file or a synced folder.');
+    require_clean(file.path);
+    require_clean(Buffer.from(file.content, 'base64').toString('utf8'));
+  }
+  const row = { name, source_text: text, files: JSON.stringify(files), computer };
+  try {
+    const saved = view({ ...row, shared_folder });
+    require_clean(saved.description);
+    return saved;
+  } catch (error) {
+    if (error instanceof PlannerError) throw error;
+    throw new PlannerError('validation', 'This skill has an invalid file name or file.');
+  }
+}
 export function copy_skill(
   tx: TransactionSql,
   source: { computer: string; machine_id: string; shared_folder?: string },
@@ -132,7 +177,7 @@ export function copy_skill(
   replace_revision: unknown,
 ): SavedSkill {
   const { computer, machine_id, shared_folder } = source;
-  require_clean(text);
+
   if (
     skill_revision(
       text,
@@ -140,35 +185,13 @@ export function copy_skill(
     ) !== revision
   )
     fail_stale_save('skill');
-  const [lines] = frontmatter_bounds(text);
-  const name = parseDocument(lines.join(''), { version: '1.1' }).get('name');
-  if (
-    typeof name !== 'string' ||
-    !is_new_skill_name(name) ||
-    reserved_skill_name(name) ||
-    tx.get('SELECT 1 FROM managed_skills WHERE skill_name=? COLLATE NOCASE', [name])
-  )
-    throw new PlannerError(
-      'validation',
-      'That name belongs to Regular Staff. Change the name on the computer first.',
-    );
+  const saved = check_personal_skill(tx, computer, text, files, shared_folder);
+  const { name } = saved;
   if (replace_revision !== undefined) current(tx, name, replace_revision);
   else if (tx.get('SELECT 1 FROM personal_skills WHERE name=?', [name])) fail_stale_save('skill');
-  for (const file of files) {
-    require_clean(file.path);
-    require_clean(Buffer.from(file.content, 'base64').toString('utf8'));
-  }
-  const row = { name, source_text: text, files: JSON.stringify(files), computer };
-  let saved: SavedSkill;
-  try {
-    saved = view({ ...row, shared_folder });
-  } catch (error) {
-    if (error instanceof PlannerError) throw error;
-    throw new PlannerError('validation', 'This skill has an invalid file name or file.');
-  }
   tx.run(
     'INSERT OR REPLACE INTO personal_skills(name,source_text,files,computer,source_machine,shared_folder) VALUES(?,?,?,?,?,?)',
-    [name, text, row.files, computer, machine_id, shared_folder ?? null],
+    [name, text, JSON.stringify(files), computer, machine_id, shared_folder ?? null],
   );
   return saved;
 }
