@@ -107,7 +107,7 @@ export interface Checked {
 /** The command, or one sentence about what is wrong. */
 export function check_command(line: readonly string[], text: string | null): Checked | string {
   const all = { ...STAFF_COMMANDS, ...OWN_COMMANDS };
-  const parts = line[0] === 'panels' ? line.slice(1) : line;
+  const parts = line[0] === 'panels' || line[0] === 'staff' ? line.slice(1) : line;
   const length = [3, 2, 1].find((count) => Object.hasOwn(all, parts.slice(0, count).join(' ')));
   if (length === undefined) return 'This command is not available here.';
   const name = parts.slice(0, length).join(' ');

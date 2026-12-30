@@ -45,6 +45,7 @@ export function desktopIdentity(): DesktopClientIdentity {
     name: computerName(),
     bridge_version: DESKTOP_BRIDGE_VERSION,
     failure_records_version: 1,
+    closed_pages: 1,
   };
 }
 

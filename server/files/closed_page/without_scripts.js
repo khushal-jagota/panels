@@ -16,6 +16,7 @@
   }
   // A playlist is a list of addresses, and a player loads them by itself.
   for (const one of all("video, audio, source")) {
+    if (/^(?:https?|panels):\/\/[^/]+\/files\/page-films\/[a-f0-9-]{36}\/[a-f0-9-]{36}(?:#.*)?$/.test(one.getAttribute("src") ?? "")) continue;
     if (!/^data:(?:audio|video)\/(?!mpegurl|x-mpegurl)/i.test(one.getAttribute("src") ?? "")) one.removeAttribute("src");
   }
   for (const [from, to] of [[page.documentElement, root], [page.body, body]])

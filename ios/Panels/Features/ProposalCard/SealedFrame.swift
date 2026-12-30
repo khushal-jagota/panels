@@ -118,9 +118,9 @@ import WebKit
             // A long page needs more time before it can answer.
             limit += html.utf8.count / 1_000_000
             isWholePage = holds == .page && SealedPage.isWholePage(html)
-            let document = await page.document(html, title: title, theme: theme, holds: holds == .page && !isWholePage ? .part : holds, isClosed: isClosed)
+            let document = await page.document(html, title: title, theme: theme, holds: holds == .page && !isWholePage ? .part : holds, isClosed: isClosed, films: filed.films)
             if isPart { try await LiveHTMLQueue.scrollEnds() }
-            let view = try await makeView(isClosed: isClosed)
+            let view = try await makeView(isClosed: isClosed, films: filed.films)
             try Task.checkCancellation()
             guard !isAsleep else { return }
             self.files = files; self.theme = theme
@@ -219,9 +219,9 @@ import WebKit
 
     func touchBegan() { takesDrag = nil; touched = .now }
 
-    private func makeView(isClosed: Bool) async throws -> WKWebView {
+    private func makeView(isClosed: Bool, films: [String]) async throws -> WKWebView {
         guard let store = WKContentRuleListStore.default(),
-              let blocks = try await store.compileContentRuleList(forIdentifier: isClosed ? "closed-page" : "proposal-card-home", encodedContentRuleList: SealedPage.blockList(home: home, isClosed: isClosed))
+              let blocks = try await store.compileContentRuleList(forIdentifier: isClosed ? "closed-page" : "proposal-card-home", encodedContentRuleList: SealedPage.blockList(home: home, isClosed: isClosed, films: films))
         else { throw CocoaError(.featureUnsupported) }
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()

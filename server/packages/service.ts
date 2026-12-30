@@ -10,7 +10,10 @@ import {
   discover_model,
   require_usable_model,
 } from '../conversation/backend_state.ts';
-import { require_conversation_backend_key } from '../conversation/contracts.ts';
+import {
+  require_conversation_backend_key,
+  require_non_worker_backend,
+} from '../conversation/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ownerRoot, writeText } from '../files/managed_files.ts';
 import {
@@ -173,6 +176,7 @@ async function add_one(
   // Renaming a reference can make two choices or column names identical.
   const fitted = parse_package(renamed, official);
   validate_manager_title(fitted.title);
+  require_non_worker_backend(database.read(read_launch_defaults).employee_backend);
   const definitions = await Promise.all(
     fitted.ticket_types
       .filter((type) => !reused.has(type.definition.worker_type))

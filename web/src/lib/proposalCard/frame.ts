@@ -44,9 +44,10 @@ export const frameStart = (themeCss: string, holds: "part" | "design" | "page"):
   styles: `<style id="panels-theme">${themeCss}</style><style>@layer panels{${holds === "page" ? WHOLE_PAGE_CSS : baseCss + foldCss + partsCss}}</style>`,
 });
 
-export function frameDocument(html: string, themeCss: string, holds: "part" | "design" | "page"): string {
+export function frameDocument(html: string, themeCss: string, holds: "part" | "design" | "page", films: string[] = []): string {
+  const media=films.length?"; media-src https: blob: data: "+films.join(" "):"";
   const { attributes, styles } = frameStart(themeCss, holds);
-  return `<!doctype html><html${attributes}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
+  return `<!doctype html><html${attributes}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}${media}"><meta name="viewport" content="width=device-width">` +
     `${styles}<script>${script}\n${staysStillScript}\n${answersScript}</script>${html}`;
 }
 

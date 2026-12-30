@@ -1,3 +1,4 @@
+import { require_non_worker_backend } from '../conversation/contracts.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record as record } from '../core/records.ts';
@@ -13,7 +14,7 @@ import type {
 } from './contracts.ts';
 import { MAX_COMMAND_TIME_LIMIT_SECONDS } from './contracts.ts';
 import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../connections/keys/index.ts';
-import { isStageReviewerSetting } from '../shared/agentReviewer.ts';
+import { agentReviewerChoice, isStageReviewerSetting } from '../shared/agentReviewer.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
 import { review_questions, require_review_stage } from '../tickets/logic/review_questions.ts';
 import { problem_lines } from '../tickets/logic/proposal_parts/filing.ts';
@@ -185,6 +186,11 @@ export function stage_from_author(raw: unknown): StageDefinition {
   if (!record(raw)) return stage(raw);
   const { structure, design, ...rest } = raw;
   const parsed = stage(rest);
+  const repairs = parsed.after_fail && parsed.after_fail !== 'repair' ? parsed.after_fail : [];
+  for (const { reviewer } of [parsed, ...repairs]) {
+    const agent = reviewer && agentReviewerChoice(reviewer);
+    if (agent) require_non_worker_backend(agent.backend_key);
+  }
   if (structure === undefined && design === undefined) return parsed;
   if (parsed.gating_field === null)
     return fail(`"${parsed.label}" has no proposal, so it cannot have a structure.`);

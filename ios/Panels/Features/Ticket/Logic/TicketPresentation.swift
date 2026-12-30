@@ -111,9 +111,11 @@ extension TicketDetail {
         [Principal(kind: "owner", id: "owner"), manager] + (firstAgentReviewer.map { [$0] } ?? [])
     }
     /// The people, the agent that is chosen now, or else the first agent on offer.
-    func holders(chosen: Principal?) -> [Principal] {
-        guard takesAgentReviewer, let chosen, chosen.agentRun != nil else { return holders }
-        return holders.filter { $0.kind != "agent" } + [chosen]
+    func holders(chosen: Principal?, drivers: DriverCatalog?) -> [Principal] {
+        let people = holders.filter { $0.kind != "agent" }
+        guard takesAgentReviewer, let drivers, let agent = (chosen?.agentRun == nil ? firstAgentReviewer : chosen),
+              let run = agent.agentRun, drivers.driver(run.backend)?.workerOnly != true else { return people }
+        return people + [agent]
     }
     func canReview(_ person: Principal) -> Bool {
         holders.contains(person) || (takesAgentReviewer && person.agentRun != nil)

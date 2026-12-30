@@ -3,6 +3,7 @@ import { createQuery } from "@tanstack/svelte-query";
 import { queries } from "../queryCatalogue";
 import { queryClient } from "../queryClient";
 import type { EmployeeConfigurationSnapshot } from "../types";
+import { driverFor, nonWorkerBackends } from "../drivers/presentation";
 import { resolveModelPicker } from "./modelPicker";
 import { accountCards, chosenAccountId } from "./accountCards";
 import { shownReadError } from '../connectionSign';
@@ -10,7 +11,8 @@ import { shownReadError } from '../connectionSign';
 export function createEmployeeConfigurationEditor(
   incoming: () => EmployeeConfigurationSnapshot,
   save: (next: EmployeeConfigurationSnapshot) => Promise<EmployeeConfigurationSnapshot>,
-  read: (refresh?: boolean) => ReturnType<typeof queries.backends> = queries.backends
+  read: (refresh?: boolean) => ReturnType<typeof queries.backends> = queries.backends,
+  worker = true
 ) {
   let selected = $state<EmployeeConfigurationSnapshot>({ ...incoming() });
   let lastIncomingSignature = "";
@@ -19,7 +21,7 @@ export function createEmployeeConfigurationEditor(
   const catalogue = createQuery(() => read(), () => queryClient);
   const accounts = createQuery(() => ({ ...queries.agentAccounts(), enabled: incoming().employee_account_id !== undefined }), () => queryClient);
   const drivers = createQuery(() => queries.drivers(), () => queryClient);
-  let backends = $derived(catalogue.data ?? []);
+  let backends = $derived(worker ? catalogue.data ?? [] : nonWorkerBackends(catalogue.data ?? [], drivers.data?.drivers));
   let saving = $state(false);
   let saveError = $state<unknown>(null);
   let disposed = false;
@@ -96,6 +98,7 @@ export function createEmployeeConfigurationEditor(
 
   return {
     get selected() { return selected; },
+    get workerOnly() { return !worker && driverFor(selected.employee_backend, drivers.data?.drivers)?.worker_only; },
     get backends() { return backends; },
     get snapshot() { return snapshot; },
     get picker() { return picker; },

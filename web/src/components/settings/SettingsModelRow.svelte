@@ -12,7 +12,7 @@
     door: ModelDoor;
   } = $props();
 
-  const setting = createModelSetting(() => value, () => door);
+  const setting = createModelSetting(() => value, () => door, false);
   const { editor } = setting;
 </script>
 

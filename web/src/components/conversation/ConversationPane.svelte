@@ -751,6 +751,7 @@
       {onRetryModelChoices}
       {onPreviewRunSelection}
       {models}
+      worker={roleLabel === "Worker"}
       bind:backends
       {effortOptions}
       {composerCatalog}
