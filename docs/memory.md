@@ -4,7 +4,7 @@ Regular Staff can remember how the User judges work, so that agents do not make 
 
 It learns from finished work. The next Workers get better guidance from it, and nobody has to do anything.
 
-**It is hidden for now.** `server/memory/shown.ts` is the one switch. While it is hidden, the server makes no memory, so nothing starts, the paths under `/api/memory` are not there, and no part of the memory runs. `/api/meta` tells the web app, which then leaves out the page and its row in Settings, the setup and its card in the sidebar, the card in Review, "Learn from this account", "Use the memory" in the menu of a Ticket, and the versions of a Worker type. `panels memory` is not in the help, but it works in a test home. The homes of agents keep [their request for lists of problems](environments.md#ticket-scratch). To show it to everyone, set `SHOWN_TO_EVERYONE` to `true`. A test home shows it with `PLAN_SHOW_SELF_IMPROVING_STAFF=1` in the environment of its server.
+Every home shows the page in Settings. An update keeps a saved choice.
 
 ## How it learns
 
@@ -162,7 +162,7 @@ The owner chooses them on the page of self-improving staff, or with "Learn from 
 - The person chooses each Slack channel. A Slack Bot starts with every channel that it is in. Direct messages are not read.
 - If another person signs in to the account, its switch goes off and its channels are forgotten. A reading goes on only with the sign-in that it began with. If a service does not say who signed in, each sign-in counts as a new person. The renewal of a login does not.
 - A pasted key of Slack or X cannot read, so the page asks for a sign-in.
-- GBrain reads only the main calendar of an account. The list of reads refuses a calendar with `#` in its name, such as Google's calendars of holidays. Change that before the page offers other calendars.
+- Google Calendar starts with all readable calendars, including on accounts already on. The User can choose individual calendars in setup, memory settings or Connections. All refreshes the list on each reading, including hidden and shared calendars. Connections holds the login, so it lists calendars for the User instead of copying the login to GBrain's vault. GBrain keeps its original source for the main calendar and a separate source and sync position for each additional calendar with `--calendar-id`. Removing a choice stops new reads and keeps earlier pages. A failed calendar waits on its own. A refused login or account limit delays the whole account.
 - Public links to videos, podcasts and blogs need no account.
 - X charges for each post that is read, and possibly for the author of each mention. The screens name the charge for posts before a person turns it on. The first reading stops at 500 posts of the person and 500 mentions, and later ones read only what is new. Each one reads at most 500 of both, and the older rest comes at the next readings. Quo, Circleback and Fireflies name no charge for reading in their own documents (25 December 2026).
 - "Off" for agents on the page of the account does not stop the memory. Only "Learn from this account" does.
