@@ -206,3 +206,32 @@ SOFTWARE.
 `server/wrapped/logic/strangers.ts` holds counts from the first part of WildChat-1M by the Allen Institute for AI: how many people wrote each short phrase, and how often heavy users show each habit. It holds no message.
 
 Source: https://huggingface.co/datasets/allenai/WildChat-1M. This product contains information from WildChat-1M, which is made available under the ODC Attribution License: https://opendatacommons.org/licenses/by/1-0/
+
+## PDFium
+
+The memory reads PDF files with PDFium, from the npm package `@hyzyla/pdfium` 3.0.1, unmodified. `server/package-lock.json` holds the checksum of the package. The program in it is `dist/pdfium.wasm`
+(sha256 `beeaf5bbff216d555fecec7cd486072838c4632a2272d31b52ef1fd05008fe7c`), built by pdfium-lib 8046d from the PDFium branch `chromium/8046`, without V8 and XFA.
+
+Source: https://github.com/hyzyla/pdfium
+
+Copyright (c) 2023 Yevhenii Hyzyla. The package is licensed under the MIT License. The program includes these parts:
+
+| Part | License |
+| --- | --- |
+| PDFium | BSD-3-Clause, Apache-2.0 |
+| pdfium-lib | MIT |
+| FreeType | FTL |
+| HarfBuzz | MIT (Old MIT) |
+| ICU | Unicode-3.0 and others |
+| Abseil | Apache-2.0 |
+| libjpeg-turbo | IJG, BSD-3-Clause, Zlib |
+| zlib | Zlib |
+| Little CMS | MIT |
+| OpenJPEG | BSD-2-Clause |
+| Anti-Grain Geometry 2.3 | AGG |
+| fast_float | MIT |
+| Emscripten | MIT or NCSA |
+| musl libc | MIT |
+| LLVM libc++, libc++abi and compiler-rt | Apache-2.0 WITH LLVM-exception |
+
+Each release has the full texts next to the program: `server/node_modules/@hyzyla/pdfium/LICENSE.md` and `server/node_modules/@hyzyla/pdfium/THIRD_PARTY_NOTICES.md`.
