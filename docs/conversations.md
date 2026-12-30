@@ -625,6 +625,8 @@ After each application save, Regular Staff updates changed conversation statuses
 
 The notebook holds the events in order. Regular Staff also saves each turn, its items and counts, and links from tool calls to their results. A late result updates the original call. A pane can skip calls inside a long run until you open it. When messages split a long run, the server can skip distant groups outside the requested page. The Manager workspace reads its own conversation list from the history catalog, including the current conversation.
 
+The notebook keeps the full command. The chat view keeps its title and a marker for commands that contain `panels` or `staff`. An empty marker means neither name occurs. Only a missing command uses the title. The previous version reads the same markers, so it can still open chats after a rollback. A background thread converts old copies in small batches and saves its place after each write. Only this connection waits until a SQLite checkpoint to sync its changes. A power loss can leave some readable copies for a later pass. The notebook still syncs each commit. SQLite can reuse the space in the same file.
+
 After an update, Regular Staff can rebuild these facts in the background. Each conversation reads from the notebook until its facts catch up. The server applies the same Focus and Full rules for web, Mac and iPhone when it reads a page. A display change needs no rewrite. After a disconnect, the pane catches up from the notebook without another send. A hidden or collapsed pane still checks sends with unknown outcomes.
 
 ## Decisions that shape it

@@ -398,26 +398,35 @@ function createConfiguredReadAccess(
   });
 }
 
+interface DatabaseOptions {
+  commitSteps?: readonly CommitStep[];
+  onChange?: () => void;
+  onNotice?: (notice: string) => void;
+}
+
 /** Opens an existing Python-created database. No schema creation or migration. */
-export function createDatabase(
-  path: string,
-  options: {
-    commitSteps?: readonly CommitStep[];
-    onChange?: () => void;
-    onNotice?: (notice: string) => void;
-  } = {},
-): Database {
+export function createDatabase(path: string, options: DatabaseOptions = {}): Database {
+  return openDatabase(path, options, 'FULL');
+}
+
+// Only the disposable chat index can defer its disk sync until checkpoint. A lost
+// batch leaves the older, readable commands in place. Event writes still sync at commit.
+export function openCommandCompactionDatabase(path: string): Database {
+  return openDatabase(path, {}, 'NORMAL');
+}
+
+function openDatabase(path: string, options: DatabaseOptions, sync: 'FULL' | 'NORMAL'): Database {
   path = assert_test_database_path(path);
   const writer = new BetterSqlite3(path, { fileMustExist: true, timeout: BUSY_TIMEOUT_MS });
   let reader: ReadAccess;
   try {
     writer.pragma('journal_mode = WAL');
-    writer.pragma('synchronous = FULL');
+    writer.pragma(`synchronous = ${sync}`);
     writer.pragma('foreign_keys = ON');
     writer.pragma('recursive_triggers = ON');
-    // Only this connection writes in normal use, so its page cache survives between transactions
-    // and commit steps find re-read pages in memory. The reader's cache is not raised:
-    // every commit clears it. A negative value is in KiB: 256 MB.
+    // The main writer can reuse pages between transactions and during commit steps.
+    // The reader cache stays small because commits invalidate it.
+    // A negative value sets the cache size in KiB.
     writer.pragma('cache_size = -262144');
     reader = createReadAccess(path);
   } catch (error) {

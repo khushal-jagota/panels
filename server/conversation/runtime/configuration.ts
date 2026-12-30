@@ -21,5 +21,8 @@ export const CANCELLED_TURN_ENDING_TIMEOUT_SECONDS = 15;
 // Yield the writer between batches. A single oversized event still makes progress.
 export const FACT_REBUILD_EVENTS = 128;
 export const FACT_REBUILD_BYTES = 512 * 1024;
+export const COMMAND_BATCH_ITEMS = 64;
+export const COMMAND_BATCH_BYTES = 32 * 1024;
+export const COMMAND_BATCH_PAUSE_MS = 5;
 export const FACT_REBUILD_FIRST_RETRY_MS = 1000;
 export const FACT_REBUILD_MAX_RETRY_MS = 60_000;
