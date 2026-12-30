@@ -24,6 +24,13 @@ export type AccountUse = {
 };
 
 const ACCOUNT_NAME_MAX = 24;
+/** A named account can itself be named after the sign-in address. */
+export function accountEmail(label: string | null | undefined, names: readonly string[]): string | undefined {
+  const email = label?.trim();
+  return email?.includes("@") && names.length && !names.some(name => name.trim().toLowerCase() === email.toLowerCase())
+    ? email : undefined;
+}
+
 export const SAME_NAME = "Another account has this name.";
 /** What the server takes in a name, so that a person cannot type anything else. */
 export const typedName = (text: string) => text.replace(/[^\p{L}\p{N} -]/gu, "").slice(0, ACCOUNT_NAME_MAX);

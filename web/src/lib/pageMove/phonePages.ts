@@ -36,6 +36,10 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
     node.style.removeProperty("opacity");
   }
 
+  function originChanged(): void {
+    window.dispatchEvent(new Event("page-swipe-origin"));
+  }
+
   function rest(): void {
     moving = false;
     fade?.cancel();
@@ -49,7 +53,7 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
     if (cover) frame.dataset.pageSwipe = "over";
     else frame.removeAttribute("data-page-swipe");
     still(page);
-    window.dispatchEvent(new Event("page-swipe-rest"));
+    originChanged();
   }
 
   function uncover(): void {
@@ -171,6 +175,7 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
         shade.style.opacity = String(stand.shade);
       };
       draw(0);
+      originChanged();
       return {
         reach: width, at: 0, draw,
         end(part, goes) {

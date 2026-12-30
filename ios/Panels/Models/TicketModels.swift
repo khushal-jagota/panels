@@ -376,7 +376,10 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         var name: String { ModelName.format(id, label: resolvedDisplayName ?? displayName) }
     }
     let backendKey: String
-    struct Identity: Decodable, Sendable { let status: String }
+    struct Identity: Decodable, Sendable {
+        let status: String
+        var accountLabel: String? = nil
+    }
     let identity: Identity?
     let installed: Bool
     let availableModels: [Model]

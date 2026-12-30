@@ -55,7 +55,7 @@
 </script>
 
 {#if values.length > 0}
-<span class="usage-rings" class:compact role="group" aria-label={label}>
+<span class="usage-rings" class:compact role="group" aria-label={label} aria-hidden={compact && lowest}>
   {#each values as value (value.label)}
     <span
       class="usage-ring"
@@ -98,7 +98,7 @@
             />
           {/if}
         </svg>
-        {#if !compact}
+        {#if !compact || (lowest && !checking && value.window?.remaining_percent === 0)}
           <span class="usage-ring-percent" aria-hidden="true">{value.hasReset ? RESET_LIMIT.percent : value.window === null || checking ? "—" : value.window.remaining_percent}</span>
         {/if}
       </span>

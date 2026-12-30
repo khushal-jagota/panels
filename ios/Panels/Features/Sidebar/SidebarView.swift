@@ -505,8 +505,12 @@ private struct SidebarUsageAccount: View {
                 Text(backend).regularStaffScaledFont(size: RegularStaffTheme.Web.rowSize, weight: .semibold)
                     .foregroundStyle(RegularStaffTheme.Web.strong).lineLimit(1).layoutPriority(1)
                 if let label {
-                    Text(label).regularStaffScaledFont(size: RegularStaffTheme.Web.smallSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
-                        .lineLimit(1).truncationMode(.tail)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(label)
+                        if let email = account.email(below: label) { Text(email).help(email) }
+                    }
+                    .regularStaffScaledFont(size: RegularStaffTheme.Web.smallSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
+                    .lineLimit(1).truncationMode(.tail)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
