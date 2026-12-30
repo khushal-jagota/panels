@@ -42,10 +42,10 @@ export class LearnedPages {
     return JSON.parse(text);
   }
   /** Null when the page is not there. */
-  async current(slug: string, include_deleted = false) {
+  async current(slug: string, include_deleted = false, source_id = SOURCE) {
     const { is_error, text } = await this.#memory.use_for_learning('get_page', {
       slug,
-      source_id: SOURCE,
+      source_id,
       body: 'window',
       view: 'markdown',
       ...(include_deleted ? { include_deleted } : {}),
@@ -70,7 +70,7 @@ export class LearnedPages {
       from_outside?: unknown;
       trust_tier?: string;
     };
-    if ((page.slug && page.slug !== slug) || (page.source_id && page.source_id !== SOURCE))
+    if ((page.slug && page.slug !== slug) || (page.source_id && page.source_id !== source_id))
       throw new Error('GBrain returned a different page');
     if (page.window) {
       let part = page,
@@ -87,7 +87,7 @@ export class LearnedPages {
         if (!text) throw new Error('GBrain returned an empty window');
         part = (await this.#ask('get_page', {
           slug,
-          source_id: SOURCE,
+          source_id,
           body: 'window',
           view: 'markdown',
           cursor: part.next_cursor,

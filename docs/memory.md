@@ -166,6 +166,10 @@ The owner chooses them on the page of self-improving staff, or with "Learn from 
 - "Off" for agents on the page of the account does not stop the memory. Only "Learn from this account" does.
 - **All agents of the home can find what it read,** also a private Slack channel that the person chose and a private event. GBrain shows these pages only to its owner, so each login of the memory belongs to the owner.
 
+**Meeting drafts.** After Fireflies or Circleback syncs, the memory follows GBrain's meeting list by update time and slug. New Fireflies sources request full transcripts. Existing Fireflies sources keep their registered transcript setting. The memory reads the whole source page, including every window, and gives the meeting-ingestion skill read access for its draft. The private draft expires in seven days. An ambiguous identity needs an answer. Changed recordings need a fresh draft.
+
+Filing is separate from drafting. It takes the approved revision and scope, uses the same skill and journals GBrain write receipts. A recording never supplies approval. There is no approval screen or automatic approval in this change.
+
 **How it reads.** Each minute, `server/memory_sources` looks for what is due and reads at most three places at one time. The times are GBrain's own: 5 minutes for mail, calendar, contacts and GitHub, 30 minutes for Slack, X and Quo, one hour for Fireflies, 6 hours for public links, and 10, 16 and 21 h on weekdays for Circleback. If a service says "slow down", its account waits as long as the service asked. The first reading of a large account can take hours. A stop ends it, and the next one goes on. After each failure the wait doubles, up to 6 hours, but a reading that brought something starts that count again. After a failure, the row of the account or the link says that the last reading failed.
 
 - **GBrain never gets a login.** Its process has `door/` as its proxy, and a pass that opens one service of one account. The door gives each request to Connections, which looks at the switch and the list of allowed reads each time.

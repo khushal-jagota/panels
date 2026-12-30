@@ -39,6 +39,7 @@ import type { MemoryFolder } from './folder.ts';
 import type { MacSources } from './mac/home.ts';
 import type { MemorySearch } from './search/search.ts';
 import { days_after, first_night, is_time_zone, local_time, night_is_due } from './night.ts';
+import { MeetingIngestion } from './learning/meetings.ts';
 import { problem_words } from './problem_words.ts';
 
 const CHECK_SECONDS = 60;
@@ -146,7 +147,9 @@ export class MemoryService {
   readonly #looks = new Map<MacSource, Promise<void>>();
   /** The last wish for each source. An older one stops. */
   readonly #watches = new Map<MacSource, object>();
+  readonly meetings: MeetingIngestion;
   constructor(options: MemoryServiceOptions) {
+    this.meetings = new MeetingIngestion(this, options.folder, options.now);
     this.#options = options;
     this.#claims = new Claims({
       brain: options.brain,
@@ -384,6 +387,8 @@ export class MemoryService {
       read: async (source) => {
         this.#require_writable();
         await this.#track_write(brain.read(source));
+        if (/^(fireflies|circleback)-/.test(source.id) && this.reading())
+          await this.#track_write(this.meetings.after_sync(source.id));
       },
     };
   }
@@ -431,6 +436,11 @@ export class MemoryService {
     if (this.#choices?.enabled) this.#apply();
     this.#check_sources();
     this.#timer = setInterval(() => {
+      try {
+        this.meetings.expire();
+      } catch {
+        console.warn('Could not clear expired meeting drafts.');
+      }
       this.#check();
       this.#check_sources();
     }, CHECK_SECONDS * 1000);

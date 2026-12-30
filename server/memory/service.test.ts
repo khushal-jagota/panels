@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi, type Mock } from 'vitest';
@@ -38,6 +38,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
   let agents_work = true;
   let has_models = true;
   let activity: MemoryActivity = 'off';
+  const synced = vi.fn(async () => {});
   const night = vi.fn(async () => ({ completed: true, healthy: true }));
   const save_waiting_claims = vi.fn();
   const found = [7, 8].map((id) => ({ id, text: `Claim ${id}` }));
@@ -55,6 +56,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
       run,
       stop: async () => void (activity = 'off'),
       night,
+      read: synced,
       claims: () => claims_read,
       judge: async ({ id }: { id: number }) => {
         if (id === 8) throw new Error('no answer');
@@ -102,6 +104,7 @@ test('the night waits for a quiet moment until five, and for the models', async 
     expect(save_waiting_claims).toHaveBeenLastCalledWith(
       found.map((claim) => ({ ...claim, problem: null })),
     );
+    await check_meetings(memory, folder, synced);
     const source = memory.reading()!;
     memory.importing = true;
     memory.import_read_only = true;
@@ -571,3 +574,109 @@ test('a Mac is read only while the memory and its source are on, and one that sl
     expect(await memory.view()).toMatchObject({ activity: 'off', problem: null });
     logged.mockRestore();
   }));
+
+// A changed recording must not inherit the previous draft's approval.
+async function check_meetings(memory: MemoryService, folder: MemoryFolder, synced: Mock) {
+  const source = 'circleback-invented';
+  const slug = 'circleback/quartz';
+  const meeting = 'meetings/2026-03-04-quartz';
+  const entities = ['people/mira', 'companies/quartz'];
+  const transcript = '## Transcript\nMira: We chose blue. Who sends the sample?';
+  let revision = 'first';
+
+  const pages = new Map<string, string>();
+  const writes: string[] = [];
+  const asked = vi.spyOn(memory, 'use_for_learning').mockImplementation(async (op, value) => {
+    const data = value as Record<string, string>;
+    const ok = (result: unknown) => ({
+      text: JSON.stringify(result),
+      notices: [],
+      is_error: false,
+    });
+    if (op === 'list_pages') {
+      expect(synced).toHaveBeenCalledOnce();
+      expect(data.source_id).toBe(source);
+      return ok(
+        data.updated_after === revision
+          ? []
+          : [{ slug, source_id: source, updated_at_iso: revision }],
+      );
+    }
+    if (op === 'get_page') {
+      const content = data.source_id === source ? transcript : pages.get(data.slug!);
+      return ok({ source_id: data.source_id, slug: data.slug, revision, content });
+    }
+    expect(data.request_id).toMatch(/^mi-[0-9a-f]{32}$/);
+    if (op === 'put_page') {
+      expect(data.content_origin).toBe('tool_output');
+      pages.set(data.slug!, data.content!);
+    }
+    writes.push(op);
+    return ok({ state: 'committed' });
+  });
+  const agent = vi
+    .spyOn(memory, 'run_agent')
+    .mockImplementation(async ({ use, text, commands }) => {
+      expect(text).toContain('skills/meeting-ingestion/hardening.md');
+      expect(text).toContain('Who sends the sample?');
+      const answer = (value: unknown) => ({
+        text: JSON.stringify(value),
+        input_tokens: 1,
+        output_tokens: 1,
+      });
+      if (!use) {
+        expect(commands).not.toContain('put_page');
+        return answer({
+          plan: 'Blue. Who sends the sample?',
+          meetings: [{ slug: meeting, entities }],
+        });
+      }
+      await expect(use('put_page', { slug: 'people/other' })).rejects.toThrow('Outside');
+      await use('put_page', {
+        slug: meeting,
+        content: 'Blue. Who sends the sample? ' + entities.map((s) => '[[' + s + ']]').join(' '),
+      });
+      for (const entity of entities) {
+        await use('put_page', { slug: entity, content: 'Chose blue at [[' + meeting + ']]' });
+        await use('add_timeline_entry', {
+          slug: entity,
+          summary: 'Chose blue',
+          source: meeting,
+          date: '2026-03-04',
+        });
+        await use('add_link', { from: entity, to: meeting });
+        await use('add_link', { from: meeting, to: entity });
+      }
+      return answer({ verified: true, report: 'V6 passed' });
+    });
+  const sync = async () => {
+    synced.mockClear();
+    await memory
+      .reading()!
+      .read({
+        id: source,
+        from: {
+          pages: [{ slug, title: 'Quartz', date: '2026-03-04', type: 'meeting', text: transcript }],
+        },
+      });
+  };
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(1);
+  const dir = join(folder.root, 'meeting-ingestion');
+  const draft = readdirSync(dir).find((n) => n.endsWith('.draft.json'))!;
+  const id = draft.split('.')[0]!;
+  expect(readFileSync(join(dir, draft), 'utf8')).toContain('Who sends the sample?');
+  revision = 'second';
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(2);
+  await expect(memory.meetings.file(id, 'first', 'entities')).rejects.toThrow('current draft');
+  expect(writes).toEqual([]);
+  await memory.meetings.file(id, 'second', 'entities');
+  expect(pages.get(meeting)).toContain('Who sends the sample?');
+  for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
+  expect(writes.filter((w) => w === 'add_link')).toHaveLength(4);
+  expect(readdirSync(dir)).not.toContain(draft);
+  asked.mockRestore();
+  agent.mockRestore();
+}
