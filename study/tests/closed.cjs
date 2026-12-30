@@ -1,0 +1,53 @@
+const {chromium}=require('../../.study-tools/node_modules/playwright-core')
+const fs=require('node:fs'),assert=require('node:assert/strict')
+const [key,label]=process.argv.slice(2)
+assert.match(key,/^[a-f0-9]{24}$/)
+assert.match(label,/^\w+$/)
+const url='http://127.0.0.1:48474/runs/'+key+'/'
+const out='../build-cache/'+label
+;(async()=>{
+ const b=await chromium.launch({executablePath:'/home/vps/.cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell'})
+ try{
+  const p=await b.newPage({viewport:{width:402,height:874},locale:'en-GB'})
+  const external=[],errors=[]
+  p.on('pageerror',e=>errors.push(e.message.slice(0,180)))
+  await p.route('**/*',r=>{if(r.request().url().startsWith(url))return r.continue();external.push(r.request().resourceType());return r.abort()})
+  await p.goto(url+'index.html')
+  await p.waitForFunction(()=>document.body.dataset.route==='ready',null,{timeout:20000})
+  const frame=p.locator('iframe[title="Lake color"]').last()
+  await p.waitForTimeout(3300)
+  await p.screenshot({path:out+'-initial.png'})
+  console.log((await p.locator('body').innerText()).slice(-250),errors)
+  await frame.waitFor({state:'visible',timeout:4500})
+  assert.equal(await frame.getAttribute('sandbox'),'allow-scripts')
+  const inside=frame.contentFrame()
+  const origin=await inside.locator('body').evaluate(()=>{
+    try{return parent.document.title}catch(e){return e.name}
+  })
+  assert.equal(origin,'SecurityError')
+  const height=async()=>Math.round((await frame.boundingBox()).height)
+  const before=await height()
+  await p.evaluate(()=>window.postMessage('review Blue','*'))
+  await inside.locator('summary').click({timeout:5000})
+  await p.waitForTimeout(1100)
+  const grown=await height()
+  await p.screenshot({path:out+'-expanded.png'})
+  assert(grown>before+50,'The card did not grow. '+before+' to '+grown)
+  const draft=async()=>p.locator('textarea:visible').evaluateAll(nodes=>nodes.map(e=>e.value))
+  assert(!(await draft()).some(s=>s.includes('Blue')))
+  await inside.locator('summary').click({timeout:5000})
+  await p.waitForTimeout(900)
+  const shrunk=await height()
+  assert.equal(shrunk,before)
+  await inside.getByRole('button',{name:'Blue'}).click({timeout:5000})
+  await p.waitForTimeout(1200)
+  const fields=await draft()
+  await p.screenshot({path:out+'-draft.png'})
+  const result={before,grown,shrunk,fields,origin,external,errors}
+  console.log(result)
+  fs.writeFileSync(out+'.json',JSON.stringify(result,null,2))
+  assert(fields.some(v=>v==='Lake color: Blue'))
+  assert.deepEqual(errors,[])
+  assert.deepEqual(external,[])
+ }finally{await b.close()}
+})().catch(e=>{console.error(e.message.slice(0,340));process.exitCode=1})

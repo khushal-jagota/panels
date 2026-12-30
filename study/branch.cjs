@@ -16,7 +16,7 @@ const [url,dir]=process.argv.slice(2)
    const read=root?.querySelector('[data-testid="review.markRead"]')
    return {route:document.body.dataset.route,title:root?.dataset.navigationTitle,depth:root?.dataset.navigationDepth,
      text:document.body.innerText,fields:[...document.querySelectorAll('input,textarea')].filter(e=>e.getBoundingClientRect().width).map(e=>[e.placeholder,e.value]),
-     markReadDisabled:read?.matches(':disabled,[aria-disabled=true]'),warnings:[...document.querySelectorAll('.missing')].map(e=>e.title)}
+     markReadDisabled:read?.matches(':disabled,[aria-disabled=true]'),warnings:[...document.querySelectorAll('.missing,[data-missing],[data-testid=preview-missing],[data-a11y-hint^="Preview • "],#preview-excluded')].map(e=>e.dataset.missing||e.title||e.textContent)}
   })
   state.fields=await p.locator('input:visible,textarea:visible').evaluateAll(nodes=>nodes.map(e=>[e.placeholder,e.value]))
   const plan=JSON.parse(fs.readFileSync(dir+'/state-route.json'))

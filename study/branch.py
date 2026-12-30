@@ -39,8 +39,9 @@ def build(commit,run,fixture,failures=frozenset()):
     support=work/'fixture'
     if support.exists():shutil.rmtree(support)
     shutil.copytree('study/browser',support)
-    from fixtures import prepare,theme_names
+    from fixtures import prepare,theme_names,page_api
     prepare(support,fixture)
+    page_api(support,sources)
     # The shell inherits the caller's toolchain. No branch setting crosses this boundary.
     for name in ['PHONE_TARGET','PHONE_FILES','PHONE_EDITS','PHONE_PRIMARY','PHONE_TRACE']:os.environ.pop(name,None)
     os.environ.update(PHONE_BUILD=str(work),PHONE_APP=str(sources),PHONE_SUPPORT=str(support))
@@ -48,6 +49,7 @@ def build(commit,run,fixture,failures=frozenset()):
         report['aliases']='Study support uses the earlier names for the theme and related APIs.'
     target=paths
     paths,excluded,elapsed=discover.select(work,target)
+    report.update(target=len(target),discovery=elapsed,omitted=sorted(excluded),reasons=excluded)
     # A missing destination has to be flagged even when the file itself
     # no longer exists. Match declarations so moves and renames still work.
     available=set().union(*(set(discover.decl.findall((sources/f).read_text())) for f in paths))
@@ -121,16 +123,20 @@ def publish(run):
         intro+=group('⚠ Unavailable or incomplete pages',report['unavailable'])
 
         intro+=group('Compiler diagnostics',report.get('firstErrors',[])[:6])
+    if 'compiled' in report:
+        intro+='<p>'+str(report['compiled'])+' of '+str(report['target'])+' application files compiled.</p>'
     if 'reasons' in report:
         intro+=group('Target files outside this build', [f+' • '+reason for f,reason in report['reasons'].items()]).replace('<details open>','<details>')
     intro+=group('Selected files. Visibility unverified.',report['included'])
     if 'aliases' in report:intro+='<p>'+escape(report['aliases'])+'</p>'
     if report['fixture']=='limited':intro+='<p>Cedar can run Workers only.</p>'
-    if report['fixture'] in ('livecard','answer'):intro+='<p>The sample has a page link. Live HTML and answer callbacks are unavailable.</p>'
+    if report['fixture'] in ('livecard','answer'):intro+='<p>The sample form runs offline. A choice starts a local draft. No answer leaves the tab.</p>'
     if report['fixture']=='available':intro+='<p>The invented laptop is available.</p>'
     template=Path('study/assets/preview.html').read_text().replace('<h1>Browser preview</h1>',intro)
     template=template.replace('src="/"','src="index.html"').replace('Try Settings, send a reply in Review or open Design in Task types.','')
     if error:
+        if (run/'diagnostic.png').is_file():
+            template=template.replace('</aside>','<img style="max-width:100%" alt="Missing control" src="diagnostic.png"></aside>')
         template=re.sub('<iframe.*?</iframe>','',template).replace('</style>','aside{display:block!important}body{overflow:auto!important}</style>')
     elif 'unavailable' in report:
         template=template.replace('>i</a>','>⚠ Partial preview · See omissions</a>')
@@ -172,9 +178,12 @@ def main():
     (run/'status.json').write_text(json.dumps(dict(phase='checked',build=key,error='')))
     try:
         build_available(rev,run,args.fixture)
+        missed=[Path(f).name for f in report['excluded'] if f.startswith(('ios/Panels/','ios/LiveActivity/','ios/MessageSending/'))]
+        (run/'status.json').write_text(json.dumps(dict(phase='checked',build=key,error='',omitted=missed,expectLive=args.fixture in ('livecard','answer'))))
         subprocess.run(['node','study/branch.cjs','http://127.0.0.1:48474'+url,str(run)],check=True)
-    except (ValueError,subprocess.CalledProcessError) as e:
+    except (ValueError,subprocess.CalledProcessError,subprocess.TimeoutExpired) as e:
         report['error']=str(e) if isinstance(e,ValueError) else 'The requested controls did not open. No picture was published.'
+        if isinstance(e,subprocess.TimeoutExpired):report['error']='Swift timed out while checking the target.'
         if (run/'state.json').is_file():
             observed=json.loads((run/'state.json').read_text())
             report['error']=next((line for line in observed['text'].splitlines() if '⚠' in line),report['error'])

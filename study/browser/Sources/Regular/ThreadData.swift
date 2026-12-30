@@ -211,12 +211,13 @@ extension APIClient {
 }
 extension ReplyAnswers {static func split(_ source:String)->(words:String,tiles:[KeptAnswers.Summary]){(source,[])}}
 extension ArrivingReply {var hasPage:Bool {MessagePageLink.isIn(words)}}
-enum ChatPage {static let firstHeight:CGFloat=180}
 func LiveHTMLSkeleton()->some View {Unsupported("Live page")}
 extension ConversationTypography {static var metadataFont:UIFont{.preferredFont(forTextStyle:.footnote)}}
 extension ConversationRow {func filedProposal(in id:String?)->String?{body?.text}}
 @Observable final class FiledProposalDecisions {}
-func FiledProposalDecisionHosts(model:ConversationModel,openedRows:ConversationOpenedRows,decisions:FiledProposalDecisions)->some View {EmptyView()}
+@MainActor func FiledProposalDecisionHosts(model:ConversationModel,openedRows:ConversationOpenedRows,decisions:FiledProposalDecisions)->some View {
+    Group {if model.rows.contains(where: { $0.body?.kind == "proposal_filed" }) {Unsupported("Filed proposal actions")}}
+}
 func ConversationFiledProposal(filed:String)->some View {Unsupported("Filed proposal")}
 func ConversationCredentialCard(request:ConversationBody,drafts:ConversationModel.Credentials,readOnly:Bool,threadOpen:Binding<Bool>)->some View {Unsupported("Credential request")}
 func ConversationConnectionRow(row:ConversationBody,model:ConversationModel,readOnly:Bool,open:Binding<Bool>)->some View {Unsupported("Connection request")}

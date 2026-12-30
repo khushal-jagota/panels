@@ -42,8 +42,22 @@ def prepare(support,choice):
         replace('Preview','NavigationLink("Settings", value: AppRoute.settings)', '''NavigationLink("Choose program", value: AppRoute.chooseProgram)
                     NavigationLink("Settings", value: AppRoute.settings)''')
     if choice=='livecard':
+        replace('ThreadData','var persistenceOwner:ConversationOwner? {nil}', 'var persistenceOwner:ConversationOwner? {.chief}')
+        replace('ThreadData','static var rows:[ConversationRow] {lines.enumerated().map { ConversationRow(id:"lake-\\($0.offset)",text:$0.element,own:$0.offset%2==0,note:nil) }}',r'''static var rows:[ConversationRow] {
+        lines.enumerated().map { n,text in
+            var row=ConversationRow(id:"lake-\(n)",text:text,own:n%2==0,note:nil)
+            if MessagePageLink.isIn(text) {
+                let piece=ConversationBody.Piece(piece:"text",text:text,fileName:nil)
+                row.item=ConversationItem(kind:"agent_message",key:row.id,senderMessageId:nil,turnKey:nil,sourceSequence:1,body:nil)
+                row.body=ConversationBody(kind:"agent_message",content:[piece],title:nil,detail:nil,state:nil,ending:nil,errorSummary:nil,refusalDetail:nil,reason:nil,questions:nil)
+                row.pieces=[piece]
+            }
+            return row
+        }
+    }''')
         replace('ThreadData','The new lake poster is ready in Review.', 'Choose the lake color.\\n\\n[Colors.html](/api/conversation/conversations/demo/files/page_1_0)')
     if choice=='answer':
+        replace('ReviewData','func waitingCard(_ id:String)->ReviewItem? { nil }','func waitingCard(_ id:String)->ReviewItem? {page.first}')
         replace('ReviewData','The lake poster is ready. Does the sky need more color?', 'Choose the lake color.\\n\\n[Colors.html](/api/conversation/conversations/demo/files/page_1_0)')
 
 def theme_names(support,sources):
@@ -62,3 +76,10 @@ def theme_names(support,sources):
         updated=aliases.sub(lambda m:('P' if m[1]=='R' else 'p')+'anels'+m[2],code)
         if code!=updated:f.write_text(updated)
     return True
+
+def page_api(support,sources):
+    # The viewport gained page callbacks after the study revision.
+    path=support/'Sources/Regular/ClosedPage.swift'
+    thread=next(sources.rglob('ConversationThreadList.swift'),None)
+    if thread and 'func page(_ frame: SealedFrame, takes height:' in thread.read_text():
+        path.write_text(path.read_text().replace('// ROW_HEIGHT','row?.page(frame,takes:height)').replace('// ROW_ANCHOR','row?.size(frame,anchorAt:edge)'))

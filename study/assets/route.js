@@ -1,6 +1,15 @@
 // Named pages replay the same visible controls a reviewer can use.
 ;(async()=>{
  const plan=JSON.parse(document.querySelector('meta[name=route]').content)
+ const status=await fetch('status.json',{cache:'no-store'}).then(r=>r.json()).catch(()=>({omitted:['Build status unavailable']}))
+ if(status.omitted?.length){
+   const el=document.createElement('output')
+   el.id='preview-excluded'
+   el.className='preview-gap'
+   el.title=status.omitted.join(' · ')
+   el.textContent='⚠ Outside this build · '+status.omitted.slice(0,2).join(' · ')+(status.omitted.length>2?' +'+(status.omitted.length-2):'')
+   document.body.append(el)
+ }
  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
  const visible=el=>el?.getBoundingClientRect().width>0&&!el.closest('[inert],[data-transition-leaving],[data-navigation-inactive=true]')
  function find(step){
@@ -43,4 +52,15 @@
    await sleep(600)
  }
  document.body.dataset.route='ready'
+ if(status.expectLive){
+   await sleep(2500)
+   if(![...document.querySelectorAll('[data-dom-view]')].some(node=>node.shadowRoot?.querySelector('iframe[title="Lake color"]'))&&!document.querySelector('iframe[title="Lake color"]')){
+     const warning=document.createElement('span')
+     warning.className='preview-gap'
+     warning.textContent='⚠ Unsupported in preview • The live page did not open'
+     const link=document.querySelector('[data-testid=chat-page],a[href*="/files/page_"]')
+     if(link)link.after(warning)
+     else {warning.id='feedback';document.body.append(warning)}
+   }
+ }
 })()

@@ -54,7 +54,7 @@ func ReviewSummaryView(summary:ReviewSummary,workingCount:Int,isActive:Bool,wait
     VStack(spacing:18) {
         Text(summary.result).font(.headline)
         Button("Return to card") { onPass(.new) }
-        Text("Preview • local decisions only").font(.caption)
+        Text("⚠ Sample summary • local decisions only").font(.caption)
     }
 }
 

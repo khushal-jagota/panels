@@ -57,7 +57,7 @@ Run `python3 study/merged.py` from a clean study tree to capture the fixed five 
 
 ## Build failures and change coverage
 
-The named command retries known failed screens in a smaller target. It omits the entire offending file, plus callers that cannot build without it. It reports omitted paths, affected pages and compiler errors. An unavailable boundary only draws an explicit warning. A shared type error outside the supported boundaries can still block the build. The watcher stays strict and checks the whole selection. Neither mode substitutes a previous revision. The bare PNG has no report. Share the page with it.
+The named command retries known failed screens in a smaller target. It omits the entire offending file, plus callers that cannot build without it. It reports omitted paths, affected pages and compiler errors. An unavailable boundary only draws an explicit warning. A shared type error outside the supported boundaries can still block the build. The watcher stays strict and checks the whole selection. Neither mode substitutes a previous revision. The picture flags omitted app changes. Share the page for the full list and reasons.
 
 For a compiler-only census, run the following command with a local revision, an ISO date and a new output directory. It takes the first 40 qualifying first-parent changes under ios/Panels with the current theme name. It always runs both Swift stages on a successful build, without the isolation retry or a browser.
 
@@ -66,8 +66,25 @@ bash study/limited.sh python3 -B study/audit.py origin/staging "$since" ../artif
 bash study/limited.sh python3 -B study/survey-page.py ../artifacts/survey
 ```
 
-The pan bridge supports one pointer and local coordinates. The fixture cache supplies two offline graphics. The app reads their declared sizes. The embedded web frame is an identity for list layout only. Live page rendering and answer events remain unavailable. A successful build does not verify a live answer or its scroll position.
+The pan bridge supports one pointer and local coordinates. The fixture cache supplies two offline graphics. The app reads their declared sizes. The unchanged ChatPageView uses a browser frame with a sample form. It can resize and request a local draft. It cannot deliver replies, load remote content, or verify native scroll position. Expand works inline. The frame has an opaque origin, a fixed script hash and a private message port. Only two local choices and bounded heights cross the port.
 
-For revisions before the internal Swift rename, only the study support symbols use the earlier spellings. The reviewed app files remain byte-for-byte copies. The named fixtures also include a catalog with one Worker-only program, a working Worker, and local page links. These links cannot deliver a live page.
+For revisions before the internal Swift rename, only the study support symbols use the earlier spellings. The reviewed app files remain byte-for-byte copies. The named fixtures also include a catalog with one Worker-only program, a working Worker, and local page links. Use `--fixture livecard` with Chat or `--fixture answer` with Review to exercise the sample form.
 
 To repeat a second fixed comparison, pass the saved JSON plan to study/merged.py. The plan names the frozen study tree and five different changes. Both runs refuse to overwrite existing evidence.
+
+
+## Warnings and checks
+
+Use a top-level named Swift View or a capitalized view factory for a substitute. Return Unsupported at the missing part or draw a visible warning for a partial implementation. The build rejects unmarked declarations by convention in the support directory. This check is lexical. It cannot detect all missing behavior inside a control or an unvisited branch. Generic controls, data, services and view modifiers need separate tests. A link can belong to a different message, so a link-only flag is a request to check, not proof of failure.
+
+Run these in sequence. Supply a successful named build ID for each browser check.
+
+```sh
+bash study/limited.sh python3 -B study/tests/project.py
+bash study/limited.sh python3 -B study/tests/markers.py
+bash study/limited.sh node study/tests/gaps.cjs "$settings"
+bash study/limited.sh node study/tests/closed.cjs "$review" reviewForm
+bash study/limited.sh node study/tests/closed.cjs "$chat" chatForm
+```
+
+With a saved selection from the Reviewer, pass a JSON plan with round 3 to study/merged.py. Do not edit the study between revisions.

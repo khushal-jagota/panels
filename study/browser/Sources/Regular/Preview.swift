@@ -79,7 +79,9 @@ struct Unsupported: View {
     let name: String
     init(_ name: String) { self.name = name }
     var body: some View {
-        Text("⚠ Unsupported in preview • " + name).foregroundStyle(Color.red).padding()
+        Text("⚠ Unsupported in preview • " + name)
+            .font(.footnote).foregroundStyle(Color.red).padding(6)
+            .accessibilityIdentifier("preview-missing")
     }
 }
 enum StaffMember:Hashable {case boss, manager, workerSkill}

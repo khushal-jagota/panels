@@ -49,14 +49,11 @@ extension View {
     func fileWait(_ wait: Binding<FileWait>,place: FileWait.Place?,name:String,quietInLoss:Bool=false,covers:Bool=false,retry:@escaping ()->Void) -> Self { self }
 }
 extension RegularStaffTheme.Web { static let border = Color.gray.opacity(0.2) }
-struct LiveMessagePages { let pages: ChatPages, conversationID:String, sequence:Int, owner:ConversationOwner? }
 @Observable final class ChatPages {
+    var opened:[String:ChatPage]=[:]
     var recording=false
     private(set) var replyRequest = 0
     func requestReply() { replyRequest += 1 }
 }
 
-// The row layout uses the frame only as an object identity. Live web views
-// are rejected visibly by the page adapters, as in the isolated cloud target.
-final class SealedFrame {}
 enum TextLink { static let ink=RegularStaffTheme.accent; static func styled(_ text:String) -> String { text } }

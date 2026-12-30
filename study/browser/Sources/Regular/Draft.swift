@@ -101,7 +101,7 @@ struct AttachmentMenu<Label:View>:View {
         Menu {
             if let command { Button("Command", action: command) }
             Button("⚠ Attachments unavailable") { model.sendError="⚠ Files are unavailable in preview" }
-        } label: { label }
+        } label: { label.accessibilityHint("Preview • Attachments unavailable") }
     }
 }
 struct ScreenTextEntryContext {

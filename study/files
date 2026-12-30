@@ -118,3 +118,4 @@ Ticket/Views/TicketStepRow.swift
 Ticket/Views/TicketExpandableText.swift
 Artifacts/ArtifactViewerView.swift
 Artifacts/Logic/ArtifactTarget.swift
+Conversation/Views/ChatPageView.swift

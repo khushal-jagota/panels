@@ -17,12 +17,6 @@ extension EnvironmentValues {
 struct PreparedSelectableText {let size:CGSize}
 func FocusTextSlice(layout:PreparedSelectableText)->some View { Unsupported("Measured focus text") }
 func LiveHTMLPart(address:String,label:String?,title:String,inText:Bool,home:URL,files:[String])->some View { Unsupported("Live HTML") }
-extension LiveMessagePages {func holds(_ link:MessagePageLink)->Bool {true}}
-extension ChatPages {
-    enum Location {case bundled}
-    func page(_ link:MessagePageLink,home:URL,in location:Location)->MessagePageLink {link}
-}
-func ChatPageView(page:MessagePageLink,owner:ConversationOwner?)->some View { Unsupported("Live chat page") }
 extension TextLink {static func styled(_ text:AttributedString)->AttributedString{text}}
 extension UIFont {static func monospacedSystemFont(ofSize size:CGFloat,weight:Weight)->UIFont {.monospacedDigitSystemFont(ofSize:size,weight:weight)}}
 extension String {func character(at index:Int)->UInt16 {utf16[utf16.index(utf16.startIndex,offsetBy:index)]}}

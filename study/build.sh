@@ -19,6 +19,7 @@ if [[ ${1:-} == quick-check ]]; then exec bash study/quick.sh "$out" "$1"; fi
 mkdir -p "$SWIFTUIWEB_PACKAGE_ROOT"
 rm -rf "$SWIFTUIWEB_PACKAGE_ROOT/Sources"
 cp -R "${PHONE_SUPPORT:-study/browser}"/. "$SWIFTUIWEB_PACKAGE_ROOT/"
+python3 -B study/markers.py "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular"
 app="${PHONE_APP:-$root}"
 if [[ -n "${PHONE_TARGET:-}" ]]; then
     while IFS= read -r path; do

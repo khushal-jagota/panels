@@ -18,10 +18,10 @@ class Handler(BaseHTTPRequestHandler):
             if name=='index.html' and not (run/'app.wasm').is_file():return self.send_error(404)
         if '/' in name or name.startswith('.'): return self.send_error(404)
         path=root/name
-        if run and name in ('app.wasm','preview.html','status.json','screen.png'):
+        if run and name in ('app.wasm','preview.html','status.json','screen.png','diagnostic.png'):
             path=run/name
         elif run and name=='route.js': path=assets/name
-        elif name in ['preview.js','preview.css','lake.svg','dusk.svg','preview.html']: path=assets/name
+        elif name in ['closed.html','preview.js','preview.css','lake.svg','dusk.svg','preview.html']: path=assets/name
         elif name in ['LICENSE','THIRD_PARTY_NOTICES.md']: path=web/name
         elif name=='Apache-2.0.txt': path=web/'LICENSES'/name
         elif name=="update-app-icon": path=assets.parents[1]/"ios/Panels/Assets.xcassets/update-app-icon.imageset/icon-192.png"

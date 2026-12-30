@@ -540,3 +540,21 @@ body:has(.sheet-panel[data-presentation-detent-selection=medium]) #phone-header.
 #embedded-app-root .sheet-panel[data-presentation-detents]{--surface:#e7e4df}
 #embedded-app-root .sheet-panel[data-presentation-detents] .form-content{background:#e7e4df!important}
 #embedded-app-root .sheet-panel[data-presentation-detents] .sheet-content{background:#e7e4df!important}
+
+/* These warnings stay in the app and therefore in a captured picture. */
+#embedded-app-root [data-testid="preview-missing"],.preview-gap {
+  color:#821a08!important;background:#fff0cd!important;border:1px solid #d59850!important;
+  border-radius:8px;padding:5px 8px;white-space:normal!important;overflow-wrap:anywhere;
+  font:600 13px/18px var(--phone-font)!important
+}
+#embedded-app-root [data-a11y-hint^="Preview • "] {position:relative}
+#embedded-app-root [data-a11y-hint^="Preview • "]:after {
+  content:"⚠";position:absolute;right:-4px;top:-3px;z-index:25;
+  background:#ffe399;color:#821a08;border-radius:8px;font:700 13px/16px var(--phone-font);padding:0 2px
+}
+#preview-excluded{position:fixed;z-index:30000;top:7px;left:8px;right:8px;max-height:62px;overflow:auto;text-align:center;box-sizing:border-box}
+#preview-excluded:empty{display:none}
+#embedded-app-root .section-row[data-missing]:after,#embedded-app-root a[data-missing]:after {
+  content:attr(data-missing);display:inline-block;font:600 13px/18px var(--phone-font);
+  padding:4px 8px;color:#821a08;background:#fff0cd;border-radius:7px
+}

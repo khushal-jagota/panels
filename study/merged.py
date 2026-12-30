@@ -19,7 +19,7 @@ def main():
         if plan['tree']!=frozen:sys.exit('Wrong preview revision for this plan.')
         selected=plan['cases']
         if len(set(i[0] for i in selected))!=5 or {i[0] for i in selected}&{i[0] for i in cases}:sys.exit('Need five new changes.')
-        out=Path('../artifacts/second')
+        out=Path('../artifacts/third' if plan.get('round')==3 else '../artifacts/second')
     out.mkdir(exist_ok=False)
     for n,merge,page,fixture in selected:
         for side,branch,other in [('before',merge+'^1',merge),('after',merge,merge+'^1')]:

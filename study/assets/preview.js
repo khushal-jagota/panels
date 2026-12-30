@@ -29,7 +29,7 @@ components.define('sealed-document',()=>({
   mount(host,root,emit,state){
     const page=document.createElement('iframe')
     page.title='Sealed document'
-    page.sandbox='allow-scripts allow-forms'
+    page.setAttribute('sandbox','')
     page.referrerPolicy='no-referrer'
     page.style.cssText='border:0;width:100%;height:100%'
     page.srcdoc=sealed(state)
@@ -41,6 +41,47 @@ components.define('sealed-document',()=>({
 }))
 function sealed(html){
   return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"><style>body{font:17px system-ui}</style>${html}`
+}
+
+// Only the local fixture can be loaded. Never treat a link, message, or draft as HTML.
+components.define('closed-page',()=>({
+  mount(host,root,emit,key){
+    const frame=document.createElement('iframe')
+    frame.title='Lake color'
+    frame.sandbox='allow-scripts'
+    frame.referrerPolicy='no-referrer'
+    frame.style.cssText='display:block;width:100%;height:100%;border:0;border-radius:12px;background:white'
+    const state={frame,emit,key:null}
+    root.append(frame)
+    installPage(state,key)
+    return state
+  },
+  update(state,key){if(state.key!==key)installPage(state,key)},
+  dispose(state){clearTimeout(state.timer);state.port?.close();state.frame.remove()}
+}))
+function installPage(state,key){
+  state.key=key
+  clearTimeout(state.timer)
+  state.port?.close()
+  const {frame,emit}=state
+  if(!['colors','colors-readonly'].includes(key)){emit('failure');return}
+  const readonly=key.endsWith('-readonly')
+  const {port1,port2}=new MessageChannel()
+  state.port=port1
+  state.timer=setTimeout(()=>emit('failure'),5000)
+  port1.onmessage=({data})=>{
+    if(state.port!==port1||typeof data!=='string')return
+    if(/^height [1-9]\d{0,3}$/.test(data)&&Number(data.slice(7))<=4096){
+      clearTimeout(state.timer)
+      emit(data)
+    }else if(!readonly&&(data==='form'||/^review (Blue|Green)$/.test(data)))emit(data)
+  }
+  frame.onload=()=>{
+    if(state.port!==port1)return
+    frame.onload=null
+    frame.contentWindow.postMessage('connect','*',[port2])
+  }
+  frame.src='closed.html'+(readonly?'#readonly':'')
 }
 
 // Original 24-unit paths for symbol names absent from the bundled Lucide map.
@@ -99,6 +140,15 @@ function refresh(){
   const nav=document.querySelector('#embedded-app-root>main')
   if(!nav)return
   typography(nav)
+  // Place warnings beside the actual row, link, or control.
+  for(const node of nav.querySelectorAll('.section-row,a[href*="/files/page_"]')){
+    let issue=''
+    if(node.matches('a'))issue='⚠ Link only · No live page here'
+    else if(!node.textContent.trim()&&!node.querySelector('input,textarea,button,svg,img,canvas,[data-dom-view],[role=progressbar]'))issue='⚠ Empty row · Check on iPhone'
+    if(issue)node.dataset.missing=issue
+    else delete node.dataset.missing
+  }
+  for(const el of nav.querySelectorAll('[data-a11y-hint^="Preview • "]'))el.title=el.dataset.a11yHint
   // Swift Charts uses a continuous domain for numeric x values. The
   // endpoints are the centers of the outer bars. Keep the Swift scale and
   // extend its plot from the leading label gutter to the trailing edge.

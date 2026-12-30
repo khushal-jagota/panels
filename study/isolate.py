@@ -43,5 +43,5 @@ def configure(targets,fixture):
             shutil.copyfile(Path('study/isolation',name+'.swift'),destination/('Unavailable'+name+'.swift'))
         else:
             code,count=re.subn(r'(?m)^(\s*case [^\n]+?: )'+name+r'\(.*$',r'\1Unsupported("'+name+'.swift failed to compile")',code)
-            if count!=1: raise ValueError('Cannot isolate '+name)
+            if count<1: raise ValueError('Cannot isolate '+name)
     router.write_text(code)
