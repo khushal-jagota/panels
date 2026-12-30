@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { ExecutorHttpError } from '../transport/errors.ts';
+import { SkillTransfer } from './transfer.ts';
 import {
   chmodSync,
   cpSync,
@@ -47,9 +50,10 @@ test('publication links or copies into the home skills folder the driver names',
   const publisher = new MachineSkillsPublisher((error) => {
     throw error;
   });
-  const publish = (skill_form: 'links' | 'copies', text = '') =>
+  const publish = (skill_form: 'links' | 'copies', text = '', personal_version?: string) =>
     publisher.install_native_skill_snapshot(
       {
+        ...(personal_version && { personal_version }),
         required_skill_names: ['panels', 'panels-worker'],
         sources: ['panels', 'panels-worker'].map((name) => {
           const source = skill(name);
@@ -105,6 +109,14 @@ test('publication links or copies into the home skills folder the driver names',
       await check_script_updates(publisher, root, form);
       await check_start_with_personal_folder(form);
     }
+    const state = join(root, 'state');
+    const version = await check_download_failures(publisher, state);
+    await publish('copies', '', version);
+    for (const name of ['garden', 'recovered'])
+      expect(readFileSync(join(skills, name, 'SKILL.md'), 'utf8')).toBe(skill(name).source_text);
+    const installed = readdirSync(skills);
+    for (const name of ['missing', 'unavailable', 'damaged']) expect(installed).not.toContain(name);
+    await check_account_refresh(publisher, state, home);
     rmSync(link, { recursive: true });
     writeFileSync(link, 'a file blocking a skill');
     await expect(publish('copies')).rejects.toThrow('refuses entry: panels');
@@ -255,4 +267,76 @@ async function check_script_updates(
   );
   expect(readFileSync(join(root, 'skills/notes'), 'utf8')).toBe('personal file');
   rmSync(join(root, 'skills/notes'));
+}
+
+// The same account must receive each good file, then keep receiving updates.
+async function check_download_failures(publisher: MachineSkillsPublisher, state: string) {
+  const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+  const files = new Map<string, Buffer>();
+  const entries = ['missing', 'unavailable', 'damaged', 'recovered', 'garden'].map((name) => {
+    const bytes = Buffer.from(JSON.stringify({ ...skill(name), personal: true, files: [] }));
+    const digest = hash(bytes);
+    files.set(digest, bytes);
+    return { name, digest };
+  });
+  const index = Buffer.from(JSON.stringify(entries)),
+    version = hash(index);
+  let interrupted = true;
+  const transfer = new SkillTransfer(
+    state,
+    async (key) => {
+      if (key === 'current') return Buffer.from(version);
+      if (key === version) return index;
+      const file = files.get(key)!;
+      switch (JSON.parse(file.toString()).skill_name) {
+        case 'missing':
+          throw new ExecutorHttpError(404, 'not_found');
+        case 'unavailable':
+          throw new ExecutorHttpError(500, 'error');
+        case 'damaged':
+          return Buffer.from('different bytes');
+        case 'recovered':
+          if (interrupted) {
+            interrupted = false;
+            throw new ExecutorHttpError(500, 'error');
+          }
+      }
+      return file;
+    },
+    async (copies) => {
+      await publisher.update_personal(state, [], copies);
+    },
+  );
+  await transfer.for_start(AbortSignal.timeout(6000), () => {});
+  expect(transfer.issues).toEqual([
+    expect.stringMatching(/missing.*404/),
+    expect.stringMatching(/unavailable.*500/),
+    expect.stringMatching(/damaged.*did not match/),
+  ]);
+  return transfer.installed;
+}
+
+async function check_account_refresh(
+  publisher: MachineSkillsPublisher,
+  state: string,
+  home: string,
+) {
+  const blocked = join(state, 'unavailable');
+  writeFileSync(blocked, 'This account is unavailable.');
+  const source = {
+    ...skill('garden'),
+    personal: true,
+    source_text: skill('garden').source_text + 'Second',
+  };
+  const digest = createHash('sha256').update(JSON.stringify(source)).digest('hex');
+  await publisher.update_personal(
+    state,
+    [blocked, home].map((path) => ({
+      path,
+      skills_directory: 'agent/skills',
+      skill_form: 'copies',
+    })),
+    [{ name: 'garden', digest, source }],
+  );
+  expect(readFileSync(join(home, 'agent/skills/garden/SKILL.md'), 'utf8')).toBe(source.source_text);
 }

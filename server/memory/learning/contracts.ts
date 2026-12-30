@@ -46,6 +46,7 @@ export interface WorkStage {
   readonly questions: readonly string[];
 }
 export interface WorkProposal {
+  readonly stage?: Pick<WorkStage, 'id' | 'version'>;
   readonly field: string;
   readonly label: string;
   readonly text: string;

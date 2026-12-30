@@ -1848,6 +1848,37 @@ import UserNotifications
         try await settle(creation)
     }
 
+    // A refresh while a turn is running must neither drop the new account nor interrupt the old one.
+    func testAccountChoiceSurvivesRefreshAndRefusalInTheSameConversation() async throws {
+        let (model, _) = chat()
+        let current = try configuration(#"{"backend_key":"claude","account_id":"claude","model":"alias","reasoning_effort":"high"}"#)
+        model.applyConfiguration(current)
+        model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}}"#.utf8))
+        let card = try ConversationTests.modelCard()
+        let choice = ModelChoice(backend: "claude@acc_work", model: "alias", effort: "high")
+        model.choose(choice, on: card, account: "acc_work")
+        model.applyConfiguration(current)
+        OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+        let original = try await send("Read this", from: model)
+        let first = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
+        XCTAssertEqual(first["conversation_id"] as? String, "conversation")
+        XCTAssertEqual(first["mode"] as? String, "queue")
+        XCTAssertEqual(first["account_id"] as? String, "acc_work")
+        XCTAssertEqual(first["model"] as? String, "alias")
+        XCTAssertEqual(first["reasoning_effort"] as? String, "high")
+        OfflineProtocol.state.messageAnswer = nil
+        model.choose(ModelChoice(backend: "claude@acc_studio", model: "alias", effort: "high"), on: card, account: "acc_studio")
+        await model.retry(original)
+        try await settle(model)
+        let retry = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
+        XCTAssertEqual(retry["account_id"] as? String, "acc_studio")
+        XCTAssertEqual(retry["content"] as? NSArray, first["content"] as? NSArray)
+        model.applyConfiguration(try configuration(#"{"backend_key":"claude","account_id":"acc_studio","model":"alias","reasoning_effort":"high"}"#))
+        XCTAssertFalse(model.switchingAccount)
+        XCTAssertEqual(model.effectiveDeliveryMode, "steer")
+    }
+
     // Risk: a new reasoning level alone names the default model, which pins a chat that runs
     // on no named model and holds the message until a new turn.
     func testReasoningChangeKeepsAnUnnamedModelUnnamed() async throws {

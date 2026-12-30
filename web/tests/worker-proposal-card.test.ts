@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import WorkerProposalCard from "../src/components/WorkerProposalCard.svelte";
 import { buildLifecycle } from "../src/lib/lifecycle";
 import type { PendingTicketProposal } from "../src/lib/types";
+import type { PendingAttachment } from "../src/lib/conversation/attachmentUploads/contracts";
+import { openAttachmentDraft, publishAttachmentDraft } from "../src/lib/conversation/attachmentUploads/uploads";
 import {
   buildProposalApproveDecision,
   buildProposalSendBackDecision,
+  moveNote,
   proposalContentIdentity,
   proposalNote
 } from "../src/lib/review/proposalState";
@@ -20,6 +23,11 @@ const baseProposal: PendingTicketProposal = {
 
 function proposalWith(overrides: Partial<PendingTicketProposal>): PendingTicketProposal {
   return { ...baseProposal, ...overrides };
+}
+
+function noteFile(id: number): PendingAttachment {
+  return { id, uploadId: `upload-${id}`, fileName: `picture-${id}.png`, byteCount: 1, receivedBytes: 1, mediaType: "image/png",
+    destination: { kind: "ticket", id: "t_1", expected_conversation_id: "conversation-1" }, phase: "ready" };
 }
 
 describe("WorkerProposalCard draft retention and revision tracking", () => {
@@ -65,6 +73,13 @@ describe("WorkerProposalCard draft retention and revision tracking", () => {
         proposal_id: 5
       }
     });
+
+    const picture = noteFile(1);
+    publishAttachmentDraft("proposal:t_1:4", [picture]);
+    moveNote("t_1", baseProposal, current);
+    expect(afterHolderTransfer.text).toBe("Keep this draft note across holder change");
+    expect(openAttachmentDraft("proposal:t_1:5")).toEqual([picture]);
+    expect(openAttachmentDraft("proposal:t_1:4")).toEqual([]);
   });
 
   it("shares the note only with the same proposal and keeps edits made during a decision", () => {
@@ -80,6 +95,19 @@ describe("WorkerProposalCard draft retention and revision tracking", () => {
     expect(card.text).toBe("One more thing");
     page.clearSubmitted(page.text);
     expect(card.text).toBe("");
+
+    const refiled = proposalWith({ body: "New plan", proposal_id: 6 });
+    const next = proposalNote("t_2", refiled);
+    const oldPicture = noteFile(1), newPicture = noteFile(2);
+    card.text = "Old words";
+    next.text = "New words";
+    publishAttachmentDraft("proposal:t_2:4", [oldPicture]);
+    publishAttachmentDraft("proposal:t_2:6", [newPicture]);
+    moveNote("t_2", baseProposal, refiled);
+    expect(next.text).toBe("New words\n\nOld words");
+    expect(card.text).toBe("");
+    expect(openAttachmentDraft("proposal:t_2:6")).toEqual([newPicture, oldPicture]);
+    expect(openAttachmentDraft("proposal:t_2:4")).toEqual([]);
   });
 
   it("names the command and links its run record on the Ticket page and in Review, not over the composer", () => {

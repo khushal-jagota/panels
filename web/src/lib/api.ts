@@ -72,7 +72,9 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
     signal: options.signal,
     keepalive: options.keepalive
   };
-  if (options.body !== undefined && options.body !== null) {
+  if (options.body instanceof Blob) {
+    init.body = options.body;
+  } else if (options.body !== undefined && options.body !== null) {
     init.body = JSON.stringify(options.body);
     headers["Content-Type"] = "application/json";
   }

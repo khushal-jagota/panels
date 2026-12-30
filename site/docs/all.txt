@@ -53,6 +53,7 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Schedules (https://regularstaff.com/docs/schedules): Ask one time, say when, and the job starts without you.
 - Scripts that watch for you (https://regularstaff.com/docs/scripts-that-watch-for-you): Say one time what you wait for, and the work starts soon after it happens.
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
+- Your skills (https://regularstaff.com/docs/your-skills): Add a skill once, and every agent has it, on every computer.
 - Self-improving staff (https://regularstaff.com/docs/self-improving-staff): Say how you want work done once, and decide what your staff learns from.
 - AI accounts (https://regularstaff.com/docs/ai-accounts): The AI account that you have is enough. Sign in with it, and choose which model does which job.
 - Several accounts (https://regularstaff.com/docs/several-accounts): Keep two or more accounts of the same AI side by side, such as Claude or Codex, and choose which one does the work.
@@ -335,7 +336,7 @@ Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without y
 
 ## Connect an account
 
-Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You can choose from more than 1,700 services. You do this once, and every agent on every computer can use the account. A machine that you added keeps a copy of the login, so its agents can use it for a time while your main computer is off.
+Open **Settings**, then **Skills and connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You can choose from more than 1,700 services. You do this once, and every agent on every computer can use the account. A machine that you added keeps a copy of the login, so its agents can use it for a time while your main computer is off.
 
 An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
 
@@ -397,7 +398,7 @@ With one key, you can speak your messages.
 
 **Keys**, on the same screen, holds keys that agents and scripts use by name. Permissions says what that protects.
 
-Voice input needs one of them, a Groq key. In **Settings**, **Connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
+Voice input needs one of them, a Groq key. In **Settings**, **Skills and connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
 
 ---
 
@@ -409,7 +410,7 @@ Your staff can work in more than 1,700 services: your mail, your calendar, your 
 
 Say a customer asks by mail where their order is. With your mail and your shop connected, an agent reads the question, looks up the order and writes the answer. You do not copy anything from one app to the other. Connections shows how to connect an account, and how you choose what must ask you first.
 
-The list has 1,773 services today. To find yours, search this page. In the app, it is in **Settings**, **Connections**, under **Add a service**.
+The list has 1,773 services today. To find yours, search this page. In the app, it is in **Settings**, **Skills and connections**, under **Add a service**.
 
 ## The best known ones
 
@@ -510,7 +511,7 @@ Canva China · Kubernetes · Odds-API.io · SFTP · Trading 212 · Wind AIF
 
 ## Not in the list
 
-Many services have an MCP server, which is a door for AI agents. Look for "MCP" in the help pages of the service, and copy the address. In **Settings**, **Connections**, press **Something else** and paste it. Then you sign in, or you use a key.
+Many services have an MCP server, which is a door for AI agents. Look for "MCP" in the help pages of the service, and copy the address. In **Settings**, **Skills and connections**, press **Something else** and paste it. Then you sign in, or you use a key.
 
 If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar.
 
@@ -1579,7 +1580,7 @@ Your secrets stay with you: a file that Git ignores, such as `.env` with your ke
 
 A project is how Regular Staff knows which code to copy.
 
-1. Connect GitHub once, in the setup or later. Open **Settings**, **Connections**, find GitHub and press **Connect**.
+1. Connect GitHub once, in the setup or later. Open **Settings**, **Skills and connections**, find GitHub and press **Connect**.
 2. Open **Settings**, **Projects**, press **Add repositories** and choose your code. Each repository that you choose becomes a project, unless you choose **One project together**.
 
 A Worker takes the project of its Manager. The Manager from the Coding package starts without one, so tell it in the chat which project is its job.
@@ -1984,7 +1985,7 @@ Choose a change that you can describe in a few sentences and check yourself. As 
 You need three things. If you chose the first two in the setup, you have them already.
 
 1. **The Coding package.** Open Settings, Packages, and add Coding. You get a Manager that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
-2. **GitHub.** Open Settings, Connections, find GitHub and press **Connect**. With GitHub connected, your agents can push the change and open the pull request.
+2. **GitHub.** Open Settings, Skills and connections, find GitHub and press **Connect**. With GitHub connected, your agents can push the change and open the pull request.
 3. **Your code.** Open Settings, Projects, press **Add repositories** and pick it from the list. Each one that you choose becomes a project.
 
 ## 1. Ask for the change
@@ -3064,6 +3065,62 @@ After **⌘ Return**, a list can open that asks about the next review. Choose wi
 
 ---
 
+# Your skills
+
+Address: https://regularstaff.com/docs/your-skills
+
+Add a skill once, and all your agents have it: Claude Code, Codex and the others, on your Mac and on every computer that you linked.
+
+A skill is a written instruction for one kind of work, such as how you answer a customer or how your weekly report looks. An agent reads it when the work needs it. A skill can bring files with it, such as a template, examples or a script.
+
+## Why it exists
+
+Say you wrote a skill for your weekly report, in Claude Code on your Mac. It knows your headings, your tone and your template. Then Codex writes the report on your server, and it has never seen that skill.
+
+In Regular Staff, both have it. You keep one copy, in one place, and every agent starts with it.
+
+## Bring the skills that you have
+
+When you set up Regular Staff, it looks for skills on your computers and shows them under **Bring your skills**. Choose the ones that you want, and press **Bring**.
+
+You can do the same later:
+
+1. Open **Settings**, then **Skills and connections**. Your computers' skills are under **Found on your computers**.
+2. Open a skill to read it.
+3. Press **Copy**.
+
+If two computers have different versions of a skill, you see both and choose one. Regular Staff works with its own copy, so your original stays as it is.
+
+## Add a new one
+
+On the same screen, open **Add a skill**. There are three ways:
+
+- **A file.** Drop a `SKILL.md`, a `.zip` or a `.skill` there.
+- **GitHub.** Paste the link to a skill, a folder or a whole repository, and press **Open**. If it holds several skills, you choose. For a private repository, connect GitHub first.
+- **Your own words.** Press **Write it here**. Give it a name, say when to use it, and write what to do.
+
+You read each skill and see its files before you add it. Nothing in it runs while you add it.
+
+A few good skills work better than many, because an agent then finds the right one at once.
+
+## Change or remove one
+
+Open the skill under **Skills**. Press **Edit** to change the text, or **Remove** to take it away from every agent. The next work that starts has the change.
+
+## Large skills
+
+A skill can be large: up to about 384 MB, with all its files. Each computer fetches it once and keeps it, so the next start does not fetch it again.
+
+While a computer fetches a skill, the Worker shows **Waiting for skills**, and then it starts by itself.
+
+If a skill did not reach a computer, **Skills and connections** names the computer and the skill, and says why. If it says **Update this computer**, that computer has an older Regular Staff. Update it, and the skill arrives.
+
+## Skills, and what your staff learns
+
+A skill is what you write down yourself. With Self-improving staff, your staff also learns from what you say while you work. You can use both.
+
+---
+
 # Self-improving staff
 
 Address: https://regularstaff.com/docs/self-improving-staff
@@ -3081,7 +3138,7 @@ Self-improving staff keeps what you said, and passes it on.
 1. **You work as usual.** You tell a Worker to put the result first.
 2. **It takes a note.** When the Ticket is Done, a small AI model reads it once and writes down what you want, with your exact words. It does the same once a day for your talks with The Boss and your Managers. It learns from your words, and not from what agents say.
 3. **It writes guidance.** From the notes, a second model writes short guidance for each kind of work, such as "Start with the result. Keep it short."
-4. **You read the first one.** The first guidance for each kind of work goes to the Workers after your yes. Later it keeps getting better by itself. In Settings, you can change a text, lock it, or go back to an older version. After you go back, the next new text waits for your yes.
+4. **You read the first one.** The first guidance for each kind of work goes to the Workers after your yes. Open Settings, **Task types**, to see it below the text of today. Compare the two texts before you press **Use it**. The new text takes the place of the old one, and later changes then come by themselves. You can also change a text, lock it, or go back to an older version. After you go back, the next new text waits for your yes.
 5. **The next Worker starts with it.** It knows from the first moment that you want the result first.
 
 You can also turn on some of your accounts, so that your staff learns your people, promises and plans. It only reads them.
@@ -3394,7 +3451,7 @@ If a new copy fails its check, Regular Staff does not keep it, and sends you a *
 - what you and your agents said
 - your Managers and your settings
 - your schedules and scripts
-- the skills of your agents
+- the skills of your agents, and your own
 
 ## What the whole folder adds
 
@@ -4726,6 +4783,7 @@ Nothing is red, and nothing happens. Often the work is waiting. Point at the Wor
 | Blocked | It waits for another Ticket. | Look at that one. |
 | For later | Somebody paused it. | Open its menu and choose **Resume**. |
 | Waiting for a computer, by its name | That computer is away. | Wake it, and check that it is online. |
+| Waiting for skills | That computer fetches your skills. | Nothing. The Worker starts by itself. |
 | Idle | The Worker is at rest. | Write to it and ask what it needs. |
 
 ## Can't reach Regular Staff
@@ -4757,6 +4815,7 @@ What you can do now, with the newest first.
 
 - **Give a task its own computer in the cloud.** Say "run this in the cloud". It costs a few cents for most tasks. See Cloud computers.
 - **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See Claude's cloud and Codex Cloud.
+- **Give every agent your skills.** Add a skill once, from your computer, a file or GitHub, and every agent on every computer has it. See Your skills.
 - **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See Answer with a press.
 - **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See Talk to an agent.
 - **See what is new after each update.** A card at the bottom left opens **What has changed**. See Install it.
@@ -4791,7 +4850,7 @@ What you can do now, with the newest first.
 
 ### After this update
 
-**If your code is on GitHub**, connect it one time. Open **Settings**, then **Connections**, and press **Connect** at GitHub, or **Sign in again** if GitHub is there already. Then every agent on every computer can open your code and push to it.
+**If your code is on GitHub**, connect it one time. Open **Settings**, then **Skills and connections**, and press **Connect** at GitHub, or **Sign in again** if GitHub is there already. Then every agent on every computer can open your code and push to it.
 
 ## 23 December 2026
 

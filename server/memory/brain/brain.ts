@@ -1,3 +1,4 @@
+import { search_answer } from './stage_results.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -207,7 +208,7 @@ export class Brain {
       this.#state?.applied_settings['mcp.publish_skills'] === 'true'
     )
       return with_installed_skills(this.#options.programs!.skills, name, input, answer);
-    return answer;
+    return ['query', 'search', 'search_exact'].includes(name) ? search_answer(answer) : answer;
   }
   /** On every page. */
   async use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {

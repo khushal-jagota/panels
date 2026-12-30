@@ -12,6 +12,8 @@ import {
 } from '../../../worker_supervision/logic/worker_launch.ts';
 import type { LocalChildIdentity } from '../../../conversation/local_child_contracts.ts';
 import { JsonNumber } from '../../../core/http/numeric_json.ts';
+import { account_history_refusal } from '../../../conversation/backends/failure_summary.ts';
+import { portable_history } from './portable_history.ts';
 import * as B from '../../../conversation/backends/contracts.ts';
 import type {
   ResolvedConversationStart,
@@ -167,7 +169,21 @@ export type CodexClient = Pick<
 type ClientFactory = (
   options: ConstructorParameters<typeof CodexAppServerClient>[0],
 ) => CodexClient;
+export function session_format(cursor: string): B.SavedSessionFormat {
+  return {
+    folder: 'sessions',
+    directories: [/^\d{4}$/, /^\d{2}$/, /^\d{2}$/],
+    matches: (file) =>
+      /^rollout-\d{4}-\d{2}-\d{2}T[\d-]+-/.test(file) && file.endsWith(`-${cursor}.jsonl`),
+    lookup_directories: (file) =>
+      file.slice('rollout-'.length, 'rollout-YYYY-MM-DD'.length).split('-'),
+    session_id: (entry) =>
+      entry.type === 'session_meta' ? (entry.payload as { id?: string })?.id : undefined,
+    portable_history,
+  };
+}
 interface ChildOptions {
+  prepare_session?: B.PrepareSession;
   child_processes: OwnedChildProcesses;
   launch: CodexChildLaunch;
   resolved_start: ResolvedConversationStart;
@@ -225,6 +241,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private readonly launch: CodexChildLaunch;
   private resolved_start: ResolvedConversationStart;
   private readonly sink: B.BackendEventSink;
+  private readonly prepare_session?: B.PrepareSession;
   private readonly message_files: ConversationMessageFiles;
   private readonly rejection: CodexLoginRejectionMemory;
   private readonly home: string;
@@ -256,6 +273,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     this.launch = options.launch;
     this.resolved_start = options.resolved_start;
     this.sink = options.event_sink;
+    this.prepare_session = options.prepare_session;
     this.message_files = options.message_files;
     this.rejection = options.remembered_login_rejection ?? new RememberedCodexLoginRejection();
     this.home = codex_home(Object.fromEntries(options.launch.environment_overrides ?? []));
@@ -365,6 +383,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         throw new B.BackendSpawnFailed(text(error), { cause: error });
       throw error;
     }
+    let session: B.PreparedSession | undefined;
     try {
       try {
         await this.client.request('initialize', {
@@ -412,13 +431,24 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       const cursor = options.vendor_session_cursor;
       if (cursor !== null && !/\S/.test(cursor))
         throw new B.SessionLoadFailed('codex cannot resume a blank thread id');
+      session =
+        cursor === null ? undefined : await this.prepare_session?.(cursor, session_format(cursor));
       const method = cursor === null ? 'thread/start' : 'thread/resume';
       let response: P.ThreadStartResponse;
       try {
-        const result = await this.client.request(
-          method,
-          cursor === null ? parameters : { threadId: cursor, excludeTurns: true, ...parameters },
-        );
+        const request = () =>
+          this.client.request(
+            method,
+            cursor === null
+              ? parameters
+              : {
+                  threadId: cursor,
+                  ...(session ? { path: session.path } : {}),
+                  excludeTurns: true,
+                  ...parameters,
+                },
+          );
+        const result = session?.lookup ? await session.lookup(request) : await request();
         try {
           response = P.ThreadResumeResponse.read(result);
         } catch (error) {
@@ -442,6 +472,10 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         throw new B.SessionLoadFailed(
           `codex was asked to resume thread ${JSON.stringify(cursor)} and answered with thread ${JSON.stringify(response.thread.id)}, so this conversation's memory is not what came back`,
         );
+      if (session && response.thread.path !== session.path)
+        throw new B.SessionContinuityFailed(
+          'Codex did not resume the verified chat. No message was sent.',
+        );
       if (this.asks_first) require_profile(response.active_profile);
       if (!resolved_start.model) {
         this.model = response.model ?? null;
@@ -455,6 +489,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
           new B.VendorSessionCursorRebound({ vendor_session_cursor: response.thread.id }),
         );
       await this.publish_catalog();
+      await session?.commit?.();
       this.coordinator.start();
       options.notice?.delivered();
     } catch (error) {
@@ -464,6 +499,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       } catch (cleanup) {
         // The caller stops a failed child again, so a fixed cause outranks this cleanup failure.
         if (read_safe_backend_failure(text(error)) === null) throw cleanup;
+      } finally {
+        await session?.discard?.();
       }
       throw error;
     }
@@ -1064,7 +1101,15 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     this.stderr_next_turn = this.client.standard_error_bytes_so_far();
     await this.complete_messages(turn);
     await this.settle_asks(turn);
-    if (ending === E.failed) summary = this.read_login_failure(turn, summary);
+    if (
+      ending === E.failed &&
+      this.resolved_start.previous_account_id &&
+      /invalid_encrypted_content|encrypted content could not be (?:verified|decrypted)/i.test(
+        error?.message ?? summary ?? '',
+      )
+    )
+      summary = account_history_refusal();
+    else if (ending === E.failed) summary = this.read_login_failure(turn, summary);
     else if (
       ending === E.completed &&
       same_generation(turn.login_generation_at_start, this.login_generation())

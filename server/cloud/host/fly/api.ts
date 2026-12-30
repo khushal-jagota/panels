@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { LARGEST_MESSAGE_BYTES } from '../../../machine_link/configuration.ts';
+import { is_record } from '../../../core/records.ts';
 import { BoxRefusal } from '../contracts.ts';
 import { box_is_gone, no_answer, refusal } from './refusals.ts';
 
@@ -54,6 +55,8 @@ export class FlyApi {
       if (!response.ok) throw refusal(response.status, last, response.headers.get('retry-after'));
       // Some answers are a stream of lines with status 200, and the last line tells of a failure.
       if (last?.type === 'error') throw refusal(200, last, null);
+      // Only 204 has no text. Without this, a deletion that failed can look complete.
+      if (method === 'DELETE' && response.status !== 204 && !is_record(last)) throw unreadable();
       return last;
     });
   }
@@ -81,6 +84,8 @@ export class FlyApi {
         });
         const body = last_line(await response.text());
         if (response.status === 404) return null;
+        // Null means that the box is gone, so an answer that nobody can read must not give it.
+        if (response.ok && !is_record(body)) throw unreadable();
         if (response.ok) return body;
         throw refusal(response.status, body, response.headers.get('retry-after'));
       } catch (error) {
@@ -96,6 +101,9 @@ export class FlyApi {
 }
 
 export const box_path = (name: string): string => `/sprites/${encodeURIComponent(name)}`;
+
+const unreadable = (): BoxRefusal =>
+  no_answer(new Error('Fly.io sent an answer that is not complete.'));
 
 function last_line(text: string): Record<string, unknown> | null {
   try {

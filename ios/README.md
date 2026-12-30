@@ -608,6 +608,10 @@ version and the update. A model picker then lists the accounts in place of the p
 in `/api/drivers`. The launch argument `--show-add-account` shows it for each other program that can
 keep several logins apart.
 
+In an open chat with Claude or Codex, the model picker can select another signed-in account on
+that machine. The next message carries the choice in the same conversation. If a turn is running,
+the message waits in the queue. The choice leaves the defaults for new conversations alone.
+
 Connections shows the accounts, the keys and the list of services of the home. [Connections](../docs/connections.md)
 has the rules. The list comes once from `/api/connections/catalog`, and `ConnectionIcons` cuts each icon
 out of one picture for each theme. `ConnectSheet` is the one sheet that connects a service or signs an

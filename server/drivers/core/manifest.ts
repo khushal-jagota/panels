@@ -80,6 +80,7 @@ export interface DriverManifest {
     /** Words in the names of the models. The newest model with the word is the default. */
     readonly small_model_family: string;
     readonly middle_model_family: string;
+    readonly deep_model_family?: string;
     /**
      * Somebody tried this agent with a question and with the tools of the memory: it had no shell, no
      * file and no other connection. Without this, no row of the memory offers it.

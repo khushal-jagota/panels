@@ -113,6 +113,17 @@ test('added imports and helper definitions fail while shared owners and service 
       .map((text) => `${path}: ${text.trim()}`),
   );
   expect(around).toEqual([]);
+
+  // A direct read of compressed detail loses the output in chat and memory.
+  const direct =
+    /jsonb?_extract\s*\([^,]+,\s*['"]\$\."?detail\b|->>?\s*['"](?:\$\.)?"?detail\b|JSON\.parse\(\s*(?:\w+\.)?payload\s*\)\s*\.detail\b/i;
+  expect(direct.test("json_extract(f.payload,'$.detail')")).toBe(true);
+  const bypass = files.filter((path) => {
+    if (path.endsWith('.test.ts')) return false;
+    const source = readFileSync(join(root, path), 'utf8');
+    return /\bconversation_events\b/i.test(source) && direct.test(source);
+  });
+  expect(bypass).toEqual([]);
 });
 
 test('reads a server diff larger than the 1 MiB child-process default', () => {
