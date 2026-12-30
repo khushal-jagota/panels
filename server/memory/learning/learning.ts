@@ -85,7 +85,7 @@ export class Learning {
   readonly #check_of_pages: PageCheck;
   readonly #writer: GuidanceWriter;
   /** Missing links that an agent tried to repair already. */
-  readonly #tried_links = new Set<string>();
+
   #wait_until = 0;
   #running: Promise<void> | null = null;
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -548,12 +548,10 @@ export class Learning {
     await this.#repair_links();
     return done;
   }
-  /** One try for each missing link, or one bad page asks an agent after each note. */
   async #repair_links(): Promise<void> {
     const { memory } = this.#options;
-    const missing = (await memory.check_links()).filter((line) => !this.#tried_links.has(line));
+    const missing = await memory.check_links();
     if (!missing.length) return;
-    for (const line of missing) this.#tried_links.add(line);
     await this.#check_of_pages.run({ kind: 'links' }, () =>
       memory.run_agent({
         size: 'middle',
@@ -565,7 +563,8 @@ export class Learning {
         ),
       }),
     );
-    await memory.check_links();
+    const remaining = await memory.check_links();
+    if (remaining.length) console.warn('Missing memory references', remaining.length);
   }
   #projects(work: QueuedWork, points: readonly string[]) {
     const table = work.kind === 'ticket' ? 'tickets' : 'managers';
