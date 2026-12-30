@@ -1,0 +1,105 @@
+@_exported import SwiftUIWebAVFoundation
+import SwiftUI
+import Foundation
+
+struct ConversationMediaFile { let url:URL }
+enum DownloadArrival {typealias Report = () -> Void}
+extension APIClient {
+    func pictureFile(_ picture:StripPicture,arriving:DownloadArrival.Report) async throws -> ConversationMediaFile {
+        guard picture.key.hasSuffix("/lake") else { throw APIError(status:404) }
+        arriving()
+        return .init(url:URL(string:"https://demo.example.org/lake.svg")!)
+    }
+}
+extension UIImage {
+    init?(contentsOfFile path:String) { guard path=="/lake.svg" else{return nil}; self.init(local:"lake.svg") }
+    var size:CGSize { CGSize(width:820,height:616) }
+}
+@MainActor class UIViewController {
+    let view=UIView()
+    var content:AnyView { AnyView(Unsupported("View controller")) }
+}
+@MainActor final class UIHostingController<Page:View>:UIViewController {
+    var rootView:Page
+    init(rootView:Page){self.rootView=rootView}
+    override var content:AnyView { AnyView(rootView) }
+}
+protocol UIPageViewControllerDelegate:AnyObject {}
+@MainActor protocol UIPageViewControllerDataSource:AnyObject {
+    func pageViewController(_ controller:UIPageViewController,viewControllerBefore page:UIViewController)->UIViewController?
+    func pageViewController(_ controller:UIPageViewController,viewControllerAfter page:UIViewController)->UIViewController?
+}
+@MainActor final class UIPageViewController:UIViewController {
+    enum Transition {case scroll}
+    enum Direction {case forward}
+    enum Orientation {case horizontal}
+    weak var delegate:UIPageViewControllerDelegate?
+    weak var dataSource:UIPageViewControllerDataSource?
+    var viewControllers:[UIViewController]?
+    init(transitionStyle:Transition,navigationOrientation:Orientation) {}
+    func setViewControllers(_ controls:[UIViewController],direction:Direction,animated:Bool){viewControllers=controls}
+    override var content:AnyView {
+        guard let page=viewControllers?.first else {return AnyView(Unsupported("No picture"))}
+        return AnyView(VStack {if dataSource != nil { Unsupported("Multiple pictures") }; page.content })
+    }
+}
+@MainActor protocol UIViewControllerRepresentable:View {
+    associatedtype Coordinator
+    typealias Context=NativeContext<Coordinator>
+    func makeCoordinator()->Coordinator
+    func makeUIViewController(context:Context)->UIPageViewController
+    func updateUIViewController(_ controller:UIPageViewController,context:Context)
+}
+extension UIViewControllerRepresentable {
+    var body:some View {
+        let context=Context(coordinator:makeCoordinator())
+        let controller=makeUIViewController(context:context)
+        let _=updateUIViewController(controller,context:context)
+        return controller.content
+    }
+}
+struct NSCoder {}
+enum UIAccessibility {static let isReduceMotionEnabled=false}
+protocol UIScrollViewDelegate:AnyObject {}
+@MainActor class UIImageView:UIView {
+    enum Mode {case scaleAspectFit}
+    enum Traits {case image}
+    var isAccessibilityElement=false, accessibilityTraits=Traits.image,contentMode=Mode.scaleAspectFit
+    var image:UIImage?
+    var frame=CGRect.zero
+    init(image:UIImage){self.image=image}
+}
+@MainActor class UITapGestureRecognizer {
+    var numberOfTapsRequired=1,point=CGPoint.zero
+    let action:(UITapGestureRecognizer)->Void
+    init(target:UIView,action:@escaping(UITapGestureRecognizer)->Void){self.action=action}
+    func location(in view:UIView)->CGPoint {point}
+}
+extension Color {init(white:Double,alpha:Double) {self=Color(white:white).opacity(alpha)}}
+@MainActor class UIScrollView:UIView {
+    var bounds:CGRect,contentSize=CGSize.zero,contentOffset=CGPoint.zero
+    weak var delegate:UIScrollViewDelegate?
+    var maximumZoomScale:Double=1,minimumZoomScale:Double=1,zoomScale:Double=1
+    var showsVerticalScrollIndicator=true,showsHorizontalScrollIndicator=true
+    private var image:UIImageView?,tap:UITapGestureRecognizer?
+    init(frame:CGRect){bounds=frame}
+    func layoutSubviews(){}
+    func setZoomScale(_ scale:CGFloat,animated:Bool){zoomScale=scale}
+    func zoom(to rect:CGRect,animated:Bool){zoomScale=min(maximumZoomScale,bounds.width/rect.width)}
+    func addGestureRecognizer(_ recognizer:UITapGestureRecognizer){tap=recognizer}
+    func addSubview(_ view:UIImageView){image=view}
+    override var component:String {"zoom-picture"}
+    override var payload:String {image?.image?.name ?? ""}
+    override func receive(_ data:String){
+        let coord=data.split(separator:",").compactMap{Double($0)}
+        guard coord.count==4,let tap else{return}
+        bounds=CGRect(x:0,y:0,width:coord[2],height:coord[3])
+        layoutSubviews()
+        tap.point=CGPoint(x:coord[0],y:coord[1])
+        tap.action(tap)
+    }
+}
+extension AVURLAsset {
+    enum Playability { case isPlayable }
+    func load(_ key:Playability) async throws -> Bool { isPlayable }
+}

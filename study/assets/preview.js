@@ -122,3 +122,23 @@ components.define('text-editor',()=>({
   update:displayDraft,dispose(input){input.remove()}
 }))
 components.define('no-layout',()=>({mount(){return {}},update(){}}))
+components.define('zoom-picture',()=>({
+  mount(host,root,emit,state){
+    host.style.cssText='display:block;width:100%;height:100%;overflow:auto;background:#0b0b0b;touch-action:pan-x pan-y pinch-zoom'
+    const img=document.createElement('img')
+    img.alt='Lake poster'
+    img.src=state
+    img.style.cssText='display:block;width:100%;height:100%;object-fit:contain'
+    img.ondblclick=e=>{
+      const w=host.clientWidth,h=host.clientHeight
+      emit([e.offsetX,e.offsetY,w,h].join(','))
+      const factor=img.clientWidth>w?1:2.5
+      img.style.width=img.style.height=(factor*100)+'%'
+      host.scrollTo(e.offsetX*factor-w/2,e.offsetY*factor-h/2)
+    }
+    root.append(img)
+    return img
+  },
+  update(img,state){if(img.getAttribute('src')!==state)img.src=state},
+  dispose(img){img.remove()}
+}))

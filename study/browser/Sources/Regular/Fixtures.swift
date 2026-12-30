@@ -58,7 +58,6 @@ struct SettingsModelWords {
         return search.lowercased().split(whereSeparator: { $0.isWhitespace }).allSatisfy { text.contains($0) }
     }
 }
-enum InlineMarkdown { static func label(_ name: String) -> String { name } }
 enum TaskTypeName { static func shown(_ name: String) -> String { name } }
 struct ResourceHandle<T> {
     let value: T?

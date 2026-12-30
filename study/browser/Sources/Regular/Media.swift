@@ -27,22 +27,19 @@ struct ArtifactTarget: Equatable {
     let title: String, id: String
     static func from(_ url: URL,baseURL: URL,title:String?=nil) -> Self? { nil }
 }
-enum ArtifactInlineMedia {
-    static func isVideo(_ target: ArtifactTarget) -> Bool { false }
-    static func isPhoto(_ target: ArtifactTarget) -> Bool { false }
-}
 enum ArtifactLink { static func sameServer(_ a: URL,_ b: URL) -> Bool { a.host==b.host } }
 extension URL {
     init?(string: String,relativeTo base: URL) { self.init(string:string.hasPrefix("/") ? base.absoluteString+string : string) }
     var absoluteURL: URL { self }
     var pathComponents: [String] { ["/"]+path.split(separator:"/").map(String.init) }
 }
-struct ConversationFileLink {
+struct ConversationFileLink: Identifiable,Hashable {
+    let label:String
     let conversation: String, file: String
     var id: String { StripPicture.path(conversation,file) }
     init?(_ url: URL,baseURL: URL,label:String) {
         guard url.host==baseURL.host,url.pathComponents.count==7 else { return nil }
-        conversation=url.pathComponents[4]; file=url.pathComponents[6]
+        self.label=label; conversation=url.pathComponents[4]; file=url.pathComponents[6]
     }
     func metadata(_ client: APIClient) async throws -> ConversationItem.LinkedMedia? { nil }
 }
@@ -91,7 +88,7 @@ final class ReadingPlaceView: UIView {
     func noteReadingPlace(next: CGFloat) {}
 }
 extension View {
-    func fileWait(_ wait: Binding<FileWait>,place: FileWait.Place?,name:String,quietInLoss:Bool,retry:@escaping ()->Void) -> Self { self }
+    func fileWait(_ wait: Binding<FileWait>,place: FileWait.Place?,name:String,quietInLoss:Bool=false,retry:@escaping ()->Void) -> Self { self }
 }
 struct RefusedMedia: ViewModifier {
     let refused:Bool,picture:Bool,radius:CGFloat
@@ -101,31 +98,3 @@ extension RegularStaffTheme.Web { static let border = Color.gray.opacity(0.2) }
 struct LiveMessagePages { let pages: ChatPages, conversationID:String, sequence:Int, owner:ConversationOwner? }
 final class ChatPages { var recording=false }
 enum TextLink { static let ink=RegularStaffTheme.accent; static func styled(_ text:String) -> String { text } }
-extension InlineMarkdown { static func render(_ text:String,baseURL:URL?) -> AttributedString { AttributedString(text) }; static func render(_ text:String,baseURL:URL) -> String { text } }
-enum RegularStaffMarkdownTextSize { case conversation }
-struct RegularStaffMarkdown: View {
-    let source:String,baseURL:URL
-    var textSize:RegularStaffMarkdownTextSize = .conversation
-    var inChat=false
-    var livePages:LiveMessagePages?=nil
-    var emphasizesFirstParagraph=false
-    var inPlace=false
-    var body: some View {
-        VStack {
-            Text(source).font(.subheadline).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
-            if source.contains("**") || source.contains("[") { Unsupported("Markdown formatting") }
-        }
-    }
-}
-struct OpensPictures: ViewModifier {
-    let set: PictureSet,pictures:[StripPicture]
-    func body(content: Content) -> some View {
-        content.onAppear { set.show(pictures) }
-            .sheet(isPresented:Binding(get:{ set.opened != nil },set:{ if !$0 { set.opened=nil } })) {
-                VStack {
-                    Button("Close") { set.opened=nil }
-                    Image("lake.svg").resizable().scaledToFit()
-                }
-            }
-    }
-}

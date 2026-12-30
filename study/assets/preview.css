@@ -107,3 +107,29 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 [data-testid="conversation-input-box"] .symbol-icon[data-symbol=mic]{width:18px!important;height:18px!important;align-self:center;justify-self:center}
 [data-testid="conversation-input-box"] .push-button .symbol-icon[data-symbol=mic]{margin:12px auto}
 [data-testid="conversation-input-box"] [data-testid=conversation-input]{height:auto!important;align-self:start}
+/* Inline navigation leaves the large-title slot to the view. */
+#embedded-app-root>main.navigation-stack[data-navigation-title=""]{--bar:116px}
+#embedded-app-root .navigation-destination:has([data-testid="review-content"]) :is(span,button){font-family:-apple-system,BlinkMacSystemFont,Arial,sans-serif!important}
+.view-that-fits:has([data-testid="review.actions"]){height:52px!important;align-items:center}
+.view-that-fits:has([data-testid="review.actions"])>.hstack{height:52px!important;align-items:center!important}
+#embedded-app-root .view-that-fits .hstack>[data-button-border-shape=capsule]{flex:none!important;height:30px!important;min-height:30px!important;padding:0 12px!important;background:var(--surface)!important;border:1px solid #dedad4!important;box-shadow:0 2px 6px #0001!important}
+#embedded-app-root .view-that-fits .hstack>[data-button-border-shape=capsule]>span{font-size:13.5px!important;letter-spacing:.19px}
+#embedded-app-root [data-testid="review.actions"] summary{padding:0!important;width:44px!important;height:44px!important;background:none!important;border:none!important;box-shadow:none!important;border-radius:50%!important}
+#embedded-app-root [data-testid="review.actions"] summary::after{display:none!important}
+#embedded-app-root [data-testid="review.actions"] summary .symbol-icon{width:20px!important;height:20px!important}
+[data-testid="review-content"]>.padding>.vstack>.frame-box>span{letter-spacing:-.57px;line-height:28px!important}
+[data-testid^="review.message."] span[data-layout-leaf=text]{line-height:19px!important;letter-spacing:.11px}
+[data-testid="conversation-input-box"] .menu-popup{height:44px}
+[data-testid="conversation-input-box"] .menu-popup summary{display:flex!important}
+.view-that-fits:has(>[data-fit-selected=true])>.hstack:not([data-fit-selected=true]){display:none!important}
+#embedded-app-root .view-that-fits .hstack>[data-testid="review.openConversation"][data-button-border-shape=capsule]>span{letter-spacing:.31px}
+[data-testid="review-content"]>.padding>.vstack>.frame-box>span{letter-spacing:-.98px}
+[data-testid^="review.message."] span[data-layout-leaf=text]{letter-spacing:.235px;width:fit-content!important;max-width:100%}
+[data-testid="conversation-input-box"] .zstack>.padding:has(.menu-popup){align-self:center!important}
+#embedded-app-root [data-testid=conversation-input]{height:20px!important;margin-block:2px}
+body:has([data-testid="picture-viewer"]) #phone-header{display:none}
+#embedded-app-root .full-screen-cover:has([data-testid="picture-viewer"]){position:fixed!important;inset:0!important;z-index:500!important;width:100vw!important;height:100dvh!important;background:#0b0b0b!important}
+#embedded-app-root .full-screen-cover-content:has([data-testid="picture-viewer"]),#embedded-app-root [data-testid="picture-viewer"]{height:100dvh!important;width:100vw!important;border-radius:0!important}
+[data-testid="picture-viewer"]::after{content:attr(data-navigation-title);position:absolute;top:15px;left:16px;color:white;font:600 16px/24px -apple-system,Arial,sans-serif}
+/* A fixed cover must use the viewport, even inside a translated swipe surface. */
+#embedded-app-root :is(.padding,.scroll-view,.geometry-reader,.navigation-destination):has(.full-screen-cover){transform:none!important;contain:none!important;will-change:auto!important;overflow:visible!important}

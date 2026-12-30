@@ -18,3 +18,9 @@ Pictures/Views/PictureStrip.swift
 Review/ReviewMessageCard.swift
 Review/ReviewStyle.swift
 Review/ReviewView.swift
+Pictures/Views/PictureViewer.swift
+Artifacts/Components/ArtifactImageView.swift
+Artifacts/Logic/ArtifactMarkdown.swift
+Artifacts/Components/ArtifactMarkdownView.swift
+Pages/Logic/PageChartPresentation.swift
+../../MessageSending/InlineMarkdown.swift

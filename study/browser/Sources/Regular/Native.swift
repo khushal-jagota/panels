@@ -33,6 +33,7 @@ final class UIPasteboard {
     func textViewDidChange(_ view: UITextView)
 }
 @MainActor class UIView {
+    var tag=0
     var accessibilityIdentifier = "", accessibilityLabel = ""
     var backgroundColor = Color.clear
     var isFirstResponder = false

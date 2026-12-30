@@ -54,7 +54,6 @@ struct ProseLinkNavigation: ViewModifier { let dock: ArtifactDock; func body(con
 enum RoleName { static let boss="The Boss" }
 func SaveErrorLine(shownOnCards:[String])->some View { ForEach(shownOnCards,id:\.self) { Text($0) } }
 func ScreenLoadingView(title:String)->some View { ProgressView(title) }
-func InlineProse(_ text:String)-> Text { Text(text) }
 extension Text { static func regularStaffPrompt(_ text:String)->Text { Text(text) } }
 func ReviewSummaryView(summary:ReviewSummary,workingCount:Int,isActive:Bool,waitingLine:String?,unavailableReason:String?,onPass:@escaping(ReviewPass)->Void)->some View {
     VStack(spacing:18) {

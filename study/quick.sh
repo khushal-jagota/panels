@@ -7,12 +7,12 @@ products=$dev/scratch/out/Products/Debug-webassembly-wasm32
 sdk="$CACHE/sdks/swift-6.4.3-RELEASE_wasm.artifactbundle/swift-6.4.3-RELEASE_wasm/wasm32-unknown-wasip1"
 res="$sdk/swift.xctoolchain/usr/lib/swift_static"
 study/lower.py --apply --development-exports --root "$out/consumer" --product Regular --lower-codable --workspace "$tree" --report "$out/quick.json" --cache "$out/quick-cache" --full-swift > "$out/quick.log"
-flags=(-target wasm32-unknown-wasip1 -sdk "$sdk/WASI.sdk" -resource-dir "$res" -Xcc -resource-dir -Xcc "$res/clang" -module-cache-path "$out/probe/modules" -swift-version 5 -enable-bare-slash-regex -parse-as-library -module-name Regular -DSWIFT_PACKAGE -DDEBUG -Xfrontend -disable-dynamic-actor-isolation -Xfrontend -disable-actor-data-race-checks -Xcc "-fmodule-map-file=$dev/scratch/out/Intermediates.noindex/GeneratedModuleMaps-webassembly-wasm32/CSwiftUIWebBrowserIO.modulemap" -I "$products" -module-alias SwiftUI=SwiftUIWeb -module-alias Foundation=WebFoundation -module-alias UniformTypeIdentifiers=SwiftUIWebUniformTypeIdentifiers -diagnostic-style llvm -Xfrontend -solver-expression-time-threshold=2000)
+flags=(-target wasm32-unknown-wasip1 -sdk "$sdk/WASI.sdk" -resource-dir "$res" -Xcc -resource-dir -Xcc "$res/clang" -module-cache-path "$out/probe/modules" -swift-version 5 -enable-bare-slash-regex -parse-as-library -module-name Regular -DSWIFT_PACKAGE -DDEBUG -Xfrontend -disable-dynamic-actor-isolation -Xfrontend -disable-actor-data-race-checks -Xcc "-fmodule-map-file=$dev/scratch/out/Intermediates.noindex/GeneratedModuleMaps-webassembly-wasm32/CSwiftUIWebBrowserIO.modulemap" -I "$products" -module-alias AVKit=SwiftUIWebAVKit -module-alias Charts=SwiftUIWebCharts -module-alias SwiftUI=SwiftUIWeb -module-alias Foundation=WebFoundation -module-alias UniformTypeIdentifiers=SwiftUIWebUniformTypeIdentifiers -diagnostic-style llvm -Xfrontend -solver-expression-time-threshold=2000)
 if [[ "$2" == quick-link ]]; then exec python3 study/relink.py "$out" "${flags[@]}"; fi
 if [[ "$2" == quick-part ]]; then
     src=()
     for file in "$tree"/Sources/Regular/*.swift; do
-        case "${file##*/}" in ConversationComposer.swift|WorkerType*.swift|Settings*.swift|PageContracts.swift|ConversationModelSheet.swift) ;; *) src+=(-primary-file);; esac
+        case "${file##*/}" in PageChartPresentation.swift|ReviewView.swift|ReviewStyle.swift|ReviewMessageCard.swift|ConversationComposer.swift|WorkerType*.swift|Settings*.swift|PageContracts.swift|ConversationModelSheet.swift) ;; *) src+=(-primary-file);; esac
         src+=("$file")
     done
     exec swiftc -frontend -typecheck "${flags[@]//-Xfrontend/-disable-llvm-verify}" "${src[@]}"

@@ -1,7 +1,7 @@
 const fs=require('node:fs')
 module.exports=async function(p,screen) {
- if(!['settings','types','design','server','independent'].includes(screen))return
- const file=screen==='independent'?'settings-edited':screen==='design'?'design-native':screen
+ if(!['settings','types','design','server','independent','review'].includes(screen))return
+ const file=screen==='independent'?'settings-edited':['review','design'].includes(screen)?screen+'-native':screen
  const path='../artifacts/apple/'+file+'.json'
  const apple=JSON.parse(fs.readFileSync(path))
  const boxes=await p.evaluate(({screen,elements})=>{
@@ -21,11 +21,24 @@ module.exports=async function(p,screen) {
    }
    const title=document.querySelector('#phone-header h1')
    lookup[title.textContent]=title
+   if(screen==='review'){
+     const by=id=>[...root.querySelectorAll('[data-testid="'+id+'"]')].find(e=>e.getClientRects().length)
+     const card=by('review-content'),field=by('conversation-input-box'),msg=by('review.message.1')
+     Object.assign(lookup,{
+       'Open conversation':by('review.openConversation'),Skip:by('review.skip'),More:by('review.actions')?.querySelector('summary'),
+       Attachments:field?.querySelector('summary'), 'Lake poster':card?.querySelector('.padding>.vstack>.frame-box>span'),
+       'The lake poster is ready. Does the sky need more color?':msg?.querySelector('span[data-layout-leaf=text]'),
+       'Picture strip':msg?.querySelector('.backdrop-layer:has([data-testid=picture])'),'Lake picture':by('picture'),
+       'Reply…':field?.querySelector('textarea')||by('conversation-input'),'Composer border':field,'Mark read':by('review.markRead'),
+       'Message card':msg?.closest('.backdrop-layer')
+     })
+   }
    return elements.map(({label,x,y,width,height})=>{
      const node=lookup[label]||rows.find(row=>row.textContent.includes(label.split(' • ')[0]))
      const expected=[x,y,width,height]
      if(!node||!node.getClientRects().length)return {label,expected,missing:true}
-     const box=node.getBoundingClientRect()
+     let box=node.getBoundingClientRect()
+     if(screen==='review'&&node.matches('span')){const range=document.createRange();range.selectNodeContents(node);box={x:box.x,y:box.y,width:Math.max(...Array.from(range.getClientRects(),r=>r.width)),height:box.height}}
      const actual=[box.x,box.y,box.width,box.height]
      const delta=actual.map((n,i)=>n-expected[i])
      const lines=[]

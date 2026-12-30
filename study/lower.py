@@ -14,3 +14,15 @@ if '--workspace' in args:
             result=result.replace("_set = StateObject(wrappedValue: set)", "self.set = set")
         result=re.sub(r"(struct \w+: UIViewRepresentable \{)(?=[^{}]*func makeCoordinator\(\) -> (\w+) \{[^{}]+\}\s+func makeUIView\(context: Context\) -> (\w+))",r"\1\n    typealias Coordinator = \2\n    typealias UIViewType = \3",result)
         if result!=code: f.write_text(result)
+        # WebAssembly has no ObjC runtime. Bind a target action to its Swift method.
+        result=result.replace("backgroundColor = UIColor(white:", "backgroundColor = Color(white:")
+        result=result.replace("@objc private func", "private func")
+        result=re.sub(r"action: #selector\((\w+)\(_:\)\)",r"action: self.\1",result)
+        result=re.sub(r"(struct \w+: UIViewRepresentable \{)(?=[^{}]*func makeUIView\(context: Context\) -> (\w+))",r"\1\n    typealias Coordinator = Void\n    typealias UIViewType = \2",result)
+        if result!=code: f.write_text(result)
+        result=re.sub(r"(struct \w+(?:<[^>]+>)?: UIViewControllerRepresentable \{)(?=[^{}]*func makeCoordinator\(\) -> (\w+))",r"\1\n    typealias Coordinator = \2",result)
+        if result!=code:f.write_text(result)
+        # WebFoundation places attributed text in the SwiftUI module.
+        if "AttributedString" in result and "import SwiftUI" not in result:
+            result="import SwiftUI\n"+result
+        if result!=code:f.write_text(result)
