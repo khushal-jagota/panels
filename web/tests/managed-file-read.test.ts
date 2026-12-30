@@ -72,23 +72,21 @@ describe("reading a managed file", () => {
     expect(await later).toBe("after the rewrite");
   });
 
-  it("lets go after a failure, so a retry is a retry", async () => {
+  it("reports a lost link or a refused status as a failure, and lets go, so a retry is a retry", async () => {
     const { calls, gates } = stubFetch();
     const failed = readManagedFile("/f/b.md", reader().signal);
     gates[0].fail(new Error("the link went down"));
     await expect(failed).rejects.toThrow("the link went down");
 
-    const retried = readManagedFile("/f/b.md", reader().signal);
+    const refused = readManagedFile("/f/b.md", reader().signal);
     expect(calls).toHaveLength(2);
-    gates[1].settle(answer("it came back"));
-    expect(await retried).toBe("it came back");
-  });
+    gates[1].settle(answer("", false));
+    await expect(refused).rejects.toThrow("file fetch failed: 500");
 
-  it("reports a refused status as a failure rather than a body", async () => {
-    const { gates } = stubFetch();
-    const read = readManagedFile("/f/c.md", reader().signal);
-    gates[0].settle(answer("", false));
-    await expect(read).rejects.toThrow("file fetch failed: 500");
+    const retried = readManagedFile("/f/b.md", reader().signal);
+    expect(calls).toHaveLength(3);
+    gates[2].settle(answer("it came back"));
+    expect(await retried).toBe("it came back");
   });
 
   it("abandons the read when the last preview leaves", async () => {
