@@ -1,3 +1,6 @@
+import { invented_mac } from '../connections/testing/messages_mac.ts';
+import type { Macs } from '../executor/imessage/channel.ts';
+import { card_words } from '../connections/cards/logic/card_words.ts';
 import { OlderMessages } from '../connections/messages/older.ts';
 import { History, type Entry } from '../connections/messages/history.ts';
 import type { OpenDevice, DeviceEvents } from '../connections/messages/index.ts';
@@ -72,7 +75,7 @@ afterEach(async () => {
 const KEY = 'invented-key';
 const ADDRESS = 'https://invented.example/mcp';
 
-async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDevice) {
+async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDevice, macs?: Macs) {
   const f = setup();
   const ticket = create(f.database);
   const conversation_id = 'connections-conversation';
@@ -108,6 +111,7 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
   const child_processes = new ChildProcesses();
   let connector!: InventedConnector;
   const runtime = {
+    macs,
     database: f.database,
     core: f.core,
     config,
@@ -171,7 +175,9 @@ async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDe
 test('an action reaches the service only as the permissions of its account say', async () => {
   check_request_words();
   const phone = invented_phone();
-  const fixture = await home({}, phone.open);
+  const mac = await invented_mac();
+  cleanups.push(async () => mac.close());
+  const fixture = await home({}, phone.open, mac.macs);
   const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = fixture;
   {
     // Search must not run a tool, request access or reveal a hidden service before sign-in.
@@ -199,10 +205,24 @@ test('an action reaches the service only as the permissions of its account say',
       404,
     );
     expect((await call('GET', '/accounts/googlecontacts/tools')).statusCode).toBe(404);
+    const chats = (await call('GET', '/search?query=imessage')).json();
+    expect(chats.find((hit: { service: string }) => hit.service === 'imessage')).toMatchObject({
+      accounts: [],
+      tools: expect.arrayContaining([
+        expect.objectContaining({ tool: 'read_chat', effect: 'read' }),
+      ]),
+    });
+    const preview = (await call('GET', '/accounts/imessage/tools?tool=write_answer')).json();
+    expect(preview).toMatchObject({
+      account: null,
+      tools: [{ tool: 'write_answer', effect: 'change', input_schema: expect.any(Object) }],
+    });
+    expect(preview.tools[0].input_schema.properties).not.toHaveProperty('message');
     expect(operations.accounts.list()).toEqual([]);
     expect(connector.calls).toEqual([]);
     expect(connector.logins.size).toBe(0);
   }
+  await check_imessage(fixture, mac);
   await check_personal_replies(fixture, phone);
   sent.mockClear();
   connector.accepts = false;
@@ -2222,4 +2242,142 @@ function invented_phone() {
     older,
   };
   return phone;
+}
+
+// An existing Messages chat can change service after Review. The card must never authorize the new route.
+async function check_imessage(
+  { call, agent, card, operations }: Awaited<ReturnType<typeof home>>,
+  mac: Awaited<ReturnType<typeof invented_mac>>,
+) {
+  const fields = {
+    service: 'imessage',
+    auth_type: 'custom_credential',
+    fields: { machine_id: 'mac' },
+  };
+  expect((await agent('/keys', fields)).statusCode).toBeGreaterThanOrEqual(400);
+  const permit = async (action: string) =>
+    (await call('POST', '/imessage/setup', { machine_id: 'mac', action })).json().access;
+  expect(
+    (await agent('/imessage/setup', { machine_id: 'mac', action: 'automation' })).statusCode,
+  ).toBeGreaterThanOrEqual(400);
+  expect((await call('POST', '/keys', fields)).statusCode).toBeGreaterThanOrEqual(400);
+  expect(await permit('automation')).toEqual({ automation: true, disk: false, contacts: false });
+  const linked = (await call('POST', '/keys', fields)).json();
+  let account = linked.account_id;
+  expect(account, linked.error?.message).toBeTruthy();
+  const run = async (tool: string, input: object) =>
+    (await agent('/run', { account, tool, input })).json();
+  const chat = 'any;+;2';
+  const write = () => run('write_answer', { chat, text: crypto.randomUUID() });
+  const allow = async (id: string) => {
+    await call('POST', '/cards/' + id + '/answer', { answer: 'once' });
+    await operations.cards.settled();
+  };
+  const directText = (address: string) =>
+    run('write_answer', { chat: address, text: crypto.randomUUID() });
+  const number = '+12025550199';
+  const email = 'new@example.test';
+  const firstContact = await directText(number);
+  const review = await card(firstContact.card_id);
+  expect(JSON.parse(review.card.input)).toMatchObject({ to: number, route: 'iMessage' });
+  expect(card_words(review).line).toContain('Goes out as iMessage');
+  mac.switchAccount('different@example.test');
+  await allow(firstContact.card_id);
+  expect(mac.sent).toEqual([]);
+  mac.switchAccount('mac@example.test');
+  expect((await directText('Alex')).error).toBeTruthy();
+  expect((await directText(number + ', ' + email)).error).toBeTruthy();
+  const fresh = await directText(email);
+  expect(JSON.parse((await card(fresh.card_id)).card.input).to).toBe(email);
+  await allow(fresh.card_id);
+  await allow(fresh.card_id);
+  expect(mac.sent.splice(0)).toEqual(['iMessage']);
+  expect((await run('list_chats', {})).state).toBe('failed');
+  expect(await permit('disk')).toEqual({ automation: true, disk: true, contacts: false });
+  mac.access.automation = false;
+  expect((await run('list_chats', {})).result.chats).toContainEqual(
+    expect.objectContaining({ name: '+12025550101' }),
+  );
+  expect((await directText(email)).error).toBeTruthy();
+  expect(await permit('contacts')).toEqual({ automation: false, disk: true, contacts: true });
+  await permit('automation');
+  const chats = await run('list_chats', { query: 'alex' });
+  expect(chats.result.chats).toMatchObject([
+    { group: true, name: 'School', unread: 1 },
+    { name: 'Alex' },
+  ]);
+  const first = (await run('read_chat', { chat })).result;
+  expect(first.next).toBe(50);
+  const next = (await run('read_chat', { chat, offset: first.next })).result;
+  expect(next.messages.at(-1)).toMatchObject({
+    message: '1',
+    sender: 'Alex',
+    attachments: [{ part: 1 }, { part: 2 }],
+  });
+  expect((await run('search_messages', { query: mac.token })).result.messages).toMatchObject([
+    { chat, message: '1' },
+  ]);
+  const media = await run('open_media', { chat, message: '1', part: 2 });
+  expect(media.result.name).toBe('2.pdf');
+  expect((await run('open_media', { chat: 'any;-;1', message: '1' })).state).toBe('failed');
+  expect((await run('write_answer', { chat, message: '1' })).error.message).toMatch(/context/);
+  expect((await run('write_answer', { chat: 'any;-;3', text: mac.token })).error.message).toMatch(
+    /unknown/,
+  );
+  const firstAsk = await write();
+  const saved = await card(firstAsk.card_id);
+  expect(card_words(saved).line).toContain('Goes out as SMS');
+  expect(JSON.parse(saved.card.input).name).toBe('School');
+  mac.db.exec("UPDATE chat SET service_name='RCS' WHERE ROWID=2");
+  await allow(firstAsk.card_id);
+  expect(mac.sent).toEqual([]);
+  const changed = await write();
+  mac.db.exec("UPDATE handle SET id='+12025550103' WHERE ROWID=1");
+  await allow(changed.card_id);
+  expect(mac.sent).toEqual([]);
+  mac.db.exec("UPDATE handle SET id='+12025550101' WHERE ROWID=1");
+  const rcs = await write();
+  await allow(rcs.card_id);
+  await allow(rcs.card_id);
+  expect((await card(rcs.card_id)).card.outcome).toBe('unknown');
+  const fileId = media.result.file.split('/').pop();
+  const direct = { chat: 'any;-;1', fileId };
+  const picture = (await run('write_answer', direct)).card_id;
+  await allow(picture);
+  await allow(picture);
+  const message = 'Messages took the file. Delivery is not confirmed.';
+  expect(card_words(await card(picture)).settled).toBe(message);
+  const response = (await call('GET', '/cards/' + picture + '/result')).json();
+  expect(response.result).toEqual({ accepted: true, message });
+  expect(mac.sent).toEqual(['RCS', 'iMessage']);
+  await call('PUT', '/dangerous-mode', { enabled: true });
+  await run('write_answer', { chat: direct.chat, text: mac.token });
+  expect(mac.sent).toEqual(['RCS', 'iMessage', 'iMessage']);
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'custom' });
+  await call('PATCH', '/accounts/' + account + '/permissions', {
+    choices: { write_answer: 'off' },
+  });
+  await write();
+  expect(mac.sent).toHaveLength(3);
+  await call('PUT', '/dangerous-mode', { enabled: false });
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'changes' });
+  mac.expireNext();
+  const expired = await run('write_answer', { chat: direct.chat, text: mac.token });
+  await allow(expired.card_id);
+  expect((await card(expired.card_id)).card.failure).toContain('expired');
+  expect(mac.sent).toHaveLength(3);
+  await call('DELETE', '/accounts/' + account);
+  mac.access.automation = mac.access.contacts = false;
+  const reading = (await call('POST', '/keys', fields)).json();
+  account = reading.account_id;
+  const machines = async () => (await call('GET', '/imessage/macs?account_id=' + account)).json();
+  expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: false }]);
+  expect((await run('read_chat', { chat })).result.next).toBe(50);
+  await permit('automation');
+  const upgraded = (await call('POST', '/keys', { ...fields, account_id: account })).json();
+  expect(upgraded.account_id, upgraded.error?.message).toBe(account);
+  expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: true }]);
+  mac.sleep();
+  expect((await run('read_chat', { chat })).message).toContain('away');
+  await call('DELETE', '/accounts/' + account);
 }

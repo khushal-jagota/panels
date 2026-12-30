@@ -1,3 +1,4 @@
+import { clean_message_files, messages_app, serve_messages } from '../../imessage/machine.ts';
 import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
@@ -125,6 +126,7 @@ export class MachineHostService {
   readonly github_door: GitHubAtMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
+  readonly messages = messages_app();
   readonly mac_sources: MacHelper | null;
   readonly lease: MachineLeaseLoop;
   private readonly stay_awake: StayAwake;
@@ -370,7 +372,23 @@ export class MachineHostService {
       previews: this.previews,
       discover_skills: (request) =>
         this.files.discover_skills(expand_executor_path('~', adapters.environment), request),
-      mac_sources: this.mac_sources ?? undefined,
+      mac_sources: {
+        answer: async (request) => {
+          if (request.messages) {
+            if (!this.messages || !request.channel)
+              return { error: 'Update Regular Staff on the Mac.' };
+            serve_messages(
+              await this.client.channel(request.channel),
+              this.messages,
+              this.one_shot_children,
+            );
+            return { error: null };
+          }
+          return (
+            this.mac_sources?.answer(request) ?? { error: 'Memory is unavailable on this Mac.' }
+          );
+        },
+      },
       incarnation: identity.executor_incarnation,
       on_failure,
     });
@@ -534,6 +552,7 @@ export class MachineHostService {
       replaced: () => this.request_exit(1),
       staff_command: bindings.staff_command,
       mac_sources: this.mac_sources !== null,
+      messages: this.messages !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||
         usual_server_roots(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()).some(
@@ -722,6 +741,7 @@ export class MachineHostService {
         this.follow_file_sync();
         this.server_move.start();
         this.cleanup_loop.start();
+        if (this.messages) void clean_message_files(this.messages, this.one_shot_children);
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();

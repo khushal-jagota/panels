@@ -34,6 +34,9 @@ import type { MacRuntimePublication } from './mac_publication_contracts.ts';
 const run = promisify(execFile);
 const binary = MAC_RUNTIME_LAUNCHER_APP + '/Contents/MacOS/Panels';
 const seal = MAC_RUNTIME_LAUNCHER_APP + '/Contents/_CodeSignature';
+const helper = MAC_RUNTIME_LAUNCHER_APP + '/Contents/Helpers/Regular Staff Messages Helper.app';
+const helperBinary = helper + '/Contents/MacOS/MessagesHelper';
+const helperSeal = helper + '/Contents/_CodeSignature';
 const marker = 'mac-runtime.json';
 const receiptName = 'mac-runtime-publication.json';
 
@@ -53,7 +56,7 @@ export async function compareSignedPayload(
   const names = async (root: string) =>
     (await app_tree_paths(root))
       .map((p) => relative(root, p))
-      .filter((p) => p !== seal && p !== seal + '/CodeResources');
+      .filter((p) => ![seal, helperSeal].some((s) => p === s || p === s + '/CodeResources'));
   const before = await names(original);
   assert.deepEqual(await names(signed), before);
   for (const name of before) {
@@ -67,6 +70,13 @@ export async function compareSignedPayload(
       const field = '"build_id":"' + oldId + '"';
       assert.equal(raw.split(field).length, 2);
       assert.equal(await readFile(b, 'utf8'), raw.replace(field, '"build_id":"' + newId + '"'));
+    } else if (name === helperBinary) {
+      const work = await mkdtemp(join(tmpdir(), 'compare-helper-'));
+      try {
+        assert.equal(await unsignedHash(a, work), await unsignedHash(b, work), name);
+      } finally {
+        await rm(work, { recursive: true, force: true });
+      }
     } else if (info.isFile() && name !== binary) {
       assert.equal(await hash_archive(b), await hash_archive(a), name);
     } else assert.ok(info.isDirectory() || name === binary, name);
@@ -103,6 +113,19 @@ async function promote(input: string, output: string, identity: string, previous
     await verify(app, identifier);
     assert.equal(await digest_machine_build(app), qualified.launcher_sha256);
     const unsigned = await unsignedHash(join(original, binary), work);
+    const helperId = 'identifier "com.panels.messages-helper"';
+    await verify(join(signed, helper), helperId);
+    await run('/usr/bin/codesign', [
+      '--force',
+      '--sign',
+      identity,
+      '--options',
+      'runtime',
+      ...(production ? ['--timestamp'] : []),
+      '--entitlements',
+      resolve('server/executor/imessage/entitlements.plist'),
+      join(signed, helper),
+    ]);
     await run('/usr/bin/codesign', [
       '--force',
       '--sign',
@@ -124,6 +147,10 @@ async function promote(input: string, output: string, identity: string, previous
       await verify(app, requirement);
       team = /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(old.stderr)?.[1] ?? null;
       assert.ok(team);
+      await verify(
+        join(signed, helper),
+        helperId + ' and anchor apple generic and certificate leaf[subject.OU] = "' + team + '"',
+      );
       const details = await run('/usr/bin/codesign', ['-dv', '--verbose=4', app]);
       assert.equal(/^TeamIdentifier=(.+)$/m.exec(details.stderr)?.[1], team);
       const zip = join(work, 'launcher.zip');
@@ -169,6 +196,7 @@ async function promote(input: string, output: string, identity: string, previous
     await extract(archive, final);
     const finalApp = join(final, MAC_RUNTIME_LAUNCHER_APP);
     await verify(finalApp, identifier);
+    await verify(join(final, helper), helperId);
     assert.equal(await unsignedHash(join(final, binary), work), unsigned);
     await compareSignedPayload(original, final, qualified.build_id, newId);
     assert.equal(await digest_machine_build(final), newId);
