@@ -16,6 +16,7 @@
   import MacSourceSheet from "./MacSourceSheet.svelte";
   import NowLearns from "./NowLearns.svelte";
   import VoiceNote from "./VoiceNote.svelte";
+  import OldChats from "./OldChats.svelte";
   import PublicLinks from "./PublicLinks.svelte";
 
   /* What self-improving staff learns from. The setup and the page show the same rows. */
@@ -81,7 +82,7 @@
 
 {#if setup}<div class="memory-card">{@render rows()}</div>
 {:else}<SettingsSection title="Learn from these accounts" note={WHAT_IT_LEARNS}>{@render rows()}</SettingsSection>{/if}
-{#if !setup && memory.data?.activity === "on"}<VoiceNote />{/if}
+{#if !setup && memory.data?.activity === "on"}<VoiceNote /><OldChats />{/if}
 {#if memory.data}<MacSourceSheet bind:this={macSheet} view={memory.data} changed={() => memory.refetch()} />{/if}
 
 <style>

@@ -1,3 +1,4 @@
+import type { ChatSelection } from './chats.ts';
 import type { VoiceNote } from './voice.ts';
 import { file_part, requested_part } from '../files/routes.ts';
 import { sendFile } from '../core/http/static.ts';
@@ -123,6 +124,31 @@ export function create_memory_routes({
     app.get('/memory', view);
     app.get('/memory/past-work/:id', async (request) =>
       past!.report(caller(request), (request.params as { id: string }).id),
+    );
+    app.post(
+      '/memory/chats',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['format', 'chats'],
+            properties: {
+              format: { enum: ['chatgpt', 'claude-export'] },
+              chats: {
+                type: 'array',
+                minItems: 1,
+                items: { type: 'object', additionalProperties: true },
+              },
+              confirmation: { type: 'string' },
+            },
+          },
+        },
+      },
+      async (request) => {
+        only_the_user(request);
+        return memory.chats(request.body as ChatSelection);
+      },
     );
     app.post(
       '/memory/voice',

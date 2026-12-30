@@ -1,3 +1,4 @@
+import { ingest_chats, type ChatFormat } from '../chats.ts';
 import type { ReadPicture } from './media.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -213,6 +214,13 @@ export class Brain {
   read_media(path: string, read_picture: ReadPicture) {
     const running = this.#ready();
     return this.#until_stop(running, running.gbrain.read_media(path, read_picture));
+  }
+  ingest_chats(format: ChatFormat, chats: unknown[], preview: boolean) {
+    const running = this.#ready();
+    return this.#until_stop(
+      running,
+      ingest_chats(running.gbrain, this.#options.folder.temporary, format, chats, preview),
+    );
   }
   store_media(path: string, slug: string) {
     const running = this.#ready();

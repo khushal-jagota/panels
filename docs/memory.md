@@ -308,3 +308,9 @@ It has the same setup, page and rows as the web, in `ios/Panels/Features/More/Me
 In memory settings, record a note, choose an audio file or paste an existing transcript. Only audio needs the speech service configured for messages. If transcription fails, the same tab keeps the recording for Retry. Check or correct the words before sending. The recording stays out of memory unless the User selects the checkbox. After checking the saved page, Regular Staff attaches the audio with GBrain’s raw upload. If the first or edited transcript contains a recognized secret, only the cleaned text is saved.
 
 Only the User can send a note. The memory agent uses the packaged GBrain voice-note-ingest skill and its hardening guide. The same message ID follows a retry. The skill checks visibility and asks for approval when needed. Staff can read shared pages. Regular Staff removes recognized secrets and checks the quoted words and message ID on the saved page before it reports success.
+
+## Old chats
+
+Choose a ChatGPT or Claude ZIP or JSON export in memory settings. The browser lists the conversations locally. Preview sends only the selected rows. Only the User can preview or confirm an import. Regular Staff cleans recognized secrets, writes the selection in a private temporary folder and asks GBrain for a dry run. The preview shows the readers, planned pages, redactions and possible model costs. A change to the selection requires another preview.
+
+After confirmation, GBrain runs `transcripts ingest` on the first selected conversation in the default source. Regular Staff reads it back before sending the rest. The result distinguishes new or changed pages, unchanged pages and incomplete work. Retry uses GBrain’s own duplicate checks. The temporary file is removed after each call. Keep the export because a search copy can omit tool details. The import needs no account connection and never starts a sync or changes session archiving.

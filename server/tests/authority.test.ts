@@ -1,3 +1,4 @@
+import { ingest_chats } from '../memory/chats.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import { isAbove, searchesConversationsOf, type Target } from '../core/authority/service.ts';
@@ -62,6 +63,15 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
   const slug = 'voice-notes/blue';
   let saved = '';
   const stored: string[] = [];
+  const imports: string[] = [];
+  let missing = false;
+  const export_body = {
+    format: 'chatgpt',
+    chats: ['Lanterns', 'Kites'].map((title) => ({
+      title,
+      mapping: { a: { message: { content: { parts: ['password = "Cloud9-example"'] } } } },
+    })),
+  };
   let memory_agent_is_there = true;
   let memory_activity: MemoryActivity = 'off';
   let ticket_without_memory = '';
@@ -78,11 +88,77 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       run: async () => void (memory_activity = 'on'),
       stop: async () => void (memory_activity = 'off'),
       commands: async () => [],
-      use_for_learning: async (name) => ({
-        is_error: false,
-        text: name === 'get_page' && saved ? JSON.stringify({ content: saved, slug }) : name,
-        notices: [],
-      }),
+      ingest_chats: (format, chats, preview) =>
+        ingest_chats(
+          {
+            run: async (args) => {
+              const path = args[2]!;
+              expect(args).toEqual([
+                'transcripts',
+                'ingest',
+                path,
+                '--format',
+                format,
+                '--source-id',
+                'default',
+                '--json',
+                ...(preview ? ['--dry-run'] : []),
+              ]);
+              const data = readFileSync(path, 'utf8');
+              expect(data).not.toContain('Cloud9-example');
+              const rows = JSON.parse(data) as { title?: string; name?: string }[];
+              const slugs = rows.map((row) => 'conversations/' + (row.title ?? row.name));
+              imports.push((preview ? 'preview ' : 'save ') + slugs.join(','));
+              return {
+                code: 0,
+                err: '',
+                out: JSON.stringify({
+                  source_id: 'default',
+                  files: [
+                    {
+                      path,
+                      sessions: slugs.map((baseSlug) => ({
+                        baseSlug,
+                        statuses: [preview ? 'planned' : 'imported'],
+                      })),
+                    },
+                  ],
+                  pages: {
+                    imported: preview ? 0 : rows.length,
+                    planned: preview ? rows.length : 0,
+                    skipped: 0,
+                    pending: 0,
+                    errored: 0,
+                  },
+                  redactions: 0,
+                  slugsTouched: preview ? [] : slugs,
+                }),
+              };
+            },
+          },
+          memory_folder.temporary,
+          format,
+          chats,
+          preview,
+        ),
+      use_for_learning: async (name, input) => {
+        const target = (input as { slug?: string }).slug;
+        if (target?.startsWith('conversations/')) {
+          imports.push('read ' + target);
+          return {
+            is_error: missing,
+            text: missing
+              ? 'page_not_found'
+              : JSON.stringify({ slug: target, content: 'Invented words' }),
+            notices: [],
+          };
+        }
+        return {
+          is_error: false,
+          text: name === 'get_page' && saved ? JSON.stringify({ content: saved, slug }) : name,
+          notices: [],
+        };
+      },
       read_media: async () => '',
       store_media: async (path, target) => {
         expect(saved).toContain('voice-' + voice.id);
@@ -365,6 +441,36 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     expect(stored).toEqual([]);
     expect((await save_recording(clean, clean)).audioPath).toMatch(/\.webm$/);
     expect(stored).toEqual(['pretend sound']);
+    const chats = async (payload: object) =>
+      app.inject({ method: 'POST', url: '/api/memory/chats', payload });
+    const plan = (await chats(export_body)).json();
+    expect(plan).toMatchObject({ planned: 2, removed: 2 });
+    expect(imports).toEqual(['preview conversations/Lanterns,conversations/Kites']);
+    const approved = { ...export_body, confirmation: plan.confirmation };
+    expect((await chats({ ...approved, chats: approved.chats.slice(1) })).statusCode).toBe(400);
+    missing = true;
+    expect((await chats(approved)).json().remaining).toBe(2);
+    expect(imports.slice(1)).toEqual([
+      'save conversations/Lanterns',
+      'read conversations/Lanterns',
+    ]);
+    missing = false;
+    expect((await chats(approved)).json()).toMatchObject({ imported: 2, remaining: 0 });
+    expect(imports.slice(-4)).toEqual([
+      'save conversations/Lanterns',
+      'read conversations/Lanterns',
+      'save conversations/Kites',
+      'read conversations/Kites',
+    ]);
+    const claude = {
+      format: 'claude-export',
+      chats: [{ name: 'Orchard', chat_messages: [{ sender: 'human', text: 'Pear trees' }] }],
+    };
+    const { confirmation } = (await chats(claude)).json();
+    expect((await chats({ ...claude, confirmation })).json()).toMatchObject({
+      imported: 1,
+      remaining: 0,
+    });
     for (const letter of ['a', 'b']) {
       const id = letter.repeat(64),
         root = join(memory_folder.files, 'media', id);
@@ -405,6 +511,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       for (const [method, url] of [
         ['PUT', '/api/memory'],
         ['POST', '/api/memory/voice'],
+        ['POST', '/api/memory/chats'],
         ['POST', '/api/memory/try-again'],
         ['POST', '/api/memory/allow-removal'],
         ['POST', '/api/memory/past-work/example/add'],
@@ -418,13 +525,15 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
           url,
           headers,
           ...(method !== 'GET' && {
-            payload: url.endsWith('/voice')
-              ? voice
-              : url.endsWith('judge')
-                ? { claims: [7], accepted: true }
-                : url.endsWith('working-text')
-                  ? { locked: true }
-                  : choices,
+            payload: url.endsWith('/chats')
+              ? export_body
+              : url.endsWith('/voice')
+                ? voice
+                : url.endsWith('judge')
+                  ? { claims: [7], accepted: true }
+                  : url.endsWith('working-text')
+                    ? { locked: true }
+                    : choices,
           }),
         });
         expect(refused.json().error.code).toBe('agent_forbidden');

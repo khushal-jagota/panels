@@ -1,3 +1,5 @@
+import { selected_chats, type ChatSelection } from './chats.ts';
+import { LearnedPages } from './learning/pages.ts';
 import { file_voice, type VoiceNote } from './voice.ts';
 import { file_inside } from '../files/logic/paths.ts';
 import type { ReadPicture } from './brain/media.ts';
@@ -436,6 +438,18 @@ export class MemoryService {
   }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
+  }
+  async chats(input: ChatSelection) {
+    this.#require_writable();
+    if (!this.ready) throw new PlannerError('validation', 'Wait for memory to be ready.');
+    const pages = new LearnedPages(this);
+    return this.#track_write(
+      selected_chats(
+        input,
+        (chats, preview) => this.#options.brain.ingest_chats(input.format, chats, preview),
+        async (slug) => !!(await pages.current(slug))?.content,
+      ),
+    );
   }
   async voice(note: VoiceNote) {
     this.#require_writable();
