@@ -78,6 +78,8 @@ export interface DriverManifest {
   /** What the memory of Regular Staff knows about this agent. Absent: the person chooses the models. */
   readonly memory?: {
     /** Words in the names of the models. The newest model with the word is the default. */
+    /** GBrain can create personal pages with this setup target in an isolated home. */
+    readonly personal_setup_target?: string;
     readonly small_model_family: string;
     readonly middle_model_family: string;
     /**

@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
+import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { AgentModel, AgentsLogin, SearchAccess, SearchService } from '../contracts.ts';
 import type { MemoryFolder } from '../folder.ts';
@@ -92,12 +93,18 @@ export class GBrain {
   }
   /** Shape needs a harness target. Keep its configuration inside this memory, away from real sessions. */
   async personal_pages(): Promise<void> {
+    const driver = BUILT_IN_MANIFESTS.find(
+      ({ manifest }) => manifest.memory?.personal_setup_target,
+    );
+    const target = driver?.manifest.memory?.personal_setup_target;
+    const folder = driver?.manifest.home;
+    if (!target || !folder) throw new Error('Missing personal setup target');
     const home = join(this.#access.folder.temporary, 'personal-setup');
     await mkdir(home, { recursive: true, mode: 0o700 });
     const result = await this.must(
       [
         'setup',
-        'codex',
+        target,
         '--shape',
         'personal',
         '--gbrain-bin',
@@ -107,7 +114,13 @@ export class GBrain {
         '--yes',
         '--json',
       ],
-      { extra: { HOME: home, CODEX_HOME: join(home, 'codex'), GBRAIN_SWEEP: '0' } },
+      {
+        extra: {
+          HOME: home,
+          [folder.environment_name]: join(home, folder.isolated_directory_name),
+          GBRAIN_SWEEP: '0',
+        },
+      },
     );
     const { brain_layout } = JSON.parse(result) as {
       brain_layout: { pages: { slug: string; action: string }[] };
