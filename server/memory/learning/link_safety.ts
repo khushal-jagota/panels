@@ -246,6 +246,46 @@ export function is_public_ip(raw: string): boolean {
   return false;
 }
 
+/** True when opening the URL could perform a one-click action (sign-in, invite, confirm, unsubscribe). */
+const ACTION_PATH_SEGMENT_RE =
+  /(?:^|\/)(?:magic[-_]?link|sign[-_]?in|signin|login|log[-_]?in|reset[-_]?password|forgot[-_]?password|verify(?:[-_]?email|[-_]?account|[-_]?address)?|email[-_]?verification|confirm(?:[-_]?email|[-_]?address|[-_]?account|[-_]?signup)?|activate(?:[-_]?account)?|invite|invitations?|accept[-_]?invite|join[-_]?team|unsubscribe|opt[-_]?out|approve|decline|revoke|cancel[-_]?subscription|delete[-_]?account)(?:\/|$)/i;
+const ACTION_CALLBACK_RE = /(?:^|\/)(?:oauth2?|auth)\/callback(?:\/|$)/i;
+const ACTION_QUERY_KEYS = new Set([
+  'invite',
+  'invitation',
+  'invite_code',
+  'invite_token',
+  'confirm',
+  'confirmation',
+  'confirmation_token',
+  'verify',
+  'verification_token',
+  'activate',
+  'activation_token',
+  'unsubscribe',
+  'opt_out',
+  'magic',
+  'magic_token',
+  'otp',
+  'one_time_token',
+  'reset_token',
+  'oobcode',
+]);
+const ACTION_QUERY_VALUES =
+  /^(?:confirm|verify|accept|approve|decline|revoke|unsubscribe|activate|delete|cancel)$/i;
+
+export function is_action_url(url: URL): boolean {
+  const path = url.pathname;
+  if (ACTION_PATH_SEGMENT_RE.test(path) || ACTION_CALLBACK_RE.test(path)) return true;
+  if (/(?:^|\/)callback(?:\/|$)/i.test(path) && url.search.length > 1) return true;
+  for (const [key, value] of url.searchParams) {
+    const lower = key.toLowerCase();
+    if (ACTION_QUERY_KEYS.has(lower)) return true;
+    if (lower === 'action' && ACTION_QUERY_VALUES.test(value.trim())) return true;
+  }
+  return false;
+}
+
 /** True when the URL points to this Regular Staff, localhost, a tailnet, or a non-public IP/host. */
 export function is_internal_url(url: URL, own_origin?: string | null): boolean {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;

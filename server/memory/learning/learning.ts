@@ -22,12 +22,14 @@ import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { Work } from './contracts.ts';
 import { read_proposal_files } from './files.ts';
 import {
-  enrich_batch_with_links,
+  enrich_point_with_links,
   fetch_link,
   upload_link_raw,
   with_user_link_context,
   type ConnectionLinkReader,
   type LinkFetcher,
+  type LinkFetchOutcome,
+  type RawLinkSource,
 } from './links.ts';
 import { general_slugs, GuidanceWriter, guidance_lines } from './guidance.ts';
 import {
@@ -666,23 +668,32 @@ export class Learning {
     const remaining: string[] = [];
     const projects = this.#projects(work);
     const fetch_one = this.#fetch_one_link();
+    const link_cache = new Map<string, LinkFetchOutcome>();
     const temp_root = new MemoryFolder(this.#options.db_path).temporary;
     for (let start = 0; start < points.length;) {
       const batch: string[] = [];
+      const enriched_points: string[] = [];
+      const raw_by_thing = new Map<number, { url: string; raw: RawLinkSource }[]>();
       let size = 0;
       while (start < points.length && batch.length < 10) {
         const point = points[start]!;
-        if (batch.length && size + point.length > 100_000) break;
+        const enriched = await enrich_point_with_links(point, fetch_one, link_cache);
+        if (batch.length && size + enriched.point.length > 100_000) break;
         batch.push(point);
-        size += point.length;
+        enriched_points.push(enriched.point);
+        if (enriched.raws.length && Number.isInteger(enriched.thing_n)) {
+          const list = raw_by_thing.get(enriched.thing_n) ?? [];
+          list.push(...enriched.raws);
+          raw_by_thing.set(enriched.thing_n, list);
+        }
+        size += enriched.point.length;
         start++;
       }
-      const enriched = await enrich_batch_with_links(batch, fetch_one);
       const saved = new Set<string>();
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
         uses_memory: true,
-        text: filing_instruction(note, enriched.points, projects),
+        text: filing_instruction(note, enriched_points, projects),
         use: async (name, input) => {
           const result = await this.#options.memory.use_for_learning(name, input);
           if (
@@ -722,7 +733,7 @@ export class Learning {
           decision.pages.length &&
           decision.pages.every((page: unknown) => typeof page === 'string' && saved.has(page))
         ) {
-          const raws = enriched.raw_by_thing.get(n);
+          const raws = raw_by_thing.get(n);
           if (store_file && raws?.length) {
             const target_slugs = (decision.pages as string[]).filter(
               (s) => !!s.trim() && !s.startsWith('sources/notes/'),

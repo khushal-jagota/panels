@@ -2,10 +2,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterEach, expect, test } from 'vitest';
+import { clean_text } from '../secrets.ts';
 import {
   extract_urls,
   fetch_public,
   GENERAL_USER_AGENT,
+  is_action_url,
   is_internal_url,
   is_public_ip,
   type LookupFn,
@@ -494,10 +496,31 @@ test('reads whole X threads, long thread continuations, X articles, and service-
       );
       return;
     }
-    // Service down
-    if (req.url === '/2/thread/4001' || req.url === '/riyashah/status/4001') {
+    // Service down (fxtwitter 503): id 4001 falls back to embed, id 4002 fails on embed too
+    if (
+      req.url === '/2/thread/4001' ||
+      req.url === '/riyashah/status/4001' ||
+      req.url === '/2/thread/4002' ||
+      req.url === '/riyashah/status/4002'
+    ) {
       res.writeHead(503);
       res.end('service down');
+      return;
+    }
+    if (req.url?.startsWith('/tweet-result?id=4001')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          text: 'Single post from embed fallback.',
+          created_at: '2026-12-10T10:00:00.000Z',
+          user: { name: 'Riya Shah', screen_name: 'riyashah' },
+        }),
+      );
+      return;
+    }
+    if (req.url?.startsWith('/tweet-result?id=4002') || req.url?.startsWith('/oembed')) {
+      res.writeHead(503);
+      res.end('embed down');
       return;
     }
     res.writeHead(404);
@@ -506,7 +529,11 @@ test('reads whole X threads, long thread continuations, X articles, and service-
 
   const x_opts: LinkFetchOptions = {
     ...options,
-    service_bases: { fxtwitter: `http://fx.example.test:${port}` },
+    service_bases: {
+      fxtwitter: `http://fx.example.test:${port}`,
+      x_syndication: `http://syn.example.test:${port}`,
+      x_oembed: `http://pub.example.test:${port}`,
+    },
   };
 
   // Complete 25-post thread
@@ -548,11 +575,21 @@ test('reads whole X threads, long thread continuations, X articles, and service-
     expect(article.text).toContain('Second card shows the proof before the offer.');
   }
 
-  // Service down -> "not read yet" so a later try fills it
-  const down = await fetch_link('https://x.com/riyashah/status/4001', x_opts);
-  expect(down).toEqual({
+  // fxtwitter down -> falls back to public embed with thread notice
+  const embed_fallback = await fetch_link('https://x.com/riyashah/status/4001', x_opts);
+  expect(embed_fallback).toMatchObject({
+    status: 'fetched',
+    kind: 'x_post',
+    author: 'Riya Shah (@riyashah)',
+    notice: 'the rest of the thread is not read',
+    text: 'Single post from embed fallback.',
+  });
+
+  // Both fxtwitter and public embed down -> "not read yet" so a later try fills it
+  const both_down = await fetch_link('https://x.com/riyashah/status/4002', x_opts);
+  expect(both_down).toEqual({
     status: 'fetch_failed',
-    url: 'https://x.com/riyashah/status/4001',
+    url: 'https://x.com/riyashah/status/4002',
     reason: 'not read yet',
   });
 
@@ -732,4 +769,70 @@ test('parses a 10 MB page with unclosed tags quickly', () => {
   const start_cap = performance.now();
   expect(parse_caption_text(unclosed_captions)).toBe('');
   expect(performance.now() - start_cap).toBeLessThan(2000);
+});
+
+test('blocks action links via clean_text and is_action_url without opening them', async () => {
+  const hits: string[] = [];
+  const { port, options } = await stand_in_server((req, res) => {
+    hits.push(req.url ?? '');
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(
+      '<article><p>Ordinary public article about how to confirm ad hooks cleanly.</p></article>',
+    );
+  });
+
+  // 1. Links already removed by clean_text (never reach extract_urls / fetch_link):
+  const caught_by_clean_text = [
+    `http://site.example.test:${port}/auth/confirm?token=bluebird&type=magiclink`,
+    `http://site.example.test:${port}/magic-link/BlueBird99`,
+    `http://site.example.test:${port}/verify-email/Ab7definitelyInvented`,
+    `http://site.example.test:${port}/oauth/callback?code=4/0Ab3dEf6hIj9k&state=Ab3dEf6hIj9kLmNoP`,
+    `http://site.example.test:${port}/device?user_code=FROG-PLUM`,
+  ];
+  for (const url of caught_by_clean_text) {
+    expect(extract_urls(clean_text(url)), url).toEqual([]);
+  }
+
+  // 2. Action links that clean_text leaves intact, blocked by is_action_url before any HTTP request:
+  const left_by_clean_text = [
+    `http://site.example.test:${port}/invite/team-alpha-99`,
+    `http://site.example.test:${port}/invitations/accept?id=42`,
+    `http://site.example.test:${port}/confirm-email/abc12345`,
+    `http://site.example.test:${port}/activate/9f8e7d6c5b4a`,
+    `http://site.example.test:${port}/unsubscribe?list=news&uid=12345`,
+    `http://site.example.test:${port}/verify/abcd1234`,
+    `http://site.example.test:${port}/reset-password/bluebirdhouse`,
+  ];
+  for (const url of left_by_clean_text) {
+    expect(extract_urls(clean_text(url)), `clean_text leaves ${url}`).toEqual([url]);
+    expect(is_action_url(new URL(url)), url).toBe(true);
+    expect(await fetch_link(url, options), url).toEqual({
+      status: 'fetch_failed',
+      url,
+      reason: 'not opened (action link)',
+    });
+  }
+  expect(hits).toEqual([]);
+
+  // 3. Ordinary article whose slug merely contains words like "confirm" is still fetched:
+  const normal = await fetch_link(
+    `http://site.example.test:${port}/posts/how-to-confirm-ad-hooks`,
+    options,
+  );
+  expect(normal.status).toBe('fetched');
+  expect(hits).toEqual(['/posts/how-to-confirm-ad-hooks']);
+});
+
+test('marks cut link text explicitly when fetched text exceeds the prompt cap', async () => {
+  const { port, options } = await stand_in_server((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Slideshow ad note. '.repeat(4500));
+  });
+  const res = await fetch_link(`http://long.example.test:${port}/big.txt`, options);
+  expect(res.status).toBe('fetched');
+  if (res.status === 'fetched') {
+    expect(res.truncated).toBe(true);
+    expect(res.original_characters).toBeGreaterThan(64_000);
+    expect(res.text).toContain('[Text cut at 64000 of ');
+  }
 });

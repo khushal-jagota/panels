@@ -1749,3 +1749,63 @@ test('fetches User links before filing, keeps agent remarks, skips own origin, a
     },
   ]);
 });
+
+test('counts fetched link text in the 100k batch budget and marks cut link text for the filing agent', async () => {
+  const filing_prompts: string[] = [];
+  const { database, learning, work_after } = learning_with(
+    async (asked) => {
+      if (asked.text.includes('You pull out the things')) {
+        return {
+          things: [
+            point('Read https://long.example.test/one'),
+            point('Read https://long.example.test/two'),
+          ],
+        };
+      }
+      if (!asked.use) return 'DONE';
+      filing_prompts.push(asked.text);
+      const thing_ids = [...asked.text.matchAll(/^### Thing (\d+)/gm)].map((m) => Number(m[1]));
+      return {
+        things: thing_ids.map((thing) => ({ thing, did: 'skip', pages: [], reason: 'checked' })),
+      };
+    },
+    () => 'person',
+    () => ({ private: [] }),
+    {
+      fetch_link: async (url) => ({
+        status: 'fetched',
+        url,
+        final_url: url,
+        kind: 'article',
+        title: 'Long Article',
+        author: null,
+        published: null,
+        site: null,
+        notice: null,
+        text: `${url} `.repeat(10_000),
+        original_characters: 90_000,
+        truncated: true,
+      }),
+    },
+  );
+
+  add_invented_ticket(
+    database,
+    ticket({
+      talk: [
+        { by: 'user', text: 'Read https://long.example.test/one' },
+        { by: 'user', text: 'Read https://long.example.test/two' },
+      ],
+    }),
+  );
+  await work_after();
+  await learning.drain();
+
+  // Each enriched item is ~64k chars, so two items must split into two separate filing questions.
+  expect(filing_prompts).toHaveLength(2);
+  for (const prompt of filing_prompts) {
+    expect(prompt.length).toBeLessThan(105_000);
+    expect(prompt).toContain('"truncated":true');
+    expect(prompt).toContain('[Text cut at ');
+  }
+});
