@@ -164,7 +164,7 @@
           sendDisabled={!composer.ready}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(earlierWaits ? 0 : sequence, [sequence], answers)} onError={problem => composer.error = problem}/></div>
         {#if ended}<ReviewEndedLine words={answeredHere ? "You answered this." : "You read this on another device."} {ended} />{:else}
-        <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || hasDraft} onclick={markRead}>Mark read</Button></div>{/if}
+        <div class="review-read-row" data-decision-row><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read {...shortcutAttributes("approve", "Mark read")} disabled={busy || intakeBusy || hasDraft} onclick={markRead}>Mark read</Button></div>{/if}
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}
@@ -180,5 +180,7 @@
   .review-read-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-2);margin-top:var(--space-3)}
   /* These buttons show no box, so their words end at the edge. */
   .page-card-inset > .review-read-row:last-child{margin-right:calc(-1 * var(--button-pad-x));margin-bottom:calc(-1 * var(--button-pad-x))}
+  /* The one that Enter does wears the blue of a decision. */
+  .review-read-row[data-decision-row] :global(.button:focus:not(:disabled)),.review-read-row :global([data-review-mark-read]:hover:not(:disabled)){background:var(--control-decision-fill-hover);color:var(--control-lit-ink);outline:0}
   .review-read-row :global(.review-card-main.button){height:auto;min-height:37px;line-height:1.6}
 </style>

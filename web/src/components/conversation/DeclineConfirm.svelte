@@ -4,7 +4,7 @@
   import { tick } from "svelte";
   import Button from "../Button.svelte";
   import { closeDialog, openDialog, POP_AWAY } from "../../lib/motion/presence";
-  import { closesWithBack } from "../../lib/phone/travel.svelte";
+  import { closesWithBack } from "../../lib/pageMove/travel.svelte";
 
   /** The conversation and the request that the decline is for. */
   let { subject }: { subject: string } = $props();

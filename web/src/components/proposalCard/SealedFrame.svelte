@@ -15,6 +15,7 @@
   import { isClosedPage,pageFilms } from "../../lib/proposalCard/filedHtml";
   import { askOutside } from "../../lib/outsideLink.svelte";
   import { readAnswersMessage, type AnswerFields, type AnswerPress } from "../../lib/htmlAnswers";
+  import { sendCardKey } from "../../lib/keyboard/pageBox";
   import { hearAnswers, placeAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
   import LoadingShape from "../LoadingShape.svelte";
@@ -331,10 +332,17 @@
         }
         if (data.close) {
           // The page under the viewer hears no key of the frame.
-          if (full) window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          return;
+        }
+        // It only shows or hides the signs of the keys.
+        if (data.hold) {
+          const { key, type } = data.hold;
+          if ((key === "Meta" || key === "Control") && (type === "keydown" || type === "keyup")) document.body.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true }));
           return;
         }
         if (navigator.userActivation?.isActive === false) return;
+        if (data.key) { pageKey(data.key); return; }
         if (data.act !== undefined) {
           // On the page of an agent that asks first, each press asks.
           act({ ...data, direct: data.direct && !closedPage, closed: !!closedPage } as FrameAct);
@@ -369,6 +377,12 @@
       if (before) void tick().then(() => fit(before));
       else settleHeight();
     }
+  }
+  /** A key that the card did not use. A letter goes to the box that the page gives the focus. */
+  function pageKey({ key, metaKey, ctrlKey, shiftKey, repeat }: NonNullable<FramePress["key"]>): void {
+    sendCardKey(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key, metaKey, ctrlKey, shiftKey, repeat, bubbles: true, cancelable: true })));
+    const box = document.activeElement;
+    if (key.length === 1 && key !== " " && !metaKey && !ctrlKey && box instanceof HTMLTextAreaElement) document.execCommand("insertText", false, key);
   }
   function act(press: FrameAct): void {
     const pressed = frame;

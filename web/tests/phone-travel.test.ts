@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dragGoesToEnd, dragIsSideways } from "../src/lib/phone/drag";
 import { pageLevel } from "../src/lib/phone/pageLevel";
-import { createPhoneHistory, replaceAddress, type PhoneMove } from "../src/lib/phone/phoneHistory";
+import { createPhoneHistory, replaceAddress, type PhoneMove } from "../src/lib/pageMove/phoneHistory";
 
 /** A browser's history: a step back lands later, and a new address cuts what was ahead. */
 function browser(first: string) {

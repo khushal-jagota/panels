@@ -87,8 +87,8 @@ describe("a key pressed while the viewer is open", () => {
 
   // A key pressed inside the frame never reaches the page.
   it("hands the app's ⌘ keys to the page, also from a text field, in the browser and the app", () => {
-    expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, true, true)).toBe("page");
-    expect(viewerKeyAction(key("s", { metaKey: true, ctrlKey: true }), false, false, true)).toBe("page");
+    expect(viewerKeyAction(key("b", { metaKey: true }), false, true, true)).toBe("page");
+    expect(viewerKeyAction(key("b", { metaKey: true }), false, false, true)).toBe("page");
     expect(viewerKeyAction(key("Enter", { metaKey: true }), true, false, true)).toBe("page");
     expect(viewerKeyAction(key("k", { ctrlKey: true }), false, false, false)).toBe("page");
     expect(viewerKeyAction(key("k", { metaKey: true, defaultPrevented: true }), false, false, true)).toBeNull();

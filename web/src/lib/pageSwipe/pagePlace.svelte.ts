@@ -1,5 +1,5 @@
 import type { ConversationState } from "../conversation/conversationState";
-import { returnedConversationState } from "../phone/travel.svelte";
+import { returnedConversationState } from "../pageMove/travel.svelte";
 import type { ViewReaderAnchor } from "../conversation/view/anchorContracts";
 
 /** Where the reader was in a conversation, as the conversation itself says it. */

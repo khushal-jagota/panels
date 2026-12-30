@@ -311,7 +311,8 @@ final class ConnectionsTests: XCTestCase {
 
     // Risk: a command that opens a preview shows without the line of Regular Staff.
     func testACommandThatOpensAPreviewSaysWhatThePreviewCanDo() {
-        for command in ["panels preview register --ticket t_one --port 4000", "panels --output json preview --json register --port 4000",
+        for command in ["staff preview register --port 4000", "staff preview prepare",
+                        "panels preview register --ticket t_one --port 4000", "panels --output json preview --json register --port 4000",
                         #""/home/me/Regular Staff/panels" "preview" register --port 4000"#, "cd app && PORT=1 panels preview \\\n  register --port 4000",
                         "port=`panels preview prepare`", #"echo "$(panels preview prepare)""#, #"["bash","-lc","cd app && panels preview prepare"]"#,
                         #"bash -lc "panels --name 'a b' preview prepare""#, #"pan""els preview pre\pare"#] {

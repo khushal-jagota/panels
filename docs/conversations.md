@@ -616,7 +616,7 @@ The server serves the Chief's home on its own machine read-only at `/files/chief
 
 The owner can request a fresh recap from any agent. Chief can request one from any Manager or Ticket. A Manager can request one from its own Tickets. A Ticket cannot request one. The request clears the previous recap and sends the standard Regular Staff instruction with the requester identified. Until the next recap, the record keeps when it was asked, so a page can [say that one is being written](design.md#the-head-of-a-work-page).
 
-When an agent sends a message with `panels send-message`, Regular Staff writes a "Message sent" record into the sender's own conversation, and the view hides the command step that sent it. If Regular Staff could not deliver the message, the row says "Failed". A command that never reached Regular Staff stays an ordinary step. The receiver reads it as "Message received" from the sender.
+When an agent sends a message with `staff send-message` or `panels send-message`, Regular Staff writes a "Message sent" record into the sender's own conversation, and the view hides the command step that sent it. If Regular Staff could not deliver the message, the row says "Failed". A command that never reached Regular Staff stays an ordinary step. The receiver reads it as "Message received" from the sender.
 
 Automation sends a Ticket its [Worker steps](worker-steps.md), a Manager its first message and [notices](needs.md), the Chief a recap request, and any interrupted conversation its recovery notice, all through the ordinary send path.
 

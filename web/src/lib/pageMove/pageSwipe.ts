@@ -9,18 +9,18 @@
  *
  *  The window's history is the one list of visited pages. Nothing here keeps its own. */
 import { desktopBridge } from "../../desktop/bridge";
-import { pageAt, viewAt } from "./pageAddress";
+import { pageAt, viewAt } from "../pageSwipe/pageAddress";
 import { blockScroll } from "../pageKit/blockScroll.svelte";
-import { phonePlace } from "../phone/travel.svelte";
+import { phonePlace } from "./travel.svelte";
 import { move, release } from "../motion/engine";
 import { wideLayout } from "../stage/frame.svelte";
 import { listenForUserScroll } from "../workspaceRailInteraction";
-import { ARRIVAL_WAIT_MS, GIVE_PX, GIVE_SOFTNESS_PX, PAGES_KEPT, PLACE_WAIT_MS, PRESS_SLACK_PX, SHORT_REACH_PX, SHORT_SHIFT_PX } from "./config";
-import { depth } from "./logic/depth";
-import { createSwipeGesture, swipeGoes, type SwipeDirection } from "./logic/gesture";
-import { copyPage, type PageCopy } from "./pageCopies";
-import { layerIsOpen, pageEnters, pageLoads, sidewaysRoom } from "./pageState";
-import { pageCover, pageScroll, placeOf, setReturningPlace, type PagePlace } from "./pagePlace.svelte";
+import { ARRIVAL_WAIT_MS, GIVE_PX, GIVE_SOFTNESS_PX, PAGES_KEPT, PLACE_WAIT_MS, PRESS_SLACK_PX, SHORT_REACH_PX, SHORT_SHIFT_PX } from "../pageSwipe/config";
+import { depth } from "../pageSwipe/logic/depth";
+import { createSwipeGesture, swipeGoes, type SwipeDirection } from "../pageSwipe/logic/gesture";
+import { copyPage, type PageCopy } from "../pageSwipe/pageCopies";
+import { layerIsOpen, pageEnters, pageLoads, sidewaysRoom } from "../pageSwipe/pageState";
+import { pageCover, pageScroll, placeOf, setReturningPlace, type PagePlace } from "../pageSwipe/pagePlace.svelte";
 
 /** The part of the Navigation API that the swipe reads. TypeScript's DOM types lack it. */
 type HistoryPlace = { key: string; index: number; url: string | null };

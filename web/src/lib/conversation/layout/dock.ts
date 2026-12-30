@@ -1,7 +1,7 @@
 import { conversationMotion } from '../surfaceMotion';
 import { observeVisibleViewport, visibleViewport } from '../../keyboardViewport';
 import { visibleHostBounds } from './geometry';
-import { phonePlace } from '../../phone/travel.svelte';
+import { phonePlace } from '../../pageMove/travel.svelte';
 import { layoutChangesJump } from '../../artifactViewer.svelte';
 
 /** The dock fires this on its host when `data-conversation-dock-transition` is removed, so a
