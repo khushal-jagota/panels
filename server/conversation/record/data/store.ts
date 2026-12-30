@@ -1,4 +1,5 @@
 import { SystemNoticeEventPayload } from '../../events.ts';
+import { compress_result, read_payload, save_result } from './tool_results.ts';
 import { is_subagent_id } from '../../../agent_identity/subagents.ts';
 import { TURN_STARTS } from '../../../shared/conversation.ts';
 import { ORDINARY_MANAGERS } from '../../../managers/supervisors.ts';
@@ -42,10 +43,7 @@ import type {
   NativeMessageAdmission,
   DeploymentRecoveryReference,
 } from '../../contracts.ts';
-import {
-  conversation_event_payload_from_canonical_json,
-  conversation_event_payload_to_canonical_json,
-} from '../codec.ts';
+import { conversation_event_payload_to_canonical_json } from '../codec.ts';
 import { ConversationRecord, ConversationRecordMissing } from '../contracts.ts';
 import type {
   ConversationRecordValues,
@@ -118,8 +116,8 @@ function record({ owner_finished_sequences: _, ...row }: ConversationRow): Conve
     ).map((entry) => new ComposerCatalogEntry(entry)),
   });
 }
-function stored_event(row: EventRow): StoredConversationEvent {
-  return { ...row, payload: conversation_event_payload_from_canonical_json(row.kind, row.payload) };
+function stored_event(sql: ReadSql, row: EventRow): StoredConversationEvent {
+  return { ...row, payload: read_payload(sql, row, row.kind, row.payload) };
 }
 function record_from_start(
   start: ResolvedConversationStart,
@@ -375,7 +373,7 @@ export class ConversationStorePrimitives {
             'WHERE conversation_id=? AND sequence>? ORDER BY sequence',
           [conversation_id, after_sequence],
         )
-        .map(stored_event),
+        .map((row) => stored_event(sql, row)),
     );
   }
   read_event(conversation_id: string, sequence: number): StoredConversationEvent | null {
@@ -384,7 +382,7 @@ export class ConversationStorePrimitives {
         `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? AND sequence=?`,
         [conversation_id, sequence],
       );
-      return row === undefined ? null : stored_event(row);
+      return row === undefined ? null : stored_event(sql, row);
     });
   }
   current_turn_start_sequence(conversation_id: string): number | null {
@@ -402,19 +400,19 @@ export class ConversationStorePrimitives {
   ): StoredConversationEvent | null {
     return this.database.read((sql) => {
       const row = sender_event(sql, conversation_id, sender_message_id, 'DESC');
-      return row === undefined ? null : stored_event(row);
+      return row === undefined ? null : stored_event(sql, row);
     });
   }
   /** The last answer to a prompt here, when it was a refusal. */
   last_refusal(conversation_id: string): PromptDeliveryRefusedEventPayload | null {
-    const last = this.database.read((sql) =>
-      sql.get<EventRow>(
+    const payload = this.database.read((sql) => {
+      const last = sql.get<EventRow>(
         `SELECT ${EVENT_COLUMNS} FROM conversation_events INDEXED BY conversation_event_kind WHERE conversation_id=? ` +
           "AND kind IN ('prompt','prompt_delivery_refused') ORDER BY sequence DESC LIMIT 1",
         [conversation_id],
-      ),
-    );
-    const payload = last && stored_event(last).payload;
+      );
+      return last && stored_event(sql, last).payload;
+    });
     return payload instanceof PromptDeliveryRefusedEventPayload ? payload : null;
   }
   /** Nothing reached the agent since an equal refusal of the same words from Regular Staff. */
@@ -451,7 +449,7 @@ export class ConversationStorePrimitives {
           "AND kind IN ('permission_answered','user_input_answered') ORDER BY sequence DESC LIMIT 1",
         [conversation_id, operation_id],
       );
-      return row === undefined ? null : stored_event(row);
+      return row === undefined ? null : stored_event(sql, row);
     });
   }
   conversations_with_waiting_permission_asks(): readonly string[] {
@@ -482,7 +480,7 @@ export class ConversationStorePrimitives {
           'ORDER BY sequence DESC LIMIT 1',
         [conversation_id, kind, field, JSON.stringify([...identities])],
       );
-      return row === undefined ? null : stored_event(row);
+      return row === undefined ? null : stored_event(sql, row);
     });
   }
   dangerous_mode_released(conversation_id: string, ask_id: string): boolean {
@@ -694,16 +692,13 @@ export class ConversationStore
     ];
     const written = all_payloads.map((payload, offset): StoredConversationEvent => {
       const sequence = latest + offset + 1;
+      const json = conversation_event_payload_to_canonical_json(payload);
+      const packed = payload.kind === 'tool_call_finished' ? compress_result(json) : undefined;
       tx.run(
         'INSERT INTO conversation_events (conversation_id,sequence,kind,payload,created_at) VALUES (?,?,?,?,?)',
-        [
-          conversation_id,
-          sequence,
-          payload.kind,
-          conversation_event_payload_to_canonical_json(payload),
-          created_at,
-        ],
+        [conversation_id, sequence, payload.kind, packed?.header ?? json, created_at],
       );
+      if (packed) save_result(tx, { conversation_id, sequence }, packed.compressed);
       save_message_pages(tx, conversation_id, sequence, payload);
       settle_message(tx, conversation_id, payload);
       for (const operation of operations) {
@@ -1370,7 +1365,7 @@ export class ConversationStore
           "AND json_extract(payload,'$.answer_id')=? ORDER BY sequence",
         [conversation_id, answer_id],
       )
-      .map(stored_event);
+      .map((row) => stored_event(tx, row));
   }
 
   commit_backend_event<T>(

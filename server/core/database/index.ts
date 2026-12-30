@@ -409,13 +409,20 @@ export function createDatabase(path: string, options: DatabaseOptions = {}): Dat
   return openDatabase(path, options, 'main');
 }
 
-// Only the disposable chat index can defer its disk sync until checkpoint. A lost
-// batch leaves the older, readable commands in place. Event writes still sync at commit.
+// A lost background batch leaves the readable originals in place. New events sync at commit.
 export function openCommandCompactionDatabase(path: string): Database {
   return openDatabase(path, {}, 'commands');
 }
 
-function openDatabase(path: string, options: DatabaseOptions, role: 'main' | 'commands'): Database {
+export function openResultCompactionDatabase(path: string): Database {
+  return openDatabase(path, {}, 'results');
+}
+
+function openDatabase(
+  path: string,
+  options: DatabaseOptions,
+  role: 'main' | 'commands' | 'results',
+): Database {
   path = assert_test_database_path(path);
   const writer = new BetterSqlite3(path, { fileMustExist: true, timeout: BUSY_TIMEOUT_MS });
   let reader: ReadAccess;
@@ -425,9 +432,11 @@ function openDatabase(path: string, options: DatabaseOptions, role: 'main' | 'co
     writer.pragma('foreign_keys = ON');
     writer.pragma('recursive_triggers = ON');
     // The main writer normally reuses cached pages across transactions and commit steps.
-    // Command compaction is the exception. Its commits clear the main writer's cache.
+    // Background compaction is the exception. Its commits clear the main writer's cache.
     // The pass reads each page once, so it gets 8 MiB instead of 256 MiB. Negative sizes are KiB.
     writer.pragma(role === 'main' ? 'cache_size = -262144' : 'cache_size = -8192');
+    // Checkpoint on the background thread before a foreground save reaches SQLite's 1,000-page threshold.
+    if (role === 'results') writer.pragma('wal_autocheckpoint = 512');
     reader = createReadAccess(path);
   } catch (error) {
     writer.close();
@@ -988,6 +997,44 @@ export async function withWriteAdmission<T>(
   }
 }
 
+const compacting = new WeakSet<Database>();
+
+export async function duringCompaction<T>(home: Database, batch: () => Promise<T>): Promise<T> {
+  compacting.add(home);
+  try {
+    return await batch();
+  } finally {
+    compacting.delete(home);
+  }
+}
+
+// SQLite's increasing sleeps can turn a short conflict into a 53 ms wait.
+// Only retry lock acquisition. Never replay a transaction or shorten its timeout.
+function beginDuringCompaction(writer: BetterSqlite3.Database, timeout: number) {
+  const start = performance.now();
+  try {
+    writer.pragma('busy_timeout = 3');
+    for (;;) {
+      try {
+        writer.exec('BEGIN IMMEDIATE');
+        return;
+      } catch (error) {
+        if (!(error instanceof BetterSqlite3.SqliteError) || error.code !== 'SQLITE_BUSY')
+          throw error;
+        const elapsed = performance.now() - start;
+        if (elapsed >= timeout) throw error;
+        if (elapsed >= 50) {
+          writer.pragma(`busy_timeout = ${Math.ceil(timeout - elapsed)}`);
+          writer.exec('BEGIN IMMEDIATE');
+          return;
+        }
+      }
+    }
+  } finally {
+    writer.pragma(`busy_timeout = ${timeout}`);
+  }
+}
+
 function createOwnedDatabase<Tx extends TransactionSql>(
   writer: BetterSqlite3.Database,
   reader: ReadAccess,
@@ -1024,7 +1071,9 @@ function createOwnedDatabase<Tx extends TransactionSql>(
       try {
         if (writeOptions?.busyTimeoutMs !== undefined)
           writer.pragma(`busy_timeout = ${writeOptions.busyTimeoutMs}`);
-        writer.exec('BEGIN IMMEDIATE');
+        if (writeOptions?.busyTimeoutMs === undefined && compacting.has(database))
+          beginDuringCompaction(writer, options.busyTimeoutMs);
+        else writer.exec('BEGIN IMMEDIATE');
         const active = admission.getStore();
         if (active?.database === database && active.check) {
           scope(writer, true, active.check);

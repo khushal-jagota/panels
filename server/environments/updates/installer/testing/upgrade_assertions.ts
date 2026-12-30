@@ -2251,6 +2251,15 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270303_tool_results() {
+    return {
+      read: (sql) =>
+        sql.get(
+          'SELECT count(*) AS results, (SELECT count(*) FROM tool_result_progress) AS progress FROM conversation_tool_results',
+        ),
+      expected: { results: 0, progress: 0 },
+    };
+  },
   ts_20270302_personal_skills() {
     return {
       read: (sql) => sql.get('SELECT count(*) AS skills FROM personal_skills'),
