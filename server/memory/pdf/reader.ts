@@ -132,7 +132,8 @@ async function read() {
     throw error;
   }
   for (const page of document.pages()) {
-    let text = page.getText().replaceAll('\r\n', '\n');
+    // PDFium puts U+FFFE in place of a hyphen at the end of a line.
+    let text = page.getText().replaceAll('\r\n', '\n').replaceAll('\ufffe', '-\n');
     const is_unclear = has_unknown_letters(page);
     if (is_unclear) text += '\n[Some words on this page could not be read as text.]';
     texts.push(text);

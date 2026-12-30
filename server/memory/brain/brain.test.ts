@@ -421,7 +421,8 @@ async function a_pdf_gives_its_words_and_pictures() {
   const contents = [
     words + 'q 300 0 0 200 72 300 cm /Photo Do Q',
     white_sheet_and_lines + words,
-    words + '1 0.4 0 rg 100 200 m 300 500 l 500 200 l f',
+    words +
+      '1 0.4 0 rg 100 200 m 300 500 l 500 200 l f BT /F 14 Tf 72 100 Td (A sip of moun-) Tj 0 -16 Td (tain air.) Tj ET',
     `BT /Japanese 9 Tf 20 700 Td <${hex(japanese)}> Tj ET`,
     `BT /Unknown 9 Tf 20 700 Td <${hex(japanese)}> Tj ET`,
   ];
@@ -470,6 +471,7 @@ async function a_pdf_gives_its_words_and_pictures() {
   const { text, pictures: count } = await read(objects);
   const pages = text.split('\f');
   expect(text.match(/Warm tea for cold hills/g)).toHaveLength(3);
+  expect(pages[2]).toContain('A sip of moun-\ntain air.');
   expect(pages[3]).toBe(japanese);
   expect(pages.map((page) => page.includes('could not be read'))).toEqual([
     ...[false, false, false, false],
@@ -485,6 +487,7 @@ async function a_pdf_gives_its_words_and_pictures() {
   await expect(
     read([...objects, lock], `/Encrypt ${objects.length + 1} 0 R/ID[<01><01>]`),
   ).rejects.toThrow(PdfNeedsPassword);
+  await expect(read([])).rejects.toThrow('corrupted');
   expect(readdirSync(folder.temporary)).toEqual(['ad.pdf']);
 }
 
