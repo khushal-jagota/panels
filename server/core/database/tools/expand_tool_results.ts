@@ -6,7 +6,10 @@ import { assert_test_database_path } from '../../test_paths.ts';
 import { application_schema_seed } from '../admission.ts';
 import { SEED_STATEMENT_QUERY } from '../index.ts';
 import { SCHEMA_STEPS } from '../schema_steps/contracts.ts';
-import { tool_results_step } from '../schema_steps/ts_20270303_tool_results.ts';
+import {
+  reverse_tool_results_step,
+  tool_results_step,
+} from '../schema_steps/ts_20270303_tool_results.ts';
 
 interface Stored {
   conversation_id: string;
@@ -89,7 +92,7 @@ export function expand_tool_results(path: string) {
         throw new Error('Unresolved tool result');
       if (db.pragma('integrity_check', { simple: true }) !== 'ok')
         throw new Error('Database integrity check failed');
-      db.exec('DROP TABLE conversation_tool_results; DROP TABLE tool_result_progress');
+      reverse_tool_results_step({ run: (sql) => db.prepare(sql).run() });
       db.prepare('UPDATE alembic_version SET version_num=?').run(step.previous_revision);
       check(previous);
     })();

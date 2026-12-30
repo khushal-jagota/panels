@@ -1,4 +1,4 @@
-import type { SchemaStepBody } from './contracts.ts';
+import type { SchemaStepBody, SchemaTransaction } from './contracts.ts';
 
 export const tool_results_step: SchemaStepBody = {
   revision: 'ts_20270303_tool_results',
@@ -14,3 +14,8 @@ export const tool_results_step: SchemaStepBody = {
     )`);
   },
 };
+
+export function reverse_tool_results_step(tx: SchemaTransaction) {
+  tx.run('DROP TABLE conversation_tool_results');
+  tx.run('DROP TABLE tool_result_progress');
+}
