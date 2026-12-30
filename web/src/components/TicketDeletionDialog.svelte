@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { createContext } from "svelte";
   // A list refresh can unmount either menu before the delete response arrives.
   export const [ticketDeletion, provideTicketDeletion] =
@@ -17,9 +18,9 @@
   import { queryClient } from "../lib/queryClient";
   import { TICKET_DELETION_READ_LIMIT_MS, WORKER_CLEANUP_RECHECK_LIMIT_MS } from "../lib/requestLimit/config";
   import { takeFromReview } from "../lib/review/ownActs";
-  import { leaveDeletedTicket } from "../lib/settings/returnPlace";
+  import { leaveDeletedTicket } from "../lib/pageMove/returnPlace";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
-  import { closesWithBack } from "../lib/phone/travel.svelte";
+  import { closesWithBack } from "../lib/pageMove/travel.svelte";
   import Button from "./Button.svelte";
   import KeptWorkList from "./settings/KeptWorkList.svelte";
 
@@ -101,7 +102,7 @@
       const { body } = await queryClient.fetchQuery(queries.workspaceTicket(ticketId));
       const sent = await askToPush({ kind: "ticket", id: ticketId }, "conversation_id" in body ? body.conversation_id : null);
       void closeDialog(dialog, { away: POP_AWAY });
-      location.hash = workspaceAddress({ kind: "ticket", id: ticketId, ...(managerId ? { openedFromManagerId: managerId } : {}) }, null, sent.conversation_id);
+      visit(workspaceAddress({ kind: "ticket", id: ticketId, ...(managerId ? { openedFromManagerId: managerId } : {}) }, null, sent.conversation_id));
     } catch (error) {
       await present({ kind: "error", message: refusal(error) });
     } finally { pushing = false; }

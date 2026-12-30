@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { connectGitHub } from "../../lib/connections/connect";
@@ -67,7 +68,7 @@
         const made = await addProjects(picked, together ? name.trim() : undefined);
         await sheet.close();
         // The person says there which repositories come only when needed.
-        if (together) location.hash = settingsHref("projects", made[0].id);
+        if (together) visit(settingsHref("projects", made[0].id));
       }
     } catch (cause) {
       error = errorMessage(cause);

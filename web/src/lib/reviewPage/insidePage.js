@@ -5,21 +5,7 @@
   const BUTTONS = Object.keys(LABELS);
   /** A page can draw its buttons after its first facts. */
   const CHECK_MS = 600;
-  const { apply } = Reflect;
-  const keyOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "key").get;
   const send = (message) => parent.postMessage(message, "*");
-
-  // The page has no other way to press a key of Review, as in insideFrame.js.
-  const keys = new MessageChannel();
-  const sayKey = keys.port1.postMessage.bind(keys.port1);
-  parent.postMessage({ panels: "keys" }, "*", [keys.port2]);
-  addEventListener("keydown", (event) => {
-    if (!event.isTrusted || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.composedPath()[0].matches?.("input,textarea,select,[contenteditable]")) return;
-    const key = apply(keyOf, event, []).toLowerCase();
-    if (key === "n" && !event.shiftKey) sayKey("reviewNew");
-    if (key === "s" && event.shiftKey) sayKey("reviewSkipped");
-  }, true);
 
   const named = (name) => document.querySelectorAll(`[data-panels="${name}"]`);
   const text = (name, value) => { for (const one of document.querySelectorAll(`[data-panels-text="${name}"]`)) one.textContent = value; };

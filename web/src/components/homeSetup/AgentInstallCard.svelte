@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   /** An agent of the setup that did not install shows as a problem in the sidebar. */
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
@@ -16,7 +17,7 @@
   /** The Boss changes his agent in the office only before his first conversation. */
   async function another(): Promise<void> {
     const { first_task } = await client.fetchQuery(queries.firstTask()).catch(() => ({ first_task: null }));
-    if (first_task) officeLater.step = "agent"; else window.location.hash = "#/settings/backends";
+    if (first_task) officeLater.step = "agent"; else visit("#/settings/backends");
   }
   $effect(() => {
     const agent = failed;

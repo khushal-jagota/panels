@@ -1,5 +1,6 @@
+import { visit } from "../pageMove/visit";
 import { mutateJson } from "../mutate";
-import { chooseInSidebar, phonePlace } from "../phone/travel.svelte";
+import { chooseInSidebar, phonePlace } from "../pageMove/travel.svelte";
 import type { SidebarCard } from "../sidebarCards";
 import type { UpdateCardState } from "./logic/presentation";
 import type { UpdateStatus } from "./contracts";
@@ -20,5 +21,5 @@ export function releasePageCard(status: UpdateStatus | undefined, state: UpdateC
   };
   return { id: "what-has-changed", kind: "news", size: "medium", pictureAddress: "/files/what-has-changed/picture.webp",
     title: "What has changed", line: page.line, action: "Open", close: takeAway,
-    press: () => { takeAway(); if (phonePlace.on) chooseInSidebar(RELEASE_PAGE_HREF); else window.location.hash = RELEASE_PAGE_HREF; } };
+    press: () => { takeAway(); if (phonePlace.on) chooseInSidebar(RELEASE_PAGE_HREF); else visit(RELEASE_PAGE_HREF); } };
 }

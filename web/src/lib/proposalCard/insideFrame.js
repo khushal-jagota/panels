@@ -35,6 +35,12 @@
   };
   const timeOf = getter(Event, "timeStamp");
   const keyOf = getter(KeyboardEvent, "key");
+  const metaOf = getter(KeyboardEvent, "metaKey");
+  const ctrlOf = getter(KeyboardEvent, "ctrlKey");
+  const altOf = getter(KeyboardEvent, "altKey");
+  const shiftOf = getter(KeyboardEvent, "shiftKey");
+  const repeatOf = getter(KeyboardEvent, "repeat");
+  const composingOf = getter(KeyboardEvent, "isComposing");
   const now = performance.now.bind(performance);
   // True only after a press in this document or in a frame in it, and not after one on the page.
   const activation = navigator.userActivation;
@@ -54,6 +60,20 @@
   const buttonOf = (event) => closestTo(apply(targetOf, event, [])[0], "[data-panels]");
   const linkOf = (event) => closestTo(apply(targetOf, event, [])[0], "a[href], area[href]");
   const wordsOn = (button) => { try { return wordsOf(button); } catch { return ""; } };
+  /** A key that the card has no use for goes to the page: a click in a card must not turn the keys off. */
+  const forThePage = (event) => {
+    const key = keyOf(event);
+    // In the iPhone app nothing stands around this page, so a key keeps its own use.
+    if (parent === window || altOf(event) || composingOf(event)) return false;
+    const target = apply(targetOf, event, [])[0];
+    const field = closestTo(target, "input, textarea, select, audio, video, [contenteditable]");
+    if (metaOf(event) || ctrlOf(event)) return key === "Enter" || "k,/o".includes(key.toLowerCase()) || ("iub".includes(key.toLowerCase()) && !field);
+    if (field) return false;
+    if (key.startsWith("Arrow")) return !shiftOf(event);
+    // A button that Tab reached keeps Enter and Space. One that a click left behind does not.
+    if (key === "Enter" || key === " ") return !closestTo(target, ":is(button, a[href], summary, [tabindex]):focus-visible");
+    return key.length === 1 || key === "PageUp" || key === "PageDown" || key === "Home" || key === "End";
+  };
   let downOn = null;
   let downOnLink = null;
   addEventListener("pointerdown", (event) => { if (event.isTrusted) { downOn = buttonOf(event); downOnLink = linkOf(event); } }, true);
@@ -209,14 +229,24 @@
       ports[0].onmessage = ({ data: press }) => {
         if (press.edited) return;
         if (press.close) sayPressed({ close: true });
+        else if (press.hold) sayPressed({ hold: press.hold });
+        else if (press.key) { if (isPressed()) sayPressed({ key: press.key }); }
         else if (isPressed()) sayPressed({ age: press.age, href: press.href, direct: press.direct === true });
       };
     }
   });
 
   addEventListener("submit", (event) => event.preventDefault());
+  // While ⌘ or Ctrl is held, the page shows its keys, so it hears the start and the end of the hold.
+  for (const type of ["keydown", "keyup"]) addEventListener(type, (event) => {
+    if (event.isTrusted && !repeatOf(event) && (keyOf(event) === "Meta" || keyOf(event) === "Control")) sayPressed({ hold: { key: keyOf(event), type } });
+  });
   addEventListener("keydown", (event) => {
     if (event.isTrusted && keyOf(event) === "Escape" && !event.defaultPrevented) sayPressed({ close: true });
+    else if (event.isTrusted && !event.defaultPrevented && forThePage(event)) {
+      apply(preventDefault, event, []);
+      sayPressed({ key: { key: keyOf(event), metaKey: metaOf(event), ctrlKey: ctrlOf(event), shiftKey: shiftOf(event), repeat: repeatOf(event) } });
+    }
   });
 
   // Fill each slider up to its knob, and put the marks of its datalist where its scale has them.
