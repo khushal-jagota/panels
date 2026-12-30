@@ -26,7 +26,7 @@ test('a new home gets the initial files and folders for its role, and what a Man
   expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readdirSync(join(home, 'rules'))).toEqual(['start-rules.md']);
-  expect(readdirSync(home)).not.toContain('logs');
+  expect(readdirSync(home)).toContain('logs');
   // Risk: a rule that the agent took out comes back at the next start.
   rmSync(join(home, 'rules', 'start-rules.md'));
   const edited = Buffer.from(
@@ -60,7 +60,7 @@ test('a new home gets the initial files and folders for its role, and what a Man
   const agents = readFileSync(join(home, 'AGENTS.md'), 'utf8');
   expect(agents).toMatch(/^## What this Manager is for\n/);
   expect(agents.endsWith(`${frame.trim()}\n\nNo title here.\n`)).toBe(true);
-  expect(readdirSync(home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'rules']);
+  expect(readdirSync(home).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'logs', 'rules']);
   // The two names can be one file.
   rmSync(join(home, 'AGENTS.md'));
   symlinkSync('CLAUDE.md', join(home, 'AGENTS.md'));
@@ -113,6 +113,26 @@ test.each(['manager', 'worker'] as const)(
 // Risk: an old home goes on asking for lists of problems, or loses what the agent wrote around
 // that request.
 test('an old home stops asking for lists of problems', async () => {
+  for (const role of ['chief', 'manager', 'worker'] as const) {
+    const folder = join(home, role);
+    const start = (enabled?: boolean) => prepare_agent_home(folder, role, false, true, enabled);
+    await start(false);
+    const log = join(folder, 'logs', 'notes.md');
+    writeFileSync(log, 'Keep this problem.');
+    for (const enabled of [undefined, false, true, false]) {
+      await start(enabled);
+      for (const name of ['CLAUDE.md', 'AGENTS.md']) {
+        const text = readFileSync(join(folder, name), 'utf8');
+        if (enabled === true) expect(text).not.toContain('## logs/');
+        if (enabled === undefined) expect(text).toContain('## logs/');
+      }
+    }
+    expect(readFileSync(join(folder, 'CLAUDE.md'), 'utf8')).not.toContain('## logs/');
+    expect(readFileSync(log, 'utf8')).toBe('Keep this problem.');
+    const fresh = join(folder, 'fresh');
+    await prepare_agent_home(fresh, role, false, true, false);
+    expect(readFileSync(join(fresh, 'AGENTS.md'), 'utf8')).toContain('## logs/');
+  }
   // A link without its target must not stop the start.
   symlinkSync('missing.md', join(home, 'AGENTS.md'));
   const starts = {
@@ -131,11 +151,11 @@ ${starts[role]} can be found and fixed later. A problem is anything that went ba
 ${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this home.\n' : ''}`;
     const file = join(home, 'CLAUDE.md');
     const router = `# My router\n\n${old}\n## My notes\n\nA line of my own.\n`;
-    expect(agent_home_text(role)).not.toContain('## logs/');
+    expect(agent_home_text(role, false, false, true)).not.toContain('## logs/');
     const check = async (label: string, input: string, expected: string) => {
       writeFileSync(file, input);
       for (const start of [1, 2]) {
-        await prepare_agent_home(home, role);
+        await prepare_agent_home(home, role, undefined, false, true);
         expect.soft(readFileSync(file, 'utf8'), `${role} ${label}, start ${start}`).toBe(expected);
       }
     };

@@ -17,9 +17,16 @@ export function instruction_files(): string {
     .join(' and ');
 }
 
-export function agent_home_text(role: AgentHomeRole, mac?: boolean, staff = false): string {
+export function agent_home_text(
+  role: AgentHomeRole,
+  mac?: boolean,
+  staff = false,
+  memory_enabled = false,
+): string {
   const template =
-    role === 'worker' ? worker_home_text(mac) : supervisor_home_text(SUPERVISOR_PARTS[role]);
+    role === 'worker'
+      ? worker_home_text(mac, memory_enabled)
+      : supervisor_home_text(SUPERVISOR_PARTS[role], memory_enabled);
   return agent_commands(template, staff);
 }
 
@@ -67,7 +74,7 @@ You can make the page that the User sees when nothing waits for them: \`panels r
   },
 };
 
-function supervisor_home_text(parts: SupervisorParts): string {
+function supervisor_home_text(parts: SupervisorParts, memory_enabled: boolean): string {
   return `# Your home
 
 ${parts.who}
@@ -91,10 +98,10 @@ Your chat text, your commands and this folder do not reach the User. The \`panel
 ## Where things go
 
 ${parts.folders}
-${parts.more}`;
+${parts.more}${memory_enabled ? '' : '\n' + retired_manager_section}`;
 }
 
-function worker_home_text(mac = process.platform === 'darwin'): string {
+function worker_home_text(mac = process.platform === 'darwin', memory_enabled: boolean): string {
   const zsh = mac
     ? `
 
@@ -111,7 +118,7 @@ After a summary of your conversation, read again: the skills \`panels\` and \`pa
 ## Pull requests
 
 If your Ticket has a starting branch, target it, unless the Ticket names another target.
-
+${memory_enabled ? '' : '\n' + worker_section('Regular Staff')}
 ## Build output
 
 Put build output in \`build-cache/\`, for example \`xcodebuild -derivedDataPath build-cache/DerivedData\`. Keep only output there that you can build again, because Regular Staff can clear it. Build output that the repository reads in place, such as \`web/dist\`, stays in the worktree. Never link a worktree path into \`TMPDIR\`. Never put build output in \`artifacts/\`, because Regular Staff sends all of it to the home server.${zsh}
@@ -192,9 +199,11 @@ export async function prepare_agent_home(
   role: AgentHomeRole,
   mac?: boolean,
   staff = false,
+  memory_enabled = false,
 ): Promise<void> {
   // Regular Staff writes its record of the checkouts of a Ticket in `logs/`.
-  if (role === 'worker') await mkdir(join(folder, LOGS_DIRECTORY), { recursive: true });
+  if (role === 'worker' || !memory_enabled)
+    await mkdir(join(folder, LOGS_DIRECTORY), { recursive: true });
   if (role !== 'worker') {
     const rules = join(folder, RULES_DIRECTORY);
     await mkdir(rules, { recursive: true });
@@ -204,10 +213,10 @@ export async function prepare_agent_home(
       for (const [name, rule] of Object.entries(starter_rules(role)))
         await write_when_missing(join(rules, name), rule);
   }
-  const text = agent_home_text(role, mac, staff);
+  const text = agent_home_text(role, mac, staff, memory_enabled);
   for (const name of instruction_file_names()) {
     const file = join(folder, name);
-    if (!(await write_when_missing(file, text)))
+    if (!(await write_when_missing(file, text)) && memory_enabled)
       await remove_retired_sections(file).catch((error: unknown) =>
         console.warn(`Cannot take the old section out of ${file}`, error),
       );

@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { truncateSync, linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { COPY_MARKER } from '../../../skills/native_publication.ts';
@@ -153,9 +153,16 @@ export function check_discovery(root: string) {
       error: expect.any(String),
     });
     rmSync(join(dir, 'file'));
-    writeFileSync(join(dir, 'file'), Buffer.alloc(1024 * 1024));
-    expect(discover_skills(home, { operation: 'copy', id, revision })).toEqual({
-      error: expect.stringMatching(/large/),
-    });
+    const bytes = Buffer.alloc(1024 * 1024, 17);
+    writeFileSync(join(dir, 'file'), bytes);
+    for (let i = 0; i < 1024; i++) writeFileSync(join(dir, 'item-' + i), '');
+    const next = list().find((row) => row.id === id)!;
+    const result = discover_skills(home, { operation: 'copy', id, revision: next.revision });
+    expect(result.files).toHaveLength(1025);
+    expect(Buffer.from(result.files![0].content, 'base64').equals(bytes)).toBe(true);
+    truncateSync(join(dir, 'file'), 384 * 1024 * 1024);
+    expect(
+      discover_skills(home, { operation: 'copy', id, revision: next.revision }).error,
+    ).toContain('384 MiB');
   }
 }
