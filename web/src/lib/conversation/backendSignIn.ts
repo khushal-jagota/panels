@@ -96,7 +96,7 @@ function names(list: readonly string[]): string {
  * run the backend, and cards that cannot say, add nothing. A backend that no machine is known
  * to run says nothing about an away machine either. Null when nothing is known.
  */
-export function loginSummary(entries: readonly MachineLoginEntry[]): string | null {
+export function loginSummary(entries: readonly MachineLoginEntry[], shownLogin?: string): string | null {
   if (!entries.some(entry => entry.snapshot?.installed)) return null;
   const groups = new Map<string, string[]>();
   const add = (text: string, name: string) => groups.set(text, [...(groups.get(text) ?? []), name]);
@@ -104,7 +104,7 @@ export function loginSummary(entries: readonly MachineLoginEntry[]): string | nu
     if (!available) { add("away", name); continue; }
     if (snapshot === undefined || !snapshot.installed) continue;
     const login = machineLogin(snapshot);
-    if (login.state === "in") add(login.account ? `Signed in as ${login.account}` : "Signed in", name);
+    if (login.state === "in") add(login.account && login.account !== shownLogin ? `Signed in as ${login.account}` : "Signed in", name);
     else if (login.state === "out") add("Signed out", name);
     else if (login.state === "unconfirmed") add("Sign-in not confirmed", name);
   }
