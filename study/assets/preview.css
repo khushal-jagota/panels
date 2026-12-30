@@ -379,3 +379,24 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
 #embedded-app-root .list-view .section-row>.padding-box>.padding:has(>.presentation-host .lazy-cell),
 #embedded-app-root .overlay-layer[data-navigation-title-display-mode=inline]>.scroll-view>.padding>.vstack>.backdrop-layer>.padding{justify-self:start!important}
 #embedded-app-root .section-row button>.frame-box[data-content-transition=opacity]>span{letter-spacing:.1px}
+/* A row with just an intrinsic Menu keeps its own width at the leading edge. */
+#embedded-app-root .list-view .section-row>.padding-box:has(>.menu-popup){padding:4px 0!important;display:flex!important;justify-content:flex-start!important;align-items:center!important}
+#embedded-app-root .list-view .section-row .menu-popup:not([open]){display:flex!important;align-items:center!important;line-height:0!important}
+#embedded-app-root .list-view .section-row>.padding-box>.menu-popup>summary{display:flex!important;padding:0!important;margin:0!important;height:44px!important;width:max-content!important}
+#embedded-app-root .list-view .section-row>.padding-box>.menu-popup>summary .hstack>span:not(.symbol-icon){font:17px/21px var(--phone-font)!important}
+#embedded-app-root .list-view .section-row .menu-popup>summary [data-symbol=ellipsis] svg{transform:scale(1.38)}
+#embedded-app-root .list-view .section-trailer{display:flex!important;justify-content:start!important;align-items:start!important}
+#embedded-app-root .list-view .section-trailer>span{display:block!important;max-width:100%!important;flex:1 1 100%!important;margin:0!important;text-align:left!important}
+/* Honor the explicit small font across all runs. Size the copy target to the text. */
+#embedded-app-root .list-view .section-row .vstack>.rich-text-run[style*="font-size: 13px"],
+#embedded-app-root .list-view .section-row .vstack>.rich-text-run[style*="font-size: 13px"]>span{font-size:13px!important;line-height:15.5px!important;letter-spacing:.24px!important}
+#embedded-app-root .list-view .section-row .vstack>.rich-text-run+span[style*="font-size: 13px"]{line-height:15.5px!important}
+#embedded-app-root .list-view .section-row .vstack>.rich-text-run+span+span[data-text-fit]{text-wrap:wrap!important;width:var(--line-w,auto)!important;max-width:100%!important;line-height:17px!important}
+/* The visible toolbar capsule surrounds a smaller text button. */
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]:has(>.push-button>span[data-layout-leaf=text]){padding-inline:4px!important;box-sizing:border-box!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]>.push-button:has(>span[data-layout-leaf=text]){height:36px!important;min-height:36px!important;padding-inline:13px!important;font:17px/21px var(--phone-font)!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]>.push-button>span[data-layout-leaf=text]{font:inherit!important}
+#embedded-app-root .list-view .section-row:has(>.padding-box>.menu-popup){min-height:52px!important}
+#embedded-app-root .list-view :is(.section-block,.backdrop-layer,.section-card):has(.section-row>.padding-box>.menu-popup){border-radius:0!important;overflow:visible!important}
+#embedded-app-root .list-view .section-row:has(.padding>.vstack>.hstack>.frame-box+.frame-box[data-frame-max-w=inf]):before{left:52px!important}
+#embedded-app-root .list-view .section-row .hstack>.frame-box+.frame-box[data-frame-max-w=inf]>.vstack>.vstack>span[data-text-fit]{letter-spacing:.30px!important}

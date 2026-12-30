@@ -42,7 +42,7 @@ def update():
         return
     build=str(time.time_ns())
     publish("checking")
-    error=compile_step('quick')
+    error=compile_step('quick-check')
     publish("failed" if error else "checked",error)
 build=json.loads(status.read_text())["build"] if status.exists() else "initial"
 last=stamp()

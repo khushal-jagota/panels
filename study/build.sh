@@ -14,6 +14,8 @@ export SWIFTUIWEB_EXTRA_BUILD_FLAGS="-j 2 --swift-sdks-path $CACHE/sdks"
 export SWIFTUIWEB_LOWERING_TOOL="$root/study/lower.py"
 export SWIFTUIWEB_TOOLCHAIN_RESOLVED=1 WASM_SDK=swift-6.4.3-RELEASE_wasm
 export SWIFTUIWEB_SKIP_TOOLCHAIN_REPORT=1
+# Check exactly the snapshot we just linked, even if a new save arrived meanwhile.
+if [[ ${1:-} == quick-check ]]; then exec bash study/quick.sh "$out" "$1"; fi
 mkdir -p "$SWIFTUIWEB_PACKAGE_ROOT"
 rm -rf "$SWIFTUIWEB_PACKAGE_ROOT/Sources"
 cp -R "${PHONE_SUPPORT:-study/browser}"/. "$SWIFTUIWEB_PACKAGE_ROOT/"

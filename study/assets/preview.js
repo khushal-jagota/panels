@@ -121,6 +121,14 @@ function refresh(){
       if(v.style.getPropertyValue('--digit-tracking')!==tracking)v.style.setProperty('--digit-tracking',tracking)
     }
   }
+  // Swift sizes the copy region to the longest painted line after wrapping.
+  for(const node of nav.querySelectorAll('.section-row .vstack>.rich-text-run+span+span[data-text-fit]')){
+    node.style.removeProperty('--line-w')
+    const range=document.createRange()
+    range.selectNodeContents(node)
+    const widths=Array.from(range.getClientRects(),r=>r.width)
+    if(widths.length>1)node.style.setProperty('--line-w',Math.ceil(Math.max(...widths))+'px')
+  }
   const sheet=nav.querySelector('.sheet-panel main')
   const title=nav.dataset.navigationTitle||''
   const heading=header.querySelector('h1')

@@ -5,6 +5,7 @@ out=$PWD/../build-cache/browser
 probe=$out/more
 mkdir -p "$probe"
 (find ios/Panels/Features/More -name '*.swift' | sed 's@^ios/Panels/Features/@@'; cat study/files) | sort -u > "$probe/files"
+grep "^More/" "$probe/files" > "$probe/primary"
 mkdir -p "$probe/support"
 cp -R study/browser/. "$probe/support/"
 python3 - "$probe/support/Sources/Regular" <<'PY'

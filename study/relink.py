@@ -17,7 +17,9 @@ for f in files:
     mapping[str(f)]={k:str(cache/(f.stem+'.'+ext)) for k,ext in [('object','o'),('swift-dependencies','swiftdeps'),('dependencies','d')]}
 table=cache/'map.json'
 table.write_text(json.dumps(mapping))
-subprocess.run(['swiftc',*sys.argv[2:],'-static-stdlib','-package-name','consumer','-incremental','-enable-batch-mode','-emit-dependencies','-output-file-map',table,'-j','2','-c',*files],check=True)
+start=time.monotonic()
+subprocess.run(['swiftc',*(['-driver-show-incremental'] if 'PHONE_TRACE' in os.environ else []),*sys.argv[2:],'-static-stdlib','-package-name','consumer','-incremental','-enable-batch-mode','-emit-dependencies','-output-file-map',table,'-j','2','-c',*files],check=True)
+compiled=time.monotonic()
 print('Objects ready',time.time(),flush=True)
 lines=(site/'swift-build.commands').read_text().splitlines()
 args=shlex.split(next(s.strip() for s in lines if 'swiftc -target wasm32' in s and '-emit-executable' in s))
@@ -26,5 +28,8 @@ deps=[s for s in Path(args[i][1:]).read_text().splitlines() if '/Regular-p.build
 args[args.index('-o')+1]=cache/'new.wasm'
 args[i:i+1]=[mapping[str(f)]['object'] for f in files]+deps
 subprocess.run(args,check=True)
+if 'PHONE_TRACE' in os.environ:
+    print('Phase times',json.dumps([compiled-start,time.monotonic()-compiled]))
+    sys.exit(0)
 os.replace(cache/'new.wasm',site/'app.wasm')
 print('Linked',time.time(),(site/'app.wasm').stat().st_size)
