@@ -321,7 +321,10 @@ async function earlier_work_is_filed_again() {
   let stops = true;
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const trial = learning_with(async ({ size, text, use }) => {
-    if (size === 'small') return { things: [point('Pick orchard 0.')] };
+    if (size === 'small')
+      return {
+        things: ['Pick orchard 0.', 'My knee hurt.'].filter((one) => text.includes(one)).map(point),
+      };
     if (text.startsWith('Update the overall'))
       return {
         understanding: `One orchard. [[${old_lesson}]]`,
@@ -348,7 +351,7 @@ async function earlier_work_is_filed_again() {
       ticket({
         title,
         done_at: START - 7200 + i,
-        talk: i === 1 ? [] : talk,
+        talk: i === 1 ? [] : i ? talk : [{ by: 'user', text: 'Pick orchard 0. My knee hurt.' }],
         proposals: { what_changes: i ? title : 'See [the plan](artifacts/plan.md).' },
       }),
     ),
@@ -380,7 +383,15 @@ async function earlier_work_is_filed_again() {
       if (note)
         tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
           note,
-          JSON.stringify([{ text: 'Pick orchard 0.', at: START, answers: '', answered: null }]),
+          JSON.stringify([
+            // An earlier version took health words out of the note.
+            {
+              text: i ? 'Pick orchard 0.' : 'Pick orchard 0. […]',
+              at: START,
+              answers: '',
+              answered: null,
+            },
+          ]),
         ]);
     }
     // Its Ticket is gone, but the note has the words.
@@ -436,7 +447,8 @@ async function earlier_work_is_filed_again() {
   for (const id of [words, edited])
     expect(pages.get(old_lesson)!.split(remark(note_of(id)))).toHaveLength(2);
   expect(pages.get(old_lesson)).not.toContain('A secret pear.');
-  expect(pages.get(note_of(words))).toContain('> Pick orchard 0.');
+  expect(pages.get(note_of(words))).toContain('> Pick orchard 0. My knee hurt.');
+  expect(filing_of(words)[0]!.text).toContain('Their words: "My knee hurt."');
   expect(pages.get(note_of(edited))).toContain('Added by hand.');
   expect(pages.get(note_of(edited))).not.toContain('facts_backstop');
   expect([...pages.keys()].filter((slug) => slug.includes(silent.replaceAll('_', '-')))).toEqual([
