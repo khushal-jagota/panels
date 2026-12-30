@@ -81,14 +81,23 @@ set -eu
 : "$NAME" "$FOLDER" "$SERVICE"
 units() { sudo systemctl --user -M "$NAME@" "$@"; }
 new=$(mktemp ./regular-staff-backup.XXXXXX)
+stopped=
 finish() {
   rm -f "$new"
-  units start $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer
+  if [ -n "$stopped" ]; then units start $stopped; fi
 }
 trap finish EXIT
+for unit in $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer; do
+  state=$(units show --property=ActiveState --value $unit)
+  case $state in inactive|failed) ;; *) stopped="$stopped $unit" ;; esac
+done
 units stop "$SERVICE.*.timer"
 units stop "$SERVICE.*.service" $SERVICE.service
 sudo test -s "$FOLDER/data/planner.db"
+if sudo test -e "$FOLDER/data/unfinished-restore.json"; then
+  echo "A restore of this home did not finish. Run that restore again first."
+  exit 1
+fi
 sudo tar -C "$FOLDER" -czf - . > "$new"
 sudo tar -C "$FOLDER" -dzf - &#x3C; "$new"
 sync "$new"
@@ -96,7 +105,10 @@ mv -T "$new" regular-staff-backup.tar.gz
 echo "The copy is complete."
 )
 </code></pre>
-<p>The commands stop Regular Staff and its nightly jobs, also a backup that runs at that moment. They write a new file and compare it with the folder. Only then does it replace the last <code>regular-staff-backup.tar.gz</code>. If a step fails, you do not see <strong>The copy is complete.</strong>, and your last copy stays as it was. Regular Staff starts again in both cases. If your connection breaks before that, sign in again, run the line with your names and repeat these commands. Only your account on the server can open the file.</p>
+<p>The commands stop Regular Staff and its nightly jobs, also a backup that runs at that moment. They write a new file and compare it with the folder. Only then does it replace the last <code>regular-staff-backup.tar.gz</code>. If a step fails, you do not see <strong>The copy is complete.</strong>, and your last copy stays as it was. In both cases, the commands start again only what they stopped. If Regular Staff was already stopped, it stays stopped. Only your account on the server can open the file.</p>
+<p>If your connection breaks in the middle, Regular Staff can stay stopped. Sign in again and run the line with your names. If you are not in the middle of <a href="#move-to-a-new-server" class="w">a move</a>, start it with this command:</p>
+<pre><code class="language-sh">sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer
+</code></pre>
 <p>Keep the copy as safe as the computer itself, because it holds your keys and sign-ins. Your code is not in it, so push your code to GitHub or another place. Regular Staff removes the files of a <a href="./tickets" aria-description="One job, written down, with what you asked and what was decided." data-name="Tickets" data-line="One job, written down, with what you asked and what was decided." class="w">Ticket</a> seven days after it ends, so save the ones that you want to keep.</p></div></section>
 <section id="move-to-a-new-server"><h2>Move to a new server</h2><div class="in"><p>These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. The copy goes back under the same names that it had on the old server. These steps are for Linux.</p>
 <p>If this restored home will replace the old one, stop all other copies and follow the <a href="#take-over-machines" class="w"><code>take-over-machines</code></a> instructions before reconnecting.</p>
@@ -132,12 +144,13 @@ now=$(date +%Y%m%d-%H%M%S)
 new=$FOLDER.new-$now
 old=$FOLDER.before-$now
 in_place=
+stopped=
 finish() {
   if sudo test -e "$old" &#x26;&#x26; ! sudo test -e "$FOLDER"; then sudo mv -T "$old" "$FOLDER"; fi
   sudo rm -rf "$new"
   if [ -z "$in_place" ] &#x26;&#x26; sudo test -e "$FOLDER"; then
-    units start $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer
-    echo "The copy was not put in place. The folder from before is still in use."
+    echo "The copy was not put in place. The folder from before is still there."
+    if [ -n "$stopped" ]; then units start $stopped; fi
   fi
 }
 sudo test ! -e "$old"
@@ -147,8 +160,16 @@ sudo tar -C "$new" -xpzf - &#x3C; regular-staff-backup.tar.gz
 sudo tar -C "$new" -dzf - &#x3C; regular-staff-backup.tar.gz
 sudo test -s "$new/data/planner.db"
 sudo test -x "$new/app/bin/panels-launcher"
+if sudo test -e "$new/data/unfinished-restore.json"; then
+  echo "This copy holds a restore that did not finish. Use another copy."
+  exit 1
+fi
 sudo chown -R "$NAME:$NAME" "$new"
 sudo sync
+for unit in $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer; do
+  state=$(units show --property=ActiveState --value $unit)
+  case $state in inactive|failed) ;; *) stopped="$stopped $unit" ;; esac
+done
 units stop "$SERVICE.*.timer"
 units stop "$SERVICE.*.service" $SERVICE.service
 sudo mv -T "$FOLDER" "$old"
@@ -164,7 +185,7 @@ echo "The folder from before is $old."
 <p>If you see <strong>Your folder is in place</strong>, go on with <a href="#take-over-machines" class="w">the machines</a>. That part also starts Regular Staff.</p>
 </li>
 </ol>
-<p>The commands unpack and check the copy beside the present folder. A damaged copy changes nothing. If the change of the two folders fails, the folder from before comes back and Regular Staff starts with it. An older folder from an earlier try stays too, because each one has the time in its name.</p>
+<p>The commands unpack and check the copy beside the present folder. A damaged copy changes nothing. If the change of the two folders fails, the folder from before comes back. After a failure, the commands start again only what they stopped. So a home that waits for its takeover stays stopped, also when you try again. An older folder from an earlier try stays too, because each one has the time in its name.</p>
 <p>If your copy has the name <code>regular-staff.tar</code>, you made it with an earlier version of this page. Run <code>gzip -k regular-staff.tar</code>, and then <code>mv -n regular-staff.tar.gz regular-staff-backup.tar.gz</code>. Such a copy has no check of its own, so these steps can miss damage in it.</p>
 <h3>If the new server has another name</h3>
 <p>The setup prints a new address. Put it in Regular Staff while it is still stopped, in the same window as before. Run <code>sudo nano $FOLDER/data/config.yaml</code>. Change the address after <code>trusted_ingress_canonical_origin</code> to the new one, and save.</p></div></section>

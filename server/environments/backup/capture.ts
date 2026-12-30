@@ -11,11 +11,9 @@ import {
 } from '../../core/database/index.ts';
 import { memory_backup } from '../../memory/backup.ts';
 import { parseIsoDatetime } from '../../core/clock.ts';
-import {
-  CONNECTIONS_DATABASE_FILE,
-  CONNECTIONS_DIRECTORY,
-} from '../../connections/configuration.ts';
+import { CONNECTIONS_DATABASE_FILE } from '../../connections/configuration.ts';
 import { alarm_backup_integrity_failure } from './integrity_alarm.ts';
+import { managed_roots } from './managed_roots.ts';
 import { refuse_unfinished_restore } from './unfinished_restore.ts';
 import type { ManagedRootName, ManagedFilesManifest, ManagedFilesEvidence } from './contracts.ts';
 import {
@@ -44,14 +42,7 @@ const STAGED_PREFIX = TEMPORARY_PREFIX + 'staged-';
 export async function managed_file_roots(
   databasePath: string,
 ): Promise<Record<ManagedRootName, string>> {
-  const parent = dirname(await resolved_path(databasePath));
-  return {
-    files: join(parent, 'files'),
-    'worker-settings': join(parent, 'worker-settings'),
-    skills: join(parent, 'skills'),
-    connections: join(parent, CONNECTIONS_DIRECTORY),
-    memory: memory_backup(databasePath).folder,
-  };
+  return managed_roots(await resolved_path(databasePath));
 }
 
 export async function copy_managed_tree(source: string, destination: string): Promise<void> {

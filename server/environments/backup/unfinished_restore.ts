@@ -7,8 +7,10 @@ import { CLI_COMMAND } from '../../cli/command_name.ts';
 import { fsync_path } from '../../core/fsync.ts';
 import { resolve_path_sync } from '../../core/path_resolution.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
+import { is_record } from '../../core/records.ts';
 import { atomic_write_json } from '../updates/attempts.ts';
 import { missing } from './evidence.ts';
+import { managed_roots, restore_marks } from './managed_roots.ts';
 
 const RECORD_FILE = 'unfinished-restore.json';
 
@@ -30,13 +32,61 @@ interface UnfinishedRestore {
 const record_path = (database: string): string =>
   join(dirname(resolve_path_sync(database)), RECORD_FILE);
 
+/** Its paths choose what an undo removes, so each one must be a path that a restore writes. */
+function is_record_of(database: string, value: unknown): value is UnfinishedRestore {
+  if (
+    !is_record(value) ||
+    typeof value.snapshot !== 'string' ||
+    !value.snapshot ||
+    !Array.isArray(value.replacements) ||
+    !Array.isArray(value.created)
+  )
+    return false;
+  const home = resolve_path_sync(database);
+  const from_folder = (path: string): string => relative(dirname(home), path);
+  const logs = [home + '-wal', home + '-shm'].map(from_folder);
+  const targets = [from_folder(home), ...Object.values(managed_roots(home)).map(from_folder)];
+  const marks = restore_marks(home).map(from_folder);
+  const is_sibling = (path: unknown, target: string, kind: 'tmp' | 'old'): boolean => {
+    const start = join(dirname(target), `.${basename(target)}.restore-${kind}-`);
+    return (
+      typeof path === 'string' &&
+      path.startsWith(start) &&
+      /^[0-9a-f]{32}$/.test(path.slice(start.length))
+    );
+  };
+  const named: unknown[] = [];
+  for (const item of value.replacements as unknown[]) {
+    if (!is_record(item) || typeof item.target !== 'string') return false;
+    const { target, staged, old } = item;
+    const is_log = logs.includes(target);
+    if (!is_log && !targets.includes(target)) return false;
+    if (is_log ? staged !== null : !is_sibling(staged, target, 'tmp')) return false;
+    if (!(old === null && !is_log) && !is_sibling(old, target, 'old')) return false;
+    named.push(target);
+  }
+  return (
+    named.includes(from_folder(home)) &&
+    new Set(named).size === named.length &&
+    (value.created as unknown[]).every((path) => marks.includes(path as string)) &&
+    new Set(value.created).size === value.created.length
+  );
+}
 function read_record(database: string): UnfinishedRestore | null {
+  const path = record_path(database);
+  let value: unknown;
   try {
-    return JSON.parse(readFileSync(record_path(database), 'utf8')) as UnfinishedRestore;
+    value = JSON.parse(readFileSync(path, 'utf8'));
   } catch (error) {
     if (missing(error)) return null;
-    throw error;
+    value = undefined;
   }
+  if (is_record_of(database, value)) return value;
+  throw new Error(
+    `The record of an unfinished restore is not valid: ${path}. Nothing was changed. Keep this ` +
+      'home stopped, and do not delete a file with `.restore-old-` in its name, because it can ' +
+      'be the only copy.',
+  );
 }
 
 /** Call this before anything opens the database, because the files can be of two different times. */
@@ -84,8 +134,10 @@ export async function undo_unfinished_restore(database: string): Promise<void> {
     if (old !== null && !(await present(at(old))) && !(await present(at(target))))
       throw new Error(`The earlier copy of ${at(target)} is missing`);
   for (const { target, staged, old } of [...record.replacements].reverse()) {
-    if (old === null) await remove(at(target));
-    else if (await present(at(old))) {
+    if (old === null) {
+      // The staged copy is still there, so nothing replaced this one.
+      if (staged === null || !(await present(at(staged)))) await remove(at(target));
+    } else if (await present(at(old))) {
       // A rename between two links of one file does nothing and leaves both.
       if ((await present(at(target))) && (await same_file(at(target), at(old))))
         await fs.rm(at(old));
@@ -128,7 +180,6 @@ export async function replace_together(
   database: string,
   snapshot: string,
   staged: readonly StagedReplacement[],
-  marks: readonly string[],
   /** Runs before the first replacement, and `after` when every file is in place. */
   leave_marks: { before(): Promise<unknown>; after(): Promise<unknown> },
 ): Promise<void> {
@@ -143,7 +194,8 @@ export async function replace_together(
       old: (await present(item.target)) ? from_folder(sibling(item.target, 'old')) : null,
     });
   const created: string[] = [];
-  for (const mark of marks) if (!(await present(mark))) created.push(from_folder(mark));
+  for (const mark of restore_marks(resolve_path_sync(database)))
+    if (!(await present(mark))) created.push(from_folder(mark));
   atomic_write_json(path, { snapshot, replacements, created } satisfies UnfinishedRestore);
   try {
     await fsync_path(folder);

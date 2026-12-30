@@ -7,7 +7,6 @@ import {
   live_logins_work,
   mark_before_restore,
   mark_restored,
-  restored_mark,
 } from '../../connections/home_files.ts';
 import { memory_backup } from '../../memory/backup.ts';
 import type { ManagedFilesEvidence, ManagedRootName, RestoreOptions } from './contracts.ts';
@@ -133,7 +132,6 @@ async function restore_by_hand(
       destination,
       snapshot,
       [...logs, { target: destination, staged: database_copy }, ...folders],
-      [roots.connections, restored_mark(roots.connections), memory.load_copy_mark],
       {
         before: () => mark_before_restore(roots.connections),
         after: async () => {

@@ -111,8 +111,8 @@ be your home from now on.
 2. Stop this home, its own machine code and its timers. Run the command in the account that runs Regular Staff:
 
    ```sh
-   systemctl --user stop panels-db-backup.timer panels-maintenance.timer
-   systemctl --user stop panels-db-backup.service panels-maintenance.service panels-live.service
+   systemctl --user stop panels-db-backup.timer panels-maintenance.timer &&
+   systemctl --user stop panels-db-backup.service panels-maintenance.service panels-live.service &&
    "$HOME/Deployments/Panels/current/app/bin/panels-launcher" environment take-over-machines \
      --database "$HOME/Deployments/Panels/current/data/planner.db" \
      --live-stopped --yes

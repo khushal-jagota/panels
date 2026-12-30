@@ -321,6 +321,63 @@ test('a staged copy shrinks to the stopped database, and logins and the memory c
   expect(count()).toBe(0);
 }, 30_000);
 
+/** Risk: the paths of a damaged record choose what an undo removes. */
+async function a_wrong_record_changes_nothing(home: { path: string; restore(): Promise<void> }) {
+  const root = dirname(home.path);
+  const path = join(root, 'unfinished-restore.json');
+  const text = readFileSync(path, 'utf8');
+  const good = JSON.parse(text);
+  const outside = mkdtempSync(join(tmpdir(), 'panels-outside-'));
+  roots.push(outside);
+  writeFileSync(join(outside, 'note'), 'keep');
+  mkdirSync(join(root, 'files'));
+  writeFileSync(join(root, 'files/note'), 'keep');
+  const state = () =>
+    [root, outside].flatMap((folder) =>
+      readdirSync(folder, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name))
+        .sort()
+        .map((file) => [file, bytes(file)]),
+    );
+  const [item, ...others] = good.replacements.toReversed();
+  const change = (values: object) => ({
+    ...good,
+    replacements: [...others, { ...item, ...values }],
+  });
+  const away = join('..', basename(outside));
+  const wrong: unknown[] = [
+    null,
+    [],
+    {},
+    { ...good, snapshot: 7 },
+    { ...good, replacements: null },
+    { ...good, replacements: [] },
+    { ...good, replacements: [null] },
+    { ...good, replacements: [...good.replacements, item] },
+    { ...good, created: ['files'] },
+    { ...good, created: [away] },
+    change({ target: away, old: null }),
+    change({ target: outside, old: null }),
+    change({ target: '.', old: null }),
+    change({ target: 'backups', old: null }),
+    change({ target: item.target + '/../files', old: null }),
+    change({ staged: 'files' }),
+    change({ staged: item.staged + '/../files' }),
+    change({ staged: null }),
+    change({ old: 'files' }),
+    change({ old: undefined }),
+  ];
+  for (const body of ['', '{', ...wrong.map((value) => JSON.stringify(value))]) {
+    writeFileSync(path, body);
+    const before = state();
+    expect(() => refuse_unfinished_restore(home.path), body).toThrow('is not valid');
+    await expect(home.restore(), body).rejects.toThrow('is not valid');
+    expect(state(), body).toEqual(before);
+  }
+  writeFileSync(path, text);
+}
+
 /** Risk: a failure or a stop between two replacements leaves the files of two different times. */
 async function a_restore_by_hand_replaces_everything_or_nothing() {
   const { database } = home();
@@ -427,6 +484,8 @@ async function a_restore_by_hand_replaces_everything_or_nothing() {
       await promise;
       stop.restore();
       expect(() => refuse_unfinished_restore(stopped.path)).toThrow(stopped.snapshot);
+      if (step === all.steps() && retry === 'succeeds')
+        await a_wrong_record_changes_nothing(stopped);
       const image = join(stopped.snapshot, 'database.sqlite');
       if (retry === 'fails') truncateSync(image, statSync(image).size - 4096);
       if (retry === 'fails') await expect(stopped.restore()).rejects.toThrow('not verified');
