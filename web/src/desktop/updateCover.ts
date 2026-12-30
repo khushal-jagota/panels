@@ -39,7 +39,9 @@ export function desktopUpdateCover(native: DesktopUpdateView | undefined, error:
       return {
         phase: "failed", title: native.mac ? `The ${updateApp} did not update` : words.failed.title,
         lead: native.restored ? "Your work is safe. You can keep working in the previous version." : native.status?.attempt?.state === "failed" ? words.failed.not_restored ?? "" : "",
-        detail: native.detail, retry: native.retry ? words.failed.retry : undefined, continue: words.failed.continue,
+        detail: native.detail, retryUntil: native.retryUntil,
+        retry: native.retry || (native.retryUntil ?? 0) > Date.now() ? words.failed.retry : undefined,
+        continue: words.failed.continue,
       };
     case "unavailable":
       return {

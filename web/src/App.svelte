@@ -55,6 +55,7 @@
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
   import { updateRoute } from "./lib/updates/route";
   import { replacingScreens, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
+  import { RETRY_POLL_MS } from "../../desktop/src/updates/retry";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_DONE_HOLD_MS, UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
   import { movedServerCard, updateCard, updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
@@ -157,17 +158,19 @@
     if (setupOpen) void import("./components/homeSetup/HomeSetup.svelte").then(module => { HomeSetup = module.default; });
     else if (!homeSetup.isPending) document.documentElement.removeAttribute("data-office-opens");
   });
+  let updateClock = $state(mountedAt);
+  const waitingForRetry = $derived((updateSession.retryWait?.until ?? 0) > updateClock);
   const updates = createQuery(() => {
     // The status follows its revision: the server announces discovery, a new attempt, and an
     // attempt that another client started. While an update runs, or the page is paused, the
     // change signal can pause with the server, so the read polls until that ends.
     const pressed = $updateStarting !== null, paused = pausedForPolling;
+    const waiting = waitingForRetry;
     return { ...queries.updates(),
       refetchInterval: (query: {state: {data?: {body: import("./lib/updates/contracts").UpdateStatus}}}) =>
-        updateNeedsPolling(query.state.data?.body, pressed, paused) ? UPDATE_RECOVERY_POLL_MS : false,
+        waiting ? RETRY_POLL_MS : updateNeedsPolling(query.state.data?.body, pressed, paused) ? UPDATE_RECOVERY_POLL_MS : false,
       refetchIntervalInBackground: true, retry: false };
   });
-  let updateClock = $state(mountedAt);
   $effect(() => {
     const status = updates.data;
     updates.dataUpdatedAt;
@@ -190,6 +193,10 @@
     const cancelExpiry = expires !== null && expires > Date.now()
       ? atUpdateDeadline(expires, () => { updateClock = Date.now(); }) : undefined;
     return () => { cancelDeadline?.(); cancelExpiry?.(); cancelHandBack?.(); };
+  });
+  $effect(() => {
+    const until = updateSession.retryWait?.until;
+    if (until && waitingForRetry) return atUpdateDeadline(until, () => { updateClock = Date.now(); });
   });
   const cover = $derived(updateCoverView({
     status: updates.data, connection: $connectionStatus, starting: $updateStarting !== null,
@@ -218,7 +225,9 @@
     const success = desktopResult === undefined ? previous.success :
       updateSuccess(status, previous.success, observedAttempt, Date.now(), !!view || coverOnScreen, desktopResult);
     const continued = status && status.attempt?.attempt_id !== previous.continued ? null : previous.continued;
-    const next = { progress, observedAttempt, success, continued };
+    const retryWait = view?.retryUntil !== undefined && status?.attempt
+      ? { attempt: status.attempt.attempt_id, until: view.retryUntil } : undefined;
+    const next = { progress, observedAttempt, success, continued, retryWait };
     if (JSON.stringify(next) !== JSON.stringify(previous)) updateSession = next;
     if (view) {
       coverOnScreen = true;

@@ -77,10 +77,11 @@
         </div>
         {#if view.retry || view.continue}
           <div class="actions">
-            {#if view.retry}<Button variant="secondary" class="button--main" onclick={onretry}>{view.retry}</Button>{/if}
+            {#if view.retry}<Button variant="secondary" class="button--main" disabled={!!view.retryUntil} onclick={onretry}>{view.retry}</Button>{/if}
             {#if view.continue}<Button variant="primary" class="button--main" onclick={oncontinue}>{view.continue}</Button>{/if}
           </div>
         {/if}
+        {#if view.retry && view.retryUntil}<p class="reason" role="status">Try again is ready in a moment.</p>{/if}
         {#if error && view.phase === "failed"}<p class="reason" role="alert">{error}</p>{/if}
       </div></div>
     </div>
