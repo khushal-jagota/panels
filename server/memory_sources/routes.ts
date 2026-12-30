@@ -51,6 +51,18 @@ export function create_memory_source_routes(
         return sources.calendars(request.params.account_id);
       },
     );
+    app.get<{ Params: { key: string } }>('/memory/sources/:key/archive', async (request) => {
+      only_the_user(request);
+      return sources.archive(request.params.key);
+    });
+    app.post<{ Params: { key: string }; Body: { action: 'archive' | 'restore' } }>(
+      '/memory/sources/:key/archive',
+      { schema: { body: one({ action: { enum: ['archive', 'restore'] } }) } },
+      async (request) => {
+        only_the_user(request);
+        return sources.archive(request.params.key, request.body.action);
+      },
+    );
     app.patch('/memory/sources', { schema: { body: CHANGE_SCHEMA } }, async (request) => {
       only_the_user(request);
       await sources.change(request.body as MemorySourcesChange);

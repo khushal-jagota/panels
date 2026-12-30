@@ -117,6 +117,7 @@ async function run(request: ScriptedRequest): Promise<unknown> {
       kind: 'TurnEnded',
       values: {
         ending: args.ending ?? 'completed',
+        account_history_refused: args.account_history_refused,
         error_summary: args.error_summary ?? null,
         standard_error_tail: null,
       },

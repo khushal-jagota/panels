@@ -337,7 +337,7 @@ function refused_model(
   return model === null
     ? null
     : host.options.delivery_model_refusal(
-        backend_key,
+        choice?.backend_key ?? waiting?.backend_key ?? backend_key,
         model,
         conversation_id,
         choice?.account_id ?? waiting?.account_id ?? undefined,

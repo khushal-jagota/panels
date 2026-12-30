@@ -746,12 +746,15 @@ export class TurnEndedEventPayload {
   readonly saved_session_missing: boolean;
   /** Only a new sign-in at the home helps. */
   readonly sign_in_needed: boolean;
+  /** Keep the failed turn in the record. The chat shows its handover instead. */
+  declare readonly account_handover?: true;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
     automatic_compaction_result?: AutomaticCompactionResult | null;
     saved_session_missing?: boolean;
     sign_in_needed?: boolean;
+    account_handover?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
@@ -759,6 +762,7 @@ export class TurnEndedEventPayload {
       values.automatic_compaction_result === undefined ? null : values.automatic_compaction_result;
     this.saved_session_missing = values.saved_session_missing ?? false;
     this.sign_in_needed = values.sign_in_needed ?? false;
+    if (values.account_handover) this.account_handover = true;
   }
 }
 
