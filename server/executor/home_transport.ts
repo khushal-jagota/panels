@@ -132,12 +132,12 @@ export class HomeExecutor {
       application_revision: this.application_revision,
     });
     const folder = new MemoryFolder(options.db_path);
-    this.runs = new MachineRuns(
-      database,
-      this.presence,
-      this.mailbox,
-      () => folder.read_choices()?.enabled === true,
-    );
+    this.runs = new MachineRuns(database, this.presence, this.mailbox, () => {
+      const choices = folder.read_choices();
+      if (choices !== null && typeof choices.enabled !== 'boolean')
+        throw Error('Invalid memory choice');
+      return choices?.enabled === true;
+    });
     const staging = new FileStaging(options.db_path, this.machine_id);
     this.inbox = new MachineInbox(new InboxStore(database, staging), clock, this.runs);
     this.catalog = new HomeCatalogRelay(database, this.runs, this.presence, this.mailbox);

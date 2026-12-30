@@ -470,7 +470,7 @@ export class HomeExecutorRegistry {
         "Update the Ticket's machine code. It cannot bring the moved Ticket's files.",
       );
     await endpoint.mailbox.put_command_run(
-      { ...request, memory_enabled: endpoint.runs.memory_enabled() },
+      { ...request, ...endpoint.runs.memory_choice() },
       options,
     );
   }
