@@ -35,9 +35,8 @@
 </div>
 
 <style>
-  .settings-page { max-width:var(--page-measure); margin:0 auto; padding:var(--page-top) 0 var(--space-page-tail); animation:settings-page-in var(--motion-base) var(--motion-ease); }
+  .settings-page { max-width:var(--page-measure); margin:0 auto; padding:var(--page-top) 0 var(--space-page-tail); }
   .settings-page:focus { outline:0; }
-  @keyframes settings-page-in { from { opacity:0; transform:translateY(var(--space-1)); } to { opacity:1; transform:none; } }
   .settings-page-head { margin-bottom:var(--page-body-gap); }
   .settings-page-title-row { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); min-height:34px; }
   .settings-page-title-row h1 { margin:0; min-width:0; font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); line-height:1.25; color:var(--tone-strong); }
