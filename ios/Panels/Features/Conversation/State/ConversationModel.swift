@@ -110,7 +110,7 @@ struct ConversationTailWaits {
         outgoing = []; retryAliases = [:]; settledSequences = [:]; newestPageStart = nil
         outgoingAttachments = [:]
         backendKey = nil; pickedAccountID = nil; selectedModel = nil; reasoningEffort = nil
-        runningModel = nil; runningEffort = nil; runningAccountID = nil
+        runningModel = nil; runningEffort = nil; runningAccountID = nil; runningProgram = nil
         syncOutbox()
     }
 
@@ -826,6 +826,7 @@ struct ConversationTailWaits {
     /// The account shown in the composer. A refresh must keep a choice that has not run yet.
     private var pickedAccountID: String?
     private(set) var runningAccountID: String?
+    private(set) var runningProgram: String?
     var accountID: String? { pickedAccountID ?? runningAccountID }
     var switchingAccount: Bool { conversationID != nil && accountID != runningAccountID }
     func canSwitchAccount(in drivers: DriverCatalog?) -> Bool {
@@ -1085,12 +1086,13 @@ struct ConversationTailWaits {
         }
         readThroughSequence = max(readThroughSequence, configuration.ownerReadThroughSequence ?? 0)
         hasUnread = (status?.rest.latestOwnerMessageSequence ?? 0) > readThroughSequence
-        if backendKey == nil || (selectedModel == runningModel && reasoningEffort == runningEffort) {
+        if backendKey == nil || (!switchingAccount && selectedModel == runningModel && reasoningEffort == runningEffort) {
             backendKey = configuration.backendKey
             selectedModel = configuration.model
             reasoningEffort = configuration.reasoningEffort
         }
         if !switchingAccount || pickedAccountID == configuration.accountId { pickedAccountID = nil }
+        runningProgram = configuration.backendKey
         runningAccountID = configuration.accountId
         runningModel = configuration.model
         runningEffort = configuration.reasoningEffort

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SourceArchive from "./SourceArchive.svelte";
   import type { MemoryLink } from "../../../../server/memory_sources/contracts";
   import { changeSources, COULD_NOT_READ, KIND_LABEL } from "../../lib/memory/sources";
   import { errorMessage } from "../../lib/ui";
@@ -43,7 +44,8 @@
   {/snippet}
 </SettingsRow>
 {#each links as item (item.link_id)}
-  <SettingsRow label={short(item.url)} description={item.unreadable ? `${KIND_LABEL[item.kind]}. ${COULD_NOT_READ}` : KIND_LABEL[item.kind]} lead={link} rowId={`memory:link:${item.link_id}`} error={error?.at === item.link_id ? error.text : null}>
+  <SettingsRow label={short(item.url)} lead={link} rowId={`memory:link:${item.link_id}`} error={error?.at === item.link_id ? error.text : null}>
+    {#snippet description()}{KIND_LABEL[item.kind]}.{item.unreadable ? ` ${COULD_NOT_READ}` : ""} <SourceArchive source={`link-${item.link_id}`} name={short(item.url)} />{/snippet}
     {#snippet control()}<Button variant="ghost" aria-label={`Remove ${short(item.url)}`} disabled={busy !== null} onclick={() => void change(item.link_id, { remove_link: item.link_id })}>Remove</Button>{/snippet}
   </SettingsRow>
 {/each}

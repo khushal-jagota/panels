@@ -372,7 +372,7 @@ export class ServerServices {
     );
     const context: ConversationCompositionContext = {
       ...before_record,
-      record: areas.getRuntime(),
+      record: { ...areas.getRuntime(), readers: this.readers },
     };
     return { context, integrity_issues };
   }

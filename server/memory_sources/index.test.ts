@@ -23,7 +23,7 @@ const START = Date.parse('2026-12-24T12:00:00Z') / 1000;
 type Answers = (tool: string | null, input: Record<string, unknown>) => unknown;
 const TOOLS = [
   ...['list_calls', 'list_contacts', 'list_conversations', 'list_messages'],
-  ...['list_phone_numbers', 'user_lookup_me'],
+  ...['list_phone_numbers', 'user_lookup_me', 'list_meetings'],
 ].map((name) => ({ name, description: name, operationType: 'read', inputSchema: {} }));
 /** Answers as the connector does. */
 function invented_connector(answers: Answers) {
@@ -207,7 +207,9 @@ async function check_calendars() {
   const holiday = 'en.uk#holiday@group.v.calendar.google.com';
   const shared = { id: 'team@northwind.example', summary: 'Team' };
   const items = [{ id: holiday, summary: 'Holidays' }];
-  const { sources, connect, wait } = home((_, { endpoint, query }) => {
+  let still_learns: OutsideSource['still_learns'];
+  const { sources, connect, wait } = home((tool, { endpoint, query }) => {
+    if (tool === 'list_meetings') return { meetings: [] };
     if (endpoint !== '/users/me/calendarList') throw new Error('Unexpected request');
     const page = (query as Record<string, string>).pageToken
       ? { items }
@@ -224,12 +226,28 @@ async function check_calendars() {
   const { account_id } = account;
   await sources.change({ account_id, learns: true });
   let failure: number | null = null;
+  let denied = true;
+  const archived = new Set<string>();
   const read: string[][] = [];
   sources.start(() => ({
+    archive: {
+      hidden: (id) => archived.has(id),
+      list: async () =>
+        [...new Set(['default', ...read.map((row) => row[0]!)])].map((id) => ({
+          id,
+          archived: archived.has(id),
+        })),
+      change: async (id, hide) => {
+        if (hide) archived.add(id);
+        else archived.delete(id);
+      },
+    },
     time_zone: 'UTC',
-    read: async ({ id, from }) => {
+    read: async ({ id, from, still_learns: asks }) => {
+      still_learns = asks;
       if ('options' in from) {
         read.push([id, ...from.options]);
+        if (from.summary_id && denied) return 'access_denied' as const;
         if (failure && from.options.includes(holiday)) throw new ServiceRefused('refused', failure);
       }
     },
@@ -252,6 +270,9 @@ async function check_calendars() {
   const list = () => app.inject({ method: 'GET', url: `${url}/${account_id}/calendars` });
   const pick = (calendars: string[] | 'all') =>
     app.inject({ method: 'PATCH', url, payload: { account_id, calendars } });
+  const archive = (action: string) =>
+    app.inject({ method: 'POST', url: `${url}/${account_id}/archive`, payload: { action } });
+  expect((await archive('archive')).body).toContain('Only the User');
   expect((await list()).body).toContain('Only the User');
   expect((await pick([holiday])).body).toContain('Only the User');
   principal = OWNER;
@@ -264,7 +285,6 @@ async function check_calendars() {
   await wait(5);
   expect(read.slice(5)).toEqual([read[1]]);
   expect((await pick('all')).json().accounts[0].calendars).toBe('all');
-  await app.close();
   await wait(5);
   expect(read.slice(6)).toEqual(read.slice(2, 5));
   failure = 404;
@@ -283,6 +303,43 @@ async function check_calendars() {
   await sources.change({ account_id, learns: false });
   await wait(5);
   expect(read).toHaveLength(19);
+  await sources.change({ account_id, learns: true });
+  await pick([holiday]);
+  expect((await archive('archive')).json()).toEqual({ active: 0, archived: 3 });
+  expect(archived.has('default')).toBe(false);
+  expect(sources.view().accounts[0]!.learns).toBe(false);
+  await expect(sources.change({ account_id, learns: true })).rejects.toThrow('Restore');
+  expect((await archive('restore')).json()).toEqual({ active: 3, archived: 0 });
+  const recorder = await connect('fireflies', 'Quartz');
+  await sources.change({ account_id: recorder.account_id, learns: true });
+  const previous = source_id('fireflies', 'Quartz');
+  read.push([previous]);
+  await wait(1);
+  const full = read.at(-1)!;
+  expect(full[0]).not.toBe(previous);
+  expect(full.slice(full.indexOf('--transcript'), full.indexOf('--transcript') + 2)).toEqual([
+    '--transcript',
+    'full',
+  ]);
+  const shown = () => sources.view().accounts.find((a) => a.account_id === recorder.account_id);
+  expect(shown()?.summary_fallback).toBe('access_denied');
+  denied = false;
+  await wait(60);
+  expect(shown()?.summary_fallback).toBeUndefined();
+  expect(still_learns!()).toBe(true);
+  expect(await sources.archive(recorder.account_id, 'archive')).toEqual({ active: 0, archived: 2 });
+  expect(still_learns!()).toBe(false);
+  // Without a new meeting, an earlier one can still wait to be filed.
+  still_learns = undefined;
+  const { account_id: notes } = await connect('circleback', 'Quartz');
+  await sources.change({ account_id: notes, learns: true });
+  await wait(1);
+  expect(still_learns!()).toBe(true);
+  await sources.change({ account_id: notes, learns: false });
+  expect(still_learns!()).toBe(false);
+  expect(archived.has(previous)).toBe(true);
+  expect(sources.view().accounts[0]!.learns).toBe(false);
+  await app.close();
   await sources.close();
 }
 

@@ -29,7 +29,14 @@ import { initialize_notifications } from '../notifications/data.ts';
 import { NotificationLoop } from '../notifications/runtime.ts';
 import { owner_send_outcome, run_owner_send } from '../message_delivery/owner_sends.ts';
 import { delivery_fate_json } from '../conversation/http.ts';
-import { MessageToOwnerEventPayload } from '../conversation/events.ts';
+import {
+  AgentMessageEventPayload,
+  PromptEventPayload,
+  ToolCallStartedEventPayload,
+  ToolCallFinishedEventPayload,
+  MessageToOwnerEventPayload,
+} from '../conversation/events.ts';
+import { read_page } from '../conversation/views/data/storage.ts';
 import { read_conversation_state, read_unread_messages } from '../conversation/reads.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import { buildClock, type Clock } from '../core/clock.ts';
@@ -1610,6 +1617,158 @@ test('the Chief door makes each app body whole against what runs', async () => {
     expect(started()?.account_id).toBe(saved.employee_backend);
     await expect(send('removed', change)).rejects.toThrow('was removed');
     expect(f.database.read((sql) => read_chief_settings(sql).launch_defaults)).toEqual(saved);
+    // A program change needs a new session, even on the way back. Account-only changes resume.
+    const another = { backend_key: 'claude' as never, account_id: 'claude', model: 'other' };
+    await expect(send('unavailable program', another)).rejects.toThrow('not signed in');
+    f.database.write((tx) =>
+      seed_card(
+        tx,
+        machine,
+        another.backend_key,
+        { installed: true, identity: { status: 'authenticated' }, available_models: [] },
+        new Date(),
+        another.account_id,
+      ),
+    );
+    const user = (text: string) =>
+      new PromptEventPayload({
+        sender: OWNER,
+        mode: 'queue',
+        sender_label: 'User',
+        content: text_message_content(text),
+      });
+    f.store.append_events('chief-conversation', [
+      user('Use the blue draft for Friday.'),
+      new ToolCallStartedEventPayload({
+        title: 'Count rows',
+        tool_call_id: 'count',
+        tool_kind: 'execute',
+        detail: 'private tool input',
+      }),
+      new ToolCallFinishedEventPayload({
+        tool_call_id: 'count',
+        tool_call_status: 'completed',
+        detail: 'Checked an archive row. '.repeat(400) + '27 rows',
+      }),
+      user('Correction: use the green draft instead.'),
+      user('Decision: keep all columns.'),
+      ...Array.from(
+        { length: 80 },
+        () =>
+          new AgentMessageEventPayload({
+            content: text_message_content('Long reply. '.repeat(100)),
+          }),
+      ),
+      new AgentMessageEventPayload({
+        content: [
+          ...text_message_content('Introduction finished. Appendix half written.'),
+          new MessageFile({
+            file_name: 'Draft.csv',
+            media_type: 'text/csv',
+            stored_file_id: 'draft',
+            byte_count: 123,
+          }),
+        ],
+      }),
+    ]);
+    await send('stay until finished', {});
+    await send('continue the report', another);
+    expect(started()?.backend_key).toBe(saved.employee_backend);
+    await f.children.at(-1)!.finish();
+    await f.core.wait_until_quiescent();
+    expect(started()).toMatchObject(another);
+    const fresh = await f.children.at(-1)!.inspect();
+    expect(fresh.calls.find((call) => call.command === 'start')?.arguments).toMatchObject({
+      vendor_session_cursor: null,
+    });
+    const context = fresh.delivered_text.join('');
+    expect(context).toContain('stay until finished');
+    expect(context).toContain('Use the blue draft for Friday.');
+    expect(context).toContain('Correction: use the green draft instead.');
+    expect(context).toContain('Decision: keep all columns.');
+    expect(context).toContain('Appendix half written.');
+    expect(context).toContain(
+      'Draft.csv](/api/conversation/conversations/chief-conversation/files/draft)',
+    );
+    expect(context).toContain('27 rows');
+    expect(context).not.toContain('zstd');
+    expect(context).not.toContain('private tool input');
+    expect(context).toContain('staff api GET');
+    expect(context.length).toBeLessThan(68000);
+    expect(fresh.delivered_text.join('')).toContain('continue the report');
+    const second = f.database.write((tx) =>
+      add_account(tx, { program: another.backend_key, name: 'Second', now: 1 }),
+    );
+    f.database.write((tx) =>
+      seed_card(
+        tx,
+        machine,
+        another.backend_key,
+        { installed: true, identity: { status: 'authenticated' }, available_models: [] },
+        new Date(),
+        second.account_id,
+      ),
+    );
+    await f.children.at(-1)!.finish();
+    await f.core.wait_until_quiescent();
+    await send('check the final section', { account_id: second.account_id });
+    await f.children.at(-1)!.finish({ ending: 'failed', account_history_refused: true });
+    await f.core.wait_until_quiescent();
+    const fallback = await f.children.at(-1)!.inspect();
+    expect(fallback.calls.find((call) => call.command === 'start')?.arguments).toMatchObject({
+      vendor_session_cursor: null,
+    });
+    expect(fallback.delivered_text.join('')).toContain('check the final section');
+    expect(started()?.account_id).toBe(second.account_id);
+    await f.children.at(-1)!.finish();
+    await f.core.wait_until_quiescent();
+    await send('return to the report', { ...same, account_id: saved.employee_backend });
+    expect(started()?.backend_key).toBe(saved.employee_backend);
+    const back = await f.children.at(-1)!.inspect();
+    expect(back.delivered_text.join('')).toContain('continue the report');
+    expect(back.calls.find((call) => call.command === 'start')?.arguments).toMatchObject({
+      vendor_session_cursor: null,
+    });
+    await f.children.at(-1)!.finish();
+    await f.core.wait_until_quiescent();
+    // The chosen Codex account rejects the transfer. Preserve the message and the reason
+    // if the one fresh attempt fails. Check the same timeline that both apps read.
+    const extra = f.database.write((tx) =>
+      add_account(tx, { program: saved.employee_backend, name: 'Report', now: 1 }),
+    );
+    sign_in(extra.account_id);
+    const before = f.store.read_conversation('chief-conversation')!.latest_sequence;
+    await send('finish the totals', { account_id: extra.account_id });
+    const transfers = f.children.length;
+    await f.children.at(-1)!.finish({
+      ending: 'failed',
+      account_history_refused: true,
+      error_summary: 'Refused saved chat',
+    });
+    await f.core.wait_until_quiescent();
+    const continued = await f.children.at(-1)!.inspect();
+    expect(continued.delivered_text.join('')).toContain('check the final section');
+    expect(continued.delivered_text.join('').match(/finish the totals/g)).toHaveLength(1);
+    expect(started()?.account_id).toBe(extra.account_id);
+    await f.children
+      .at(-1)!
+      .finish({ ending: 'failed', error_summary: 'Report service unavailable' });
+    await f.core.wait_until_quiescent();
+    expect(f.children).toHaveLength(transfers + 1);
+    const record = f.store
+      .read_events_after('chief-conversation', before)
+      .map((row) => row.payload);
+    expect(record.filter((p) => p.kind === 'prompt' && p.sender?.kind === 'owner')).toHaveLength(1);
+    expect(record.filter((p) => p.kind === 'turn_ended')).toHaveLength(2);
+    for (const lens of ['full', 'focus'] as const) {
+      const page = f.database.read((sql) => read_page(sql, 'chief-conversation', lens));
+      const shown = JSON.stringify(page.items);
+      expect(shown).toContain('Report service unavailable');
+      expect(shown).toContain('finish the totals');
+      expect(shown).not.toContain('Refused saved chat');
+      expect(shown).not.toContain('Continue the last unanswered');
+      expect(shown.match(/Continuing from a written summary/g)).toHaveLength(2);
+    }
     // While a turn runs, a model change waits. An effort-only change behind it keeps that model.
     await send('busy', {});
     await send('web model', {
