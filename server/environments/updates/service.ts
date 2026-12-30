@@ -530,10 +530,8 @@ export class UpdateService {
     const refused = this.discovery === 'check_unavailable' ? this.refused_release : null;
     if (refused !== null && available === null && (state === 'up_to_date' || state === 'failed'))
       detail = detail === null ? refused : `${detail} ${refused}`;
-    const interrupted =
-      state === 'available' && interruption.stops_agents ? interruption.agents : [];
-    if (interrupted.length)
-      detail = `The update interrupts this work, and Regular Staff resumes it afterwards: ${interrupted.join(', ')}.`;
+    if (state === 'available' && interruption.agents.length)
+      detail = `Work continues during the update for ${interruption.agents.join(', ')}.`;
     return {
       writes_admitted: this.options.write_admission?.writes_admitted ?? true,
       write_pause_reason: this.options.write_admission?.reason ?? null,
