@@ -65,6 +65,11 @@ if '--workspace' in args:
             name=method[0].upper()+method[1:]+typ
             result=result.replace(local[0],'').replace('extension APIClient.'+typ+' {','extension '+name+' {').replace(typ+'(',name+'(')
             result+='\n'+local[0].strip().replace('struct '+typ,'struct '+name)+'\n'
+        # Restore the dynamic keyed edit when synthesis discarded encode(to:).
+        # The field names still come from the selected version's CodingKeys.
+        if "extension SaveSkillEdit {" in result:
+            result=result.replace('public func _embeddedJSONValue() throws -> EmbeddedJSONValue { .object([:]) }',
+                'public func _embeddedJSONValue() throws -> EmbeddedJSONValue { .object([key.rawValue: .string(text), CodingKeys.editedFrom.rawValue: .object([key.rawValue: .string(editedFrom)])]) }',1)
         # Several functions can each have a different local Response.
         # Move those declarations to the enclosing type in source order.
         # Keep each generated decoder with its own local schema.

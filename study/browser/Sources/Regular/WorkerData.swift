@@ -3,7 +3,6 @@ import SwiftUI
 import Foundation
 
 
-extension View {func navigationDemand(_ key:String,selected:ViewOwner)->Self{self}}
 @Observable final class WorkerSample {
     static let shared=WorkerSample()
     nonisolated static let workflow:TicketWorkerType = {

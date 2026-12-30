@@ -43,7 +43,6 @@ func sampleReviewRun() throws -> Data {
     let content=[["piece":"text","text":words]]+pictures
     return try JSONSerialization.data(withJSONObject:["ownerReadThroughSequence":0,"messages":[["sequence":1,"content":content] as [String:Any]]] as [String:Any])
 }
-struct UnsentAttempt { enum Status {case failed}; var state:Status }
 
 @MainActor extension ResourceOwner {
     func handle(_ key:ResourceRegistration<ReviewQueueResponse>)->ResourceHandle<ReviewQueueResponse> {

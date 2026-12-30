@@ -53,6 +53,13 @@ extension APIClient {
             let record=WorkerTypeRecord(raw:.object(fields))
             SettingsResources.saved[record.raw["label"].text]=record
             payload=try JSONEncoder().encode(record)
+        } else if url.path.hasPrefix("/api/skills/"), request.httpMethod=="PATCH", let data=request.httpBody {
+            try await StaffData.shared.editSkill(path:url.path,data:data)
+        } else if url.path=="/api/notifications/preferences/studio/review", request.httpMethod=="PUT", let data=request.httpBody {
+            payload=try await StaffData.shared.updatePreference(data:data)
+        } else if ["/api/dangerous-mode","/api/connections/dangerous-mode"].contains(url.path), request.httpMethod=="PUT", let data=request.httpBody {
+            // The change lives only in this sample's in-memory resource.
+            payload=try JSONEncoder().encode(JSONDecoder().decode(SettingsDangerousMode.self,from:data))
         } else if url.path=="/api/agent-access/asks-first" {
             payload=Data(#"{"asks_first":true,"version":"local"}"#.utf8)
         } else if ["/api/conversation/conversations/demo/files/page_1_0","/api/conversation/conversations/demo/files/page_18_0"].contains(url.path) {

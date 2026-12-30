@@ -44,7 +44,4 @@ extension EmployeeConfiguration {
     func handle(_ key:ResourceRegistration<SettingsSkills>) -> ResourceHandle<SettingsSkills> {
         .init(value:.init(skills:StaffData.shared.skills))
     }
-    func handle(_ key:ResourceRegistration<SettingsNotifications>) -> ResourceHandle<SettingsNotifications> {
-        .init(value:StaffData.shared.preferences)
-    }
 }

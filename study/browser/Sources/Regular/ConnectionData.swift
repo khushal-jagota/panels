@@ -12,7 +12,6 @@ struct OfflineSession {
 }
 extension EnvironmentValues {var webAuthenticationSession:OfflineSession {.init()}}
 extension Resources {
-    @MainActor func handle(_ key:ResourceRegistration<SettingsDangerousMode>)->ResourceHandle<SettingsDangerousMode>{.init(value:.init(enabled:StaffData.shared.connections))}
     func handle(_ key:ResourceRegistration<ConnectionKeys>)->ResourceHandle<ConnectionKeys>{.init(value:.init(credentials:[]))}
 }
 extension APIClient {

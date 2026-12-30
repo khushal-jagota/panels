@@ -26,8 +26,6 @@ extension ActiveTickets {
     }
 }
 func AfterSidebarClose<C:View>(@ViewBuilder _ content:()->C)->C {content()}
-extension APIClient {
-}
 extension ReviewSavedWork {
     static let sample=ReviewSavedWork()
 }
@@ -47,9 +45,6 @@ extension String {
     }
 }
 extension Font.TextStyle {static var title1:Self {.title}}
-extension AvatarCatalog {
-    static func shuffled(for owner:AvatarOwner,from avatar:Avatar,colour:String,in response:AvatarsResponse)->Avatar? {Avatar(character:AvatarCatalog.charactersShown.randomElement() ?? avatar.character,eyes:avatar.eyes)}
-}
 extension UIPasteboard {
     var url:URL? { get {string.flatMap {URL(string:$0)}} set {string=newValue?.absoluteString} }
 }
@@ -57,9 +52,6 @@ enum ContextShape {case contextMenuPreview}
 extension View {
     func contentShape<S:Shape>(_ kind:ContextShape,_ shape:S)->Self {self}
     func listRowSeparatorTint(_ color:Color)->Self {self}
-}
-extension APIClient {
-    func deleteTicketAfterQuestion(_ id:String,title:String)async->Bool {false}
 }
 extension UIImage {init?(systemName:String) {self.init(local:systemName)}}
 extension ResourceOwner {
