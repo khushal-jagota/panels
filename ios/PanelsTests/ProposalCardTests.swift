@@ -200,7 +200,8 @@ final class ProposalCardTests: XCTestCase {
             for _ in 0..<200 where KeptAnswers.shared.summary(scope).text != text { try await Task.sleep(for: .milliseconds(25)) }
             XCTAssertEqual(KeptAnswers.shared.summary(scope).text, text)
         }
-        try await open("addEventListener('load', () => setTimeout(() => card.click(), 50));", until: "Answers in “Page”:\n- Layout: Cards")
+        // The page marks its button itself, before our script hears the press.
+        try await open("card.onclick = () => card.setAttribute('aria-pressed', 'true'); addEventListener('load', () => setTimeout(() => card.click(), 50));", until: "Answers in “Page”:\n- Layout: Cards")
         // The page hears its kept answer as a change. It writes later, because the kept answers fill each field in turn.
         try await open("card.addEventListener('change', () => setTimeout(() => document.querySelector('input').setAttribute('value', card.getAttribute('aria-pressed'))));",
                        until: "Answers in “Page”:\n- Layout: Cards\n- Seen: true")
