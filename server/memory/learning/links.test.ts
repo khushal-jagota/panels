@@ -414,3 +414,102 @@ test('falls back to a connected account on login wall and enriches batch points 
   expect(enriched.points[0]).toContain('Connected account read this private page.');
   expect(html_to_plain_text('<p>One &mdash; two</p><script>bad()</script>')).toBe('One — two');
 });
+
+test('reads a single X post from public embed syndication with fallback to oEmbed and thread notice', async () => {
+  let mode: 'syndication' | 'oembed' | 'missing' = 'syndication';
+  const { port, options } = await stand_in_server((req, res) => {
+    if (req.url?.startsWith('/tweet-result')) {
+      if (mode === 'syndication') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            text: 'Short preview',
+            note_tweet: {
+              note_tweet_results: {
+                result: {
+                  text: 'Slideshow ad tip: open with a stark before/after card on slide one.',
+                },
+              },
+            },
+            created_at: '2026-12-10T10:00:00.000Z',
+            user: { name: 'Riya Shah', screen_name: 'riyashah' },
+            quoted_tweet: {
+              text: 'Keep slide captions under seven words.',
+              user: { screen_name: 'adlab' },
+            },
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end('not found');
+      return;
+    }
+    if (req.url?.startsWith('/oembed')) {
+      if (mode === 'oembed') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            author_name: 'Riya Shah',
+            author_url: 'https://twitter.com/riyashah',
+            url: 'https://twitter.com/riyashah/status/1900000000000000001',
+            html: '<blockquote class="twitter-tweet"><p>Fallback oEmbed post text about slideshow ads.</p>&mdash; Riya Shah (@riyashah)</blockquote>',
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end('missing');
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  const x_opts: LinkFetchOptions = {
+    ...options,
+    service_bases: {
+      x_syndication: `http://syn.example.test:${port}`,
+      x_oembed: `http://pub.example.test:${port}`,
+    },
+  };
+
+  const primary = await fetch_link('https://x.com/riyashah/status/1900000000000000001', x_opts);
+  expect(primary).toMatchObject({
+    status: 'fetched',
+    kind: 'x_post',
+    author: 'Riya Shah (@riyashah)',
+    published: '2026-12-10T10:00:00.000Z',
+    site: 'X',
+    notice: 'the rest of the thread is not read',
+  });
+  if (primary.status === 'fetched') {
+    expect(primary.text).toContain('stark before/after card on slide one');
+    expect(primary.text).toContain('Quoted post (@adlab):');
+    expect(primary.raw?.ext).toBe('.json');
+    expect(primary.raw?.safe).toBe(true);
+  }
+
+  mode = 'oembed';
+  const fallback = await fetch_link(
+    'https://twitter.com/riyashah/status/1900000000000000001',
+    x_opts,
+  );
+  expect(fallback).toMatchObject({
+    status: 'fetched',
+    kind: 'x_post',
+    author: 'Riya Shah (@riyashah)',
+    notice: 'the rest of the thread is not read',
+  });
+  if (fallback.status === 'fetched') {
+    expect(fallback.text).toContain('Fallback oEmbed post text about slideshow ads.');
+  }
+
+  mode = 'missing';
+  const missing = await fetch_link('https://x.com/riyashah/status/1900000000000000002', x_opts);
+  expect(missing).toEqual({
+    status: 'fetch_failed',
+    url: 'https://x.com/riyashah/status/1900000000000000002',
+    reason: 'not found',
+  });
+});
