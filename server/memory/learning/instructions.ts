@@ -13,6 +13,10 @@ export const LINKS_FOLDER = 'taste/links/';
 export const stage_folder = (stage_id: string) =>
   stage_id.replace(/^needs_/, '').replaceAll('_', '-');
 export const type_folder = (worker_type: string) => worker_type.replaceAll('_', '-');
+export const stage_address = (worker_type: string, stage: string) =>
+  `guidance/${type_folder(worker_type)}/${stage_folder(stage)}`;
+export const evidence_address = (worker_type: string, stage: string) =>
+  stage_address(worker_type, stage) + '/evidence';
 export const guided_stages = ({ stages }: WorkerTypeDefinition) =>
   stages.filter((stage) => !stage.is_terminal && stage.ownership_mode !== 'command');
 
