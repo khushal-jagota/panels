@@ -33,5 +33,3 @@ export function pageLoads(page: HTMLElement, conversation = false): boolean {
   }
   return !!page.querySelector(".skeleton-region--fill[aria-busy='true'], [data-review-loaded='false']");
 }
-export const pageEnters = (page: HTMLElement) => page.getAnimations({ subtree: true }).some((animation) => animation.playState === "running"
-  && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
