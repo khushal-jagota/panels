@@ -49,6 +49,8 @@ export class OwnProgramAtHome implements PageSignIn {
   private readonly may_renew: () => boolean;
   private readonly folder: string;
   private attempt: Attempt | null = null;
+  /** One start at a time, so that each one ends the attempt before it. */
+  private starting: Promise<unknown> = Promise.resolve();
   private token: HomeProgramToken | null = null;
   private asking: Promise<HomeProgramToken> | null = null;
   private failing: { readonly since_ms: number; readonly again_at_ms: number } | null = null;
@@ -92,7 +94,12 @@ export class OwnProgramAtHome implements PageSignIn {
     return { kind: 'address', company, page: null, pays: 'plan', ends_at: null, problem };
   }
   /** Gives the address that the person opens. The old sign-in stays until the new one is complete. */
-  async start(): Promise<string> {
+  start(): Promise<string> {
+    const started = this.starting.then(() => this.open_attempt());
+    this.starting = started.catch(() => {});
+    return started;
+  }
+  private async open_attempt(): Promise<string> {
     // An earlier check can have seen the version before an update.
     await this.checking;
     const problem = await this.check_program();
@@ -195,8 +202,11 @@ export class OwnProgramAtHome implements PageSignIn {
     const saved = this.read();
     if (saved === null || saved.ended) throw this.needed();
     if (this.now_ms() - this.failing.since_ms >= GIVE_UP_MS && (await this.openai.answers())) {
-      await this.save({ ...saved, ended: true });
-      throw this.needed();
+      // A new sign-in or a sign-out while OpenAI answers takes `failing` away.
+      await this.alone(async () => {
+        if (this.failing !== null) await this.save({ ...saved, ended: true });
+      });
+      if (this.view().state !== 'signed_in') throw this.needed();
     }
     throw new PlannerError('retry_later', `${this.agent.label} cannot renew its sign-in now.`);
   }
@@ -220,7 +230,6 @@ export class OwnProgramAtHome implements PageSignIn {
       await sleep(250);
       session = engine.read();
     }
-    if (this.attempt?.engine === engine) this.attempt = null;
     try {
       if (session?.state !== 'confirmed')
         throw refused('ChatGPT did not finish the sign-in. Start it again.');
@@ -241,6 +250,8 @@ export class OwnProgramAtHome implements PageSignIn {
       });
     } finally {
       await rm(folder, { recursive: true, force: true });
+      // Not earlier: a new start waits for this one, because both work in the same folder.
+      if (this.attempt?.engine === engine) this.attempt = null;
     }
   }
   private async end_attempt(): Promise<void> {
