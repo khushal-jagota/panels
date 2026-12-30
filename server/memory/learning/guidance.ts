@@ -366,7 +366,7 @@ Answer with JSON only: {"advice":"..."}`,
   ): Promise<Written> {
     const ask = async (text: string) => {
       const answer = await this.#context.memory.run_agent({
-        size: 'middle',
+        size: 'large',
         text,
         uses_memory: false,
       });
