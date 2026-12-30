@@ -273,7 +273,13 @@ Extra machines never hold the home update. The home asks them nothing before it 
 
 After the Manager ID cutover, a machine must advertise workspace handoff support before it opens a Manager workspace. For migrated Managers, the start carries the previous ID so the private workspace keeps its exact path and session cursor. Former homes use their saved path for those sessions and put new workspaces in `managers`. File sync publishes under the current ID and keeps its private inventory tied to the workspace. A start defers if it cannot identify the existing workspace for a saved session.
 
-Each machine updates itself once the home runs the new release and its machine payload changes. A content identity separates machine bytes from the release revision. A machine with the same payload reports the update as current without a restart. Older runtimes retain their existing revision check. It downloads the runtime while its Workers still run, and a newer target replaces a download in progress. The replacement is an ordinary executor restart: shutdown stops each Worker within a fixed limit by its launchd job or cgroup. It never waits for proof that a Worker ended, for outbox delivery, or for the home to answer. If shutdown fails or outlasts its hard limit, the runtime exits anyway and the next runtime stops what remains. The replacement is a new process incarnation with the same journal and outbox, so the home recovers interrupted turns as after any executor restart.
+After the home updates, each machine checks the build ID of its package. If the ID matches, the machine keeps its current code. Older machines use the release revision. A machine can download a new package while its agents work. A newer offer can replace a download.
+
+The machine can restart even if it always has active turns, background tasks or commands. The home names the affected work before the update and resumes interrupted turns after the restart.
+
+Before the machine asks for restart permission, it blocks new program writes. A program update that still waits for an agent does not delay the restart. If a write already started, the machine waits up to ten minutes, the time limit for an update command. If the write still runs, the machine reports failure and keeps its current code. The restart does not cancel the write. The User can retry that machine after the write ends.
+
+The replacement is an ordinary executor restart: shutdown stops each Worker within a fixed limit by its launchd job or cgroup. It never waits for proof that a Worker ended, for outbox delivery, or for the home to answer. If shutdown fails or outlasts its hard limit, the runtime exits anyway and the next runtime stops what remains. The replacement is a new process incarnation with the same journal and outbox, so the home recovers interrupted turns as after any executor restart.
 
 A runtime that fails to download or to confirm its connection stays failed for that request, and the previous runtime keeps working.
 
@@ -282,6 +288,8 @@ A machine update replaces the startup service, supervisor, and runtime together.
 Releases ship the TypeScript Mac executor with its own Node runtime. Its first installation on a Mac is a separate owner action, by the [installation runbook](../ops/mac-executor/typescript-installation.md).
 
 The executor and home share a driver list. Each driver defines how to launch, list models and find the provider home and skills folder. The executor starts its skill publisher before accepting work. Only the publisher installs the requested links or copies at launch. It can create the skills folder inside an existing provider home. A start or model list request for a backend the machine has no driver for is refused with that reason. It never falls back to another backend.
+
+The `personal_skills` lease flag lets the home request discovery, preview and copy through the mailbox. The file worker handles these requests. A machine without the flag receives the original skill snapshot at startup. [Skills](skills.md) describes publication.
 
 The home and executor use protocol 28. The home also accepts the protocol one version below and one above, which is what an adjacent release can speak. Each side ignores message fields it does not know. A turn ending may say whether its child can take another prompt; a Mac that leaves this out means the child is reusable. It may also say that the tool cannot use the model, or that the allowance of its login is used up. The backend key on the wire can be any driver slug. Each lease lists the driver kinds its machine runs. A machine that lists none runs no backend. The home refuses a remote start for a backend its machine does not run before anything reaches the mailbox, and asks a returning machine for model lists only for the backends it runs. An executor further away receives refusal with its update offer. Before the original credential handover, its existing authority still permits its recovery update. After handover, updates require its credential too. See the [Mac installation runbook](../ops/mac-executor/typescript-installation.md) or [Linux installation runbook](../ops/linux-executor/installation.md).
 
@@ -312,3 +320,7 @@ Leases carry one machine's bounded state and update offer. Command polls carry a
 - `server/environments/updates/machine/`: shared destination-specific executor offers and archive cache.
 
 _Last verified: 2026-12-22._
+
+### Messages on a joined Mac
+
+A Mac advertises the Messages helper separately from the reader for Memory. For [iMessage in Connections](connections.md#imessage), the mailbox carries only a request to open a channel. The machine answers over that channel once. A missing Mac gets no stored send. The Mac checks the deadline before the helper starts and again at dispatch.

@@ -12,13 +12,14 @@ A new home has no Worker types and none of their skills. The packages bring them
 
 ## The steps
 
-Hello, agents, model, look, packages, GitHub and first task. Each Continue saves its choice in its real place, and then the next step with `PUT /api/home-setup/step`. On a finished home this request and `PUT /api/home-setup/agent` change nothing.
+Hello, agents, model, look, packages, GitHub, skills and first task. Each Continue saves its choice in its real place, and then the next step with `PUT /api/home-setup/step`. On a finished home this request and `PUT /api/home-setup/agent` change nothing.
 
 - **Hello** is the first page of the Mac app, before the home exists (`DesktopSetup.svelte`). A browser that opens a new home gets it from the home.
 - **Model** gives the agent and the model to The Boss and to new Managers. Each Worker type whose own agent is not ready gets them too. A default is saved as an empty model, which is the agent's own choice.
 - **Look** saves to the same place as the avatar editor.
 - **Packages** shows the packages that ship with Regular Staff, with the card of the Packages page. Continue adds them with `POST /api/home-setup/packages`. Their Worker types follow the rule of the model step.
 - **GitHub** shows only when the home has the Coding package. It [connects GitHub](github.md) and asks for no repositories. Then the setup goes on by itself. A machine without Git does not stop this step. A card says how to install Git, and the page looks for it every five seconds until it is there. A Mac can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac. On Ubuntu and Debian the machine names the command (`server/core/install_command.ts`). Another system, or a machine with older code, gets no command.
+- **Bring your skills** appears only if a computer has skills to offer. It follows Packages when GitHub is absent. A computer that joins an existing home gets this step after its agents. Nothing starts selected. Back keeps the choices. “Start without them” goes straight on. [Skills](skills.md) covers the preview and copy.
 - **First task** can be empty.
 
 An agent that installs or waits for its sign-in is enough to go on. A line next to Back shows it, also when its install failed. In the app, a failed install shows as a problem card in the sidebar (`web/src/lib/homeSetup/agentWatch.svelte.ts`).

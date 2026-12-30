@@ -132,6 +132,7 @@ export async function createEnvironmentRuntime(
     emit_change: () => changes.emit(),
   });
   updates = new UpdateService({
+    backends: context.backendServices,
     provider,
     attempts,
     runtime: {

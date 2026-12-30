@@ -51,7 +51,12 @@ export class LearnedPages {
       ...(include_deleted ? { include_deleted } : {}),
     });
     if (is_error) {
-      if (text.includes('page_not_found')) return null;
+      if (
+        text === 'page_not_found' ||
+        text === '"page_not_found"' ||
+        /"(?:code|error)"\s*:\s*"page_not_found"/.test(text)
+      )
+        return null;
       throw new Error(`GBrain refused get_page: ${text.slice(0, 1000)}`);
     }
     const page = JSON.parse(text) as {
@@ -103,11 +108,6 @@ export class LearnedPages {
     const rows = await this.#ask('get_raw_data', { slug });
     if (!Array.isArray(rows)) throw Error('Missing saved talks');
     return rows;
-  }
-  async filed_before(note: string) {
-    return (await this.backlinks(note)).some((slug) =>
-      GUIDING_FOLDERS.some((prefix) => slug.startsWith(prefix)),
-    );
   }
   async backlinks(note: string): Promise<string[]> {
     const found: string[] = [];

@@ -135,17 +135,13 @@ export class LearningQueue {
     return Array.isArray(saved) ? { words: saved, points: null } : saved;
   }
   filed(work: QueuedWork, now: number, words: OwnWords[], points: string[]) {
-    const skipped = points.length ? [] : this.without_project(work.note!);
     this.#database.write((tx) => {
       tx.run('UPDATE learning_notes SET own_words=? WHERE note=?', [
         JSON.stringify(points.length ? { words, points } : words),
         work.note,
       ]);
       if (points.length) return;
-      tx.run('UPDATE learning_notes SET not_used=? WHERE note=?', [
-        JSON.stringify(skipped),
-        work.note,
-      ]);
+      tx.run('UPDATE learning_notes SET not_used=? WHERE note=?', ['[]', work.note]);
       tx.run(
         "UPDATE learning_work SET state='done',attempts=0,next_try_at=0,updated_at=? WHERE kind=? AND subject_id=? AND moment=?",
         [now, work.kind, work.subject_id, work.moment],
@@ -167,9 +163,6 @@ export class LearningQueue {
       sql.get<{ not_used: string }>('SELECT not_used FROM learning_notes WHERE note=?', [note]),
     );
     return JSON.parse(row?.not_used ?? '[]');
-  }
-  without_project(note: string) {
-    return this.unused(note).filter((item) => item.title === 'No project');
   }
   add_not_used(note: string, missing: LessonNotUsed) {
     const before = this.unused(note);

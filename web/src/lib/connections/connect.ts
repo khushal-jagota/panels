@@ -14,7 +14,7 @@ export type ConnectRequest = {
   service: string | null;
   name: string;
   /** The account that signs in again. */
-  account?: Pick<ConnectionAccount, "account_id" | "name" | "auth_type">;
+  account?: Pick<ConnectionAccount, "account_id" | "name" | "auth_type"> & { state?: ConnectionAccount["state"] };
   /** The caller cannot use an account that is connected with a pasted key. */
   withoutKey?: boolean;
   /** Stands above Done when the service is connected, and gets the ID of its account. */

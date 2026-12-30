@@ -38,6 +38,20 @@ struct UpdatesView: View {
                         }
                     }.listRowBackground(RegularStaffTheme.raised)
                 }
+                ForEach(status.agentPrograms ?? [], id: \.machineId) { computer in
+                    Section(computer.name) {
+                        if let note = computer.note { Text(note).foregroundStyle(RegularStaffTheme.faint) }
+                        ForEach(computer.programs, id: \.name) { program in
+                            VStack(alignment: .leading) {
+                                LabeledContent(program.name, value: program.result)
+                                if let step = program.step { Text(step).font(.footnote) }
+                                if let id = program.retryId {
+                                    updateAction(copy.failed.retry, id: "updates.retry-program", action: .retryProgram(id), status: status)
+                                }
+                            }
+                        }
+                    }.listRowBackground(RegularStaffTheme.raised)
+                }
                 if let failure = status.machineFailure {
                     Section {
                         summary(failure.phoneTitle, lead: failure.phoneLead)

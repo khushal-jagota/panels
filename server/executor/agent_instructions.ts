@@ -60,7 +60,7 @@ export function prompt_text(text: string, sender: string | null | undefined): st
       text.startsWith('Use panels memory use get_skill')
     )
       return text.replace(
-        /^(?:Use panels memory use get_skill|Save during chats\.|Check GBrain first\.|Regular Staff added this from the memory\.|\d+ more\. Use panels memory use list_pages).*$/gm,
+        /^(?:Use panels memory use get_skill|Save during chats\.|Check GBrain first\.|Regular Staff added this from the memory\.).*$/gm,
         hints,
       );
     if (text.startsWith('Review the ')) return after(text, 'Read what you need before you decide:');
