@@ -415,20 +415,18 @@
   }
 
   const paneOnScreen = (): boolean => paneElement !== null && paneElement.offsetParent !== null;
-  $effect(() => registerShortcut({
-    id: "conversation",
-    available: () => (conversationState === "rest" || conversationState === "opened") && paneOnScreen(),
-    label: () => conversationState === "opened" ? "Close conversation" : "Open conversation",
-    run: () => {
-      if (conversationState === "rest") {
+  // Enter opens it, and ⌘K lists it under its own name. Escape closes it.
+  $effect(() => {
+    const open = {
+      available: () => conversationState === "rest" && paneOnScreen(),
+      run: () => {
         conversationState = "opened";
         void tick().then(() => paneElement?.querySelector<HTMLElement>("[data-conversation-input]")?.focus({ preventScroll: true }));
-        return;
-      }
-      conversationState = "rest";
-      if (document.activeElement instanceof HTMLElement && paneElement?.contains(document.activeElement)) document.activeElement.blur();
-    },
-  }));
+      },
+    };
+    const stops = [registerShortcut({ id: "go", ...open }), registerShortcut({ id: "conversation", ...open })];
+    return () => { for (const stop of stops) stop(); };
+  });
   $effect(() => registerShortcut({
     id: "lens",
     available: () => conversationState !== "rest" && paneOnScreen(),

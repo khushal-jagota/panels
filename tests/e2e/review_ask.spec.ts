@@ -145,14 +145,19 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await page.locator('[data-scope-holder="owner"]:visible').click();
     await expect(shown.locator('[data-decision-returned]')).toHaveText('Not approved. Approval note was refused.');
     await expect(note).toHaveValue('Keep this approval note');
-    await note.fill('');
+    // Risk: ⌘↩ approves a note that was meant to send the card back.
     await note.click();
     await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(shown.locator('[data-accept]')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(note).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await page.keyboard.press('ArrowDown');
     await expect(page.locator('[data-ceiling-picker-panel]')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-ceiling-picker-panel]')).toHaveCount(0);
-    await expect(note).toBeFocused();
-    await page.keyboard.press('ControlOrMeta+Enter');
+    await shown.locator('[data-accept]').focus();
+    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-ceiling-part="holder"]')).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Enter');

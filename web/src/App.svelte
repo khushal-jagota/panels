@@ -68,7 +68,12 @@
   import { rememberPlace, returnPlace, reviewReturnPlace } from "./lib/settings/returnPlace";
   import { settingsHref, type SettingsSection } from "./lib/settings/address";
   import { installKeyboardLayer, keyboardOverlay, registerShortcut } from "./lib/keyboard/layer.svelte";
-  import { pageBox } from "./lib/keyboard/pageBox";
+  import { isTextBox } from "./lib/keyboard/shortcuts";
+  import { pageBox, pressDecision } from "./lib/keyboard/pageBox";
+  import { startPlaces } from "./lib/keyboard/places";
+  import { scrollPage } from "./lib/keyboard/scrollPage";
+  import { enterSidebar } from "./lib/keyboard/sidebar";
+  import HeldKeys from "./components/keyboard/HeldKeys.svelte";
   import { toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
   import CommandMenu from "./components/keyboard/CommandMenu.svelte";
   import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
@@ -409,7 +414,21 @@
       registerShortcut({ id: "settings", run: () => { window.location.hash = settingsSection !== null ? returnPlace() : settingsHref(null); } }),
       registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),
       registerShortcut({ id: "focus", run: cycleRailFocus }),
-      registerShortcut({ id: "box", available: () => pageBox() !== null, run: () => pageBox()?.focus() }),
+      registerShortcut({ id: "box", available: () => route.name !== "review" && pageBox() !== null, run: () => pageBox()?.focus({ preventScroll: true }) }),
+      startPlaces(),
+      registerShortcut({ id: "previous", available: () => wideLayout.current && route.name !== "review", run: () => { enterSidebar(); } }),
+      ...(["approve", "sendBack"] as const).map((id) => {
+        // Review has its own. On a task page the keys work on the proposal that waits there.
+        const target = (from: Element | null): HTMLButtonElement | null => {
+          if (route.name === "review" || document.querySelector('[data-accept][aria-expanded="true"]')) return null;
+          const button = document.querySelector<HTMLButtonElement>(`[data-page-frame] [data-decision-row] ${id === "approve" ? "[data-accept]" : "[data-send-back]"}:not(:disabled)`);
+          if (!button?.getClientRects().length || button.closest("[inert]")) return null;
+          return isTextBox(from) && !button.closest("[data-proposal-id]")?.contains(from) ? null : button;
+        };
+        return registerShortcut({ id, target, available: (from) => target(from) !== null, run: (from) => { const button = target(from); if (button) pressDecision(button); } });
+      }),
+      registerShortcut({ id: "down", run: () => { scrollPage("ArrowDown"); } }),
+      registerShortcut({ id: "up", run: () => { scrollPage("ArrowUp"); } }),
     ];
     return () => { for (const stop of stops) stop(); };
   });
@@ -489,6 +508,7 @@
 <CloudSetupSheet />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
+<HeldKeys />
 <Tooltip />
 
 <!-- The card sits at the foot of the list, over the bottom card. -->

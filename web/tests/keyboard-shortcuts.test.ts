@@ -18,41 +18,39 @@ describe("the shortcut table", () => {
     expect(shortcutFor(press("k", { metaKey: true, altKey: true }), true)).toBeNull();
   });
 
-  it("tells Approve from Send back, and ⌃⌘S from Ctrl+Shift+S", () => {
+  it("tells Approve from Send back, and B, O and U from the plain letters", () => {
     expect(shortcutFor(press("Enter", { metaKey: true }), true)).toBe("approve");
     expect(shortcutFor(press("Enter", { metaKey: true, shiftKey: true }), true)).toBe("sendBack");
     expect(shortcutFor(press("Enter", { ctrlKey: true, shiftKey: true }), false)).toBe("sendBack");
-    expect(shortcutFor(press("s", { ctrlKey: true, metaKey: true }), true)).toBe("sidebar");
-    expect(shortcutFor(press("S", { ctrlKey: true, shiftKey: true }), false)).toBe("sidebar");
-    expect(shortcutFor(press("s", { ctrlKey: true }), false)).toBeNull();
+    expect(shortcutFor(press("b", { metaKey: true }), true)).toBe("sidebar");
+    expect(shortcutFor(press("o", { ctrlKey: true }), false)).toBe("openTicket");
+    expect(shortcutFor(press("B", { ctrlKey: true, shiftKey: true }), false)).toBeNull();
   });
 
-  it("keeps plain keys apart: F, ⇧F, N, S and ⇧S, and ? or ⌘/ for the sheet", () => {
-    expect(shortcutFor(press("f"), true)).toBe("lens");
-    expect(shortcutFor(press("F", { shiftKey: true }), true)).toBe("focus");
-    expect(shortcutFor(press("s"), true)).toBe("skip");
-    expect(shortcutFor(press("n"), true)).toBe("reviewNew");
-    expect(shortcutFor(press("S", { shiftKey: true }), true)).toBe("reviewSkipped");
+  // A letter starts a note, so no letter may have a use of its own.
+  it("gives the arrows and Enter to the page, and every letter to its box", () => {
+    expect(["Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].map((key) => shortcutFor(press(key), true)))
+      .toEqual(["go", "previous", "skip", "up", "down"]);
+    for (const key of "abcdefghijklmnopqrstuvwxyz/") expect(shortcutFor(press(key), true)).toBeNull();
+    expect(shortcutFor(press("ArrowDown", { shiftKey: true }), true)).toBeNull();
     expect(shortcutFor(press("?", { shiftKey: true }), true)).toBe("sheet");
     expect(shortcutFor(press("/", { metaKey: true }), true)).toBe("sheet");
     expect(shortcutFor(press("/", { ctrlKey: true, shiftKey: true }), false)).toBe("sheet");
-    expect(shortcutFor(press("/"), true)).toBe("box");
   });
 
   it("lets only chords through while typing", () => {
     expect(isChord(press("Enter", { metaKey: true }), true)).toBe(true);
     expect(isChord(press("/", { ctrlKey: true }), false)).toBe(true);
     expect(isChord(press("?", { shiftKey: true }), true)).toBe(false);
-    expect(isChord(press("s"), true)).toBe(false);
+    expect(isChord(press("ArrowRight"), true)).toBe(false);
     expect(isChord(press("Enter"), true)).toBe(false);
   });
 
   it("names keys for the platform", () => {
     expect(keyCap("⇧⌘↩", true)).toBe("⇧⌘↩");
     expect(keyCap("⇧⌘↩", false)).toBe("Ctrl+Shift+Enter");
-    expect(keyCap("⌃⌘S", false)).toBe("Ctrl+Shift+S");
-    expect(keyCap("⇧F", false)).toBe("Shift+F");
-    expect(ariaKeyShortcuts("sidebar", true)).toBe("Control+Meta+S");
+    expect(keyCap("⌘B", false)).toBe("Ctrl+B");
+    expect(ariaKeyShortcuts("sidebar", true)).toBe("Meta+B");
     expect(ariaKeyShortcuts("approve", false)).toBe("Control+Enter");
   });
 });
