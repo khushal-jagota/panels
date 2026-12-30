@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MacSourceIcon from "../memory/MacSourceIcon.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
 
@@ -9,7 +10,9 @@
   const scale = $derived(size / 48);
 </script>
 
-{#if place}
+{#if service === "imessage"}
+  <MacSourceIcon source="imessage" {size} />
+{:else if place}
   <span class="service-icon" aria-hidden="true" style:width="{size}px" style:height="{size}px"
     style:background-size="{2150 * scale}px {2100 * scale}px" style:background-position="{-place[0] * scale}px {-place[1] * scale}px"></span>
 {:else}

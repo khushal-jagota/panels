@@ -560,6 +560,9 @@ export class MachinePresenceService {
     return this.get_record()?.lease?.ticket_code === true;
   }
   /** Only a Mac whose package holds the helper says so. */
+  supports_messages(): boolean {
+    return this.get_record()?.lease?.messages === true;
+  }
   supports_mac_sources(): boolean {
     return this.get_record()?.lease?.mac_sources === true;
   }

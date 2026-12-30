@@ -1,4 +1,11 @@
-import { message_service, PERSONAL_WHATSAPP, WRITE_ANSWER } from '../shared/message_replies.ts';
+import { IMessages, mac_tools } from './imessage/index.ts';
+import type { Macs } from '../executor/imessage/channel.ts';
+import {
+  IMESSAGE,
+  message_service,
+  PERSONAL_WHATSAPP,
+  WRITE_ANSWER,
+} from '../shared/message_replies.ts';
 import { message_tools } from './messages/tools.ts';
 import { Messages } from './messages/index.ts';
 import type { OpenDevice } from './messages/index.ts';
@@ -44,6 +51,7 @@ export interface ConnectionRuntime
   extends
     RequestCardRuntime,
     Pick<AccountsRuntime, 'client' | 'service' | 'renewable_logins' | 'seal' | 'unseal' | 'now'> {
+  readonly macs?: Macs;
   readonly open_device?: OpenDevice;
   availabilityChanged?(): void;
   readonly connector: Connector;
@@ -70,6 +78,7 @@ export class ConnectionOperations {
   readonly cards: ConnectionCards;
   readonly files: ServiceFiles;
   readonly copies: ConnectionCopies;
+  readonly imessage: IMessages;
   private readonly messages: Messages;
   private readonly rule: Permissions;
   private readonly logins: Logins;
@@ -121,6 +130,8 @@ export class ConnectionOperations {
         program_ways(for_ways, program),
       ]),
     );
+    this.imessage = new IMessages(runtime.macs, this.files, runtime.unseal);
+    by_service.set(IMESSAGE, this.imessage);
     by_service.set(PERSONAL_WHATSAPP, this.messages);
     this.accounts = new Accounts({ ...shared, logins, ways });
     this.copies = new ConnectionCopies({ ...shared, accounts: this.accounts });
@@ -153,6 +164,7 @@ export class ConnectionOperations {
       : undefined;
   }
   private async all_tools(row: AccountRow): Promise<ConnectorTool[]> {
+    if (row.service === IMESSAGE) return mac_tools;
     if (message_service(row.service)) return message_tools;
     const listed = await this.runtime.client.tools(row.connector_service, row.mcp_address !== null);
     return [...listed, ...(this.program(row)?.tools ?? [])];
@@ -215,7 +227,7 @@ export class ConnectionOperations {
         actions: tool ? [tool.tool] : 'request',
         input:
           messaging && tool?.tool === WRITE_ANSWER
-            ? this.messages.draft(
+            ? await (row.service === IMESSAGE ? this.imessage : this.messages).draft(
                 row,
                 request.input,
                 'principal' in ctx ? ctx.principal : undefined,
@@ -342,6 +354,7 @@ export class ConnectionOperations {
     await this.checked(permit.account_id);
     const row = this.logins.open(permit);
     const name = actions === 'request' ? null : actions[0]!;
+    if (row.service === IMESSAGE) return this.imessage.perform(row, name, input, owner);
     if (message_service(row.service)) return await this.messages.perform(row, name, input, owner);
     const { result, outcome } = await act(
       client,
