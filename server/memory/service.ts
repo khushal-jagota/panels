@@ -242,6 +242,7 @@ export class MemoryService {
   }
   /** A claim that GBrain does not take comes back into the list with the reason. */
   judge(claims: readonly number[], accepted: boolean): void {
+    this.#require_writable();
     this.#claims.judge(claims, accepted);
   }
   /** A source comes from one Mac. Null turns it off, and what the memory has stays. */
@@ -364,12 +365,22 @@ export class MemoryService {
       quarter: asked.quarter + worked.quarter,
     };
   }
-  /** The one way in for a source outside. Null while the memory is off, starts or stops. */
+  #require_writable(): void {
+    if (this.importing)
+      throw new PlannerError('validation', 'Wait for the memory to finish updating past work.');
+  }
+  /** An outside source writes to memory when it finishes reading. */
   reading(): MemoryReading | null {
     const { brain } = this.#options;
     const choices = this.#choices;
-    if (this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
-    return { time_zone: choices.time_zone, read: (source) => brain.read(source) };
+    if (this.importing || this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
+    return {
+      time_zone: choices.time_zone,
+      read: async (source) => {
+        this.#require_writable();
+        await brain.read(source);
+      },
+    };
   }
 
   // For the learning, the only part of Regular Staff that works in the memory by itself.
@@ -785,7 +796,9 @@ export class MemoryService {
     this.#looked_at.set(source, now().getTime());
     if (state.kind !== 'ready' || !choices?.enabled) return;
     try {
-      await brain.read_mac(source, await mac.address(source), choices.time_zone);
+      const address = await mac.address(source);
+      if (this.importing) return;
+      await brain.read_mac(source, address, choices.time_zone);
     } catch (error) {
       // The Mac can go away, or lose its access, during a long read.
       if (!is_on()) return;
