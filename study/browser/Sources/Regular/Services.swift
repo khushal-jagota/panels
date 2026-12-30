@@ -42,6 +42,12 @@ extension APIClient {
         guard let url=request.url else{throw URLError(.badURL)}
         if url.path.hasPrefix("/api/devices/"),request.httpMethod=="DELETE" {
             Self.removed.insert(String(url.path.dropFirst("/api/devices/".count)))
+        } else if url.path=="/api/schedules/edit/control",let data=request.httpBody {
+            let change=try Self.decoder().decode(LocalScheduleChange.self,from:data)
+            await MainActor.run {
+                if let on=change.on {LocalSchedules.shared.enabled=on}
+                if let times=change.times {LocalSchedules.shared.times=times}
+            }
         } else if !url.path.hasPrefix("/api/conversation/usage/") {
             throw APIError(status:501,message:"⚠ This action is offline.")
         }

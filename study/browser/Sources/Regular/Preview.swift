@@ -27,6 +27,7 @@ struct RegularPreview: BrowserApp {
                         case .review: ReviewStudy()
                         case .sealed: SealedBrowserPage("<p>Lake poster proof</p>").frame(width: 300, height: 160)
                         case .settingsPage(.appearance): AppearanceSettingsView()
+                        case .settingsPage(.schedules): SchedulesView()
                         case .settingsPage(.workerTypes): WorkerTypesView()
                         case .settingsPage(.workerType(let name)): WorkerTypeView(workerType: name)
                         case .settingsPage(.workerTypeStage(let name, let id)): WorkerTypeStageView(workerType: name, stageID: id)

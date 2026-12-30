@@ -13,6 +13,7 @@ final class AppStore {
     struct Memory { let isShown = false }
     let memory = Memory()
     let viewState = Status.current
+    @MainActor lazy var connectionCatalog=ConnectionCatalog()
     @MainActor lazy var updateActions=UpdateActionsState()
     var updateStatus:RegularStaffUpdateStatus?=nil
     var baseURL = URL(string: "https://demo.example.org")!

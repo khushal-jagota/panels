@@ -43,3 +43,10 @@ if '--workspace' in args:
         # UIKit delegates are pure Swift in the browser, without optional ObjC methods.
         result=result.replace('delegate?.textView?(', 'delegate?.textView(')
         if result!=code:f.write_text(result)
+        # Escaped Swift keywords are also stored properties.
+        if 'let `repeat`: Repeat' in result:
+            result=result.replace('times: try _embeddedField([String].self, object, "times"))','times: try _embeddedField([String].self, object, "times"), repeat: try _embeddedField(Repeat.self, object, "repeat"))')
+        if result!=code:f.write_text(result)
+        # Preserve inline Text runs instead of falling back to String(describing:).
+        result=re.sub(r'Text\("\\\((\w+)\)( +)\\\((Text\([^"\n]*?\))\)"\)',r'(\1 + Text("\2") + \3)',result)
+        if result!=code:f.write_text(result)

@@ -171,3 +171,6 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]>.too
 #embedded-app-root .scroll-view .menu-popup:not(.toolbar-item *)>summary{border:0!important;box-shadow:none!important;background:transparent!important;color:inherit;padding:0!important}
 #embedded-app-root .scroll-view .overlay-layer:has(>[data-layout-kind=background] [data-dom-view])>.shape-layer{pointer-events:none}
 #embedded-app-root>main.navigation-stack>.toolbar-item:has([data-testid=path-pop]){display:none!important}
+#embedded-app-root .section-row [data-control-kind=toggle] .rich-text-run{font-size:17px!important}
+#embedded-app-root .section-row>.padding-box:has(>.frame-box>.vstack .toggle-control){padding-block:12px!important}
+#embedded-app-root .scroll-view .hstack:has(>.text-area)>.frame-box:has(.symbol-icon){min-height:21px!important}

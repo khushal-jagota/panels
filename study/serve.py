@@ -14,6 +14,7 @@ class Handler(BaseHTTPRequestHandler):
         if name in ['preview.js','preview.css','lake.svg']: path=assets/name
         elif name in ['LICENSE','THIRD_PARTY_NOTICES.md']: path=web/name
         elif name=="update-app-icon": path=assets.parents[1]/"ios/Panels/Assets.xcassets/update-app-icon.imageset/icon-192.png"
+        elif name=="avatar.png": path=base/name
         elif name=='status.json': path=base/name
         elif path.suffix not in ['.js','.css','.wasm','.html']: return self.send_error(404)
         if not path.is_file() or path.is_symlink(): return self.send_error(404)

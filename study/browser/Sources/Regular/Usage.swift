@@ -11,7 +11,6 @@ extension DemoAccount {
     struct Usage {let windows:[UsageAccounts.Window]}
     var cachedUsage:Usage? {nil}
 }
-enum SavedSchedule {static func list(_ accounts:[String])->String {accounts.joined(separator:", ")}}
 extension Undelivered {static func note(_ title:String,_ reason:String)->String {title+" • "+reason}}
 extension URLComponents { var string:String? {url?.absoluteString ?? path} }
 extension RegularStaffTheme.TypeScale {static let title=Font.title}
@@ -65,6 +64,11 @@ final class DateFormatter {
         return c
     }
     func date(from value:String)->Date? {
+        if dateFormat=="HH:mm" {
+            let time=value.split(separator:":").compactMap{Int($0)}
+            guard time.count==2 else{return nil}
+            return local.date(from:DateComponents(year:2000,month:1,day:1,hour:time[0],minute:time[1]))
+        }
         let n=value.split(separator:"-").compactMap{Int($0)}
         guard n.count==3 else{return nil}
         return local.date(from:DateComponents(year:n[0],month:n[1],day:n[2]))
@@ -73,6 +77,11 @@ final class DateFormatter {
         let c=local.dateComponents([.year,.month,.day,.hour,.minute],from:date)
         let month=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][(c.month ?? 1)-1]
         switch dateFormat {
+        case "HH:mm":return String(format:"%02d:%02d",c.hour ?? 0,c.minute ?? 0)
+        case "EEE, MMM d' at 'HH:mm","MMM d' at 'HH:mm":
+            let weekday=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][local.component(.weekday,from:date)-1]
+            let prefix=dateFormat.hasPrefix("EEE") ? weekday+", " : ""
+            return prefix+month+String(format:" %d at %02d:%02d",c.day ?? 1,c.hour ?? 0,c.minute ?? 0)
         case "MMM": return month
         case "MMM d, HH:mm":return month+String(format:" %d, %02d:%02d",c.day ?? 1,c.hour ?? 0,c.minute ?? 0)
         case "z":return timeZone?.identifier ?? "UTC"

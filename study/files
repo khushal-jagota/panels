@@ -41,3 +41,7 @@ More/Usage/UsageModels.swift
 ../Core/FormattedText/FormattedTextDocument.swift
 ../Core/FormattedText/FormattedTextSource.swift
 ../Core/FormattedText/FormattedTextEditor.swift
+Avatars/FeltAvatarView.swift
+More/Schedules/ScheduleModels.swift
+More/Schedules/SchedulesView.swift
+More/Connections/ConnectionIcons.swift
