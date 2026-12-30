@@ -50,8 +50,8 @@ def theme_names(support,sources):
     # The internal rename changed type and modifier names together. Use the
     # matching spelling only in the support layer. No app input is rewritten.
     import re
-    settings=sources/'ios/Panels/Features/More/Settings/SettingsView.swift'
-    if 'PanelsTheme' not in settings.read_text():return False
+    settings=next(sources.rglob('SettingsView.swift'),None)
+    if not settings or not re.search(r'PanelsTheme|\.panels(?:NavigationTitle|Screen)\(',settings.read_text()):return False
     suffixes="""Appearance Markdown MarkdownMemo MarkdownTable MarkdownTextSize
         NavigationTypography Page ScaledFont Screen SectionTitle SelectableText
         SelectableTextWrapper TextSelectionKey Theme Timing UpdateAction UpdateCover

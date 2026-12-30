@@ -1,13 +1,13 @@
 # SwiftUI in a Linux browser
 
-Run the commands from the checkout root. The [earlier cloud trial](cloud-trial.md) uses extracted views. The browser build copies every file in `study/files` and both LiveActivity sources in full. Only the generated compiler input changes. The executable starts at `browser/Sources/Regular/Preview.swift`. The app in `ios` does not depend on this study.
+Run the commands from the checkout root. The [earlier cloud trial](cloud-trial.md) uses extracted views. The first framework build uses the historical bootstrap in `study/files`. The watcher and named command discover the app sources in `ios/project.yml` at the selected revision. They copy whole files. Only the generated compiler input changes. The executable starts at `browser/Sources/Regular/Preview.swift`. The app in `ios` does not depend on this study.
 
 ## Prerequisites
 
 Use the following versions to reproduce this run. Keep dependencies outside version control.
 
 1. Use a private temporary directory in TMPDIR. Make a cache at `$HOME/.cache/phone-m01w7up0`. Use the verified Swift 6.4.3 release for Ubuntu 24.04 in its toolchain directory. Extract the corresponding WebAssembly SDK in its sdks directory. The SDK archive SHA-256 is `5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12`. The host needs libncurses.so.6. For a private install, extract the distribution package to the cache under lib and provide the library to the toolchain linker too.
-2. Check out [SwiftUIWeb](https://github.com/Vitorsilveira31/SwiftUIWeb/tree/bd9bd8287b2597637bb01768f12466cdc3634d6c) at that revision in `.study-tools/swiftuiweb`. Keep the upstream checkout intact. Install @oven/bun-linux-x64 1.5.0, shaka-player 5.3.5 and playwright-core 1.65.1 with npm under `.study-tools`, with install scripts disabled. Make bun available in the cache bin directory. The capture scripts use Playwright Chromium headless shell 1260. Adjust its executable path on a different host. Python 3 and Pillow run the comparisons.
+2. Check out [SwiftUIWeb](https://github.com/Vitorsilveira31/SwiftUIWeb/tree/bd9bd8287b2597637bb01768f12466cdc3634d6c) at that revision in `.study-tools/swiftuiweb`. Keep the upstream checkout intact. Install @oven/bun-linux-x64 1.5.0, shaka-player 5.3.5 and playwright-core 1.65.1 with npm under `.study-tools`, with install scripts disabled. Make bun available in the cache bin directory. The capture scripts use Playwright Chromium headless shell 1260. Adjust its executable path on a different host. Python 3 and Pillow run the comparisons. Install PyYAML 6 (MIT) for the XcodeGen project reader.
 3. Create the cache bin directory. Run each build or test in sequence. The wrapper runs one limited user service for each command. Stop a watcher before running another build.
 
 ```sh
@@ -49,9 +49,9 @@ study/preview my-branch "Task types" --base origin/staging
 study/preview --help
 ```
 
-The command stages the 122 complete app files from the chosen revision. It uses the study in this checkout and the existing framework build. It prints a private page link and a PNG link. The default comparison uses the common ancestor with origin/staging. For an ancestor of staging, it uses the first parent. For a different comparison, supply the exact base. The report lists each changed file outside the build. A compiled file can contain a branch that the named page does not exercise. Check the picture.
+The command stages every Swift source in the Panels application target in the chosen revision. It ignores resource phases and test targets. It checks imports, conflicts with fixture declarations, and compiler diagnostics. The report lists omitted paths and reasons. New and moved inputs have new cache keys. The driver compiles the remaining files and checks them together. It uses the study in this checkout and the existing framework build. It prints a private page link and a PNG link. The default comparison uses the common ancestor with origin/staging. For an ancestor of staging, it uses the first parent. For a different comparison, supply the exact base. The report lists each changed file outside the build. A compiled file can contain a branch that the named page does not exercise. Check the picture.
 
-If a selected file is missing, Swift rejects the revision, or the page fails to open, the command exits unsuccessfully and gives a diagnostic link. It never labels a previous picture as the new build. Links depend on the private preview service, its current browser assets and the local build cache. Keep the study and its dependencies fixed for a comparison. Only invented data is available. The optional fixtures change sample data only.
+If Swift rejects the remaining module or the page fails to open, the command exits unsuccessfully and gives a diagnostic link. It never labels a previous picture as the new build. Links depend on the private preview service, its current browser assets and the local build cache. Keep the study and its dependencies fixed for a comparison. Only invented data is available. The optional fixtures change sample data only.
 
 Run `python3 study/merged.py` from a clean study tree to capture the fixed five pairs once. It calls the limited wrapper for each build. It refuses to overwrite an existing comparison.
 

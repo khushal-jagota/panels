@@ -6,10 +6,20 @@ dev=$out/dev/full-swift
 products=$dev/scratch/out/Products/Debug-webassembly-wasm32
 sdk="$CACHE/sdks/swift-6.4.3-RELEASE_wasm.artifactbundle/swift-6.4.3-RELEASE_wasm/wasm32-unknown-wasip1"
 res="$sdk/swift.xctoolchain/usr/lib/swift_static"
-if [[ "$2" != quick-check ]]; then
+if [[ "$2" != quick-check && "$2" != quick-candidates ]]; then
     study/lower.py --apply --development-exports --root "$out/consumer" --product Regular --lower-codable --workspace "$tree" --report "$out/quick.json" --cache "$out/quick-cache" --full-swift > "$out/quick.log"
 fi
 flags=(-target wasm32-unknown-wasip1 -sdk "$sdk/WASI.sdk" -resource-dir "$res" -Xcc -resource-dir -Xcc "$res/clang" -module-cache-path "$out/probe/modules" -swift-version 5 -enable-bare-slash-regex -parse-as-library -module-name Regular -DSWIFT_PACKAGE -DDEBUG -Xfrontend -disable-dynamic-actor-isolation -Xfrontend -disable-actor-data-race-checks -Xcc "-fmodule-map-file=$dev/scratch/out/Intermediates.noindex/GeneratedModuleMaps-webassembly-wasm32/CSwiftUIWebBrowserIO.modulemap" -I "$products" -module-alias UserNotifications=SwiftUIWebUserNotifications -module-alias AVKit=SwiftUIWebAVKit -module-alias Charts=SwiftUIWebCharts -module-alias SwiftUI=SwiftUIWeb -module-alias Foundation=WebFoundation -module-alias UniformTypeIdentifiers=SwiftUIWebUniformTypeIdentifiers -diagnostic-style llvm -Xfrontend -solver-expression-time-threshold=2000)
+if [[ "$2" == quick-candidates ]]; then
+    src=()
+    while IFS= read -r name; do
+        if [[ "$name" == +* ]]; then src+=(-primary-file); name=${name:1}; fi
+        src+=("$tree/Sources/Regular/$name")
+    done < "$out/check-inputs"
+    if [[ -n "${PHONE_DECLARATIONS:-}" ]]; then src+=(-experimental-skip-all-function-bodies); fi
+    exec swiftc -frontend -typecheck "${flags[@]//-Xfrontend/-disable-llvm-verify}" "${src[@]}"
+fi
+if [[ "$2" == quick-discover ]]; then exit 0; fi
 if [[ "$2" == quick-folder ]]; then
     src=()
     for file in "$tree"/Sources/Regular/*.swift; do

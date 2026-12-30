@@ -1,4 +1,5 @@
 """One serial Swift driver. Publish a candidate and recheck all source bodies."""
+import project,discover
 import select,os,time,subprocess,re,json,sys,fcntl
 from pathlib import Path
 if "--pipe" in sys.argv:os.environ["PHONE_EDITS"]=sys.argv[-1]
@@ -6,17 +7,30 @@ base=Path(os.environ.get("PHONE_BUILD","../build-cache/browser"))
 status=base/"status.json"
 lock=(base/"driver.lock").open('w')
 fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+target=[]
+selected=set()
+def discover_target():
+    global target,selected
+    target=project.sources()
+    os.environ['PHONE_BUILD']=str(base.resolve())
+    files,omitted,elapsed=discover.select(base.resolve(),target)
+    selected=set(files)
+    (base/'omissions.json').write_text(json.dumps(omitted,indent=2))
+    print(len(files),'of',len(target),'target files after',elapsed,'seconds',flush=True)
+    for f,why in omitted.items():print('OUTSIDE PREVIEW',f,why,flush=True)
 def inputs():
     edits=Path(os.environ["PHONE_EDITS"]) if os.environ.get("PHONE_EDITS") else None
-    yield Path("study/files")
-    for path in Path('study/files').read_text().splitlines():
-        p=Path('ios/Panels/Features',path)
+    yield Path('ios/project.yml')
+    for path in target:
+        p=Path(path)
         variant=edits/p.name if edits else None
         yield variant if variant and variant.exists() else p
-    yield from sorted(Path("ios/LiveActivity").glob("*.swift"))
+    # Watch the source directories too. Adding or removing a file changes
+    # the target even when XcodeGen still names exactly the same folders.
+    yield from sorted({q for f in target for q in Path(f).parents if q!=Path('.')})
     yield from sorted(Path('study/browser/Sources/Regular').glob('*.swift'))
 def stamp():
-    return [(str(p),p.stat().st_mtime_ns) for p in inputs()]
+    return [(str(p),p.stat().st_mtime_ns if p.exists() else None) for p in inputs()]
 def publish(phase,error=""):
     data=dict(phase=phase,build=build,error=error,at=time.time_ns()//1000000)
     tmp=status.with_suffix('.next')
@@ -45,6 +59,7 @@ def update():
     error=compile_step('quick-check')
     publish("failed" if error else "checked",error)
 build=json.loads(status.read_text())["build"] if status.exists() else "initial"
+discover_target()
 last=stamp()
 if '--once' in sys.argv:
     update()
@@ -57,5 +72,9 @@ while True:
     current=stamp()
     if current!=last:
         time.sleep(.055)
+        previous=dict(last)
+        current=stamp()
+        if any(f not in selected and not (os.environ.get("PHONE_EDITS") and Path(f).parent==Path(os.environ["PHONE_EDITS"])) and previous.get(f)!=t for f,t in current) or len(current)!=len(last):
+            discover_target()
         last=stamp()
         update()

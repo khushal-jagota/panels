@@ -33,7 +33,7 @@ def plan(failures):
             skipped.update(others)
         else:affected.add(roots[name])
     return skipped,sorted(affected)
-def configure(targets,fixture,manifest):
+def configure(targets,fixture):
     skipped,_=plan(targets)
     destination=fixture/'Sources/Regular'
     router=destination/'Preview.swift'
@@ -45,4 +45,3 @@ def configure(targets,fixture,manifest):
             code,count=re.subn(r'(?m)^(\s*case [^\n]+?: )'+name+r'\(.*$',r'\1Unsupported("'+name+'.swift failed to compile")',code)
             if count!=1: raise ValueError('Cannot isolate '+name)
     router.write_text(code)
-    manifest.write_text(''.join(f+'\n' for f in Path('study/files').read_text().splitlines() if Path(f).stem not in skipped))

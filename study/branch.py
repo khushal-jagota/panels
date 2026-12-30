@@ -1,5 +1,5 @@
-"""Build only complete, allowlisted iPhone sources from a local Git revision."""
-import isolate
+"""Build complete iPhone sources in the app target from a local Git revision."""
+import isolate,project,discover
 import argparse,fcntl,io,json,os,re,secrets,shutil,subprocess,sys,tarfile,time
 from pathlib import Path
 from html import escape
@@ -12,10 +12,8 @@ def git(*args):
     return subprocess.check_output(['git',*args])
 def resolve(ref):
     return git('rev-parse','--verify','--end-of-options',ref+'^{commit}').decode().strip()
-def inputs():
-    names=Path('study/files').read_text().splitlines()
-    paths=[os.path.normpath('ios/Panels/Features/'+n) for n in names]
-    return paths+sorted(str(p) for p in Path('ios/LiveActivity').glob('*.swift'))
+def inputs(commit=None):
+    return project.sources(commit)
 def extract(commit,paths,dest):
     # Only ordinary file contents. Never execute a branch's build scripts or follow links.
     archive=git('archive','--format=tar',commit,'--',*paths)
@@ -29,17 +27,9 @@ def extract(commit,paths,dest):
             wanted.remove(entry.name)
     if wanted:raise ValueError('Missing source files • '+' '.join(sorted(wanted)))
 def build(commit,run,fixture,failures=frozenset()):
-    skipped,affected=isolate.plan(failures)
-    paths=[p for p in inputs() if Path(p).stem not in skipped]
-    missing=set(paths)-set(git('ls-tree','-r','--name-only',commit,'ios').decode().splitlines())
-    if missing:
-        report['missingSources']=sorted(missing)
-        for f in missing:
-            if f in report.get('included',[]):
-                report['included'].remove(f)
-                report['excluded'].append(f)
-        raise ValueError('Missing source files • '+' '.join(sorted(missing)))
+    paths=inputs(commit)
     sources=work/'checkout'
+    if sources.exists():shutil.rmtree(sources)
     extract(commit,paths,sources)
     # Isolate all mutable outputs from the preview currently open for the User.
     product=work/'build/browser/Regular'
@@ -52,14 +42,32 @@ def build(commit,run,fixture,failures=frozenset()):
     from fixtures import prepare,theme_names
     prepare(support,fixture)
     # The shell inherits the caller's toolchain. No branch setting crosses this boundary.
-    for name in ['PHONE_FILES','PHONE_EDITS','PHONE_PRIMARY','PHONE_TRACE']:os.environ.pop(name,None)
+    for name in ['PHONE_TARGET','PHONE_FILES','PHONE_EDITS','PHONE_PRIMARY','PHONE_TRACE']:os.environ.pop(name,None)
     os.environ.update(PHONE_BUILD=str(work),PHONE_APP=str(sources),PHONE_SUPPORT=str(support))
-    if failures:
-        manifest=work/'subset'
-        isolate.configure(failures,support,manifest)
-        os.environ['PHONE_FILES']=str(manifest)
     if theme_names(support,sources):
         report['aliases']='Study support uses the earlier names for the theme and related APIs.'
+    target=paths
+    paths,excluded,elapsed=discover.select(work,target)
+    # A missing destination has to be flagged even when the file itself
+    # no longer exists. Match declarations so moves and renames still work.
+    available=set().union(*(set(discover.decl.findall((sources/f).read_text())) for f in paths))
+    failures=set(failures)|(isolate.roots.keys()|isolate.shared.keys())-available
+    if failures:
+        skipped,affected=isolate.plan(failures)
+        isolate.configure(failures,support)
+        for f in paths[:]:
+            if Path(f).stem in skipped:
+                excluded[f]='Requires an unavailable destination'
+                paths.remove(f)
+        report.update(unavailable=affected,failedInputs=sorted(failures))
+    discover.stage(work,paths)
+    report.update(target=len(target),selected=paths,discovery=elapsed,omitted=sorted(excluded),reasons=excluded)
+    print(len(paths),'selected of',len(target),'target files',flush=True)
+    for f in sorted(excluded):
+        if f in report.get('included',[]):
+            report['included'].remove(f)
+            report['excluded'].append(f)
+            print('OUTSIDE PREVIEW',f,excluded[f],flush=True)
     for mode in ('quick-link','quick-check'):
         start=time.monotonic()
         log=work/(mode+'.txt')
@@ -74,6 +82,8 @@ def build(commit,run,fixture,failures=frozenset()):
             for path in paths:
                 if (sources/path).read_bytes()!=(work/'consumer/Sources/Regular'/Path(path).name).read_bytes():
                     raise ValueError('The staged file differs • '+path)
+    report['compiled']=len(paths)
+    report['lines']=sum(len((sources/f).read_bytes().splitlines()) for f in paths)
     shutil.move(product/'app.wasm',run/'app.wasm')
     report['bytes']=(run/'app.wasm').stat().st_size
 def build_available(rev,run,fixture):
@@ -86,7 +96,7 @@ def build_available(rev,run,fixture):
         if not failures:raise
     skipped,affected=isolate.plan(failures)
     report.update(failedInputs=sorted(failures),unavailable=affected,
-        omitted=[f for f in inputs() if Path(f).stem in skipped],
+        omitted=[f for f in inputs(rev) if Path(f).stem in skipped],
         firstErrors=report.pop('errors',[]))
     for k in ('quick-link','quick-check'):
         if k in report:report['first-'+k]=report.pop(k)
@@ -109,8 +119,10 @@ def publish(run):
     intro+=group('Changed files outside the preview',report['excluded'])
     if 'unavailable' in report:
         intro+=group('⚠ Unavailable or incomplete pages',report['unavailable'])
-        intro+=group('Omitted from this build',report['omitted'])
-        intro+=group('Compiler diagnostics',report['firstErrors'][:6])
+
+        intro+=group('Compiler diagnostics',report.get('firstErrors',[])[:6])
+    if 'reasons' in report:
+        intro+=group('Target files outside this build', [f+' • '+reason for f,reason in report['reasons'].items()]).replace('<details open>','<details>')
     intro+=group('Selected files. Visibility unverified.',report['included'])
     if 'aliases' in report:intro+='<p>'+escape(report['aliases'])+'</p>'
     if report['fixture']=='limited':intro+='<p>Cedar can run Workers only.</p>'
@@ -141,7 +153,7 @@ def main():
         ref=git('merge-base','origin/staging',rev).decode().strip()
         if ref==rev:ref=resolve(rev+'^1')
     changed=sorted(filter(None,git('diff','--no-renames','--name-only','-z',ref,rev).decode(errors='replace').split('\0')))
-    wanted=set(inputs())
+    wanted=set(inputs(rev))
     skipped=[f for f in changed if f not in wanted]
     report.update(revision=rev,base=ref,page=args.page,fixture=args.fixture,excluded=skipped,included=[f for f in changed if f in wanted])
     print('Revision',rev,'compared with',ref,flush=True)

@@ -1,9 +1,8 @@
 """Count inputs. This is not a trace of which branches executed."""
 from pathlib import Path
 import csv
-root = Path('ios/Panels/Features')
-files = [root / name for name in Path('study/files').read_text().splitlines()]
-files += sorted(Path('ios/LiveActivity').glob('*.swift'))
+manifest=Path('../build-cache/browser/selected.txt')
+files=[Path(name) for name in manifest.read_text().splitlines()]
 assert len(set(p.name for p in files)) == len(files)
 def count(path):
     lines = path.read_text().splitlines()

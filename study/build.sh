@@ -20,12 +20,20 @@ mkdir -p "$SWIFTUIWEB_PACKAGE_ROOT"
 rm -rf "$SWIFTUIWEB_PACKAGE_ROOT/Sources"
 cp -R "${PHONE_SUPPORT:-study/browser}"/. "$SWIFTUIWEB_PACKAGE_ROOT/"
 app="${PHONE_APP:-$root}"
+if [[ -n "${PHONE_TARGET:-}" ]]; then
+    while IFS= read -r path; do
+        src="$app/$path"
+        if [[ -n "${PHONE_EDITS:-}" && -f "$PHONE_EDITS/${src##*/}" ]]; then src=$PHONE_EDITS/${src##*/}; fi
+        cp "$src" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
+    done < "$PHONE_TARGET"
+else
 cp "$app"/ios/LiveActivity/*.swift "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
 cd "$app"/ios/Panels/Features
 for src in $(cat "${PHONE_FILES:-$root/study/files}"); do
     if [[ -n "${PHONE_EDITS:-}" && -f "$PHONE_EDITS/${src##*/}" ]]; then src=$PHONE_EDITS/${src##*/}; fi
     cp "$src" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
 done
+fi
 cd "$root"
 if [[ ${1:-} == quick* ]]; then exec bash study/quick.sh "$out" "$1"; fi
 exec bash "$framework/Tools/run-browser-embedded.sh" Regular
