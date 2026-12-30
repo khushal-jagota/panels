@@ -156,9 +156,9 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
   return { db, access, asked, sign_ins, opens, decide, login, call };
 }
 
-test('a private skill uses the connected account and reads only regular files in the chosen folder', async () => {
-  const { db, access, call } = start();
-  const link = 'https://github.com/acorn-books/private/blob/main/notes/SKILL.md';
+test('the account follows the repository, then access, then the Project, and a named account wins', async () => {
+  const { db, access, asked, login, opens, call } = start();
+  const link = 'https://github.com/acorn-books/shop/blob/main/notes/SKILL.md';
   const text = '---\nname: notes\ndescription: Write notes\n---\nRead the agenda.';
   const files = [text, 'echo notes'];
   const tree = ['notes/SKILL.md', 'notes/run.sh', 'notes/link', 'other/SKILL.md'].map(
@@ -171,7 +171,7 @@ test('a private skill uses the connected account and reads only regular files in
     }),
   );
   call.mockImplementation(async (login, { path }) => {
-    if (login !== 'one') return { status: 404, text: '', headers: {} };
+    if (login !== 'two') return { status: 404, text: '', headers: {} };
     const payload = path.endsWith('trees/main?recursive=1')
       ? { tree }
       : {
@@ -183,19 +183,6 @@ test('a private skill uses the connected account and reads only regular files in
   const preview = () => preview_import(db, access, { link });
   await expect(preview()).rejects.toThrow('connect a GitHub account');
   call.mockClear();
-  account(db, 'one', 'mira');
-  expect(await preview()).toMatchObject([
-    { text, skipped: ['links'], attachments: [{ path: 'run.sh', executable: true }] },
-  ]);
-  expect(call.mock.calls.map(([, request]) => request.path)).toEqual([
-    '/repos/acorn-books/private/git/trees/main?recursive=1',
-    '/repos/acorn-books/private/git/blobs/0',
-    '/repos/acorn-books/private/git/blobs/1',
-  ]);
-});
-
-test('the account follows the repository, then access, then the Project, and a named account wins', async () => {
-  const { db, access, asked, login, opens } = start();
   account(db, 'one', 'mira', 'active', 1);
   account(db, 'two', 'sam', 'active', 2);
   expect(await login(agent, api('GET', '/user'))).toBe('one');
@@ -274,6 +261,15 @@ test('the account follows the repository, then access, then the Project, and a n
   // The home reads the branches of a lost machine in the same way, and never with another login.
   const heads = () => access.branch_heads('acorn-books/shop', ['ticket/']);
   expect(await heads()).toEqual(new Map([['ticket/one', 'two']]));
+  // A private skill must use the same account as the branch reader and stay in the chosen folder.
+  expect(await preview()).toMatchObject([
+    { text, skipped: ['links'], attachments: [{ path: 'run.sh', executable: true }] },
+  ]);
+  expect(call.mock.calls.map(([, request]) => request.path)).toEqual([
+    '/repos/acorn-books/shop/git/trees/main?recursive=1',
+    '/repos/acorn-books/shop/git/blobs/0',
+    '/repos/acorn-books/shop/git/blobs/1',
+  ]);
   // The parts that have only the database reach the same reader.
   new HomeGitHub({ child_processes: {} as never, home_machine: () => null }).connect(
     db,
@@ -291,6 +287,7 @@ test('the account follows the repository, then access, then the Project, and a n
     await login(agent, api('POST', '/repos/acorn-books/shop/issues', { title: 'x' })),
   ).toContain('signed out');
   expect(await heads()).toBeNull();
+  await expect(preview()).rejects.toThrow('connect a GitHub account');
   expect(await author()).toBeNull();
 });
 
