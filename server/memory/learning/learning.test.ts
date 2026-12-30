@@ -766,6 +766,59 @@ async function filing_after_a_refusal() {
 
 // Risk: two filings work on the same page. A retry loses a remark or files it twice.
 test('a filing retries only unfinished points and checks every quotation', async () => {
+  let firstPass = true;
+  const partial = learning_with(async ({ use, text }) => {
+    if (!use)
+      return {
+        things: [{ ...point('Use blue.'), words: ['Use blue.', 'Keep red.'] }, point('Use blue.')],
+      };
+    const slug = 'taste/palette';
+    if (firstPass) {
+      firstPass = false;
+      await use('put_page', {
+        slug,
+        content: lesson('Palette.', remark(NOTE_LINK.exec(text)![0], 'Use blue.')),
+      });
+      return (
+        JSON.stringify({
+          things: [
+            { thing: 1, did: 'left out', reason: 'duplicate', pages: [slug] },
+            { thing: 2, did: 'waiting' },
+          ],
+        }) + '\nDONE'
+      );
+    }
+    return (
+      JSON.stringify({
+        things: [
+          { thing: 1, did: 'left out', reason: 'duplicate', pages: [slug] },
+          { thing: 2, did: 'left out', reason: 'duplicate', pages: [slug] },
+        ],
+      }) + '\nDONE'
+    );
+  });
+  const partialId = add_invented_ticket(
+    partial.database,
+    ticket({
+      talk: [
+        { by: 'user', text: 'Use blue.' },
+        { by: 'user', text: 'Keep red.' },
+      ],
+    }),
+  );
+  await partial.work_after();
+  const pendingNote = [...partial.pages.keys()].find((slug) => slug.startsWith('sources/notes/'))!;
+  const queued = () => new LearningQueue(partial.database).pending(pendingNote).points!;
+  expect(queued()[0]).toContain('Their words: "Keep red."');
+  expect(queued()[0]).not.toContain('Use blue.');
+  await partial.work_after(60);
+  expect(queued()).toHaveLength(1);
+  for (const wait of [600, 3600, 14400]) await partial.work_after(wait);
+  expect(partial.state(partialId)).toEqual({ state: 'set_aside', attempts: 4 });
+  expect(partial.not_used().flatMap((item) => item.said.map((part) => part.words))).toEqual([
+    'Keep red.',
+  ]);
+  await close();
   await file_past_work();
   await recover_past_work();
   await shared_pages();
@@ -983,8 +1036,17 @@ test('a filing retries only unfinished points and checks every quotation', async
         JSON.stringify({
           things: [
             { thing: 1, did: 'made', pages: ['in-projects/garden-shop/flowers'] },
-            { thing: 2, did: 'left out', reason: 'duplicate' },
-            { thing: 3, did: 'added', pages: ['in-projects/garden-shop/flowers'] },
+            {
+              thing: 2,
+              did: 'left out',
+              reason: 'duplicate',
+              pages: ['in-projects/garden-shop/flowers'],
+            },
+            {
+              thing: 3,
+              did: 'added',
+              pages: ['in-projects/garden-shop/flowers'],
+            },
           ],
         }) + '\nDONE'
       );
@@ -1013,7 +1075,7 @@ test('a filing retries only unfinished points and checks every quotation', async
   expect(product.pages.get('in-projects/garden-shop/flowers')).toContain('Garden shop colors');
   const pending = new LearningQueue(product.database);
   const saved = [...product.pages.keys()].find((slug) => slug.startsWith('sources/notes/'))!;
-  expect(pending.pending(saved).points?.join('')).toContain('### Thing 3');
+  expect(pending.pending(saved).points).toEqual([expect.stringContaining('### Thing 3')]);
   pending.keep_not_used(saved, [
     {
       title: 'Colors',
@@ -1157,7 +1219,7 @@ async function filing_without_a_project() {
       );
     }
     return (
-      JSON.stringify({ things: [{ thing: 3, did: 'left out', reason: 'duplicate' }] }) + '\nDONE'
+      JSON.stringify({ things: [{ thing: 3, did: 'left out', reason: 'temporary' }] }) + '\nDONE'
     );
   });
   item.database.write((tx) => {
@@ -1214,6 +1276,14 @@ async function filing_with_a_wider_reading() {
       });
       if (result.is_error) replies.push(result.text);
     };
+    if (!text.includes('### Thing 1')) {
+      await put('lessons/coding/what-changes/filters', second);
+      return (
+        JSON.stringify({
+          things: [{ thing: 3, did: 'made', pages: ['lessons/coding/what-changes/filters'] }],
+        }) + '\nDONE'
+      );
+    }
     await put(local, second);
     await put(local, first);
     await put(named, second);
@@ -1223,7 +1293,7 @@ async function filing_with_a_wider_reading() {
         things: [
           { thing: 1, did: 'made', pages: [local] },
           { thing: 2, did: 'made', pages: [named] },
-          { thing: 3, did: 'left out', reason: 'duplicate' },
+          { thing: 3, did: 'left out', reason: 'duplicate', pages: [named] },
           { thing: 4, did: 'made', pages: [chart] },
         ],
       }) + '\nDONE'
@@ -1247,6 +1317,9 @@ async function filing_with_a_wider_reading() {
   expect(item.pages.get(chart)).toContain(permission);
   expect(item.pages.get(local)).toContain(first);
   expect(item.pages.get(named)).toContain(second);
+  expect(item.state(id)).toEqual({ state: 'file', attempts: 1 });
+  await item.work_after(60);
+  expect(item.pages.get('lessons/coding/what-changes/filters')).toContain(second);
   expect(item.state(id)).toEqual({ state: 'done', attempts: 0 });
 }
 

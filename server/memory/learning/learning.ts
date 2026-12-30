@@ -678,13 +678,13 @@ export class Learning {
         this.#queue.keep_not_used(note, [...this.#queue.without_project(note), ...open]);
       const decisions = json_answer(finished_work(answer.text)).things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
-      const left = projects.routes
-        .filter(({ point, project, words }) => {
+      for (const { point, project, words, craft, folder } of projects.routes) {
+        const unfinished = async () => {
           const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
           const decision = decisions.find((one) => is_record(one) && one.thing === n);
-          if (!decision || tools.held_for(words)) return true;
+          if (!decision || tools.held_for(words)) return point;
           if (decision.did === 'no project') {
-            if (tools.failed(words)) return true;
+            if (tools.failed(words)) return point;
             const missing = this.#not_filed(note);
             this.#queue.add_not_used(note, {
               ...missing,
@@ -694,32 +694,35 @@ export class Learning {
                 words.some((quote) => plain(item.words).includes(quote)),
               ),
             });
-            return false;
+            return null;
           }
-          if (decision.did === 'left out')
-            return (
-              tools.failed(words) ||
-              (decision.reason !== 'duplicate' && decision.reason !== 'temporary')
-            );
-          if (decision.did !== 'made' && decision.did !== 'added') return true;
-          return (
-            !Array.isArray(decision.pages) ||
-            !decision.pages.length ||
-            (project && !decision.pages.some((slug: string) => slug.startsWith('in-projects/'))) ||
-            decision.pages.some(
-              (slug: string) =>
-                !tools.filed.has(slug) ||
-                tools.refused.has(slug) ||
-                !words.some((quote) => tools.filed.get(slug)!.includes(quote)),
-            ) ||
-            words.some(
-              (quote) =>
-                !decision.pages.some((slug: string) => tools.filed.get(slug)?.includes(quote)),
-            )
+          const omitted = decision.did === 'left out';
+          if (omitted && decision.reason === 'temporary' && !tools.failed(words)) return null;
+          const duplicate = omitted && decision.reason === 'duplicate';
+          if (duplicate && tools.failed(words)) return point;
+          if (!duplicate && decision.did !== 'made' && decision.did !== 'added') return point;
+          if (!Array.isArray(decision.pages) || !decision.pages.length) return point;
+          const saved = new Set<string>();
+          const general = craft || point.includes('\nWidth: general.');
+          for (const slug of decision.pages) {
+            if (typeof slug !== 'string') return point;
+            const quotes = await tools.saved_words(slug, duplicate);
+            if (!words.some((word) => quotes.includes(word))) return point;
+            const local = slug.startsWith('in-projects/');
+            if (project && (!local || (folder && !slug.startsWith('in-projects/' + folder + '/'))))
+              continue;
+            if (duplicate && general && local) continue;
+            for (const quote of quotes) saved.add(quote);
+          }
+          if (words.every((word) => saved.has(word))) return null;
+          const [heading, ...evidence] = point.split('\nTheir words: ');
+          return [heading, ...evidence.filter((_, index) => !saved.has(words[index]!))].join(
+            '\nTheir words: ',
           );
-        })
-        .map(({ point }) => point);
-      remaining.push(...left);
+        };
+        const left = await unfinished();
+        if (left) remaining.push(left);
+      }
       if (start + batch_size < points.length)
         this.#queue.filed(work, this.#now, words, [
           ...remaining,

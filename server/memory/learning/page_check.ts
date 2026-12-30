@@ -394,15 +394,23 @@ export function filing_tools(
     unsaved.set(slug, words);
   }
   const filed = new Map<string, string[]>();
+  const note_words = (content: string) =>
+    remarks_of(content).flatMap((line) => {
+      const item = read_remark(line);
+      return item?.note === note ? [item.words] : [];
+    });
+  async function saved_words(slug: string, duplicate: boolean) {
+    if (refused.has(slug)) return [];
+    const saved = filed.get(slug);
+    if (saved) return saved;
+    if (!duplicate || !available(slug) || (only_taste && slug.startsWith('lessons/'))) return [];
+    const page = await pages.current(slug);
+    if (!page || page.from_outside || page.trust_tier === 'external_untrusted') return [];
+    return note_words(page.content);
+  }
   const record = (slug: string, content: string) => {
     unidentified.delete(slug);
-    filed.set(
-      slug,
-      remarks_of(content).flatMap((line) => {
-        const item = read_remark(line);
-        return item?.note === note ? [item.words] : [];
-      }),
-    );
+    filed.set(slug, note_words(content));
     // A corrected project can put the same words on another page. A held summary still needs its own repair.
     for (const [address, words] of unsaved) {
       if (!held.has(address)) for (const quote of filed.get(slug)!) words.delete(quote);
@@ -578,7 +586,7 @@ export function filing_tools(
   const failed = (words: string[]) =>
     unidentified.size > 0 ||
     [...unsaved.values()].some((quotes) => words.some((quote) => quotes.has(quote)));
-  return { command, failed, refused, filed, held, held_for };
+  return { command, failed, saved_words, held, held_for };
 }
 
 export interface PageCheckOptions {
