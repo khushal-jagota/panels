@@ -136,12 +136,16 @@ A claim says who believes what, and how sure they are. The switch "Suggest claim
 
 ## What the agents of the memory can do
 
-Each of them gets one question in an empty folder. It has no shell, no file, no network, and none of the owner's settings and connections.
+Each agent gets one question in an empty folder. The question command turns off the shell and skips the User’s settings. Codex uses a read-only sandbox and omits the personal skill catalog.
 
-- The small model, the question about who wrote each piece and the agent that writes the guidance have no tool at all. The same is true for a question of GBrain.
+- The small model, the question about who wrote each piece and the agent that writes the guidance get no memory tools. The same is true for a question of GBrain.
 - The agent that files notes, joins pages and removes ideas has three tools: it lists the commands of the memory, uses one, and reads a skill of GBrain. `server/memory/agents/tools.ts` answers them over MCP at a private address, with a pass that the agent program holds and the model does not see. It can use only the commands in `MEMORY_AGENT_COMMANDS` in `server/memory/commands.ts`, the ones that the skills of its work name, so a new GBrain gives it no new command. It cannot open raw data, because a pasted text of somebody else has no mark there. It can also write the lessons and the taste.
 
-So both rows offer only an agent that somebody tried without its own tools: `works_without_other_tools` in its manifest. Claude and Codex have it.
+Codex 0.177.1 still lists `apply_patch` and `tool_search` in the request. The read-only runs refused file changes. For reading and stage writing the command asks Codex to disable search. On this version search stays visible and returns no tools. For filing, search finds the three memory tools. Codex also lists three MCP resource tools. The memory server offers no resources.
+
+To check a new Codex version on Linux with Bubblewrap, set `CODEX_TEST_BINARY` to the absolute path of the native executable and run `scripts/dev npm --prefix server run test -- drivers/codex/runtime/adapter.test.ts --testTimeout=60000`. This adds a local request check to the adapter test. The executable sees invented skills and a local stand-in server in a separate network namespace. Without the binary the test checks the launch options only.
+
+Both rows offer only an agent that somebody tried without its own tools: `works_without_other_tools` in its manifest. Claude and Codex have it.
 
 ## Which agent answers
 

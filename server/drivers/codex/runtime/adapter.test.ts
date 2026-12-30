@@ -2,6 +2,7 @@ import { attachment_cases, attachment_inputs } from '../../testing/attachment_in
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -226,6 +227,44 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
   }
 });
 
+function question_request(binary: string, args: readonly string[]) {
+  const server = join(import.meta.dirname, '../../..');
+  const fixture = 'drivers/codex/testing/question_request.ts';
+  const files = [fixture, 'memory/agents/tools.ts', 'memory/commands.ts'];
+  const isolation = ['--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL'];
+  const runtime = ['/usr', '/lib', '/lib64'].flatMap((path) => ['--ro-bind', path, path]);
+  const folders = ['--dev', '/dev', '--proc', '/proc', '--tmpfs', '/scratch', '--dir', '/empty'];
+  const programs = [
+    '--ro-bind',
+    process.execPath,
+    '/probe/node',
+    '--ro-bind',
+    binary,
+    '/probe/codex',
+  ];
+  const sources = files.flatMap((file) => ['--ro-bind', join(server, file), '/probe/' + file]);
+  const result = execFileSync(
+    '/usr/bin/bwrap',
+    [
+      ...isolation,
+      ...runtime,
+      ...folders,
+      ...programs,
+      ...sources,
+      '--chdir',
+      '/empty',
+      '/probe/node',
+      '/probe/' + fixture,
+      ...args,
+    ],
+    {
+      encoding: 'utf8',
+      env: { HOME: '/scratch/home', PATH: '/probe:/usr/bin', TMPDIR: '/scratch' },
+    },
+  );
+  return JSON.parse(result);
+}
+
 test('Codex starts in its sandbox and asks in plain words, or does not start if it cannot ask first', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'codex-asks-first-'));
   const ask_program = vi.spyOn(questions, 'ask_program').mockResolvedValue({
@@ -236,7 +275,7 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
   try {
     for (const tools of [undefined, { address: 'http://memory.invalid', pass: 'test' }]) {
       await answer_codex_question({ executable: '/never/run/codex' } as never, {
-        model: 'test',
+        model: 'gpt-5.5',
         text: 'Question',
         folder,
         signal: new AbortController().signal,
@@ -245,6 +284,27 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
       const args = ask_program.mock.calls.at(-1)![1];
       expect(args[args.indexOf('agents.enabled=false') - 1]).toBe('-c');
       expect(args[args.indexOf('multi_agent') - 1]).toBe('--disable');
+      expect(args[args.indexOf('skills.include_instructions=false') - 1]).toBe('-c');
+      if (tools) expect(args).not.toContain('tool_search');
+      else expect(args[args.indexOf('tool_search') - 1]).toBe('--disable');
+      const binary = process.env.CODEX_TEST_BINARY;
+      if (binary) {
+        expect(question_request(binary, args)).toEqual({
+          catalog: false,
+          tools: tools
+            ? [
+                'apply_patch',
+                'list_mcp_resource_templates',
+                'list_mcp_resources',
+                'read_mcp_resource',
+                'tool_search',
+              ]
+            : ['apply_patch', 'tool_search'],
+          commands: tools
+            ? ['mcp__memory.list_commands', 'mcp__memory.read_skill', 'mcp__memory.use_command']
+            : [],
+        });
+      }
     }
   } finally {
     ask_program.mockRestore();
