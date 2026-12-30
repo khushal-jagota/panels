@@ -805,6 +805,13 @@ export async function record_message_to_owner(
   require_message_content(content);
   const state = host.conversation_state(conversation_id);
   if (!state) throw new Error('no such conversation');
+  const message = () =>
+    new MessageToOwnerEventPayload({
+      ...options,
+      content,
+      sent_at_unix_milliseconds:
+        options.sent_at_unix_milliseconds ?? Math.floor(host.unix_time_now() * 1000),
+    });
   if (options.recording_receipt != null) {
     const receipt = options.recording_receipt;
     return own_settlement(
@@ -836,7 +843,7 @@ export async function record_message_to_owner(
             }
             return {
               value: undefined,
-              payloads: [new MessageToOwnerEventPayload({ ...options, content })],
+              payloads: [message()],
             };
           },
           { recording_receipt: receipt },
@@ -872,11 +879,9 @@ export async function record_message_to_owner(
         }
       }
       const rows = await host.persist(state, () =>
-        host.options.store.append_events(
-          conversation_id,
-          [new MessageToOwnerEventPayload({ ...options, content })],
-          { recording_receipt: options.recording_receipt },
-        ),
+        host.options.store.append_events(conversation_id, [message()], {
+          recording_receipt: options.recording_receipt,
+        }),
       );
       host.note_written(state, rows);
     }),
