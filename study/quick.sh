@@ -7,7 +7,9 @@ products=$dev/scratch/out/Products/Debug-webassembly-wasm32
 sdk="$CACHE/sdks/swift-6.4.3-RELEASE_wasm.artifactbundle/swift-6.4.3-RELEASE_wasm/wasm32-unknown-wasip1"
 res="$sdk/swift.xctoolchain/usr/lib/swift_static"
 if [[ "$2" != quick-check && "$2" != quick-candidates ]]; then
-    study/lower.py --apply --development-exports --root "$out/consumer" --product Regular --lower-codable --workspace "$tree" --report "$out/quick.json" --cache "$out/quick-cache" --full-swift > "$out/quick.log"
+    lower=(study/lower.py)
+    if [[ "$2" == quick-link || "$2" == quick-prepare ]]; then lower=(python3 -B study/changed.py); fi
+    "${lower[@]}" --apply --development-exports --root "$out/consumer" --product Regular --lower-codable --workspace "$tree" --report "$out/quick.json" --cache "$out/quick-cache" --full-swift > "$out/quick.log"
 fi
 digest=$out/consumer/Sources/CPreviewDigest
 mkdir -p "$out/cdigest"
@@ -30,7 +32,7 @@ if [[ "$2" == quick-candidates ]]; then
     if [[ -n "${PHONE_DECLARATIONS:-}" ]]; then src+=(-experimental-skip-all-function-bodies); fi
     exec swiftc -frontend -typecheck "${flags[@]//-Xfrontend/-disable-llvm-verify}" "${src[@]}"
 fi
-if [[ "$2" == quick-discover ]]; then exit 0; fi
+if [[ "$2" == quick-discover || "$2" == quick-prepare ]]; then exit 0; fi
 if [[ "$2" == quick-folder ]]; then
     src=()
     for file in "$tree"/Sources/Regular/*.swift; do

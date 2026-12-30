@@ -36,11 +36,17 @@ python3 -B study/markers.py "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular"
 app="${PHONE_APP:-$root}"
 python3 -B study/page_resources.py "$app" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/PreviewBundle.swift"
 if [[ -n "${PHONE_TARGET:-}" ]]; then
-    while IFS= read -r path; do
-        src="$app/$path"
-        if [[ -n "${PHONE_EDITS:-}" && -f "$PHONE_EDITS/${src##*/}" ]]; then src=$PHONE_EDITS/${src##*/}; fi
-        cp "$src" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
-    done < "$PHONE_TARGET"
+    python3 -B - "$app" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular" "$PHONE_TARGET" <<'PYTHON'
+import os,shutil,sys
+from pathlib import Path
+root,dest,target=map(Path,sys.argv[1:])
+edits=Path(os.environ["PHONE_EDITS"]) if os.environ.get("PHONE_EDITS") else None
+for line in target.read_text().splitlines():
+    src=root/line
+    if edits and (edits/src.name).is_file():
+        src=edits/src.name
+    shutil.copyfile(src,dest/src.name)
+PYTHON
 else
 cp "$app"/ios/LiveActivity/*.swift "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
 cd "$app"/ios/Panels/Features

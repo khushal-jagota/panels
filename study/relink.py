@@ -17,6 +17,7 @@ for f in files:
     mapping[str(f)]={k:str(cache/(f.stem+'.'+ext)) for k,ext in [('object','o'),('swift-dependencies','swiftdeps'),('dependencies','d')]}
 table=cache/'map.json'
 table.write_text(json.dumps(mapping))
+print('Compiler start',time.time(),flush=True)
 start=time.monotonic()
 subprocess.run(['swiftc',*(['-driver-show-incremental'] if 'PHONE_TRACE' in os.environ else []),*sys.argv[2:],'-static-stdlib','-package-name','consumer','-incremental','-enable-batch-mode','-emit-dependencies','-output-file-map',table,'-j','2','-c',*files],check=True)
 compiled=time.monotonic()

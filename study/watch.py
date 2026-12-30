@@ -67,6 +67,12 @@ last=stamp()
 if '--once' in sys.argv:
     update()
     sys.exit(0 if json.loads(status.read_text())['phase']=='checked' else 1)
+# Discovery can contain inputs that do not compile. Prime lowering with
+# the selected inputs so that the first warm edit uses exactly that set.
+error=compile_step('quick-prepare')
+if error:
+    publish("failed",error)
+    sys.exit(1)
 print("Watching",len(last),"files",flush=True)
 while True:
     if "--pipe" in sys.argv:
