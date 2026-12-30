@@ -31,7 +31,7 @@ final class ReviewQueueScreensTests: XCTestCase {
         }
         let headline = app.readableText("review.summary.headline")
         let skip = app.buttons["review.skip"]
-        let markRead = app.buttons["review.markRead"]
+        let markRead = app.buttons["review.markRead"].firstMatch
         let proposal = app.readableText("Rebuild the iPhone Review queue")
         let question = app.readableText("Which build should go to TestFlight first?")
         let permission = app.readableText("Run the tests on the Mac simulator?")
@@ -45,7 +45,8 @@ final class ReviewQueueScreensTests: XCTestCase {
         _ = try await proof("offline")
         _ = try await proof("new-message")
         noCover("Never-read message card"); capture("never-read-message")
-        markRead.tap()
+        app.buttons["review.actions"].tap()
+        app.buttons["Mark all read"].tap()
         XCTAssertTrue(proposal.waitForExistence(timeout: 10)); skip.tap()
         XCTAssertTrue(skip.waitForExistence(timeout: 10)); skip.tap()
         XCTAssertTrue(question.waitForExistence(timeout: 10))
@@ -64,11 +65,11 @@ final class ReviewQueueScreensTests: XCTestCase {
         for _ in 0..<60 {
             answers = try JSONSerialization.jsonObject(with: try await proof("ask-answers")) as? [[String: Any]] ?? []
             let writes = try JSONSerialization.jsonObject(with: try await proof("writes")) as? [Any] ?? []
-            reads = writes.compactMap { ($0 as? [String: Any])?["through_sequence"] as? Int }
+            reads = writes.flatMap { ($0 as? [String: Any])?["finished_sequences"] as? [Int] ?? [] }.sorted()
             if answers.count >= 2 && !reads.isEmpty { break }
             try await Task.sleep(for: .milliseconds(500))
         }
-        XCTAssertEqual(reads, [3], "Mark read reaches the window's newest message, not the later one")
+        XCTAssertEqual(reads, [2, 3], "Mark read reaches the window's newest message, not the later one")
         let bodies = answers.compactMap { $0["body"] as? [String: Any] }
         XCTAssertEqual(answers.count, 2)
         XCTAssertEqual(bodies.first { $0["request_id"] != nil }?["request_id"] as? String, "request-1")

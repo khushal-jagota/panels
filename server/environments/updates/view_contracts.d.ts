@@ -27,7 +27,7 @@ export interface UpdateInterruption {
   agents: readonly string[];
   machine_ids: readonly string[];
 }
-export type ServerUpdateStep = 'backup' | 'pausing' | 'restarting';
+export type ServerUpdateStep = 'backup' | 'starting' | 'pausing' | 'restarting';
 export interface UpdateAttemptView {
   attempt_id: string;
   from_sha: string;
@@ -107,9 +107,18 @@ export interface UpdateCardFacts {
   client_versions: readonly ClientIdentity[];
   writes_admitted?: boolean;
 }
+export interface ReleasePageView {
+  /** The name of the release, for example its date. */
+  release: string;
+  line: string;
+  /** An update brought it, and nobody opened or closed it on any device. */
+  waits: boolean;
+}
 export interface UpdateStatusView extends UpdateCardFacts {
   writes_admitted: boolean;
   write_pause_reason: 'update' | 'move' | null;
   deadline_at: string | null;
   card: UpdateCardView;
+  /** Null for a release without a page. An older server sends nothing. */
+  release_page?: ReleasePageView | null;
 }

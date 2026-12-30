@@ -14,6 +14,7 @@ export const notificationTestArea: Area = {
       },
     };
     const apns_adapter: APNsAdapter = {
+      reaches: () => true,
       async send(delivery) {
         intents.push({ transport: 'apns', intent: delivery.intent });
         return { delivered: true };

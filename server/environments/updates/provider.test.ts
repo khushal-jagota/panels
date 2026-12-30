@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { UpdateProviderUnavailable } from './contracts.ts';
 import { GitHubUpdateProvider } from './provider.ts';
 import { update_repository_configuration } from '../../core/config.ts';
 import { MAC_HOME } from '../release/contracts.ts';
@@ -74,6 +75,7 @@ function release_entry() {
   return {
     draft: false,
     prerelease: false,
+    html_url: `https://github.com/owner/repo/releases/tag/server-${sha}-42-1`,
     tag_name: `server-${sha}-42-1`,
     target_commitish: sha,
     published_at: '2026-11-24T01:00:00Z',
@@ -155,12 +157,17 @@ test('a home with the old repository name saved finds and downloads a new releas
   const payload = publication();
   payload.source_run.repository = RELEASE_REPOSITORY;
   payload.source_run.workflow_ref = `${RELEASE_REPOSITORY}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main`;
-  const { provider, root, calls } = await setup({ repository: 'khushal-jagota/headroom' }, payload);
-  const release = await provider.available();
-  expect(release?.artifact_id).toBe(21);
-  await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'));
-  expect(await readFile(join(root, 'asset.zip'), 'utf8')).toBe('zip');
-  expect(calls.every((path) => path.startsWith('/repositories/1308911820/'))).toBe(true);
+  const release_link = `https://github.com/${RELEASE_REPOSITORY}/releases/tag/${release_entry().tag_name}`;
+  for (const repository of ['khushal-jagota/headroom', 'khushal-jagota/panels']) {
+    const { provider, root, calls } = await setup({ repository }, payload, [
+      [{ ...release_entry(), html_url: release_link }],
+    ]);
+    const release = await provider.available();
+    expect(release?.artifact_id).toBe(21);
+    await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'));
+    expect(await readFile(join(root, 'asset.zip'), 'utf8')).toBe('zip');
+    expect(calls.every((path) => path.startsWith('/repositories/1308911820/'))).toBe(true);
+  }
 });
 test('a Darwin home selects its own archive and retains the joined Mac archive from its pinned publication', async () => {
   const base = publication();
@@ -262,14 +269,35 @@ test('a configured token that GitHub refuses does not fall back to an anonymous 
   const token_file = join(root, 'token');
   await writeFile(token_file, 'revoked');
   const requests: (string | null)[] = [];
+  let answer: ResponseInit = { status: 401 };
   const provider = new GitHubUpdateProvider('owner/repo', token_file, {
     fetch: async (_url, options) => {
       requests.push(new Headers(options?.headers).get('authorization'));
-      return new Response(null, { status: 401 });
+      return new Response(null, answer);
     },
   });
   await expect(provider.available()).rejects.toThrow('refused');
   expect(requests).toEqual(['Bearer revoked']);
+  // Risk: the home hides a refusal that will not pass, or shows one that will.
+  for (const [refusal, may_pass] of [
+    [{ status: 401 }, false],
+    [{ status: 404 }, false],
+    [{ status: 403 }, false],
+    [{ status: 403, headers: { 'x-ratelimit-remaining': '0' } }, true],
+    [{ status: 429 }, true],
+    [{ status: 502 }, true],
+  ] as const) {
+    answer = refusal;
+    for (const read of [
+      () => provider.available(),
+      () => provider.download_artifact(21, join(root, 'asset.zip')),
+    ]) {
+      const error = await read().catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(Error);
+      expect(error instanceof UpdateProviderUnavailable, JSON.stringify(refusal)).toBe(may_pass);
+    }
+  }
+  requests.length = 1;
   await rm(token_file);
   await expect(provider.available()).rejects.toThrow();
   expect(requests).toHaveLength(1);

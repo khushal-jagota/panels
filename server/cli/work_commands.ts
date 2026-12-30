@@ -1,3 +1,6 @@
+import { CLI_COMMAND } from './command_name.ts';
+import { skill_text } from '../skills/agent_text.ts';
+import { resolve } from 'node:path';
 import { CHIEF_LABEL, reviewerLabel } from '../shared/identity.ts';
 import { agentReviewerChoice } from '../shared/agentReviewer.ts';
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
@@ -11,6 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { send_proposal_files } from './proposal_files.ts';
+import { is_of_another } from '../files/cli/links.ts';
 import { read_design_files, write_design_files } from './stage_designs.ts';
 import { read_served_file } from '../files/cli/index.ts';
 import { design_address } from '../tickets/logic/proposal_parts/addresses.ts';
@@ -18,7 +22,15 @@ import { filed_part_text } from '../tickets/logic/proposal_parts/filing.ts';
 import type { FiledParts, ProposalStructure } from '../tickets/logic/proposal_parts/contracts.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
 import { executor_client_settings } from '../core/environment.ts';
-import { executor_request, send, send_text, emit, fail_validation, json } from './http.ts';
+import {
+  executor_request,
+  kept_write_id,
+  send,
+  send_text,
+  emit,
+  fail_validation,
+  json,
+} from './http.ts';
 import { read_json_input, read_named_file, read_text } from './input.ts';
 import { part, parse_part_names, project_record, render_text } from './record_projection.ts';
 import type { RecordParts } from './record_projection.ts';
@@ -38,6 +50,14 @@ import { require_current_server } from './current_server.ts';
 import type { HistoryMessageRows } from '../conversation/views/contracts.ts';
 import type { MessageStatusOutcome } from '../message_delivery/status.ts';
 import { follow_move } from './work_moves.ts';
+import { account_name, with_account_names } from '../agent_accounts/cli/read.ts';
+import {
+  account_id_for,
+  home_machine_id,
+  reviewing_agent_id,
+  use_reviewer_account_ids,
+  use_ticket_account_ids,
+} from '../agent_accounts/cli/names.ts';
 
 type Body = Record<string, any>;
 const quote = (value: string, slash = false): string => {
@@ -152,7 +172,11 @@ function own_ticket(inv: Invocation): string {
     no_route: 'Only the Worker of a Ticket can do this, from its own conversation.',
   });
 }
-function approval_holder(inv: Invocation, value: string): Principal {
+async function approval_holder(
+  inv: Invocation,
+  value: string,
+  machine_id: string | null,
+): Promise<Principal> {
   const word = value.trim().toLowerCase();
   if (word === 'owner') return OWNER;
   if (word === 'chief') return CHIEF;
@@ -163,7 +187,10 @@ function approval_holder(inv: Invocation, value: string): Principal {
         'Use --holder owner, --holder chief, or --holder MANAGER_ID for an eligible reviewer.',
     });
   if (value.includes('/')) {
-    const agent = { kind: 'agent', id: value.trim() } as const;
+    const agent = {
+      kind: 'agent',
+      id: await reviewing_agent_id(inv, value.trim(), machine_id),
+    } as const;
     if (agentReviewerChoice(agent.id) === null)
       return fail_validation(inv, 'write an agent as BACKEND/MODEL/REASONING');
     return agent;
@@ -238,7 +265,7 @@ function emit_record(
     if (review_questions.length) projection.review_questions = review_questions;
   } catch (error) {
     const no_route = (requested ?? []).includes('rejection')
-      ? 'Revision feedback arrives in the Worker prompt. No panels command reads it.'
+      ? `Revision feedback arrives in the Worker prompt. No ${CLI_COMMAND} command reads it.`
       : undefined;
     return fail_validation(inv, (error as Error).message, { no_route });
   }
@@ -336,6 +363,18 @@ async function card_design(inv: Invocation, data: Body, field: string): Promise<
   const html = card?.design?.html;
   return html ? (await read_served_file(inv, html)).toString('utf8') : null;
 }
+/** The parts and the design of one proposal, with the HTML in place of its file name. */
+async function read_card_file(inv: Invocation, ticket_id: string, file: string) {
+  if (is_of_another(resolve(file), `tickets/${ticket_id}/`))
+    fail_validation(
+      inv,
+      `${file} is in the folder of another agent. Make a card file of your own.`,
+    );
+  const from_file = { ...inv, values: { ...inv.values, input_json: file } };
+  const card = await read_json_input(from_file, 'card file');
+  await read_design_files(from_file, [card], ticket_id);
+  return card;
+}
 const read_design = async (inv: Invocation, sha256: string) =>
   (await read_served_file(inv, design_address(sha256))).toString('utf8');
 /** One part of a result, such as `price.model`, or `design.flats.2.photo` inside an item. */
@@ -371,11 +410,20 @@ async function ticket_parts(
     );
   }
   const workflow = data.workflow;
+  const guide = (text: string) =>
+    skill_text(workflow.specialist_skill, text, CLI_COMMAND === 'staff');
   parts.set(
     'workflow',
     part(
       worker_view && workflow.stages
-        ? { ...workflow, stages: workflow.stages.map(worker_stage) }
+        ? {
+            ...workflow,
+            guidance: workflow.guidance && guide(workflow.guidance),
+            stages: workflow.stages.map((stage: Parameters<typeof worker_stage>[0]) => ({
+              ...worker_stage(stage),
+              instructions: stage.instructions && guide(stage.instructions),
+            })),
+          }
         : workflow,
     ),
   );
@@ -439,10 +487,18 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     if (one !== null) return raw(one.endsWith('\n') ? one : one + '\n');
   }
   const [header, human] = ticket_headers(data);
+  if (!inv.values.as_json) {
+    const account = await account_name(inv, data.employee_account_id);
+    if (account !== null) human.employee_account = account;
+    for (const holder of [human, human.stage_reviewers ?? {}])
+      for (const [key, value] of Object.entries(holder))
+        if ((holder !== human || key === 'ceiling_holder') && typeof value === 'string')
+          holder[key] = await with_account_names(inv, value);
+  }
   if (has(data, 'decision'))
     human.decision = decision_line(
       data.decision,
-      `panels ticket show ${named ? `${named} ` : ''}--decision`,
+      `${CLI_COMMAND} ticket show ${named ? `${named} ` : ''}--decision`,
     );
   if (inv.values.decision)
     return emit_record(
@@ -513,11 +569,11 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     detail.workflow.stages.find((candidate: Body) => candidate.id === stage)?.gating_field ?? null;
   if (field === null)
     fail_validation(inv, `ticket in ${scalar(stage)} has nothing to approve`, {
-      no_route: 'No panels approval call is available for this Ticket.',
+      no_route: `No ${CLI_COMMAND} approval call is available for this Ticket.`,
     });
   if (detail.pending_proposal === null || detail.pending_proposal.field !== field)
     fail_validation(inv, `no pending ${scalar(field)} proposal`, {
-      no_route: 'No panels approval call is available until a proposal exists.',
+      no_route: `No ${CLI_COMMAND} approval call is available until a proposal exists.`,
     });
   const proposal_id = v.proposal_id ?? detail.pending_proposal.proposal_id;
   if (scalar(proposal_id) !== scalar(detail.pending_proposal.proposal_id))
@@ -528,7 +584,9 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
   // With no --holder, the server keeps the Reviewer.
   const next_holder =
-    final_approval || v.holder == null ? undefined : approval_holder(inv, v.holder);
+    final_approval || v.holder == null
+      ? undefined
+      : await approval_holder(inv, v.holder, detail.machine_id ?? null);
   const ticket = await decide(inv, tid, {
     decision: 'approve',
     field,
@@ -554,7 +612,7 @@ async function approve(inv: Invocation): Promise<CommandResult> {
     v.as_json,
     `${scalar(tid)} approved ${scalar(field)}` +
       (own_note
-        ? `. The Ticket is Done. No agent receives your note. It stays in the Ticket: panels ticket show ${scalar(tid)} --decision`
+        ? `. The Ticket is Done. No agent receives your note. It stays in the Ticket: ${CLI_COMMAND} ticket show ${scalar(tid)} --decision`
         : ''),
   );
 }
@@ -576,10 +634,10 @@ async function send_back(inv: Invocation): Promise<CommandResult> {
 async function move_review(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const tid: string = v.ticket_id;
-  const reviewer = approval_holder(inv, v.to);
   const note = await read_text(inv, { inline: 'message', label: 'message', optional: true });
   const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
   if (!detail.pending_proposal) fail_validation(inv, 'no proposal waits for a review');
+  const reviewer = await approval_holder(inv, v.to, detail.machine_id ?? null);
   const ticket = await send(inv, 'PATCH', `/api/tickets/${tid}`, {
     json_body: {
       stage_reviewers: { [detail.stage]: reviewer },
@@ -587,7 +645,8 @@ async function move_review(inv: Invocation): Promise<CommandResult> {
       ...(note === null ? {} : { review_note: note }),
     },
   });
-  return emit(ticket, v.as_json, `${scalar(tid)} review moved to ${principal_text(reviewer)}`);
+  const moved_to = await with_account_names(inv, principal_text(reviewer));
+  return emit(ticket, v.as_json, `${scalar(tid)} review moved to ${moved_to}`);
 }
 const SCOPE_NOUNS: Record<string, [string, string]> = {
   live: ['live Ticket', 'live Tickets'],
@@ -697,7 +756,7 @@ async function list_managers(inv: Invocation): Promise<CommandResult> {
   if (!page.complete) output.push(...paging_lines(page));
   return raw(output.join('\n') + '\n');
 }
-const MANAGER_PARTS = ['goal', 'recap'];
+const MANAGER_PARTS = ['recap'];
 async function manager_show(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
   const positional = [v.manager_id, ...(v.part_names ?? [])].filter(
@@ -717,7 +776,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
   const requested = record_parts(inv, positional);
   if (requested?.includes('page'))
     fail_validation(inv, 'page is not a part of manager show', {
-      recovery: 'panels page show --manager MANAGER_ID',
+      recovery: `${CLI_COMMAND} page show --manager MANAGER_ID`,
     });
   const data = await send(inv, 'GET', '/api/managers', { params: { detail: 'full', id } });
   require_current_server(inv, has(data, 'ticket_needs'));
@@ -737,15 +796,17 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
       employee_launch_reasoning_effort:
         data.manager.launch_configuration.employee_launch_reasoning_effort,
     });
+  const account_id = data.manager?.launch_configuration.employee_account_id;
+  if (account_id != null)
+    header[inv.values.as_json ? 'employee_account_id' : 'employee_account'] = inv.values.as_json
+      ? account_id
+      : await account_name(inv, account_id);
   Object.assign(header, {
-    page_read: `panels page show --manager ${id}`,
-    page_edit: `panels page edit --manager ${id}`,
+    page_read: `${CLI_COMMAND} page show --manager ${id}`,
+    page_edit: `${CLI_COMMAND} page edit --manager ${id}`,
   });
   header.tickets = need_counts_display(response_field(inv, data, 'ticket_needs'));
-  const parts: RecordParts = new Map([
-    ['goal', part(data.goal)],
-    ['recap', part(data.recap)],
-  ]);
+  const parts: RecordParts = new Map([['recap', part(data.recap)]]);
   return emit_record(inv, header, parts, positional);
 }
 async function review(inv: Invocation): Promise<CommandResult> {
@@ -763,26 +824,33 @@ async function review(inv: Invocation): Promise<CommandResult> {
   }
   if (inv.values.as_json) return emit(data, true, '');
   const cards: Body[] = data.cards;
-  if (!cards.length) return raw('Nothing waits on the User.\n');
+  const { claims } = data;
+  if (!cards.length && !claims) return raw('Nothing waits on the User.\n');
   const label = (card: Body) =>
     card.kind === 'chief'
       ? CHIEF_LABEL
       : `${card.kind === 'manager' ? 'Manager' : 'Ticket'} ${JSON.stringify(scalar(card.title))}`;
-  const table = columns(
-    cards.map((card, index) => [
-      String(index + 1),
-      label(card),
-      (card.skipped ? 'skipped' : 'new') + (card.placed ? ', placed' : ''),
-      (card.waits as string[]).join(', '),
-      card.waiting_since == null ? '-' : age_text(card.waiting_since),
-    ]),
-  );
-  const head = `${cards.length === 1 ? '1 card waits' : `${cards.length} cards wait`} on the User, ${cards.some((card) => card.placed) ? 'placed cards first, then ' : ''}oldest first: ${review_counts(data)}.`;
+  const rows = cards.map((card) => [
+    label(card),
+    (card.skipped ? 'skipped' : 'new') + (card.placed ? ', placed' : ''),
+    (card.waits as string[]).join(', '),
+    card.waiting_since == null ? '-' : age_text(card.waiting_since),
+  ]);
+  if (claims)
+    rows.push([
+      'Claims',
+      claims.skipped ? 'skipped' : 'new',
+      `${scalar(claims.claims)} to judge`,
+      age_text(claims.waiting_since),
+    ]);
+  const table = columns(rows.map((row, index) => [String(index + 1), ...row]));
+  const head = `${rows.length === 1 ? '1 card waits' : `${rows.length} cards wait`} on the User, ${cards.some((card) => card.placed) ? 'placed cards first, then ' : ''}oldest first: ${review_counts(data)}.`;
   return raw([head, ...table].join('\n') + '\n');
 }
 function review_counts(data: Body): string {
-  const skipped = data.cards.filter((card: Body) => card.skipped).length;
-  return `${data.cards.length - skipped} new, ${skipped} skipped`;
+  const cards: Body[] = data.claims ? [...data.cards, data.claims] : data.cards;
+  const skipped = cards.filter((card) => card.skipped).length;
+  return `${cards.length - skipped} new, ${skipped} skipped`;
 }
 async function move_review_cards(inv: Invocation): Promise<CommandResult> {
   const { to, ticket_ids, manager_ids, chief, as_json } = inv.values;
@@ -806,14 +874,16 @@ async function order_review_cards(inv: Invocation): Promise<CommandResult> {
   return emit(
     data,
     as_json,
-    oldest_first ? 'Review is oldest first again.' : 'Order saved. Run panels review to see it.',
+    oldest_first
+      ? 'Review is oldest first again.'
+      : `Order saved. Run ${CLI_COMMAND} review to see it.`,
   );
 }
 async function recap(inv: Invocation): Promise<CommandResult> {
   const self = caller(inv);
   if (self === null)
     return fail_validation(inv, 'recap needs an agent identity (PLAN_ACTOR and its id)', {
-      no_route: 'No panels call writes a recap without an agent identity.',
+      no_route: `No ${CLI_COMMAND} call writes a recap without an agent identity.`,
     });
   const text = await read_text(inv, { inline: 'message', label: 'recap' });
   const json_body = { recap: text };
@@ -922,6 +992,68 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           data.message_id,
         ),
       );
+    case 'subagent start': {
+      const account_id =
+        v.account == null
+          ? null
+          : await account_id_for(
+              inv,
+              v.backend,
+              v.account,
+              (await send(inv, 'GET', '/api/subagents')).machine_id,
+            );
+      data = await send(inv, 'POST', '/api/subagents', {
+        json_body: {
+          program: v.backend,
+          model: v.model ?? null,
+          reasoning_effort: v.reasoning_effort ?? null,
+          account_id,
+          title: v.title,
+          task: await read_text(inv, { inline: 'message', label: 'task' }),
+        },
+      });
+      return emit(
+        data,
+        as_json,
+        `${data.name} works now as ${data.subagent_id}. You get its report as a message, so you can go on or end your turn.`,
+      );
+    }
+    case 'subagent message':
+      data = await send(inv, 'POST', `/api/subagents/${quote(v.subagent_id)}/message`, {
+        json_body: { text: await read_text(inv, { inline: 'message', label: 'message' }) },
+      });
+      return emit(data, as_json, 'Your message is on its way. You get its report as a message.');
+    case 'subagent stop':
+      data = await send(inv, 'POST', `/api/subagents/${quote(v.subagent_id)}/stop`);
+      return emit(data, as_json, `${data.subagent_id} stopped. A new message lets it go on.`);
+    case 'subagent list':
+      data = await send(inv, 'GET', '/api/subagents');
+      return emit(
+        data,
+        as_json,
+        data.subagents.length
+          ? data.subagents
+              .map(
+                (one: Body) =>
+                  `${one.subagent_id} · ${scalar(one.name)} · ${one.works ? 'works' : 'does not work now'}`,
+              )
+              .concat(
+                data.older_left_out
+                  ? `${data.older_left_out} older ones are left out. You can still use the ID of each one.`
+                  : [],
+              )
+              .join('\n')
+          : 'You have no sub-agent of Regular Staff.',
+      );
+    case 'wait-for-checks':
+      data = await send(inv, 'POST', '/api/github/check-waits', { json_body: { url: v.url } });
+      return emit(
+        data,
+        as_json,
+        data.result === null
+          ? 'The wait started. You get a message when there is a result, so you can end your turn. A new push needs no new wait.'
+          : `There is a result already, so no wait started. ${data.result}`,
+      );
     case 'send-message': {
       const selected =
         Number(!!v.owner) +
@@ -943,7 +1075,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             ? { kind: 'ticket', id: v.ticket_id }
             : { kind: 'manager', id: v.manager_id };
       // One ID names the message: the machine's request ID, or the body's message_id over HTTP.
-      const message_id = randomUUID();
+      const message_id = kept_write_id(inv) ?? randomUUID();
       const attachment_upload_ids = await upload_message_files(
         inv,
         target,
@@ -992,7 +1124,9 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
                         ? 'Manager'
                         : agent.kind === 'reviewer'
                           ? 'Reviewer'
-                          : 'unknown',
+                          : agent.kind === 'subagent'
+                            ? 'Sub-agent'
+                            : 'unknown',
                     agent.title ?? agent.id ?? 'unknown',
                   ]),
               agent.machine_name ?? agent.machine_id ?? 'unknown',
@@ -1037,6 +1171,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'worker-type save': {
       const record = await read_json_input(inv, 'Worker type record');
       await read_design_files(inv, record.stages);
+      // The machine is known only when a Ticket uses this type.
+      await use_reviewer_account_ids(inv, record, () => null);
       data = await send(inv, 'POST', '/api/worker-types', { json_body: record });
       return emit(data, as_json, `${scalar(data.worker_type)} saved`);
     }
@@ -1235,15 +1371,21 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     }
     case 'machine list':
       data = await send(inv, 'GET', '/api/machines');
+      const { destination: cloud } = await send(inv, 'GET', '/api/cloud-computers/destination');
       return emit(
-        data,
+        cloud ? { ...data, cloud } : data,
         as_json,
-        data.machines
-          .map(
+        [
+          ...data.machines.map(
             (entry: Body) =>
               `${scalar(entry.machine_id)} ${scalar(entry.name)} ${entry.available ? 'Available' : 'Away'}`,
-          )
-          .join('\n'),
+          ),
+          ...(cloud
+            ? [
+                `${scalar(cloud.machine_id)} ${scalar(cloud.name)} ${cloud.ready ? 'Ready' : 'Needs a setup by a person'}`,
+              ]
+            : []),
+        ].join('\n'),
       );
     case 'machine move-work':
     case 'machine follow-move':
@@ -1312,6 +1454,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         body.machine_id = v.machine_id;
       }
       await read_design_files(inv, body.workflow?.stages);
+      await use_ticket_account_ids(inv, body);
       data = await send(inv, 'POST', '/api/tickets', { json_body: body });
       return emit(
         data,
@@ -1328,9 +1471,16 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });
-      const { missing = [], ...filed } = await send_proposal_files(inv, tid, body!);
+      const card = v.card == null ? null : await read_card_file(inv, tid, v.card);
+      const { missing = [], ...filed } = await send_proposal_files(
+        inv,
+        tid,
+        body!,
+        card?.structure,
+      );
       const json_body: Record<string, unknown> = {
         ...filed,
+        ...(card && { card }),
         // Always sent: a request without it comes from a CLI that cannot name a note.
         read_note: v.read_note ?? null,
       };
@@ -1374,6 +1524,12 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       if (!Object.keys(body).length)
         fail_validation(inv, 'Ticket edit input must contain at least one field');
       await read_design_files(inv, body.add_stages);
+      await use_reviewer_account_ids(inv, body, async () => {
+        const detail = await send(inv, 'GET', '/api/tickets', {
+          params: { detail: 'full', id: tid },
+        });
+        return detail.machine_id ?? null;
+      });
       data = await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: body });
       return emit(
         data,
@@ -1469,7 +1625,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket restart-worker': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'restart-worker needs --backend and --model together, or neither');
-      const body =
+      const body: Body =
         v.backend != null
           ? {
               employee_backend: v.backend,
@@ -1477,12 +1633,34 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
               employee_launch_reasoning_effort: v.reasoning_effort,
             }
           : {};
+      if (v.account != null) {
+        const detail = await send(inv, 'GET', '/api/tickets', {
+          params: { detail: 'full', id: v.ticket_id },
+        });
+        // The account can stand alone. The server takes the whole choice, so the rest stays.
+        if (v.backend == null)
+          Object.assign(body, {
+            employee_backend: detail.employee_backend,
+            employee_launch_model: detail.employee_launch_model,
+            employee_launch_reasoning_effort:
+              v.reasoning_effort ?? detail.employee_launch_reasoning_effort,
+          });
+        body.employee_account_id = await account_id_for(
+          inv,
+          body.employee_backend,
+          v.account,
+          detail.machine_id ?? null,
+        );
+      }
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/restart-worker`, {
         json_body: body,
       });
       if (data.reruns_command) return emit(data, as_json, rerun_text(data));
       const configuration = data.employee_configuration;
-      const launch = `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}`;
+      const account = await account_name(inv, configuration.employee_account_id);
+      const launch =
+        `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}` +
+        (account === null ? '' : `, account "${account}"`);
       let human = data.step_queued
         ? data.step_waits_for === null
           ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. Its fresh step starts automatically.`
@@ -1522,7 +1700,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'manager create': {
       const body: Body = {
         title: v.title,
-        goal: v.goal_file != null ? await read_named_file(inv, v.goal_file) : '',
+        frame: v.frame_file != null ? await read_named_file(inv, v.frame_file) : '',
       };
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'manager create needs --backend and --model together, or neither');
@@ -1533,11 +1711,21 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       } else if (v.reasoning_effort != null) {
         fail_validation(inv, 'manager create needs --backend and --model with --reasoning-effort');
       }
+      if (v.account != null) {
+        if (v.backend == null)
+          fail_validation(inv, 'manager create needs --backend and --model with --account');
+        body.employee_account_id = await account_id_for(
+          inv,
+          v.backend,
+          v.account,
+          await home_machine_id(inv),
+        );
+      }
       if (v.project != null) body.project = v.project;
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
       let human = `Created manager ${scalar(data.id)}.`;
-      if (data.startup == null) human += ' Idle (no goal).';
+      if (data.startup == null) human += ' Idle (no frame).';
       else {
         const startup = data.startup;
         const fate = startup.fate;
@@ -1547,10 +1735,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         if (['refused', 'uncertain', 'failed'].includes(fate)) {
           const reason = startup.refusal_reason || startup.error;
           if (reason) human += ` ${scalar(reason)}`;
-          human += `\nThe manager is saved. Inspect: panels manager show ${scalar(data.id)}`;
+          human += `\nThe manager is saved. Inspect: ${CLI_COMMAND} manager show ${scalar(data.id)}`;
           human += ['uncertain', 'failed'].includes(fate)
             ? '\nCheck its conversation before any resend. Do not create it again.'
-            : `\nRetry on this manager: panels send-message --manager ${scalar(data.id)} --message "<goal>"`;
+            : `\nRetry on this manager: ${CLI_COMMAND} send-message --manager ${scalar(data.id)} --message "Start now."`;
         }
       }
       return emit(data, as_json, human);
@@ -1558,18 +1746,41 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'manager configure': {
       if ((v.backend == null) !== (v.model == null))
         fail_validation(inv, 'manager configure needs --backend and --model together');
-      if (v.backend == null) fail_validation(inv, 'manager configure needs --backend and --model');
-      data = await send(inv, 'PUT', `/api/managers/${v.manager_id}/launch-defaults`, {
-        json_body: {
-          employee_backend: v.backend,
-          employee_launch_model: v.model,
-          employee_launch_reasoning_effort: v.reasoning_effort ?? null,
-        },
-      });
+      if (v.backend == null && v.account == null)
+        fail_validation(inv, 'manager configure needs --backend and --model, or --account');
+      if (v.backend == null && v.reasoning_effort != null)
+        fail_validation(
+          inv,
+          'manager configure needs --backend and --model with --reasoning-effort',
+        );
+      const settings = `/api/managers/${v.manager_id}/launch-defaults`;
+      // The account can stand alone. The server takes the whole choice, so the rest stays as saved.
+      const body: Body =
+        v.backend == null
+          ? await send(inv, 'GET', settings)
+          : {
+              employee_backend: v.backend,
+              employee_launch_model: v.model,
+              employee_launch_reasoning_effort: v.reasoning_effort ?? null,
+            };
+      if (v.account != null) {
+        const detail = await send(inv, 'GET', '/api/managers', {
+          params: { detail: 'full', id: v.manager_id },
+        });
+        body.employee_account_id = await account_id_for(
+          inv,
+          body.employee_backend,
+          v.account,
+          detail.machine_id ?? null,
+        );
+      }
+      data = await send(inv, 'PUT', settings, { json_body: body });
       return emit(
         data,
         as_json,
-        `${scalar(v.manager_id)} launch settings saved. They apply to the next message and do not interrupt a running turn.`,
+        v.account == null
+          ? `${scalar(v.manager_id)} launch settings saved. They apply to the next message and do not interrupt a running turn.`
+          : `${scalar(v.manager_id)} launch settings saved. A present conversation stays on its account. To continue on "${v.account}": ${CLI_COMMAND} manager reset ${scalar(v.manager_id)}`,
       );
     }
     case 'manager list':
@@ -1613,17 +1824,8 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             : ''),
       );
     case 'manager archive':
-      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, {
-        json_body: drop_none({ tickets_to: v.tickets_to }),
-      });
-      return emit(
-        data,
-        as_json,
-        `${scalar(v.manager_id)} archived` +
-          (data.moved_ticket_ids.length
-            ? `. ${plural(data.moved_ticket_ids.length, 'open Ticket', 'open Tickets')} moved to ${scalar(v.tickets_to)}`
-            : ''),
-      );
+      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, { json_body: {} });
+      return emit(data, as_json, `${scalar(v.manager_id)} and its Workers archived`);
     case 'manager restore':
       data = await send(inv, 'POST', `/api/managers/${v.manager_id}/restore`);
       return emit(data, as_json, `${scalar(v.manager_id)} active`);

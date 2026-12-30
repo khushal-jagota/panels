@@ -64,9 +64,18 @@ enum MachineAction: Equatable, CaseIterable {
 extension MachineCatalog.Machine {
     var isAway: Bool { available == false }
     var workLine: String {
-        let running = runningWorkers.map { "\($0) \($0 == 1 ? "Worker" : "Workers") running" } ?? "Running unknown"
+        let running = runningWorkers.map { "\($0) \($0 == 1 ? "task" : "tasks") running" } ?? "Running unknown"
         guard isAway, let waitingTickets else { return running }
-        return running + ", \(waitingTickets) \(waitingTickets == 1 ? "Worker waits" : "Workers waiting")"
+        return running + ", \(waitingTickets) \(waitingTickets == 1 ? "task waits" : "tasks waiting")"
+    }
+    /// The same words as `web/src/lib/machines/logic/worksAlone.ts`.
+    var worksAloneLine: String? {
+        guard let worksAlone else { return nil }
+        let moment = { (milliseconds: Double) in
+            Date(timeIntervalSince1970: milliseconds / 1000)
+                .formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        }
+        return "Away since \(moment(worksAlone.sinceMs)). It can work with a copy of your connections until \(moment(worksAlone.untilMs))."
     }
 }
 

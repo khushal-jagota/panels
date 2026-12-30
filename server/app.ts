@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 import { homedir } from 'node:os';
 import { SavedKeys } from './connections/keys/index.ts';
+import type { ConnectionCopies } from './connections/copies.ts';
 import type { Config } from './core/config.ts';
 import type { Clock } from './core/clock.ts';
 import type { DatabaseReaders } from './database_readers/index.ts';
@@ -27,6 +28,7 @@ import { LiveSubscriptions } from './live_updates/registry.ts';
 import { install_live_socket } from './live_updates/socket.ts';
 import { LIVE_SOCKET_PATH } from './live_updates/contracts.ts';
 import { registerArea } from './core/authority/register.ts';
+import type { AgentSignIns } from './agent_sign_ins/index.ts';
 import { create_executor_routes } from './executor/app_transport.ts';
 import type { HomeGitHubAccess } from './github/access.ts';
 import type { HomeExecutorRegistry } from './executor/registry.ts';
@@ -62,6 +64,7 @@ export interface AppServices {
   signalAuthority?: NavigationAuthority;
   database: Database;
   saved_keys?: SavedKeys;
+  agent_sign_ins?: AgentSignIns;
   readers?: DatabaseReaders;
   clock?: Clock;
   changes?: Changes;
@@ -71,6 +74,7 @@ export interface AppServices {
   streamCloseSink?: StreamCloseSink;
   executor?: HomeExecutorRegistry | null;
   github?: Pick<HomeGitHubAccess, 'serve' | 'pull_requests' | 'branch_heads'>;
+  copies?: ConnectionCopies;
   executorRoutes?: readonly FastifyPluginAsync[];
   previews?: PreparedPreviewRoutes;
   httpExposure?: HttpExposure;
@@ -150,10 +154,12 @@ export async function createApp(config: Config, services: AppServices): Promise<
         config,
         database: services.database,
         saved_keys,
+        agent_sign_ins: services.agent_sign_ins,
         registry: services.executor ?? null,
         previews: services.previews,
         uploads: services.uploads,
         github: services.github,
+        copies: services.copies,
       }),
     );
     for (const routes of services.executorRoutes ?? []) app.register(routes);

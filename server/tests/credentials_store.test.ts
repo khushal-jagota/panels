@@ -81,6 +81,10 @@ test('the first start moves each old value, and the old key file stays while a b
   // Without its file nothing moves and nothing is lost.
   saved_keys.move_old_values();
   expect(waiting()).toBe(oracle.credentials.length);
+  // Risk: a new password takes the place of the old one, and the old username is lost with it.
+  saved_keys.replace_value('old_2', { name: 'password', value: 'newer' }, 7);
+  expect(waiting()).toBe(oracle.credentials.length);
+  expect(saved_keys.get('old_2')).toBeNull();
   mkdirSync(dirname(old_file), { mode: 0o700 });
   writeFileSync(old_file, Buffer.from(oracle.key_hex, 'hex'), { mode: 0o600 });
   saved_keys.remove_old_key_files();
@@ -93,8 +97,12 @@ test('the first start moves each old value, and the old key file stays while a b
   oracle.credentials.forEach((old, index) => {
     const name = `old_${index}`;
     const { metadata, secret } = saved_keys.resolve({ scheme: 'local', name });
-    expect(secret).toEqual(old.secret);
-    expect(metadata).toMatchObject({ id: name, revision: 7, created_at: 1, updated_at: 2 });
+    const replaced = index === 2;
+    expect(secret).toEqual({ ...old.secret, ...(replaced && { password: 'newer' }) });
+    expect(metadata).toMatchObject({
+      ...{ id: name, created_at: 1 },
+      ...(replaced ? { revision: 8, updated_at: 100 } : { revision: 7, updated_at: 2 }),
+    });
   });
 
   const backup = (name: string, table: string) => {
@@ -150,6 +158,9 @@ test('a saved key loses what a paste brings, and only a real loss counts as one'
     value: 'Bearer kept',
   });
 
+  // A setting of only spaces is no key, and a move of it would stop the start of the home.
+  const spaces = { PLAN_TEST_MODE: '1', PLAN_DB_PATH: db_path, PLAN_GROQ_API_KEY: ' ' };
+  expect(loadConfig(undefined, spaces).voice_transcription_api_key).toBeNull();
   saved_keys.move_in('from a setting', 'old_synthetic', join(directory, 'none'));
   expect(saved_keys.get('from a setting')).toEqual({ kind: 'bearer', token: 'old_synthetic' });
   saved_keys.remove(saved_keys.resolve({ scheme: 'local', name: 'from a setting' }).metadata.id);

@@ -32,7 +32,6 @@ import {
   LITELLM_RATES_URL,
   MAX_HOURLY_WINDOW_MS,
   MTIME_SLACK_MS,
-  RATES_REFRESH_FLOOR_MS,
   RATES_TIMEOUT_MS,
   RATES_TTL_MS,
 } from './configuration.ts';
@@ -97,6 +96,7 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
   private readonly cacheLock = new FifoLock();
   private scanCacheLoaded = false;
   private readonly inflightScans = new Map<string, Promise<UsageSummary>>();
+  private readonly fileReads = new Map<string, Promise<readonly UsageRecord[]>>();
   private readonly parsers = new Map<string, Promise<TranscriptParser>>();
   private readonly operations = new Set<Promise<unknown>>();
 
@@ -168,10 +168,9 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     }
   }
 
-  async loadRates(force: boolean): Promise<void> {
+  async loadRates(): Promise<void> {
     const now = await this.clock();
-    const maximumAge = force ? RATES_REFRESH_FLOOR_MS : RATES_TTL_MS;
-    if (this.ratesFetchedAtMs !== null && now - this.ratesFetchedAtMs < maximumAge) return;
+    if (this.ratesFetchedAtMs !== null && now - this.ratesFetchedAtMs < RATES_TTL_MS) return;
     if (this.ratesFetchedAtMs === null) {
       let document: unknown;
       try {
@@ -187,7 +186,7 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
           this.rates = parsed;
           this.ratesFetchedAtMs = document.fetchedAtMs as number;
           this.ratesStatus = 'cached';
-          if (now - this.ratesFetchedAtMs < maximumAge) return;
+          if (now - this.ratesFetchedAtMs < RATES_TTL_MS) return;
         }
       }
     }
@@ -208,17 +207,8 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     }
   }
 
-  async ensureRates(force: boolean): Promise<void> {
-    await this.ratesLock.run(() => this.loadRates(force));
-  }
-
-  refreshRates(): Promise<UsagePricing> {
-    return this.retain(
-      Promise.resolve().then(async () => {
-        await this.ensureRates(true);
-        return this.pricing();
-      }),
-    );
+  async ensureRates(): Promise<void> {
+    await this.ratesLock.run(() => this.loadRates());
   }
 
   async ensureScanCacheLoaded(): Promise<void> {
@@ -275,7 +265,23 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     return loaded;
   }
 
+  /** Scans of two windows walk the same files. The second takes what the first just read. */
   async readFileRecords(
+    ...file: Parameters<UsageEngine['readFileRecordsAlone']>
+  ): Promise<readonly UsageRecord[]> {
+    const [filePath] = file;
+    for (let running; (running = this.fileReads.get(filePath)) !== undefined;)
+      await Promise.allSettled([running]);
+    const read = this.readFileRecordsAlone(...file);
+    this.fileReads.set(filePath, read);
+    try {
+      return await read;
+    } finally {
+      this.fileReads.delete(filePath);
+    }
+  }
+
+  private async readFileRecordsAlone(
     filePath: string,
     size: number,
     mtimeMs: number,
@@ -375,7 +381,7 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
     const directories =
       suppliedDirectories ??
       (typeof this.transcriptDirs === 'function'
-        ? this.transcriptDirs(settings)
+        ? await this.transcriptDirs(settings)
         : this.transcriptDirs);
     const scanned: ScannedDirectory[] = [];
     for (const directory of directories) {
@@ -450,7 +456,7 @@ export class UsageEngine implements Omit<RecordedUsageService, 'stop' | 'settled
       throw new UsageReadError('invalidWindow', `sinceDay '${input.sinceDay}' is not a valid date`);
     const windowStartMs = (hourlyWindow?.sinceTimeMs ?? windowStart) - MTIME_SLACK_MS;
     const [, scannedDirs] = await Promise.all([
-      this.ensureRates(false),
+      this.ensureRates(),
       this.collectDirs(windowStartMs, settings, directories),
     ]);
     const aggregator = new UsageAggregator({

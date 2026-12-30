@@ -1,17 +1,18 @@
+import type { ReplyAnswers } from "../replyAnswers.svelte";
+import { noteWithAnswers } from "../htmlAnswers";
 import { onDestroy, tick, untrack } from 'svelte';
 import { flushDrafts } from "../outbox/drafts";
 import { canPost } from "../outbox/messageSender";
 import { get } from 'svelte/store';
-import { connectionStatus, LIVE_FEED_RETRY_MS, onConnected } from '../liveSocket';
+import { connectionStatus, onConnected } from '../liveSocket';
 import { NOT_SENT_UNREACHABLE } from '../connectionSign';
 import { messageDraftKey, textDraft } from '../conversation/composerDraft';
 import { mintSentMessageId } from '../conversation/outgoing';
 import { watchReplyRecovery } from './replyRecovery.svelte';
+import { watchQueue, type QueueWatch } from './queueWatch';
 import { messageUploads } from "../conversation/sentMessages/parts";
 import type { SentMessage } from '../conversation/sentMessages/fate';
 import { sentMessageLedgerFor, type SentMessageLedger } from '../conversation/sentMessages/ledger.svelte';
-import { ConversationViewReader } from '../conversation/view/reader.svelte';
-import { heldPromptLenses } from '../conversation/lens';
 import { rememberSentAttachments } from '../conversation/localSentMedia';
 import type { SendOwner } from '../conversation/ownerSend';
 import { attachmentTransfersFor, openAttachmentDraft, publishAttachmentDraft, removeDraftUploads } from '../conversation/attachmentUploads/uploads';
@@ -19,7 +20,7 @@ import { editUploads, importMessageFiles, resumeDraftUploads } from '../conversa
 import { saveAttachmentFiles } from '../outbox/files';
 import { attachmentUploadAdapter } from '../conversation/attachmentUploads/adapter';
 import type { PendingAttachment, UploadDestination } from '../conversation/attachmentUploads/contracts';
-import { messageContentText, readConversation, type SentMessagePiece } from '../conversation/wire';
+import { messageContentText, type SentMessagePiece } from '../conversation/wire';
 
 /** A reply home has taken: accepted, held for a busy agent, or delivered. */
 function homeHasIt(reply: SentMessage): boolean {
@@ -38,6 +39,13 @@ type Options = {
 
 // A card and its bar beneath an open artifact edit one draft and send from one list.
 const mounted = new Map<string, { composer: ReviewReplyComposer; references: number; mounts: number }>();
+
+export function isReviewReplyOpen(textKey: string): boolean {
+  for (const { composer, mounts } of mounted.values()) {
+    if (mounts && composer.textKey === textKey) return true;
+  }
+  return false;
+}
 
 export function reviewReplyComposer(options: Options): ReviewReplyComposer {
   let entry = mounted.get(options.draftKey);
@@ -62,7 +70,7 @@ export class ReviewReplyComposer {
   #saving = $state(0);
   #watchReplies: (() => void) | null = null;
   #watchQueue: (() => void) | null = null;
-  #refreshQueue?: () => Promise<void>;
+  #queue?: QueueWatch;
   #draft: ReturnType<typeof textDraft>;
   returnedNote = $state<string>();
   uploadDestination: UploadDestination = $state({ kind: 'chief', id: 'chief', expected_conversation_id: null });
@@ -73,8 +81,9 @@ export class ReviewReplyComposer {
   ready = $state(false);
   intakeBusy = $state(false);
   error = $state<unknown>(null);
-  /** The newest reply home accepted, and the read boundary it was sent with. */
-  accepted = $state<{ through: number | undefined } | null>(null);
+  /** The newest reply home accepted, the read boundary it was sent with, and the messages that home
+   *  finished with each accepted reply. */
+  accepted = $state<{ through: number | undefined; finished: readonly number[] } | null>(null);
   /** The IDs of replies home accepted in this visit. Only the queue read below says which are still held. */
   #acceptedIds = $state.raw<string[]>([]);
 
@@ -103,7 +112,7 @@ export class ReviewReplyComposer {
       // The first card shows what other screens sent.
       && (this.#options.textKey === undefined || message.sentFrom === this.#key) && (
       message.fate.kind === 'waiting' || message.fate.kind === 'uncertain' || message.fate.kind === 'checking'
-      || message.fate.kind === 'no_answer' || (message.fate.kind === 'refused' && (message.restored || this.couldNotReturn(message) || message.sentFrom !== this.#key))));
+      || message.fate.kind === 'no_answer' || (message.fate.kind === 'refused' && (message.request?.answers_page || message.request?.answers_pages || message.restored || this.couldNotReturn(message) || message.sentFrom !== this.#key))));
   }
 
   async sendAgain(message: SentMessage): Promise<void> {
@@ -204,7 +213,9 @@ export class ReviewReplyComposer {
       this.#watchQueue = $effect.root(() => {
         $effect(() => {
           const id = this.uploadDestination.expected_conversation_id;
-          return untrack(() => this.#observeQueue(id));
+          if (id === null) return;
+          const queue = this.#queue = untrack(() => watchQueue(id, this.#ledger));
+          return () => { this.#queue = undefined; queue.close(); };
         });
       });
       if (!this.ready) void this.#restore(scope.signal);
@@ -224,68 +235,6 @@ export class ReviewReplyComposer {
     };
   }
 
-  #observeQueue(id: string | null): (() => void) | undefined {
-    if (id === null) return;
-
-    const scope = new AbortController();
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let watching = false;
-    let reading = false;
-    let requested = false;
-    const refresh = async () => {
-      requested = true;
-      if (reading || scope.signal.aborted) return;
-      reading = true;
-      try {
-        while (requested && !scope.signal.aborted) {
-          requested = false;
-          const view = await readConversation(id);
-          if (scope.signal.aborted) return;
-          // The queue tells the ledger which replies the agent's queue holds.
-          void this.#ledger.apply({ kind: 'view', conversationId: id, drawn: new Set(), held: view.held_prompts, pending: view.pending_messages,
-            shownInLenses: prompt => heldPromptLenses(prompt, 'owner') });
-          if (!watching) {
-            watching = true;
-            void reader.connect().catch(() => undefined);
-          }
-        }
-      } catch {
-        scheduleRetry();
-      } finally {
-        reading = false;
-      }
-    };
-    const scheduleRetry = () => {
-      if (scope.signal.aborted || retry !== undefined) return;
-      retry = setTimeout(() => {
-        retry = undefined;
-        void refresh();
-      }, LIVE_FEED_RETRY_MS);
-    };
-
-    // A subscription can start with the same revision after a change while away.
-    // Read again on its first frame, then only when the queue changes or a turn ends.
-    let revision: number | undefined;
-    let turn: string | null = null;
-    const reader = new ConversationViewReader(id, 'full', false, frame => {
-      const status = reader.status;
-      if (!frame || !status) return;
-      if (frame === 'first' || revision !== status.waiting_messages_revision || (turn !== null && turn !== status.turn_key)) {
-        void refresh();
-      }
-      revision = status.waiting_messages_revision;
-      turn = status.turn_key;
-    });
-    this.#refreshQueue = refresh;
-    void refresh();
-    return () => {
-      this.#refreshQueue = undefined;
-      scope.abort();
-      clearTimeout(retry);
-      reader.close();
-    };
-  }
-
   #disposeIfIdle(): void {
     const entry = mounted.get(this.#key);
     if (entry?.references !== 0 || entry.mounts !== 0 || this.#editing || this.sending) return;
@@ -294,10 +243,6 @@ export class ReviewReplyComposer {
     mounted.delete(this.#key);
   }
 
-  #content(attachments: SentMessagePiece[] = []): SentMessagePiece[] {
-    const text = this.text.trim();
-    return [...(text ? [{ piece: 'text' as const, text }] : []), ...attachments];
-  }
 
   async #importFiles(): Promise<SentMessagePiece[]> {
     const pieces = await importMessageFiles(this.textKey, this.uploadDestination, this.#options.attachmentDraftId);
@@ -331,16 +276,16 @@ export class ReviewReplyComposer {
    *  held reply shows its note. */
   #accepted(reply: SentMessage): void {
     const through = reply.request?.owner_read_through_sequence;
-    if (this.accepted?.through === undefined || (through !== undefined && through >= this.accepted.through)) {
-      this.accepted = { through };
-    }
+    const newest = this.accepted?.through === undefined || (through !== undefined && through >= this.accepted.through);
+    this.accepted = { through: newest ? through : this.accepted!.through,
+      finished: [...this.accepted?.finished ?? [], ...reply.request?.owner_finished_sequences ?? []] };
     this.#acceptedIds = [...this.#acceptedIds, reply.messageId];
     if (this.#options.legacyConversationId === undefined && !this.uploads.length
       && reply.conversationId !== this.uploadDestination.expected_conversation_id
       && reply.request?.conversation_id === this.uploadDestination.expected_conversation_id) {
       this.#updateUploadDestination(reply.conversationId);
     }
-    void this.#refreshQueue?.();
+    this.#queue?.refresh();
     this.#disposeIfIdle();
   }
 
@@ -356,8 +301,9 @@ export class ReviewReplyComposer {
     this.attachmentReady = true;
   }
 
-  async send(through?: number): Promise<void> {
-    if (!this.ready || !this.hasDraft) return;
+  /** `through` finishes every message up to it, and `finished` only the messages that it names. */
+  async send(through?: number, finished?: readonly number[], answers?: ReplyAnswers): Promise<void> {
+    if (!this.ready || answers?.waits || (!this.hasDraft && !answers?.text)) return;
     this.error = null;
     if (this.returnedNote === NOT_SENT_UNREACHABLE) this.returnedNote = undefined;
     // Chief can start a new conversation after Review opened, so ask where the reply goes now.
@@ -371,7 +317,8 @@ export class ReviewReplyComposer {
     }
     const uploads = this.uploads;
     const originalText = this.text;
-    const content = this.#content();
+    const text = noteWithAnswers(originalText.trim(), answers?.text ?? "");
+    const content: SentMessagePiece[] = text ? [{piece:"text", text}] : [];
     if (!uploads.length && !content.length) return;
     const conversationId = uploads.length ? uploads[0].destination.expected_conversation_id : this.uploadDestination.expected_conversation_id;
     const sentAtUnixMilliseconds = Date.now();
@@ -381,12 +328,13 @@ export class ReviewReplyComposer {
       messageId, restored: false, sentFrom: this.#key, conversationId, content, senderLabel: 'owner', mode: 'steer',
       sentAtUnixMilliseconds, queueWhilePending: false, ...(uploads.length ? { uploads } : {}),
       request: { conversation_id: conversationId, sender_label: 'owner', mode: 'steer', sender_message_id: messageId,
-        sent_at_unix_milliseconds: sentAtUnixMilliseconds, ...(through === undefined ? {} : { owner_read_through_sequence: through }) },
+        sent_at_unix_milliseconds: sentAtUnixMilliseconds, ...(through === undefined ? {} : { owner_read_through_sequence: through }),
+        ...(finished === undefined ? {} : { owner_finished_sequences: finished }), ...answers?.request },
       fate: { kind: 'waiting' }
     };
     this.#saving += 1;
-    const refusal = await this.#ledger.submit(reply, true);
-    if (!refusal) removeDraftUploads(uploads);
+    const refusal = await this.#ledger.submit(reply, true, undefined, this.textKey);
+    if (!refusal) { answers?.sent(); removeDraftUploads(uploads); }
     // Recovery must not prepend the refused reply to its own submitted words.
     this.#draft.clearSubmitted(originalText);
     this.#saving -= 1;

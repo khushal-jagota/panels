@@ -33,7 +33,7 @@ struct ConversationCredentialCard: View {
     }
 
     private func quietLine(_ text: String) -> some View {
-        PanelsSelectableText(text, font: .preferredFont(forTextStyle: .subheadline), color: UIColor(PanelsTheme.faint))
+        PanelsSelectableText(text, font: dynamicTypeSize.uiFont(.subheadline), color: UIColor(PanelsTheme.faint))
     }
 
     @ViewBuilder private func settled(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {
@@ -59,7 +59,7 @@ struct ConversationCredentialCard: View {
         let replacement = CredentialRequestEntry.isReplacement(current)
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text([UserAttentionLabel.input, requester].compactMap { $0 }.joined(separator: ", ")).conversationMetadata().foregroundStyle(PanelsTheme.accent)
+                Text([UserAttentionLabel.key, requester].compactMap { $0 }.joined(separator: ", ")).conversationMetadata().foregroundStyle(PanelsTheme.accent)
                 Text(InlineMarkdown.label(CredentialRequestEntry.title(current))).font(.headline).foregroundStyle(PanelsTheme.strong)
                 if let use = current.use, !use.isEmpty {
                     InlineProse(use).font(ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
@@ -114,7 +114,8 @@ struct ConversationCredentialCard: View {
             if draft.reviewed {
                 Text("Current key, updated just now").conversationMetadata().foregroundStyle(PanelsTheme.faint)
             }
-            HStack(spacing: PanelsTheme.Space.sm) {
+            let actions = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.sm))
+            actions {
                 Button("Decline") { keyWrite(draft) { await draft.act(.reject, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
                     .accessibilityIdentifier("credential-decline")
@@ -231,36 +232,33 @@ struct ConversationCredentialCard: View {
 
 extension ConversationCredentialCard {
     @ViewBuilder fileprivate func threadItem(_ current: ConversationBody, draft: CredentialRequestDraft, open: Binding<Bool>) -> some View {
-        let provider = current.provider ?? "API"
-        if current.state != "pending" {
-            let label = CredentialRequestEntry.outcome(current)
+        let pending = current.state == "pending"
+        let failed = current.delivery?.status == "refused"
+        let line = ConversationItemLine(mark: .icon(.key), status: pending ? .waiting : .done,
+                                        label: pending ? UserAttentionLabel.key : CredentialRequestEntry.outcome(current),
+                                        preview: pending ? CredentialRequestEntry.title(current) : current.provider,
+                                        ended: failed ? "Not delivered" : nil, failed: failed)
+        ConversationItemRow(line: line, open: open) {
             VStack(alignment: .leading, spacing: 4) {
-                ConversationItemRow(line: .init(mark: .icon(.key), label: label, preview: provider))
-                if let note = CredentialRequestEntry.deliveryNote(current) {
-                    Text(note.text).panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
-                        .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.Item.system).padding(.leading, 24)
-                }
-                if !readOnly, current.delivery?.status == "refused" {
-                    Button(draft.busy ? "Sending…" : "Retry delivery") {
-                        keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
-                    }
-                    .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
-                    .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44).padding(.leading, 24)
-                    .disabled(draft.busy)
-                }
-                if let error = draft.error { errorText(error).padding(.leading, 24) }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                if readOnly {
-                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: UserAttentionLabel.input, preview: "\(provider) API key"))
+                if let use = current.use, !use.isEmpty { ConversationItemWords { InlineProse(use) } }
+                if pending {
+                    if readOnly { ConversationItemWords(current.name ?? line.words) }
+                    else { threadForm(current, draft: draft) }
                 } else {
-                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: UserAttentionLabel.input, preview: CredentialRequestEntry.title(current)),
-                                        open: open, note: current.use) {
-                        threadForm(current, draft: draft)
+                    ConversationItemWords(CredentialRequestEntry.settledLine(current))
+                    if let note = CredentialRequestEntry.deliveryNote(current) {
+                        Text(note.text).conversationMetadata()
+                            .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.Item.system).padding(.leading, 24)
                     }
+                    if !readOnly, failed {
+                        Button(draft.busy ? "Sending…" : "Retry delivery") {
+                            keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
+                        }
+                        .conversationMetadata().foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44).padding(.leading, 24)
+                        .disabled(draft.busy)
+                    }
+                    if let error = draft.error { errorText(error).padding(.leading, 24) }
                 }
-                if readOnly, let use = current.use, !use.isEmpty { InlineProse(use).font(ConversationTypography.body).conversationNote() }
             }
         }
     }
@@ -404,7 +402,7 @@ private struct ThreadInput: ViewModifier {
     }
 }
 
-private struct ThreadKeyButtonStyle: ButtonStyle {
+struct ThreadKeyButtonStyle: ButtonStyle {
     var primary = false
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {

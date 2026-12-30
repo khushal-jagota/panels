@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   // Mechanical translation of T3 mobile UsageRouteScreen.tsx:392–620.
   import { type UsageSummaryInput, type UsageProviderKind } from "../../lib/usage/contracts";
   import { calculateUsageTotals } from "../../lib/usage/usageTotals";
@@ -8,10 +9,13 @@
   import type { DriverPresentation } from "../../lib/drivers/contracts";
   import type { MergedUsageSummary } from "../../lib/conversation/recordedUsageWire";
   import UsageChart from "./UsageChart.svelte";
-  let { summary, input, providers, metric, drivers }: {
+  let { summary, input, providers, metric, drivers, memoryTokens }: {
     summary: MergedUsageSummary; input: UsageSummaryInput; providers: readonly UsageProviderKind[]; metric: "tokens" | "cost";
     drivers: readonly DriverPresentation[] | undefined;
+    /** The tokens of the memory in the same window. Null when it is off. */
+    memoryTokens: number | null;
   } = $props();
+  const sourcesOpen = kept("sources-open", false);
   const namesMachines = $derived(new Set(summary.sources.map(source => source.machineId)).size > 1);
   const selected = $derived({ ...summary,
     buckets: summary.buckets.filter(bucket => providers.includes(bucket.provider)),
@@ -46,6 +50,9 @@
       <span>{isPast24Hours ? formatHourShort(days[days.length - 1] ?? "", input.timeZone) : calendarDayText(input.untilDay)}</span>
     </div>
   </section>
+  {#if metric === "tokens" && memoryTokens !== null}
+    <section class="card own-count" data-memory-usage><div><span>Self-improving staff</span><small>Not in the number above.</small></div><strong>{formatTokens(memoryTokens)}</strong></section>
+  {/if}
   {#if ordered.length}
     <section class="card"><h2>Providers</h2>
       {#each ordered as provider (provider.provider)}
@@ -71,7 +78,7 @@
       <article class="model-row"><i style:background={usageSourceColor(model.provider, drivers)}></i><div><span>{model.model}</span><small>{formatPercent(model.costShare)} of cost, {formatTokens(model.totalTokens)} tokens</small></div><strong>{formatUsd(model.costUsd)}</strong></article>
     {/each}
   </section>{/if}
-  <details class="sources"><summary>Sources ({summary.scanDurationMs} ms)</summary>
+  <details class="sources" bind:open={sourcesOpen.value}><summary>Sources ({summary.scanDurationMs} ms)</summary>
     <p>Observed {formatDateTimeShort(summary.readAt, input.timeZone)}</p>
     {#each summary.sources as source (`${source.machineId}:${source.fingerprint.provider}:${source.fingerprint.resolvedHomePath}`)}
       <p>{namesMachines ? `${source.machineName}: ` : ""}{usageSourceLabel(source.fingerprint.provider, drivers)}, {source.status}, {source.scannedFiles} files, {source.distinctSessions} sessions{source.message ? `, ${source.message}` : ""}</p>
@@ -88,6 +95,7 @@
   .empty-chart { height:180px; display:grid; place-items:center; color:var(--text-faint); }
   .legend-line,.legend,.legend span,.row,.row>span { display:flex; align-items:center; gap:var(--space-2); }.legend-line,.row { justify-content:space-between; }.legend-line { flex-wrap:wrap; color:var(--text-faint); font-size:var(--type-small); }.legend { flex-wrap:wrap; justify-content:center; gap:var(--space-4); }
   i { display:inline-block; width:.6rem; height:.6rem; border-radius:50%; flex-shrink:0; }
+  .own-count { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); padding:var(--page-card-pad); }.own-count>div { display:grid; gap:var(--space-1); }.own-count strong { font-size:var(--page-reading); }
   .provider-row { padding:var(--page-card-pad); display:grid; gap:var(--space-2); }.provider-row+.provider-row,.model-row+.model-row { border-top:var(--border-hairline) solid var(--page-card-edge); }.provider-row p { color:var(--text-faint); font-size:var(--type-body); margin:0; }.bar { height:4px; background:var(--surface-recessed); border-radius:var(--radius-sm); overflow:hidden; }.bar>div { height:100%; }
   strong { font-variant-numeric:tabular-nums; color:var(--text-strong); }.totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }.totals>div { display:grid; gap:var(--space-1); padding:var(--page-card-pad); }.totals span,small { color:var(--text-faint); font-size:var(--type-small); }.totals strong { font-size:var(--page-reading); }.model-row { padding:var(--page-card-pad); display:flex; align-items:center; gap:var(--space-3); }.model-row>div { display:grid; gap:var(--space-1); min-width:0; flex:1; }.model-row>div>span { overflow-wrap:anywhere; }.sources { overflow-wrap:anywhere; color:var(--text-faint); font-size:var(--type-small); }
   @media(max-width:600px) { .totals { grid-template-columns:repeat(2,minmax(0,1fr)); }.legend-line { gap:var(--space-1); }.legend { gap:var(--space-2); } }

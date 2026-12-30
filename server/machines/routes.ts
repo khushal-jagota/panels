@@ -5,6 +5,9 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { now_ms } from '../executor/clock.ts';
+import { ticket_is_archived } from '../managers/supervisors.ts';
+import { read_presence } from '../executor/home_presence_store.ts';
+import { works_alone } from '../connections/copies.ts';
 import { validate_server_address } from '../server_link/logic.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { machine_is_present } from '../tickets/locale_configuration.ts';
@@ -15,6 +18,7 @@ import type { MachineView, RemovedMachineWithWork } from './contracts.ts';
 import {
   MachineRemovals,
   machine_joined,
+  logins_ended,
   removal_problems,
   removed_machines_with_work,
 } from './removal.ts';
@@ -31,7 +35,7 @@ import { register_machine, replace_credential } from './executor_credentials.ts'
 async function machine_views(
   services: AreaServices,
 ): Promise<{ machines: MachineView[]; removed_with_work: RemovedMachineWithWork[] }> {
-  const { problems, records, present, joined, tickets, platforms, removed_with_work } =
+  const { problems, records, present, joined, alone, tickets, platforms, removed_with_work } =
     services.database.read((sql) => {
       const records = list_machines(sql);
       const present = new Set(
@@ -39,12 +43,12 @@ async function machine_views(
           .filter((machine) => machine_is_present(sql, now_ms(), machine.machine_id))
           .map((machine) => machine.machine_id),
       );
-      // Both counts concern live work, so done and backlogged Tickets are left out and their cost
+      // Both counts concern live work, so done, backlogged and archived Tickets are left out and their cost
       // does not grow with finished work. `stage<'done' OR stage>'done'` lets SQLite use the stage
       // index and skip the done rows, and CROSS JOIN keeps the Tickets as the outer loop.
       const tickets = sql.all<Record<string, unknown>>(
         "SELECT t.id,t.machine_id,json_extract(n.value,'$.ticket_status') AS ticket_status FROM tickets t CROSS JOIN navigation_records n ON n.kind='ticket' AND n.id=t.id " +
-          "WHERE (t.stage<'done' OR t.stage>'done') AND t.is_backlogged=0",
+          `WHERE (t.stage<'done' OR t.stage>'done') AND t.is_backlogged=0 AND NOT ${ticket_is_archived('t')}`,
       );
       const platforms = new Map(
         sql
@@ -56,11 +60,25 @@ async function machine_views(
       const joined = new Set(
         records.map(({ machine_id }) => machine_id).filter((id) => machine_joined(sql, id)),
       );
+      const alone = new Map(
+        records
+          .filter(({ machine_id }) => !present.has(machine_id))
+          .map(({ machine_id }) => [
+            machine_id,
+            works_alone(
+              sql,
+              machine_id,
+              read_presence(sql, machine_id)?.last_contact_at_ms ?? null,
+              now_ms(),
+            ),
+          ]),
+      );
       return {
         problems: removal_problems(sql),
         records,
         present,
         joined,
+        alone,
         tickets,
         platforms,
         removed_with_work: removed_machines_with_work(sql),
@@ -100,6 +118,7 @@ async function machine_views(
           home_address
             ? server_address_command(platform, home_address)
             : null,
+        works_alone: alone.get(machine.machine_id) ?? null,
       };
     }),
   };
@@ -115,7 +134,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       database: services.database,
       system: services.conversationSystem,
       registry: app.executor_registry,
-      github: services.github,
       now: () => services.clock.nowUnix(),
     }));
   };
@@ -162,6 +180,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         operation,
       );
     return { operation };
+  });
+  app.post<MachineParams>('/machines/:machine_id/logins-ended', (request) => {
+    require_person(request);
+    services.database.write((tx) => logins_ended(tx, request.params.machine_id));
+    return { ended: true };
   });
   /* The address other devices use to reach this home: its Tailscale Serve origin, or null when
      the home has none. "Add iPhone" puts it in the code that the iPhone scans. */

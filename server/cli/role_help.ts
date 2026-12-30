@@ -2,6 +2,10 @@ import { CHIEF_LABEL } from '../shared/identity.ts';
 import { find_command, type CliCommand } from './declarations.ts';
 
 type Card = readonly (readonly [job: string, paths: readonly string[]])[];
+const SUBAGENTS: Card[number] = [
+  'Sub-agents',
+  ['subagent start', 'subagent message', 'subagent stop', 'subagent list'],
+];
 const WORKER_CARD: Card = [
   [
     'Your Ticket',
@@ -15,14 +19,19 @@ const WORKER_CARD: Card = [
     ],
   ],
   ['Create a Ticket', ['ticket schema', 'ticket create']],
-  ['Talk', ['send-message', 'message status', 'file get', 'iphone-code']],
-  ['Look around', ['agent list', 'ticket list', 'ticket history', 'manager list', 'manager show']],
+  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
+  SUBAGENTS,
+  [
+    'Look around',
+    ['agent list', 'account list', 'ticket list', 'ticket history', 'manager list', 'manager show'],
+  ],
 ];
 const READS: Card[number] = [
   'What needs whom',
   [
     'review',
     'agent list',
+    'account list',
     'ticket list',
     'ticket show',
     'ticket preview',
@@ -71,7 +80,8 @@ const MANAGER_CARD: Card = [
   STRUCTURES,
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
   ['Turn yourself into a package', ['package guide', 'package draft']],
-  ['Talk', ['send-message', 'message status', 'file get', 'iphone-code']],
+  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
+  SUBAGENTS,
 ];
 const CHIEF_CARD: Card = [
   READS,
@@ -96,12 +106,13 @@ const CHIEF_CARD: Card = [
     ],
   ],
   STRUCTURES,
-  ['Your own record', ['recap', 'page show', 'page edit']],
+  ['Your own record', ['recap', 'page show', 'page edit', 'review-page guide']],
   [
     'Publish a Ticket preview',
     ['preview prepare', 'preview register', 'preview show', 'preview stop'],
   ],
-  ['Talk', ['send-message', 'message status', 'file get', 'iphone-code']],
+  ['Talk', ['send-message', 'message status', 'file get', 'wait-for-checks', 'iphone-code']],
+  SUBAGENTS,
 ];
 export const ROLE_CARDS: Record<'worker' | 'reviewer' | 'manager' | 'chief', Card> = {
   worker: WORKER_CARD,

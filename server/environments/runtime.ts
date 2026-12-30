@@ -1,5 +1,5 @@
 import { dirname, join } from 'node:path';
-import { list_machines } from '../machines/data.ts';
+import { list_all_machines } from '../machines/data.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { judge_presence } from '../executor/logic/presence.ts';
 import { now_ms } from '../executor/clock.ts';
@@ -18,6 +18,7 @@ import type { InstallerOperations, ReleaseStaging, UpdateProvider } from './upda
 import { FileUpdateAttemptStore, attempt_path } from './updates/attempts.ts';
 import { UpdateService, installed_update_root } from './updates/service.ts';
 import { create_update_routes } from './updates/routes.ts';
+import { create_release_page_files, read_release_page } from './updates/release_page.ts';
 import type {
   MachineUpdateComposition,
   MachineUpdateCompositionContext,
@@ -102,7 +103,7 @@ export async function createEnvironmentRuntime(
       context.database.read((sql) => executor_platform(sql, machine_id)),
     machines: () =>
       context.database.read((sql) =>
-        list_machines(sql)
+        list_all_machines(sql)
           .filter((machine) =>
             Boolean(
               sql.get('SELECT 1 FROM machine_executor_credentials WHERE machine_id=?', [
@@ -169,13 +170,13 @@ export async function createEnvironmentRuntime(
       if (!write_admission.writes_closed || write_admission.reason !== 'update') return;
       const generation = write_admission.generation;
       const attempt_id = attempts.read()?.attempt_id ?? '';
+      await updates.observe_installer(attempt_id);
       if (updates.owns_preparation(attempt_id)) return;
-      const owner = await with_installer_lock(data_directory, null, async () => {
+      await with_installer_lock(data_directory, null, async () => {
         if (updates.owns_preparation(attempt_id)) return;
         const released = await updates.recover_orphaned_attempt(attempt_id, generation);
         if (released !== null) write_admission.remove(released);
       });
-      if (!owner.acquired) updates.installer_observed(attempt_id);
     },
     waiting_screens_root: () => updates.ready_screens_root(),
     executor_routes: [move.executor_routes, machine_event_routes(metrics, context)],
@@ -185,7 +186,11 @@ export async function createEnvironmentRuntime(
       return move.coordinator;
     },
     areas: [
-      { prefix: '/api', routes: create_update_routes(updates) },
+      {
+        prefix: '/api',
+        routes: create_update_routes(updates, read_release_page(operations.app_root)),
+      },
+      { prefix: '', routes: create_release_page_files(operations.app_root) },
       { prefix: '/api', routes: move.owner_routes },
       { prefix: '/api', routes: create_metrics_routes(metrics) },
     ],

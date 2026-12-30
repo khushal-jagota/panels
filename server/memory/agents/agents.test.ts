@@ -1,0 +1,358 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
+import { AgentAnswerRefused, type AgentQuestion } from '../../drivers/core/question.ts';
+import { cleaned } from '../learning/private.ts';
+import { MemoryAgents, question_group, type MemoryAgentsOptions } from './agents.ts';
+
+const key = parse_backend_instance_id;
+/** Invented agents, each with its list of models. An agent with no answer is at its limit. */
+function agents(
+  question_folder: string,
+  lists: Record<
+    string,
+    {
+      models: string[];
+      /** True, or the models that answer. */
+      answers?: boolean | string[];
+      signed_out?: boolean;
+      keeps_its_tools?: boolean;
+      /** A one-question driver. Null when the server has no key for it. */
+      key?: string | null;
+      asked_with?: (tools: AgentQuestion['tools']) => void;
+    }
+  >,
+  limit?: 4 | 12,
+) {
+  const asked: [string, string][] = [];
+  const manifest_of = (name: string) => ({
+    memory: {
+      small_model_family: 'tiny',
+      middle_model_family: 'large',
+      works_without_other_tools: !lists[name]!.keeps_its_tools,
+      ...(lists[name]!.key !== undefined && { one_question_arguments: ['--once'] }),
+    },
+    executable: { name, override_environment_name: 'PROGRAM' },
+    launcher_environment_names: ['PROGRAM', 'KEY'],
+  });
+  const memory = new MemoryAgents(
+    {
+      backend_ids: Object.keys(lists).map(key),
+      driver_of: (name: string) => ({
+        client: { label: name.toUpperCase() },
+        manifest: manifest_of(name),
+      }),
+      snapshot: async (name: string) => ({
+        backend_key: name,
+        installed: true,
+        identity: { status: lists[name]!.signed_out ? 'unauthenticated' : 'authenticated' },
+        available_models: lists[name]!.models.map((model_id) => ({ model_id })),
+      }),
+      machine: async () => ({
+        drivers: Object.keys(lists).map((name) => ({
+          instance_id: name,
+          manifest: manifest_of(name),
+          host: {
+            executable: name,
+            panels_server_url: 'http://example.test',
+            environment: {
+              PROGRAM: name,
+              KEY: lists[name]!.key,
+              PLAN_ACTOR: 'owner',
+              PANELS_TOKEN: 'example',
+            },
+          },
+          executor: {
+            answer_question: async (_host: unknown, { model, tools }: AgentQuestion) => {
+              expect(_host).toMatchObject({
+                panels_server_url: '',
+                environment: { PROGRAM: name },
+              });
+              expect(_host).not.toHaveProperty('environment.PLAN_ACTOR');
+              expect(_host).not.toHaveProperty('environment.PANELS_TOKEN');
+              asked.push([name, model]);
+              await lists[name]!.asked_with?.(tools);
+              const { answers } = lists[name]!;
+              if (!answers || (answers !== true && !answers.includes(model)))
+                throw new AgentAnswerRefused('usage_limit', 'limit');
+              return { text: `from ${name}`, input_tokens: 1, output_tokens: 1 };
+            },
+          },
+        })),
+      }),
+      question_folder,
+      tools: {
+        commands: async () =>
+          ['search', 'new_command', 'put_page'].map((name) => ({
+            name,
+            description: 'Finds',
+            input_schema: {},
+          })),
+        use: async (name: string, input: { items?: string[] }) => ({
+          is_error: false,
+          text: input.items?.join(' ') ?? `${name} was used`,
+          notices: [],
+        }),
+        skills_folder: join(question_folder, 'skills'),
+      },
+    } as unknown as MemoryAgentsOptions,
+    limit,
+  );
+  return { memory, asked };
+}
+
+// Risk: a question goes to the wrong one of two agents, or its limit counts for the other one.
+// Risk: the setup names the wrong agent when one does not answer.
+// Risk: the date of an old build counts as a version, so a new model never takes over.
+test('the newest model is found by its version, and each of two agents answers for its own model', async () => {
+  const family = agents('', {
+    first: { models: ['tiny-5-20260901', 'tiny-5-5', 'tiny-4-9', 'large-10', 'large-9-5'] },
+  });
+  expect(await family.memory.options()).toMatchObject([
+    { newest_small_model: 'tiny-5-5', newest_middle_model: 'large-10' },
+  ]);
+
+  const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
+  const { memory, asked } = agents(folder, {
+    first: { models: ['shared-1', 'silent-1'], answers: ['shared-1'] },
+    second: { models: ['shared-1'], signed_out: true },
+    third: { models: ['other-1'] },
+    fourth: { models: ['tiny-4'], answers: true, key: 'secret' },
+    fifth: { models: ['tiny-5'], answers: true, key: null },
+  });
+  try {
+    const { models, problem } = await memory.models({
+      small: { backend_key: key('first'), model_id: 'shared-1' },
+      middle: { backend_key: key('second'), model_id: 'shared-1' },
+    });
+    expect(problem).toEqual({ kind: 'signed_out', agent_label: 'SECOND' });
+    const { address, key: pass } = await memory.start();
+    const ask = async (model: string, authorization = `Bearer ${pass}`) => {
+      const response = await fetch(`${address}/chat/completions`, {
+        method: 'POST',
+        headers: { authorization },
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Hello' }] }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const small = await ask(models!.small.name);
+    expect(small.body.choices[0].message.content).toBe('from first');
+    expect((await ask(models!.middle.name)).status).toBe(429);
+    expect((await ask(models!.small.name, 'Bearer false')).status).toBe(403);
+    expect(asked).toEqual([
+      ['first', 'shared-1'],
+      ['second', 'shared-1'],
+    ]);
+    // Both kinds of driver use the same question limit.
+    const { models: started } = await memory.models({
+      small: { backend_key: key('fourth'), model_id: 'tiny-4' },
+      middle: { backend_key: key('fifth'), model_id: 'tiny-5' },
+    });
+    expect(started?.small).toEqual({ name: 'tiny-4' });
+    expect(started?.middle).toEqual({ name: 'tiny-5' });
+    expect((await ask('tiny-5')).body.choices[0].message.content).toBe('from fifth');
+    expect((await ask('tiny-4')).body.choices[0].message.content).toBe('from fourth');
+    const checked = (middle: string, model_id: string) =>
+      memory.check({
+        small: { backend_key: key('first'), model_id: 'shared-1' },
+        middle: { backend_key: key(middle), model_id },
+      });
+    expect(await checked('first', 'shared-1')).toBe(null);
+    expect(await checked('first', 'silent-1')).toEqual({
+      kind: 'did_not_answer',
+      agent_label: 'FIRST',
+    });
+    expect(await checked('third', 'other-1')).toEqual({
+      kind: 'did_not_answer',
+      agent_label: 'THIRD',
+    });
+  } finally {
+    await memory.stop();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+// Risk: a text from outside brings an agent of the memory to another file or command of this machine.
+// Risk: the agents share one address, and one request changes the answer to the next one.
+test('an agent that works in the memory has only the commands and the skills', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
+  mkdirSync(join(folder, 'skills'));
+  writeFileSync(join(folder, 'skills/ingest.md'), 'How to file.');
+  writeFileSync(join(folder, 'secret'), 'A secret.');
+  const turns: object[] = [];
+  let given: AgentQuestion['tools'];
+  let active = 0,
+    peak = 0;
+  const started = Promise.withResolvers<void>();
+  let nested = false;
+  const busy = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const { memory } = agents(folder, {
+    first: {
+      models: ['large-1'],
+      answers: true,
+      asked_with: async (tools) => {
+        peak = Math.max(peak, ++active);
+        if (nested) {
+          if (tools) {
+            if (active === 3) busy.resolve();
+            await release.promise;
+          }
+          active--;
+          return;
+        }
+        if (tools) given = tools;
+        else turns.push(question_group.getStore()!);
+        started.resolve();
+        await finish.promise;
+        active--;
+      },
+    },
+    second: { models: ['large-1'], keeps_its_tools: true },
+  });
+  try {
+    expect((await memory.options()).map(({ backend_key }) => backend_key)).toEqual(['first']);
+    const running = memory.run(
+      { small: null, middle: { backend_key: key('first'), model_id: null } },
+      {
+        size: 'middle',
+        text: 'File it.',
+        uses_memory: true,
+        commands: ['search'],
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    await started.promise;
+    const workers = Array.from({ length: 8 }, (_, id) => ({
+      id,
+      state: 'done',
+      text: Array.from({ length: 12 }, (_, part) => part + ' Garden notes. '.repeat(1900)).join(
+        '\n',
+      ),
+    }));
+    const batch = workers.map((worker) =>
+      question_group.run(worker, () =>
+        cleaned(worker, 'Garden', async (size, text) => {
+          await memory.run(
+            { small: { backend_key: key('first'), model_id: 'large-1' }, middle: null },
+            { size, text, uses_memory: false, signal: AbortSignal.timeout(5000) },
+          );
+          return JSON.stringify({ private: [] });
+        }),
+      ),
+    );
+    const call = async (name: string, input: object, pass = given!.pass) => {
+      const response = await fetch(given!.address, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${pass}` },
+        body: JSON.stringify({
+          id: 1,
+          method: 'tools/call',
+          params: { name, arguments: input },
+        }),
+      });
+      return response.ok ? (await response.json()).result : response.status;
+    };
+    const ok = (text: string) => ({ isError: false, content: [{ type: 'text', text }] });
+    expect(await call('use_command', { name: 'search', input: {} })).toEqual(ok('search was used'));
+    expect(
+      await call('use_command', {
+        name: 'search',
+        input: {
+          items: ['@\u2060fern', 'fern@\u2060example.org', 'https://example.org/@\u2060fern'],
+        },
+      }),
+    ).toEqual(ok('@fern fern@example.org https://example.org/@fern'));
+    expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
+    for (const path of ['../secret', 'skills/../../secret', join(folder, 'secret')])
+      expect(await call('read_skill', { path })).toMatchObject({ isError: true });
+    expect(await call('list_commands', {})).toEqual(ok('search: Finds'));
+    for (const name of ['new_command', 'submit_job', 'put_page'])
+      expect(await call('use_command', { name })).toMatchObject({ isError: true });
+    expect(await call('list_commands', {}, 'false')).toBe(403);
+
+    const { hostname, port, pathname } = new URL(given!.address);
+    const send = async (body: string, length: number) => {
+      const socket = connect(Number(port), hostname);
+      await once(socket, 'connect');
+      socket.write(
+        `POST ${pathname} HTTP/1.1\r\nhost: x\r\nauthorization: Bearer ${given!.pass}\r\ncontent-length: ${length}\r\n\r\n${body}`,
+      );
+      return socket;
+    };
+    const cut = await send('{"id":', 100);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    cut.destroy();
+    const [answer] = (await once(await send('words', 5), 'data')) as [Buffer];
+    expect(answer.toString()).toContain(' 500 ');
+    expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
+    finish.resolve();
+    await Promise.all([running, ...batch]);
+    expect(peak).toBe(4);
+    expect(turns.length).toBeGreaterThan(100);
+    let concurrent = 0,
+      highest = 0;
+    const separate = agents(
+      folder,
+      {
+        first: {
+          models: ['large-1'],
+          answers: true,
+          asked_with: async () => {
+            highest = Math.max(highest, ++concurrent);
+            await new Promise((resolve) => setImmediate(resolve));
+            concurrent--;
+          },
+        },
+      },
+      12,
+    );
+    try {
+      await Promise.all(
+        workers.concat(workers).map(() =>
+          separate.memory.run(
+            { small: { backend_key: key('first'), model_id: 'large-1' }, middle: null },
+            {
+              size: 'small',
+              text: 'Read.',
+              uses_memory: false,
+              signal: AbortSignal.timeout(5000),
+            },
+          ),
+        ),
+      );
+      expect(highest).toBe(12);
+    } finally {
+      await separate.memory.stop();
+    }
+    expect(new Set(turns.slice(3, 11)).size).toBe(8);
+    expect(await call('list_commands', {})).toBe(403);
+    nested = true;
+    const choice = { backend_key: key('first'), model_id: 'large-1' };
+    const choices = { small: choice, middle: choice };
+    const filings = Array.from({ length: 4 }, () =>
+      memory.run(choices, {
+        size: 'middle',
+        text: 'Write.',
+        uses_memory: true,
+        signal: AbortSignal.timeout(5000),
+      }),
+    );
+    await busy.promise;
+    try {
+      expect(await memory.check(choices)).toBeNull();
+      expect(peak).toBe(4);
+    } finally {
+      release.resolve();
+      await Promise.all(filings);
+    }
+  } finally {
+    await memory.stop();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

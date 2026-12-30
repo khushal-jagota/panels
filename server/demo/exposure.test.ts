@@ -151,7 +151,6 @@ const refused: Record<string, readonly RouteCase[]> = {
       '/api/conversation/backends/codex/sign-in/sample/return-url',
       { url: 'https://example.invalid' },
     ],
-    ['POST', '/api/conversation/usage/rates/refresh', {}],
     ['POST', '/api/conversation/voice-transcriptions', {}],
   ],
   'conversation file search, diagnostics, and desktop screen snapshots': [
@@ -189,6 +188,8 @@ test('the demo has no Apple keys or machine credentials and serves offline machi
     }
     const status = await request('GET', '/api/machines');
     expect(status.status).toBe(200);
+    // The list of machines reads this too.
+    expect((await request('GET', '/api/cloud-computers')).status).toBe(200);
     expect((await status.json()).machines).toMatchObject([{ is_home: true, available: false }]);
   } finally {
     vi.unstubAllEnvs();

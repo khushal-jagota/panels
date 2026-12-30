@@ -5,11 +5,13 @@ import Foundation
 /// rename a key.
 enum AvatarCatalog {
     static let characters = ["wizard", "toadstool", "racer", "diver", "ghost", "officer", "painter", "headphones", "press",
-                             "jester", "director", "terminal", "daisy", "orbit", "flare", "kettle", "centurion", "wings"]
+                             "jester", "director", "terminal", "daisy", "orbit", "flare", "kettle", "centurion", "wings",
+                             "owl", "sage"]
     static let eyes = ["deadpan", "round", "stern", "worried", "pips", "skeptic", "lizard", "joy", "spark", "spiral", "crosses", "hearts"]
     static let charactersShown = ["toadstool", "daisy", "ghost", "headphones", "kettle", "racer",
                                   "orbit", "terminal", "diver", "director", "press", "officer",
-                                  "wizard", "painter", "jester", "centurion", "wings", "flare"]
+                                  "wizard", "painter", "jester", "centurion", "wings", "flare",
+                                  "owl", "sage"]
     static let eyesShown = ["deadpan", "worried", "skeptic", "joy", "hearts", "pips",
                             "lizard", "stern", "round", "spark", "spiral", "crosses"]
     static func label(_ key: String) -> String { key.prefix(1).uppercased() + key.dropFirst() }

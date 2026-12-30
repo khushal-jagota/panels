@@ -23,7 +23,11 @@ import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { DriverRegistry, RegistryEntry } from '../drivers/core/registry.ts';
 import { create_production_backend_http } from './production_http.ts';
 import { applicationRootFromEnvironment } from '../core/config.ts';
-import { create_production_environment_operations } from '../environments/production.ts';
+import {
+  create_production_environment_operations,
+  release_packages,
+} from '../environments/production.ts';
+import { boxes_of_accounts } from '../fly/compose.ts';
 
 export type ProductionBackendChildFactory = BackendChildFactory &
   Partial<Pick<RetainedBackendChildFactory, 'recover' | 'retained_runs'>>;
@@ -69,15 +73,16 @@ export function compose_production_backends(
     context.database.read((sql) =>
       configured_conversation_execution_refusal(context.database, sql, id),
     );
+  const executor = context.executor;
+  // Every backend shares this one, because the core reads the retained runs once for each factory.
+  const child_factory =
+    executor == null
+      ? () => {
+          throw new Error('Machine execution is unavailable');
+        }
+      : new LocaleBackendChildFactory(context.database, executor.as_factory()).as_factory();
   const entries = prepared.registry.list().map((entry): RegistryEntry => {
     if (entry.kind !== 'live') return entry;
-    const executor = context.executor;
-    const child_factory =
-      executor == null
-        ? () => {
-            throw new Error('Machine execution is unavailable');
-          }
-        : new LocaleBackendChildFactory(context.database, executor.as_factory()).as_factory();
     return {
       ...entry,
       instance: { ...entry.instance, child_factory, supervises_local_launches: false },
@@ -156,6 +161,11 @@ export function default_production_dependencies(): ProductionServerDependencies 
         application_root: applicationRootFromEnvironment(),
       },
     },
+    cloud: ({ config, connections, sign_ins }) => ({
+      seller: boxes_of_accounts(connections),
+      sign_ins,
+      machine_packages: () => release_packages(process.env, config.db_path),
+    }),
   };
 }
 

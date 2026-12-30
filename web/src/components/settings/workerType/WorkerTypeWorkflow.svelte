@@ -4,6 +4,7 @@
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../../../lib/compactLayout";
   import { closeWorkflowSaves, leaveWorkflowSaves, mustAskBeforeClose, openWorkflowSaves, reopenWorkflowSaves } from "../../../lib/settings/workerTypePages";
   import { scrollerOf } from "../../../lib/scroller";
+  import { selfImprovingStaffIsShown } from "../../../lib/memory/shown";
   import { queries } from "../../../lib/queryCatalogue";
   import { ProposalEditor } from "../../../lib/settings/proposalEditor.svelte";
   import { htmlOf } from "../../../lib/settings/proposalEdits";
@@ -45,6 +46,9 @@
   const indexOf = (id: string): number => stages.findIndex((stage) => stage.id === id);
   $effect(() => { place = indexOf(selected); });
   let typedName = $state<string | null>(null);
+
+  const memory = createQuery(() => ({ ...queries.memory(), enabled: $selfImprovingStaffIsShown === true }));
+  const learning = createQuery(() => ({ ...queries.workerTypeLearning(type), enabled: $selfImprovingStaffIsShown === true }));
 
   /* ---------- The proposal of the open stage ---------- */
   const editor = new ProposalEditor(saves);
@@ -173,7 +177,7 @@
   {#snippet stage(id)}
     {@const index = indexOf(id)}
     {@const shownStage = stages[index]}
-    <OpenStage {saves} stage={shownStage} guidance={(id === EVERY_STAGE ? shown.guidance : shownStage?.instructions) ?? ""} isNew={fresh?.stage.id === id} {sideways} {startAgent}
+    <OpenStage {saves} stage={shownStage} guidance={(id === EVERY_STAGE ? shown.guidance : shownStage?.instructions) ?? ""} learning={learning.data} learns={memory.data?.choices?.enabled} isNew={fresh?.stage.id === id} {sideways} {startAgent}
       earlier={index > 1 ? stages[index - 1]?.id : undefined}
       later={stages[index + 1]?.is_terminal ? undefined : stages[index + 2]?.id}
       onTypeName={(name) => { typedName = name; }} onNamed={named} onMove={(before) => saves.move(id, before)} onRemove={() => remove(id)}>

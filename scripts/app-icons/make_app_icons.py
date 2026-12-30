@@ -94,6 +94,23 @@ def mac(art):
     return Image.alpha_composite(shadow, body_art)
 
 
+def maskable(art, scale=0.93):
+    """Android can cut an icon to a circle and keeps only the middle 80%. The figure still stands on the lower edge."""
+    side = round(CANVAS * scale)
+    left, top = (CANVAS - side) // 2, CANVAS - side
+    out = Image.new("RGB", (CANVAS, CANVAS))
+    small_art = art.resize((side, side), LANCZOS)
+    mirrored = ImageOps.mirror(small_art)
+    # The felt goes on past the picture as its own mirror image.
+    row = Image.new("RGB", (CANVAS, side))
+    row.paste(mirrored, (left - side, 0))
+    row.paste(mirrored, (left + side, 0))
+    row.paste(small_art, (left, 0))
+    out.paste(ImageOps.flip(row), (0, top - side))
+    out.paste(row, (0, top))
+    return out
+
+
 def write_mac_icon(art, folder):
     """Compile the Mac app icon the way Xcode does: an Icon Composer file through actool.
 
@@ -175,6 +192,7 @@ def main(name):
     save(art, STATIC / "apple-touch-icon.png", 180)
     save(art, STATIC / "icon-192.png", 192)
     save(art, STATIC / "icon-512.png", 512)
+    save(maskable(art), STATIC / "icon-maskable-512.png", 512)
     favicon = small(art, 32)
     save(favicon, STATIC / "favicon-32.png")
     favicon.save(

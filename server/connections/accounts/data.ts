@@ -47,16 +47,21 @@ export function read_account(sql: ReadSql, account_id: string): AccountRow {
   if (!row) throw new PlannerError('not_found', 'This account is not connected.');
   return row;
 }
+export const names_of = ({
+  service,
+  service_name,
+  name,
+}: Pick<AccountRow, 'service' | 'service_name' | 'name'>): string[] =>
+  [service, service_name, name, name && `${service}:${name}`].filter((value) => value !== null);
 /** An agent names an account by its ID, by the address, or by the service when it has only one. */
-export function resolve_account(sql: ReadSql, named: string): AccountRow {
-  const rows = list_accounts(sql);
+export function named_account<
+  Row extends Pick<AccountRow, 'account_id' | 'service' | 'service_name' | 'name'>,
+>(rows: readonly Row[], named: string): Row {
   const wanted = named.trim().toLowerCase();
   const exact = rows.find((row) => row.account_id === named);
   if (exact) return exact;
   const matches = rows.filter((row) =>
-    [row.service, row.service_name, row.name, row.name && `${row.service}:${row.name}`].some(
-      (value) => value?.toLowerCase() === wanted,
-    ),
+    names_of(row).some((value) => value.toLowerCase() === wanted),
   );
   if (matches.length === 1) return matches[0]!;
   if (matches.length === 0)
@@ -133,6 +138,19 @@ export function use_login(
       account_id,
     ],
   );
+}
+/** False if the account got another login or was signed out during the renewal. */
+export function save_renewed_login(
+  tx: TransactionSql,
+  row: AccountRow,
+  sealed_login: string,
+  now: number,
+): boolean {
+  const saved = tx.run(
+    "UPDATE connection_accounts SET sealed_login=?,checked_at=? WHERE account_id=? AND sealed_login=? AND state='active'",
+    [sealed_login, now, row.account_id, row.sealed_login],
+  );
+  return saved.changes === 1;
 }
 export function stop_account(tx: TransactionSql, account_id: string, now: number): void {
   tx.run(

@@ -9,8 +9,7 @@ struct ReviewSummaryView: View {
     let isActive: Bool
     /// What goes when the connection is back; the line shows and leaves with the banner.
     var waitingLine: String? = nil
-    /// True when the server reported the Review queue unavailable (fail closed).
-    var unavailable = false
+    var unavailableReason: String? = nil
     let onPass: (ReviewPass) -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.screenTextEntry) private var textEntry
@@ -19,13 +18,15 @@ struct ReviewSummaryView: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(unavailable ? "Unavailable." : summary.headline).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .bold)
+                    Text(unavailableReason == nil ? summary.headline : "Unavailable.").textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .bold)
                         .foregroundStyle(PanelsTheme.Web.strong)
                         .accessibilityIdentifier("review.summary.headline")
-                    Text(unavailable ? "Review can’t load right now." : summary.detail).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .semibold)
-                        .foregroundStyle(PanelsTheme.Web.heroMuted).padding(.top, 2)
-                        .accessibilityIdentifier("review.summary.detail")
-                    if !unavailable && !summary.passes.isEmpty {
+                    if let detail = unavailableReason ?? summary.detail {
+                        Text(detail).textSelection(.enabled).panelsScaledFont(size: 31, relativeTo: .largeTitle, weight: .semibold)
+                            .foregroundStyle(PanelsTheme.Web.heroMuted).padding(.top, 2)
+                            .accessibilityIdentifier("review.summary.detail")
+                    }
+                    if unavailableReason == nil && !summary.passes.isEmpty {
                         HStack(spacing: 12) {
                             ForEach(summary.passes, id: \.self) { pass in
                                 Button(pass == .new ? ReviewSummary.newPassTitle : ReviewSummary.skippedPassTitle) { textEntry?.endEditing(); onPass(pass) }

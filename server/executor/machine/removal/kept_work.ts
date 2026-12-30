@@ -15,7 +15,7 @@ import type { WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
 import { further_checkouts } from '../../../ticket_workspaces/filesystem/further_folders.ts';
 import { checkouts, entry_stat } from '../../../ticket_workspaces/filesystem/shared.ts';
 import type { KeptWork, KeptWorkItem } from '../../wire.generated.ts';
-import type { ExecutorPaths } from '../configuration.ts';
+import { MAX_WORKSPACE_STATE_IDS, type ExecutorPaths } from '../configuration.ts';
 import { old_servers } from '../server_move/old_servers.ts';
 import { CHIEF_OWNER } from '../transport/artifact_sync.ts';
 import {
@@ -52,8 +52,17 @@ export interface KeptWorkOptions {
   readonly tickets: Pick<MachineArtifactSync, 'only_here'>;
   readonly managers: Pick<MachineArtifactSync, 'only_here'>;
   readonly departures: Pick<HomeDepartures, 'has_departed'>;
+  /** The answer of the home. */
+  readonly deleted_managers: (
+    ids: readonly string[],
+    signal: AbortSignal,
+  ) => Promise<readonly string[] | null>;
   readonly git: WorkspaceOptions['git_execution'];
   readonly server: () => MachineServerRecord;
+  /** The other servers of the account to search. Without it, each one that this machine held. */
+  readonly servers?: readonly { readonly root: string }[];
+  /** Unsaved work that the removal of the added accounts found. */
+  readonly in_login_folders?: readonly KeptWorkItem[];
 }
 /** Some agents leave a hidden folder with only their own lock. */
 async function holds_only_locks(folder: string): Promise<boolean> {
@@ -65,6 +74,7 @@ export class KeptWorkSearch {
   private readonly items: KeptWorkItem[] = [];
   constructor(options: KeptWorkOptions) {
     this.options = options;
+    this.items.push(...(options.in_login_folders ?? []));
   }
   private keep(owner_id: string, path: string, reason: string): void {
     this.items.push({ owner_id, path, reason });
@@ -72,7 +82,9 @@ export class KeptWorkSearch {
   async find(signal: AbortSignal): Promise<KeptWork> {
     const { paths, home } = this.options;
     const platform = process.platform === 'darwin' ? 'darwin' : 'linux';
-    const servers = await old_servers({ platform, home, saved_folders: paths.server_folders });
+    const servers =
+      this.options.servers ??
+      (await old_servers({ platform, home, saved_folders: paths.server_folders }));
     const searches: (() => Promise<void>)[] = [];
     const add_tickets = async (root: string, own: boolean) => {
       for (const name of await names_in(root)) {
@@ -94,9 +106,20 @@ export class KeptWorkSearch {
         const owner = paths.manager_workspaces.owner_for_folder(name);
         homes.set(owner, paths.manager_home(owner));
       }
+    const managers = [...homes.keys()];
+    const deleted = new Set<string>();
+    for (let start = 0; start < managers.length; start += MAX_WORKSPACE_STATE_IDS) {
+      const batch = managers.slice(start, start + MAX_WORKSPACE_STATE_IDS);
+      for (const id of (await this.options.deleted_managers(batch, signal)) ?? []) deleted.add(id);
+    }
     homes.set(CHIEF_OWNER, paths.chief_home);
     for (const [owner, folder] of homes)
-      searches.push(() => this.home(owner, folder, paths.server_folders === null, signal));
+      searches.push(() =>
+        // The person who deleted a Manager also deleted its notes, but not code that is not pushed.
+        deleted.has(owner)
+          ? this.checkouts_in(owner, folder, signal)
+          : this.home(owner, folder, paths.server_folders === null, signal),
+      );
     for (const { root } of servers) {
       this.old_server(root);
       const folders = executor_link_server_folders(

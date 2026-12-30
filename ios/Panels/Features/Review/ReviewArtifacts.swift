@@ -23,7 +23,7 @@ struct ReviewArtifactDock: ViewModifier {
     /// The card whose decision is saved, held by the queue until it leaves.
     @State private var held: ReviewItem?
     @State private var left = false
-    private var item: ReviewItem? { session?.shown.flatMap { $0.id == itemID ? $0 : nil } }
+    private var item: ReviewItem? { session?.page.first { $0.id == itemID } }
 
     func body(content: Content) -> some View {
         content
@@ -45,7 +45,7 @@ struct ReviewArtifactDock: ViewModifier {
                 if let held, let session { resolve(held, session: session, afterExit: nil) }
             }
             // Also on appear: a page path restored on return can hold a card that has gone.
-            .onChange(of: session?.shown?.id, initial: true) { _, shown in
+            .onChange(of: item?.id, initial: true) { _, shown in
                 if session != nil, shown != itemID { closeArtifacts() }
             }
             .onChange(of: store.connectionSession) { Task { await readAgain() } }
@@ -64,7 +64,7 @@ struct ReviewArtifactDock: ViewModifier {
     /// The covered card does not read again, so a connection that returns reads its Ticket here.
     /// The home can be a newer one by then.
     private func readAgain() async {
-        guard visible, !isMessage, sheet == nil, busyAction == nil, let session, let item, session.notice?.item.id != item.id else { return }
+        guard visible, !isMessage, sheet == nil, busyAction == nil, let session, let item, session.queue.notices[item.id] == nil else { return }
         await session.decisions.decision(for: item).load(item: item, api: store.client, resources: store.resources, reading: .now)
     }
 
@@ -80,7 +80,7 @@ struct ReviewArtifactDock: ViewModifier {
         } else {
             let decision = session.decisions.decision(for: item)
             let refusal = session.returnedDecision(item.id), returned = refusal?.shown(on: decision.ticket)
-            let notice = session.notice?.item.id == item.id ? session.notice : nil
+            let notice = session.queue.notices[item.id]
             if returned?.homeTooOld != true, let olderHome = decision.olderHome {
                 notes { ReviewInlineNote(tone: .info, title: olderHome) }
             }
@@ -111,7 +111,7 @@ struct ReviewArtifactDock: ViewModifier {
         left = true
         closeArtifacts()
         withoutAnimation {
-            if opensNewVersion { session.openNewVersion(item) } else { session.skip(item, store: store) }
+            if session.queue.notices[item.id] != nil { session.close(item) } else { session.skip(item, store: store) }
         }
     }
 

@@ -55,13 +55,16 @@ struct MachinesView: View {
                     if machine.isHome == true { Text("Home").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint) }
                 }
                 (Text(machine.isAway ? "Away" : "Available").foregroundStyle(machine.isAway ? PanelsTheme.PageKit.attention : PanelsTheme.muted)
-                    + Text(" " + machine.workLine).foregroundStyle(PanelsTheme.muted))
+                    + Text(", " + machine.workLine).foregroundStyle(PanelsTheme.muted))
                     .font(PanelsTheme.TypeScale.small)
+                if let line = machine.worksAloneLine {
+                    Text(line).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
+                }
                 ForEach(notices, id: \.text) { notice in
                     Text(notice.text).font(PanelsTheme.TypeScale.small)
                         .foregroundStyle(notice.needsAttention ? PanelsTheme.PageKit.attention : PanelsTheme.muted)
                 }
-            }.systemCopyText(([machine.name, (machine.isAway ? "Away, " : "Available, ") + machine.workLine] + notices.map(\.text)).joined(separator: "\n"))
+            }.systemCopyText(([machine.name, (machine.isAway ? "Away, " : "Available, ") + machine.workLine] + [machine.worksAloneLine].compactMap(\.self) + notices.map(\.text)).joined(separator: "\n"))
         } menu: {
             if editing != machine.machineId { menu(machine, move: move) }
         } below: {
@@ -207,7 +210,7 @@ private struct MachineCleanupNotice: View {
         NavigationLink(value: AppRoute.ticket(cleanup.ticketId)) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(movedTo == nil ? "Cleanup not proven" : "An old process may still run on \(machine.name)").foregroundStyle(PanelsTheme.PageKit.attention)
-                Text(InlineMarkdown.label(ticket?.title ?? "Affected Worker") + (movedTo.map { " now runs on \($0). \(machine.name) reports: " } ?? ": ") + cleanup.reason)
+                Text(InlineMarkdown.label(ticket?.title ?? "Affected task") + (movedTo.map { " now runs on \($0). \(machine.name) reports: " } ?? ": ") + cleanup.reason)
                     .foregroundStyle(PanelsTheme.muted)
             }.font(PanelsTheme.TypeScale.small)
         }

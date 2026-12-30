@@ -4,6 +4,7 @@ import { connection_card_snapshot } from '../../conversation/record/codec.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { RequestCards, encoded } from '../../request_cards/delivery.ts';
 import type { CardRow } from '../../request_cards/delivery.ts';
+import { review_takes_questions_of } from '../../managers/supervisors.ts';
 import { card_words } from './logic/card_words.ts';
 import type { ConnectionCardRowBody } from '../../shared/conversationView.ts';
 
@@ -54,8 +55,27 @@ export function pending_cards(
   return sql.all<ConnectionCardRow>(
     `SELECT * FROM connection_cards WHERE json_extract(body,'$.state')='pending'
       AND conversation_id=coalesce(?,conversation_id)
-      ORDER BY created_at,card_id`,
+      ORDER BY created_at,rowid`,
     [conversation_id],
+  );
+}
+export interface PendingSignIn {
+  readonly card_id: string;
+  readonly conversation_id: string;
+  readonly service: string;
+  readonly known_account_id: string | null;
+  readonly created_at: number;
+  /** Review can show a question of this conversation. */
+  readonly is_live: number;
+}
+export function pending_sign_ins(sql: ReadSql): PendingSignIn[] {
+  return sql.all<PendingSignIn>(
+    `SELECT w.card_id,w.conversation_id,w.created_at,json_extract(w.body,'$.card.service') service,
+        (SELECT a.account_id FROM connection_accounts a
+          WHERE a.account_id=json_extract(w.body,'$.card.account_id')) known_account_id,
+        ${review_takes_questions_of('w.conversation_id')} is_live
+      FROM connection_cards w WHERE json_extract(w.body,'$.state')='pending'
+        AND json_extract(w.body,'$.card.type')='sign_in' ORDER BY w.created_at,w.rowid`,
   );
 }
 /** Cards that wait, or whose agent can still use its "Allow once". */
@@ -64,7 +84,7 @@ export function open_cards(sql: ReadSql): ConnectionCardRow[] {
     `SELECT * FROM connection_cards WHERE json_extract(body,'$.state')='pending'
       OR (json_extract(body,'$.state')='allowed_once'
         AND json_extract(body,'$.card.done_by')='agent' AND json_extract(body,'$.card.used')=0)
-      ORDER BY created_at,card_id`,
+      ORDER BY created_at,rowid`,
   );
 }
 export function cards_in_state(
@@ -74,7 +94,7 @@ export function cards_in_state(
 ): ConnectionCardRowBody[] {
   return sql
     .all<ConnectionCardRow>(
-      "SELECT * FROM connection_cards WHERE conversation_id=? AND json_extract(body,'$.state')=? ORDER BY created_at",
+      "SELECT * FROM connection_cards WHERE conversation_id=? AND json_extract(body,'$.state')=? ORDER BY created_at,rowid",
       [conversation_id, state],
     )
     .map((row) => connection_cards.tables.decode(JSON.parse(row.body)));

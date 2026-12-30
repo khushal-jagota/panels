@@ -25,9 +25,13 @@ extension APIClient: ConversationServing {
     }
 
     func markConversationRead(_ id: String, through: Int) async throws -> Int {
-        struct Body: Encodable { let throughSequence: Int }
+        try await markConversationRead(id, through: through, finished: nil)
+    }
+
+    func markConversationRead(_ id: String, through: Int, finished: Int?) async throws -> Int {
+        struct Body: Encodable { let throughSequence: Int; let finishedSequences: [Int]? }
         struct Response: Decodable { let ownerReadThroughSequence: Int }
-        let data = try await reviewWrite("/api/conversation/conversations/\(id)/owner-read", body: Body(throughSequence: through))
+        let data = try await reviewWrite("/api/conversation/conversations/\(id)/owner-read", body: Body(throughSequence: through, finishedSequences: finished.map { [$0] }))
         return try Self.decoder().decode(Response.self, from: data).ownerReadThroughSequence
     }
 
@@ -107,11 +111,11 @@ extension APIClient: ConversationServing {
         let text = try await conversationLiveText(id, reference: reference)
         return try Self.decoder().decode(ConversationBody.self, from: Data(text.utf8))
     }
-    func conversationLiveText(_ id: String, reference: ConversationBodyReference) async throws -> String {
+    func conversationLiveText(_ id: String, reference: ConversationBodyReference, after start: String = "") async throws -> String {
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
         let encoded = String(decoding: try encoder.encode(reference), as: UTF8.self)
-        var text = ""
-        var offset = 0
+        var text = start
+        var offset = start.utf8.count
         repeat {
             let chunk: ConversationBodyChunk = try await get("/api/conversation/conversations/\(id)/view/body", query: [.init(name: "reference", value: encoded), .init(name: "offset", value: String(offset))])
             text += chunk.text
@@ -176,6 +180,7 @@ extension APIClient {
                 answers[question.id] = entry
             }
             body["answers"] = answers
+        case .connection: throw URLError(.unsupportedURL)
         case .decline(let requestID):
             path = "user-input-declines"; body["request_id"] = requestID
         }

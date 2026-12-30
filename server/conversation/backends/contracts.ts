@@ -65,6 +65,8 @@ export class AgentNotInstalled extends BackendSpawnFailed {
     this.refusal_code = refusal_code;
   }
 }
+/** The machine is away or updates. The message waits until the machine takes Managers. */
+export class MachineTakesNoManagers extends BackendSpawnFailed {}
 export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
 /** Only a check that ran and rejected continuity raises this error. */
@@ -358,6 +360,8 @@ export class TurnEnded {
   /** The tool itself said that it cannot use the model. No model ran. */
   readonly model_not_found: boolean;
   readonly account_limit: AccountLimit | null;
+  /** The service refused the sign-in of the agent. Leaving a machine, it means the one of the home. */
+  readonly sign_in_needed: boolean;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
@@ -365,6 +369,7 @@ export class TurnEnded {
     child_disposition?: ChildDisposition;
     model_not_found?: boolean;
     account_limit?: AccountLimit | null;
+    sign_in_needed?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
@@ -373,6 +378,7 @@ export class TurnEnded {
     this.child_disposition = values.child_disposition === 'broken' ? 'broken' : 'reusable';
     this.model_not_found = values.model_not_found === true;
     this.account_limit = values.account_limit ?? null;
+    this.sign_in_needed = values.sign_in_needed === true;
   }
 }
 export class VendorSessionCursorRebound {
@@ -502,7 +508,17 @@ export interface SessionNotice {
   readonly text: string;
   delivered(): void;
 }
+/** The part of a start that a running agent can change. */
+export interface ChangedAccess {
+  readonly asks_first?: boolean;
+  readonly mode?: string;
+}
 export interface BackendChild {
+  /** Render only the copies for this machine, before composing the first prompt. */
+  readonly instructions?: {
+    role: (text: string) => string;
+    message?: (text: string, sender: string) => string;
+  };
   readonly default_model_ids?: readonly string[];
   /** A child with this reference receives prompts through the durable executor mailbox. */
   readonly reference?: ChildReference;
@@ -574,6 +590,10 @@ export interface BackendChild {
     cancellation?: ExecutorCancellation,
   ): Promise<void | boolean | CancellationResult | PendingCancellation | UnreadSteers>;
   observe_cancellation?(cancellation: ExecutorCancellation): Promise<CancellationResult>;
+  /** Resolves when the running agent works under the new access. */
+  change_access?(access: ChangedAccess): Promise<void>;
+  /** What this process was started with, also after a home restart. */
+  saved_start?(): (ChangedAccess & { readonly dangerous_mode?: boolean }) | null;
   answer_permission_ask(
     ask_id: string,
     option_id: string,
@@ -589,6 +609,8 @@ export interface BackendChild {
     request_id: string,
     options?: { answer_id?: string | null; turn_token?: TurnToken | null },
   ): Promise<AnswerFate>;
+  /** The next stop also ends running work. Without this, the work can get a short time to end. */
+  end_work?(): void;
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;
 }
 export interface BackendChildFactory {

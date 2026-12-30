@@ -14,6 +14,8 @@ export type AttachmentUploadStatus = {
   media_type: string | null;
   expires_at: number;
   error: string | null;
+  /** Why a ready video is only a plain file. A server from before this field leaves it out. */
+  notice?: string | null;
 };
 export type AttachmentUploadAdapter = {
   reserve(destination: UploadDestination, file: File, signal: AbortSignal): Promise<AttachmentUploadStatus>;
@@ -36,11 +38,13 @@ export type PendingAttachment = {
   phase: "uploading" | "validating" | "ready" | "failed" | "interrupted";
   receivedBytes: number;
   error?: string;
+  /** Why a ready video is only a plain file, and what the person can do. */
+  notice?: string;
   /** Memory only: never included by the persistence serializer. */
   file?: File;
-  /** Browser-local raster preview; never persisted. */
+  /** Raster preview. A `blob:` address is never persisted. */
   previewUrl?: string;
-  /** Browser-local video, for the sent message's first frame; never persisted. */
+  /** Video for the sent message's first frame. A `blob:` address is never persisted. */
   localVideoUrl?: string;
   /** A picture's or video's size as this browser shows it, read from the file at attach
    *  time. It goes out with the upload piece, so the sent message keeps this box. */
@@ -57,4 +61,6 @@ export type ComposerSendContext = {
   uploads?: PendingAttachment[];
   /** The composer state the send came from, so Edit can put it back. */
   attempt?: import("../../../components/conversation/composer/draftTransaction").ComposerSendAttempt;
+  /** The page that the message answers. Home takes one answer for each page. */
+  answers?: Pick<import("../wire").OwnerSendBody, "answers_page" | "answers_pages" | "owner_finished_sequences" | "owner_read_through_sequence">;
 };

@@ -2,7 +2,7 @@ import { supervised_installer } from '../../environments/updates/installation_co
 import assert from 'node:assert/strict';
 import { chmod, lstat, readFile, rename, writeFile } from 'node:fs/promises';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { build_mac_home } from '../../environments/release/mac_home_build.ts';
@@ -11,12 +11,17 @@ import { extract_git_export, extract_app_archive } from '../../environments/rele
 import { MAC_HOME } from '../../environments/release/contracts.ts';
 import type { ReleaseExecution } from '../../environments/release/contracts.ts';
 import { run_release_command } from '../../environments/release/process.ts';
+import { with_step_times } from '../../environments/release/step_times.ts';
+import type { StepTimes } from '../../environments/release/step_times.ts';
 import { admit_runtime } from '../../environments/release/admission.ts';
 import { release_path } from '../../environments/updates/installer/selection.ts';
 import { create_darwin_home_io } from '../../environments/updates/darwin/service.ts';
 import { read_home_job, write_home_job } from '../../environments/updates/darwin/jobs.ts';
-import { home_job_file } from '../service_definition.ts';
-import { authenticate_loaded_job } from '../../environments/updates/darwin/logic/launchd.ts';
+import { home_job_file, mac_job_start } from '../service_definition.ts';
+import {
+  authenticate_loaded_job,
+  loaded_job_ended,
+} from '../../environments/updates/darwin/logic/launchd.ts';
 import { healthy } from '../../environments/updates/installer/health.ts';
 import { DarwinProcessInspector } from '../../previews/darwin.ts';
 import type { DarwinWorkerProcesses } from '../../platform_runtime/darwin/worker_processes.ts';
@@ -97,7 +102,11 @@ async function wait<T>(read: () => Promise<T | undefined>, seconds = 30): Promis
   }
   throw new Error('Native retained installer observation timed out');
 }
-export async function build_native_mini_homes(base: string, execution: ReleaseExecution) {
+export async function build_native_mini_homes(
+  base: string,
+  execution: ReleaseExecution,
+  phases: Record<string, unknown>[],
+) {
   const metadata = process.env.MAC_HOME_BUILD_METADATA;
   if (!metadata) throw new Error('Mac home build metadata is required');
   const production = JSON.parse(await readFile(metadata, 'utf8')) as MacHomeBuildResult;
@@ -132,10 +141,12 @@ export async function build_native_mini_homes(base: string, execution: ReleaseEx
       'server/native_probe_cli.mjs\0server/native_probe_app.mjs\0NATIVE_PROBE_REVISION\0',
     { flag: 'wx', mode: 0o600 },
   );
-  const builds: MacHomeBuildResult[] = [],
-    phases: Record<string, unknown>[] = [];
+  const builds: MacHomeBuildResult[] = [];
   for (const name of ['A', 'B']) {
-    const started = performance.now();
+    const started = performance.now(),
+      steps_seconds: StepTimes = {},
+      phase: Record<string, unknown> = { name, steps_seconds };
+    phases.push(phase);
     await writeFile(join(source, 'NATIVE_PROBE_REVISION'), name + '\n');
     // Preserve the original tracked export, including ignored domain data/ source directories.
     await command([
@@ -166,24 +177,30 @@ export async function build_native_mini_homes(base: string, execution: ReleaseEx
     ]);
     const sha = await command(['git', '-C', source, 'rev-parse', 'HEAD']);
     const output = join(base, 'mini-build-' + name);
-    const result = await build_mac_home(
-      {
-        source_root: source,
-        requested_sha: sha,
-        output_directory: output,
-      },
-      { public_cli_entrypoint: 'server/native_probe_cli.mjs' },
-      execution,
+    const result = await with_step_times(steps_seconds, () =>
+      build_mac_home(
+        {
+          source_root: source,
+          requested_sha: sha,
+          output_directory: output,
+        },
+        { public_cli_entrypoint: 'server/native_probe_cli.mjs' },
+        execution,
+      ),
     );
     builds.push(result);
-    phases.push({ name, seconds: (performance.now() - started) / 1000, ...result });
+    Object.assign(phase, { seconds: (performance.now() - started) / 1000, ...result });
     await rename(join(output, 'app'), join(base, 'retired-build-' + name));
     await chmod(join(base, 'retired-build-' + name), 0);
   }
   await rename(source, join(base, 'retired-mini-source'));
   await chmod(join(base, 'retired-mini-source'), 0);
-  return { a: builds[0]!, b: builds[1]!, phases, production_revision: production.manifest.app_sha };
+  return { a: builds[0]!, b: builds[1]!, production_revision: production.manifest.app_sha };
 }
+/** The job of an update of a new home starts through the signed program of the retained release. */
+const installer_arguments = (command: readonly string[]) =>
+  mac_job_start(dirname(dirname(dirname(command[0]!))), supervised_installer(command), true)
+    .ProgramArguments;
 export async function native_retained_updates(options: {
   root: string;
   account: string;
@@ -227,7 +244,7 @@ export async function native_retained_updates(options: {
     const path = join(root, 'data/update-agent/installer.plist'),
       job = await read_home_job(path, io, execution());
     assert.equal(job.Label, item.target.slice(domain.length + 1));
-    assert.deepEqual(job.ProgramArguments, supervised_installer(item.command!));
+    assert.deepEqual(job.ProgramArguments, installer_arguments(item.command!));
     authenticate_loaded_job(observed.stdout, path, job, ['HOME', 'PATH'], realpathSync);
     await control(['bootout', item.target]);
     const after = await control(['print', item.target], true);
@@ -334,7 +351,8 @@ export async function native_retained_updates(options: {
         }
         const path = join(root, 'data/update-agent/installer.plist'),
           job = await read_home_job(path, io, execution());
-        assert.deepEqual(job.ProgramArguments, supervised_installer(item.command!));
+        assert.deepEqual(job.ProgramArguments, installer_arguments(item.command!));
+        assert(!loaded_job_ended(value.stdout), value.stdout);
         const pid = authenticate_loaded_job(
           value.stdout,
           path,
@@ -440,6 +458,10 @@ export async function native_retained_updates(options: {
             ? true
             : undefined,
         30,
+      );
+      record.update_observation = 'ended updater job';
+      await wait(async () =>
+        loaded_job_ended((await control(['print', item.target])).stdout) ? true : undefined,
       );
       await cleanup(item);
       phases.push({

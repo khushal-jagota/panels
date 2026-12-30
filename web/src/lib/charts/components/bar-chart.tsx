@@ -1,3 +1,4 @@
+import { drawnScale } from '../lib/drawn-scale';
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, useMotionValue, useReducedMotion, useSpring } from 'motion/react';
 import { Chart, registerables, type ChartDataset } from 'chart.js';
@@ -165,9 +166,10 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
     const node = tip.current, host = node?.parentElement, area = chart.current?.chartArea;
     if (!node || !host || !area || index === null) { tipShown.current = false; return; }
     const at = pointer.current ?? { x: area.left + (index + .5) / data.length * (area.right - area.left), y: area.top + node.offsetHeight / 2 };
-    const right = at.x + 14, above = host.getBoundingClientRect().top;
+    const box = host.getBoundingClientRect(), scale = drawnScale(host);
+    const right = at.x + 14, above = box.top / scale;
     const x = right + node.offsetWidth > host.clientWidth ? Math.max(0, at.x - 14 - node.offsetWidth) : right;
-    const y = Math.max(8 - above, Math.min(at.y + 14, innerHeight - 8 - above - node.offsetHeight));
+    const y = Math.max(8 - above, Math.min(at.y + 14, innerHeight / scale - 8 - above - node.offsetHeight));
     tipX.set(x); tipY.set(y);
     if (reduce || !tipShown.current) { tipSpringX.jump(x); tipSpringY.jump(y); }
     tipShown.current = true;
@@ -175,7 +177,8 @@ export function Bars({ block, data, series, compact, activeKey, onActive, projec
   useLayoutEffect(placeTip, [index, data, reduce]);
   const follow = (event: React.PointerEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    pointer.current = { x: event.clientX - box.left, y: event.clientY - box.top };
+    const scale = drawnScale(event.currentTarget);
+    pointer.current = { x: (event.clientX - box.left) / scale, y: (event.clientY - box.top) / scale };
     placeTip();
   };
 

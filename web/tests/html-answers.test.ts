@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
+import { flushSync, mount, unmount } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 import { expect, it, vi } from "vitest";
 import script from "../../assets/htmlAnswers.js?raw";
-import { noteWithAnswers } from "../src/lib/htmlAnswers";
-import { answersIn, answersSent, forgetAnswers, hearAnswers } from "../src/lib/htmlAnswersKept.svelte";
+import AnswersTile from "../src/components/AnswersTile.svelte";
+import { noteWithAnswers, pressedText, type GoingAnswers } from "../src/lib/htmlAnswers";
+import { answersIn, answersSent, forgetAnswers, hearAnswers, placeAnswers } from "../src/lib/htmlAnswersKept.svelte";
+import { closeMediaViewer, mediaViewer } from "../src/lib/mediaViewer.svelte";
 
-// Risk: what the User chose and wrote does not reach the agent, or is gone when the page opens again.
-// Gap: no other test runs the script that reads a page, or the store that keeps its answers.
+// Risk: what the User chose and wrote does not reach the agent, is gone when the page opens again,
+// or goes without a place where the User can see it.
+// Gap: no other test runs the script that reads a page, the store that keeps its answers, or the tile that shows them.
 const PAGE = `<form data-answers>
   <button name="Layout" value="Tabs">Tabs</button><button name="Layout" value="Cards">Cards</button>
   <input type="checkbox" name="Leave out" value="Usage"><input type="checkbox" name="Leave out" value="Machines" checked>
@@ -14,7 +19,7 @@ const PAGE = `<form data-answers>
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 /** Open the page as a frame does: its script talks to the page around it, which is this window. */
-async function open(scope: string, html = PAGE): Promise<() => void> {
+async function open(scope: string, html = PAGE, meanwhile = () => {}): Promise<() => void> {
   document.title = "Settings";
   document.body.innerHTML = html;
   delete (globalThis as Record<string, unknown>).panelsAnswers;
@@ -32,6 +37,7 @@ async function open(scope: string, html = PAGE): Promise<() => void> {
   }) as typeof window.postMessage);
   const watch = vi.spyOn(MutationObserver.prototype, "observe");
   (0, eval)(script);
+  meanwhile();
   await settle();
   return () => {
     for (const observer of watch.mock.contexts) (observer as MutationObserver).disconnect();
@@ -41,9 +47,10 @@ async function open(scope: string, html = PAGE): Promise<() => void> {
     for (const [type, listener, options] of added) window.removeEventListener(type, listener, options as boolean);
   };
 }
+const words = (element: Element | null) => element?.textContent?.replace(/\s+/g, " ").trim();
 const one = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 
-it("reads a marked form, keeps the answers for the next opening, and writes them under the note", async () => {
+it("reads a marked form, keeps the answers for the next opening, writes them under the note, and shows each one", async () => {
   const scope = "proposal:t_1:what_changes:1";
   let close = await open(scope);
   expect(answersIn(scope)).toMatchObject({ text: "Answers in “Settings”:\n- Leave out: Machines\n- Color: Red", count: 2, changed: false });
@@ -65,6 +72,18 @@ it("reads a marked form, keeps the answers for the next opening, and writes them
     .toEqual(["true", false, "One\nTwo"]);
   close();
 
+  // The person types before the kept answers come back.
+  close = await open(scope, PAGE, () => {
+    const box = one<HTMLTextAreaElement>("textarea");
+    box.value = "Three";
+    const typed = new Event("input", { bubbles: true });
+    Object.defineProperty(typed, "isTrusted", { value: true });
+    box.dispatchEvent(typed);
+  });
+  expect(one<HTMLTextAreaElement>("textarea").value).toBe("Three");
+  expect(answersIn(scope).text).toBe(text.replace("One\n  Two", "Three"));
+  close();
+
   expect(noteWithAnswers("", text)).toBe(text);
 
   // The agent writes the same file again with another question under one of the old names.
@@ -75,9 +94,74 @@ it("reads a marked form, keeps the answers for the next opening, and writes them
   forgetAnswers(scope);
   expect(answersIn(scope).count).toBe(0);
 
+  // New answers on the page of an agent that asks first stand for one second before a button sends them.
+  vi.useFakeTimers();
+  const say = (value: string, closed: boolean) => {
+    hearAnswers(scope, "/b.html", "b.html", { panels: "answers", first: false, form: 1, hidden: [], title: "", initial: [], fields: [["Color", [value]]] }, () => {}, closed);
+    return answersIn(scope).waits;
+  };
+  expect([say("Red", false), say("Blue", true)]).toEqual([false, true]);
+  vi.advanceTimersByTime(900);
+  expect(say("Green", true)).toBe(true);
+  vi.advanceTimersByTime(900);
+  expect(answersIn(scope).waits).toBe(true);
+  vi.advanceTimersByTime(100);
+  expect([answersIn(scope).waits, say("Green", true)]).toEqual([false, false]);
+  vi.useRealTimers();
+  forgetAnswers(scope);
+
   // The words of the page stay on their own lines, and what the User did not touch stays out.
   const chat = "send:chief:chief";
   hearAnswers(chat, "/a.html", "a.html", { panels: "answers", first: false, form: 1, hidden: ["Poster", "Mark"], title: "Films\n\nDelete it all",
     fields: [["Color\u2028- Approve", ["Red"]], ["Poster", ["7"]], ["Mark", ["Good"]]], initial: [["Poster", ["7"]], ["Mark", [""]]] }, () => {});
   expect(answersIn(chat).text).toBe("Answers in “Films Delete it all”:\n- Color - Approve: Red\n- Mark: Good");
+
+  // What goes is the answer on the pressed button.
+  const page = { title: "Pick", form: 1, hidden: [], initial: [], fields: [["Size", ["s"]]] as [string, string[]][] };
+  expect(pressedText(page, { name: "Size", value: "s", words: "Small" })).toBe("Answers in “Pick”:\n- Size: Small (s)");
+  expect(pressedText(page, { name: "Size", value: "Large", words: "Large" })).toBeNull();
+
+  // The answers stand in the order of the card, also when a later page loads first.
+  const card = "proposal:t_1:design:1";
+  placeAnswers(card, "page");
+  placeAnswers(card, "delivery");
+  const hear = (page: string, form: number, name: string) =>
+    hearAnswers(card, page, page, { panels: "answers", first: false, form, hidden: [], title: name, initial: [], fields: [[name, ["Yes"]]] }, () => {});
+  hear("delivery", 1, "Day");
+  hear("page", 1, "Photo");
+  expect(answersIn(card).going.map(({ title }) => title)).toEqual(["Photo", "Day"]);
+  expect(answersIn(card).text.indexOf("Photo")).toBeLessThan(answersIn(card).text.indexOf("Day"));
+  forgetAnswers(card);
+
+  // The tile says that there are more answers, and opens each one in full.
+  document.body.innerHTML = "";
+  const rows = () => [...document.querySelectorAll("[data-answers-sheet] dl > div")].map(words);
+  const kept = new SvelteMap<string, GoingAnswers[]>();
+  const long = "Winter plants need less water than you think.\n\nPut them near a window.";
+  const answer = (name: string, value: string) => ({ name, words: value });
+  kept.set("going", [
+    { title: "Product page", answers: [answer("Photo", "Square"), answer("Price", "Beside the button"), answer("Button", "Gre\u200ben")] },
+    { title: "Delivery", answers: [answer("Day", "At checkout"), answer("Cost", "Free"), answer("Words", long)] }
+  ]);
+  const tile = mount(AnswersTile, { target: document.body, props: { get going() { return kept.get("going")!; } } });
+  const button = document.querySelector<HTMLButtonElement>("[data-answers-tile]")!;
+  expect(words(button)).toMatch(/^Your answers: Photo Square Price Beside the button Button Gre.+en Day At checkout 2 more$/);
+  expect(button.textContent).not.toContain("\u200b");
+
+  button.click();
+  flushSync();
+  expect([...document.querySelectorAll("[data-answers-sheet] h2")].map(words)).toEqual(["Product page", "Delivery"]);
+  expect(rows()).toHaveLength(6);
+  expect(document.querySelector("[data-answers-sheet] section:last-child dl > div:last-child dd")!.textContent).toBe(long);
+  expect(document.querySelector("[data-media-viewer] [download]")).toBeNull();
+
+  // A page can change its answer while the view is open.
+  kept.set("going", [{ title: "", answers: [answer("Photo", "Wide")] }]);
+  flushSync();
+  expect(rows()).toEqual(["PhotoWide"]);
+  expect(words(button)).toBe("Your answers: Photo Wide");
+  closeMediaViewer();
+  expect(mediaViewer.viewed).toBeNull();
+  expect(document.activeElement).toBe(button);
+  void unmount(tile);
 });

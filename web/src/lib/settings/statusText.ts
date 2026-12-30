@@ -1,3 +1,4 @@
+import { linuxDesktop } from "../../desktop/computer";
 import type { Machine } from "../machines/contracts";
 import type { BackendSnapshot } from "../conversation/wire";
 import { ageText } from "../age";
@@ -17,6 +18,7 @@ export function backendStatus(
   snapshot: BackendSnapshot | undefined,
   check: { checksForUpdates: boolean; refreshing: boolean; refreshError: string | null }
 ): string {
+  if (snapshot?.readiness.models.loading) return "Loading models…";
   const parts = [snapshot?.machine_agent_name
     ? `${snapshot.machine_agent_name} ${snapshot.version ?? "Installed"}`
     : snapshot?.version ?? (snapshot?.installed === false ? "Not installed" : "Unknown")];
@@ -33,7 +35,7 @@ export function backendStatus(
   return parts.join(", ");
 }
 
-const KIND_LABELS = { ios: "iPhone", desktop: "Mac app", browser: "Browser" } as const;
+const KIND_LABELS = { ios: "iPhone", desktop: linuxDesktop ? "Desktop app" : "Mac app", browser: "Browser" } as const;
 
 /** A Devices row: its title and the line under it (last use and kind), and the device page's
  *  Added and Last used. Times are Unix seconds. */
@@ -53,10 +55,10 @@ export function deviceText(
   };
 }
 
-/** When a Manager was archived, in Unix seconds, and the done Tickets that it keeps. */
-export function archivedText(archived_at: number, done: number, now: Date = new Date()): string {
+/** When a Manager was archived, in Unix seconds, and the Tickets that it keeps. */
+export function archivedText(archived_at: number, tickets: number, now: Date = new Date()): string {
   const day = archivedDay(archived_at, now);
-  return done ? `Archived ${day}, ${done} done ${done === 1 ? "task" : "tasks"}` : `Archived ${day}`;
+  return tickets ? `Archived ${day} with ${tickets} ${tickets === 1 ? "task" : "tasks"}` : `Archived ${day}`;
 }
 export function archivedDay(archived_at: number, now: Date = new Date()): string {
   return dayLabel(new Date(archived_at * 1000), now);

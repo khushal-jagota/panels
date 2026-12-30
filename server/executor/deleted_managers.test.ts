@@ -25,6 +25,8 @@ import {
 import { fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
 import { deleted_manager_ids } from './data/deleted_managers.ts';
 import { ExecutorPaths } from './machine/configuration.ts';
+import { chat_folders, make_chat_folder } from './machine/login_folders/chat_folders.ts';
+import { DeletedChatFolders } from './machine/runner/deleted_chat_folders.ts';
 import {
   DeletedManagerFolders,
   type DeletedManagerFoldersOptions,
@@ -43,7 +45,9 @@ afterEach(() => {
 function home() {
   const database = fixture();
   database.write((tx) => {
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+    );
     for (const machine_id of [ORIGINAL_MAC_MACHINE_ID, HOME_MACHINE_ID])
       tx.run(
         'INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES(?,1,?)',
@@ -95,7 +99,7 @@ function check_named_managers() {
     tx.run('INSERT INTO manager_id_replacements VALUES(?,?)', [old_id, migrated]);
     tx.run("INSERT INTO manager_id_replacements VALUES('si_garden',?)", [renamed]);
     set_manager_settled(tx, settled!, { settled: true, principal: OWNER, clock });
-    archive_manager_rows(tx, archived!, { tickets_to: null, principal: OWNER, now });
+    archive_manager_rows(tx, archived!, { principal: OWNER, now });
   });
   expect(() =>
     database.write((tx) => {
@@ -164,7 +168,7 @@ async function check_folder_removal() {
   const warnings: string[] = [];
   const folders = new DeletedManagerFolders({
     paths,
-    folders_are_served: () => served,
+    keeps_folders: () => served,
     client: {
       async deleted_manager_ids(ids) {
         asked.push(ids);
@@ -245,8 +249,78 @@ async function check_folder_removal() {
   expect(warnings).toHaveLength(3);
 }
 
+/** The private folder of a conversation goes with its Ticket or its Manager. */
+async function check_conversation_folders() {
+  vi.useFakeTimers({ toFake: ['performance'] });
+  const executor_root = join(root, 'chats');
+  mkdirSync(executor_root);
+  const account = join(root, 'account');
+  mkdirSync(join(account, 'skills'), { recursive: true });
+  writeFileSync(join(account, 'skills/kept.md'), 'kept');
+  const owners = {
+    t_aaaaaaaa: [['PLAN_TICKET_ID', 't_aaaaaaaa']],
+    t_bbbbbbbb: [['PLAN_TICKET_ID', 't_bbbbbbbb']],
+    m_gone: [
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', 'm_gone'],
+    ],
+    chief: [['PLAN_ACTOR', 'chief']],
+  };
+  const chats = Object.entries(owners).map(([owner, identity_environment_variables]) => {
+    const start = {
+      conversation_id: `chat-${owner}`,
+      role_materials: { identity_environment_variables },
+    };
+    const path = make_chat_folder(executor_root, { program: 'fake' }, start as never);
+    symlinkSync(join(account, 'skills'), join(path, 'skills'));
+    return path;
+  });
+  let deleted: string[] = [];
+  let running = ['chat-t_aaaaaaaa'];
+  let stops = true;
+  const stopped: string[] = [];
+  const warnings: string[] = [];
+  const cleanup = new DeletedChatFolders({
+    chats: () =>
+      chat_folders(executor_root, { program: 'fake' }).map((chat) => ({
+        ...chat,
+        stop: async () => {
+          if (!stops) throw new Error('It runs.');
+          stopped.push(chat.owner);
+        },
+      })),
+    client: {
+      workspace_states: async (ids) => ({
+        states: ids.map((ticket_id) => ({ ticket_id, deleted: deleted.includes(ticket_id) })),
+      }),
+      deleted_manager_ids: async (ids) => ids.filter((id) => deleted.includes(id)),
+    },
+    children: () => running.map((conversation_id) => ({ reference: { conversation_id } })) as never,
+    forget_answers: () => {},
+    warn: (message) => void warnings.push(message),
+  });
+  const pass = async () => {
+    vi.advanceTimersByTime(60_000);
+    await cleanup.cleanup(new AbortController().signal);
+    return chats.map((path) => existsSync(path));
+  };
+  expect(await pass()).toEqual([true, true, true, true]);
+  deleted = ['t_aaaaaaaa', 'm_gone'];
+  stops = false;
+  expect(await pass()).toEqual([true, true, true, true]);
+  expect(await pass()).toEqual([true, true, true, true]);
+  expect(warnings).toHaveLength(1);
+  stops = true;
+  expect(await pass()).toEqual([true, true, false, true]);
+  running = [];
+  expect(await pass()).toEqual([false, true, false, true]);
+  expect(stopped).toEqual(['m_gone', 't_aaaaaaaa']);
+  expect(existsSync(join(account, 'skills/kept.md'))).toBe(true);
+}
+
 test('only the folder of a deleted Manager goes, on a clear answer from the home', async () => {
   check_named_managers();
   await check_restored_backup();
   await check_folder_removal();
+  await check_conversation_folders();
 });

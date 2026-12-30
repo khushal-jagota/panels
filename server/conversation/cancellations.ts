@@ -14,6 +14,7 @@ export type CancellationReason =
   | 'manager_archived'
   | 'manager_deleted'
   | 'work_moved'
+  | 'account_removed'
   | 'ticket_sent_back'
   | 'ticket_completed'
   | 'ticket_step_stopped'
@@ -126,7 +127,7 @@ export function write_cancellation_outcome(
 /**
  * The last Stop, unless a later prompt started. The stop of a move holds no queue. A move goes on
  * only when it proved that stop. A machine that is gone proves nothing, but its work goes on elsewhere
- * by the wish of a person.
+ * by the wish of a person. The proof of the agent wins over a result that was saved before it came.
  */
 export function last_stop(sql: ReadSql, conversation_id: string) {
   return (
@@ -137,9 +138,13 @@ export function last_stop(sql: ReadSql, conversation_id: string) {
       executor_incarnation: string | null;
       outcome: CancellationOutcome | null;
     }>(
-      `SELECT c.id,c.turn_number,c.child_id,c.executor_incarnation,c.outcome
+      `SELECT c.id,c.turn_number,c.child_id,c.executor_incarnation,
+        CASE WHEN json_extract(e.outcome_json,'$.child_outcome.disposition')='succeeded'
+          AND json_extract(e.outcome_json,'$.child_outcome.result.cancellation')='published'
+          THEN 'succeeded' ELSE c.outcome END AS outcome
       FROM conversation_turn_cancellations c JOIN conversation_lifecycle_facts f
       ON f.conversation_id=c.conversation_id AND f.provider_identity=c.id AND f.operation='cancel'
+      LEFT JOIN executor_commands e ON e.command_id=c.command_id
       WHERE c.conversation_id=? AND c.operation='cancel' AND c.reason IS NOT 'work_moved'
       AND NOT EXISTS (
         SELECT 1 FROM conversation_lifecycle_facts p WHERE p.conversation_id=c.conversation_id
@@ -148,6 +153,14 @@ export function last_stop(sql: ReadSql, conversation_id: string) {
       [conversation_id],
     ) ?? null
   );
+}
+/** Every conversation whose last Stop can still hold its queue. `last_stop` decides for each one. */
+export function conversations_with_unproven_stops(sql: ReadSql): string[] {
+  return sql
+    .all<{ conversation_id: string }>(
+      "SELECT DISTINCT conversation_id FROM conversation_turn_cancellations WHERE operation='cancel' AND outcome IS NOT 'succeeded'",
+    )
+    .map((row) => row.conversation_id);
 }
 
 export function read_cancellations(

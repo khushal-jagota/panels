@@ -1,4 +1,5 @@
 import type { ConversationState } from "../conversation/conversationState";
+import { returnedConversationState } from "../phone/travel.svelte";
 import type { ViewReaderAnchor } from "../conversation/view/anchorContracts";
 
 /** Where the reader was in a conversation, as the conversation itself says it. */
@@ -30,9 +31,9 @@ export function sayConversationPlace(read: () => ConversationPlace | null): () =
   return () => { conversations.delete(read); };
 }
 
-/** The conversation's state on the page that a swipe returns to, or null at any other arrival. */
+/** The conversation's state on a page that the reader comes back to, or null at any other arrival. */
 export function returningConversationState(): ConversationState | null {
-  return returning?.conversation?.state ?? null;
+  return returnedConversationState() ?? returning?.conversation?.state ?? null;
 }
 
 /** The line at which this conversation was read, for a conversation that opens in a return. */

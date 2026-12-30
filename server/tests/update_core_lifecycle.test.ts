@@ -1,3 +1,4 @@
+import { stage_database_copy } from '../environments/backup/capture.ts';
 /** Real core admission and native shutdown are absent from the in-memory update proofs. */
 import { afterEach, expect, test, vi } from 'vitest';
 import {
@@ -11,6 +12,8 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import BetterSqlite3 from 'better-sqlite3';
 import { PYTHON_BASELINE_SEED } from '../core/database/schema_steps/baseline.ts';
 import { tmpdir } from 'node:os';
@@ -159,6 +162,7 @@ async function owned_server(
     before_start?(root: string): void;
     configure_environment?(environment: ComposedEnvironmentRuntime): void;
     worker_readiness?: boolean;
+    reader_threads?: boolean;
   },
 ) {
   const published = release();
@@ -205,6 +209,9 @@ async function owned_server(
     PLAN_APP_SHA: 'a'.repeat(40),
   }))
     vi.stubEnv(key, value);
+  if (startup?.reader_threads === false)
+    for (const key of ['PLAN_READ_THREADS_LISTS', 'PLAN_READ_THREADS_VERSIONS'])
+      vi.stubEnv(key, 'false');
   vi.stubEnv('PLAN_SERVER_LISTENER_FD', undefined);
   vi.stubEnv('PLAN_TICKET_SCRATCH_ROOT', undefined);
   vi.stubEnv('PLAN_TICKET_SCRATCH_DATABASE', undefined);
@@ -272,6 +279,7 @@ async function owned_server(
             launch: async () => {
               throw new Error('no actual installer');
             },
+            has_ended: async () => false,
             ...installer,
           },
           create_machine(mac_context) {
@@ -373,9 +381,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
             "Error: EACCES: permission denied, open 'panels.db'\n" +
             '    at async stage_database_copy (capture.ts:115:21)\nNode.js v22.23.5',
         );
-      const staged = join(backup_directory, '.backup-staged-scripted');
-      mkdirSync(staged, { recursive: true });
-      writeFileSync(join(staged, 'database.sqlite'), 'provisional');
+      const staged = await stage_database_copy(_database, backup_directory);
       staged_copies.push(staged);
       return staged;
     },
@@ -478,7 +484,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     expect(resumed_delivery.fate).toBe('accepted');
     await owned.delivered('native work after failed update');
     await owned.registry.child(resumed_delivery.conversation_id).finish();
-    // A staged copy that fails its check refuses the update while the home still serves.
+    // A failed staging operation refuses the update while the home still serves.
     // Distinct gap: nothing proved that a release command's output stays out of the card.
     const logged = vi.spyOn(console, 'error');
     const refused_attempt = attempt().attempt_id;
@@ -492,7 +498,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
       }),
     );
     expect(attempt().detail).toBe(
-      'The database snapshot failed its check before Regular Staff stopped, so nothing changed. The server log has the details.',
+      'The rollback copy could not be prepared. Nothing changed. Check free disk space and press Update again.',
     );
     expect(logged.mock.calls.flat().map(String).join('\n')).toContain(
       'at async stage_database_copy',
@@ -630,42 +636,72 @@ test('ordinary shutdown retains ownership beyond grace while a provider return i
   }
 }, 20_000);
 
-test('an installed home reopens when a registered coordinator never claims the update', async () => {
+test('a home waits for a late installer, and reopens when it ended or never answers', async () => {
+  let has_ended = false;
   const owned = await owned_server({
-    prepare() {
-      mkdirSync(join(owned.root, 'app'), { recursive: true });
-      writeFileSync(
-        join(owned.root, 'app/manifest.json'),
-        JSON.stringify({ app_sha: 'a'.repeat(40) }),
-      );
-      pin_existing(owned.root, 'a'.repeat(40));
-      return ['scripted-installer'];
-    },
     async launch(attempt_id) {
       new InstallationRecord({ data_directory: join(owned.root, 'data'), attempt_id }).record(
         'coordinator_registered',
       );
     },
+    has_ended: async () => has_ended,
   });
   try {
-    await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
-    const install = await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
-    expect(install.status).toBe(200);
-    const { attempt } = await install.json();
-    const marker = join(owned.root, 'data/update-barrier.json');
-    await vi.waitFor(() => expect(existsSync(marker)).toBe(true));
-    await vi.waitFor(() => expect(existsSync(marker)).toBe(false), { timeout: 10_000 });
-    expect((await owned.status()).attempt).toMatchObject({
-      attempt_id: attempt.attempt_id,
-      state: 'failed',
-    });
-    expect((await owned.post('/api/projects', { name: 'retained', summary: 'proof' })).status).toBe(
-      200,
+    mkdirSync(join(owned.root, 'app'), { recursive: true });
+    writeFileSync(
+      join(owned.root, 'app/manifest.json'),
+      JSON.stringify({ app_sha: 'a'.repeat(40) }),
     );
+    pin_existing(owned.root, 'a'.repeat(40));
+    await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
+    const marker = join(owned.root, 'data/update-barrier.json');
+    const clock = Date.now;
+    let passed = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => clock() + passed * 1000);
+    const recover = vi.spyOn(
+      owned.environment as Required<ComposedEnvironmentRuntime>,
+      'recover_update_pause',
+    );
+    for (const installer of ['silent', 'ended', 'late'] as const) {
+      has_ended = false;
+      const press = await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
+      expect(press.status).toBe(200);
+      const { attempt_id } = (await press.json()).attempt;
+      const claim = () =>
+        new InstallationRecord({ data_directory: join(owned.root, 'data'), attempt_id }).claim();
+      await vi.waitFor(async () => expect((await owned.status()).attempt.step).toBe('starting'), {
+        timeout: 5000,
+      });
+      passed += 50;
+      // A probe can already run, so the second one is the first with the new time.
+      const calls = recover.mock.calls.length;
+      await vi.waitFor(
+        () => expect(recover.mock.calls.length > calls + 1 || !existsSync(marker)).toBe(true),
+        { timeout: 8000 },
+      );
+      expect((await owned.status()).attempt).toMatchObject({ state: 'installing', attempt_id });
+      if (installer === 'late') {
+        expect(claim()).not.toBeNull();
+        expect((await owned.status()).attempt.step).toBe('pausing');
+        continue;
+      }
+      if (installer === 'ended') has_ended = true;
+      else passed += 11;
+      await vi.waitFor(() => expect(existsSync(marker)).toBe(false), { timeout: 5000 });
+      expect((await owned.status()).attempt).toMatchObject({
+        attempt_id,
+        state: 'failed',
+        detail: expect.stringMatching(/did not start in time, so nothing changed. Try again/),
+      });
+      expect(claim()).toBeNull();
+      expect(
+        (await owned.post('/api/projects', { name: installer, summary: 'proof' })).status,
+      ).toBe(200);
+    }
   } finally {
     await owned.close();
   }
-}, 20000);
+}, 45_000);
 
 test.each(['candidate', 'retained'] as const)(
   'a live %s home loses its registered coordinator and stays frozen until safe recovery',
@@ -974,20 +1010,64 @@ test('startup puts back the previous app before admission refuses a database an 
 
 test('an accepted queued send drains even when worker readiness polling is disabled', async () => {
   const launched = deferred<void>();
+  const copying = deferred<void>();
+  const finish_copy = deferred<void>();
+  let copies = 0;
   const owned = await owned_server(
     {
+      node_schema_steps_pending: () => true,
+      stage_snapshot: async (database, directory) => {
+        const copy = await stage_database_copy(database, directory);
+        if (++copies === 1) rmSync(join(copy, 'stage.json'));
+        else {
+          copying.resolve();
+          await finish_copy.promise;
+        }
+        return copy;
+      },
       launch: async () => {
         launched.resolve();
         throw new Error('stop after observing the launch');
       },
     },
-    { worker_readiness: false },
+    // The other servers in this file start reader threads. Here the same queries run without them.
+    { worker_readiness: false, reader_threads: false },
   );
   try {
     await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
     const first = await (await owned.send('first queued-update turn')).json();
     expect(first.fate).toBe('accepted');
     await owned.delivered('first queued-update turn');
+    const press = () => owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
+    // Too little space for the way back stops the update before the home stops. Work goes on.
+    const low = vi
+      .spyOn(fs, 'statfs')
+      .mockImplementation((async () => ({ bsize: 4096n, bavail: 100n })) as never);
+    syncBuiltinESMExports();
+    try {
+      expect((await press()).status).toBe(200);
+      await vi.waitFor(async () =>
+        expect(await owned.status()).toMatchObject({
+          writes_admitted: true,
+          attempt: { state: 'failed', detail: expect.stringMatching(/way back.*nothing changed/) },
+        }),
+      );
+    } finally {
+      low.mockRestore();
+      syncBuiltinESMExports();
+    }
+    expect(copies).toBe(1);
+    const installed = await press();
+    expect(installed.status).toBe(200);
+    await reached(copying.promise, 'replacing the stale advance copy');
+    expect(await owned.status()).toMatchObject({
+      writes_admitted: true,
+      write_pause_reason: null,
+      attempt: { state: 'preparing' },
+    });
+    expect((await (await press()).json()).attempt.attempt_id).toBe(
+      (await installed.json()).attempt.attempt_id,
+    );
     const second = await (await owned.send('second queued-update turn')).json();
     expect(second.fate).toBe('accepted');
     expect(await owned.outcome('second queued-update turn')).toMatchObject({ outcome: 'pending' });
@@ -999,11 +1079,16 @@ test('an accepted queued send drains even when worker readiness polling is disab
       if (held) pending.resolve();
       return held;
     });
-    expect((await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) })).status).toBe(
-      200,
-    );
-    expect((await owned.status()).attempt.state).toBe('preparing');
+    finish_copy.resolve();
     await reached(pending.promise, 'installer waiting for the queued send');
+    expect(await owned.status()).toMatchObject({
+      writes_admitted: false,
+      write_pause_reason: 'update',
+      attempt: { state: 'preparing' },
+    });
+    expect(core.write_admission.admits('machine')).toBe(true);
+    expect(core.write_admission.admits('write')).toBe(true);
+    expect(copies).toBe(2);
     const refused = await owned.send('new send during cutover');
     expect(refused.status).toBe(503);
     expect(JSON.stringify(await refused.json())).toContain('update');
@@ -1012,6 +1097,7 @@ test('an accepted queued send drains even when worker readiness polling is disab
     expect(await owned.context.core!.held_prompts(first.conversation_id)).toHaveLength(0);
     expect(owned.context.core!.runtime_turn(first.conversation_id)?.token.turn_number).toBe(2);
   } finally {
+    finish_copy.resolve();
     await owned.close();
   }
 });

@@ -171,11 +171,10 @@ export interface TranscriptDirectory {
   readonly parser_module: string;
 }
 export type TranscriptDirectories =
-  readonly TranscriptDirectory[] | ((settings: UsageSettings) => readonly TranscriptDirectory[]);
-export interface UsageTranscriptSource {
-  readonly provider: string;
-  readonly source: TranscriptUsageSource;
-}
+  | readonly TranscriptDirectory[]
+  | ((
+      settings: UsageSettings,
+    ) => readonly TranscriptDirectory[] | Promise<readonly TranscriptDirectory[]>);
 export interface RatesFetcher {
   (options?: { signal?: AbortSignal }): unknown | Promise<unknown>;
 }
@@ -186,7 +185,6 @@ export interface UsageServiceOptions {
 }
 export interface RecordedUsageService {
   readSummary(input: UsageSummaryInput): Promise<UsageSummary>;
-  refreshRates(): Promise<UsagePricing>;
   finish_operations(options: StopOptions): Promise<void>;
   settled(): Promise<void>;
   stop?(options: { readonly deadline: number }): Promise<void>;
@@ -194,7 +192,6 @@ export interface RecordedUsageService {
 export interface UsageHttpRuntime {
   readonly conversation_runtime_available: boolean;
   readonly backend_ids: readonly BackendInstanceId[];
-  readonly recorded_usage: RecordedUsageService;
   readonly backend_state: BackendStateStore | null;
   readonly machine_backends?: (machine_id: string) => MachineBackendControls | null;
   /** The merged usage that this server holds, one answer for each window. */

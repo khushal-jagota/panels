@@ -14,7 +14,11 @@ import type { FileVersion } from './file_metadata.ts';
 import { monotonic_seconds } from '../../lifecycle/configuration.ts';
 import { MAC_AGENT_PROCESS_PROBE_TIMEOUT_SECONDS } from '../configuration.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
-import { joined_machine_job } from '../../installation/service_definition.ts';
+import { every_form, INSTALLED_NAMES } from '../../installation/names.ts';
+import {
+  joined_machine_job,
+  MAC_RUNTIME_LAUNCHER_APP,
+} from '../../installation/service_definition.ts';
 import { flock } from '../../core/locks/flock.ts';
 import { WORKER_LAUNCHER_MODE } from '../../platform_runtime/darwin/launchd/configuration.ts';
 import { process_identity } from '../../worker_supervision/logic/process_identity.ts';
@@ -26,10 +30,13 @@ import type {
   MarkedWorkerProcess,
   MarkedWorkerProcessScan,
 } from '../../platform_runtime/darwin/launchd/contracts.ts';
-import {
-  absolute_executor_path,
-  default_linux_executor_root,
-} from '../../environments/linux_executor/logic/paths.ts';
+import { darwin_executor_root, executor_socket_path } from './root_paths.ts';
+export {
+  default_executor_root,
+  executor_socket_path,
+  expand_executor_path,
+  python_executor_root,
+} from './root_paths.ts';
 
 for (const name of ['O_NOFOLLOW', 'O_DIRECTORY', 'O_CREAT', 'O_EXCL', 'O_NONBLOCK'] as const) {
   if (typeof constants[name] !== 'number' || constants[name] <= 0)
@@ -187,7 +194,7 @@ function darwin_entry_status(parent: number, name: string): Buffer {
   require_relative_component(name);
   if (process.platform !== 'darwin' || !['x64', 'arm64'].includes(process.arch))
     throw new Error('Relative entry metadata requires the Darwin LP64 ABI');
-  // struct stat is 144 bytes: dev_t at 0, mode_t at 4 and ino64_t at 8.
+  // struct stat is 144 bytes: dev_t at 0, mode_t at 4, ino64_t at 8 and uid_t at 16.
   const bytes = Buffer.alloc(144);
   const symbol = process.arch === 'x64' ? 'fstatat$INODE64' : 'fstatat';
   let fstatat = functions.get(symbol);
@@ -204,6 +211,7 @@ export function stat_darwin_entry(parent: number, name: string) {
     dev: bytes.readUInt32LE(0),
     ino: Number(bytes.readBigUInt64LE(8)),
     mode: bytes.readUInt16LE(4),
+    uid: bytes.readUInt32LE(16),
   };
 }
 /** Match Node's bigint fstat version without opening the entry or following a symlink. */
@@ -226,6 +234,12 @@ export function mkdir_relative(parent: number, name: string, mode = 0o700): void
   const mode_type = native_platform() === 'darwin' ? 'uint16_t' : 'unsigned int';
   const mkdirat = native(`int mkdirat(int dirfd, const char *path, ${mode_type} mode)`);
   checked('mkdirat', () => mkdirat(parent, native_path_argument(name), mode));
+}
+/** Darwin changes the entry itself, never the target of a link. */
+export function chmod_relative(parent: number, name: string, mode: number): void {
+  require_relative_component(name);
+  const fchmodat = native('int fchmodat(int dirfd, const char *path, uint16_t mode, int flags)');
+  checked('fchmodat', () => fchmodat(parent, native_path_argument(name), mode, 0x20));
 }
 const unlinkat_signature = 'int unlinkat(int dirfd, const char *path, int flags)';
 export function unlink_relative(parent: number, name: string, missing_ok = false): void {
@@ -371,6 +385,14 @@ function rename_relative_arguments(
     target_parent,
     native_path_argument(target),
   ] as const;
+}
+/** Publish a complete command without overwriting an existing name. */
+export function link_relative(parent: number, source: string, target: string): void {
+  const args = rename_relative_arguments(parent, source, parent, target);
+  const linkat = native(
+    'int linkat(int oldfd, const char *oldpath, int newfd, const char *newpath, int flags)',
+  );
+  checked('linkat', () => linkat(...args, 0));
 }
 export function rename_relative(
   source_parent: number,
@@ -584,62 +606,6 @@ export function acquire_process_lock(root: string): { close(): void } {
   };
 }
 
-function darwin_executor_root(home: string): string {
-  return join(home, 'Library', 'Application Support', 'Panels', 'executor-typescript');
-}
-export function default_executor_root(home: string, xdg_data_home?: string): string {
-  return process.platform === 'linux'
-    ? default_linux_executor_root(home, xdg_data_home)
-    : darwin_executor_root(home);
-}
-export function python_executor_root(home: string, xdg_data_home?: string): string {
-  if (process.platform === 'linux')
-    return join(
-      absolute_executor_path(xdg_data_home || join(home, '.local/share')),
-      'panels/executor',
-    );
-  return join(home, 'Library', 'Application Support', 'Panels', 'executor');
-}
-export function executor_socket_path(root: string): string {
-  return join(root, 'run', 'executor.sock');
-}
-let named_home: ((name: string) => string | undefined) | undefined;
-function account_home(name: string): string | undefined {
-  if (name.includes('\0')) throw new ExecutorValidationError('embedded null byte');
-  if (named_home === undefined) {
-    const darwin = native_platform() === 'darwin';
-    const passwd = koffi.struct({
-      pw_name: 'str',
-      pw_passwd: 'str',
-      pw_uid: 'uint32_t',
-      pw_gid: 'uint32_t',
-      ...(darwin ? { pw_change: 'int64_t', pw_class: 'str' } : {}),
-      pw_gecos: 'str',
-      pw_dir: 'str',
-      pw_shell: 'str',
-      ...(darwin ? { pw_expire: 'int64_t', pw_fields: 'int' } : {}),
-    });
-    const getpwnam = libc().func('getpwnam', koffi.pointer(passwd), ['str']);
-    // Decode static libc storage before any subsequent account lookup can replace it.
-    named_home = (username) => {
-      const pointer = getpwnam(username);
-      return pointer === null ? undefined : (koffi.decode(pointer, passwd).pw_dir as string);
-    };
-  }
-  return named_home(name);
-}
-export function expand_executor_path(
-  value: string,
-  environment: Readonly<Record<string, string | undefined>> = process.env,
-): string {
-  if (!value.startsWith('~')) return value;
-  const slash = value.indexOf('/');
-  const username = value.slice(1, slash < 0 ? undefined : slash);
-  const home = username ? account_home(username) : (environment.HOME ?? homedir());
-  if (home === undefined) throw new Error('Could not determine home directory.');
-  return home.replace(/\/+$/, '') + (slash < 0 ? '' : value.slice(slash)) || '/';
-}
-
 export interface AgentProcessIdentity {
   readonly process_id: number;
   readonly started: string;
@@ -760,19 +726,31 @@ export function legacy_process_inspector(children: OwnedOneShotChildren): Inspec
 }
 
 /** Fixed places below an account's home. The signed launcher holds no account path. */
-const MAC_INSTALL_DIRECTORY = 'Deployments/PanelsExecutorTypeScript';
+const MAC_INSTALL_DIRECTORY = INSTALLED_NAMES.mac_joined_machine_program_folder.newest;
 const MAC_SUPERVISOR_NODE = 'supervisor/node/bin/node';
 const MAC_SUPERVISOR_BOOTSTRAP = 'supervisor/server/executor/mac/entrypoint.ts';
-const MAC_APP_NAME = 'Panels TypeScript.app';
+export const MAC_APP_NAME = INSTALLED_NAMES.mac_joined_machine_app.newest;
 const MAC_BUNDLE_ID = 'com.panels.executor.typescript.app';
-export const MAC_RUNTIME_LAUNCHER_APP = `launcher/${MAC_APP_NAME}`;
-export function mac_installation_paths(home: string) {
+export { MAC_RUNTIME_LAUNCHER_APP };
+export function mac_joined_machines(home: string) {
+  return every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map((folder) =>
+    mac_installation_paths(home, join(home, folder)),
+  );
+}
+export function mac_installation_paths(home: string, selected_root?: string) {
   if (!isAbsolute(home) || home.includes('\0'))
     throw new Error('Mac installation HOME must be absolute.');
   const install = join(home, MAC_INSTALL_DIRECTORY);
-  const supervisor = join(install, 'supervisor'),
-    state = darwin_executor_root(home);
+  const supervisor = join(install, 'supervisor');
+  const roots = every_form(INSTALLED_NAMES.mac_joined_machine_data_folder).map((folder) =>
+    join(home, folder),
+  );
+  const index = selected_root ? roots.indexOf(selected_root) : -1;
+  const state = roots[index] ?? darwin_executor_root(home);
   const app = join(home, 'Applications', MAC_APP_NAME);
+  const job =
+    every_form(INSTALLED_NAMES.mac_joined_machine_job)[index] ??
+    INSTALLED_NAMES.mac_joined_machine_job.newest;
   return {
     home,
     install,
@@ -783,8 +761,8 @@ export function mac_installation_paths(home: string) {
     bootstrap: join(install, MAC_SUPERVISOR_BOOTSTRAP),
     console: join(install, 'bin/panels'),
     app_executable: join(app, 'Contents/MacOS/Panels'),
-    plist: join(home, 'Library/LaunchAgents/com.panels.executor.typescript.plist'),
-    job: 'com.panels.executor.typescript',
+    plist: join(home, 'Library/LaunchAgents', job + '.plist'),
+    job,
     bundle_id: MAC_BUNDLE_ID,
     stdout: join(state, 'logs/launch-agent.stdout.log'),
     stderr: join(state, 'logs/launch-agent.stderr.log'),

@@ -22,6 +22,11 @@ export interface DriverSignInController {
    */
   submit_return_url?(session_id: string, return_url: string): Promise<SignInSession>;
   sign_out?(): Promise<void>;
+  /**
+   * For an account that leaves for good. `unconfirmed`: nobody is signed in here any more, but
+   * nothing says that the provider ended the login. It throws if the login is still here.
+   */
+  sign_out_for_removal?(): Promise<'confirmed' | 'unconfirmed'>;
 }
 export class SignInUnavailable extends Error {}
 export class UnknownSignInSession extends Error {}
@@ -51,6 +56,8 @@ export interface CommandSignInRecipe {
   readonly keeps_running?: boolean;
   /** A dedicated login command with no separate identity reader reports success by exit code. */
   readonly confirms_on_exit?: boolean;
+  /** Without identity status, require a fresh usable model of the provider just signed in. */
+  readonly confirm_model_prefix?: string;
 }
 export type SignInPaste =
   | { readonly kind: 'code'; readonly browser_can_finish?: boolean }
@@ -70,6 +77,19 @@ export type SignOutRecipe =
       readonly arguments: readonly string[];
       readonly terminal?: boolean;
       readonly answers?: readonly SignInAnswer[];
+      /** What the agent prints if the provider did not confirm the sign-out. It can end with code 0. */
+      readonly unconfirmed?: RegExp;
+      /** It keeps the logins of other providers. Models in the next list then prove such a login. */
+      readonly keeps_other_providers?: true;
+    }
+  /** For an agent that signs out one login by its ID. It is over when `saved_logins` finds none. */
+  | {
+      readonly kind: 'each_saved_login';
+      readonly list_arguments: readonly string[];
+      /** `{login}` is the ID. */
+      readonly arguments: readonly string[];
+      /** The whole sign-out of older versions, which refuse `list_arguments`. */
+      readonly older_arguments: readonly string[];
     }
   | { readonly kind: 'acp'; readonly arguments: readonly string[] }
   | { readonly kind: 'remove_files'; readonly paths: readonly string[] };

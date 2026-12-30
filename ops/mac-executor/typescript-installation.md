@@ -22,9 +22,9 @@ It writes these fixed paths:
 | Signed app | `~/Applications/Panels TypeScript.app` |
 | App executable | `~/Applications/Panels TypeScript.app/Contents/MacOS/Panels` |
 | Bundle identity | `com.panels.executor.typescript.app` |
-| LaunchAgent | `~/Library/LaunchAgents/com.panels.executor.typescript.plist` |
-| Job label | `com.panels.executor.typescript` |
-| State | `~/Library/Application Support/Panels/executor-typescript` |
+| LaunchAgent | `~/Library/LaunchAgents/com.regularstaff.machine.plist` |
+| Job label | `com.regularstaff.machine` |
+| State | `~/Library/Application Support/RegularStaffMachine` |
 | Credential | `<state>/machine-credential.json` |
 | Unix socket | `<state>/run/executor.sock` |
 | Launch logs | `<state>/logs/launch-agent.{stdout,stderr}.log` |
@@ -55,14 +55,16 @@ A failed fresh initialization can leave this file. The refusal deliberately pres
 Version zero alone does not establish that the directory contains no work.
 Do not delete the database, its WAL, its SHM, or the state root to force another start.
 
-Use these exact default paths for recovery. Review any explicit state-root override before use:
+Earlier joins keep `~/Library/Application Support/Panels/executor-typescript` and the job `com.panels.executor.typescript`. Their LaunchAgent is `~/Library/LaunchAgents/com.panels.executor.typescript.plist`. For an earlier join, use that folder for `TS_ROOT` and that job label for `TS_JOB` below.
+
+Check the state folder before recovery. The following defaults apply to new joins.
 
 ```sh
-TS_ROOT="$HOME/Library/Application Support/Panels/executor-typescript"
+TS_ROOT="$HOME/Library/Application Support/RegularStaffMachine"
 TS_PANELS="$HOME/Deployments/PanelsExecutorTypeScript/bin/panels"
 TS_NODE="$HOME/Deployments/PanelsExecutorTypeScript/supervisor/node/bin/node"
 TS_PACKAGE="$HOME/Deployments/PanelsExecutorTypeScript/supervisor/server"
-TS_JOB='com.panels.executor.typescript'
+TS_JOB='com.regularstaff.machine'
 EVIDENCE="$HOME/Deployments/PanelsExecutorTypeScript/recovery-evidence-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
 
@@ -166,7 +168,7 @@ done
 Start the job again only after this recovery review:
 
 ```sh
-launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.panels.executor.typescript.plist"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$TS_JOB.plist"
 ```
 
 Preserve the evidence and moved files until the owner closes recovery.

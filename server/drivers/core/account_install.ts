@@ -22,6 +22,8 @@ export interface NpmAccountInstall extends AccountInstallBase {
   readonly ended_packages?: readonly string[];
   /** The package does not run until its own install script ran. No other package's script runs. */
   readonly runs_own_script?: boolean;
+  /** It is only this package and its one program for the machine, so its whole size is known. */
+  readonly tells_progress?: boolean;
 }
 export type AccountInstallPlatform = 'linux-x64' | 'darwin-arm64';
 /**
@@ -30,8 +32,15 @@ export type AccountInstallPlatform = 'linux-x64' | 'darwin-arm64';
  */
 export interface ArchiveAccountInstall extends AccountInstallBase {
   readonly kind: 'archive';
-  /** The vendor's text that names the current version. Group 1 of `pattern` is the version. */
-  readonly version: { readonly address: string; readonly pattern: RegExp };
+  /**
+   * The vendor's text that names the current version. Group 1 of `pattern` is the version.
+   * With `from`, the text is the address that `address` redirects to, not what it holds.
+   */
+  readonly version: {
+    readonly address: string;
+    readonly pattern: RegExp;
+    readonly from?: 'final_address';
+  };
   readonly platforms: Readonly<Record<AccountInstallPlatform, string>>;
   readonly archive: string;
   /** Lines of `<sha256>  <file name>`. No line for the archive: the install stops. */

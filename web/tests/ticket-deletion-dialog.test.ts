@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
+import type { CloudProblem } from "../../server/shared/cloud";
 
 import TicketDeletionDialog from "../src/components/TicketDeletionDialog.svelte";
+import CloudProblemWithQueryClient from "./fixtures/CloudProblemWithQueryClient.svelte";
 
 // Risk: the confirmation collapses while the delete runs, or a second press sends a second delete.
+// Risk: a step at a cloud computer that is no delete deletes it, for example while its billing page is not known.
 it("keeps the confirmation and sends one delete until the server says why it failed", async () => {
   let answer!: (response: Response) => void;
   const request = vi.fn((_url: string, init?: RequestInit) => init?.method === "DELETE"
@@ -31,4 +34,20 @@ it("keeps the confirmation and sends one delete until the server says why it fai
   await vi.waitFor(() => expect(document.querySelector("dialog")!.textContent).toContain("The disk is full."));
   expect(button("Close").disabled).toBe(false);
   await unmount(view);
+
+  request.mockImplementation(() => Promise.resolve(Response.json({}, { status: 500 })));
+  const deletes = () => request.mock.calls.filter(([url]) => String(url).endsWith("/delete-with-work")).length;
+  const pressTwice = async (problem: CloudProblem) => {
+    const line = mount(CloudProblemWithQueryClient, { target: document.body, props: { problem } });
+    flushSync();
+    for (const step of [...document.querySelectorAll<HTMLElement>("[data-cloud-problem] .actions :is(a, button)")])
+      for (let press = 0; press < 2; press += 1) { step.click(); await new Promise(resolve => setTimeout(resolve, 20)); flushSync(); }
+    const words = document.querySelector("[data-cloud-problem]")!.textContent;
+    await unmount(line);
+    return words;
+  };
+  for (const kind of ["plan_full", "payment", "lost"] as const) await pressTwice({ kind });
+  expect(deletes()).toBe(0);
+  expect(await pressTwice({ kind: "work_not_pushed", kept: [], count: 1 })).toContain("Delete");
+  expect(deletes()).toBe(1);
 });

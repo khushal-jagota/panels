@@ -13,7 +13,7 @@ def linux_start(root, service, values, restore):
     directory = Path.home() / ".config/systemd/user" / (unit + ".d")
     directory.mkdir(exist_ok=True)
     override = directory / "qualification.conf"
-    original = root / "installed/app/bin/panels-launcher"
+    original = root / "app/bin/panels-launcher"
     public_cli = original.with_name("panels")
 
     def verify(program):
@@ -37,13 +37,17 @@ def linux_start(root, service, values, restore):
     subprocess.run(["systemctl", "--user", "restart", unit], check=True)
 
 
-def mac_feed(root, service, values):
-    home = root / "installed"
+def mac_feed(home, service, values):
     plist = home / "agents" / (service + ".plist")
     program = home / "app/bin/panels"
     data = plistlib.loads(plist.read_bytes())
+    arguments = [str(program), "serve"]
+    if "AssociatedBundleIdentifiers" in data:
+        # A new home starts through the signed program.
+        program = home / "app/launcher/Panels TypeScript.app/Contents/MacOS/Panels"
+        arguments = [str(program), "--panels-worker-spawn-v2", *arguments]
     if (data["Label"] != service or data["WorkingDirectory"] != str(home)
-            or data["ProgramArguments"] != [str(program), "serve"]):
+            or data["ProgramArguments"] != arguments):
         raise RuntimeError("Unexpected disposable home LaunchAgent")
     domain = f"gui/{os.getuid()}"
     target = f"{domain}/{service}"
@@ -90,15 +94,16 @@ def mac_feed(root, service, values):
         raise RuntimeError(f"Bootstrap did not register {target}")
 
 
-def configure(root, operation, service):
+def configure(root, operation, service, home):
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         raise RuntimeError("Hosted qualification account required")
     root = root.resolve()
     root.relative_to(Path(os.environ["RUNNER_TEMP"]).resolve())
+    home.resolve(strict=True).relative_to(Path.home().resolve())
     if operation == "--restore":
         if sys.platform != "linux":
             raise RuntimeError("Only the Linux proof temporarily selects the other shipped entry")
-        return linux_start(root, service, {}, True)
+        return linux_start(home, service, {}, True)
     token = root / "feed/token"
     token.write_text("local-qualification\n")
     token.chmod(0o600)
@@ -112,10 +117,10 @@ def configure(root, operation, service):
         "NODE_EXTRA_CA_CERTS": str(root / "feed/cert.pem"),
     }
     if sys.platform == "darwin":
-        mac_feed(root, service, values)
+        mac_feed(home, service, values)
     else:
-        linux_start(root, service, values, False)
+        linux_start(home, service, values, False)
 
 
 if __name__ == "__main__":
-    configure(Path(sys.argv[1]), sys.argv[2], sys.argv[3])
+    configure(Path(sys.argv[1]), sys.argv[2], sys.argv[3], Path(sys.argv[4]))

@@ -1,4 +1,6 @@
 """Read-only facts of the COPY database for the ts_0023..ts_0027 proofs. Usage: python3 -I schema_proof.py DB OUT_JSON"""
+from pathlib import Path
+from runpy import run_path
 import hashlib, json, sqlite3, sys
 db, out = sys.argv[1:3]
 assert not db.startswith("/home/vps/Deployments/")
@@ -23,8 +25,8 @@ f["decision_open_index"] = bool(q("SELECT 1 FROM sqlite_master WHERE type='index
 if "worker_step_claim" in cols("tickets"):
     f["done_claims"] = dict(q("SELECT worker_step_claim,count(*) FROM tickets WHERE stage='done' GROUP BY 1"))
     f["unfinished_claims"] = h(q("SELECT id,worker_step_claim,worker_step_claim_revision FROM tickets WHERE stage!='done' ORDER BY id"))
-f["backend_snapshot_columns"] = cols("machine_backend_snapshots")
-f["backend_snapshot_rows"] = q("SELECT count(*) FROM machine_backend_snapshots")[0][0]
+proof = Path(__file__).resolve().parents[2] / "server/conversation/account_readings/schema_proof.py"
+f.update(run_path(str(proof))["snapshot_facts"](cols, q))
 for t in ("mac_executor_presence", "machine_presence", "mac_runs", "machine_runs", "mac_inbox_positions", "machine_inbox_positions"):
     f[f"rows_{t}"] = q(f"SELECT count(*) FROM {t}")[0][0] if t in tables else None
 f["ticket_locales"] = dict(q("SELECT locale,count(*) FROM tickets GROUP BY 1"))

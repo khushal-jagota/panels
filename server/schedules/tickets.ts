@@ -46,6 +46,7 @@ export function ticket_input(changes: Json, prior?: SavedTicket | null) {
   ) {
     delete input.employee_launch_model;
     delete input.employee_launch_reasoning_effort;
+    delete input.employee_account_id;
   }
   if ('employee_launch_model' in changes) delete input.employee_launch_reasoning_effort;
   return { ...input, ...changes };

@@ -5,9 +5,10 @@ import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import TurnAnchor from "../src/components/conversation/TurnAnchor.svelte";
 import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
-import TranscriptStatusRow from "../src/components/conversation/TranscriptStatusRow.svelte";
+import TurnEndingItem from "../src/components/conversation/TurnEndingItem.svelte";
 import { promptOutcomeStatus, turnEndingStatus, turnFailureSentence, type TranscriptRow } from "../src/lib/conversation/transcript";
 import { SvelteSet } from "svelte/reactivity";
+import { openedRowsOf, placeInTranscript } from "../src/lib/conversation/openedRows";
 import ProjectedTranscript from "../src/components/conversation/view/ProjectedTranscript.svelte";
 import { ThreadController } from "../src/components/conversation/viewport/threadController.svelte";
 import type { ConversationViewItem, ConversationViewStatus } from "../src/lib/conversation/view/contracts";
@@ -19,7 +20,7 @@ vi.mock("@tanstack/svelte-query", async (actual) => ({ ...(await actual<object>(
 type PromptRow = Extract<TranscriptRow, { kind: "prompt" | "prompt_refused" | "prompt_uncertain" | "prompt_discarded" }>;
 const words = [{ piece: "text" as const, text: "Are you still on this?" }];
 const base = { key: "e1", sequence: 1, createdAt: 1, content: words, senderLabel: "owner", senderMessageId: null };
-const draw = (row: PromptRow, ownSenderLabel = "owner") => render(UserMessage, { props: { lens: "team", row, conversationId: "c", ownSenderLabel } }).body;
+const draw = (row: PromptRow, ownSenderLabel = "owner") => render(UserMessage, { props: { row, conversationId: "c", ownSenderLabel } }).body;
 const rateLimited = "stream disconnected before completion: rate limit reached for sample-primary (resets in 41m)";
 
 describe("what a status says", () => {
@@ -33,12 +34,18 @@ describe("what a status says", () => {
       brief: "The model's rate limit was reached. It resets in 41m."
     });
     expect(turnFailureSentence("codex app-server exited with code 1")).toBe("The turn stopped because the backend process exited.");
+    expect(turnFailureSentence("The Cline account has ended. Run `cline local`.")).toBe("The turn stopped because the account has ended.");
     expect(turnFailureSentence("something nobody has seen")).toBe("The turn stopped because of an error.");
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
     // The server's sentence for a used-up allowance is shown itself, and its next step is true.
     const limit = "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.";
     expect(turnEndingStatus("failed", limit)).toMatchObject({ title: limit, detail: null, action: "wait", next: expect.stringContaining("Another Codex model does not help") });
     expect(turnFailureSentence(limit)).toBe(limit);
+    const named = limit.replace("Codex is", 'Codex account "Work 2" is');
+    expect(turnEndingStatus("failed", named)).toMatchObject({ title: named, action: "wait", next: expect.stringContaining("Another Codex model does not help") });
+    const chatgpt = "ChatGPT's usage limit is reached. See Settings > Usage in ChatGPT for the reset time and the app limit.";
+    expect(turnEndingStatus("failed", chatgpt)).toMatchObject({ title: chatgpt, detail: null, action: "wait", next: expect.stringContaining("Another ChatGPT model does not help") });
+    expect(turnFailureSentence(`the turn failed: ${chatgpt}`)).toBe(chatgpt);
     const forModel = "Claude is at its usage limit for this model.";
     expect(turnEndingStatus("failed", forModel)).toMatchObject({ title: forModel, action: "choose-model" });
     const spend = "You've hit your monthly spend limit · your weekly limit resets 8pm (UTC)";
@@ -61,32 +68,39 @@ describe("what a status says", () => {
 });
 
 describe("a turn's status line", () => {
-  it("a failed turn is one line that opens onto the backend's words, with its next step under it", () => {
-    const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", rateLimited)!, role: "alert" } }).body;
-    expect(html).toContain('data-conversation-status-tone="error"');
-    expect(html).toMatch(/This turn failed\. <span data-conversation-status-next="">The model's rate limit was reached\. It resets in 41m<\/span>/);
-    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*data-conversation-status-details/);
-    expect(html).not.toMatch(/>Details</);
-    expect(html).not.toMatch(/<pre data-conversation-status-detail/);
-    expect(html.indexOf("data-conversation-status-choose-model")).toBeGreaterThan(html.indexOf("data-conversation-status-details"));
-    expect(html).not.toMatch(/callout|cv-button/);
+  const turn = (status: ReturnType<typeof turnEndingStatus>, open = false) => {
+    openedRowsOf("endings").lines.clear();
+    if (open) openedRowsOf("endings").lines.add("turn/");
+    const placed = ((renderer: never, props: never) => {
+      placeInTranscript(() => ({ conversationId: "endings", rowKey: "turn" }));
+      return TurnEndingItem(renderer, props);
+    }) as unknown as typeof TurnEndingItem;
+    return render(placed, { props: { status: status! } }).body;
+  };
+  it("a failed turn is one closed line that opens onto the backend's words and its next step", () => {
+    const failed = turnEndingStatus("failed", rateLimited);
+    const closed = turn(failed);
+    expect(closed).toContain('data-conversation-status-tone="error"');
+    expect(closed).toMatch(/This turn failed<\/span>[^]*The model's rate limit was reached\. It resets in 41m</);
+    expect(closed).toMatch(/<button[^>]*aria-expanded="false"/);
+    expect(closed).not.toMatch(/data-conversation-status-(detail|choose-model)/);
+    const html = turn(failed, true);
+    expect(html).toContain(rateLimited);
+    expect(html).toContain("data-conversation-status-choose-model");
     // A missing saved session names the one step that works, in words, and no retry or model.
-    const missing = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "The saved session identifier is missing.", null, true)! } }).body;
+    const missing = turn(turnEndingStatus("failed", "The saved session identifier is missing.", null, true), true);
     expect(missing).toContain("The saved session is missing");
-    expect(missing).toMatch(/data-conversation-status-new-conversation[^>]*>If this is the active conversation, use Edit.*without this history\./);
+    expect(missing).toMatch(/data-conversation-status-next[^>]*>If this is the active conversation, use Edit.*without this history\./);
     expect(missing).not.toMatch(/data-conversation-status-choose-model|try again/i);
-    const limited = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "Codex is at its usage limit. It resets on 26 December at 14:00 UTC.")! } }).body;
+    const limited = turn(turnEndingStatus("failed", "Codex is at its usage limit. It resets on 26 December at 14:00 UTC."), true);
     expect(limited).toContain("Codex is at its usage limit. It resets on 26 December at 14:00 UTC");
-    expect(limited).toMatch(/data-conversation-status-wait[^>]*>Send a message after the limit resets\./);
+    expect(limited).toMatch(/data-conversation-status-next[^>]*>Send a message after the limit resets\./);
     expect(limited).not.toContain("data-conversation-status-choose-model");
-    const signedOut = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "401 Unauthorized")! } }).body;
-    expect(signedOut).toMatch(/data-conversation-status-sign-in[^>]*>Sign in</);
+    expect(turn(turnEndingStatus("failed", "401 Unauthorized"), true)).toMatch(/data-conversation-status-sign-in[^>]*>Sign in</);
   });
 
   it("keeps the backend's words closed when they are the only explanation", () => {
-    const html = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "something nobody has seen")! } }).body;
-    expect(html).toMatch(/aria-expanded="false"/);
-    expect(html).not.toContain("something nobody has seen");
+    expect(turn(turnEndingStatus("failed", "something nobody has seen"))).not.toContain("something nobody has seen");
   });
 
   // The spinner follows the server's word that the turn runs, not the rhythm of live frames:
@@ -136,7 +150,7 @@ describe("a message's system lines", () => {
   it("a message the offline machine turned away offers one Try again, the rest in its menu", () => {
     const local: SentMessage = { messageId: "m1", restored: false, conversationId: "c", content: words, senderLabel: "owner", mode: "queue", sentAtUnixMilliseconds: 1,
       fate: { kind: "refused", reason: "The machine is offline", detail: "Waiting for Build host", machineOffline: true } };
-    const html = render(UserMessage, { props: { lens: "full", local, conversationId: "c", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
+    const html = render(UserMessage, { props: { local, conversationId: "c", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
     expect(html).not.toContain("is-failed");
     expect(html).toMatch(/Not delivered. The machine is offline/);
     expect(html).toMatch(/data-conversation-held-send-again="m1"[^>]*>Try again</);
@@ -150,7 +164,7 @@ describe("a message's system lines", () => {
     const waiting = (selection_change: { model: string; reasoning_effort: string | null } | null) => {
       const { messages: [local] } = reduceSentMessages({ messages: [], settledIds: [] }, { kind: "view", conversationId: "c", drawn: new Set(), pending: [], shownInLenses: () => ["full"],
         held: [{ held_prompt_id: "h", sender_message_id: "m", sender_label: "owner", sent_at_unix_milliseconds: 1, requested_mode: "steer", queue_reason: "run_change", text: "words", selection_change }] });
-      return render(UserMessage, { props: { lens: "full", local, conversationId: "c", ownSenderLabel: "owner" }, context: new Map([[TRANSCRIPT_SEND_ACTIONS, actions]]) }).body.replace(/<!--.*?-->/g, "");
+      return render(UserMessage, { props: { local, conversationId: "c", ownSenderLabel: "owner" }, context: new Map([[TRANSCRIPT_SEND_ACTIONS, actions]]) }).body.replace(/<!--.*?-->/g, "");
     };
     const html = waiting({ model: "claude-opus-5-6", reasoning_effort: "high" });
     expect(html).toContain("Switches to Claude Opus 5.6 High when this turn ends");
@@ -159,15 +173,6 @@ describe("a message's system lines", () => {
     // Ordinary and steered messages have no status line.
     expect(draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
     expect(draw({ ...base, kind: "prompt", mode: "steer", sentAtUnixMilliseconds: 1000 })).not.toContain("data-conversation-system-line");
-  });
-
-  it("a message from Panels is one closed item, \"Regular Staff system\"", () => {
-    const html = draw({ ...base, kind: "prompt", mode: "queue", sentAtUnixMilliseconds: 1000, senderLabel: "Panels" });
-    expect(html).toContain('data-conversation-message-from="panels"');
-    expect(html).toMatch(/cv-item-label[^>]*>Regular Staff system<\/span>/);
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain("markdown-host");
-    expect(html).not.toContain("c2-bubble");
   });
 
   it("a message from another agent is \"Message received\" from its Ticket's title, or from Chief", () => {
@@ -179,16 +184,15 @@ describe("a message's system lines", () => {
     expect(draw(fromTicket)).toMatch(/data-conversation-item-preview[^>]*>from Keep the composer height steady</);
     const fromChief = draw({ ...fromTicket, senderLabel: "Chief", sender: { kind: "chief", id: "chief" } });
     expect(fromChief).toMatch(/data-conversation-item-preview[^>]*>from The Boss</);
-    expect(fromChief).toMatch(/data-conversation-note[^]*class="markdown-host/);
-    expect(fromChief).not.toContain("aria-expanded");
+    expect(fromChief).toContain('aria-expanded="false"');
+    expect(fromChief).not.toContain("markdown-host");
     expect(fromChief).not.toContain("c2-bubble");
     expect(fromChief).not.toContain("data-conversation-system-mark");
     const refused = draw({ ...fromTicket, kind: "prompt_refused" as const, reason: "backend_rejected_prompt" as const,
       sentence: "The agent was busy." });
     expect(refused).toMatch(/cv-item-label[^>]*>Message<\/span>/);
     expect(refused).toMatch(/data-conversation-item-ended[^>]*>Not delivered</);
-    expect(refused).toContain("The agent was busy.");
-    expect(refused).not.toContain("aria-expanded");
+    expect(refused).toContain('aria-expanded="false"');
     expect(refused).not.toContain("Message received");
     expect(refused).not.toContain("data-conversation-message-status");
   });

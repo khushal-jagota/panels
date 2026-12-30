@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import { OWNERSHIP_FILE } from '../contracts.ts';
 import type { FurtherCheckout, RecoveredMove, TicketHeads, WorkspaceMarker } from '../contracts.ts';
@@ -27,13 +27,14 @@ export function checkout_record_path(root: string): string {
 
 export function record_checkout(root: string, checkout: TicketHeads): void {
   const marker = JSON.parse(readFileSync(join(root, OWNERSHIP_FILE), 'utf8')) as WorkspaceMarker;
-  const { ticket_id, machine_id, recovered_published_revision } = marker;
+  const { ticket_id, machine_id, recovered_published_revision, recovered_move_id } = marker;
   mkdirSync(join(root, LOGS_DIRECTORY), { recursive: true });
   write_json_sync(checkout_record_path(root), {
     ticket_id,
     machine_id,
     recovered_published_revision,
     recovered_published_branch: marker.recovered_published_branch ?? marker.branch ?? undefined,
+    recovered_move_id,
     branch: checkout.branch,
     revision: checkout.revision,
     further: Object.fromEntries(
@@ -45,6 +46,7 @@ export function record_checkout(root: string, checkout: TicketHeads): void {
   } satisfies CheckoutRecord);
 }
 
+const is_folder_name = (name: string) => basename(name) === name && !['.', '..'].includes(name);
 export async function read_checkout_record(
   root: string,
   marker: Pick<WorkspaceMarker, 'ticket_id' | 'machine_id'>,
@@ -58,5 +60,7 @@ export async function read_checkout_record(
   if (record.ticket_id === marker.ticket_id && record.machine_id !== marker.machine_id) return null;
   if (record.ticket_id !== marker.ticket_id || !record.branch || !record.revision)
     throw new Error('Ticket checkout record does not match this workspace');
-  return record;
+  if (!record.further) return record;
+  const further = Object.entries(record.further).filter(([name]) => is_folder_name(name));
+  return { ...record, further: Object.fromEntries(further) };
 }

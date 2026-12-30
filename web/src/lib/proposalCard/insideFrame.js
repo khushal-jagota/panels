@@ -3,6 +3,15 @@
  * only sends messages, and the page trusts none of them. A design can hold a part with a frame of
  * its own, so in a design this also speaks for the frames inside. */
 (() => {
+  // An HTML file that a message or a proposal carries, opened as a page (`sealed_page.ts`), and the
+  // address of its home. Its page works as in a browser, so this only takes the links inside the page and to Panels.
+  const home = document.documentElement.getAttribute("data-panels-file");
+  // Without the app around it, nothing can open such a link.
+  if (home !== null && parent === top) return;
+  const base = document.baseURI;
+  // The file of an agent that asks first. The browser follows no link in it, so the app opens each one.
+  const isClosed = document.documentElement.hasAttribute("data-panels-closed");
+
   // Only a design holds frames that Panels made. HTML in a part can add frames of its own, and this
   // must not speak for them.
   const isDesign = document.documentElement.hasAttribute("data-panels-design");
@@ -41,20 +50,45 @@
   const detailOf = getter(UIEvent, "detail");
   const wordsOf = getter(HTMLElement, "innerText");
   const typeOf = getter(Node, "nodeType");
-  const buttonOf = (event) => {
-    const [target] = apply(targetOf, event, []);
-    return target && target !== window && typeOf(target) === 1 ? apply(closest, target, ["[data-panels]"]) : null;
-  };
+  const closestTo = (target, selector) => (target && target !== window && typeOf(target) === 1 ? apply(closest, target, [selector]) : null);
+  const buttonOf = (event) => closestTo(apply(targetOf, event, [])[0], "[data-panels]");
+  const linkOf = (event) => closestTo(apply(targetOf, event, [])[0], "a[href], area[href]");
   const wordsOn = (button) => { try { return wordsOf(button); } catch { return ""; } };
   let downOn = null;
-  addEventListener("pointerdown", (event) => { if (event.isTrusted) downOn = buttonOf(event); }, true);
+  let downOnLink = null;
+  addEventListener("pointerdown", (event) => { if (event.isTrusted) { downOn = buttonOf(event); downOnLink = linkOf(event); } }, true);
+  // Enter, Space, a label and a screen reader press without a pointer on this button or link. The
+  // HTML can move the focus here by itself, so the page must know.
+  const isDirect = (event, pressed, down) => event.isTrusted && detailOf(event) > 0 && pressed === down;
+
+  // The frame cannot open a window or a page of Panels, so the page opens the link. Only a direct
+  // press opens a page of Panels. In a file, the browser follows a link to another place itself.
+  const homes = home === null ? [] : [home, base].map((address) => new URL(address));
+  const absolute = (href) => { try { return new URL(href, base).href; } catch { return href; } };
+  const isForPage = (href) => {
+    if (home === null || isClosed || href.startsWith("#")) return true;
+    try {
+      const { protocol, host, pathname, hash } = new URL(href, base);
+      return pathname === "/" && hash.startsWith("#/") && homes.some((one) => one.protocol === protocol && one.host === host);
+    } catch { return false; }
+  };
+  addEventListener("click", (event) => {
+    const link = event.defaultPrevented ? null : linkOf(event);
+    const href = link && apply(getAttribute, link, ["href"]);
+    const isInside = link && /^#(?!\/)/.test(href);
+    // A closed page follows a link in itself (`stays_here.js`).
+    if (!link || !isForPage(href) || (isInside && isClosed)) return;
+    event.preventDefault();
+    if (isInside) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href: isClosed && home !== null && !href.startsWith("#") ? absolute(href) : href, direct: isDirect(event, link, downOnLink) });
+  });
+  if (home !== null) return;
+
   addEventListener("click", (event) => {
     if (!event.isTrusted) return;
     const button = buttonOf(event);
     if (!button) return;
-    // Enter, Space, a label and a screen reader press without a pointer on this button. The HTML can
-    // move the focus here by itself, so the page must know.
-    const direct = detailOf(event) > 0 && button === downOn;
+    const direct = isDirect(event, button, downOn);
     const { left, top, width, height } = apply(getBoundingClientRect, button, []);
     sayPressed({
       age: now() - timeOf(event), act: apply(getAttribute, button, ["data-panels"]), value: apply(getAttribute, button, ["value"]) ?? "",
@@ -62,6 +96,73 @@
     });
     // A link or a form in the button does nothing more.
     apply(preventDefault, event, []);
+    event.preventDefault();
+  }, true);
+
+  // A press on a picture of the card. The page opens it, because the frame has no room for it.
+  const pictureOf = (target) => (closestTo(target, "a[href], button, label, summary") ? null : closestTo(target, "img[data-panels-picture]"));
+  const openPicture = (event) => {
+    const picture = event.isTrusted && !event.defaultPrevented && pictureOf(apply(targetOf, event, [])[0]);
+    if (!picture) return;
+    apply(preventDefault, event, []);
+    sayPressed({ age: now() - timeOf(event), picture: Number(apply(getAttribute, picture, ["data-panels-picture"])) });
+  };
+  addEventListener("click", openPicture);
+  addEventListener("keydown", (event) => { if (keyOf(event) === "Enter" || keyOf(event) === " ") openPicture(event); });
+  // The same picture can stand in more than one place. Enlarge all copies with one read.
+  if (isDesign) {
+    const requested = new Set();
+    presses.port1.onmessage = ({ data }) => {
+      for (const image of document.querySelectorAll(`img[data-panels-preview][data-panels-picture="${data.index}"]`)) {
+        image.removeAttribute("data-panels-preview");
+        image.src = data.src;
+      }
+    };
+    addEventListener("DOMContentLoaded", () => {
+      const watch = new ResizeObserver((entries) => {
+        for (const { target, contentRect } of entries) {
+          if (!target.naturalWidth || !contentRect.width) continue;
+          // A copy at its intrinsic width can be holding an auto-sized slot open too narrowly.
+          if (contentRect.width < target.naturalWidth && contentRect.height < target.naturalHeight &&
+              contentRect.width * devicePixelRatio <= target.naturalWidth &&
+              contentRect.height * devicePixelRatio <= target.naturalHeight) continue;
+          watch.unobserve(target);
+          const index = Number(target.dataset.panelsPicture);
+          if (requested.has(index)) continue;
+          requested.add(index);
+          sayPressed({ original: index });
+        }
+      });
+      for (const image of document.querySelectorAll("img[data-panels-preview]")) {
+        if (image.complete) watch.observe(image);
+        else image.addEventListener("load", () => watch.observe(image), { once: true });
+      }
+    });
+  }
+  addEventListener("DOMContentLoaded", () => {
+    for (const picture of document.querySelectorAll("img[data-panels-picture]")) {
+      if (!pictureOf(picture)) continue;
+      picture.tabIndex = 0;
+      picture.setAttribute("role", "button");
+      picture.setAttribute("aria-label", `Open ${picture.alt || "picture"}`);
+    }
+  });
+
+  // A press on a button of a question. The page sends the answer only if it is the one on this button.
+  const textOf = getter(Node, "textContent");
+  const { trim } = String.prototype;
+  const answerOf = (event) => closestTo(apply(targetOf, event, [])[0], "form[data-answers] button[name]");
+  const answerOn = (button) => button && {
+    name: apply(getAttribute, button, ["name"]), value: apply(getAttribute, button, ["value"]) || apply(trim, textOf(button), []), words: wordsOn(button),
+  };
+  let downOnAnswer = null;
+  let downAnswer = null;
+  addEventListener("pointerdown", (event) => { if (event.isTrusted) downAnswer = answerOn(downOnAnswer = answerOf(event)); }, true);
+  addEventListener("click", (event) => {
+    const button = answerOf(event);
+    if (!button || !isDirect(event, button, downOnAnswer)) return;
+    const answer = answerOn(button);
+    if (answer.name === downAnswer.name && answer.value === downAnswer.value && answer.words === downAnswer.words) sayPressed({ age: now() - timeOf(event), answer });
   }, true);
 
   // The height, so that the card has no second scroll. HTML that measures its own window can grow
@@ -78,7 +179,7 @@
   const measure = () => {
     if (!document.body) return;
     const height = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight) + margins());
-    if (Math.abs(height - last) <= 1 || changes >= 60) return;
+    if (height === last || changes >= 60) return;
     last = height;
     changes += 1;
     send({ panels: "height", height });
@@ -120,15 +221,6 @@
     }
   });
 
-  // The frame cannot open a window or another page, so the page opens the link.
-  addEventListener("click", (event) => {
-    const link = event.defaultPrevented ? null : event.target.closest?.("a[href]");
-    if (!link) return;
-    event.preventDefault();
-    const href = link.getAttribute("href");
-    if (href.startsWith("#")) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
-    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href });
-  });
   addEventListener("submit", (event) => event.preventDefault());
   addEventListener("keydown", (event) => {
     if (event.isTrusted && keyOf(event) === "Escape" && !event.defaultPrevented) sayPressed({ close: true });

@@ -1,3 +1,5 @@
+import { OWNER } from '../core/contracts.ts';
+import { seed_card } from '../conversation/account_readings/fixture.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -63,22 +65,19 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
       clock: { nowUnix: () => 1 },
       config: { db_path: path },
     } as unknown as AreaServices;
-    const card = (backend_key: string, status: string, models: string[], default_model: string) =>
+    const card = (
+      backend_key: string,
+      status: 'authenticated' | 'unauthenticated' | 'unknown',
+      models: string[],
+      default_model: string,
+    ) =>
       database.write((tx) =>
-        tx.run(
-          'INSERT INTO machine_backend_snapshots(machine_id,backend_key,snapshot_json) VALUES(?,?,?)',
-          [
-            HOME_MACHINE_ID,
-            backend_key,
-            JSON.stringify({
-              backend_key,
-              installed: true,
-              identity: { status, account_label: null, detail: null, login_command: null },
-              available_models: models.map((model_id) => ({ model_id, resolved_model_id: null })),
-              default_model_id: default_model,
-            }),
-          ],
-        ),
+        seed_card(tx, HOME_MACHINE_ID, backend_key, {
+          installed: true,
+          identity: { status },
+          available_models: models.map((model_id) => ({ model_id, resolved_model_id: null })),
+          default_model_id: default_model,
+        }),
       );
     card('codex', 'unauthenticated', ['a-model'], 'a-model');
     card('claude', 'authenticated', ['b-model'], 'b-model');
@@ -92,8 +91,9 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
       employee_launch_model: 'free-model',
       employee_launch_reasoning_effort: null,
     };
-    expect(database.read(read_chief_settings).launch_defaults).toEqual(chosen);
-    expect(database.read(read_launch_defaults)).toEqual(chosen);
+    const saved = { ...chosen, employee_account_id: null };
+    expect(database.read(read_chief_settings).launch_defaults).toEqual(saved);
+    expect(database.read(read_launch_defaults)).toEqual(saved);
     const agents = () =>
       new Map(
         database
@@ -112,7 +112,7 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
     expect(agents().get('research')).toEqual(['claude', '']);
 
     // The types of a package follow the same rule, also after a third choice.
-    await add_packages(services, ['coding']);
+    await add_packages(services, ['coding'], OWNER);
     expect(agents().get('coder')).toEqual(['opencode', 'other-model']);
     choose_agent(services, 'opencode', 'free-model');
     expect(agents().get('coder')).toEqual(['opencode', 'free-model']);
@@ -120,7 +120,7 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
 
     // The server stopped before the mark, or the page lost the answer. The same Add repairs it.
     save_types_with_chosen_agent(path, []);
-    await add_packages(services, ['coding']);
+    await add_packages(services, ['coding'], OWNER);
     choose_agent(services, 'opencode', 'other-model');
     expect(agents().get('coder')).toEqual(['opencode', 'other-model']);
 

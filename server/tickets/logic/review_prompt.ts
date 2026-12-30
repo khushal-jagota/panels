@@ -1,4 +1,5 @@
 import { supervisor_with_id } from '../../managers/supervisors.ts';
+import { worker_stage } from '../../worker_types/guidance.ts';
 import type { Ticket } from '../contracts.ts';
 import { is_one_text, shape_of } from './proposal_parts/contracts.ts';
 import { questions_for_review, review_questions_text } from './review_questions.ts';
@@ -17,9 +18,9 @@ export function compose_review_prompt(ticket: Ticket): string {
   const number = `--proposal-id ${ticket.proposal_id}`;
   return [
     `Review the ${stage.label} of Ticket \`${id}\` (${ticket.title}). Its proposal waits for your decision.`,
-    ...(stage.instructions
+    ...(stage.learned || stage.instructions
       ? [
-          `[Instructions that the Worker got for ${first_round(workflow, stage).label}]\n${stage.instructions}\n[/Instructions]`,
+          `[Instructions that the Worker got for ${first_round(workflow, stage).label}]\n${[worker_stage(stage).learned, stage.instructions].filter(Boolean).join('\n\n')}\n[/Instructions]`,
         ]
       : []),
     `[Proposal #${ticket.proposal_id}]\n${proposal.body}\n[/Proposal]`,

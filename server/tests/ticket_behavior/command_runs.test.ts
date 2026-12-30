@@ -262,7 +262,11 @@ test('a machine on previous code refuses only command runs and still gets agent 
   ).rejects.toMatchObject({ reason: 'machine_unknown' });
 
   // A Worker start goes to the same machine as before.
-  const start = { ...worker_resolve(database, ticket), conversation_id: 'conv_old' };
+  const start = {
+    ...worker_resolve(database, ticket),
+    account_id: undefined,
+    conversation_id: 'conv_old',
+  };
   database.write((tx) => {
     tx.run(
       "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,workspace_path_policy,access,created_at) VALUES('conv_old','codex','model','/','executor_default','full',?)",

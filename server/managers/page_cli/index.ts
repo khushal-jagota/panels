@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../../cli/command_name.ts';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, json, send } from '../../cli/http.ts';
 import { read_json_input } from '../../cli/input.ts';
@@ -9,7 +10,7 @@ function route(invocation: Invocation): string {
   const values = invocation.values;
   if (!!values.chief === (values.manager_id != null)) {
     fail_validation(invocation, 'Use exactly one of --manager ID or --chief.', {
-      recovery: 'panels page --help',
+      recovery: `${CLI_COMMAND} page --help`,
     });
   }
   const manager = encodeURIComponent(values.chief ? 'chief' : (values.manager_id ?? '')).replace(
@@ -27,7 +28,13 @@ export async function run_page_command(invocation: Invocation): Promise<CommandR
       const { default: page_guidance } = await import('./guidance.json', {
         with: { type: 'json' },
       });
-      return response(page_guidance, as_json);
+      const guide =
+        CLI_COMMAND === 'panels'
+          ? page_guidance
+          : JSON.parse(
+              JSON.stringify(page_guidance).replace(/\bpanels (?=ticket|page|dataset)/g, 'staff '),
+            );
+      return response(guide, as_json);
     }
     case 'page preview':
       return (await import('./preview.ts')).run_page_preview(invocation);
@@ -44,7 +51,7 @@ export async function run_page_command(invocation: Invocation): Promise<CommandR
           invocation,
           'Provide page and optional expected_revision. Use null to clear the holder document.',
           {
-            recovery: 'panels page schema',
+            recovery: `${CLI_COMMAND} page schema`,
           },
         );
       }

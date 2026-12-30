@@ -22,7 +22,7 @@ interface OpenQuestion {
   readonly address: string;
   readonly home: string;
 }
-/** The parts of desktop/src/this_mac that these cases use. The desktop build has its own types. */
+/** The parts of desktop/src/this_computer that these cases use. The desktop build has its own types. */
 interface AppSetup {
   start(): Promise<AppView>;
   join(home: unknown): Promise<AppView>;
@@ -38,7 +38,7 @@ interface AppQuestion {
   homeToJoin(open: OpenQuestion): unknown;
 }
 
-const RELEASE_FILES = 'https://github.com/khushal-jagota/panels/releases/download/';
+const RELEASE_FILES = 'https://github.com/regularstaff/regular-staff/releases/download/';
 const MACHINE_NAME = 'Hosted Mac that the app joins';
 
 /** GitHub's answers at the fixed addresses, for one package that this run built. */
@@ -55,11 +55,11 @@ export async function release_answers(archive: string, folder: string, revision:
     expires_at: null,
     manifest: { app_sha: revision },
     source_run: {
-      repository: 'khushal-jagota/panels',
+      repository: 'regularstaff/regular-staff',
       event: 'push',
       ref: 'refs/heads/main',
       workflow_path: workflow,
-      workflow_ref: `khushal-jagota/panels/${workflow}@refs/heads/main`,
+      workflow_ref: `regularstaff/regular-staff/${workflow}@refs/heads/main`,
       source_sha: revision,
       run_id: '1',
       run_attempt: '1',
@@ -67,10 +67,11 @@ export async function release_answers(archive: string, folder: string, revision:
     mac: { ...file, artifact_id: 2 },
   };
   return async (url: string): Promise<Response> => {
-    if (url === `${RELEASE_FILES}installation-files/${revision}.json`)
-      return Response.json(publication);
-    if (url === `${RELEASE_FILES}server-${revision}-1-1/mac.zip`)
-      return new Response(readFileSync(zip));
+    const store =
+      'https://release-assets.githubusercontent.com/github-production-release-asset/1308911820/';
+    if (url.startsWith(RELEASE_FILES)) return Response.redirect(url.replace(RELEASE_FILES, store));
+    if (url === `${store}installation-files/${revision}.json`) return Response.json(publication);
+    if (url === `${store}server-${revision}-1-1/mac.zip`) return new Response(readFileSync(zip));
     throw new Error(`The app asked for something else: ${url}`);
   };
 }
@@ -105,11 +106,11 @@ async function wait_until(what: string, ready: () => boolean | Promise<boolean>)
 /** Set HOME to the account's own folder first: the app reads it when its code loads. */
 export function app_join(options: AppJoinOptions) {
   const require = createRequire(import.meta.url);
-  const setup_code = require(join(options.build, 'this_mac/setup.js')) as {
+  const setup_code = require(join(options.build, 'this_computer/setup.js')) as {
     ThisMacSetup: new (host: object) => AppSetup;
     canJoinHome(): boolean;
   };
-  const { ThisMacQuestion } = require(join(options.build, 'this_mac/question.js')) as {
+  const { ThisMacQuestion } = require(join(options.build, 'this_computer/question.js')) as {
     ThisMacQuestion: new (host: object) => AppQuestion;
   };
   const kept_file = join(options.data, 'this-mac-question.json');

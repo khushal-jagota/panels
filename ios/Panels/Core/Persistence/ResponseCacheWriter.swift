@@ -56,6 +56,11 @@ actor ResponseCacheWriter {
     private let container: ModelContainer
     private let beforeWrite: (@Sendable () throws -> Void)?
     private var context: ModelContext?
+    private struct SavedPage { let bytes: Int; let updated: Date }
+    /// The size and date of each saved page, read once for each launch.
+    private var savedPages: [String: SavedPage]?
+    /// A page that did not change is not written again only for its date, until this much later.
+    static let unchangedPageDateInterval: TimeInterval = 5 * 60
     nonisolated let pending = Pending()
 
     init(container: ModelContainer, beforeWrite: (@Sendable () throws -> Void)? = nil) {
@@ -96,21 +101,39 @@ actor ResponseCacheWriter {
             self.context = context
         }
         let key = LocalStore.key(server, "cache", id)
+        var pages = try savedPages ?? readSavedPages()
         do {
             let record = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first
+            pages[key] = SavedPage(bytes: data.count, updated: updated)
             if let record {
-                if record.payload != data { record.payload = data }
-                record.updatedAt = updated
+                if record.payload != data { record.payload = data; record.updatedAt = updated }
+                else if abs(updated.timeIntervalSince(record.updatedAt)) >= Self.unchangedPageDateInterval { record.updatedAt = updated }
             } else {
                 context.insert(LocalRecord(key: key, server: server, kind: "cache", payload: data, updated: updated))
             }
-            let rows = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == "cache" }, sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))
             var bytes = 0
-            for (index, row) in rows.enumerated() {
-                bytes += row.payload.count
-                if index >= LocalStore.cacheLimit || bytes > LocalStore.cacheByteLimit { context.delete(row) }
+            for (index, page) in pages.sorted(by: { $0.value.updated > $1.value.updated }).enumerated() {
+                bytes += page.value.bytes
+                guard index >= LocalStore.cacheLimit || bytes > LocalStore.cacheByteLimit else { continue }
+                pages[page.key] = nil
+                let old = page.key
+                for row in try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == old })) { context.delete(row) }
             }
-            try context.save()
+            if context.hasChanges { try context.save() }
+            savedPages = pages
         } catch { context.rollback(); throw error }
     }
+
+    /// SQLite writes a sorted read of the payloads to a temporary file, so this read has no order.
+    private func readSavedPages() throws -> [String: SavedPage] {
+        let context = ModelContext(container); context.autosaveEnabled = false
+        var pages: [String: SavedPage] = [:]
+        for row in try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.kind == "cache" })) {
+            pages[row.key] = SavedPage(bytes: row.payload.count, updated: row.updatedAt)
+        }
+        return pages
+    }
+
+    /// The store was erased.
+    func forgetSavedPages() { savedPages = nil }
 }

@@ -35,6 +35,7 @@ export interface MachineInvocation {
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;
+  readonly agent_sign_ins?: import('../../../agent_sign_ins/machine/index.ts').MachineSignIns;
   /** Set before the catalog, which answers the home's requests with it. */
   readonly github?: import('../../../github/machine.ts').GitHubMachine;
 }
@@ -55,6 +56,7 @@ export interface MachineHostContext extends MachineInvocation {
   on_failure(error: Error): void;
 }
 export interface MachineHostBindings {
+  readonly staff_command?: boolean;
   adapters(invocation: MachineInvocation): MachineAdapterHost;
   catalog(
     adapters: MachineAdapterHost,

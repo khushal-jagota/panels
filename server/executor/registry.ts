@@ -1,4 +1,6 @@
+import type { WireValue } from './contracts.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
+import { awaited_ticket_files } from '../tickets/data/index.ts';
 import type { WorkMoveOwner, WorkMoveSource } from '../work_moves/contracts.ts';
 import { begin_home_move } from '../work_moves/home_moves.ts';
 import type { HomeMove } from '../work_moves/home_moves.ts';
@@ -41,6 +43,7 @@ import type {
   PreviewRequest,
   TicketCodeRequest,
   TicketCodeResult,
+  MacSourcesRequest,
   ServerMoveNotice,
   KeptWork,
   WorkMoveSourceRequest,
@@ -49,9 +52,11 @@ import type {
 import { CommandRunReceiverSlot } from '../command_runs/home.ts';
 import { CommandRunRefused } from '../command_runs/contracts.ts';
 import type { CommandRunReceiver } from '../command_runs/contracts.ts';
+import { RelayChannels, type MachineRelay } from './relay.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
 import {
+  MAC_SOURCES_LIMIT_SECONDS,
   PREVIEW_REGISTRATION_LIMIT_SECONDS,
   WORK_MOVE_FILES_LIMIT_SECONDS,
 } from './configuration.ts';
@@ -64,6 +69,22 @@ declare module 'fastify' {
 
 export type HomeExecutorRegistryOptions = Omit<HomeExecutorOptions, 'machine_id'>;
 
+/** What the home knows of each repository is newer than a checkout from an earlier stay. */
+function without_older_work(
+  { checkout_note, ...answer }: WorkMoveSource,
+  { published_revision, further }: WireValue<'WorkspaceRepository'>,
+): WorkMoveSource {
+  const known = new Set(
+    further?.flatMap((item) => (item.published_revision == null ? [] : [item.name])),
+  );
+  return {
+    ...answer,
+    ...(published_revision == null
+      ? checkout_note !== undefined && { checkout_note }
+      : { published_branch: null, published_revision: null }),
+    ...(answer.further && { further: answer.further.filter(({ name }) => !known.has(name)) }),
+  };
+}
 export class HomeExecutorRegistry {
   readonly db_path: string;
   private readonly database: Database;
@@ -73,6 +94,7 @@ export class HomeExecutorRegistry {
   /** Includes an endpoint whose asynchronous start did not finish. */
   private readonly owned = new Set<HomeExecutor>();
   readonly command_runs = new CommandRunReceiverSlot();
+  readonly channels: RelayChannels;
   private readonly moving_homes: MovingHomes;
   private readonly pending = new Map<string, Promise<HomeExecutor>>();
   private configuration:
@@ -84,6 +106,7 @@ export class HomeExecutorRegistry {
     | undefined;
   private updates: MachineUpdateServiceContract | undefined;
   private server_move_notice: ((machine_id: string) => ServerMoveNotice | null) | undefined;
+  private connections_copy: ((machine_id: string) => string | null) | undefined;
   private server_move: { is_running(): boolean } | undefined;
   private started = false;
   private starting: Promise<void> | undefined;
@@ -97,6 +120,7 @@ export class HomeExecutorRegistry {
     this.options = options;
     this.db_path = options.db_path;
     this.moving_homes = new MovingHomes(options.db_path);
+    this.channels = new RelayChannels(database);
     void this.completion.promise.catch(() => {});
   }
 
@@ -118,6 +142,7 @@ export class HomeExecutorRegistry {
       owner.configure(configuration.core, configuration.app, configuration.admission);
     if (this.updates) this.bind_owner_updates(owner, this.updates);
     if (this.server_move_notice) this.bind_owner_server_move(owner, this.server_move_notice);
+    if (this.connections_copy) this.bind_owner_connections(owner, this.connections_copy);
     return owner;
   }
 
@@ -175,12 +200,17 @@ export class HomeExecutorRegistry {
         owner_kind: owner.kind,
         owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
       });
-    const repository = this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
-    const source = await this.ask_work_move_source(machine_id, {
+    const { repository, never_worked_there } = this.database.read((sql) => ({
+      repository: read_ticket_workspace_repository(sql, owner.id),
+      never_worked_there: awaited_ticket_files(sql, owner.id) !== null,
+    }));
+    const answer = await this.ask_work_move_source(machine_id, {
       owner_kind: 'ticket',
       owner_id: owner.id,
       repository,
     });
+    // Without the files of the last move, its checkout is from an earlier stay.
+    const source = never_worked_there ? without_older_work(answer, repository) : answer;
     // This names files for a person. It never decides about the move.
     const files_unsent = await this.get(machine_id)!
       .unsent_ticket_files(owner.id)
@@ -344,6 +374,46 @@ export class HomeExecutorRegistry {
     }
   }
 
+  /** Which machines hold the reader of messages and contacts, and if they are there now. */
+  mac_sources_presence(machine_id: string): 'present' | 'away' | null {
+    const presence = this.get(machine_id)?.presence;
+    if (!presence?.supports_mac_sources()) return null;
+    return presence.is_present() ? 'present' : 'away';
+  }
+  /**
+   * Null when the machine is away. A mailbox command is saved, so the messages go only through
+   * the channel.
+   */
+  async ask_mac_sources(
+    machine_id: string,
+    request: Omit<MacSourcesRequest, 'channel'>,
+    opens_channel: boolean,
+  ): Promise<{ readonly error: string | null; readonly relay: MachineRelay | null } | null> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint || this.mac_sources_presence(machine_id) !== 'present') return null;
+    const channel = this.channels.expect(machine_id);
+    const command = await endpoint.mailbox.put_mac_sources_request({
+      ...request,
+      channel: opens_channel ? channel.id : null,
+    });
+    try {
+      const result = await endpoint.mailbox.wait_result(
+        command.command_id,
+        MAC_SOURCES_LIMIT_SECONDS,
+      );
+      const relay = channel.take();
+      if (!result?.mac_sources_result) {
+        relay?.close();
+        return null;
+      }
+      return { ...result.mac_sources_result, relay };
+    } finally {
+      channel.take();
+      await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
+    }
+  }
+
   /** "Command stages in the core" binds the one receiver of every machine's run results. */
   bind_command_run_receiver(receiver: CommandRunReceiver): void {
     this.admit();
@@ -414,6 +484,20 @@ export class HomeExecutorRegistry {
     this.admit();
     this.server_move_notice = notice;
     for (const owner of this.owned) this.bind_owner_server_move(owner, notice);
+  }
+
+  /** Each lease reply names the connections that the home has now. */
+  bind_connections(hash: (machine_id: string) => string | null): void {
+    this.admit();
+    this.connections_copy = hash;
+    for (const owner of this.owned) this.bind_owner_connections(owner, hash);
+  }
+
+  private bind_owner_connections(
+    owner: HomeExecutor,
+    hash: (machine_id: string) => string | null,
+  ): void {
+    owner.presence.connections_copy = () => hash(owner.machine_id);
   }
 
   private bind_owner_server_move(

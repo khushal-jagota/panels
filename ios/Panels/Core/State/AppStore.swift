@@ -5,12 +5,14 @@ import SwiftUI
 @MainActor @Observable final class AppStore {
     var baseURL: URL
 #if canImport(UIKit)
-    let chatPreviews = ChatPreviews()
+    let smallPictures = SmallPictures()
+    let connectionCatalog = ConnectionCatalog()
 #endif
     private let session: URLSession
     @ObservationIgnored private var live: LiveSocket
     private let liveTransport: (any LiveSocketTransport)?
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
+    @ObservationIgnored lazy var memory = StaffMemory(resources: resources) { [unowned self] in client }
     let pageEdits = PageSessionRoute()
     /// Edits of Worker types that this home does not have yet. No other home gets them.
     private let workerTypes = WorkerTypeEditors()
@@ -62,6 +64,7 @@ import SwiftUI
     var workspaceHidden: [String: Int] = [:]
     private var chiefResource: ResourceHandle<ChiefDetail> { resources.handle(ChiefResources.settings) }
     var updateResource: ResourceHandle<PanelsUpdateStatus> { resources.handle(UpdateResources.status) }
+    var agentsAskFirst: ResourceHandle<AgentsAskFirst> { resources.handle(AgentsAskFirst.resource) }
     var joinedMachines: [MachineCatalog.Machine] { machines.filter { $0.isHome != true } }
     var healthResources: [ResourceHandle<ExecutorHealth>] {
         joinedMachines.map { resources.handle(ChiefResources.executorHealth($0.machineId)) }
@@ -70,6 +73,13 @@ import SwiftUI
     var machines: [MachineCatalog.Machine] { machinesResource.value?.machines ?? [] }
     private var driversResource: ResourceHandle<DriverCatalog> { resources.handle(DriverResources.catalog) }
     var drivers: DriverCatalog? { driversResource.value }
+    private var accountsResource: ResourceHandle<AgentAccounts> { resources.handle(AgentAccountResources.list) }
+    /// Nil on a home that does not know accounts.
+    var agentAccounts: AgentAccounts? { accountsResource.value }
+    func refreshAgentAccounts() async { await accountsResource.refreshNow() }
+    func machineName(_ id: String?) -> String {
+        (id.flatMap { id in machines.first { $0.machineId == id } } ?? machines.first { $0.isHome == true })?.name ?? "this machine"
+    }
     func backendLabel(_ key: String) -> String { DriverCatalog.label(key, in: drivers) }
     var chief: ChiefDetail? { chiefResource.value }
     var chiefSignal: ConversationSignal?
@@ -342,9 +352,11 @@ import SwiftUI
         viewState = .opening
         guard !sameHome else { return }
 #if canImport(UIKit)
-        chatPreviews.reset()
+        smallPictures.reset()
+        connectionCatalog.reset()
 #endif
         sidebarCards = SidebarCards()
+        memory.reset()
         for id in archives.leaving.union(archives.failures.keys) { archives.forget(id) }
         updateActions.reset()
         workerTypes.close()
@@ -381,20 +393,22 @@ import SwiftUI
 
     private func restore() {
         let server = LocalStore.server(baseURL)
+        var restored = Date.distantPast
         for name in ["workspace", "latest"] {
             guard let record = try? LocalStore.shared.record(server: server, kind: "cache", id: savedViewID(name)),
-                  record.updated > Date.now.addingTimeInterval(-DisplayCacheConfiguration.maximumAge),
+                  record.updated > Date.now.addingTimeInterval(-DisplayCacheConfiguration.maximumAge), record.updated >= restored,
                   let snapshot = try? APIClient.decoder().decode(ViewSnapshot.self, from: record.payload),
                   snapshot.wireVersion == NavigationViewVersion.wire,
                   snapshot.projectionVersion == NavigationViewVersion.projection else { continue }
             admit(snapshot.savedDisplay, persist: false, request: nil)
-            viewFreshAt = record.updated
+            viewFreshAt = record.updated; restored = record.updated
         }
     }
 
     private func checkpointNavigation(_ snapshot: ViewSnapshot) {
-        pendingDisplays["latest"] = snapshot
-        if snapshot.window("rail_parents") != nil { pendingDisplays["workspace"] = snapshot }
+        // "workspace" is the last view that lists the Managers. "latest" is for a newer view without them.
+        if snapshot.window("rail_parents") != nil { pendingDisplays = ["workspace": snapshot] }
+        else { pendingDisplays["latest"] = snapshot }
         let delay = max(0, DisplayCacheConfiguration.checkpointInterval - Date().timeIntervalSince(lastDisplaySave))
         guard displaySaveTask == nil else { return }
         let generation = displayGeneration
@@ -419,14 +433,15 @@ import SwiftUI
         let ids = displays.keys.reduce(into: [String: String]()) { $0[$1] = savedViewID($1) }
         let task = Task { [weak self] in
             let encoded = await Task.detached(priority: .utility) {
-                let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+                let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase; encoder.outputFormatting = .sortedKeys
                 return displays.compactMap { name, snapshot -> (String, Data)? in
                     guard let data = try? encoder.encode(snapshot.savedDisplay) else { return nil }
                     return (name, data)
                 }
             }.value
             guard let self, generation == self.displayGeneration, sequence == self.displayCheckpointSequence else { return }
-            for (name, data) in encoded {
+            // The newer view is saved last, so it has the later date.
+            for (name, data) in encoded.sorted(by: { $0.0 > $1.0 }) {
                 guard let id = ids[name] else { continue }
                 LocalStore.shared.enqueueCacheResponse(server: server, id: id, data: data)
             }
@@ -551,6 +566,17 @@ import SwiftUI
         return resources.handle(ManagerResources.archived).value?.managers.first { $0.id == managerID }?.archivedAt
     }
 
+    func archivedManager(of owner: ConversationOwner) -> (managerID: String, at: Double)? {
+        switch owner {
+        case .chief: return nil
+        case .manager(let id): return archivedAt(id).map { (id, $0) }
+        case .ticket(let id):
+            guard let ticket = resources.handle(TicketResources.detail(id)).value?.detail,
+                  let managerID = ticket.managerId, let at = ticket.managerArchivedAt else { return nil }
+            return (managerID, at)
+        }
+    }
+
     func managerDeleted(_ id: String, ticketIDs: [String]) {
         deletedManager = DeletedManager(id: id, ticketIDs: ticketIDs)
         resources.invalidate([ManagerResources.archived.key])
@@ -643,8 +669,8 @@ import SwiftUI
         let generation = runGeneration
         running = true
         serverConnection.begin()
-        let chief = chiefResource, updates = updateResource, drivers = driversResource, machines = machinesResource, reviewQueue = reviewQueueResource
-        chief.acquire(); updates.acquire(); drivers.acquire(); machines.acquire(); reviewQueue.acquire()
+        let chief = chiefResource, updates = updateResource, drivers = driversResource, accounts = accountsResource, machines = machinesResource, reviewQueue = reviewQueueResource
+        chief.acquire(); updates.acquire(); drivers.acquire(); accounts.acquire(); machines.acquire(); reviewQueue.acquire()
         resources.start()
         // Close an earlier run's streams here, so a new run never follows beside them.
         closeStreams()
@@ -656,7 +682,7 @@ import SwiftUI
         hasRun = true
         defer {
             updateReads.cancel()
-            chief.release(); updates.release(); drivers.release(); machines.release(); reviewQueue.release()
+            chief.release(); updates.release(); drivers.release(); accounts.release(); machines.release(); reviewQueue.release()
             if runGeneration == generation {
                 Task { await saveNavigationDisplay() }
                 serverConnection.pause()

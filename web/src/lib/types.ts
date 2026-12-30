@@ -100,6 +100,8 @@ export type BlockedByTicket = {
   title: string;
   stage: string;
   href: string;
+  /** It waits, archived with its Manager. */
+  archived: boolean;
 };
 
 export type BlockerSummary = {
@@ -177,7 +179,7 @@ export type TicketFieldApproval = {
   sent_back?: { copies_due?: true; files_without_copy?: string[] };
 };
 
-export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, string | null> & {
+export type TicketDetail = Partial<ReviewChoices> & EmployeeConfigurationSnapshot & {
   /** Missing in an older decoded body means unobserved, never compatible. */
   machine_id?: string;
   machine_name?: string | null;
@@ -197,10 +199,14 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   ceiling_holder: Principal;
   deadline?: string | null;
   starting_branch?: string | null;
+  without_memory?: boolean;
+  slowed_down?: readonly string[];
   project_id?: string | null;
   project?: string | null;
   manager_id?: string | null;
   manager_title: string | null;
+  /** When its Manager was archived, and this Ticket with it. */
+  manager_archived_at?: number | null;
   ticket_status?: string;
   conversation_id: string | null;
   conversation_history?: TicketConversationHistoryEntry[];
@@ -230,7 +236,10 @@ export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, 
   worker_setup?: import("./navigation/contracts").WorkerSetup | null;
 };
 
-export type EmployeeConfigurationSnapshot = LaunchConfiguration<string, string | null>;
+export type EmployeeConfigurationSnapshot = LaunchConfiguration<string, string | null> & {
+  /** Null: nobody chose an account, so the default runs. Absent: the owner has none, as a Worker type. */
+  employee_account_id?: string | null;
+};
 
 export type TicketDeletionResponse = {
   ok: true;
@@ -266,7 +275,6 @@ export type ManagerWorkspaceTicket = WorkAttention & {
 export type ManagerWorkspace = ManagerSummary & {
   previous_manager_id?: string;
   conversation_signal?: ConversationSignal;
-  goal: string;
   recap: string;
   manager: {
     agent_key: string;
@@ -289,8 +297,7 @@ export type ManagerArtifact = {
 };
 
 export type {
-  ReviewProposalItem, NavigationReviewProposalItem, ReviewMessageItem, ReviewAskItem,
-  ReviewTicketItem, NavigationReviewTicketItem, NavigationReviewItem, ReviewItem,
+  NavigationReviewProposalItem, ReviewMessageItem, ReviewAskItem, ReviewPart, NavigationReviewPageItem, NavigationReviewClaimsItem, NavigationReviewItem,
 } from "./navigation/contracts";
 
 // A Manager's own identity and its manager's conversation. No card answers for
@@ -367,6 +374,7 @@ export type NotificationSubjectSettings = {
 export type NotificationSettingsResponse = {
   subjects: NotificationSubjectSettings[];
   vapid_public_key: string;
+  iphone_push: 'direct' | 'service' | 'off';
 };
 
 // One row names one durable unread conversation, independent of settlement.
@@ -385,10 +393,11 @@ export type WorkspaceMessageConversation = {
 };
 
 /** Exact detail-only reply, independent of shared navigation facts. */
-export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "goal" | "recap"> & {
+export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "recap"> & {
   id?: string;
   previous_manager_id?: string;
   recap_updated_at: number | null;
   recap_requested_at: number | null;
   machine_id: string;
+  cloud?: import("../../../server/shared/cloud").CloudView | null;
 };

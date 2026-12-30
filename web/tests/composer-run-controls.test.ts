@@ -54,8 +54,8 @@ describe("a pick is whole", () => {
     const codex: BackendSnapshot = { backend_key: "codex", installed: true, readiness: readiness("unknown", "No models."), executable_path: null, version: null, identity: null,
       available_models: [], reasoning_effort_options: [], default_model_id: null, cached_usage: null, update_advisory: null, diagnoses: [] };
     const input = runInput({ conversationExists: false, backends: [codex], current: { backendKey: "claude", model: "sample-large", reasoningEffort: "high" } });
-    expect(runKeysAfter(input, [{ intent: "choose_backend", backendKey: "codex" }])).toEqual({});
-    const selection = applyComposerRunSelectionIntent(input, { intent: "choose_backend", backendKey: "codex" });
+    expect(runKeysAfter(input, [{ intent: "choose_backend", row: "codex" }])).toEqual({});
+    const selection = applyComposerRunSelectionIntent(input, { intent: "choose_backend", row: "codex" });
     expect(resolveComposerRunControls({ ...input, selection }).submit).toMatchObject({ disabled: true, title: "Choose a model first" });
   });
 

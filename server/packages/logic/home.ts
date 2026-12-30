@@ -14,13 +14,15 @@ export function home_files(source: Package): { path: string; text: string }[] {
     });
   return files;
 }
+/** What the new Manager is for. */
+export const package_frame = (source: Package): string =>
+  `How it works: ${source.how_it_works}\n\nResponsible for: ${source.responsible_for}`;
 export function first_message(source: Package): string {
   const types = source.ticket_types.map(
     ({ line, definition }) => `- \`${definition.worker_type}\` (${definition.label}): ${line}`,
   );
   return [
     `The User added you from the package "${source.title}". You are new here, and you speak first.`,
-    `Your goal:\n\n${source.goal}`,
     'Your instructions are in this home. Read every file in `rules/` now. Read a file in `howto/` when the work needs it.',
     ...(types.length ? [`These Worker types came with you:\n\n${types.join('\n')}`] : []),
     source.questions.length

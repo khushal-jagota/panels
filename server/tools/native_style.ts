@@ -26,6 +26,8 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'waiting.ts': null,
   'configuration.ts': null,
   'keys/index.ts': null,
+  /** Only the sign-ins of the home read its private texts. */
+  'private_texts.ts': /^server\/(?:agent_sign_ins\/|core\/server_services\.ts$)/,
   'home_files.ts': /^server\/(?:environments\/(?:backup|server_state)|server_move)\//,
   'compose.ts': /^server\/core\/server_services\.ts$/,
   'restored.ts': /^server\/core\/server_services\.ts$/,
@@ -35,6 +37,11 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'keys/routes.ts': /^server\/areas\.ts$/,
   'keys/requests/data.ts': /^server\/areas\.ts$/,
   'cards/data.ts': /^server\/areas\.ts$/,
+  'restored.ts': /^server\/areas\.ts$/,
+  'copies.ts': /^server\/(?:app\.ts$|cloud\/data\.ts$|executor\/app_transport\.ts$|machines\/)/,
+  'request.ts': /^server\/executor\/machine\/ipc\//,
+  'replica/door.ts': /^server\/(?:executor\/machine|github\/relay)\//,
+  'replica/contracts.ts': /^server\/executor\/(?:app_transport\.ts$|machine\/transport\/)/,
   'cli/index.ts': /^server\/cli\/main\.ts$/,
   'keys/cli/index.ts': /^server\/cli\/main\.ts$/,
 };
@@ -42,14 +49,13 @@ const connection_path = /['"`][^'"`\s]*\bconnections\/([\w/.-]+\.ts)['"`]/;
 const connector_package = /['"`]@oomol-lab\/open-connector/;
 /** `areas.ts` puts two of these records into the conversations, and has no SQL. */
 const connection_tables =
-  /\bconnection_(?:accounts|tool_choices|script_approvals|permission_changes|cards|card_delivery_attempts|files|dangerous_mode|store|keys|key_values|keys_to_move|key_requests|key_request_delivery_attempts)\b/;
+  /\bconnection_(?:accounts|copies|tool_choices|permission_changes|cards|card_delivery_attempts|files|dangerous_mode|store|keys|key_values|keys_to_move|key_requests|key_request_delivery_attempts|private_texts)\b/;
 const connection_table_owners =
   /^server\/(?:areas\.ts$|connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
 const connector_owners =
-  /^server\/connections\/(?:connector\/|accounts\/|service\.ts$|compose\.ts$|testing\/connector_borders\.ts$)/;
-const permission_tables =
-  /\bconnection_(?:tool_choices|script_approvals|permission_changes|dangerous_mode)\b/;
+  /^server\/connections\/(?:connector\/|accounts\/|act\.ts$|replica\/machine\.ts$|service\.ts$|compose\.ts$|testing\/(?:connector_borders|plain_addresses)\.ts$)/;
+const permission_tables = /\bconnection_(?:tool_choices|permission_changes|dangerous_mode)\b/;
 const permission_table_owners =
   /^server\/(?:connections\/permissions\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 /** For one line, or for one whole import that has more lines. */
@@ -72,10 +78,19 @@ function passes_permissions(path: string, text: string, imported: boolean): bool
   );
 }
 
+/** A read for a page in the main line. While it runs, every screen and agent waits. */
+function reads_page_in_main_line(path: string, text: string): boolean {
+  if (/\.test\.ts$|\/testing\//.test(path)) return false;
+  if (path === 'server/resource_versions/registry.ts') return /^\s*new \w+\(/.test(text);
+  return /routes\.ts$/.test(path) && /\bdatabase\.read\(/.test(text);
+}
+const short_read_reason = /\/\/ Short read: \S/;
+
 export function native_style_findings(diff: string): Finding[] {
   const findings: Finding[] = [];
   let path = '',
-    line = 0;
+    line = 0,
+    above = '';
   for (const entry of diff.split('\n')) {
     if (entry.startsWith('+++ b/')) {
       path = entry.slice(6);
@@ -84,16 +99,30 @@ export function native_style_findings(diff: string): Finding[] {
     const hunk = /^@@ .* \+(\d+)(?:,\d+)? @@/.exec(entry);
     if (hunk) {
       line = Number(hunk[1]);
+      above = '';
       continue;
     }
     if (!entry.startsWith('+')) {
-      if (entry.startsWith(' ')) line++;
+      if (entry.startsWith(' ')) {
+        line++;
+        above = entry;
+      }
       continue;
     }
     const text = entry.slice(1),
-      at = line++;
+      at = line++,
+      line_above = above;
+    above = text;
     if (!/^server\/.*\.[cm]?tsx?$/.test(path)) continue;
     const add = (message: string) => findings.push({ path, line: at, message });
+    if (
+      reads_page_in_main_line(path, text) &&
+      !short_read_reason.test(line_above) &&
+      !short_read_reason.test(text)
+    )
+      add(
+        'Read a page with read_answer from database_readers/. If the read stays short on the largest home, write why above it: // Short read: <reason>',
+      );
     const imported = /^\s*(?:import\b|export\s*(?:\{|\*)|\}\s*from\b)/.test(text);
     if (imported && removed_python_helpers.test(text))
       add('Use native JavaScript values instead of removed Python helpers.');
@@ -146,7 +175,7 @@ export function native_style_findings(diff: string): Finding[] {
 /** A whole-branch diff runs to megabytes, past the 1 MiB default of execFileSync. */
 const SERVER_DIFF_MAX_BYTES = 256 * 1024 * 1024;
 export function server_diff(base: string, cwd = process.cwd()): string {
-  return execFileSync('git', ['diff', '--unified=0', '--no-ext-diff', base, '--', 'server'], {
+  return execFileSync('git', ['diff', '--unified=1', '--no-ext-diff', base, '--', 'server'], {
     cwd,
     encoding: 'utf8',
     maxBuffer: SERVER_DIFF_MAX_BYTES,

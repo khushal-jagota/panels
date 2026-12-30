@@ -105,6 +105,11 @@ export function desktopUpdateRun({
       clear(record, installed && !expired);
       return;
     }
+    // A saved failure is no proof that the home still accepts a retry.
+    if (record.failure && record.retryStep === 'server') {
+      record.failure.retry = false;
+      record.retryStep = null;
+    }
     run = record;
     serverAnswers = false;
     if (installed && record.awaitMachines && !record.failure) {
@@ -122,7 +127,7 @@ export function desktopUpdateRun({
     return limit > Date.now() ? limit : Date.now() + UPDATE_WAIT_MS;
   }
 
-  async function reachableStatus(api: DesktopUpdateServer, step: ConfirmedUpdate['step'], target: Target, signal: AbortSignal): Promise<DesktopServerStatus> {
+  async function reachableStatus(api: DesktopUpdateServer, step: ConfirmedUpdate['step'], target: Target, signal: AbortSignal, once: boolean): Promise<DesktopServerStatus> {
     const deadline = Date.parse(target.deadline ?? '');
     const timeout = contactLimit(step, target);
     for (;;) {
@@ -133,7 +138,7 @@ export function desktopUpdateRun({
         serverAnswers = true;
         return current;
       } catch (error) {
-        if (!(error instanceof UpdateConnectionError) || Date.now() >= timeout) throw error;
+        if (!(error instanceof UpdateConnectionError) || once || Date.now() >= timeout) throw error;
         serverAnswers = false;
         if (view.phase === 'running' || view.phase === 'late')
           show({ ...view, phase: Date.now() >= deadline ? 'late' : view.phase, serverAnswers });
@@ -174,34 +179,71 @@ export function desktopUpdateRun({
     }
   }
 
+  async function watchFailure(record: ConfirmedUpdate, target: Target, api: DesktopUpdateServer,
+    signal: AbortSignal, current: DesktopServerStatus | null): Promise<false> {
+    const id = target.receipt ?? target.priorAttempt;
+    while (!signal.aborted && run === record && record.failure) {
+      const reply = current;
+      const attempt = reply?.attempt;
+      const same = reply?.app_sha === target.from && attempt?.state === 'failed' &&
+        attempt.attempt_id === id && attempt.from_sha === target.from && attempt.to_sha === target.to;
+      record.failure.retry = same && reply.writes_admitted && reply.allowed_actions.includes('retry');
+      record.retryStep = record.failure.retry ? 'server' : null;
+      if (same) {
+        status = current;
+        record.failure.restored = reply.card?.experience?.failure?.previous_version_available === true;
+      }
+      progress(record);
+      await delay(signal);
+      signal.throwIfAborted();
+      current = await api.status(signal).catch(() => null);
+    }
+    return false;
+  }
+
   async function followServer(record: ConfirmedUpdate, target: Target, api: DesktopUpdateServer,
-    retry: Retry, signal: AbortSignal): Promise<boolean> {
+    retry: Retry, pressed: boolean, signal: AbortSignal): Promise<boolean> {
     let stepTimeout = Date.now() + UPDATE_WAIT_MS;
     let triedOverlap = false;
+    // Try again without a receipt: the home may never have received the request.
+    let askAgain = pressed && !target.receipt;
     for (;;) {
-      const current = await reachableStatus(api, record.step, target, signal);
+      const current = await reachableStatus(api, record.step, target, signal, askAgain);
       signal.throwIfAborted();
       status = current;
       if (current.app_sha !== target.from && current.app_sha !== target.to) {
         finish(record);
         return false;
       }
-      if (record.failure) return false;
+      if (record.failure) {
+        if (record.step === 'server' && record.retryStep === null)
+          return watchFailure(record, target, api, signal, current);
+        return false;
+      }
       const missingReceipt = !target.receipt;
       const prior = current.attempt;
       // A confirmed retry can stop before its POST. Only the exact failed
       // attempt can consume that retry. A replacement receipt needs no POST.
       if (missingReceipt && record.retryStep === 'server' && prior?.state === 'failed' &&
         prior.attempt_id === target.priorAttempt && prior.from_sha === target.from && prior.to_sha === target.to) {
-        const allowed = current.allowed_actions.includes('retry') && current.writes_admitted;
+        const allowed = current.app_sha === target.from && current.allowed_actions.includes('retry') && current.writes_admitted;
         if (retry !== 'server' || !allowed) {
           fail(record, prior.detail || 'The server update failed.', allowed ? 'server' : null);
-          return false;
+          return watchFailure(record, target, api, signal, current);
         }
         retry = null;
+        askAgain = false;
         await requestAttempt(record, target, () => api.retry(prior, signal), signal);
         continue;
       }
+      if (missingReceipt && record.retryStep !== 'server' && current.app_sha === target.from && (prior?.attempt_id ?? null) === target.priorAttempt) {
+        if (!askAgain) throw new Error('The update request did not reach Regular Staff.');
+        if (current.available?.app_sha !== target.to) throw new Error('This update is no longer available. Check for updates again.');
+        askAgain = false;
+        await requestAttempt(record, target, () => api.install(current, signal), signal);
+        continue;
+      }
+      askAgain = false;
       const receipt = accept(record, target, prior);
       if (missingReceipt && Date.parse(receipt.deadline_at ?? '') <= Date.now()) {
         finish(record);
@@ -210,9 +252,8 @@ export function desktopUpdateRun({
       if (record.step === 'mac' && !record.awaitMachines && current.app_sha === target.to && receipt.state === 'done') return true;
       const progressed = attemptProgress(current, receipt, target.machines);
       if (progressed.at === 'failed') {
-        const canRetry = current.allowed_actions.includes('retry') && current.writes_admitted;
-        fail(record, receipt.detail || 'The server update failed.', canRetry ? 'server' : null);
-        return false;
+        fail(record, receipt.detail || 'The server update failed.', null);
+        return watchFailure(record, target, api, signal, current);
       }
       const complete = progressed.at !== 'server';
       const step = complete ? 'machines' : 'server';
@@ -287,7 +328,7 @@ export function desktopUpdateRun({
           const offer = status!;
           await requestAttempt(record, target, () => api.install(offer, signal), signal);
         }
-        if (!await followServer(record, target, api, retry, signal)) return;
+        if (!await followServer(record, target, api, retry, action === 'retry', signal)) return;
         signal.throwIfAborted();
       }
       if (record.failure) return;

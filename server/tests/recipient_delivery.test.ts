@@ -1,5 +1,12 @@
 /** Shared admission and recovery risks that isolated receipt and claim tests do not cover. */
 import { expect, test, vi } from 'vitest';
+import { routes as button_routes } from '../action_buttons/routes.ts';
+import { add_account } from '../agent_accounts/index.ts';
+import { createApp } from '../app.ts';
+import { create_manager } from '../managers/data.ts';
+import { routes as message_routes } from '../message_delivery/routes.ts';
+import { mark } from '../agent_sign_ins/data.ts';
+import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
 import { setup } from './conversation_core_fixture.ts';
@@ -14,14 +21,15 @@ import {
   recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
 import { send_message } from '../message_delivery/service.ts';
-import { notification_payload } from '../notifications/apns.ts';
+import { notification_payload } from '../notifications/payload.ts';
 import { register_device } from '../notifications/apns_data.ts';
 import type { PendingAPNsDelivery } from '../notifications/contracts.ts';
 import { initialize_notifications } from '../notifications/data.ts';
 import { NotificationLoop } from '../notifications/runtime.ts';
 import { owner_send_outcome, run_owner_send } from '../message_delivery/owner_sends.ts';
 import { delivery_fate_json } from '../conversation/http.ts';
-import { read_conversation_state } from '../conversation/reads.ts';
+import { MessageToOwnerEventPayload } from '../conversation/events.ts';
+import { read_conversation_state, read_unread_messages } from '../conversation/reads.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import { buildClock, type Clock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
@@ -330,6 +338,7 @@ async function first_manager_reset_after_a_recovery(path: 'direct' | 'queued' | 
     expect(await reset_agent_conversation(f.core, f.database, key)).toBeNull();
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: 'fresh',
         model: 'model',
         workspace_folder: '/workspace',
@@ -376,6 +385,7 @@ test('durable admission releases two senders and another recipient before a nati
     ).toEqual(['first', 'second']);
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: 'other',
         model: 'model',
         workspace_folder: '/workspace',
@@ -935,6 +945,7 @@ function owner_sender(
     id: string,
     options: {
       owner_read_through_sequence?: number;
+      owner_finished_sequences?: number[];
       reconciles_sequence?: number;
       device_id?: string;
       after_admission?: () => void;
@@ -946,8 +957,9 @@ function owner_sender(
       OWNER,
       target,
       {
-        conversation_id: null,
+        conversation_id: options.owner_finished_sequences ? 'core' : null,
         owner_read_through_sequence: options.owner_read_through_sequence ?? null,
+        owner_finished_sequences: options.owner_finished_sequences,
         backend_key: null,
         model: null,
         reasoning_effort: null,
@@ -1266,6 +1278,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
   const latest = () => f.store.read_conversation('core')!.latest_sequence;
   const settled = (id: string, outcome: string) =>
     vi.waitFor(() => expect(owner_send_outcome(f.database, target, id)).toMatchObject({ outcome }));
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
   try {
     await f.send('earlier', 'earlier');
     const child = await f.child;
@@ -1308,6 +1321,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
       canonical_origin: 'https://x.invalid',
       adapter: { send: async () => ({ delivered: true }) },
       apns_adapter: {
+        reaches: () => true,
         send: async (push) => {
           sent.push(push);
           return { delivered: false, retryable: true };
@@ -1346,7 +1360,102 @@ test('owner read-through applies when an accepted reply lands or is refused late
     await loop.poll_once();
     expect(sent.filter((push) => push.intent.title === 'Reply not delivered')).toEqual([]);
     expect(has_push()).toBeUndefined();
+    // Risk: the screen that sent a reply is gone when the home takes it, and the answered message
+    // waits again. The older message still waits, also after the reply lands.
+    const [older, newer, newest] = f.store
+      .append_events(
+        'core',
+        ['Older', 'Newer', 'Newest'].map(
+          (text) =>
+            new MessageToOwnerEventPayload({
+              content: text_message_content(text),
+              sender_label: 'The Boss',
+              sender: target,
+              recipient: OWNER,
+              sender_message_id: text,
+            }),
+        ),
+      )
+      .map(({ sequence }) => sequence);
+    const waits = () =>
+      f.database
+        .read((sql) => read_unread_messages(sql, { conversation_id: 'core' }))!
+        .messages.map(({ sequence }) => sequence);
+    expect(waits()).toEqual([older, newer, newest]);
+    await owner_send('to the newer', {
+      owner_read_through_sequence: 0,
+      owner_finished_sequences: [newer!],
+    });
+    expect(waits()).toEqual([older, newest]);
+    // Risk: a button on a page, or a message from the command line, answers no message, and it still
+    // ends every waiting one. The final page of Review names another agent as the target.
+    await child.finish();
+    await settled('to the newer', 'delivered');
+    app = await createApp(loadConfig(undefined, { PLAN_TEST_MODE: '1' }), {
+      database: f.database,
+      clock,
+      conversationSystem: f.core,
+      areas: [
+        { prefix: '/api', routes: button_routes },
+        { prefix: '/api', routes: message_routes },
+      ],
+    });
+    const manager = f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+      );
+      return create_manager(tx, { title: 'Garden', project_id: null, clock });
+    });
+    const tell = { name: 'tell', label: 'Sum up', do: { kind: 'send_message', text: 'Sum up.' } };
+    const blocks = [{ type: 'buttons', id: 'go', actions: [tell] }];
+    const own = { kind: 'headroom.page', version: 1, title: 'Garden', summary: '', blocks };
+    const final = { file: '', message_to: [], actions: [{ ...tell, to: manager.id }], charts: [] };
+    f.database.write((tx) => {
+      tx.run("UPDATE managers SET page=? WHERE id='chief'", [JSON.stringify(own)]);
+      tx.run('INSERT INTO review_final_page VALUES(1,?)', [JSON.stringify(final)]);
+    });
+    const sends = [
+      ['own', '/api/managers/chief/buttons/tell/press', { press_id: 'own' }],
+      ['final', '/api/managers/chief/review-page/buttons/tell/press', { press_id: 'final' }],
+      [
+        'command',
+        '/api/messages/send',
+        {
+          target: { kind: 'manager', id: manager.id },
+          message: 'Go.',
+          message_id: 'command',
+          mode: 'steer',
+        },
+      ],
+    ] as const;
+    const still_waits: Record<string, number[]> = {};
+    for (const [id, url, payload] of sends) {
+      if (id === 'final')
+        f.database.write((tx) => {
+          tx.run("UPDATE agents SET conversation_id=NULL WHERE agent_key='manager_chief'");
+          tx.run(
+            "INSERT INTO agents(agent_key,conversation_id) VALUES(?,'core') ON CONFLICT(agent_key) DO UPDATE SET conversation_id='core'",
+            [manager.manager_agent_key],
+          );
+        });
+      const answer = await app.inject({ method: 'POST', url, payload });
+      expect(answer.statusCode, answer.body).toBe(200);
+      await vi.waitFor(() =>
+        expect(
+          f.store
+            .read_events_after('core', 0)
+            .some((row) => row.kind === 'prompt' && JSON.stringify(row).includes(`"${id}"`)),
+        ).toBe(true),
+      );
+      still_waits[id] = waits();
+    }
+    expect(still_waits).toEqual({
+      own: [older, newest],
+      final: [older, newest],
+      command: [older, newest],
+    });
   } finally {
+    await app?.close();
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
@@ -1355,7 +1464,8 @@ test('owner read-through applies when an accepted reply lands or is refused late
 // owner did not make. Gap: the pure table proves the rule, not the Chief door that applies it
 // against the saved choice first and the running conversation after. Reuses the scripted core.
 test('the Chief door makes each app body whole against what runs', async () => {
-  const { read_chief_settings } = await import('../worker_settings/service.ts');
+  const { read_chief_settings, write_chief_launch_defaults } =
+    await import('../worker_settings/service.ts');
   const { read_conversation_run_choice } =
     await import('../conversation/record/data/run_choice.ts');
   const f = setup({ binds_session_cursor: true });
@@ -1384,16 +1494,47 @@ test('the Chief door makes each app body whole against what runs', async () => {
     await expect(send('backend only', { backend_key: 'claude' as never })).rejects.toThrow(
       'a choice of another backend has to name its model',
     );
-    // The iPhone names the whole saved choice on the message that starts the conversation.
-    await send('iphone start', {
+    const work = f.database.write((tx) =>
+      add_account(tx, { program: saved.employee_backend, name: 'Work', now: 0 }),
+    );
+    const machine = f.database.read((sql) => agent_machine_id(sql, { kind: 'chief' }));
+    const same = {
       backend_key: saved.employee_backend as never,
       model: saved.employee_launch_model,
       reasoning_effort: saved.employee_launch_reasoning_effort,
-    });
+    };
+    f.database.write((tx) =>
+      write_chief_launch_defaults(tx, { ...saved, employee_account_id: work.account_id }),
+    );
+    const start_account = async (named: Parameters<typeof send>[1]) => {
+      const starts = vi.spyOn(f.core, 'start_conversation');
+      starts.mockRejectedValueOnce(new Error('stopped before the start'));
+      await expect(send('to the cloud', named)).rejects.toThrow('stopped before the start');
+      const [[request]] = starts.mock.calls;
+      starts.mockRestore();
+      return request.account_id;
+    };
+    // On another machine a changed model keeps the account.
+    expect(await start_account({ ...same, model: 'next-model' })).toBe(work.account_id);
+    // The Boss is now on a cloud computer, where that account cannot run.
+    f.database.write((tx) => mark(tx, machine));
+    // The saved values name no choice, also when the iPhone sends them all. A person who changes
+    // one, or names the first account, takes the only account that runs there.
+    expect(await start_account({})).toBe(work.account_id);
+    expect(await start_account(same)).toBe(work.account_id);
+    expect(await start_account({ ...same, model: 'next-model' })).toBe(saved.employee_backend);
+    expect(await start_account({ ...same, account_id: saved.employee_backend })).toBe(
+      saved.employee_backend,
+    );
+    f.database.write((tx) => write_chief_launch_defaults(tx, saved));
+
+    // The iPhone names the whole saved choice on the message that starts the conversation.
+    await send('iphone start', same);
     const started = () =>
       f.database.read((sql) => read_conversation_run_choice(sql, 'chief-conversation'));
     expect(started()).toEqual({
       backend_key: saved.employee_backend,
+      account_id: saved.employee_backend,
       model: saved.employee_launch_model,
       reasoning_effort: saved.employee_launch_reasoning_effort,
     });
@@ -1408,6 +1549,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
     await f.core.wait_until_quiescent();
     expect(started()).toEqual({
       backend_key: saved.employee_backend,
+      account_id: saved.employee_backend,
       model: saved.employee_launch_model,
       reasoning_effort: null,
     });

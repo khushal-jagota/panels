@@ -27,7 +27,7 @@ export function resume_schedules(
   from: 'settled' | 'archived',
 ) {
   const missed = tx.all<{ id: string; timing: string }>(
-    'SELECT id,timing ' + owned + ' AND next_at<=?',
+    'SELECT id,timing ' + owned + ' AND paused_by IS NULL AND next_at<=?',
     [manager, now],
   );
   for (const row of missed) {

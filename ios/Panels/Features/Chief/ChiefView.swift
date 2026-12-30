@@ -3,6 +3,7 @@ import UIKit
 
 struct ChiefView: View {
     let editOwner: PageSessionRoute
+    @Environment(PageFrame.self) private var frame: PageFrame?
     @Environment(AppStore.self) private var store
     private var resource: ResourceHandle<ChiefRoster> { store.resources.handle(ChiefResources.roster) }
     static func open(resources: ResourceOwner) -> [OpenedRead] {
@@ -26,11 +27,15 @@ struct ChiefView: View {
                 }
                 if settled { AfterSidebarClose { HolderContent(holder: .chief, editOwner: editOwner) } }
             }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.xl)
+                .besideWidth(frame?.beside == true).pagePlaceContent()
         }
+        .modifier(KeepsPagePlace())
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                AgentPageMenu(target: Principal(kind: "chief", id: "chief"), settled: nil) { await load(); await store.refresh() }
+            if frame?.openChat == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    AgentPageMenu(target: Principal(kind: "chief", id: "chief"), settled: nil) { await load(); await store.refresh() }
+                }
             }
         }
         .panelsScreen()
@@ -67,14 +72,6 @@ struct HolderTickets: View {
         var seen: Set<String> = []
         return TicketsResponse(tickets: pages.flatMap(\.tickets).filter { seen.insert($0.id).inserted }, page: last.page)
     }
-    private var avatars: ResourceHandle<AvatarsResponse> { store.resources.handle(AvatarResources.all) }
-    private var markColour: Color {
-        let owner = holder.id.map(AvatarOwner.manager) ?? .chief
-        guard let look = AvatarDrafts.shared.shown(owner, in: avatars.value),
-              let index = AvatarCatalog.colours.firstIndex(of: look.colour) else { return PanelsTheme.accent }
-        return PanelsTheme.PageKit.avatarColours[index].fill
-    }
-
     @State private var extraPages: [WorkerGroup: Int] = [:]
     @State private var retained: [WorkerGroup: (source: ResourceEntry, pages: [ActiveTickets.Page])] = [:]
     private func pages(_ group: WorkerGroup) -> [ResourceHandle<ActiveTickets>] {
@@ -97,8 +94,11 @@ struct HolderTickets: View {
             let rows = store.withLiveMarks(ActiveTickets.rows(loaded, retaining: saved))
             WorkerDisclosure(group: group, count: page.total,
                              unreadCount: rows.filter { $0.conversationSignal?.messageForOwner == true }.count,
+                             working: group == .agent && store.workingTickets?.contains {
+                                 $0.parentKind == holder.kind.rawValue && $0.parentId == (holder.id ?? "chief") && $0.group == "agent"
+                             } == true,
                              initiallyExpanded: group.initiallyExpanded) {
-                WorkerRows(tickets: WorkerGroup.ordered(rows), markColour: markColour, refresh: refresh)
+                WorkerRows(tickets: WorkerGroup.ordered(rows), refresh: refresh)
                 if let next = loaded.last?.next, handles.count == loaded.count {
                     moreButton {
                         extraPages[group] = loaded.count
@@ -120,15 +120,14 @@ struct HolderTickets: View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
             ForEach(WorkerGroup.active) { group in activeSection(group) }
             WorkerDisclosure(group: .backlogged, count: backlogged?.page.matchCount ?? 0, unreadCount: store.withLiveMarks(backlogged?.tickets ?? []).filter { $0.conversationSignal?.messageForOwner == true }.count) {
-                WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(backlogged?.tickets ?? [])), markColour: markColour, refresh: refresh)
+                WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(backlogged?.tickets ?? [])), refresh: refresh)
                 if let page = backlogged?.page { loadMoreButton(page: page, filter: .backlogged) }
             }
             WorkerDisclosure(group: .done, count: done?.page.matchCount ?? 0, unreadCount: store.withLiveMarks(done?.tickets ?? []).filter { $0.conversationSignal?.messageForOwner == true }.count) {
-                WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(done?.tickets ?? [])), markColour: markColour, refresh: refresh)
+                WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(done?.tickets ?? [])), refresh: refresh)
                 if let page = done?.page { loadMoreButton(page: page, filter: .done) }
             }
         }
-        .resourceDemand(avatars)
         .resourceDemand(allHandles)
         // HolderFirstReads keeps the first page mounted across anchor changes.
         .resourceDemand(Array(activeHandles.dropFirst()))
@@ -155,7 +154,7 @@ struct HolderTickets: View {
                 if loadingMore { RingSpinner(size: .compact).accessibilityHidden(true) }
             }.font(PanelsTheme.TypeScale.small).frame(minHeight: 44).frame(maxWidth: .infinity)
         }.disabled(loadingMore)
-            .accessibilityValue(loadingMore ? "Loading more Workers" : "")
+            .accessibilityValue(loadingMore ? "Loading more tasks" : "")
     }
 
     private func load() async {

@@ -95,6 +95,9 @@ canvas,
 video {
   max-width: 100%;
 }
+img[data-panels-picture][role="button"] {
+  cursor: zoom-in;
+}
 /* The fallbacks serve the iPhone app, which gives no link colours. */
 a {
   color: var(--link, var(--strong));

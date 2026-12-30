@@ -1,5 +1,6 @@
 import type { ConnectAttempt, ConnectionAccount, ConnectionPermission, ConnectStarted, ServiceSetup, ToolChoice } from "../../../../server/shared/connections";
 import type { ConnectionCardRowBody } from "../../../../server/shared/conversationView";
+import type { Snippet } from "svelte";
 import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
 
@@ -14,6 +15,10 @@ export type ConnectRequest = {
   name: string;
   /** The account that signs in again. */
   account?: Pick<ConnectionAccount, "account_id" | "name" | "auth_type">;
+  /** The caller cannot use an account that is connected with a pasted key. */
+  withoutKey?: boolean;
+  /** Stands above Done when the service is connected, and gets the ID of its account. */
+  connected?: Snippet<[string]>;
 };
 /** Opens the one connect sheet, from any screen. */
 export function connectService(request: ConnectRequest): void {
@@ -34,11 +39,27 @@ export const readSetup = (service: string): Promise<ServiceSetup> =>
 export const startSignIn = (body: ConnectTarget & { account_id?: string; client?: Record<string, string>; setup_of?: string }): Promise<ConnectStarted> =>
   fetchJson(`${ROOT}/sign-ins`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
 export const readAttempt = (attemptId: string): Promise<ConnectAttempt> => fetchJson(`${ROOT}/sign-ins/${attemptId}`);
+/** Null while it waits, and after it worked. */
+export function attemptProblem({ state, message }: Pick<ConnectAttempt, "state" | "message">): string | null {
+  switch (state) {
+    case "not_approved": return "You did not approve. Nothing changed.";
+    case "timed_out": return message ?? "The sign-in ran out of time.";
+    case "failed": return message ?? "The service did not finish the sign-in.";
+    default: return null;
+  }
+}
 export const connectWithKey = (body: ConnectTarget & { account_id?: string; auth_type: string; fields: Record<string, string> }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/keys`, { method: "POST", body, limitMs: CONNECT_LIMIT_MS });
 /** `ended` is false when the service did not confirm that the login ended there too. */
 export const disconnect = (accountId: string): Promise<{ ended: boolean | null }> =>
   mutateJson(`${ROOT}/accounts/${accountId}`, { method: "DELETE", limitMs: CONNECT_LIMIT_MS });
+/** The login of a GitHub code counts on every machine, and its end can reach the other logins of the person. */
+export const disconnectQuestion = ({ service, auth_type, disconnect_note }: Pick<ConnectionAccount, "service" | "auth_type" | "disconnect_note">): string => {
+  const question = service === "github" && auth_type === "short_code"
+    ? "Disconnect GitHub on every machine? This can also sign out gh in your own terminals."
+    : "Disconnect for every agent?";
+  return disconnect_note ? `${question} ${disconnect_note}` : question;
+};
 export const changePermissions = (accountId: string, body: { permission?: ConnectionPermission; choices?: Record<string, ToolChoice> }): Promise<ConnectionAccount> =>
   mutateJson(`${ROOT}/accounts/${accountId}/permissions`, { method: "PATCH", body });
 /** The script asks again. A built-in script is off until a person approves it again. */
@@ -46,7 +67,7 @@ export const takeBackScript = (accountId: string, approvalId: string): Promise<C
   mutateJson(`${ROOT}/accounts/${accountId}/scripts/${approvalId}`, { method: "DELETE" });
 export const saveConnectionDangerousMode = (enabled: boolean): Promise<unknown> =>
   mutateJson(`${ROOT}/dangerous-mode`, { method: "PUT", body: { enabled } });
-export type CardAnswer = "once" | "always" | "everything" | "decline";
+export type CardAnswer = "once" | "always" | "everything" | "allow_command" | "decline";
 export const answerCard = (cardId: string, answer: CardAnswer): Promise<ConnectionCardRowBody> =>
   mutateJson(`${ROOT}/cards/${cardId}/answer`, { method: "POST", body: { answer } });
 export const undoChange = (cardId: string): Promise<ConnectionCardRowBody> => mutateJson(`${ROOT}/cards/${cardId}/undo`, { method: "POST", body: {} });

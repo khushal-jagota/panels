@@ -19,6 +19,7 @@ import type {
   SourceRunDetail,
 } from './contracts.ts';
 import { encode_record } from './records.ts';
+import { script_command, state_before_run } from '../command_approvals/data.ts';
 import * as data from './data.ts';
 import { record_failure } from './notices.ts';
 import * as retention from './retention.ts';
@@ -173,7 +174,12 @@ export function claim_run(
       source.enabled && source.local_time !== null
         ? latest_due_slot(source.local_time, new Date(now * 1000))
         : null;
-    const label = slot === null ? null : source_slot(slot);
+    const from = sql.get<{ schedule_from: number | null }>(
+      'SELECT schedule_from FROM measure_sources WHERE id=?',
+      [run.source_id],
+    )!.schedule_from;
+    const label =
+      slot === null || (from !== null && slot.getTime() / 1000 <= from) ? null : source_slot(slot);
     if (label === null || run.schedule_date !== label[0] || run.schedule_time !== label[1]) {
       fail(sql, run, failure('interrupted'), { now, status: 'interrupted', notify: false });
       return null;
@@ -196,6 +202,21 @@ export function claim_run(
     return null;
   if (!current_definition(sql, run)) {
     fail(sql, run, failure('stale_definition'), { now });
+    return null;
+  }
+  const source = data.read_source(sql, run.source_id);
+  const state = state_before_run(
+    sql,
+    [{ kind: 'chart_script', owner_id: source.id }],
+    script_command(source.name, selected_script(source).text),
+    now,
+  );
+  if (state !== 'allowed') {
+    const response_body =
+      state === 'waiting'
+        ? 'The User must allow this script first. The card waits in the chat of its agent. Run it again after the answer.'
+        : 'The User did not allow this script. Ask the User what to change. A changed script asks again.';
+    fail(sql, run, failure('needs_user', { response_body }), { now });
     return null;
   }
   sql.run("UPDATE measure_source_runs SET status='running',started_at=? WHERE id=?", [now, id]);
@@ -231,6 +252,11 @@ export function complete_run(
       else if (e instanceof TypeError || e instanceof RangeError) f = failure('invalid_output');
       else throw e;
     }
+  }
+  if (f?.code === 'paused') {
+    // It only read until here. A daily run keeps its place, so it collects on the same day after the pause.
+    sql.run("UPDATE measure_source_runs SET status='pending',started_at=NULL WHERE id=?", [id]);
+    return data.read_run_detail(sql, id);
   }
   if (f !== null)
     fail(sql, run, f, { now, status: f.code === 'interrupted' ? 'interrupted' : 'failed' });

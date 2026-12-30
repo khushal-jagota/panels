@@ -1,4 +1,6 @@
-import { mount } from "svelte";
+import { mount, unmount } from "svelte";
+import type { MediaSize } from "./mediaFrame";
+import type { GoingAnswers } from "./htmlAnswers";
 import MediaViewer from "../components/MediaViewer.svelte";
 
 export type ViewedMedia = {
@@ -10,19 +12,39 @@ export type ViewedMedia = {
   chatSvg?: boolean;
 };
 
-/** The pictures and videos that the view moves between, and the one that it shows. */
-type Viewed = { items: readonly ViewedMedia[]; at: number };
+/** The answers that go to an agent. `going` reads them again, because a page can change them while they are open. */
+export type ViewedAnswers = { kind: "answers"; label: string; going: () => GoingAnswers[] };
+type ViewedItem = ViewedMedia | ViewedAnswers;
+
+/** A picture or film in a strip. */
+export type StripItem = ViewedMedia & {
+  size?: MediaSize | null;
+  caption?: string;
+  /** The place of an attached file in its message. */
+  at?: number | null;
+  fileName?: string | null;
+  outgoing?: boolean;
+  /** The upload of this browser that this item draws. */
+  sending?: { progress: number | null } | null;
+};
+
+/** What the view moves between, and the one that it shows. */
+type Viewed = { items: readonly ViewedItem[]; at: number };
 
 export const mediaViewer = $state<{ viewed: Viewed | null }>({ viewed: null });
 
 let opener: HTMLElement | null = null;
-let mounted = false;
+let host: Element | null = null;
+let view: ReturnType<typeof mount> | null = null;
 
-export function openMediaViewer(items: readonly ViewedMedia[], at: number, from: HTMLElement | null): void {
+export function openMediaViewer(items: readonly ViewedItem[], at: number, from: HTMLElement | null): void {
   opener = from;
-  if (!mounted) {
-    mounted = true;
-    mount(MediaViewer, { target: document.body });
+  // It covers the page and not the sidebar beside it. Without a sidebar, the page is the whole window.
+  const place = document.querySelector("[data-page-frame]") ?? document.body;
+  if (place !== host) {
+    if (view) void unmount(view);
+    host = place;
+    view = mount(MediaViewer, { target: place });
   }
   mediaViewer.viewed = { items, at };
 }

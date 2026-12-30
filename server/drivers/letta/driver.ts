@@ -18,6 +18,22 @@ export const letta_driver: AgentDriver<null> = {
       environment_name: 'LETTA_CONFIG_DIR',
       default_path: '~/.letta',
       isolated_directory_name: 'letta',
+      skills: { directory: 'skills', form: 'links' },
+      driver_folders: ['panels-sessions', 'panels-unresolved'],
+    },
+    // Panels has no sign-in for Letta.
+    accounts: 'one',
+    access: {
+      modes: [
+        {
+          id: 'standard',
+          label: 'Standard',
+          detail: 'Asks before file changes and commands.',
+          acts: 'asks',
+        },
+        { id: 'unrestricted', label: 'Unrestricted', detail: 'No questions.', acts: 'free' },
+      ],
+      starts_with: 'standard',
     },
     launcher_environment_names: ['PLAN_LETTA_EXECUTABLE', 'OLLAMA_BASE_URL'],
     reserved_environment_prefixes: ['LETTA_'],
@@ -45,7 +61,7 @@ export const letta_driver: AgentDriver<null> = {
     sessions: {
       supportsModelSwitchInSession: false,
       requiresVerifiedResume: true,
-      fixesDangerousModeAtStart: true,
+      fixesAccessAtStart: true,
     },
     turns: {
       supportsActiveSteering: false,

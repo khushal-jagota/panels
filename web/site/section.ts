@@ -123,7 +123,6 @@ addEventListener("DOMContentLoaded", () => {
     { avatar: { character: "diver", eyes: "round" }, colour: "colour-4" },
     { avatar: { character: "officer", eyes: "skeptic" }, colour: "colour-6" },
     { avatar: { character: "ghost", eyes: "lizard" }, colour: "colour-5" },
-    { avatar: { character: "painter", eyes: "stern" }, colour: "colour-9" },
   ] as const;
   for (const look of faces)
     for (const slot of document.querySelectorAll<HTMLElement>(`[data-face="${look.avatar.character}"]`))

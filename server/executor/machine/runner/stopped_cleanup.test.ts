@@ -8,7 +8,7 @@
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -74,6 +74,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
   };
   let agent: OwnedProcess | undefined;
   let hangs = false;
+  const ends_work = vi.fn();
   let start_fails = false,
     kill_fails = false;
   let check_waits: (() => void) | undefined;
@@ -81,7 +82,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     throw new Error('Outside this fixture');
   };
   const runner = new MachineRunner({
-    machine_credential: () => null,
+    secrets: () => [],
     ...unexpected_workspaces,
     incarnation: 'inc',
     journal: stores.journal,
@@ -96,7 +97,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     native: native_fixture_options({
       paths,
       workspace_home: root,
-      native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
+      native_skill_home: () => ({ path: root, skills_directory: 'skills', skill_form: 'links' }),
       snapshot_directory: root,
       on_failure: (error) => failures.push(error),
       factory: () => () => ({
@@ -124,6 +125,7 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
           await agent!.exited;
           throw new PromptWriteFailed('the agent ended');
         },
+        end_work: ends_work,
         async stop() {
           if (kill_fails) throw new Error('EPERM');
           await agent?.stop({ grace_seconds: 0.2 });
@@ -227,11 +229,33 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
       conversation_id: 'left',
       source_child_id: 'left-child',
       source_incarnation: 'old-inc',
+      added_account: 'claude/acc_work',
     });
+    // Before that kill, the agent holds back the removal of its own account alone. Its Manager has
+    // no Ticket. A record of another computer, or one without an account, holds nothing back.
+    const with_account = join(folder, 'c'.repeat(32) + '.json');
+    const { killed: _, added_account: __, ...running } = await records.read(record_path);
+    for (const [change, holds_back] of [
+      [{ added_account: 'claude/acc_work' }, true],
+      [{ added_account: 'claude/acc_work', host: 'darwin:other' }, false],
+      [{ added_account: 'claude/acc_team' }, false],
+      [{}, false],
+    ] as const) {
+      await records.write(with_account, {
+        ...running,
+        ticket_id: '',
+        state: 'running',
+        ...change,
+      });
+      const answer = await runner.can_still_use_account('claude', 'acc_work');
+      expect(answer, JSON.stringify(change)).toBe(holds_back);
+    }
+    await rm(with_account);
     // The kill was accepted before the restart, so the Ticket is free while the process hangs.
     expect((await reconcile(folder, { runtime: supervision })).complete).toBe(true);
     await runner.refresh_worker_cleanup();
     expect(runner.cleanup_uncertainties).toEqual([]);
+    expect(await runner.can_still_use_account('claude', 'acc_work')).toBe(false);
     const repeat = async () => {
       supervision.unfinished.set(record_path, { delay: 60, due: 0 });
       await runner.repeat_open_cleanups();
@@ -270,6 +294,45 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     expect(told()[0]).toMatchObject({ payload: { child: no_start.child } });
     await vi.waitFor(() => expect(runner.native_children.retained_children()).toEqual([]), 10_000);
     start_fails = false;
+
+    // The home deletes its copy of the frame only when this result names it.
+    const start_manager = (id: string): ChildCommand => {
+      const command = start(id, '');
+      if (command.arguments.kind !== 'start') throw new Error('Expected a start');
+      command.arguments.manager_frame = 'Grow ferns.';
+      command.arguments.resolved_start.role_materials!.identity_environment_variables = [
+        ['PLAN_ACTOR', 'manager'],
+        ['PLAN_MANAGER_ID', 'm_one'],
+      ];
+      return command;
+    };
+    // Risk: a Manager with a broken file cannot start, or the home loses the only copy.
+    const manager_home = paths.manager_home('m_one');
+    await mkdir(manager_home, { recursive: true });
+    await writeFile(join(manager_home, 'CLAUDE.md'), '# Mine\n');
+    const agents_file = join(manager_home, 'AGENTS.md');
+    const breaks: [string, () => Promise<unknown>][] = [
+      ['missing-target', () => symlink('missing.md', agents_file)],
+      ['refused-write', () => mkdir(`${agents_file}.new`)],
+    ];
+    for (const [id, break_file] of breaks) {
+      await break_file();
+      const start_broken = start_manager(id);
+      const started = await run(start_broken);
+      expect(started.disposition, JSON.stringify(started)).toBe('succeeded');
+      expect(started.result, id).not.toHaveProperty('manager_frame_written');
+      expect(await readFile(join(manager_home, 'CLAUDE.md'), 'utf8')).toBe('# Mine\n');
+      await run(stop(`stop-${id}`, start_broken));
+      await rm(agents_file, { force: true });
+    }
+    await rm(`${agents_file}.new`, { recursive: true });
+    const manager = start_manager('manager');
+    expect(await run(manager)).toMatchObject({
+      disposition: 'succeeded',
+      result: { manager_frame_written: true },
+    });
+    expect(await readFile(join(manager_home, 'CLAUDE.md'), 'utf8')).toContain('Grow ferns.');
+    await run(stop('stop-manager', manager));
 
     expect((await snapshot_cleanup(paths, cleanup, { ticket_id: 't_one' })).sources).toEqual([]);
     expect(await run(recheck('before-stop'))).toMatchObject({
@@ -456,7 +519,13 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     const call = run(prompt('call', 'hangs'));
     await vi.waitFor(() => expect(hangs).toBe(true), 10_000);
     expect(alive()).toBe(true);
-    const stopped_child = await run(stop('stop-hanging', start('hangs', 't_waits')));
+    // Only this stop says that somebody ended the work, and the agent hears it.
+    expect(ends_work).not.toHaveBeenCalled();
+    const stopped_child = await run({
+      ...stop('stop-hanging', start('hangs', 't_waits')),
+      arguments: { kind: 'stop', ends_work: true },
+    });
+    expect(ends_work).toHaveBeenCalled();
     expect(alive()).toBe(false);
     expect(agent!.child.signalCode).toBe('SIGKILL');
     expect(stopped_child).toMatchObject({ disposition: 'succeeded' });

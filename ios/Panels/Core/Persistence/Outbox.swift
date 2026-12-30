@@ -5,8 +5,8 @@ import Observation
 import os
 #endif
 
-/// Every action is saved before it is sent; a message resends with the same sender message ID,
-/// which the server drops if repeated.
+/// Every action except the read point of an open chat is saved before it is sent; a message
+/// resends with the same sender message ID, which the server drops if repeated.
 @MainActor @Observable final class Outbox {
     static let shared = Outbox(store: .shared)
     let store: LocalStore
@@ -24,9 +24,10 @@ import os
             for wake in foregroundWakes.values { wake.continuation.yield(()) }
         }
     }
+    /// What the home answered for a card that is closed. The chat can hold an older row of it.
+    private(set) var closedCards: [String: ConversationBody] = [:]
     private(set) var transcriptionsInFlight: Set<String> = []
-    @ObservationIgnored private var emptyVoiceIDs: Set<String> = []
-    func takeEmptyVoice(_ id: String) -> Bool { emptyVoiceIDs.remove(id) != nil }
+    static let noSpeechNote = "No speech heard"
     @ObservationIgnored private let now: () -> Date
     private struct Backoff { let deadline: Date; let delay: TimeInterval }
     nonisolated static let initialRetryDelay: TimeInterval = 5
@@ -42,7 +43,14 @@ import os
     /// While the connection is lost these items go when the server answers one of the
     /// connection's tries. A try can hang, so they also go by themselves after the longest wait.
     @ObservationIgnored private var unreached: [String: Set<String>] = [:]
-    init(store: LocalStore, now: @escaping () -> Date = { .now }) { self.store = store; self.now = now }
+    private struct OpenRead { let owner: ConversationOwner?; let conversationID: String; let through: Int; let api: APIClient; var sent = false }
+    /// The newest read point of each open chat that is not saved yet. A lost one does no harm.
+    @ObservationIgnored private var openReads: [String: OpenRead] = [:]
+    @ObservationIgnored private var openReadTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private let openReadInterval: TimeInterval
+    init(store: LocalStore, now: @escaping () -> Date = { .now }, openReadInterval: TimeInterval = 10) {
+        self.store = store; self.now = now; self.openReadInterval = openReadInterval
+    }
 
     // MARK: Reads
 
@@ -64,7 +72,7 @@ import os
         var waiting = WaitingDecisions(kinds: (try? store.outgoing.waitingKinds(server: server)) ?? [])
         for saved in ((try? store.outgoing.allSummaries(server: server)) ?? []) where saved.state == PendingWork.State.waiting.rawValue {
             // A message to The Boss marks nothing read.
-            if saved.sentFromReview { if saved.ownerReadThroughSequence == 0 { waiting.messages += 1 } else { waiting.replies += 1 } }
+            if saved.sentFromReview { if saved.ownerReadThroughSequence == 0 && saved.finishedSequence == nil { waiting.messages += 1 } else { waiting.replies += 1 } }
             else if saved.kind == PendingWork.Kind.askAnswer.rawValue, work(server, id: saved.id)?.reviewAskWaitingSince != nil { waiting.answers += 1 }
         }
         return waiting
@@ -176,6 +184,54 @@ import os
             try $0.enqueueMarkRead(server: server, owner: owner, conversationID: conversationID, through: through)
         }
         Task { await drain(api: api) }
+    }
+    /// Each new row moves the read point of an open chat, so it goes to the home at most once in
+    /// each interval. It is saved in one write when the person leaves.
+    func readOpenChat(owner: ConversationOwner?, conversationID: String, through: Int, api: APIClient) {
+        let key = LocalStore.key(LocalStore.server(api.baseURL), "open-read", conversationID)
+        guard through > openReads[key]?.through ?? 0 else { return }
+        openReads[key] = OpenRead(owner: owner, conversationID: conversationID, through: through, api: api)
+        guard openReadTasks[key] == nil else { return }
+        openReadTasks[key] = Task {
+            while let read = openReads[key], !read.sent {
+                let sent = await sendOpenRead(read)
+                guard !Task.isCancelled else { return }
+                if openReads[key]?.through == read.through {
+                    if sent { openReads[key]?.sent = true } else { openReads[key] = nil }
+                }
+                do { try await Task.sleep(for: .seconds(openReadInterval)) } catch { return }
+            }
+            openReadTasks[key] = nil
+        }
+    }
+    /// The outbox takes a read point that the home did not get.
+    private func sendOpenRead(_ read: OpenRead) async -> Bool {
+        let api = read.api
+        do {
+            guard networkAvailable, SettingsServerAddress.latest(api.baseURL) == api.baseURL,
+                  !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate else { throw URLError(.notConnectedToInternet) }
+            _ = try await api.markConversationRead(read.conversationID, through: read.through)
+            return true
+        } catch {
+            guard !Task.isCancelled else { return false }
+            try? await enqueueMarkRead(owner: read.owner, conversationID: read.conversationID, through: read.through, api: api)
+            return false
+        }
+    }
+    /// The person left the chat or the app. Review must know at once what they read.
+    func saveOpenReads() async {
+        for task in openReadTasks.values { task.cancel() }
+        let reads = openReads.values
+        openReadTasks = [:]; openReads = [:]
+        for read in reads {
+            if read.sent {
+                try? await store.writeOutgoing(server: LocalStore.server(read.api.baseURL)) {
+                    try $0.saveSentRead(server: LocalStore.server(read.api.baseURL), owner: read.owner, conversationID: read.conversationID, through: read.through)
+                }
+            } else {
+                try? await enqueueMarkRead(owner: read.owner, conversationID: read.conversationID, through: read.through, api: read.api)
+            }
+        }
     }
     @discardableResult
     func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil,
@@ -327,6 +383,7 @@ import os
         case ("uncertain", _), ("discarded", nil):
             try await store.writeOutgoing(server: server) {
                 try $0.finishReplyResult(server: server, id: id, uncertain: result.outcome == "uncertain")
+                if result.outcome == "discarded" { try $0.reopenPage(server: server, id: id) }
             }
         case ("delivered", _):
             try await store.writeOutgoing(server: server) { try $0.confirmDelivered(server: server, ids: [id]) }
@@ -385,7 +442,7 @@ import os
     // MARK: Retry by tap
 
     @discardableResult
-    func retry(_ id: String, api: APIClient, content: [ConversationSend.Piece]? = nil,
+    func retry(_ id: String, api: APIClient, content: [ConversationSend.Piece]? = nil, pages: [AnsweredPage]? = nil,
                imageWorkStarted: @escaping @Sendable () -> Void = {}) async -> String? {
         let server = LocalStore.server(api.baseURL)
         guard let work = work(server, id: id) else { return nil }
@@ -415,13 +472,15 @@ import os
                 guard try store.outgoing.summary(server: server, id: id) == original else { return nil }
             }
             let nextID = UUID().uuidString
+            if let pages { message.answeredPages = pages }
             let next = ConversationSend(conversationId: message.conversationId, content: replacementContent, mode: message.mode,
-                backendKey: message.backendKey, model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
-                senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence)
+                backendKey: message.backendKey, accountId: message.accountId, model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
+                senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence,
+                ownerFinishedSequences: message.ownerFinishedSequences, answersPage: message.answersPage, answersPages: message.answersPages)
             let replacement = PendingWork(id: nextID, created: .now, kind: .message, owner: work.owner, message: next, draftID: work.draftID,
                 priorMessageIDs: (work.priorMessageIDs ?? []) + [id],
                 refusedConversationID: original?.conversationID ?? work.refusedConversationID,
-                notificationName: work.notificationName)
+                finishedSequence: work.finishedSequence, notificationName: work.notificationName)
             var capturedDraft: OutgoingStore.DraftCapture?
             if let recovery = work.rejectedPhotoDraft {
                 let capture = try store.outgoing.captureDraft(server: server, id: recovery.id)
@@ -694,12 +753,20 @@ import os
                     try await store.writeOutgoing(server: server) { [delivery] in try $0.saveVideoDelivery(delivery, server: server, id: work.id) }
                 }
                 message = ConversationSend(conversationId: message.conversationId, content: content,
-                    senderLabel: message.senderLabel, mode: message.mode, backendKey: message.backendKey,
+                    senderLabel: message.senderLabel, mode: message.mode, backendKey: message.backendKey, accountId: message.accountId,
                     model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
                     senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
-                    ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)
+                    ownerReadThroughSequence: message.ownerReadThroughSequence, ownerFinishedSequences: message.ownerFinishedSequences, reconcilesSequence: message.reconcilesSequence,
+                    answersPage: message.answersPage, answersPages: message.answersPages)
             }
             try await store.writeOutgoing(server: server) { [refusedSequence] in try $0.beginAttempt(server: server, id: work.id, refusedSequence: refusedSequence) }
+            // In storage a read boundary also identifies a Review draft. A chat answer
+            // needs the zero boundary only on the wire, so it leaves unrelated cards open.
+            if let finished = message.ownerFinishedSequences {
+                message.ownerReadThroughSequence = 0
+                if finished.isEmpty { message.ownerFinishedSequences = nil }
+            }
+            if let sequence = work.finishedSequence { message.ownerFinishedSequences = [sequence] }
             message.notificationName = work.notificationName
             let result = try await api.sendConversation(owner, message: message)
             // A refused first message leaves no conversation behind, so later messages keep
@@ -774,12 +841,14 @@ import os
             let transcript = try await api.transcribeReviewAudio(audio)
             // The local transaction prevents a late duplicate response from appending twice.
             guard self.work(server, id: work.id) != nil else { return }
+            guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                await settleFailure(.refused(Self.noSpeechNote), id: work.id, server: server)
+                return
+            }
             // Save the draft and update every open box in one main-thread step, before the next key press.
             let updated = try store.outgoing.finishVoice(server: server, id: work.id, transcript: transcript)
             if let updated {
                 store.notifyDraftChanged(server: server, id: updated.draftID, text: updated.text)
-            } else if transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                emptyVoiceIDs.insert(work.id)
             }
             if (try? store.outgoing.audioIsUnowned(file)) == true { try? FileManager.default.removeItem(at: LocalStore.directory.appendingPathComponent(file)) }
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileReadCorruptFile {
@@ -799,7 +868,7 @@ import os
         guard let conversationID = work.readConversationID, let through = work.readThroughSequence else { return }
         do {
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
-            _ = try await api.markConversationRead(conversationID, through: through)
+            _ = try await api.markConversationRead(conversationID, through: through, finished: work.finishedSequence)
             try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
         } catch is OutgoingStore.StoreError {
         } catch { await settleFailure(Self.classify(error), id: work.id, server: server) }
@@ -811,6 +880,15 @@ import os
         guard let answer = work.askAnswer else { return }
         let pieces = answer.questions.flatMap { $0.attachments ?? [] }
         do {
+            // The home settles a card once and answers a repeat with the present state.
+            if case .connection(let card, let choice) = answer.request {
+                try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
+                let now = try await api.answerConnectionCard(card, answer: choice)
+                if now.state != "pending" { closedCards[card] = now }
+                if now.took(choice) { try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) } }
+                else { await settleFailure(.refused("Your answer came too late, so it did not count. This request is closed: \(now.words?.settled ?? "The result is not known.")"), id: work.id, server: server) }
+                return
+            }
             if row.attempted, try await api.askAnswerReceipt(conversationID: answer.conversationID, operationID: work.id) != nil {
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent) }
                 return
@@ -888,6 +966,8 @@ import os
         switch answer.request {
         case .permission: return status.pendingPermission != nil
         case .userInput, .decline: return status.pendingUserInput != nil
+        // The home answers a card with its present state, so nobody asks this about one.
+        case .connection: return true
         }
     }
 
@@ -950,7 +1030,7 @@ import os
                 note: "Not sent. Update the server before you approve or send back.") }
         } catch let error as APIError where [401, 403].contains(error.status) {
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
-                note: "Not sent. Sign in or check your access to this Worker, then review again.") }
+                note: "Not sent. Sign in or check your access to this task, then review again.") }
         } catch let error as APIError where Self.isRefusal(error) {
             let note = error.meansTicketDeleted ? ReturnedDecision.deleted : Undelivered.note("Not sent", error.message)
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: note) }

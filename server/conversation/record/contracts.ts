@@ -35,6 +35,7 @@ export class ConversationRecordNamesNoModel extends BackendSpawnFailed {}
 export interface ConversationRecordValues {
   readonly conversation_id: string;
   readonly backend_key: BackendInstanceId;
+  readonly account_id: string;
   readonly model: string | null;
   readonly reasoning_effort: string | null;
   readonly workspace_folder: string;
@@ -56,6 +57,7 @@ export interface ConversationRecordValues {
 export class ConversationRecord implements ConversationRecordValues {
   declare readonly conversation_id: string;
   declare readonly backend_key: BackendInstanceId;
+  declare readonly account_id: string;
   declare readonly model: string | null;
   declare readonly reasoning_effort: string | null;
   declare readonly workspace_folder: string;
@@ -90,6 +92,7 @@ export class ConversationRecord implements ConversationRecordValues {
     return new ResolvedConversationStart({
       conversation_id: this.conversation_id,
       backend_key: this.backend_key,
+      account_id: this.account_id,
       model: this.model,
       reasoning_effort: this.reasoning_effort,
       role_materials: bind_conversation_origin(role_materials, this.conversation_id),
@@ -406,6 +409,7 @@ export interface ConversationRecordStore {
   advance_owner_read_through_sequence(
     conversation_id: string,
     through_sequence: number,
+    finished_sequences?: readonly number[],
   ): ConversationRecord | null;
   idle_compaction_refusal(conversation_id: string): string | null;
   open_turn_holds_only_memory_notices(conversation_id: string): boolean;

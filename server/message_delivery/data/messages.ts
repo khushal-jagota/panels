@@ -27,6 +27,7 @@ import {
 } from '../../conversation/contracts.ts';
 import type { ConversationEventPayload } from '../../conversation/events.ts';
 import { delivery_fate_json } from '../../conversation/http.ts';
+import { drop_page_answers, pages_answered_by } from '../../conversation/message_pages/data.ts';
 import { is_task_notice } from '../../conversation/logic/held_line.ts';
 import {
   message_content_from_stored,
@@ -49,6 +50,7 @@ import {
   recipient_keeps_notices,
   recipient_lifecycle,
   require_recipient_available,
+  waits_for_restore,
 } from './lifecycles.ts';
 
 type Database = Pick<FullDatabase, 'read' | 'write'>;
@@ -125,6 +127,13 @@ export function read_queue(sql: ReadSql, conversation_id: string): readonly Mess
     )
     .map((row) => decode_message(sql, conversation_id, row.payload));
 }
+/** The queue that the runtime works on. The messages of an archived agent are no work until a restore. */
+export function read_open_queue(sql: ReadSql, conversation_id: string): readonly Message[] {
+  const queue = read_queue(sql, conversation_id);
+  return queue.length && waits_for_restore(sql, conversation_recipient(sql, conversation_id))
+    ? []
+    : queue;
+}
 export function open_message_ids(sql: ReadSql, conversation_id: string): string[] {
   return sql
     .all<{ message_id: string }>(
@@ -157,6 +166,23 @@ export function conversations_with_queues(sql: ReadSql): string[] {
       "SELECT DISTINCT conversation_id FROM messages WHERE state='waiting' AND queue_order IS NOT NULL",
     )
     .map((row) => row.conversation_id);
+}
+/** With the messages in no queue, and with a steer that the machine can still answer for. */
+export function conversations_with_unsettled_messages(sql: ReadSql): string[] {
+  return sql
+    .all<{ conversation_id: string }>(
+      "SELECT DISTINCT conversation_id FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain')",
+    )
+    .map((row) => row.conversation_id);
+}
+/** Without the messages that wait for a person, because a Stop before them has no proof, or for a restore. */
+export function conversations_with_messages_to_deliver(sql: ReadSql): string[] {
+  return sql
+    .all<{ conversation_id: string }>(
+      "SELECT DISTINCT conversation_id FROM messages WHERE conversation_id IS NOT NULL AND state='waiting' AND queue_order IS NOT NULL AND json_extract(payload,'$.stop_unconfirmed') IS NULL",
+    )
+    .map((row) => row.conversation_id)
+    .filter((id) => !waits_for_restore(sql, conversation_recipient(sql, id)));
 }
 /** Accepted messages that are in no queue: they wait for their first try, or go out now. */
 export function accepted_unplaced_messages(
@@ -297,8 +323,8 @@ export function return_stopped_opener(tx: TransactionSql, conversation_id: strin
   );
 }
 /**
- * A move raises the generation of its agent before it stops it. The messages that wait stay for
- * this conversation until the new machine is recorded.
+ * A move raises the generation of its agent before it stops it, and an archive after that. The
+ * messages that wait stay for this conversation until the new machine is recorded, or a restore.
  */
 export function keep_waiting_messages(
   tx: TransactionSql,
@@ -754,6 +780,16 @@ function tell_of_outcome(
     (state === 'refused' || state === 'discarded')
   ) {
     tell_the_sender_it_failed(tx, before, state, reason, now);
+    if (before.sender_kind === 'owner') {
+      // The page is open again, and only the message can still say what it answered.
+      const pages = state === 'refused' ? pages_answered_by(tx, message_id, before.outcome) : [];
+      if (pages.length)
+        tx.run(
+          "UPDATE messages SET outcome=json_set(outcome,'$.answers_pages',json(?)) WHERE message_order=?",
+          [JSON.stringify(pages), before.message_order],
+        );
+      drop_page_answers(tx, message_id);
+    }
     // A message that the User withdrew has no reason.
     if (state === 'refused' || reason !== null) push_refused_reply(tx, before.message_order);
   }

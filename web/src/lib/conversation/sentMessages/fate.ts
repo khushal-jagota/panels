@@ -29,7 +29,7 @@ export type SentMessageFate =
   | { kind: "delivered" }
   /** Not sent. `local` is a refusal this browser made, such as a failed upload. `rowOnly`: a row
    *  says it, and home did not yet say whether the row's conversation stays. */
-  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; savedSessionMissing?: boolean; attachmentNotSupported?: boolean; code?: RefusalCode; rowOnly?: true }
+  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; savedSessionMissing?: boolean; attachmentNotSupported?: boolean; pageAnswered?: boolean; code?: RefusalCode; rowOnly?: true }
   | { kind: "uncertain" };
 
 export type SentMessage = {
@@ -152,10 +152,10 @@ export function refusedByHome(message: SentMessage): boolean {
   return message.fate.kind === "refused" && !message.fate.local;
 }
 
-/** Refused because the conversation lost its saved session, or because the agent cannot read an
- *  attachment. Neither offers Try again. */
+/** Refused because the conversation lost its saved session, because the agent cannot read an
+ *  attachment, or because the page has its answer. None offers Try again. */
 export function cannotGoAgain(message: SentMessage): boolean {
-  return message.fate.kind === "refused" && (message.fate.savedSessionMissing === true || message.fate.attachmentNotSupported === true);
+  return message.fate.kind === "refused" && (message.fate.savedSessionMissing === true || message.fate.attachmentNotSupported === true || message.fate.pageAnswered === true);
 }
 
 export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): SentMessageFate | null {
@@ -170,7 +170,8 @@ export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): Sen
     case "suppressed": if (laterRead) return null;
     // falls through
     case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED, ...(answer.fate === "refused" && answer.saved_session_missing ? { savedSessionMissing: true } : {}),
-      ...(answer.fate === "refused" && answer.refusal_reason === "attachment_not_supported" ? { attachmentNotSupported: true } : {}) };
+      ...(answer.fate === "refused" && answer.refusal_reason === "attachment_not_supported" ? { attachmentNotSupported: true } : {}),
+      ...(answer.fate === "refused" && answer.refusal_reason === "page_answered" ? { pageAnswered: true } : {}) };
   }
 }
 

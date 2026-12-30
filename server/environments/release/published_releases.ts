@@ -1,10 +1,15 @@
 /**
  * The one server check that trusts and chooses a published release. `scripts/panels_install.py`
- * and `desktop/src/this_mac/release.ts` cannot import it. `testing/published_releases.json` holds
+ * and `desktop/src/this_computer/release.ts` cannot import it. `testing/published_releases.json` holds
  * the cases that all of them must answer alike.
  */
 import { is_record } from '../../core/records.ts';
-import { TRUSTED_RELEASE_WORKFLOW, UntrustedRelease } from './source.ts';
+import {
+  PREVIOUS_RELEASE_REPOSITORY,
+  RELEASE_REPOSITORY,
+  TRUSTED_RELEASE_WORKFLOW,
+  UntrustedRelease,
+} from './source.ts';
 
 type Json = Record<string, unknown>;
 export interface ReleasePackage {
@@ -84,11 +89,29 @@ function refuse(release: Json, reason: string): never {
 function require_trusted_identity(release: Json, payload: Json, repository: string): void {
   const source = is_record(payload.source_run) ? payload.source_run : {};
   const manifest = is_record(payload.manifest) ? payload.manifest : {};
-  const { source_sha: sha, run_id, run_attempt } = source;
+  const { source_sha: sha, run_id, run_attempt, repository: recorded } = source;
+  const publisher = payload.publishing_run;
+  // Old receipts keep the name at publication. Only the numbered list can establish a current name.
+  const current =
+    repository === RELEASE_REPOSITORY
+      ? typeof release.html_url === 'string' &&
+        /^https:\/\/github\.com\/([a-zA-Z0-9-]+\/(?!\.{1,2}(?:\/|$))[\w.-]+)\/releases\/tag\//.exec(
+          release.html_url,
+        )?.[1]
+      : repository;
   if (
-    source.repository !== repository ||
+    !current ||
+    (repository === RELEASE_REPOSITORY &&
+      release.html_url !== `https://github.com/${current}/releases/tag/${release.tag_name}`) ||
+    (recorded !== current &&
+      recorded !== repository &&
+      !(repository === RELEASE_REPOSITORY && recorded === PREVIOUS_RELEASE_REPOSITORY)) ||
+    (publisher !== undefined &&
+      (!is_record(publisher) ||
+        publisher.repository !== recorded ||
+        publisher.workflow_ref !== source.workflow_ref)) ||
     source.workflow_path !== TRUSTED_RELEASE_WORKFLOW ||
-    source.workflow_ref !== `${repository}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main` ||
+    source.workflow_ref !== `${recorded}/${TRUSTED_RELEASE_WORKFLOW}@refs/heads/main` ||
     source.ref !== 'refs/heads/main' ||
     source.event !== 'push' ||
     !text(sha, SHA) ||

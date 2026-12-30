@@ -205,9 +205,9 @@
         data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
         <button type="button" class="card-button" disabled={!action || !(phase === "rest" || (done && card.done?.action))}
           aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
-          {#if card.picture}
+          {#if card.picture || card.pictureAddress}
             {#key card.picture}
-              <span class={slim ? "tile" : "scene"} style:background-image={`url(${pictureUrl(card.picture)})`}></span>
+              <span class={slim ? "tile" : "scene"} style:background-image={`url(${card.pictureAddress ?? pictureUrl(card.picture!)})`}></span>
             {/key}
           {/if}
           {#if card.done?.picture}
@@ -223,7 +223,7 @@
           {#if !slim}{@render pill()}{/if}
           {#if phase === "running" && card.kind === "version"}<span class="track"></span>{/if}
         </button>
-        {#if card.close || (isStep(card) && !done)}
+        {#if card.close || (isStep(card) && !done && !(card.kind === "offer" && phase === "running"))}
           <button type="button" class="dismiss" aria-label={`Dismiss ${copy.title}`} onclick={card.close ?? (() => ondismiss(card))}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
           </button>
@@ -326,6 +326,8 @@
   :is([data-phase="done"], [data-phase="sending"]) .scene:has(+ .scene-done) { opacity: 0; }
   /* The computer stands far left in this scene. It moves right, and the wall fades in beside it. */
   [data-picture="update"] .scene { right: -44px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+  /* The approved card shows more of the desk than the others. */
+  [data-picture="self-improving"] .scene { background-position: right 70%; }
   [data-phase="done"] .card-action svg { color: var(--tick); }
   [data-size="large"] .card-button { height: 196px; }
   [data-size="large"] .title { -webkit-line-clamp: 4; line-clamp: 4; font-size: 21px; line-height: 1.05; }
@@ -356,6 +358,8 @@
   @container (max-width: 260px) {
     .card-button { --copy-width: 132px; }
     .scene { right: -28px; mask-image: linear-gradient(90deg, transparent, black 35%); }
+    /* The bow is at the right edge of these two. */
+    :is([data-picture="wrap"], [data-picture="wrapped"]) .scene { right: 0; }
     [data-size="large"] .title { font-size: 18px; line-height: 1.08; }
     [data-size="large"] .line { font-size: 12px; }
     [data-size="slim"] .card-button { gap: 6px; padding-right: 28px; }
@@ -363,6 +367,12 @@
     [data-size="slim"] .card-action { white-space: normal; font-size: 12px; line-height: 13px; }
     [data-phase="done"] .card-button { padding-right: 8px; }
     [data-size="slim"] .line { line-height: 13px; }
+  }
+  /* The sidebar of a small phone with the largest text. The words need the room of the picture. */
+  @container (max-width: 180px) {
+    .tile { display: none; }
+    [data-size="slim"] .card-button { padding-left: 14px; }
+    [data-size="medium"] .line { display: none; }
   }
   @media (hover: hover) {
     .card-button:enabled:hover .card-action { transform: translateX(3px); }

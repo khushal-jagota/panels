@@ -44,6 +44,16 @@ export function receive_command_result(
   const ticket = read_ticket(tx, result.ticket_id);
   const { command, structure, after_fail } = stage_definition(ticket.workflow, ticket.stage);
   const links = run_record_links(ticket.id, result.run_record);
+  // The stop came from the archive. A command that must not act twice waits for a person.
+  if (
+    result.ending === 'stopped' &&
+    ticket.manager_archived_at !== null &&
+    command!.safe_to_rerun
+  ) {
+    const reason = 'its Manager was archived, and the Worker with it';
+    step_attempts.command_interrupted(tx, attempt_id, reason, now, { in_a_row: false });
+    return;
+  }
   let judged = judge_command_run(result, command!, links);
   if (judged.kind === 'passed' && structure && result.output_too_large)
     judged = {

@@ -170,6 +170,11 @@ extension APIClient {
 
     func load(item: ReviewItem, api: APIClient, viewFreshAt: Date?, now: Date = .now) async {
         guard let id = item.conversationId, !loading else { return }
+        if let ask = item.pendingAsk, item.cardIdentity != nil || ask.pendingPermissionAsk?.connection != nil, let owner = item.owner {
+            waitingSince = item.waitingSince
+            loadConnection(ask, id: id, owner: owner, api: api)
+            return
+        }
         dropStaleWindowAsk(now: now)
         owner = item.owner
         conversationID = id
@@ -177,7 +182,7 @@ extension APIClient {
         waitingSince = item.waitingSince
         for editor in editors.values { editor.reloadDraft() }
         restoreChoices()
-        if state == nil, let saved = api.savedReviewAsk(id) { accept(saved.value, knownAt: saved.saved, api: api) }
+        if state == nil, let saved = api.savedReviewAsk(id), item.requestID == nil || saved.value.askIdentity == item.requestID { accept(saved.value, knownAt: saved.saved, api: api) }
         // The view's ask stands in only when there is no read or the read predates the ask; a
         // later read already knows.
         if let windowAsk = item.pendingAsk, windowAsk.askIdentity != state?.askIdentity,
@@ -191,6 +196,12 @@ extension APIClient {
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
+            if let request = item.requestID, read.askIdentity != request {
+                // A conversation read can name a different request on this page.
+                // Offer the conversation if this card has no body of its own.
+                if state == nil { loaded = true; error = nil }
+                return
+            }
             error = nil; readLost = false
             // The question that is on screen ended. It stays, and it takes no answer.
             if confirmed, state?.waiting == true, !read.waiting { state?.isRunning = false; return }
@@ -200,6 +211,14 @@ extension APIClient {
             guard !Task.isCancelled else { return }
             if state == nil { showReadFailure(error) }
         }
+    }
+    /// The card has all that the ask needs, and it outlives its turn.
+    func loadConnection(_ ask: ReviewAskState, id: String, owner: ConversationOwner, api: APIClient) {
+        self.owner = owner
+        conversationID = id
+        server = LocalStore.server(api.baseURL)
+        error = nil; readLost = false
+        accept(ask, knownAt: .now, api: api)
     }
     private func showReadFailure(_ error: any Error) {
         let failure = ServerReadFailure(error)
@@ -333,7 +352,9 @@ extension APIClient {
         guard !dropStaleWindowAsk(now: now), available, let ask = permission, ask.askId == askID,
               ask.options.contains(option), let id = conversationID else { return false }
         let question = AskAnswer.Question(id: ask.askId, prompt: ask.title, answers: [option.optionId], labels: [option.label])
-        return enqueue(AskAnswer(conversationID: id, request: .permission(askID: ask.askId, optionID: option.optionId), questions: [question]), api: api)
+        let request: AskAnswer.Request = ask.connection == nil ? .permission(askID: ask.askId, optionID: option.optionId)
+            : .connection(cardID: ask.askId, answer: option.optionId)
+        return enqueue(AskAnswer(conversationID: id, request: request, questions: [question]), api: api)
     }
 
     private func enqueue(_ answer: AskAnswer, api: APIClient) -> Bool {

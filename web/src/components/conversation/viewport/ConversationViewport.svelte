@@ -4,6 +4,7 @@
    * Layout preserves the newest line or a held target without travel. Only actual
    * arriving stream text funds line travel, so a relayout cannot replay a backlog.
    */
+  import type { CloudStatusLine } from "../../../lib/cloud/words";
   import { flushSync, onMount, tick, untrack, setContext, type Snippet } from "svelte";
   import type { ConversationJump } from "./viewportConfiguration";
   import ProjectedTranscript from '../view/ProjectedTranscript.svelte';
@@ -44,6 +45,7 @@
     models,
     ownSenderLabel,
     activityUncertain = false,
+    cloudLine = null,
     destinationName,
     conversationState,
     emptyState,
@@ -68,6 +70,7 @@
     models: readonly BackendModel[];
     ownSenderLabel: string | null;
     activityUncertain?: boolean;
+    cloudLine?: CloudStatusLine | null;
     destinationName?: string;
     conversationState: ConversationState | null;
     emptyState?: Snippet;
@@ -446,6 +449,8 @@
       if (threadElement) place(threadElement);
     }
     if (threadElement) controller.startGesture(direction, threadElement.scrollTop);
+    if (direction !== 'down') reader?.readOn('older');
+    if (direction !== 'up') reader?.readOn('newer');
   }
   // Each line ends on the first frame at or after its due time. A following line starts at the
   // due time, or every late frame adds up.
@@ -758,7 +763,9 @@
    */
   function measureScrollbarGutter(thread: HTMLDivElement): void {
     const gutter = `${Math.max(0, thread.offsetWidth - thread.clientWidth)}px`;
-    if (thread.style.getPropertyValue("--cv-scrollbar-gutter") !== gutter) thread.style.setProperty("--cv-scrollbar-gutter", gutter);
+    // On the shell, because the two edge fades need it too.
+    const shell = thread.parentElement!;
+    if (shell.style.getPropertyValue("--cv-scrollbar-gutter") !== gutter) shell.style.setProperty("--cv-scrollbar-gutter", gutter);
   }
 
   function landTheOpen(thread: HTMLDivElement): void {
@@ -1248,7 +1255,7 @@
   });
 </script>
 
-<div class="chat-thread-shell">
+<div class="chat-thread-shell" data-at-top={atTheTop ? "true" : "false"} data-more-below={newestLineBelowTheView || newerHistory ? "true" : "false"}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="chat-thread"
@@ -1277,15 +1284,13 @@
       else if (["ArrowDown", "PageDown", "End"].includes(event.key)) beginNavigation('down');
       else if (event.key === " ") beginNavigation(event.shiftKey ? 'up' : 'down');
     }}
-    data-at-top={atTheTop ? "true" : "false"}
-    data-more-below={newestLineBelowTheView || newerHistory ? "true" : "false"}
   >
     <div class="chat-thread-content" data-conversation-content bind:this={contentElement}>
     {#if emptyState && rows.length === 0 && outgoingMessages.length === 0}
       {@render emptyState()}
     {/if}
     {#key reader === null}
-      <ProjectedTranscript {initialRows} {controller} {activityUncertain} {destinationName} reader={reader ?? unopenedReader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {onStopDrawingMessage} {onSendAgain}/>
+      <ProjectedTranscript {initialRows} {controller} {activityUncertain} {cloudLine} {destinationName} reader={reader ?? unopenedReader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {onStopDrawingMessage} {onSendAgain}/>
     {/key}
     </div>
     {#if reservedSpacePixels > 0}
@@ -1302,29 +1307,33 @@
 </div>
 
 <style>
+  /* An open card reaches one step past the text, and its line stands outside of it. On the right,
+     the gutter of the scrollbar can already give the room for that line. */
+  .chat-thread-shell { --thread-end: max(var(--cv-s2), var(--cv-s3) - var(--cv-scrollbar-gutter, 0px)); }
   .chat-thread {
-    margin-inline: calc(-1 * var(--cv-s2)) calc(-1 * (var(--cv-s2) + var(--cv-scrollbar-gutter, 0px)));
-    padding-inline: var(--cv-s2);
+    margin-inline: calc(-1 * var(--cv-s3)) calc(-1 * (var(--thread-end) + var(--cv-scrollbar-gutter, 0px)));
+    padding-inline: var(--cv-s3) var(--thread-end);
   }
   /* The gutter keeps its final width throughout. Reveal a thumb only at its real size. */
   @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
     .chat-thread[data-initial-rows] { scrollbar-color: transparent transparent; }
   }
   /* Fade just the edges over the canvas. A full-thread mask recomposites the
-     whole transcript on every frame of a 12px spinner. */
+     whole transcript on every frame of a 12px spinner, and a :has() here
+     restyles the thread for every streamed word. */
   .chat-thread-shell::before, .chat-thread-shell::after {
     position: absolute;
-    inset-inline: calc(-1 * var(--cv-s2));
+    inset-inline: calc(-1 * var(--cv-s3)) calc(-1 * var(--thread-end));
     z-index: 1;
     pointer-events: none;
   }
-  .chat-thread-shell:has(> .chat-thread[data-at-top="false"])::before {
+  .chat-thread-shell[data-at-top="false"]::before {
     content: "";
     top: 0;
     height: clamp(0px, 40% - 24px, 40px);
     background: linear-gradient(to bottom, var(--cv-canvas), color-mix(in srgb, var(--cv-canvas) 65%, transparent) 40%, transparent);
   }
-  .chat-thread-shell:has(> .chat-thread[data-more-below="true"])::after {
+  .chat-thread-shell[data-more-below="true"]::after {
     content: "";
     bottom: 0;
     height: 16px;

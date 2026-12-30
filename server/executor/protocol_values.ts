@@ -81,6 +81,7 @@ function mailbox_admission(command: MailboxCommand): boolean {
       command.work_move_request,
       command.preview_request,
       command.ticket_code_request,
+      command.mac_sources_request,
       command.command_run_request,
       command.command_run_stop_request,
     ].filter((value) => value != null).length !== 1
@@ -98,6 +99,8 @@ const ajv = new Ajv2020({
   useDefaults: true,
   removeAdditional: false,
   discriminator: true,
+  // Ajv compiles the whole JSON Schema dialect to check a schema. testing/wire_schema.ts checks this one.
+  validateSchema: false,
 });
 ajv.addKeyword({
   keyword: 'executorCommand',

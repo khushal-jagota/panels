@@ -16,7 +16,10 @@
    * is still inside that first word the eligible catalog entries are offered under it.
    * Choosing one inserts its exact text. The message still goes as ordinary text.
    */
-  import { onMount, tick, type Snippet } from "svelte";
+  import ReplyTiles from "../ReplyTiles.svelte";
+  import { replyAnswers, shownAnswers } from "../../lib/replyAnswers.svelte";
+  import { noteWithAnswers } from "../../lib/htmlAnswers";
+  import { setContext, onMount, tick, type Snippet } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
@@ -48,7 +51,9 @@
     type ComposerSendAttempt
   } from "./composer/draftTransaction";
   import { untrack } from "svelte";
+  import { recoverChatDraft } from "../../lib/review/lateDrafts";
   import { textDraft } from "../../lib/conversation/composerDraft";
+  import { startedFromSaved } from "../../lib/phone/savedStart";
   import {
     applyComposerRunSelectionIntent,
     composerPlaceholderFor,
@@ -85,6 +90,9 @@
     sentMessages = null,
     preparePlacement,
     backendKey = null,
+    accountId = null,
+    runsOnFirstAccount = false,
+    onSaveAccount,
     conversationExists = false,
     running = false,
     animateAskEntrance = false,
@@ -134,6 +142,9 @@
     /** A valid message left the draft. Opens a closed conversation before any upload settles. */
     preparePlacement?: (messageId: string) => () => void;
     backendKey?: ConversationBackendKey | null;
+    accountId?: string | null;
+    runsOnFirstAccount?: boolean;
+    onSaveAccount?: (accountId: string) => void;
     /** Whether there is a conversation yet. It is what fixes the backend: one that exists
      *  has a live process behind it and cannot be moved to another. */
     conversationExists?: boolean;
@@ -257,6 +268,12 @@
   let attachments = $derived(pendingUploads);
   $effect(() => {
     const key = draftKey;
+    void recoverChatDraft(key).catch(error => {
+      if (!destroyed && key === draftKey) intakeError = error.message;
+    });
+  });
+  $effect(() => {
+    const key = draftKey;
     const target = destination;
     const id = key === "owner:chief" ? key : conversationId;
     untrack(() => {
@@ -302,6 +319,10 @@
   // Only an answer waits for its files. A follow-up's file still on its way holds no listed answer.
   let questionUploadBusy = $derived(userInput !== null && questionTakesOwnAnswer && pendingUploads.some((attachment) => attachment.phase !== "ready"));
   let questionForbidsAttachments = $derived(userInput !== null && !questionTakesOwnAnswer);
+
+  /** The question under which the person tried to add a file that it cannot take. */
+  let filesRefusedBy = $state<string | null>(null);
+  let shownQuestion = $derived(userInput === null ? null : `${userInput.requestId}:${activeQuestionId}`);
 
   function listedAnswersOnly(questions: readonly UserInputQuestion[], questionId: string | null): boolean {
     return questions.find(each => each.question_id === questionId)?.allow_other === false;
@@ -374,10 +395,16 @@
     try { return await onDeclineUserInput?.() === true; } finally { declining = false; }
   }
   const drivers = createQuery(() => queries.drivers());
+  const accounts = createQuery(() => queries.agentAccounts());
+  const answers = $derived(replyAnswers(userInput ? null : conversationId));
+  setContext(shownAnswers, () => answers.text);
   let runControlsInput = $derived<ComposerRunControlsInput>({
     selection: runSelection,
     readError,
     backendKey,
+    accountId,
+    runsOnFirstAccount,
+    removedAccounts: accounts.data?.removed_accounts,
     conversationExists,
     running,
     current,
@@ -388,14 +415,15 @@
     startsOnModel,
     startsOnReasoningEffort,
     inputDisabled: inputDisabled || questionUploadBusy,
-    hasSendableContent: sendAvailable && (text.trim() !== "" || pendingUploads.length > 0),
+    hasSendableContent: sendAvailable && !answers.waits && (text.trim() !== "" || pendingUploads.length > 0 || !!answers.text),
     sendsInFlight: saving ? 1 : 0,
     deliveryMode,
     supportsSteer,
     askWaiting
   });
   let runControlsView = $derived(resolveComposerRunControls(runControlsInput));
-  let shownPlaceholder = $derived(composerPlaceholderFor(askWaiting));
+  let shownPlaceholder = $derived(composerPlaceholderFor(askWaiting, userInput !== null
+    && listedAnswersOnly(userInput.questions, activeQuestionId ?? userInput.questions[0]?.question_id ?? null)));
   $effect(() => {
     const selection = runControlsView.carriedRunSelection;
     if (onPreviewRunSelection) untrack(() => onPreviewRunSelection?.(selection));
@@ -462,6 +490,7 @@
     if (one === null || other === null) return one === other;
     return (
       one.backendKey === other.backendKey
+      && one.accountId === other.accountId
       && one.model === other.model
       && one.reasoningEffort === other.reasoningEffort
     );
@@ -510,8 +539,9 @@
   }
 
   async function send(): Promise<void> {
+    const approved = answers;
     await intakeTail;
-    if (questionUploadBusy) return;
+    if (approved.waits || approved.text !== answers.text || questionUploadBusy) return;
     if (userInput !== null && questionPanel !== null) {
       if (questionTakesOwnAnswer && (text.trim() || questionAttachments.length)) {
         questionPanel.answerWith(text, questionAttachments);
@@ -522,7 +552,7 @@
     }
     if (!sendAvailable || savingText) return;
     const trimmed = text.trim();
-    if ((!trimmed && pendingUploads.length === 0) || inputDisabled) return;
+    if ((!trimmed && !approved.text && pendingUploads.length === 0) || inputDisabled) return;
     const mode = runControlsView.deliveryMode;
     const attempt = beginComposerSend(currentComposerDraft(), runControlsView.carriedRunSelection);
     const uploads = [...(attempt.draftBeforeSend.pendingUploads ?? [])];
@@ -531,7 +561,7 @@
       messageId: mintSentMessageId(sentAtUnixMilliseconds), expectedConversationId: conversationId,
       destination: uploadDestination ? { ...uploadDestination } : undefined,
       ...restoredSendContext, queueWhilePending: mode === "queue" && running,
-      sentAtUnixMilliseconds, uploads, attempt
+      sentAtUnixMilliseconds, uploads, attempt, answers: approved.request
     };
     const key = draftKey;
     const submitted = text;
@@ -545,8 +575,12 @@
       // The sent message is drawn before the send answers, and it draws these files.
       rememberSentAttachments(context.messageId, uploads);
       // Only local custody releases this draft. The ledger posts in order and hears the answer.
-      const result = await onSend([...attempt.content], mode, attempt.carriedRunSelection, context);
+      const content = approved.text
+        ? [{piece:"text" as const, text:noteWithAnswers(trimmed, approved.text)}, ...attempt.content.filter(piece => piece.piece !== "text")]
+        : [...attempt.content];
+      const result = await onSend(content, mode, attempt.carriedRunSelection, context);
       if (result !== "accepted") return;
+      approved.sent();
       removeDraftUploads(uploads);
       textDraft(key).clearSubmitted(submitted);
       if (destroyed || key !== draftKey) return;
@@ -572,7 +606,7 @@
   $effect(() => {
     const ledger = sentMessages;
     return ledger?.onFateMoved((message, before) => {
-      if (message.fate.kind !== "refused" || before !== "sending" || message.fate.local
+      if (message.request?.answers_page || message.request?.answers_pages || message.fate.kind !== "refused" || before !== "sending" || message.fate.local
         || message.messageId !== lastSubmitted || !message.composerAttempt || saving || takenOver || destroyed) return;
       const attempt = message.composerAttempt;
       if (text || attachments.length || compositionRevision !== attempt.draftAfterSend.compositionRevision) return;
@@ -587,8 +621,8 @@
   });
 
   const runControlIntents: ComposerRunControlIntents = {
-    chooseBackend: (backendKey) => {
-      applyRunSelectionIntent({ intent: "choose_backend", backendKey });
+    chooseBackend: (row) => {
+      applyRunSelectionIntent({ intent: "choose_backend", row });
     },
     chooseModel: (model, reasoningEffort) =>
       applyRunSelectionIntent({ intent: "choose_model", model, reasoningEffort }),
@@ -946,18 +980,22 @@
 >
   <div class="chat-box-stack">
     {@render queue?.()}
-    <Composer
+    {#snippet tiles()}<ReplyTiles {answers} />{/snippet}
+    <Composer beforeAttachments={answers.text ? tiles : undefined}
       bind:text={() => text, setText}
       bind:input={inputElement}
       placeholder={shownPlaceholder}
       inputAttributes={{ "data-conversation-input": "" }}
-      boxAttributes={{ "data-conversation-box": "", "aria-label": "Conversation composer" }}
+      boxAttributes={{ "data-conversation-box": "", "aria-label": "Conversation composer",
+        // These words come back by themselves. A saved start reloads without a press, so a second copy must not cover them.
+        ...(startedFromSaved ? { "data-composer-draft": "" } : {}) }}
       disabled={inputDisabled}
       {attachments}
       attachmentProgress={uploadProgress}
       attachmentsDisabled={questionForbidsAttachments}
       addHidden={questionForbidsAttachments}
       onFiles={(chosen) => void intakeFiles(chosen)}
+      onFilesRefused={() => { filesRefusedBy = shownQuestion; }}
       onRemoveAttachment={removeUpload}
       onRetryAttachment={(upload) => void transfers.start(upload)}
       {voice}
@@ -998,6 +1036,7 @@
             uploadDestination={uploadDestination ?? { kind: "conversation", id: conversationId ?? "", expected_conversation_id: conversationId }}
             answerAvailable={userInputAvailable}
             note={userInputNote}
+            filesTried={filesRefusedBy !== null && filesRefusedBy === shownQuestion}
             onSubmit={(answers) => onSubmitUserInput?.(answers)}
           />
         {:else if takenOver && ask}
@@ -1030,6 +1069,7 @@
           <ComposerRunControls
             view={runControlsView}
             onRetry={onRetryModelChoices}
+            {onSaveAccount}
             intents={runControlIntents}
             bind:snapshots={backends}
             beforeSubmit={microphone}

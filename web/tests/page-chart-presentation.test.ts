@@ -1,5 +1,6 @@
 import {describe,it,expect,vi} from 'vitest';
-import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading,hasWholeAxis,measureHeadlineLabel,frameDays,chartWeeks} from '../src/lib/charts/presentation';
+import {calendarDayText} from '../src/lib/calendarDay';
+import {chartData,hasDateAxis,chartHeadline,chartTone,comparisonText,missingReadingText,figureNote,readingSuffix,formatReading,formatTrimmedReading,formatAxisTick,inspectedReading,hasWholeAxis,measureHeadlineLabel,frameDays,chartWeeks} from '../src/lib/charts/presentation';
 import {mergeParts,type ChartPart} from '../src/lib/pageKit/chartParts';
 import {roundTop} from '../src/lib/charts/components/bar-chart';
 import {updatePageBlock,deadlineTone,deadlineColor} from '../src/lib/pageKit/presentation';
@@ -9,6 +10,13 @@ const value=(date:string,quantity:number|null):MeasureValue=>({date,measure_id:'
 describe('page charts',()=>{
  it('keeps signed fractional corrections, final gaps and dated reference paths',()=>{
   const data=chartData({...chart,reference:[{date:'2026-10-01',value:-10},{date:'2026-10-03',value:10}]},[value('2026-10-01',-4.25),value('2026-10-02',-8.5),value('2026-10-03',null)],'all');
+  for(const point of data){
+   const day=new Date(point.key+'T12:00:00Z');
+   const label=day.toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone:'UTC'});
+   expect([point.label,point.axisLabel]).toEqual([label,label]);
+   expect(calendarDayText(point.key,{year:'numeric'})).toBe(day.toLocaleDateString(undefined,{year:'numeric',timeZone:'UTC'}));
+  }
+  expect(calendarDayText('unknown')).toBe('unknown');
   expect(data.map(d=>d.values.actual)).toEqual([-4.25,-8.5,undefined]);
   expect(data.map(d=>d.values.target)).toEqual([-10,0,10]);
   expect(data.map(d=>d.position)).toEqual([0,.5,1]);
@@ -89,6 +97,11 @@ it('reports approved threshold, progress, budget, and missing-reading states wit
  const gap=chartData(chart,[value('2026-10-01',4),value('2026-10-02',null)],'all');
  expect(missingReadingText(gap,'2026-10-02')).toBe('No reading for 2026-10-02');
  expect(missingReadingText(chartData(chart,[value('2026-10-02',null)],'all'))).toBe('No readings yet');
+ const note=(readings:MeasureValue[],today:string,block:ChartBlock={...chart,kind:'number'})=>{const data=chartData(block,readings,'all');return figureNote(block,data,chartHeadline(block,data),today);};
+ expect(note([value('2026-10-02',4)],'2026-10-02')).toBeUndefined();
+ expect(note([value('2026-10-02',4)],'2026-10-05')).toBe(chartData(chart,[value('2026-10-02',4)],'all')[0]!.label);
+ expect(note([],'2026-10-05')).toBe('no readings yet');
+ expect(note([value('2026-10-01',4),value('2026-10-02',null)],'2026-10-02',{...chart,kind:'number',aggregate:'sum'})).toBe('some readings missing');
  expect(chartHeadline({...chart,kind:'time-budget'},chartData(chart,[value('2026-10-02',-1)],'all')).value).toBeUndefined();
 });
 

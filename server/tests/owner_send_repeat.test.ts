@@ -1,4 +1,10 @@
+import { choose_program_modes } from '../agent_access/index.ts';
+import { FILE_PART_QUERY, type FilePart } from '../files/contracts.ts';
+import { keep_writers } from '../files/page_writers.ts';
+import { seed_card } from '../conversation/account_readings/fixture.ts';
+import { read_account } from '../conversation/account_readings/index.ts';
 import {
+  AgentMessageCompleted,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
   VendorSessionCursorRebound,
@@ -6,9 +12,12 @@ import {
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
 import { once } from 'node:events';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import WebSocket from 'ws';
 import type { LiveEnvelope, LiveResponse } from '../live_updates/contracts.ts';
+import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { settle_message_without_row } from '../message_delivery/data/messages.ts';
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { startServer } from '../core/start.ts';
@@ -25,6 +34,7 @@ import {
   canonical_ticket_execution_refusal,
   conversation_execution_refusal,
 } from '../tickets/execution_admission.ts';
+import { text_message_content } from '../conversation/message_content.ts';
 import { create_manager } from '../managers/data.ts';
 import { live_frames } from '../live_updates/testing/client.ts';
 import { create, fixture, fixture_path } from './ticket_fixture.ts';
@@ -50,7 +60,9 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // The rows application bootstrap writes and the rules seed lacks.
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'repeat-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'repeat')");
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-manager','high')");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+    );
     return create_manager(tx, {
       title: 'Repeat Manager',
       project_id: 'project_other',
@@ -209,25 +221,25 @@ test('a repeated first message reaches each owner once and the repeat is answere
     // A cold Chief, a saved Worker model and a new Manager pick must reach the real
     // delivery checks even when the machine cannot refresh an obsolete list.
     expect(
-      database.read((sql) =>
-        sql.get('SELECT 1 FROM machine_backend_snapshots WHERE machine_id=? AND backend_key=?', [
-          HOME_MACHINE_ID,
-          'codex',
-        ]),
+      database.read(
+        (sql) =>
+          read_account(sql, {
+            machine_id: HOME_MACHINE_ID,
+            backend_key: 'codex',
+            account_id: 'codex',
+          }).snapshot,
       ),
-    ).toBeUndefined();
+    ).toBeNull();
     const first_bodies = new Map<string, string>();
     for (const owner of owners) {
       if (owner.kind === 'ticket')
         database.write((tx) =>
-          tx.run(
-            'INSERT INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json,read_at) VALUES (?,?,?,?)',
-            [
-              HOME_MACHINE_ID,
-              'codex',
-              JSON.stringify({ models_complete: true, available_models: [{ model_id: 'older' }] }),
-              new Date(0).toISOString(),
-            ],
+          seed_card(
+            tx,
+            HOME_MACHINE_ID,
+            'codex',
+            { models_complete: true, available_models: [{ model_id: 'older' }] },
+            new Date(0),
           ),
         );
       const before = conversations().length;
@@ -325,6 +337,252 @@ test('a repeated first message reaches each owner once and the repeat is answere
         media_type === 'application/octet-stream' ? null : 'sandbox',
       );
     }
+    // The home does not keep who sent a file, so one program that asks first is enough.
+    database.write((tx) => choose_program_modes(tx, { codex: 'ask_for_approval' }, 1));
+    const sent = await message_files.keep(chief_conversation, Buffer.from('<p>"Hi"</p>'), {
+      media_type: 'text/html',
+    });
+    const sent_address = `${server.address}/api/conversation/conversations/${chief_conversation}/files/${sent.stored_file_id}`;
+    for (const query of ['?sealed_page', ''])
+      expect((await fetch(sent_address + query)).headers.get('connection-allowlist')).toBe('()');
+    database.write((tx) => choose_program_modes(tx, { codex: 'full_access' }, 1));
+    // Gap: two devices could each answer a live page, and a page could change after its message.
+    const worker = owners.find(({ kind }) => kind === 'ticket')!;
+    const conversation_id = worker.link()!;
+    const artifacts = join(root, 'files', 'tickets', ticket.id, 'artifacts');
+    await mkdir(artifacts, { recursive: true });
+    await writeFile(join(artifacts, 'dot.png'), 'dot');
+    await writeFile(join(artifacts, 'notes.txt'), 'private');
+    await writeFile(join(artifacts, 'look.css'), '@import "look.css";');
+    const others = '<img src="notes.txt"><link rel="stylesheet" href="look.css">';
+    await writeFile(join(artifacts, 'plan.html'), `<h1>First</h1><img src="dot.png">${others}`);
+    const folder = `/files/tickets/${ticket.id}/artifacts`;
+    const question =
+      '<title>Pick</title>\n<form data-answers><button name="Size">Small</button></form>';
+    const conversation = `/conversation/conversations/${conversation_id}`;
+    const rows = async (build?: number) =>
+      (await call('GET', `${conversation}/view?lens=full`, undefined, build)).body.page.items;
+    // The test server starts the conversation reader on the first read, before the timed wait for new pages.
+    expect((await rows()).some((item: { pages?: number[] }) => item.pages)).toBe(false);
+    await registry.child(conversation_id).emit(
+      new AgentMessageCompleted({
+        content: text_message_content(
+          `Two pages:\n\n${question}\n\n![Plan](${folder}/plan.html)\n\nEnd.`,
+        ),
+      }),
+    );
+    await registry.child(conversation_id).flush_events();
+    const message = await vi.waitFor(async () => {
+      const row = (await rows()).find((item: { pages?: number[] }) => item.pages);
+      expect(row?.pages).toEqual([0, 1]);
+      return row;
+    });
+    const open_copy = (place: number, headers = {}) =>
+      fetch(
+        `${server!.address}/api${conversation}/files/page_${message.source_sequence}_${place}`,
+        { headers },
+      );
+    const copy = async (place: number) => (await open_copy(place)).text();
+    const plan = await copy(1);
+    // A page can send what it holds, so it gets no text file. A style that names itself must end.
+    expect(plan).toBe(
+      `<h1>First</h1><img src="data:image/png;base64,${btoa('dot')}">` +
+        others.replace('look.css', `data:text/css;base64,${btoa('@import "look.css";')}`),
+    );
+    // The copy can hold private files of its agent.
+    const other = await open_copy(1, { authorization: 'Bearer other' });
+    expect(await other.json()).toMatchObject({ error: { code: 'agent_forbidden' } });
+    expect(await copy(0)).toBe(question);
+    await writeFile(join(artifacts, 'plan.html'), 'Second');
+    expect(await copy(1)).toBe(plan);
+    // The released iPhone app shows code for a page, so it gets a link that opens the copy.
+    const on_phone = (await rows(MINIMUM_SUPPORTED_BUILD)).find(
+      (item: { source_sequence: number }) => item.source_sequence === message.source_sequence,
+    );
+    const file = `/api${conversation}/files/page_${message.source_sequence}`;
+    expect(on_phone.body.value.content).toEqual([
+      {
+        piece: 'text',
+        text: `Two pages:\n\n[Pick.html](${file}_0)\n\n[Plan.html](${file}_1)\n\nEnd.`,
+      },
+    ]);
+    // A message from before the home kept pages. Its HTML is in its text, but its file can be another now.
+    database.write((tx) =>
+      tx.run('DELETE FROM conversation_message_pages WHERE sequence=?', [message.source_sequence]),
+    );
+    const old = (await rows(MINIMUM_SUPPORTED_BUILD)).find(
+      (item: { source_sequence: number }) => item.source_sequence === message.source_sequence,
+    );
+    expect(old.body.value.content[0].text).toBe(
+      `Two pages:\n\n[Pick.html](${file}_0)\n\n![Plan](${folder}/plan.html)\n\nEnd.`,
+    );
+    await rm(
+      join(root, 'files', 'conversations', conversation_id, `page_${message.source_sequence}_0`),
+    );
+    expect(await copy(0)).toBe(question);
+    database.write((tx) => {
+      for (const place of [0, 1])
+        tx.run(
+          'INSERT INTO conversation_message_pages(conversation_id,sequence,place) VALUES (?,?,?)',
+          [conversation_id, message.source_sequence, place],
+        );
+    });
+    // Each page in a message has the access of the agent that wrote it, also from an open old tab.
+    const browser = (closed_pages?: number) => ({
+      'x-panels-client': JSON.stringify({
+        kind: 'browser',
+        device_id: 'laptop',
+        version: '1',
+        closed_pages,
+      }),
+    });
+    const text_for = async (headers: Record<string, string>) => {
+      const view = await fetch(`${server!.address}/api${conversation}/view?lens=full`, { headers });
+      const { page } = (await view.json()) as { page: { items: Record<string, any>[] } };
+      return page.items.find(({ source_sequence }) => source_sequence === message.source_sequence)!
+        .body.value.content[0].text as string;
+    };
+    const part_of = async (place: number, client = browser(3)) => {
+      const id = `page_${message.source_sequence}_${place}`;
+      const address = `${server!.address}/api${conversation}/files/${id}?${FILE_PART_QUERY}=0`;
+      return (await (await fetch(address, { headers: client })).json()) as FilePart;
+    };
+    expect(await part_of(0)).not.toHaveProperty('closed');
+    database.write((tx) => choose_program_modes(tx, { codex: 'ask_for_approval' }, 2));
+    expect(await part_of(0)).toMatchObject({ closed: true, size: question.length });
+    const old_app = await part_of(0, browser());
+    expect(Buffer.from(old_app.base64, 'base64').toString()).toContain('update the app');
+    expect(await text_for(browser())).toContain(`[Pick.html](${file}_0)`);
+    expect(await text_for(browser(3))).toContain(question);
+    expect((await open_copy(0)).headers.get('connection-allowlist')).toBe('()');
+    // Another program that asks first closes only the page that its agent wrote.
+    database.write((tx) => {
+      choose_program_modes(tx, { codex: 'full_access', claude: 'default' }, 3);
+      tx.run(
+        `INSERT INTO conversations(conversation_id,backend_key,workspace_folder,identity_environment_variables,access,created_at)
+          VALUES('other-writer','claude','/other','[["PLAN_ACTOR","chief"]]','full',1)`,
+      );
+      const id = `${conversation_id}/page_${message.source_sequence}_1`;
+      const writers = [{ kind: 'chief', id: '' }] as const;
+      keep_writers(tx, { kind: 'ticket', id: worker.id }, id, 1, writers);
+    });
+    expect(await part_of(0)).not.toHaveProperty('closed');
+    expect(await part_of(1)).toMatchObject({ closed: true });
+    database.write((tx) => choose_program_modes(tx, { claude: 'bypassPermissions' }, 4));
+    const answer = (device: string, size: string, place = 0, mode = 'steer') =>
+      call(
+        'POST',
+        worker.base + '/send',
+        JSON.stringify({
+          conversation_id,
+          content: [{ piece: 'text', text: `Size: ${size}` }],
+          sender_label: 'You',
+          mode,
+          sender_message_id: `answer-${device}`,
+          answers_page: {
+            sequence: message.source_sequence,
+            place,
+            fields: [['Size', [size]]],
+          },
+        }),
+      );
+    const answers_pages = [0, 1].map((place) => ({
+      sequence: message.source_sequence,
+      place,
+      fields: [['Size', ['Small']]],
+    }));
+    const both = (id: string) =>
+      call(
+        'POST',
+        worker.base + '/send',
+        JSON.stringify({
+          conversation_id,
+          content: [{ piece: 'text', text: 'Both small' }],
+          sender_label: 'You',
+          mode: 'queue',
+          sender_message_id: id,
+          answers_pages,
+        }),
+      );
+    expect((await both('pair')).status).toBe(200);
+    settle_message_without_row(
+      database,
+      conversation_id,
+      'pair',
+      new PromptDeliveryRefused({ refusal_reason: 'stopped_before_delivery' }),
+    );
+    expect(await settled(worker.kind, worker.id, 'pair')).toMatchObject({
+      outcome: 'refused',
+      answers_pages,
+    });
+    await call('DELETE', conversation + '/held-prompts/pair');
+    expect((await both('pair-again')).status).toBe(200);
+    await call('DELETE', conversation + '/held-prompts/pair-again');
+    const answers = await Promise.all([answer('laptop', 'Small'), answer('phone', 'Large')]);
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const [taken, refused] = answers[0].status === 200 ? ['laptop', 'phone'] : ['phone', 'laptop'];
+    expect(await settled(worker.kind, worker.id, `answer-${refused}`)).toMatchObject({
+      outcome: 'refused',
+      refusal_reason: 'page_answered',
+    });
+    expect(
+      (await call('GET', `${conversation}/page-answers/page_${message.source_sequence}_0`)).body,
+    ).toEqual({ fields: [['Size', [taken === 'laptop' ? 'Small' : 'Large']]] });
+    expect((await call('GET', `${conversation}/view`)).body.status.answered_pages).toEqual([
+      `${message.source_sequence}:0`,
+    ]);
+    expect((await both('pair-late')).status).toBe(409);
+    expect((await answer('no-page', 'Small', 7)).status).toBe(400);
+    // A message that the User withdraws gives its page back.
+    expect((await answer('withdrawn', 'Small', 1, 'queue')).status).toBe(200);
+    const answered = async () =>
+      (await call('GET', `${conversation}/view`)).body.status.answered_pages.length;
+    expect(await answered()).toBe(2);
+    await call('DELETE', `${conversation}/held-prompts/answer-withdrawn`);
+    expect(await answered()).toBe(1);
+    // A refused answer keeps its page and its fields, so a retry can answer only that page.
+    expect((await answer('refused', 'Small', 1, 'queue')).status).toBe(200);
+    settle_message_without_row(
+      database,
+      conversation_id,
+      'answer-refused',
+      new PromptDeliveryRefused({ refusal_reason: 'stopped_before_delivery' }),
+    );
+    expect(await answered()).toBe(1);
+    expect(await settled(worker.kind, worker.id, 'answer-refused')).toMatchObject({
+      outcome: 'refused',
+      answers_page: {
+        sequence: message.source_sequence,
+        place: 1,
+        fields: [['Size', ['Small']]],
+      },
+    });
+    await call('DELETE', `${conversation}/held-prompts/answer-refused`);
+    // Gap: a second tab could send an uncertain answer again after the first tab did.
+    expect((await answer('uncertain', 'Small', 1, 'queue')).status).toBe(200);
+    database.write((tx) =>
+      tx.run(
+        "UPDATE messages SET state='uncertain',outcome=? WHERE message_id='answer-uncertain'",
+        [JSON.stringify({ fate: 'uncertain' })],
+      ),
+    );
+    expect((await answer('again', 'Small', 1, 'queue')).status).toBe(200);
+    const page_of_uncertain = async () =>
+      (await settled(worker.kind, worker.id, 'answer-uncertain')).answers_page;
+    expect(await page_of_uncertain()).toEqual({
+      sequence: message.source_sequence,
+      place: 1,
+      fields: [['Size', ['Small']]],
+    });
+    expect((await answer('second-tab', 'Small', 1)).status).toBe(409);
+    settle_message_without_row(
+      database,
+      conversation_id,
+      'answer-uncertain',
+      new PromptDeliveryRefused({ refusal_reason: 'stopped_before_delivery' }),
+    );
+    expect(await page_of_uncertain()).toMatchObject({ place: 1 });
+    await call('DELETE', `${conversation}/held-prompts/answer-again`);
     // A list can lose a model that still runs, as Claude's did after an account switch. Each
     // owner route must still deliver to an agent on that model.
     for (const owner of owners) {
@@ -334,17 +592,10 @@ test('a repeated first message reaches each owner once and the repeat is answere
     }
     const supported_model = 'available-model';
     database.write((tx) =>
-      tx.run(
-        'INSERT OR REPLACE INTO machine_backend_snapshots (machine_id,backend_key,snapshot_json) VALUES (?,?,?)',
-        [
-          HOME_MACHINE_ID,
-          'codex',
-          JSON.stringify({
-            models_complete: true,
-            available_models: [{ model_id: supported_model, display_name: 'Available Model' }],
-          }),
-        ],
-      ),
+      seed_card(tx, HOME_MACHINE_ID, 'codex', {
+        models_complete: true,
+        available_models: [{ model_id: supported_model, display_name: 'Available Model' }],
+      }),
     );
     for (const owner of owners) {
       const conversation_id = owner.link()!;

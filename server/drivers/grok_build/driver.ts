@@ -17,7 +17,10 @@ export const grok_build_driver: AgentDriver<null> = {
       environment_name: 'GROK_HOME',
       default_path: '~/.grok',
       isolated_directory_name: 'grok',
+      skills: { directory: 'skills', form: 'links' },
     },
+    // The login is in `auth.json`.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_GROK_EXECUTABLE'],
     reserved_environment_prefixes: ['GROK_'],
     cli_floor: {
@@ -50,6 +53,12 @@ export const grok_build_driver: AgentDriver<null> = {
       arguments: ['login', '--device-auth'],
       // The unified CLI, the only one this driver runs, puts everything in the link.
       link: /https:\/\/cursor\.com\/api\/auth\/login\?\S+/,
+    },
+    sign_out: { kind: 'command', arguments: ['logout'] },
+    removal_sign_out: {
+      // Nobody proved that xAI ends the login too.
+      ends: 'some_logins',
+      login_files: ['auth.json'],
     },
   },
   home_instructions_file: 'AGENTS.md',

@@ -1,3 +1,5 @@
+import type { CloudState } from "../../server/shared/cloud";
+import { cloudStatusLine } from "../src/lib/cloud/words";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { askWaitingFor, conversationState, copyText, dockStatusFrom, type ConversationStateFacts, type DockStatus, interruptedFrom, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../src/lib/conversation/dockPresentation";
@@ -17,6 +19,7 @@ describe("the opened pane's top bar", () => {
     expect(paneHeadStatus(quiet)).toBeNull();
     for (const activity of ["working", "background"] as const)
       expect(paneHeadStatus({ ...quiet, activity, elapsed: "2m 14s" })).toEqual({ state: "working", text: "Working for 2m 14s", mark: "spinner" });
+    expect(paneHeadStatus({ ...quiet, activity: "background", waitingForChecks: true, elapsed: "2m 14s" })).toEqual({ state: "working", text: "Waiting for GitHub checks", mark: "spinner" });
     expect(paneHeadStatus({ ...quiet, activity: "waiting_for_you" })).toBeNull();
     expect(conversationState({ ...quiet, activity: "waiting_for_you", waitingFor: "approval" })).toMatchObject({ state: "waiting", text: "Needs your permission", mark: "dot" });
     expect(conversationState({ ...quiet, waitingOnPage: "approval" }).text).toBe("Needs your review");
@@ -76,6 +79,11 @@ describe("the dock's status line", () => {
     expect(rest(firstCopy)).toContain("1m 12s");
     expect(rest(firstCopy)).toContain('data-conversation-system-mark="spinner"');
     expect(status({ activity: "working" })).toEqual({ kind: "working", clock: "2m 14s" });
+    const checks = rest(status({ activity: "background", waitingForChecks: true, failure: "not_delivered" }));
+    expect(checks).toContain("Waiting for GitHub checks");
+    expect(checks).toContain('data-conversation-system-mark="spinner"');
+    expect(checks).toContain("Message not delivered");
+    expect(checks).not.toContain("2m 14s");
     const failedSend = rest(status({ activity: "background", failure: "not_delivered" }));
     expect(failedSend).toContain("Message not delivered");
     expect(failedSend).toContain("2m 14s");
@@ -92,9 +100,19 @@ describe("the dock's status line", () => {
     expect(status({ workerSetup: true, ...proposal }).kind).toBe("setting-up");
     expect(status({ workerSetup: true, failure: "turn_failed" }).kind).toBe("setting-up");
   });
-  it("says only Machine offline while the machine cannot be read, setting up or not", () => {
+  it("says only Machine offline while the machine cannot be read, and what a cloud computer does instead", () => {
     expect(status({ activityUncertain: true, workerSetup: true }, true)).toEqual({ kind: "offline", clock: null });
     expect(status({ activityUncertain: true, activity: "working" }, true)).toEqual({ kind: "offline", clock: null });
+    const cloud = (state: CloudState, facts: Partial<ConversationStateFacts> = {}) => {
+      const line = cloudStatusLine({ state, since_ms: 1, problem: null });
+      return rest(dockStatusFrom({ ...clocks, offline: line === null, conversation: { ...quiet, activityUncertain: line === null, ...facts }, cloud: line && { line, clock: line.since_ms === null ? null : "18s" } }));
+    };
+    expect(cloud("asleep")).toContain("Asleep");
+    expect(cloud("asleep")).not.toContain('data-conversation-system-mark="spinner"');
+    expect(cloud("asleep", { activity: "waiting_for_you", waitingFor: "answer" })).toContain("Needs your answer");
+    expect(cloud("waking", { workerSetup: true })).toMatch(/Waking the cloud computer for .*18s/);
+    expect(cloud("waking")).toContain('data-conversation-system-mark="spinner"');
+    expect(cloud("working")).toContain("Machine offline");
   });
   const rest = (status: DockStatus, props: Record<string, unknown> = {}) =>
     render(ConversationDockRow, { props: { onToggle: () => {}, status, ...props } }).body.replace(/<!--[^]*?-->/g, "");

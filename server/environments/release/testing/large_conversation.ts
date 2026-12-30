@@ -39,13 +39,7 @@ async function a_worker_type(url: string): Promise<string> {
   assert.ok(added.ok, 'The Coding package was not added: ' + (await added.text()));
   return 'coder';
 }
-export async function seed_active_histories(
-  base: string,
-  url: string,
-  chiefConversation: string,
-  machine_id: string,
-  workspace: string,
-) {
+export async function prepare_histories(url: string, machine_id: string) {
   const post = async (route: string, data: unknown) => {
     const response = await fetch(url + route, {
       method: 'POST',
@@ -61,7 +55,6 @@ export async function seed_active_histories(
   assert.equal(typeof project.id, 'string');
   const manager = await post('/api/managers', {
     title: 'Active qualification Manager',
-    goal: '',
     project_id: project.id,
   });
   assert.equal(typeof manager.id, 'string');
@@ -77,6 +70,17 @@ export async function seed_active_histories(
   });
   assert.equal(typeof ticket.id, 'string');
   assert.equal(ticket.machine_id, machine_id);
+  return { manager, ticket, post };
+}
+
+export async function seed_active_histories(
+  root: string,
+  prepared: Awaited<ReturnType<typeof prepare_histories>>,
+  chiefConversation: string,
+  machine_id: string,
+  workspace: string,
+) {
+  const { manager, ticket, post } = prepared;
   const managerConversation = 'qualification-' + randomUUID();
   const ticketConversation = 'qualification-' + randomUUID();
   for (const id of [managerConversation, ticketConversation])
@@ -107,7 +111,7 @@ export async function seed_active_histories(
       turns: 900,
     },
   ];
-  const db = createDatabase(join(base, 'installed/data/planner.db'));
+  const db = createDatabase(join(root, 'data/planner.db'));
   try {
     db.write((tx) => {
       for (let index = 0; index < archive_histories; index++) {
@@ -280,7 +284,7 @@ export async function check_committed_views(url: string, histories: InheritedHis
 export async function check_large_conversation(
   page: Page,
   url: string,
-  base: string,
+  root: string,
   { conversation: id, through: seeded, principal, route, turns }: InheritedHistory,
 ) {
   const liveMarker = 'New ' + principal.kind + ' message from the upgraded home.';
@@ -318,7 +322,7 @@ export async function check_large_conversation(
       .first()
       .waitFor({ timeout: 25_000 });
     assert.ok(snapshots.size, 'Browser never received the large conversation snapshot');
-    const db = createDatabase(join(base, 'installed/data/planner.db'));
+    const db = createDatabase(join(root, 'data/planner.db'));
     let token: string;
     let source_events: number;
     try {

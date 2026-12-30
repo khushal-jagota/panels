@@ -1,8 +1,10 @@
+import { schedule_name_key } from '../schedules/logic/names.ts';
 import { createHash } from 'node:crypto';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { newId } from '../core/ids.ts';
+import { record_commands, script_command } from '../command_approvals/data.ts';
 import * as data from './data.ts';
 import type {
   MeasureSource,
@@ -21,7 +23,7 @@ function revision(source: MeasureSource, expected: number): void {
 export function create_source(
   sql: TransactionSql,
   request: SourceCreate,
-  { now }: ActorTime,
+  { now, principal }: ActorTime,
 ): MeasureSource {
   if (
     !request.name.trim() ||
@@ -33,6 +35,20 @@ export function create_source(
   responsibility(sql, request.responsible);
   if (!sql.get('SELECT 1 FROM projects WHERE id=?', [request.scope.project_id]))
     throw new PlannerError('validation', 'source Project does not exist');
+  if (
+    principal.kind !== 'owner' &&
+    sql
+      .all<{ name: string; account: string }>(
+        'SELECT name,account FROM measure_sources WHERE project_id=? AND paused_by_user=1',
+        [request.scope.project_id],
+      )
+      .some(
+        (row) =>
+          schedule_name_key(row.name) === schedule_name_key(request.name) &&
+          schedule_name_key(row.account) === schedule_name_key(request.scope.account),
+      )
+  )
+    throw new PlannerError('agent_forbidden', 'Only the User can end this pause.');
   const id = newId('source'),
     p = request.responsible;
   sql.run(
@@ -57,7 +73,7 @@ export function set_schedule(
   sql: TransactionSql,
   id: string,
   body: SourceScheduleBody,
-  { now }: ActorTime,
+  { now, principal }: ActorTime,
 ): MeasureSource {
   if (typeof body.enabled !== 'boolean')
     throw new PlannerError('validation', 'enabled must be a boolean');
@@ -70,7 +86,16 @@ export function set_schedule(
   revision(source, body.expected_revision);
   if (body.enabled && (!source.active_script || time === null))
     throw new PlannerError('validation', 'daily collection needs a script and schedule');
-  sql.run('UPDATE measure_sources SET enabled=?,local_time=? WHERE id=?', [
+  const paused = sql.get<{ paused_by_user: number }>(
+    'SELECT paused_by_user FROM measure_sources WHERE id=?',
+    [id],
+  )!.paused_by_user;
+  if (paused && principal.kind !== 'owner' && (body.enabled || time === null))
+    throw new PlannerError('agent_forbidden', 'Only the User can resume this chart schedule.');
+  sql.run('UPDATE measure_sources SET paused_by_user=?,enabled=?,local_time=? WHERE id=?', [
+    principal.kind === 'owner' && (source.enabled !== body.enabled || time === null)
+      ? Number(!body.enabled && time !== null)
+      : paused,
     Number(body.enabled),
     time,
     id,
@@ -98,6 +123,7 @@ export function submit_script(
   { principal, now }: ActorTime,
 ): MeasureSource {
   if (!body.text.trim()) throw new PlannerError('validation', 'source script is empty');
+  const before = data.read_source(sql, id).active_script;
   revision(data.read_source(sql, id), body.expected_revision);
   sql.run(
     `UPDATE measure_sources SET active_script=?,active_script_revision=script_revision_counter+1,
@@ -114,14 +140,26 @@ export function submit_script(
     ],
   );
   data.bump_source_revision(sql, id, { now });
-  return data.read_source(sql, id);
+  const source = data.read_source(sql, id);
+  record_commands(
+    sql,
+    { kind: 'chart_script', owner_id: id },
+    [script_command(source.name, body.text)],
+    { author: principal, now, before: before ? [script_command(source.name, before.text)] : [] },
+  );
+  return source;
 }
 export function delete_source(
   sql: TransactionSql,
   id: string,
-  _actor: { principal: Principal },
+  { principal }: { principal: Principal },
 ): void {
   data.read_source(sql, id);
+  if (
+    principal.kind !== 'owner' &&
+    sql.get('SELECT 1 FROM measure_sources WHERE id=? AND paused_by_user=1', [id])
+  )
+    throw new PlannerError('agent_forbidden', 'Only the User can end this pause.');
   if (
     sql.get('SELECT 1 FROM measures WHERE source_id=? LIMIT 1', [id]) ||
     sql.get('SELECT 1 FROM datasets WHERE source_id=? LIMIT 1', [id]) ||

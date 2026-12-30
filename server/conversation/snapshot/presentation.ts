@@ -1,11 +1,13 @@
 import type { ProviderOptionDescriptor } from '../../shared/usageModel.ts';
-import type { BackendModel, BackendSnapshot, CardDriver } from './contracts.ts';
-import { model_ids, type BackendStateStore } from '../backend_state.ts';
+import type { BackendIdentity, BackendModel, BackendSnapshot, CardDriver } from './contracts.ts';
+import { model_ids, type backend_card_state } from '../backend_state.ts';
 import { model_name } from '../logic/model_name.ts';
 import type { BackendUsageWindow } from '../backend_usage/contracts.ts';
 import { remaining_percent } from '../backend_usage/logic/windows.ts';
 import { usage_window_model_ids } from '../backend_usage/logic/scopes.ts';
-import { usage_failure_json } from '../backend_usage/accounts.ts';
+import { usage_failure_json, type UsageAccount } from '../backend_usage/accounts.ts';
+import type { AgentAccount } from '../../agent_accounts/index.ts';
+import { empty_machine_snapshot } from '../../executor/backend_snapshot.ts';
 import type { SignInSession } from '../../drivers/core/sign_in.ts';
 export function datetime_json(value: Date): string {
   const iso = value.toISOString();
@@ -13,26 +15,33 @@ export function datetime_json(value: Date): string {
     ? iso.slice(0, -5) + 'Z'
     : iso.replace(/\.(\d{3})Z$/, (_match, fraction: string) => '.' + fraction + '000Z');
 }
+function limit_json(window: BackendUsageWindow, model_ids: string[]) {
+  return {
+    kind: window.kind,
+    used_percent: window.used_percent,
+    remaining_percent: remaining_percent(window.used_percent),
+    resets_at: window.resets_at === null ? null : datetime_json(window.resets_at),
+    model_id: window.model_scope,
+    model_ids,
+  };
+}
+type LimitJson = ReturnType<typeof limit_json>;
+function has_reset_time(limit: LimitJson): limit is LimitJson & { resets_at: string } {
+  return limit.resets_at !== null;
+}
+function account_usage_json(account: UsageAccount, models: BackendSnapshot['available_models']) {
+  const covered = usage_window_model_ids(account.windows, models);
+  return {
+    observed_at: account.observed_at === null ? null : datetime_json(account.observed_at),
+    windows: account.windows.map((window, index) => limit_json(window, covered[index]!)),
+    checking: account.checking,
+    failure: account.failure === null ? null : usage_failure_json(account.failure),
+  };
+}
 /** Keep a window without a reset time off cards, because card readers require one. */
-function card_usage_windows(
-  windows: readonly BackendUsageWindow[],
-  models: BackendSnapshot['available_models'],
-) {
-  const covered = usage_window_model_ids(windows, models);
-  return windows.flatMap((window, index) =>
-    window.resets_at === null
-      ? []
-      : [
-          {
-            kind: window.kind,
-            used_percent: window.used_percent,
-            remaining_percent: remaining_percent(window.used_percent),
-            resets_at: datetime_json(window.resets_at),
-            model_id: window.model_scope,
-            model_ids: covered[index]!,
-          },
-        ],
-  );
+function card_usage_json(account: UsageAccount, models: BackendSnapshot['available_models']) {
+  const usage = account_usage_json(account, models);
+  return { ...usage, windows: usage.windows.filter(has_reset_time) };
 }
 export interface CardFacts {
   readonly driver: CardDriver | null;
@@ -59,23 +68,26 @@ function option_descriptors(model: BackendModel): ProviderOptionDescriptor[] {
     },
   ];
 }
+type CardState = Pick<
+  ReturnType<typeof backend_card_state>,
+  'read_account_usage' | 'read_disabled_models' | 'read_card' | 'models_of_account'
+>;
 export function snapshot_json(
   snapshot: BackendSnapshot,
-  backend_state: Pick<
-    BackendStateStore,
-    'read_account_usage' | 'read_disabled_models' | 'read_card' | 'models_of_account'
-  > | null,
+  backend_state: CardState | null,
   facts: CardFacts,
-  machine_id?: string,
+  machine_id: string | undefined,
+  account_id: string,
 ) {
   const identity = snapshot.identity;
   const advisory = snapshot.update_advisory;
-  const account = backend_state?.read_account_usage(snapshot.backend_key, machine_id) ?? null;
-  const card = backend_state?.read_card(snapshot.backend_key, machine_id) ?? null;
+  const account =
+    backend_state?.read_account_usage(snapshot.backend_key, machine_id, account_id) ?? null;
+  const card = backend_state?.read_card(snapshot.backend_key, machine_id, account_id) ?? null;
   const disabled = backend_state?.read_disabled_models(snapshot.backend_key) ?? new Set<string>();
   const enabled = (entry: BackendModel) => !model_ids(entry).some((id) => disabled.has(id));
   const models =
-    backend_state?.models_of_account(snapshot, machine_id) ?? snapshot.available_models;
+    backend_state?.models_of_account(snapshot, machine_id, account_id) ?? snapshot.available_models;
   const initial = models.find(
     (m) => snapshot.default_model_id && model_ids(m).includes(snapshot.default_model_id),
   );
@@ -93,14 +105,23 @@ export function snapshot_json(
         : identity?.status === 'unknown' && identity.detail
           ? 'unconfirmed'
           : 'unknown';
-  const reason = !snapshot.installed
-    ? `${name} is not installed.`
-    : state === 'signed_out'
-      ? `${name} is not signed in.`
-      : !models.some(enabled)
-        ? `${name} has no available models on this machine.`
-        : null;
   const failure = card?.refresh_failure?.reason;
+  const failed_read =
+    failure ??
+    (snapshot.models_failed
+      ? (snapshot.diagnoses.at(-1) ??
+        'The agent did not answer in time, or its model list could not be read.')
+      : null);
+  const reason =
+    failure && !card?.read_at
+      ? failure
+      : !snapshot.installed
+        ? `${name} is not installed.`
+        : state === 'signed_out'
+          ? (identity?.detail ?? `${name} is not signed in.`)
+          : !models.some(enabled)
+            ? (failed_read ?? `${name} has no available models on this machine.`)
+            : null;
   const first = card?.read_at?.toISOString() ?? null;
   const login_time =
     snapshot.login_good_at ?? (state !== 'unknown' && !snapshot.login_failed ? first : null);
@@ -111,11 +132,12 @@ export function snapshot_json(
     failure ??
     (snapshot.login_failed || state === 'unconfirmed'
       ? `Regular Staff could not read who ${name} is signed in as.`
-      : null);
+      : state === 'signed_out'
+        ? (identity?.detail ?? null)
+        : null);
   const model_reason =
-    failure ??
-    (snapshot.models_failed ||
-    (snapshot.installed && !snapshot.available_models.length && state !== 'signed_out')
+    failed_read ??
+    (snapshot.installed && !snapshot.available_models.length && state !== 'signed_out'
       ? 'The agent did not answer in time, or its model list could not be read.'
       : null);
   return {
@@ -196,15 +218,7 @@ export function snapshot_json(
           reason: card.refresh_failure.reason,
         }
       : null,
-    cached_usage:
-      account === null
-        ? null
-        : {
-            observed_at: account.observed_at === null ? null : datetime_json(account.observed_at),
-            windows: card_usage_windows(account.windows, models),
-            checking: account.checking,
-            failure: account.failure === null ? null : usage_failure_json(account.failure),
-          },
+    cached_usage: account === null ? null : card_usage_json(account, models),
     can_sign_in: facts.can_sign_in,
     ...(!snapshot.installed && facts.can_install === true ? { can_install: true } : {}),
     ...(!snapshot.installed && facts.install_note ? { install_note: facts.install_note } : {}),
@@ -213,6 +227,87 @@ export function snapshot_json(
       : {}),
     reports_allowance_usage: facts.reports_allowance_usage,
   };
+}
+export type BackendCard = ReturnType<typeof snapshot_json>;
+/** Loading belongs to the live request and must never survive a restart. */
+export function loading_card(card: BackendCard) {
+  if (card.readiness.selectable) return card;
+  const reason = 'Loading models…';
+  return {
+    ...card,
+    refresh_failure: null,
+    readiness: {
+      ...card.readiness,
+      reason,
+      models: { ...card.readiness.models, loading: true, reason, stale: false },
+    },
+  };
+}
+interface AccountReading {
+  readonly loading?: boolean;
+  /** Null: this machine never answered for the account. A sign-in always gets an answer. */
+  readonly snapshot: BackendSnapshot | null;
+  /** The name of a machine whose code cannot run an added account. */
+  readonly machine_too_old: string | null;
+  readonly state: CardState;
+  readonly driver: CardDriver | null;
+  readonly machine_id: string;
+}
+/** One account in the card of its program. The first account is the login that the card is about. */
+export function account_json(
+  account: Pick<AgentAccount, 'account_id' | 'name' | 'is_default'>,
+  program: BackendCard,
+  reading: AccountReading,
+) {
+  const { account_id } = account;
+  const { snapshot, state, machine_id } = reading;
+  const value =
+    account_id === program.backend_key ? program : added_account_card(account_id, program, reading);
+  const card = reading.loading ? loading_card(value) : value;
+  const usage = state.read_account_usage(program.backend_key, machine_id, account_id);
+  const models = snapshot ? state.models_of_account(snapshot, machine_id, account_id) : [];
+  return {
+    account_id,
+    name: account.name,
+    is_default: account.is_default,
+    readiness: card.readiness,
+    identity: card.identity,
+    available_models: card.available_models,
+    reasoning_effort_options: card.reasoning_effort_options,
+    default_model_id: card.default_model_id,
+    default_reasoning_effort: card.default_reasoning_effort,
+    ...(card.model_read ? { model_read: card.model_read } : {}),
+    read_at: card.read_at,
+    refresh_failure: card.refresh_failure,
+    cached_usage: usage === null ? null : account_usage_json(usage, models),
+  };
+}
+function added_account_card(
+  account_id: string,
+  program: BackendCard,
+  { snapshot, machine_too_old, state, driver, machine_id }: AccountReading,
+): BackendCard {
+  const backend_key = program.backend_key;
+  const never_signed_in: BackendIdentity = {
+    status: 'unauthenticated',
+    account_label: null,
+    login_command: null,
+    detail: null,
+  };
+  const card = snapshot_json(
+    {
+      ...(snapshot ?? empty_machine_snapshot(backend_key)),
+      installed: program.installed,
+      ...(snapshot === null && machine_too_old === null ? { identity: never_signed_in } : {}),
+    },
+    state,
+    { driver, can_sign_in: false, reports_allowance_usage: false },
+    machine_id,
+    account_id,
+  );
+  if (machine_too_old === null) return card;
+  const reason = `Update Regular Staff on ${machine_too_old} first.`;
+  return { ...card, readiness: { ...card.readiness, selectable: false, reason } };
 }
 export function sign_in_json(sign_in: SignInSession) {
   return {

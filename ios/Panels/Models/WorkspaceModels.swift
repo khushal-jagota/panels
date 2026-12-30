@@ -1,15 +1,21 @@
 import Foundation
 
 struct Principal: Codable, Hashable, Sendable { let kind: String; let id: String }
-/// An agent Reviewer. Its ID is `backend/model/reasoning`, and a model name can hold a slash.
+/// An agent Reviewer. Its ID is `backend/model/reasoning` or `backend@account/model/reasoning`, and a model name can hold a slash.
 extension Principal {
+    /// `backend` is the row of a model picker, so it can name an account.
     static func agent(backend: String, model: String, effort: String) -> Principal {
         Principal(kind: "agent", id: "\(backend)/\(model)/\(effort)")
     }
     var agentRun: ModelChoice? {
         guard kind == "agent", let first = id.firstIndex(of: "/"), let last = id.lastIndex(of: "/"), first < last else { return nil }
-        return ModelChoice(backend: String(id[..<first]), model: String(id[id.index(after: first)..<last]),
+        // The program can have an account after it: PROGRAM@ACCOUNT.
+        return ModelChoice(backend: String(id[..<first].prefix { $0 != "@" }), model: String(id[id.index(after: first)..<last]),
                            effort: String(id[id.index(after: last)...]))
+    }
+    /// The account that the ID names.
+    var agentAccount: String? {
+        kind == "agent" ? id.firstIndex(of: "/").flatMap { PickerRow.account(String(id[..<$0])) } : nil
     }
     /// The port of `agentReviewerName` in server/shared/agentReviewer.ts.
     var agentName: String? {
@@ -22,10 +28,13 @@ extension Principal {
     }
 }
 enum UserAttentionLabel {
-    static let review = "Needs User review"
-    static let answer = "Needs User answer"
-    static let permission = "Needs User permission"
-    static let input = "Needs User input"
+    static let review = "Needs your review"
+    static let answer = "Needs your answer"
+    static let permission = "Needs your permission"
+    /// The server still sends this label, because released apps match it.
+    static let permissionFromServer = "Needs User permission"
+    static let input = "Needs your input"
+    static let key = "Needs a key"
 }
 
 enum ConversationActivity: String, Codable, Sendable {
@@ -190,6 +199,12 @@ struct MachineCatalog: Decodable, Sendable {
         var color: String? = nil
         var runningWorkers: Int? = nil
         var waitingTickets: Int? = nil
+        /// Only for a machine that is away and has a copy of the connections.
+        var worksAlone: WorksAlone? = nil
+    }
+    struct WorksAlone: Decodable, Sendable {
+        let sinceMs: Double
+        let untilMs: Double
     }
     let machines: [Machine]
 }

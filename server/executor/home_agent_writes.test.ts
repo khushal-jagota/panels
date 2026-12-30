@@ -44,6 +44,7 @@ import { MachineInbox } from './home_inbox.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
+import { filed_card } from '../tickets/data/filed_texts.ts';
 import { AgentWrites, agent_request_context, agent_response_json } from './home_agent_writes.ts';
 import { MAX_ENVELOPE_BYTES } from './configuration.ts';
 import type { FileStaging } from './home_files.ts';
@@ -425,23 +426,65 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
   const root = await mkdtemp(join(tmpdir(), 'relay-json-'));
   const made = world({ kind: 'manager', id: 'm_numeric' });
   const actor = { kind: 'manager' as const, id: 'm_numeric' };
-  made.database.write((tx) =>
-    save(
-      tx,
-      actor,
-      'Water',
-      { daily: true, times: ['12:00'], zone: 'UTC', note: 'Water the beds.' },
-      0,
-      false,
-    ),
-  );
+  const reminder = (name: string, edit: boolean) =>
+    made.database.write((tx) =>
+      save(
+        tx,
+        actor,
+        name,
+        { daily: true, times: ['12:00'], zone: 'UTC', note: 'Water the beds.' },
+        0,
+        edit,
+      ),
+    );
+  reminder('Water', false);
   const rows = made.database.read((sql) => list_schedules(sql, actor));
+  const script = {
+    id: 's1',
+    name: 'Water',
+    owner: 'manager',
+    services: [],
+    every_seconds: 300,
+    last_good_at: 300,
+    news_at: null,
+    on: true,
+    usage: { calls: 1, models: ['sample'], cost_usd: 0.001 },
+  };
+  const chart = {
+    id: 'c1',
+    name: 'Water',
+    local_time: '09:00',
+    zone: 'UTC',
+    on: true,
+    revision: 7,
+    last_at: null,
+  };
+  const reads: Record<string, unknown> = {
+    '/api/schedules': rows,
+    '/api/schedules/list/charts': [chart],
+    '/api/watches': { groups: [{ manager: 'Garden', scripts: [script] }], reads: [] },
+  };
+  const changed: unknown[] = [];
   const app = Fastify();
   const scope = install_request_lifetime(app);
   const seen: unknown[] = [];
   app.patch('/api/probe', async (request) => {
     seen.push(request.body);
     return { ok: true };
+  });
+  app.post('/api/schedules/Beds', async () => {
+    const saved = reminder('Beds', false);
+    reads['/api/schedules/Beds'] = saved;
+    return saved;
+  });
+  app.patch('/api/schedules/Beds', async () => reminder('Beds', true));
+  app.post('/api/schedules/edit/control', async (request) => {
+    changed.push(request.body);
+    return { ok: true };
+  });
+  app.post('/api/watches/Trial', async (request) => {
+    changed.push(request.body);
+    return { ...script, name: 'Trial', tested: false };
   });
   await app.ready();
   made.writes.app = app;
@@ -471,7 +514,7 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     }
   }
   const gateway = new AgentGateway({
-    home: { near: async () => true },
+    connections: {} as GatewayOptions['connections'],
     runner: {
       admission_stopped: false,
       authenticate: () =>
@@ -490,8 +533,8 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     presence: {} as GatewayOptions['presence'],
     client: {
       async read(request) {
-        expect(request.path).toBe('/api/schedules');
-        return agent_response_json(200, JSON.stringify(rows), {
+        expect(Object.hasOwn(reads, request.path)).toBe(true);
+        return agent_response_json(200, JSON.stringify(reads[request.path]), {
           'content-type': 'application/json',
         });
       },
@@ -524,20 +567,90 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     expect(seen).toEqual([JSON.parse(source)]);
     // The age limit of a relayed command counts from this saved time.
     expect(relayed_at).toEqual([expect.any(Number)]);
-    const list = (...flags: string[]) =>
+    // Risk: an agent that waits for the home is never told, because the message came late.
+    await new ConnectedOutbox(store).add(
+      {
+        operation: 'cli.request',
+        arguments: { method: 'PATCH', path: '/api/probe', body: {} },
+        child: made.child,
+        turn: null,
+      },
+      'runs-late',
+      null,
+      true,
+    );
+    expect(relayed_at.at(-1)).toBeUndefined();
+    const text = 'export default async () => ({})';
+    const schedule = (...args: string[]) =>
       run_schedule_command({
         ...invocation,
-        ...parse(['schedule', 'list', ...flags], create_commands, environment),
+        ...parse(['schedule', ...args], create_commands, environment),
+        stdin: async () => Buffer.from(text),
       });
-    expect((await list()).stdout).toContain('Water · Manager wake');
-    expect(JSON.parse((await list('--json')).stdout)).toEqual(rows);
-    for (const number of ['9007199254740993', '-9007199254740993'])
-      await expect(
-        cli_send(invocation, 'PATCH', '/api/probe', {
-          json_body: parse_numeric_json(`{"nested":[${number}]}`),
-        }),
-      ).rejects.toThrow('safe integer range');
-    expect(seen).toHaveLength(1);
+    const listed = (await schedule('list')).stdout;
+    expect(listed).toContain('Water · Manager wake');
+    expect(listed).toContain('Due.');
+    expect(listed).not.toContain('Next ·');
+    expect(listed).toContain('Water · Chart');
+    expect(listed).toContain('1 call · sample');
+    expect(JSON.parse((await schedule('list', '--json')).stdout)).toEqual([
+      ...rows,
+      { ...script, manager: 'Garden', kind: 'script' },
+      { ...chart, kind: 'chart' },
+    ]);
+    made.database.write((tx) => tx.run('UPDATE managers SET settled=1 WHERE id=?', [actor.id]));
+    const waiting = 'The Manager is settled. Unsettle it to resume schedules.';
+    const created = await schedule(
+      'create',
+      'Beds',
+      '--daily',
+      '--at',
+      '12:00',
+      '--note',
+      'Check the beds.',
+    );
+    expect(created.stdout).toContain(waiting);
+    reads['/api/schedules'] = made.database.read((sql) => list_schedules(sql, actor));
+    expect((await schedule('list')).stdout).toContain(waiting);
+    expect((await schedule('show', 'Beds')).stdout).toContain(waiting);
+    expect((await schedule('edit', 'Beds', '--note', 'Check the beds.')).stdout).toContain(waiting);
+    await expect(schedule('off', 'Water')).rejects.toThrow('--kind');
+    await expect(schedule('stop', 'Water')).rejects.toThrow('--kind');
+    await schedule('off', 'Water', '--kind', 'script');
+    await schedule('edit', 'Water', '--id', 's1', '--every', '15');
+    await schedule('edit', 'Water', '--kind', 'chart', '--daily', '--at', '10:00');
+    await schedule('create', 'Trial', '--script', '-', '--every', '5');
+    await schedule(
+      'create',
+      'Trial',
+      '--script',
+      '-',
+      '--weekly',
+      'monday',
+      '--zone',
+      'UTC',
+      '--at',
+      '09:00',
+    );
+    expect(changed).toEqual([
+      { kind: 'script', id: 's1', on: false },
+      { kind: 'script', id: 's1', every_minutes: 15 },
+      { kind: 'chart', id: 'c1', revision: 7, times: ['10:00'] },
+      { create: true, text, every_minutes: 5 },
+      { create: true, text, timing: { weekly: ['monday'], zone: 'UTC', times: ['09:00'] } },
+    ]);
+    // Risk: a number in the input of a service call goes out as a marker, and the call fails.
+    for (const [method, path] of [
+      ['PATCH', '/api/probe'],
+      ['POST', '/api/connections/run'],
+    ] as const)
+      for (const number of ['9007199254740993', '-9007199254740993'])
+        await expect(
+          cli_send(invocation, method, path, {
+            json_body: parse_numeric_json(`{"nested":[${number}]}`),
+          }),
+        ).rejects.toThrow('safe integer range');
+    expect(seen).toHaveLength(2);
     expect(store.pending_count()).toBe(0);
   } finally {
     await gateway.stop({ deadline: performance.now() / 1000 + 10 });
@@ -559,6 +672,7 @@ async function chief_inbox(behavior?: NonNullable<Parameters<typeof core_setup>[
   await f.start();
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: w.child.conversation_id,
       model: 'model',
       workspace_folder: '/workspace',
@@ -832,6 +946,7 @@ test('an interrupted recipient lifecycle refuses one inbox item and admits the n
   await f.start();
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: w.child.conversation_id,
       model: 'model',
       workspace_folder: '/workspace',
@@ -882,6 +997,7 @@ test('a queued Ticket creation and proposal each record once in the chat that as
   await f.start();
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: w.child.conversation_id,
       model: 'model',
       workspace_folder: '/workspace',
@@ -920,6 +1036,7 @@ test('a queued Ticket creation and proposal each record once in the chat that as
           ticket_id,
           ticket_title: ticket.title,
           field_label: ticket.workflow.fields.find((each) => each.id === field)!.label,
+          text: 'The plan',
         },
       ],
     );
@@ -950,6 +1067,22 @@ test('a queued Ticket creation and proposal each record once in the chat that as
       /\nEnd your turn\. The message with this note then starts the next one\.$/,
     );
     expect((await file(4, { read_note: Number(proposal_id) })).disposition).toBe('accepted');
+
+    // Risk: the home keeps the text of a card that a Worker designed, and drops the card.
+    const structure = [
+      { id: 'words', kind: 'text', label: 'Words', guidance: 'One.' },
+      { id: 'page', kind: 'html', label: 'Page', guidance: 'One.' },
+    ];
+    const designed = await file(5, {
+      body: '=== words\nPress play.\n=== page\n<p>Sounds</p>',
+      card: { structure, design: { layout: ['page', 'words'] } },
+    });
+    expect(designed.disposition).toBe('accepted');
+    const { card } = w.database.read((sql) => {
+      const now_waiting = read_ticket(sql, ticket_id);
+      return filed_card(sql, now_waiting, now_waiting.pending_proposal!.field)!;
+    });
+    expect(card).toMatchObject({ structure, values: { words: 'Press play.' } });
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }

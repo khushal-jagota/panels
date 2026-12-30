@@ -86,6 +86,7 @@ export async function run(cases: readonly Case[]) {
         read_login_standing: () => login,
       }),
       claude: create_claude_status({
+        environment: {},
         catalog: async (executable) => {
           catalog_calls.push({ provider: 'claude', executable });
           if (fixture.claude_catalog === undefined) throw new ClaudeModelCatalogUnavailable();

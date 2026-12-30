@@ -202,6 +202,12 @@ struct APIClient: MessageTransport {
         return value
     }
 
+    /// The system saves an answer in its web cache even when the request says not to read that cache.
+    private static let withoutWebCache: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
     /// All ordinary transports announce actual network contact before decoding or HTTP
     /// validation, and saved responses never pass through this boundary.
     func data(for request: URLRequest, navigation: Bool = false) async throws -> (Data, URLResponse) {
@@ -210,6 +216,7 @@ struct APIClient: MessageTransport {
             try await admit(request)
             let saved = SettingsServerAddress.selection()
             let result: (Data, URLResponse)
+            let session = session === URLSession.shared && request.cachePolicy == .reloadIgnoringLocalCacheData ? Self.withoutWebCache : session
             do { result = try await session.data(for: request, delegate: DirectRequest.shared) }
             catch {
                 // The move check cannot tell whether the home already applied this action.

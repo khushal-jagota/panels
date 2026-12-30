@@ -1,3 +1,4 @@
+import { read_account } from '../conversation/account_readings/index.ts';
 /** The real machine catalog, home relay and saved card, with one scripted agent process. */
 import {
   chmodSync,
@@ -43,7 +44,7 @@ const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const folder = __dirname + '/';
 const plan = () => JSON.parse(readFileSync(folder + 'plan.json', 'utf8'));
 const log = (line) => appendFileSync(folder + 'log', line + '\\n');
-if(process.argv.includes('logout')) process.exit(0);
+if(process.argv.includes('logout') || process.argv.includes('list')) process.exit(0);
 if(process.argv.includes('--version')) { console.log('1.10.0'); process.exit(0); }
 if (process.argv.includes('add') && process.argv[1].endsWith('/hermes')) {
   console.log('https://portal.nousresearch.com/device?user_code=TEST-0000 enter code: TEST-0000');
@@ -98,6 +99,11 @@ if (process.argv.includes('add') && process.argv[1].endsWith('/hermes')) {
       const state = plan();
       if (state.no_session) return log('no session');
       if (state.signed_out) return send({ id, error: { code: -32000, message: 'Authentication required' } });
+      if (process.argv[1].endsWith('/hermes')) return send({ id, result: {
+        sessionId: 's',
+        ...(state.models.length ? { models: { currentModelId: state.models[0], availableModels: state.models.map((modelId) => ({ modelId, name: modelId })) } } : {}),
+        _meta: { hermes: { sessionProvenance: { acpSessionId: 's', currentHermesSessionId: 's' } } },
+      } });
       return send({ id, result: { sessionId: 's', configOptions: session(state.models[0], state.models) } });
     }
     if (method !== 'session/set_config_option') return;
@@ -205,6 +211,7 @@ async function home_with(
     return snapshot.apply(this, input);
   });
   const host = create_machine_adapter_host({
+    executor_root: folder,
     drivers,
     environment: { HOME: folder, PATH: process.env.PATH },
     executable_path: () => executable,
@@ -251,12 +258,11 @@ async function home_with(
     },
   );
   const saved = () =>
-    database.read(
-      (sql) =>
-        sql.get<{ snapshot_json: string }>(
-          'SELECT snapshot_json FROM machine_backend_snapshots WHERE backend_key=?',
-          [key],
-        )!.snapshot_json,
+    database.read((sql) =>
+      JSON.stringify(
+        read_account(sql, { machine_id: HOME_MACHINE_ID, backend_key: key, account_id: key })
+          .snapshot,
+      ),
     );
   const levels = () =>
     Object.fromEntries(
@@ -294,12 +300,18 @@ async function home_with(
     waits,
     saved,
     async readiness(signed_out = false) {
-      await relay.snapshot(key, { refresh: true, after_change: true, signed_out });
-      return snapshot_json(JSON.parse(saved()), null, {
-        driver: null,
-        can_sign_in: true,
-        reports_allowance_usage: false,
-      }).readiness;
+      await relay.snapshot(key, { account_id: key, refresh: true, after_change: true, signed_out });
+      return snapshot_json(
+        JSON.parse(saved()),
+        null,
+        {
+          driver: null,
+          can_sign_in: true,
+          reports_allowance_usage: false,
+        },
+        undefined,
+        key,
+      ).readiness;
     },
     levels,
     control,
@@ -314,7 +326,7 @@ async function names_then_levels() {
   const rejected_model = 'rejected-probe-model';
   const models = ['now', 'slow', rejected_model];
   const home = await home_with('opencode', 'opencode', { models, held: ['slow'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.levels()).toEqual({ now: both, slow: null, [rejected_model]: null });
   expect(JSON.parse(home.saved()).model_read).toBe('pending');
 
@@ -333,7 +345,7 @@ async function names_then_levels() {
 
   // The next names leave out the refused choice before the agent refuses it again.
   home.plan({ models, held: ['slow', rejected_model] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.levels()).toEqual({ now: both, slow: both });
   expect(home.saved()).not.toContain(rejected_model);
 
@@ -346,7 +358,7 @@ async function names_then_levels() {
     { model_id: 'slow', reasoning_effort_options: both },
   ]);
   home.plan({ models, held: ['slow', rejected_model] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.saved()).not.toContain(rejected_model);
 
   // The agent accepts it now, so neither the gap nor its warning stays.
@@ -361,10 +373,10 @@ async function names_then_levels() {
 // away leaves an agent behind.
 async function newer_read_stops_the_older() {
   const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   await vi.waitFor(() => expect(home.log()).toEqual(['start', 'ask slow']));
   home.plan({ models: ['new', 'slow'], held: ['slow'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.log().slice(0, 4)).toEqual(['start', 'ask slow', 'stopped', 'start']);
   expect(home.levels()).toEqual({ new: both, slow: null });
   await home.machine.settle();
@@ -373,28 +385,37 @@ async function newer_read_stops_the_older() {
 
   // The home goes away after the names. The agent ends when its models answer, with nobody to collect
   // them. This does not prove the time limit of a model that never answers.
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   await home.relay.stop({ deadline: performance.now() / 1000 + 5 });
   home.plan({ models: ['new', 'slow'] });
   await vi.waitFor(() => expect(home.log().filter((line) => line === 'stopped')).toHaveLength(3));
   expect(home.levels()).toEqual({ new: both, slow: null });
 }
 
-// Risk: a refresh that waits for a read in progress gets the rest of that read. After a sign-out,
-// the old models then stay.
-async function a_waiting_refresh_asks_again() {
+// A refresh joins discovery. A change of login must still discard the old models.
+async function refresh_shares_only_the_same_login() {
   const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
-  const background = home.relay.snapshot(home.key);
-  const refresh = home.relay.snapshot(home.key, { refresh: true });
-  await background;
+  const background = home.relay.snapshot(home.key, { account_id: home.key });
+  const refresh = home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
+  expect(await refresh).toEqual(await background);
+  expect(home.log().filter((line) => line === 'start')).toHaveLength(1);
   home.plan({ models: ['new'] });
-  expect((await refresh).available_models.map(({ model_id }) => model_id)).toEqual(['new']);
+  const changed = await home.relay.snapshot(home.key, {
+    account_id: home.key,
+    refresh: true,
+    after_change: true,
+  });
+  expect(changed.available_models.map(({ model_id }) => model_id)).toEqual(['new']);
   expect(home.requests.at(-1)!.refresh).toBe(true);
   // A setup change must also bypass the older ordinary request with no wait.
   const before = home.requests.length;
   home.relay.connected();
   home.plan({ models: ['installed'] });
-  const installed = await home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  const installed = await home.relay.snapshot(home.key, {
+    account_id: home.key,
+    refresh: true,
+    after_change: true,
+  });
   expect(installed.available_models.map((model) => model.model_id)).toEqual(['installed']);
   expect(home.requests.length).toBeGreaterThan(before);
 }
@@ -406,7 +427,7 @@ async function a_cancelled_check_stops_its_agent_first() {
   const home = await home_with('opencode', 'opencode', { models, held: ['slow'], stop_ms: 200 });
   const { snapshots } = home;
   home.plan({ models });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   home.plan({ models, held: ['slow'], stop_ms: 200 });
   home.clear_log();
   const check = new AbortController();
@@ -459,7 +480,7 @@ async function a_cancelled_check_stops_its_agent_first() {
 // Risk: a card that stays incomplete makes the home ask for ever.
 async function one_follow_up() {
   const home = await home_with('opencode', 'opencode', { models: ['now'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   const card = JSON.parse(home.saved());
   for (const [model_read, reads] of [
     [undefined, 1],
@@ -473,7 +494,7 @@ async function one_follow_up() {
       command_id: 'list',
       model_list: { ...card, models_complete: false, model_read },
     }));
-    await home.relay.snapshot(home.key, { refresh: true });
+    await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(home.requests, String(model_read)).toHaveLength(reads);
   }
@@ -483,7 +504,7 @@ async function one_follow_up() {
 // passes them on to the other machines of the new account.
 async function accounts_never_share_a_list() {
   const home = await home_with('opencode', 'opencode', { models: ['now'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   const { backend_key: _, ...draft } = JSON.parse(home.saved());
   const login = (status: string, account_label: string | null) => ({
     status,
@@ -507,7 +528,9 @@ async function accounts_never_share_a_list() {
     command_id: 'list',
     model_list: { ...prior, ...nothing, profile_key: 'new-profile' },
   }));
-  expect((await home.relay.snapshot(home.key, { refresh: true })).available_models).toEqual([]);
+  expect(
+    (await home.relay.snapshot(home.key, { account_id: home.key, refresh: true })).available_models,
+  ).toEqual([]);
   const lists = [
     {},
     ...['pending', 'levels_missing', 'model_refused'].map((model_read) => ({
@@ -575,10 +598,10 @@ async function accounts_never_share_a_list() {
         command_id: 'list',
         model_list: { ...home_cards.shift(), backend_key: home.key },
       }));
-      await home.relay.snapshot(home.key, { refresh: true });
+      await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
       await vi.waitFor(() => expect(home_cards).toHaveLength(1));
       await new Promise((resolve) => setTimeout(resolve, 5));
-      await home.relay.snapshot(home.key, { refresh: true });
+      await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
       expect(JSON.parse(home.saved()), about).toMatchObject({ ...expected, identity: shown });
     }
 }
@@ -606,8 +629,9 @@ async function sign_in_needs_the_real_models() {
   home.plan({ models, status: 'unknown' });
   await home.control('sign_out');
   expect((await check(true)).selectable).toBe(false);
-  expect(await sign_in({ models })).toBe('unconfirmed');
-  expect(await check()).toMatchObject({ selectable: true, login: { state: 'unknown' } });
+  expect(await sign_in({ models: ['free/one'] })).toBe('unconfirmed');
+  expect(await sign_in({ models })).toBe('confirmed');
+  expect(await check()).toMatchObject({ selectable: true, login: { state: 'signed_in' } });
   expect(await sign_in({ models, status: 'authenticated' })).toBe('confirmed');
   for (const code of [-32000, -32602, -32603])
     expect(await sign_in({ models, refused: { 'openai/a': code, 'openai/b': code } })).toBe(
@@ -629,10 +653,16 @@ async function sign_in_needs_the_real_models() {
 // A cached list can survive logout. Only the new login command can supersede the refusal.
 async function command_login_after_logout() {
   const home = await home_with('muse_code', 'muse', { models: ['cached'] });
-  const refresh = () => home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  const refresh = () =>
+    home.relay.snapshot(home.key, { account_id: home.key, refresh: true, after_change: true });
   expect((await refresh()).identity).toBeNull();
   await home.control('sign_out');
-  await home.relay.snapshot(home.key, { refresh: true, after_change: true, signed_out: true });
+  await home.relay.snapshot(home.key, {
+    account_id: home.key,
+    refresh: true,
+    after_change: true,
+    signed_out: true,
+  });
   expect((await refresh()).identity?.status).toBe('unauthenticated');
   home.plan({ models: ['cached'], hold_login: true });
   const started = (await home.control('sign_in_start')).sign_in;
@@ -679,8 +709,16 @@ async function provider_switch(
   } else {
     mkdirSync(home.provider_home, { recursive: true });
     writeFileSync(store, logins);
-    expect(await home.control('sign_out')).toMatchObject({ error: { status: 503 } });
+    expect(await home.control('sign_out')).toMatchObject(
+      kind === 'mastracode' ? { error: { status: 503 } } : { sign_in: null },
+    );
     expect(readFileSync(store, 'utf8')).toBe(logins);
+    if (kind === 'hermes_agent') {
+      // Another provider still gives models after the sign-out of Nous.
+      expect(await read(true)).toMatchObject({ selectable: true, login: { state: 'unknown' } });
+      home.plan({ models: [] });
+      expect(await read(true)).toMatchObject({ selectable: false, login: { state: 'signed_out' } });
+    }
   }
   const outcomes =
     kind === 'pi_coding_agent'
@@ -717,7 +755,7 @@ async function provider_switch(
 // end that wait.
 async function factory_droid_asks_no_levels() {
   const home = await home_with('factory_droid', 'droid', { models: ['a', 'b'], held: ['b'] });
-  await home.relay.snapshot(home.key, { refresh: true });
+  await home.relay.snapshot(home.key, { account_id: home.key, refresh: true });
   expect(home.log().filter((line) => line.startsWith('ask'))).toEqual([]);
   expect(JSON.parse(home.saved())).toMatchObject({ models_complete: true });
   expect(home.saved()).not.toContain('model_read');
@@ -728,7 +766,7 @@ test('the names come first, and one agent and one more read bring the levels', a
   for (const scenario of [
     names_then_levels,
     newer_read_stops_the_older,
-    a_waiting_refresh_asks_again,
+    refresh_shares_only_the_same_login,
     a_cancelled_check_stops_its_agent_first,
     one_follow_up,
     accounts_never_share_a_list,

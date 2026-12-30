@@ -11,6 +11,7 @@ struct APIError: LocalizedError, Sendable {
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
     }
+    var isChangedButton: Bool { status == 409 && message.hasPrefix("This button changed ") }
     var isChangedProposal: Bool {
         status == 400 && message.hasPrefix("the visible proposal changed; read it again before ")
     }
@@ -28,6 +29,24 @@ extension APIError {
     static func unavailable(_ detail: String) -> APIError {
         let stops = stopNotes.contains(detail)
         return APIError(status: 503, message: stops ? "Server returned HTTP 503." : detail, homeDidNotAnswer: stops)
+    }
+}
+
+/// The port of web/src/lib/serverError.ts. Agents read these sentences too, so the server keeps
+/// its own words.
+enum ScreenSentence {
+    static func of(_ sentence: String) -> String {
+        switch sentence {
+        case "This Worker conversation was restarted": return "This task’s conversation was restarted"
+        case "Choose The Boss or another Manager for the Workers.": return "Choose The Boss or another Manager for the tasks."
+        default: break
+        }
+        let moved = "The Manager's Workers changed,"
+        if sentence.hasPrefix(moved) { return "The Manager’s tasks changed," + sentence.dropFirst(moved.count) }
+        if sentence.hasPrefix("Worker \""), sentence.contains("\" is damaged and cannot move.") {
+            return "Task" + sentence.dropFirst("Worker".count)
+        }
+        return sentence
     }
 }
 
@@ -126,7 +145,7 @@ extension MessageTransport {
         if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
         guard (200..<300).contains(http.statusCode) else {
             let detail = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error
-            let message = detail?.message
+            let message = detail?.message.map(ScreenSentence.of)
             if http.statusCode == 503, detail?.code == "update_in_progress",
                http.value(forHTTPHeaderField: "X-Panels-Write-Admitted") == "false" {
                 throw APIError(status: 503, message: message ?? "Server returned HTTP 503.", beforeSend: true)
@@ -499,6 +518,8 @@ enum NativeClientIdentity {
         let name: String
         let version: String
         let build: Int?
+        /// This app closes the page of an agent that asks first (`SealedPage`).
+        let closed_pages = 1
     }
 
     static func header() throws -> String { try header(id: deviceID()) }

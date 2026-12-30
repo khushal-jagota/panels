@@ -199,6 +199,7 @@ export function native_wire_fixtures(): WireTypes {
     KeptWork: {
       items: [{ owner_id: 't_01234567', path: '/w/t_01234567', reason: 'work that is not pushed' }],
       count: 1,
+      account_folders: [{ program: 'claude', account_id: 'acc_work', outcome: 'sign_out_failed' }],
     },
     HomeEntry: { relative_path: 'rules/git.md', kind: 'file', mode: 0o644, modified_us: 1 },
     TicketFileListLine: { unsent: { relative_path: 'artifacts/a.txt', reason: 'unreadable' } },
@@ -209,6 +210,14 @@ export function native_wire_fixtures(): WireTypes {
       operation: 'read',
       repository: { repository_url: 'https://github.com/shop/app.git', default_branch: 'main' },
     },
+    MacSourcesRequest: {
+      channel: 'a'.repeat(32),
+      key_sha256: 'b'.repeat(64),
+      imessage: true,
+      contacts: false,
+      show: 'imessage',
+    },
+    MacSourcesResult: { error: null },
     TicketCodeResult: { error: null, checkouts: [], pull_requests: null },
     PreviewRequest: { ticket_id: 't_01234567', generation: 'a'.repeat(32), port: 5173 },
     PreviewResult: { error: null },
@@ -268,12 +277,12 @@ export function native_wire_fixtures(): WireTypes {
       vendor_session_cursor: 'cursor',
       workspace_home_relative: 'unit22',
       workspace_repository: {
-        repository_url: 'https://github.com/khushal-jagota/panels.git',
+        repository_url: 'https://github.com/regularstaff/regular-staff.git',
         default_branch: 'staging',
       },
     },
     WorkspaceRepository: {
-      repository_url: 'https://github.com/khushal-jagota/panels.git',
+      repository_url: 'https://github.com/regularstaff/regular-staff.git',
       default_branch: 'staging',
     },
     WritePrompt: prompt,

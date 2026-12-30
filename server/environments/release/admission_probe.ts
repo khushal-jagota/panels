@@ -25,11 +25,11 @@ verify_static_runtime_imports(root, ${JSON.stringify([
   'server/main.ts',
   'server/cli/main.ts',
   'server/installation/database_main.ts',
+  'server/installation/create_home_database.ts',
   ...NODE_RUNTIME_FILES.filter((name) => name.endsWith('.ts')),
 ])});
 const state = realpathSync(process.cwd());
-const version = /^22\.(\d+)\.(\d+)$/.exec(process.versions.node);
-assert(version && Number(version[1]) >= 18, 'runtime requires Node 22 >=22.18.0');
+assert(process.versions.node.startsWith('26.'), 'runtime requires Node 26');
 const system = process.argv[2] ?? 'linux';
 assert(['linux', 'darwin'].includes(system));
 assert.equal(process.platform, system);
@@ -114,10 +114,11 @@ try {
         value: message.callback === 'clock' ? 0 : { proof: { input_cost_per_token: 1, output_cost_per_token: 2 } } });
       else if (message.kind === 'error') reject(new Error(message.error.message));
       else if (message.kind === 'result') {
-        try { assert.equal(message.value.knownModels, 1); resolve(); } catch (error) { reject(error); }
+        try { assert.equal(message.value.pricing.knownModels, 1); resolve(); } catch (error) { reject(error); }
       }
     });
-    usage.postMessage({ kind: 'refresh', id: 1 });
+    usage.postMessage({ kind: 'summary', id: 1, directories: [], settings: { usagePriceOverrides: {} },
+      input: { sinceDay: '1970-01-01', untilDay: '1970-01-01', timeZone: 'UTC' } });
   });
 const loaded_libraries = loaded();
 for (const path of loaded_libraries) {

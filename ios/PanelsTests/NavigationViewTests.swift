@@ -146,6 +146,20 @@ final class NavigationViewTests: XCTestCase {
         }
     }
 
+    /// Only one of the two saved views is written at a time, so the other one can be old.
+    @MainActor func testAnOlderSavedViewDoesNotReplaceANewerOneAtLaunch() async throws {
+        for (workspaceAge, latestAge, expected) in [(10.0, 20.0, "workspace"), (20.0, 10.0, "latest")] {
+            let base = URL(string: "https://saved-views-\(UUID().uuidString).invalid")!
+            let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
+            for (name, age) in [("workspace", workspaceAge), ("latest", latestAge)] {
+                try await LocalStore.shared.cacheResponse(server: LocalStore.server(base),
+                    id: base.absoluteString + "/api/navigation/view/snapshot#" + name,
+                    data: encoder.encode(snapshot([chiefRecord(name)])), updated: .now.addingTimeInterval(-age))
+            }
+            XCTAssertEqual(AppStore(baseURL: base).currentConversationID(.chief), expected)
+        }
+    }
+
     func testActiveGroupsKeepServerTotalsAndIndependentReviewRows() throws {
         let read = ActiveTickets.read(.manager("parent"))
         XCTAssertEqual(read.signalRefreshInterval, 10)
@@ -210,6 +224,24 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(parked.summary.group, "status_awaiting_approval")
         XCTAssertEqual(WorkerGroup.classify(parked.summary), .agentApproval)
 
+    }
+
+    func testCurrentMarkIgnoresLiveReviewForAnotherStage() throws {
+#if SWIFT_PACKAGE
+        let url = Bundle.module.url(forResource: "ticket-full", withExtension: "json", subdirectory: "Fixtures")
+#else
+        let url = Bundle(for: Self.self).url(forResource: "ticket-full", withExtension: "json")
+#endif
+        let detail = try APIClient.decoder().decode(TicketDetail.self, from: Data(contentsOf: XCTUnwrap(url)))
+        let workflow = TicketWorkerType(workerType: nil, label: "Draft", stages: [], fields: [])
+        func mark(_ stage: String) throws -> TicketRowMark? {
+            let live = sourceTicket(["stage": stage, "group": "status_awaiting_approval", "ticket_status": "awaiting_approval",
+                                     "awaiting_agent_approval": true, "awaiting_approval": false], id: detail.id)
+            let row = try XCTUnwrap(NavigationPresentation(try snapshot([live]).content.records).tickets.first)
+            return TicketPresentation(ticket: detail, manifest: workflow, live: row).currentMark(health: nil)
+        }
+        XCTAssertEqual(try mark(detail.stage), .agentReview)
+        XCTAssertEqual(try mark("needs_brief"), .review)
     }
 
     func testTicketLocaleSurvivesDecodeAndMappingBeforeRuntimeMark() throws {
@@ -296,25 +328,13 @@ final class NavigationViewTests: XCTestCase {
                     "waiting_since": 1, "skipped": false,
                     "skip_mark": ["proposal": ["identity": #"["t_1","plan","plan",2,1]"#, "order": [2, 1]],
                                   "messages": ["conv_worker_1": 7], "asks": ["conv_worker_1": 3]],
-                    "proposal": [
-                        "ticket_id": "t_1", "field": "plan", "title": "Ticket One", "waiting_since": 2,
-                        "proposal_field": "plan", "proposal_id": 1,
-                        "identity": #"["t_1","plan","plan",2,1]"#, "skipped": true,
-                        "skip_mark": ["proposal": ["identity": #"["t_1","plan","plan",2,1]"#, "order": [2, 1]], "messages": [:], "asks": [:]]
-                    ],
-                    "messages": [[
-                        "conversation_id": "conv_worker_1", "address_id": "addr_1", "address_current": true,
-                        "owner_kind": "ticket", "owner_id": "t_1", "title": "Ticket One",
-                        "waiting_since": 1, "latest_sequence": 7, "owner_read_through_sequence": 2,
-                        "recap": "Worker recap", "skipped": false,
-                        "skip_mark": ["proposal": NSNull(), "messages": ["conv_worker_1": 7], "asks": [:]]
-                    ]],
-                    "ask": [
-                        "conversation_id": "conv_worker_1", "address_id": "addr_1",
-                        "owner_kind": "ticket", "owner_id": "t_1", "title": "Ticket One",
-                        "waiting_since": 3, "recap": "Worker recap", "pending_ask": userInputAsk,
-                        "skipped": false,
-                        "skip_mark": ["proposal": NSNull(), "messages": [:], "asks": ["conv_worker_1": 3]]
+                    "recap": "Worker recap", "cards": [
+                        ["kind": "proposal", "identity": "proposal:p", "field": "plan", "proposal_id": 1, "waiting_since": 2, "skipped": true,
+                         "skip_mark": ["proposal": ["identity": #"["t_1","plan","plan",2,1]"#, "order": [2, 1]]]],
+                        ["kind": "message", "identity": "message:conv_worker_1:7", "conversation_id": "conv_worker_1",
+                         "sequence": 7, "waiting_since": 2, "skipped": false, "skip_mark": ["messages": ["conv_worker_1": 7]]],
+                        ["kind": "ask", "identity": "ask:request-1", "conversation_id": "conv_worker_1",
+                         "waiting_since": 3, "pending_ask": userInputAsk, "skipped": false, "skip_mark": ["asks": ["conv_worker_1": 3]]]
                     ]
                 ],
                 [
@@ -322,14 +342,13 @@ final class NavigationViewTests: XCTestCase {
                     "owner_kind": "chief", "owner_id": "chief", "title": "Chief of Staff",
                     "waiting_since": 4, "skipped": false,
                     "skip_mark": ["proposal": NSNull(), "messages": [:], "asks": ["conv_chief_1": 4]],
-                    "message": NSNull(),
-                    "ask": [
+                    "recap": "", "cards": [["kind": "ask", "identity": "ask:cred-1",
                         "conversation_id": "conv_chief_1", "address_id": "addr_chief",
                         "owner_kind": "chief", "owner_id": "chief", "title": "Chief of Staff",
                         "waiting_since": 4, "recap": "", "pending_ask": credentialAsk,
                         "skipped": false,
                         "skip_mark": ["proposal": NSNull(), "messages": [:], "asks": ["conv_chief_1": 4]]
-                    ]
+                    ]]
                 ]
             ]
         ]
@@ -348,6 +367,15 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(review.items[3].keyRequest?.helpUrl, "https://posthog.com/docs")
         XCTAssertEqual(review.reviewBadge(count: 2, pendingDecisionTickets: ["t_1"]), 2)
         XCTAssertEqual(review.reviewBadge(count: 2, pendingDecisionTickets: ["t_other"]), 1)
+
+        // A home with waiting work but no per-item cards must never say All clear.
+        let olderData = Data(#"{"available":true,"entries":[{"kind":"ticket","id":"a","title":"Pier","messages":[],"proposal":{"field":"plan"}}]}"#.utf8)
+        let older = try ReviewQueueResponse.decode(olderData)
+        XCTAssertNil(older.reviewResponse(current: true))
+        XCTAssertEqual(older.unavailableReason, "Update the home to use Review on this iPhone.")
+        let clear = try ReviewQueueResponse.decode(Data(#"{"available":true,"entries":[]}"#.utf8))
+        XCTAssertNil(clear.unavailableReason)
+        XCTAssertNotNil(clear.reviewResponse(current: true))
 
         let unavailableData = try JSONSerialization.data(withJSONObject: [
             "available": false, "installation_id": NSNull(), "counts": NSNull(), "entries": []

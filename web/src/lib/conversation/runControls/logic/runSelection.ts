@@ -10,6 +10,7 @@ import type {
   ComposerRunSelection,
   ComposerRunSelectionIntent
 } from "../contracts";
+import { accountCards, chosenAccountId } from "../../accountCards";
 import { resolveModelPicker } from "../../modelPicker";
 
 type ActiveCatalog = Readonly<{
@@ -20,8 +21,8 @@ type ActiveCatalog = Readonly<{
 }>;
 
 function activeCatalog(input: ComposerRunControlsInput): ActiveCatalog {
-  const switchedBackend = !input.conversationExists
-    && input.selection !== null && input.selection.backendKey !== input.backendKey;
+  const switchedBackend = !input.conversationExists && input.selection !== null
+    && (input.selection.backendKey !== input.backendKey || shownRow(input) !== savedRow(input));
   if (!switchedBackend) {
     return {
       models: input.models,
@@ -30,15 +31,26 @@ function activeCatalog(input: ComposerRunControlsInput): ActiveCatalog {
       startsOnReasoningEffort: input.startsOnReasoningEffort
     };
   }
-  const snapshot = input.backends.find(
-    (candidate) => candidate.backend_key === input.selection?.backendKey
-  );
+  const row = shownRow(input);
+  const snapshot = accountCards(input.backends).find(card => card.account_id === row);
   return {
     models: snapshot?.available_models ?? [],
     effortOptions: snapshot?.reasoning_effort_options ?? [],
     startsOnModel: snapshot?.default_model_id ?? null,
     startsOnReasoningEffort: snapshot?.default_reasoning_effort ?? null
   };
+}
+
+function savedRow(input: ComposerRunControlsInput): string | null {
+  return input.backendKey === null ? null : chosenAccountId(input.backends, input.backendKey, input.accountId);
+}
+
+/** The account that the picker shows as chosen. */
+function shownRow(input: ComposerRunControlsInput): string | null {
+  const { selection } = input;
+  if (input.conversationExists || selection === null) return savedRow(input);
+  return selection.accountId ?? (selection.backendKey === input.backendKey ? savedRow(input)
+    : chosenAccountId(input.backends, selection.backendKey, null));
 }
 
 function shownBackend(
@@ -115,11 +127,14 @@ export function resolveComposerRunControls(
     normalizedSelection: selection,
     carriedRunSelection: selection === null || backendKey === null || !shownModel
       ? null
-      : { backendKey, model: shownModel, reasoningEffort: shownEffort || null },
+      : { backendKey, ...(selection.accountId === undefined || input.conversationExists ? {} : { accountId: selection.accountId }),
+        model: shownModel, reasoningEffort: shownEffort || null },
     disabled: input.inputDisabled,
     readError: input.readError,
     picker: resolveModelPicker({
       backendKey,
+      accountId: shownRow(input),
+      removedAccounts: input.removedAccounts,
       drivers: input.drivers,
       model: shownModel || null,
       reasoningEffort: shownEffort || null,
@@ -143,23 +158,32 @@ export function resolveComposerRunControls(
   };
 }
 
+/** The saved account cannot run on a cloud computer, and its menu does not show it. A choice there
+ *  names the first account, or it would look like no change. */
+function namesFirstAccount(input: ComposerRunControlsInput): boolean {
+  return input.runsOnFirstAccount === true && input.accountId != null;
+}
+
 export function applyComposerRunSelectionIntent(
   input: ComposerRunControlsInput,
   intent: ComposerRunSelectionIntent
 ): ComposerRunSelection {
   switch (intent.intent) {
-    case "choose_backend":
-      if (
-        input.conversationExists
-        || intent.backendKey === shownBackend(input)
-      ) {
-        return input.selection;
-      }
-      return { backendKey: intent.backendKey, model: null, reasoningEffort: null };
+    case "choose_backend": {
+      if (input.conversationExists || intent.row === shownRow(input)) return input.selection;
+      const card = accountCards(input.backends).find(candidate => candidate.account_id === intent.row);
+      if (card === undefined) return input.selection;
+      const backendKey = card.backend_key;
+      const accountId = card.account_name === null && !namesFirstAccount(input) ? undefined : card.account_id;
+      if (backendKey !== shownBackend(input)) return { backendKey, accountId, model: null, reasoningEffort: null };
+      // Another account of the same program keeps the model and the reasoning.
+      const { picker } = resolveComposerRunControls(input);
+      return { backendKey, accountId, model: picker.modelValue || null, reasoningEffort: picker.reasoningEffort || null };
+    }
     case "choose_model": {
       const backendKey = shownBackend(input);
       if (backendKey === null) return input.selection;
-      return { backendKey, model: intent.model, reasoningEffort: intent.reasoningEffort };
+      return { backendKey, accountId: input.selection?.accountId ?? (namesFirstAccount(input) ? backendKey : undefined), model: intent.model, reasoningEffort: intent.reasoningEffort };
     }
   }
 }
@@ -167,12 +191,18 @@ export function applyComposerRunSelectionIntent(
 /** v8 (8): the empty composer's one placeholder. */
 export const COMPOSER_PLACEHOLDER = "Write a message";
 export const ASK_REPLY_PLACEHOLDER = "Or write a reply";
+export const LISTED_ANSWERS_PLACEHOLDER = "Choose an answer above";
 
-export function composerPlaceholderFor(askWaiting: ComposerRunControlsInput["askWaiting"]): string {
+export function composerPlaceholderFor(
+  askWaiting: ComposerRunControlsInput["askWaiting"],
+  listedAnswersOnly = false
+): string {
   // v8 (8): one placeholder everywhere, in the pane and the dock: "Write a message". Under an
   // ask, the composer line is the place for an own answer, or for a message the turn will
   // read once it goes on. (The caller's role-named base is no longer shown.)
   // v15 (7): every ask (a question or a permission) says the same thing: "Or write a reply".
+  // A question with only listed choices takes no words, so its box does not ask for them.
+  if (listedAnswersOnly) return LISTED_ANSWERS_PLACEHOLDER;
   if (askWaiting !== null) return ASK_REPLY_PLACEHOLDER;
   return COMPOSER_PLACEHOLDER;
 }

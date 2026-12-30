@@ -5,6 +5,10 @@
   import { createQuery } from "@tanstack/svelte-query";
   import type { WorkMoveOwner, WorkMoveOperation } from "../../../../server/work_moves/contracts";
   import { queries } from "../../lib/queryCatalogue";
+  import { setUpCloud } from "../../lib/cloud/setup";
+  import { readSetupFacts } from "../../lib/cloud/setupFacts.svelte";
+  import { setupSteps } from "../../lib/cloud/setupSteps";
+  import { CLOUD, readKnownMachines, type KnownMachine } from "../../lib/machines/knownMachines.svelte";
   import {
     latestWorkMove, sameWorkMoveOwner, submitWorkMove, workMoveDuration, workMoveFinishedTitle, workMoveIdleTitle,
     workMoveItemMs, workMoveNextStep, workMoveRowOfPhase, workMoveRows, workMoveSummary, workMoveWaiting, WORK_MOVE_ROWS
@@ -27,11 +31,12 @@
     trigger?: "always" | "status" | "apart";
   } = $props();
   const machines = createQuery(() => queries.machines());
+  const known = readKnownMachines();
   const moves = createQuery(() => queries.workMoveOperations());
   let dialog = $state<HTMLDialogElement | null>(null);
   let list = $state<HTMLElement | null>(null);
   let dialogOpen = $state(false);
-  let destination = $state("");
+  let chosen = $state("");
   let sending = $state(false);
   let error = $state<unknown>(null);
   let accepted = $state<WorkMoveOperation | null>(null);
@@ -40,7 +45,15 @@
   const id = $props.id();
 
   const allMachines = $derived(machines.data?.machines ?? []);
-  const choices = $derived(allMachines.filter(machine => machine.machine_id !== currentMachineId));
+  /* A task or a Manager can have a computer of its own, if its agent can sign in from the home. */
+  const ticket = createQuery(() => ({ ...queries.workspaceTicket(owner?.kind === "ticket" ? owner.id : ""), enabled: dialogOpen && owner?.kind === "ticket" }));
+  const manager = createQuery(() => ({ ...queries.managerConversationStartValues(owner?.kind === "manager" ? owner.id : ""), enabled: dialogOpen && owner?.kind === "manager" }));
+  const agent = $derived(owner?.kind === "ticket" ? (ticket.data && "employee_backend" in ticket.data ? ticket.data.employee_backend : null) : manager.data?.backend_key ?? null);
+  const setup = readSetupFacts(() => dialogOpen && (owner?.kind === "ticket" || owner?.kind === "manager"));
+  const offersCloud = $derived(known.cloudIsOn && agent !== null && !targetMachineId && !known.list.find(machine => machine.machine_id === currentMachineId)?.cloud && Boolean(setup.facts?.signIns.some(item => item.backend_key === agent)));
+  const machineChoices = $derived(allMachines.filter(machine => machine.machine_id !== currentMachineId));
+  const choices = $derived<(KnownMachine & { available: boolean })[]>([...machineChoices, ...(offersCloud ? [{ ...CLOUD, available: true }] : [])]);
+  const destination = $derived(chosen || (choices.find(machine => machine.available) ?? choices[0])?.machine_id || "");
   const operation = $derived(latestWorkMove([
     ...(moves.data?.operations ?? []), ...(accepted ? [accepted] : [])
   ], everything ? null : owner ?? null, targetMachineId));
@@ -58,12 +71,15 @@
   const busy = $derived(active || sending);
   const single = $derived(everything ? null : items[0] ?? null);
   const destinationId = $derived(shown && operation ? operation.machine_id : destination);
-  const target = $derived(allMachines.find(machine => machine.machine_id === destinationId));
+  // The home names the new computer in its answer, and lists it a moment later.
+  const target = $derived(destinationId === CLOUD.machine_id ? CLOUD : known.list.find(machine => machine.machine_id === destinationId) ?? (chosen === CLOUD.machine_id ? CLOUD : undefined));
+  const toCloud = $derived(target?.cloud ?? false);
+  const needsSetup = $derived(destination === CLOUD.machine_id && agent !== null && setup.facts !== null && setupSteps(agent, setup.facts).some(step => !step.done));
   const progressTarget = $derived(target?.name ?? "the destination machine");
   const sourceId = $derived(everything ? undefined : shown && operation
     ? workMoveSources.get(operation.operation_id) ?? (operation.machine_id === currentMachineId ? undefined : currentMachineId)
     : currentMachineId);
-  const source = $derived(allMachines.find(machine => machine.machine_id === sourceId));
+  const source = $derived(known.list.find(machine => machine.machine_id === sourceId));
   const locked = $derived(shown || sending || everything || Boolean(targetMachineId));
   const arrived = $derived(!everything && shown && finished && Boolean(single?.result?.moved) && !single?.result?.error);
   const completed = $derived(items.filter(item => item.result !== null).length);
@@ -85,7 +101,7 @@
   const retryable = $derived(Boolean(single?.result?.error && !single.result.moved));
 
   function rowLabel(index: number | null): string {
-    return index === null ? "Starting" : WORK_MOVE_ROWS[index]!.label(progressTarget);
+    return index === null ? "Starting" : WORK_MOVE_ROWS[index]!.label(progressTarget, toCloud);
   }
   function currentRowLabel(item: typeof items[number] | null): string {
     return item ? rowLabel(workMoveRowOfPhase(item.phase, item.conversation_id)) : "";
@@ -121,7 +137,7 @@
   export function status(): Snippet | null { return active || shown ? moveButton : null; }
 
   export function openDialog() {
-    destination = targetMachineId ?? choices.find(machine => machine.available)?.machine_id ?? choices[0]?.machine_id ?? "";
+    chosen = targetMachineId ?? "";
     error = null;
     now = Date.now();
     dialogOpen = true;
@@ -132,6 +148,11 @@
   function closed() {
     dialogOpen = false;
     if (operation && finished) seenWorkMoves.add(operation.operation_id);
+  }
+  function submit(): void {
+    if (!needsSetup) return void move();
+    dialog?.close();
+    setUpCloud({ agent: agent!, ready: () => { openDialog(); chosen = CLOUD.machine_id; void move(CLOUD.machine_id); } });
   }
   async function move(machineId = destination) {
     if (!machineId || (!everything && !owner) || busy) return;
@@ -159,7 +180,7 @@
 {/snippet}
 {#if trigger === "always" || (trigger === "status" && (active || shown))}{@render moveButton()}{/if}
 <dialog bind:this={dialog} aria-labelledby={id} onclose={closed} data-work-move-dialog>
-  <form onsubmit={event => { event.preventDefault(); void move(); }}>
+  <form onsubmit={event => { event.preventDefault(); submit(); }}>
     <div class="head">
       <h2 id={id}>{linkLabels(title)}</h2>
       <span class="head-end">
@@ -190,8 +211,8 @@
           <span class="nm">{target?.name ?? (machines.isPending ? "Loading…" : "No other machine")}</span>
           {#if arrived}<span class="arrive" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span>{/if}
           {#if !locked}<svg class="chev" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}
-          <select aria-label="Destination machine" value={destinationId} disabled={locked || !choices.length} onchange={event => destination = event.currentTarget.value}>
-            {#each locked ? allMachines : choices as machine (machine.machine_id)}
+          <select aria-label="Destination machine" value={destinationId} disabled={locked || !choices.length} onchange={event => chosen = event.currentTarget.value}>
+            {#each locked ? (target ? [{ ...target, machine_id: destinationId, available: true }] : []) : choices as machine (machine.machine_id)}
               <option value={machine.machine_id}>{machine.name}{machine.available ? "" : " (offline)"}</option>
             {/each}
           </select>
@@ -235,9 +256,9 @@
               {:else if row.state === "skipped"}<span class="dash"></span>
               {:else}<span class="ring"></span>{/if}
             </span>
-            <span class="what">{def.label(progressTarget)}{#if machine && def.side === "source"}<span class="sub">{machine}</span>{/if}</span>
+            <span class="what">{def.label(progressTarget, toCloud)}{#if machine && def.side === "source"}<span class="sub">{machine}</span>{/if}</span>
             <span class="time">
-              {#if row.slow}<span class="slow">longer than usual</span>{/if}
+              {#if row.slow && !(toCloud && def.side === "destination")}<span class="slow">longer than usual</span>{/if}
               <span class="num">{row.ms !== null ? workMoveDuration(row.ms) : ""}</span>
             </span>
           </li>
@@ -275,9 +296,9 @@
       {:else}
         <Button variant="ghost" onclick={() => dialog?.close()}>Close</Button>
         {#if finished && shown}
-          <Button variant="primary" onclick={() => void move(operation?.machine_id)} data-move-submit>Try again</Button>
+          <Button variant="primary" onclick={() => void move(toCloud ? CLOUD.machine_id : operation?.machine_id)} data-move-submit>Try again</Button>
         {:else}
-          <Button type="submit" variant="primary" disabled={busy || !destination || machines.isPending || moves.isPending} data-move-submit>{busy ? "Moving…" : everything ? "Move everything" : "Move"}</Button>
+          <Button type="submit" variant="primary" disabled={busy || !destination || machines.isPending || moves.isPending} data-move-submit>{busy ? "Moving…" : everything ? "Move everything" : needsSetup ? "Set up and move" : "Move"}</Button>
         {/if}
       {/if}
     </footer>

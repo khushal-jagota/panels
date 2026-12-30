@@ -5,7 +5,7 @@
   import AccountPermissions from "./AccountPermissions.svelte";
   import ExpandingRow from "./ExpandingRow.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
-  import SignInAgainKey from "./SignInAgainKey.svelte";
+  import StoppedRowKey from "./StoppedRowKey.svelte";
 
   /* One connected service. With two or more accounts, each account is a row of its own inside. */
   let { accounts, flash = false }: { accounts: readonly ConnectionAccount[]; flash?: boolean } = $props();
@@ -21,12 +21,12 @@
 <div class="service">
   <ExpandingRow rowId={first.service} name={first.service_name} meta={many ? `${accounts.length} accounts` : stopped ? "" : first.name ?? ""} {flash}>
     {#snippet icon()}<ServiceIcon service={first.service} name={first.service_name} />{/snippet}
-    {#snippet end()}{#if stopped}<span class="service-key" class:many><SignInAgainKey name={first.service_name} onclick={() => signInAgain(stopped)} /></span>{/if}{/snippet}
+    {#snippet end()}{#if stopped}<span class="service-key" class:many><StoppedRowKey name={first.service_name} onclick={() => signInAgain(stopped)} /></span>{/if}{/snippet}
     {#if many}
       <div class="accounts">
         {#each accounts as account (account.account_id)}
           <ExpandingRow inside rowId={account.account_id} name={accountName(account)} meta={account.state === "signed_out" ? "" : PERMISSION_LABEL[account.permission]}>
-            {#snippet end()}{#if account.state === "signed_out"}<SignInAgainKey name={accountName(account)} onclick={() => signInAgain(account)} />{/if}{/snippet}
+            {#snippet end()}{#if account.state === "signed_out"}<StoppedRowKey name={accountName(account)} onclick={() => signInAgain(account)} />{/if}{/snippet}
             <AccountPermissions {account} />
           </ExpandingRow>
         {/each}

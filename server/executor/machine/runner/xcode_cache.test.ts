@@ -64,11 +64,16 @@ test('managed Mac starts deliver a shared cache through the backend without shar
           },
         },
       };
+      const command = mode === 'mac-one' ? 'staff' : 'panels';
       const owner = new MachineNativeChildren({
         ...native_fixture_options({
           paths,
           workspace_home: root,
-          native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
+          native_skill_home: () => ({
+            path: root,
+            skills_directory: 'skills',
+            skill_form: 'links',
+          }),
           snapshot_directory: root,
           on_failure: (error) => {
             throw error;
@@ -77,6 +82,7 @@ test('managed Mac starts deliver a shared cache through the backend without shar
             const environment = new Map(start.role_materials!.identity_environment_variables);
             const configuration = environment.get('XCODE_XCCONFIG_FILE');
             if (managed) {
+              expect(start.role_materials?.role_text).toContain(command + ' file get');
               expect(start.role_materials?.role_text).toContain(
                 'Remove your disposable build output after its last use',
               );
@@ -88,14 +94,14 @@ test('managed Mac starts deliver a shared cache through the backend without shar
               expect(start.role_materials?.role_text).toContain(
                 'shut down and delete each by UDID',
               );
-              expect(start.role_materials?.role_text).toContain('panels simulator handoff');
-              expect(start.role_materials?.role_text).toContain('panels simulator clone');
+              expect(start.role_materials?.role_text).toContain(command + ' simulator handoff');
+              expect(start.role_materials?.role_text).toContain(command + ' simulator clone');
               expect(configuration).toBe(
                 join(paths.ticket_folders, mode, 'xcode-compilation-cache.xcconfig'),
               );
               configurations.push(configuration!);
             } else {
-              expect(start.role_materials?.role_text).not.toContain('panels simulator clone');
+              expect(start.role_materials?.role_text).not.toContain(command + ' simulator clone');
               expect(configuration).toBeUndefined();
             }
             return () => ({
@@ -115,6 +121,7 @@ test('managed Mac starts deliver a shared cache through the backend without shar
             });
           },
         }),
+        staff_command: mode === 'mac-one',
         async register_workspace() {},
         event_sink: () => ({ async report() {} }),
       });

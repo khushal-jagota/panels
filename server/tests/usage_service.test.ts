@@ -13,7 +13,7 @@ import type {
 } from '../conversation/usage/contracts.ts';
 import { UsageServiceStopped } from '../conversation/usage/contracts.ts';
 import type { TranscriptParseResult } from '../conversation/usage/usageTranscriptReader.ts';
-import { RATES_TIMEOUT_MS } from '../conversation/usage/configuration.ts';
+import { RATES_TIMEOUT_MS, RATES_TTL_MS } from '../conversation/usage/configuration.ts';
 import { timezone } from '../conversation/usage/timeZone.ts';
 import claudeParser from '../drivers/claude/runtime/transcript_parser.ts';
 import { claude_transcript_usage } from '../drivers/claude/runtime/transcript_usage.ts';
@@ -230,7 +230,7 @@ afterEach(() => {
 });
 
 // A caller that leaves must not take the shared scan with it.
-test('identical readers share one scan and shutdown drains it after a caller leaves', async () => {
+test('identical readers share one scan, two windows share each file, and shutdown drains a scan after its caller leaves', async () => {
   const paths = fixture();
   const entered = new Deferred<void>();
   const release = new Deferred<void>();
@@ -271,6 +271,22 @@ test('identical readers share one scan and shutdown drains it after a caller lea
     await drain;
     expect(summary.buckets[0]?.totals.outputTokens).toBe(5);
     expect(drained).toBe(true);
+
+    // Two windows that are read together must not each read every transcript.
+    const { readTranscriptRecords } = await vi.importActual<
+      typeof import('../conversation/usage/usageTranscriptReader.ts')
+    >('../conversation/usage/usageTranscriptReader.ts');
+    service.fileCache.clear();
+    let reads = 0;
+    hooks.parse = async (path) => {
+      reads++;
+      await setImmediate();
+      return readTranscriptRecords(path, claudeParser);
+    };
+    const month = { ...window, sinceDay: '2026-07-03' as UsageSummaryInput['sinceDay'] };
+    const pair = await Promise.all([service.readSummary(window), service.readSummary(month)]);
+    expect(pair.map(({ buckets }) => buckets[0]?.totals.outputTokens)).toEqual([5, 5]);
+    expect(reads).toBe(1);
   } finally {
     release.resolve();
     await Promise.allSettled([first, second]);
@@ -391,8 +407,9 @@ test('the service bounds an injected fetcher and releases retained work after ti
   const release = new Deferred<unknown>();
   let signal: AbortSignal | undefined;
   let calls = 0;
+  let time = now;
   const service = new UsageService(paths.state, [], {
-    now: () => now,
+    now: () => time,
     ratesFetcher: (options) => {
       calls++;
       signal = options?.signal;
@@ -400,16 +417,22 @@ test('the service bounds an injected fetcher and releases retained work after ti
       return calls === 1 ? release.promise : rates;
     },
   });
-  const refresh = service.refreshRates();
+  const refresh = service.readSummary(window);
   try {
     await entered.promise;
     const drain = service.finish_operations();
     await vi.advanceTimersByTimeAsync(RATES_TIMEOUT_MS);
-    expect((await refresh).status).toBe('unavailable');
+    expect((await refresh).pricing.status).toBe('unavailable');
     expect(signal?.aborted).toBe(true);
     await drain;
-    expect((await service.refreshRates()).status).toBe('fresh');
+    expect((await service.readSummary(window)).pricing.status).toBe('fresh');
+    // Fetched prices serve for a day, and the next read after it gets new ones.
+    time += RATES_TTL_MS - 1;
+    await service.readSummary(window);
     expect(calls).toBe(2);
+    time += 1;
+    await service.readSummary(window);
+    expect(calls).toBe(3);
   } finally {
     release.resolve(null);
     await service.finish_operations();
@@ -435,7 +458,7 @@ test('shutdown aborts the injected rate operation and joins the worker within th
       return null;
     },
   });
-  const result = service.refreshRates().then(
+  const result = service.readSummary(window).then(
     () => null,
     (error: unknown) => error,
   );
@@ -455,7 +478,6 @@ test('shutdown aborts the injected rate operation and joins the worker within th
     await stopping;
     expect(await result).toBeInstanceOf(UsageServiceStopped);
     await service.finish_operations(stop);
-    await expect(service.refreshRates()).rejects.toBeInstanceOf(UsageServiceStopped);
     await expect(service.readSummary(window)).rejects.toBeInstanceOf(UsageServiceStopped);
     console.info(JSON.stringify({ usage_worker_stop_ms: performance.now() - started }));
   } finally {
@@ -479,7 +501,7 @@ test('an unsettled injected callback makes shutdown fail at its shared deadline'
       }
     },
   });
-  const request = service.refreshRates().catch((error: unknown) => error);
+  const request = service.readSummary(window).catch((error: unknown) => error);
   try {
     await entered.promise;
     await expect(service.stop({ deadline: performance.now() / 1000 + 0.05 })).rejects.toThrow(

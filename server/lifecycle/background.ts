@@ -9,7 +9,7 @@ import type { CommandRunTransport } from '../runtime/command_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { NotificationLoop } from '../notifications/runtime.ts';
 import { StandardsWebPushAdapter } from '../notifications/web_push.ts';
-import { TokenAPNsAdapter } from '../notifications/apns.ts';
+import { open_phone_sender } from '../notifications/phone_sender.ts';
 import { reconcile_attention } from '../notifications/data.ts';
 import { reconcile_live_activity_attempts } from '../notifications/live_activity_data.ts';
 import { StallChecker } from '../stalls/checker.ts';
@@ -41,7 +41,7 @@ export const production_notification_delivery: BackgroundServiceFactory = (conte
     clock: context.clock,
     canonical_origin: context.config.trusted_ingress_canonical_origin,
     adapter: new StandardsWebPushAdapter(),
-    apns_adapter: context.config.apns ? new TokenAPNsAdapter(context.config.apns) : null,
+    apns_adapter: open_phone_sender(context.config),
     write_admission: context.conversationSystem?.write_admission,
   });
   let unsubscribe: (() => void) | undefined;

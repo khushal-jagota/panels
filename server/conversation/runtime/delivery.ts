@@ -1,4 +1,11 @@
 import { default_model_refusal } from '../backend_state.ts';
+import { account_for_start, account_name_to_show } from '../../agent_accounts/index.ts';
+import {
+  ACCOUNT_NOT_SIGNED_IN,
+  account_not_signed_in,
+} from '../../ticket_workspaces/start_failures.ts';
+import { conversation_machine_id } from '../../machines/conversation_machine.ts';
+import { home_machine_id } from '../../machines/home.ts';
 import { start_session } from '../backends/session.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
@@ -18,6 +25,7 @@ import {
   BackendSpawnFailed,
   DeliveryCancelled,
   MachineProcessReplaced,
+  MachineTakesNoManagers,
   NeedsRebind,
   PromptAttachmentUnsupported,
   PromptWriteRefused,
@@ -28,6 +36,7 @@ import {
   SessionLoadFailed,
   BackendAdapterError,
 } from '../backends/contracts.ts';
+import { access_now, child_access, start_access, take_current_access } from './access.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import {
   PromptDeliveryRefusalReason as R,
@@ -51,7 +60,6 @@ import {
   joined_runs_of_text,
   MessageText,
   prefix_message_content_text,
-  text_message_content,
   message_content_starts_with_slash_token,
 } from '../message_content.ts';
 import { MessageFileMissing } from '../record/message_files.ts';
@@ -75,7 +83,8 @@ import {
 import type { RunningTurn } from '../record/contracts.ts';
 import type { PromptDeliveryFate } from '../contracts.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
-import { uncertain_row, refused_row, prompt_row } from './messages.ts';
+import { bring_memories } from './memories.ts';
+import { dispatch_note, uncertain_row, refused_row, prompt_row } from './messages.ts';
 import { tell_missing_session_once } from './cancellations.ts';
 import { finish_sends, take_back, write_refusal } from './send.ts';
 import { field_mutation } from './save_attempt.ts';
@@ -83,7 +92,6 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
-export const child_dangerous_mode = new WeakMap<BackendChild, boolean>();
 function result(values: Partial<DeliveryAttempt> = {}): DeliveryAttempt {
   return {
     refusal_reason: null,
@@ -163,13 +171,24 @@ async function ensure_child(
     if (state.reserved_turn === reservation) state.recovered_failed_child = false;
     throw new SavedSessionMissing();
   }
-  const previous = state.record.resolved_start();
+  const { account_id, ...previous } = state.record.resolved_start();
+  const program = previous.backend_key;
+  const machine_id = host.options.store.start_admission_database.read(
+    (sql) => conversation_machine_id(sql, previous.conversation_id) ?? home_machine_id(sql),
+  );
+  const account = host.options.store.start_admission_database.read((sql) =>
+    account_for_start(sql, { program, account_id: account_id ?? program, machine_id }),
+  );
+  if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
+  const instance = host.options.backend_registry.require_live(program);
+  const access = access_now(host, state);
   const resolved = new ResolvedConversationStart({
     ...previous,
+    // An older machine does not know an account, so the first one is not named.
+    ...(account.account_id === program ? {} : { account_id: account.account_id }),
     ...message.selection_change,
-    dangerous_mode: host.options.dangerous_mode?.() ?? false,
+    ...start_access(access, instance.capabilities.sessions),
   });
-  const instance = host.options.backend_registry.require_live(resolved.backend_key);
   const sink = host.make_sink(state);
   state.child_event_sink = sink;
   const child = instance.child_factory({
@@ -177,7 +196,7 @@ async function ensure_child(
     event_sink: sink,
     message_files: host.options.message_files,
   });
-  child_dangerous_mode.set(child, resolved.dangerous_mode);
+  child_access.set(child, access);
   const retained = host.retained_run(state);
   if (retained === null) throw new BackendSpawnFailed('Backend did not retain its run identity');
   state.retained_child_reference = retained.reference;
@@ -212,6 +231,13 @@ async function ensure_child(
       state.child_is_quarantined = true;
       host.discard_child(state, child);
     }
+    if (error instanceof BackendSpawnFailed && error.message === ACCOUNT_NOT_SIGNED_IN) {
+      // The machine does not know the name of the account.
+      const name = host.options.store.start_admission_database.read((sql) =>
+        account_name_to_show(sql, program, account.account_id, machine_id),
+      );
+      if (name !== null) throw new BackendSpawnFailed(account_not_signed_in(name));
+    }
     throw error;
   } finally {
     if (state.preparing_child === child) state.preparing_child = null;
@@ -235,6 +261,7 @@ async function compose(
   host: DeliveryServices,
   state: ConversationState,
   content: MessageContent,
+  instructions: BackendChild['instructions'],
 ): Promise<MessageContent> {
   const role = state.record.role_text;
   if (role === null || state.has_delivered_prompt) return content;
@@ -253,7 +280,11 @@ async function compose(
     state.has_delivered_prompt = true;
     return content;
   }
-  return prefix_message_content_text(content, role, ROLE_TEXT_PROMPT_SEPARATOR);
+  return prefix_message_content_text(
+    content,
+    instructions?.role(role) ?? role,
+    ROLE_TEXT_PROMPT_SEPARATOR,
+  );
 }
 /** The machine refuses a whole prompt that names a file it cannot get. */
 function with_notice_in_front(
@@ -392,7 +423,12 @@ export async function deliver_prompt(
   try {
     child = await prepare_child();
   } catch (error) {
-    if (state.interrupted_session || hold_on_load_failure(error)) throw error;
+    if (
+      state.interrupted_session ||
+      error instanceof MachineTakesNoManagers ||
+      hold_on_load_failure(error)
+    )
+      throw error;
     if (!(error instanceof BackendSpawnFailed || error instanceof SessionLoadFailed)) throw error;
     if (recovery_turn_number === undefined) return refusal_or_throw(state, error);
     // A definite failure to prepare the child still settles eligible recovery attempts.
@@ -438,6 +474,8 @@ export async function deliver_prompt(
     state.child_selection?.child === target
       ? state.child_selection.selection
       : { model: state.record.model, reasoning_effort: state.record.reasoning_effort };
+  // A second try with a fresh child takes the same pages.
+  let brought: Promise<Message | null> | undefined;
   const write = async (target: BackendChild) => {
     const selection = first.selection_change ?? selection_of(target);
     if (!requested) {
@@ -492,31 +530,22 @@ export async function deliver_prompt(
         )
           return [message];
         note_added = true;
-        return [
-          message,
-          {
-            ...message,
-            content: text_message_content(note.text),
-            sender_label: 'Regular Staff',
-            sender_message_id: note.sender_message_id,
-            sent_at_unix_milliseconds: null,
-            sender: null,
-            recipient: null,
-            owner_read_through_sequence: null,
-            recording_receipt: null,
-            recovery_references: [],
-            selection_change: null,
-            system_generated: true,
-            dispatch_note: true,
-            told_stages: note.told_stages,
-            step_decisions: [],
-          },
-        ];
+        return [message, dispatch_note(message, note)];
       });
-    const sender_content = one_prompt_from(survivors);
-    let wire_content = await compose(host, state, sender_content);
+    if (!stands_alone) {
+      brought ??= bring_memories(host, state, survivors);
+      const memories = await brought;
+      if (memories !== null) survivors = [...survivors, memories];
+    }
+    const instructions = target.instructions;
+    const sender_content = one_prompt_from(survivors, instructions?.message);
+    let wire_content = await compose(host, state, sender_content, instructions);
     if (interruption_notice !== null)
       wire_content = with_notice_in_front(host, state, interruption_notice, wire_content);
+    // Each message goes to an agent with the access of now. It starts a new turn, so a new child for
+    // it cuts no turn short.
+    if (planner !== null && !(await take_current_access(host, state, target)))
+      throw new NeedsRebind(`${planner.driver_kind} restarts so its access applies`);
     owned(host, state, reservation);
     host.start_admission.bind_source(reservation.token, target);
     reservation.messages = survivors;
@@ -552,13 +581,6 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
-    // These backends take no steer, so restarting the child for this message cuts no turn short.
-    if (
-      had_child &&
-      planner?.capabilities.sessions.fixesDangerousModeAtStart &&
-      child_dangerous_mode.get(child) !== (host.options.dangerous_mode?.() ?? false)
-    )
-      throw new NeedsRebind(`${planner.driver_kind} restarts so the Dangerous mode switch applies`);
     if (had_child && planner !== null) {
       const current = selection_of(child);
       const plan = planner.plan_selection_transition({
@@ -642,7 +664,12 @@ export async function deliver_prompt(
       return await write(child);
     } catch (next) {
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
-      if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
+      if (
+        next instanceof PromptWriteFailed ||
+        next instanceof MachineTakesNoManagers ||
+        hold_on_load_failure(next)
+      )
+        throw next;
       // A refused ensure_child built no replacement, or already quarantined and discarded it. The
       // exception is a remote child whose start failed: it stays assigned in state.child.
       if (
@@ -1031,6 +1058,9 @@ async function deliver_and_record(
         state.child_is_quarantined = true;
         return return_to_queue(host, state, reservation, batch, []);
       });
+    // The update began after the send looked at the machine.
+    if (error instanceof MachineTakesNoManagers)
+      return state.lock.run(() => return_to_queue(host, state, reservation, batch, []));
     const attempted = reservation.prompt_write_attempted ? reservation.messages : batch;
     // Python records ordinary post-write errors as possible emission, while
     // business cancellation keeps its existing path.

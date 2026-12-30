@@ -1,3 +1,11 @@
+import { role_text } from './agent_instructions.ts';
+import {
+  WORKER_ROLE_TEXT,
+  manager_role_text,
+  chief_role_text,
+} from '../runtime/logic/conversation_start_resolution.ts';
+import { native_message_content } from './backend_events.ts';
+import { sender_labeled_composed_message_content } from '../conversation/message_content.ts';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
@@ -30,7 +38,7 @@ import { configured_worker_type_registry } from '../worker_types/configuration.t
 import { restart_worker } from '../tickets/worker_restart.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { delete_ticket } from '../tickets/deletion.ts';
-import { create_manager } from '../managers/data.ts';
+import { create_manager, read_unwritten_frame } from '../managers/data.ts';
 import { delete_manager } from '../managers/service.ts';
 import { TestClock } from '../core/clock.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
@@ -154,9 +162,9 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     message_files: new ConversationMessageFiles(fixture_path(database)),
   };
   database.write((tx) => {
-    tx.run(`INSERT INTO managers(id,title,project_id,manager_backend,manager_model,
+    tx.run(`INSERT INTO managers(id,title,unwritten_frame,project_id,manager_backend,manager_model,
       manager_reasoning_effort,created_at,updated_at)
-      VALUES ('m_existing','Manager','project_vylo','codex','sample-primary','high',1,1)`);
+      VALUES ('m_existing','Manager','Grow ferns.','project_vylo','codex','sample-primary','high',1,1)`);
     tx.run(
       "INSERT INTO agents(agent_key,conversation_id,machine_id) VALUES ('manager_m_existing','manager-conversation',?)",
       [ORIGINAL_MAC_MACHINE_ID],
@@ -203,6 +211,7 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
         kind: 'start',
         previous_manager_id: 'si_existing',
         vendor_session_cursor: 'retained-provider-session',
+        manager_frame: 'Grow ferns.',
       },
     ]);
     // A home restart must observe this exact start before rewriting a never-run prompt.
@@ -219,6 +228,49 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
     await mailbox.finish_by_proof(start.command_id, failure);
     await refused;
     await expect(restored.observe_session_load()).rejects.toBeInstanceOf(SessionContinuityFailed);
+
+    // The home keeps what a Manager is for until the machine code says that it is in the files.
+    // Older machine code starts the Manager and does not say it.
+    const unwritten = () => database.read((sql) => read_unwritten_frame(sql, 'm_existing'));
+    expect(unwritten()).toBe('Grow ferns.');
+    for (const [command_id, result, kept] of [
+      ['older-start', {}, 'Grow ferns.'],
+      ['written-start', { manager_frame_written: true }, ''],
+    ] as [string, WireValue<'CommandOutcome'>['result'], string][]) {
+      const { arguments: sent } = start as { arguments: WireValue<'StartRun'> };
+      const skills = sent.canonical_skill_snapshot;
+      expect(await runs.put({ ...start, command_id })).toBe(true);
+      expect(
+        (await mailbox.poll(identity, 0, 0)).commands.at(-1)!.child_command!.arguments,
+      ).toEqual(sent);
+      const child_outcome = {
+        command_id,
+        child: start.child,
+        disposition: 'succeeded' as const,
+        result,
+      };
+      const reply = await mailbox.record_results(identity, {
+        outcomes: [{ command_id, child_outcome, model_list: null }],
+      });
+      expect(reply.recorded).toEqual([command_id]);
+      expect(unwritten()).toBe(kept);
+      // An answered start keeps all but the text of its skills, which made most of the row.
+      expect(skills.sources).not.toEqual([]);
+      expect(runs.start_command(child.reference)).toEqual({
+        ...start,
+        command_id,
+        arguments: { ...sent, canonical_skill_snapshot: { ...skills, sources: [] } },
+      });
+      // The same start is still the same after its answer, and another one still is not.
+      expect(await runs.put({ ...start, command_id })).toBe(true);
+      await expect(
+        runs.put({
+          ...start,
+          command_id,
+          arguments: { ...sent, vendor_session_cursor: 'other' },
+        } as typeof start),
+      ).rejects.toThrow('command identity reused with different content');
+    }
   } finally {
     const stop = { deadline: performance.now() / 1000 + 2 };
     await Promise.all([runs.stop(stop), presence.stop(stop), mailbox.stop(stop)]);
@@ -347,6 +399,8 @@ async function remote_fixture(
       return runs.wait_prompt_result(command, options);
     },
     machine_is_present: () => present,
+    takes_agent_access: () => true,
+    change_access: async () => null,
     deliver_steer(command) {
       return steer(command);
     },
@@ -447,6 +501,7 @@ async function remote_fixture(
     const { ConversationStartRequest } = await import('../conversation/contracts.ts');
     await f.core.start_conversation(
       new ConversationStartRequest({
+        account_id: null,
         conversation_id: 'core',
         model: '',
         workspace_folder: '/workspace',
@@ -1141,6 +1196,8 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
   let after = 0;
   let away = restarted !== undefined;
   const started_programs: string[] = [];
+  let last_start: WireValue<'StartRun'>;
+  let last_prompt = '';
   const held_stops: WireValue<'ChildCommand'>[] = [];
   /** What the Mac says in the place of a success. */
   const answers: Partial<
@@ -1166,6 +1223,17 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
         if (crash.taking) {
           crash.taken++;
           continue;
+        }
+        if (command.arguments.kind === 'start') last_start = command.arguments;
+        if (command.arguments.kind === 'write_prompt') {
+          const { content, sender_content, sender_label } = command.arguments;
+          last_prompt = JSON.stringify(
+            sender_labeled_composed_message_content(
+              native_message_content(content),
+              native_message_content(sender_content),
+              sender_label,
+            ),
+          );
         }
         if (command.operation === 'start') started_programs.push(command.child.conversation_id);
         if (command.operation === 'stop') held_stops.push(command);
@@ -1226,8 +1294,9 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
   presence.leased = () => runs.stop_revoked_agents();
   presence.incarnation_replaced = (replaced, current) =>
     runs.incarnation_replaced(replaced, current);
-  const lease = () =>
+  const lease = (staff_command?: boolean) =>
     presence.accept_lease({
+      ...(staff_command ? { staff_command } : {}),
       identity,
       process_id: 4242,
       mac_wall_clock_ms: Date.now(),
@@ -1255,6 +1324,8 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
     identity,
     held_stops,
     prove_stop,
+    last_start: () => last_start,
+    last_prompt: () => last_prompt,
     lease,
     /** Ends with a failure of the Mac. A test races it, so it hears of one while it waits. */
     poll_loop,
@@ -1314,8 +1385,8 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
       away = false;
       await lease();
     },
-    ticket(manager_id?: string) {
-      const ticket = create(f.database, { now: 100, manager_id });
+    ticket(manager_id?: string, brief = 'Agreed brief.') {
+      const ticket = create(f.database, { now: 100, manager_id, brief });
       f.database.write((tx) => {
         tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
           ORIGINAL_MAC_MACHINE_ID,
@@ -1445,16 +1516,77 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
   const mac = await home_with_a_mac();
   const { f, runs, mailbox, identity, held_stops, prove_stop, lease } = mac;
   const check_restart = async () => {
-    const ticket = mac.ticket();
+    const own =
+      'Regular Staff keeps /work/Panels/staff and staff records. Run `staff ticket show` or `panels ticket show`.';
+    // Even in the first block, only the program's header is an instruction.
+    for (const header of [WORKER_ROLE_TEXT, manager_role_text(''), chief_role_text('')]) {
+      const start = header + '\n' + own;
+      expect(role_text(start, true)).toContain(own);
+      expect(role_text(start, true)).toContain('staff subagent start');
+      expect(role_text(start, false)).toBe(start);
+    }
+    const ticket = mac.ticket(undefined, own);
+    const line =
+      'Run `panels --help` for the commands of your role, and `--help` on a command for its inputs. Use `--json` when you need structured data. Commands that take text read it from stdin, `--message` or `--body-file`.';
+    const current =
+      'To reach another agent, use `staff send-message` with `--chief`, `--manager <id>` or `--ticket <id>`. Do not answer an acknowledgement.';
+    const changed = line + ' Keep this edit.';
+    const saved = [
+      '---',
+      'name: panels',
+      'description: Example',
+      '---',
+      line,
+      current,
+      changed,
+      own,
+    ].join('\r\n');
+    const custom = saved.replace('name: panels', 'name: panels-extra');
+    f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO managed_skills(skill_name,source_text,updated_at) VALUES ('panels-extra',?,1)",
+        [custom],
+      );
+      tx.run("UPDATE managed_skills SET source_text=?,updated_at=1 WHERE skill_name='panels'", [
+        saved,
+      ]);
+      tx.run(
+        "INSERT INTO watch_scripts(id,actor_kind,actor_id,name,text,every_seconds,created_at) VALUES ('one','ticket',?,'example',?,60,1)",
+        [ticket.id, own],
+      );
+    });
+    const check_text = (command: string) => {
+      const start = mac.last_start();
+      const sources = start.canonical_skill_snapshot.sources;
+      expect(sources.find((s) => s.skill_name === 'panels-extra')?.source_text).toBe(custom);
+      const expected =
+        command === 'staff'
+          ? saved.replace('panels --help', 'staff --help')
+          : saved.replace('staff send-message', 'panels send-message');
+      expect(sources.find((s) => s.skill_name === 'panels')?.source_text).toBe(expected);
+      expect(start.resolved_start.role_materials?.role_text).toContain(expected);
+      expect(start.resolved_start.role_materials?.role_text).toContain(command + ' ticket propose');
+      expect(mac.last_prompt()).toContain(command + ' ticket show');
+      expect(mac.last_prompt()).toContain(own);
+      expect(
+        f.database.read((sql) =>
+          sql.get("SELECT source_text FROM managed_skills WHERE skill_name='panels'"),
+        ),
+      ).toEqual({ source_text: saved });
+      expect(
+        f.database.read((sql) => sql.get("SELECT text FROM watch_scripts WHERE id='one'")),
+      ).toEqual({ text: own });
+    };
     const initial = await mac.start(ticket.id);
     expect(initial.started).toBe(true);
+    check_text('panels');
     const first_conversation_id = read(f.database, ticket.id).conversation_id!;
     expect(first_conversation_id).toBeTruthy();
     expect(await f.core.is_running(first_conversation_id)).toBe(true);
     // Without the proof of the stop, a restart waits and starts no second Worker.
     const restarting = restart_worker(f.core, f.database, OWNER, ticket.id, { now: () => 101 });
     await vi.waitFor(() => expect(held_stops).toHaveLength(1));
-    await lease();
+    await lease(true);
     expect((await mac.start(ticket.id)).started).toBe(false);
     expect(read(f.database, ticket.id).conversation_id).toBe(first_conversation_id);
     await prove_stop(held_stops[0]!);
@@ -1467,6 +1599,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       step_waits_for: null,
     });
     expect((await mac.start(ticket.id)).started).toBe(true);
+    check_text('staff');
     const next_conversation_id = read(f.database, ticket.id).conversation_id;
     expect(next_conversation_id).toBeTruthy();
     expect(next_conversation_id).not.toBe(first_conversation_id);
@@ -1709,7 +1842,9 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
   const target = { database: f.database, conversations: f.core, principal: OWNER };
   const check_deletes = async () => {
     f.database.write((tx) =>
-      tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+      tx.run(
+        "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-primary',NULL)",
+      ),
     );
     for (const machine of ['present', 'away']) {
       const manager_id = f.database.write((tx) =>
@@ -2117,6 +2252,7 @@ test('Send now on a later message leaves the earlier one queued across two home 
   };
   await f.core.start_conversation(
     new ConversationStartRequest({
+      account_id: null,
       conversation_id: 'other',
       model: 'model',
       workspace_folder: '/workspace',

@@ -3,6 +3,7 @@
  * takes no second answer, and it stays open for every screen and alert until its answer is accepted.
  */
 import { randomUUID } from 'node:crypto';
+import { PlannerError, type Principal } from '../../core/contracts.ts';
 import { PermissionAnswerWriteFailed, UserInputAnswerWriteFailed } from '../backends/contracts.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
@@ -13,7 +14,8 @@ import {
   PermissionAnsweredEventPayload,
   UserInputAnsweredEventPayload,
 } from '../events.ts';
-import type { UserInputAnswer } from '../events.ts';
+import { ONLY_THE_USER_QUESTION } from '../events.ts';
+import type { AutomaticAnswer, UserInputAnswer, UserInputQuestion } from '../events.ts';
 import { without } from '../logic/backend_events.ts';
 import { ordered_user_input_answers } from '../logic/user_input.ts';
 import { dangerous_mode_option_id } from '../logic/dangerous_mode.ts';
@@ -25,7 +27,8 @@ import {
 } from '../record/lifecycle.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
-import type { RuntimeMutation } from './contracts.ts';
+import type { ConversationCoreOptions, RuntimeMutation } from './contracts.ts';
+import { dangerous_mode_is_on, change_access_of_running_agents } from './access.ts';
 import { field_mutation } from './save_attempt.ts';
 import type { ConversationState } from './state.ts';
 import { same_turn } from './state.ts';
@@ -219,16 +222,16 @@ export function answer_permission_ask(
   ask_id: string,
   option_id: string,
   operation_id: string | null = null,
-  answered_by_dangerous_mode = false,
+  answered_by: AutomaticAnswer | null = null,
 ): Promise<AnswerFate> {
-  if (!answered_by_dangerous_mode && is_withheld_option(host, state, ask_id, option_id))
+  if (answered_by !== 'dangerous_mode' && is_withheld_option(host, state, ask_id, option_id))
     return Promise.resolve(AnswerFate.refused);
-  const select = permission_selector(ask_id, option_id, operation_id, answered_by_dangerous_mode);
+  const select = permission_selector(ask_id, option_id, operation_id, answered_by);
   return answer_once(host, state, operation_id, permission_content(ask_id, option_id), () =>
     answer_request(host, state, (running, child) =>
-      // Dangerous mode reads the switch here, under the conversation lock, just before the
-      // child is told. An automatic answer never starts after the switch went off.
-      answered_by_dangerous_mode && !(host.options.dangerous_mode?.() ?? false)
+      // Read here, under the conversation lock, just before the child is told. An automatic answer
+      // never starts after the switch went off.
+      answered_by === 'dangerous_mode' && !dangerous_mode_is_on(host)
         ? null
         : select(running, child),
     ),
@@ -244,7 +247,7 @@ export async function answer_by_dangerous_mode(
     let fate: AnswerFate = AnswerFate.refused;
     try {
       fate = await host.answer_permission_ask(conversation_id, ask_id, option_id, null, {
-        answered_by_dangerous_mode: true,
+        answered_by: 'dangerous_mode',
       });
     } catch (error) {
       console.error(
@@ -260,6 +263,35 @@ export async function answer_by_dangerous_mode(
   } finally {
     host.dangerous_mode_answers.delete(answering);
   }
+}
+/** The no must reach the agent before its own time ends. */
+const BEFORE_THE_LIMIT_SECONDS = 5;
+/** Some agents wait only a short time and then take silence as a no. The card closes with them. */
+export function close_ask_at_its_limit(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  { ask_id, options }: PermissionAskedEventPayload,
+  seconds_waited = 0,
+): void {
+  const { conversation_id, backend_key } = state.record;
+  const limit =
+    host.options.backend_registry.require_live(backend_key).capabilities.turns
+      .permissionAskLimitSeconds;
+  const no = options.find(({ option_kind }) => option_kind === 'reject_once');
+  if (limit === undefined || no === undefined) return;
+  setTimeout(
+    () => {
+      if (host.shutting_down || !state.running_turn?.pending_permission_ask_ids.has(ask_id)) return;
+      host
+        .answer_permission_ask(conversation_id, ask_id, no.option_id, null, {
+          answered_by: 'time_limit',
+        })
+        .catch((error: unknown) =>
+          console.error(`conversation ${conversation_id}: an old ask did not close`, error),
+        );
+    },
+    Math.max(0, limit - BEFORE_THE_LIMIT_SECONDS - seconds_waited) * 1000,
+  ).unref();
 }
 export async function release_dangerous_mode_ask(
   host: SqliteProcessConversationSystem,
@@ -282,7 +314,7 @@ export async function release_dangerous_mode_ask(
     );
   });
 }
-export const DANGEROUS_MODE_SETTLE_SECONDS = 5;
+export const SETTLE_SECONDS = 5;
 async function settle_within(work: readonly Promise<void>[], seconds: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const bound = new Promise<void>((resolve) => {
@@ -290,7 +322,7 @@ async function settle_within(work: readonly Promise<void>[], seconds: number): P
     timer.unref();
   });
   const logged = work.map((item) =>
-    item.catch((error: unknown) => console.error('dangerous mode settle failed', error)),
+    item.catch((error: unknown) => console.error('permission ask settle failed', error)),
   );
   try {
     await Promise.race([Promise.all(logged), bound]);
@@ -302,15 +334,39 @@ async function settle_within(work: readonly Promise<void>[], seconds: number): P
  * Let answers already on their way finish first; an answer that misses the time bound counts as
  * sent and is never given back.
  */
-export async function settle_permission_asks_for_dangerous_mode(
+export async function apply_program_access(
   host: SqliteProcessConversationSystem,
-  seconds = DANGEROUS_MODE_SETTLE_SECONDS,
-): Promise<void> {
+  seconds = SETTLE_SECONDS,
+): Promise<Readonly<Record<string, number>>> {
   await settle_within([...host.dangerous_mode_answers], seconds);
-  const on = host.options.dangerous_mode?.() ?? false;
+  const { work, waits_for_next_message } = change_access_of_running_agents(host);
+  await settle_within([...work, ...settle_waiting_asks(host)], seconds);
+  return waits_for_next_message();
+}
+/** The switch can change, and a time limit can pass, while the home is off. */
+export async function settle_permission_asks_after_restart(
+  host: SqliteProcessConversationSystem,
+): Promise<void> {
+  await settle_within(settle_waiting_asks(host), SETTLE_SECONDS);
+  for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
+    const state = host.conversation_state(conversation_id);
+    for (const ask_id of state?.running_turn?.pending_permission_ask_ids ?? []) {
+      const asked = host.options.store.permission_ask(conversation_id, ask_id);
+      if (asked?.payload instanceof PermissionAskedEventPayload)
+        close_ask_at_its_limit(
+          host,
+          state!,
+          asked.payload,
+          host.unix_time_now() - asked.created_at,
+        );
+    }
+  }
+}
+function settle_waiting_asks(host: SqliteProcessConversationSystem): Promise<void>[] {
   const work: Promise<void>[] = [];
   for (const conversation_id of host.options.store.conversations_with_waiting_permission_asks()) {
     const state = host.conversation_state(conversation_id);
+    const on = dangerous_mode_is_on(host);
     for (const ask_id of [...(state?.running_turn?.pending_permission_ask_ids ?? [])]) {
       if (!on) {
         work.push(host.release_dangerous_mode_ask(conversation_id, ask_id));
@@ -323,7 +379,7 @@ export async function settle_permission_asks_for_dangerous_mode(
         work.push(answer_by_dangerous_mode(host, conversation_id, ask_id, option_id));
     }
   }
-  await settle_within(work, seconds);
+  return work;
 }
 function is_withheld_option(
   host: SqliteProcessConversationSystem,
@@ -341,7 +397,7 @@ function permission_selector(
   ask_id: string,
   option_id: string,
   operation_id: string | null,
-  answered_by_dangerous_mode: boolean,
+  answered_by: AutomaticAnswer | null,
 ) {
   return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
     if (!running.pending_permission_ask_ids.has(ask_id)) return null;
@@ -370,7 +426,7 @@ function permission_selector(
           fate,
           answer_id,
           operation_id,
-          answered_by_dangerous_mode,
+          answered_by,
         }),
     };
   };
@@ -381,19 +437,38 @@ export function answer_user_input(
   request_id: string,
   answers: readonly UserInputAnswer[],
   operation_id: string | null = null,
+  answered_by: Principal | null = null,
 ): Promise<AnswerFate> {
   return answer_once(host, state, operation_id, user_input_content(request_id, answers), () =>
-    answer_request(host, state, user_input_selector(request_id, answers, operation_id)),
+    answer_request(
+      host,
+      state,
+      user_input_selector(request_id, answers, operation_id, answered_by),
+    ),
   );
+}
+function refuse_other_than_user(
+  questions: readonly UserInputQuestion[],
+  caller: Principal | null,
+): void {
+  if (
+    caller?.kind !== 'owner' &&
+    questions.some(({ question_id }) => question_id === ONLY_THE_USER_QUESTION)
+  )
+    throw new PlannerError('agent_forbidden', 'Only the User can answer this question', {
+      principal_kind: caller?.kind,
+    });
 }
 function user_input_selector(
   request_id: string,
   answers: readonly UserInputAnswer[],
   operation_id: string | null,
+  answered_by: Principal | null,
 ) {
   return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
     const questions = running.pending_user_input_questions.get(request_id);
     if (!questions) return null;
+    refuse_other_than_user(questions, answered_by);
     const ordered = ordered_user_input_answers(questions, answers);
     if (!ordered) return null;
     const provider_id = running.user_input_provider_ids.get(request_id)!;
@@ -421,6 +496,7 @@ function user_input_selector(
           fate,
           answer_id,
           operation_id,
+          answered_by,
         }),
     };
   };
@@ -430,15 +506,21 @@ export function decline_user_input(
   state: ConversationState,
   request_id: string,
   operation_id: string | null = null,
+  declined_by: Principal | null = null,
 ): Promise<AnswerFate> {
   return answer_once(host, state, operation_id, user_input_decline_content(request_id), () =>
-    answer_request(host, state, user_input_decline_selector(request_id, operation_id)),
+    answer_request(host, state, user_input_decline_selector(request_id, operation_id, declined_by)),
   );
 }
-function user_input_decline_selector(request_id: string, operation_id: string | null) {
+function user_input_decline_selector(
+  request_id: string,
+  operation_id: string | null,
+  declined_by: Principal | null,
+) {
   return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
     const questions = running.pending_user_input_questions.get(request_id);
     if (!questions) return null;
+    refuse_other_than_user(questions, declined_by);
     // Only a live question that opted in may be declined. A forged decline on a request that
     // did not opt in is refused here, which leaves the question answerable.
     if (!running.pending_user_input_can_decline.has(request_id)) return null;

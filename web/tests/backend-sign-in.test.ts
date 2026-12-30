@@ -137,5 +137,11 @@ describe("who is signed in, across machines, and what a row offers", () => {
     const allIn = rowSignInActions(machines.slice(1, 2), false);
     expect([allIn.signIn.size, allIn.menu, [...allIn.signedIn]]).toEqual([0, ["sign_in_again"], ["mac"]]);
     expect(rowSignInActions(machines.slice(0, 1), true).menu).toEqual([]);
+    // A sign-out does not end a key in the machine's environment.
+    const withKey = { machineId: "key", available: true, snapshot: snapshot({
+      readiness: readiness("signed_in"), identity: { status: "authenticated", account_label: null, detail: "API key" }
+    }) };
+    expect(rowSignInActions([withKey], true).menu).toEqual(["sign_in_again"]);
+    expect(rowSignInActions([withKey, machines[1]!], true).menu).toEqual(["switch", "sign_out"]);
   });
 });

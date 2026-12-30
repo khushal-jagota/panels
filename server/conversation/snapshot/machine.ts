@@ -1,6 +1,16 @@
 import { HttpError } from '../../core/http/errors.ts';
 import { is_record } from '../../core/records.ts';
-import type { BackendUpdateResult } from './contracts.ts';
+import type { BackendUpdateResult, InstallProgress } from './contracts.ts';
+function is_progress(value: unknown): value is InstallProgress {
+  if (!is_record(value)) return false;
+  const { installed_bytes, total_bytes } = value;
+  return (
+    Number.isSafeInteger(installed_bytes) &&
+    Number.isSafeInteger(total_bytes) &&
+    Number(installed_bytes) >= 0 &&
+    Number(installed_bytes) <= Number(total_bytes)
+  );
+}
 export function decode_machine_update(value: unknown): BackendUpdateResult {
   if (
     !is_record(value) ||
@@ -22,6 +32,7 @@ export function decode_machine_update(value: unknown): BackendUpdateResult {
       outcome: 'queued',
       update_id: value.update_id,
       workers: value.workers,
+      ...(is_progress(value.progress) ? { progress: value.progress } : {}),
       detail: value.detail,
       output_tail: '',
     };

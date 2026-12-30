@@ -123,7 +123,7 @@ export async function prove_message_attachment_delivery(
     return reply.receipts[0]!;
   }
   const gateway = new AgentGateway({
-    home: { near: async () => true },
+    connections: {} as GatewayOptions['connections'],
     runner: {
       admission_stopped: false,
       authenticate: (id, capability) => {

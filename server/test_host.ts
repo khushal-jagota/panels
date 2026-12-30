@@ -1,3 +1,8 @@
+import { dirname } from 'node:path';
+import { UsageEngine } from './conversation/usage/UsageEngine.ts';
+import { run_backend_request } from './executor/backend_controls.ts';
+import type { BackendRequest } from './executor/wire.generated.ts';
+import { access_of_agent, acts_without_a_yes_now } from './subagents/access.ts';
 import { read_dangerous_mode } from './dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from './execution_identity.ts';
 import { sourceTestArea } from './measure_sources/testing/routes.ts';
@@ -16,7 +21,6 @@ import { ScriptedTicketChoiceFault } from './conversation/testing/scripted_ticke
 import { create_test_environment_runtime } from './environments/testing/composition.ts';
 import { create_backend_runtime } from './conversation/snapshot/composition.ts';
 import { TicketModelSnapshots } from './conversation/snapshot/testing/ticket_models.ts';
-import { makeUsageService } from './conversation/usage/composition.ts';
 import { BackendStateStore } from './conversation/backend_state.ts';
 import { seed_machine_lease } from './machines/fixture.ts';
 import {
@@ -33,8 +37,19 @@ const ticket_choice_fault = new ScriptedTicketChoiceFault();
 await startServer({
   slack_address: process.env.PANELS_TEST_SLACK_ADDRESS,
   telegram_address: process.env.PANELS_TEST_TELEGRAM_ADDRESS,
-  createUsageService: ({ config, clock }) =>
-    makeUsageService(config, { now: () => clock.now(), ratesFetcher: () => null }),
+  // The home's machine code reads its recorded usage. Here one reader without transcripts does it.
+  createUsageControls({ config, clock }) {
+    const usage = new UsageEngine(dirname(config.db_path), [], {
+      ratesFetcher: () => null,
+      now: () => clock.now().getTime(),
+    });
+    const home = {
+      available: true,
+      request: (request: BackendRequest) =>
+        run_backend_request(request, undefined, { recorded_usage: usage }),
+    };
+    return (machine_id) => (machine_id === HOME_MACHINE_ID ? home : null);
+  },
   createEnvironments: create_test_environment_runtime,
   createBackendServices(context) {
     const runtime = create_backend_runtime({
@@ -69,6 +84,10 @@ await startServer({
       on_shutdown: context.revoke_signal,
       publish_event: (event) => record.live_tail.publish_event(event),
       publish_frame: (id, frame) => record.live_tail.publish_frame(id, frame),
+      access_at_start: (program, conversation_id) =>
+        database.read((sql) => access_of_agent(sql, program, conversation_id)),
+      acts_without_a_yes: (program, conversation_id) =>
+        database.read((sql) => acts_without_a_yes_now(sql, program, conversation_id)),
       dangerous_mode: () => database.read(read_dangerous_mode).enabled,
       publish_status_changed: (id) => record.live_tail.publish_status_changed(id),
       emit_change: () => changes.emit(),

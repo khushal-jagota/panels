@@ -1,10 +1,11 @@
-// Notifications through macOS.
+// Notifications through the desktop.
 //
 // The native side holds one live stream to the server, `/api/notifications/desktop`, while
-// the app runs, also with its window closed. Each event on it is one notification that the
+// the app runs, also with its window closed on macOS. Each event on it is one notification that the
 // server's policy allowed. Nothing is replayed: what happens while the app is not
 // connected reaches only the browser and iPhone.
 import { Notification } from 'electron';
+import { system } from './this_computer/system';
 import { serverAddress } from './server_address';
 import { desktopIdentityHeaders } from './client_identity';
 
@@ -140,7 +141,7 @@ function show(event: ShownNotification, signal: AbortSignal, openRoute: (route: 
   // An event that was read as the stream ended belongs to the old server.
   if (signal.aborted) return;
   shown.get(event.tag)?.close();
-  const notification = new Notification({ title: event.title, body: event.body });
+  const notification = new Notification({ title: event.title, body: event.body, ...system.notification });
   shown.set(event.tag, notification);
   notification.on('click', () => openRoute(event.route));
   notification.on('close', () => {

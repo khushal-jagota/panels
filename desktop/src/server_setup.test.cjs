@@ -1,10 +1,10 @@
 // The server's side of a setup is an SSH server and the lines of scripts/panels_server_setup.sh.
-// The SSH server here is the one that ssh2 includes. The script never runs in this file: a stub
-// answers in its place. The workflow "First server and machine installation" runs the real one.
+// The SSH server here is the one that ssh2 includes. There a stub answers in place of the script.
+// One test runs the script itself, with stand-ins for the system, as far as the installer. The workflow "First server and machine installation" runs the real one.
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { generateKeyPairSync, createHash } = require('node:crypto');
-const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const net = require('node:net');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -155,6 +155,146 @@ test('the app understands every line and every refusal of the setup script', () 
       kind: 'refused', name, sentence: 'In words.',
     });
   }
+});
+
+// Risk: a new try refuses a home that broke off for good, or takes a ready home for one. A power loss just
+// after the installer took its mark away leaves a home that only the note of the setup can name.
+test('a new try hands a home that broke off to the installer, and leaves each other home alone', { skip: process.platform !== 'linux' }, (t) => {
+  const place = mkdtempSync(join(folder, 'script-'));
+  const [bin, home] = [join(place, 'bin'), join(place, 'home')];
+  for (const path of [bin, home, join(place, 'run'), join(place, 'systemd')]) mkdirSync(path);
+  // The installer stand-in keeps its words and refuses, so the script ends there.
+  writeFileSync(join(place, 'installer.py'), 'import sys\nprint("INSTALLER", *sys.argv[1:])\nsys.exit(1)\n');
+  const [crontab, protections] = [join(place, 'crontab'), join(place, 'protections')];
+  const commands = {
+    getconf: 'echo glibc 2.39',
+    crontab: `echo "$*" >>'${crontab}'`,
+    uname: 'case "$1" in -s) echo Linux ;; *) echo x86_64 ;; esac',
+    id: 'echo 0', loginctl: '', flock: '',
+    systemctl: `case "$*" in '--user is-active --quiet com.regularstaff.home.service') test -f '${place}/active' ;; esac`,
+    tailscale: `case "$1" in serve) echo '{}' ;; *) exit 1 ;; esac`,
+    // Only the wait of the note is real.
+    sleep: '[ "$1" != 0.2 ] || exec /usr/bin/sleep 0.2',
+    getent: `[ "$2" != panels ] || [ -d "${home}/.local/share/panels-home" ] || exit 2
+[ "$2" != regularstaff ] || [ ! -d "${home}/.local/share/panels-home" ] || exit 2
+echo "$2:x:1:1::${home}:/bin/sh"`,
+    setpriv: 'while [ "$1" != env ]; do shift; done; exec "$@"',
+    df: 'echo Avail; echo 99999', awk: 'echo 9999', git: '',
+    // The note belongs to root.
+    stat: `case "$2" in '%u %a') echo "0 $(/usr/bin/stat -c %a "$3")" ;; *) exec /usr/bin/stat "$@" ;; esac`,
+    curl: `while [ "$1" != --output ]; do shift; done
+case "$3" in
+  */panels_keep_running.sh) echo 'echo "$*" >>"${protections}"' >"$2" ;;
+  */panels_install.py) cp '${join(place, 'installer.py')}' "$2" ;;
+  *) exit 1 ;;
+esac`,
+  };
+  for (const [name, text] of Object.entries(commands))
+    writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  const replaced = [
+    ['/run/systemd/system', join(place, 'systemd')],
+    ['RUN=/run/regular-staff-setup', `RUN=${join(place, 'run/setup')}`],
+    ['NOTE_FOLDER=/var/lib/regular-staff-setup', `NOTE_FOLDER=${join(place, 'note')}`],
+    ['PATH=/usr/local/bin:/usr/bin:/bin LANG', `PATH=${bin}:/usr/local/bin:/usr/bin:/bin LANG`],
+    ['HOME_PORT=8767', 'HOME_PORT=0'],
+    // Simulate power loss at the handoff without sending a signal to a parent process.
+    ['    note_new_home\n    installing=', '    trap - EXIT\n    exit 137\n    installing='],
+  ];
+  const text = replaced.reduce((all, [from, to]) => {
+    assert.ok(all.includes(from), from);
+    return all.replaceAll(from, to);
+  }, script);
+  const root = join(home, '.local/share/regular-staff-home');
+  const tryAgain = (...files) => {
+    rmSync(root, { recursive: true, force: true });
+    for (const file of files) {
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), '{}');
+    }
+    return run();
+  };
+  const run = () => {
+    const ran = spawnSync('/bin/sh', ['-s'], { input: text, encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } });
+    return ran.stdout + ran.stderr;
+  };
+  const refuses = (name, stand_in, words) => {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${stand_in}\n`, { mode: 0o755 });
+    assert.match(run(), words);
+    assert.ok(!existsSync(protections), 'a refusal comes before the first change');
+    if (commands[name]) writeFileSync(join(bin, name), `#!/bin/sh\n${commands[name]}\n`, { mode: 0o755 });
+    else rmSync(join(bin, name));
+  };
+  const minimum = readFileSync(join(__dirname, '../../server/environments/updates/logic/runtime_contract.ts'), 'utf8')
+    .match(/MINIMUM_GLIBC = '([\d.]+)'/)[1];
+  refuses('getconf', 'echo glibc 2.9', new RegExp(`too old: glibc 2\\.9\\. Regular Staff needs glibc ${minimum} or newer`));
+  refuses('getconf', 'exit 1', /does not have the C library/);
+  refuses('python3', 'exit 1', /python3 of this server is too old/);
+  const install = `INSTALLER home --root ${root} --service com.regularstaff.home`;
+  assert.ok(tryAgain().includes(install + '\n'));
+  assert.equal(readFileSync(protections, 'utf8'), '--no-packages regularstaff\n');
+  const removes = install + ' --remove-unfinished';
+  assert.ok(tryAgain('installation-unfinished.json', 'data/config.yaml').includes(removes));
+  // A power loss can come before the mark is complete, or before it is there.
+  assert.ok(tryAgain('installation-unfinished.json.new').includes(removes));
+  rmSync(join(root, 'installation-unfinished.json.new'));
+  assert.ok(run().includes(removes));
+  const ready = tryAgain('data/planner.db', 'data/config.yaml');
+  assert.match(ready, /already on this server, in .*regular-staff-home\. Nothing was changed/);
+  assert.doesNotMatch(ready, /INSTALLER/);
+  assert.ok(!existsSync(crontab), 'no step before the installer writes a crontab');
+
+  const old = join(home, '.local/share/panels-home');
+  renameSync(root, old);
+  assert.match(run(), /already on this server, in .*panels-home\. Nothing was changed/);
+  for (const mark of ['installation-unfinished.json', 'installation-unfinished.json.new']) {
+    rmSync(old, { recursive: true });
+    mkdirSync(old);
+    writeFileSync(join(old, mark), '{}');
+    assert.ok(run().includes(`INSTALLER home --root ${old} --service com.panels.home --remove-unfinished`));
+    assert.ok(readFileSync(protections, 'utf8').endsWith('--no-packages panels\n'));
+  }
+  rmSync(old, { recursive: true });
+
+  // The power goes after the installer took its mark away, and before the setup has the home's name.
+  rmSync(root, { recursive: true, force: true });
+  const control = join(root, 'app/server/installation/home_control.ts');
+  const answers = join(place, 'home-answers');
+  writeFileSync(join(place, 'installer.py'), `import pathlib, time
+root = pathlib.Path(${JSON.stringify(root)})
+def file(name, text, mode=0o644):
+    (root / name).parent.mkdir(parents=True, exist_ok=True)
+    (root / name).write_text(text)
+    (root / name).chmod(mode)
+file("installation-unfinished.json", "{}")
+file("data/config.yaml", "{}")
+file("data/planner.db", "")
+file("app/server/installation/home_control.ts", "finish_setup")
+file("app/node/bin/node", "#!/bin/sh\\ncat >>'${answers}.asked'\\ncat '${answers}'\\n", 0o755)
+time.sleep(3)
+(root / "installation-unfinished.json").unlink()
+`);
+  run();
+  assert.ok(existsSync(control) && !existsSync(join(root, 'installation-unfinished.json')));
+  const again = (answer) => {
+    writeFileSync(answers, answer);
+    return run();
+  };
+  const goesOn = /Continue a setup that did not finish[^]*Regular Staff is already installed in /;
+  assert.match(again('{"answer":"on","address":"http://127.0.0.1:0"}\n'), goesOn);
+  assert.deepEqual(JSON.parse(readFileSync(`${answers}.asked`, 'utf8')), { command: 'finish_setup', root, port: 0 });
+  writeFileSync(join(place, 'active'), '');
+  rmSync(`${answers}.asked`);
+  assert.match(again('{"answer":"on","address":"http://127.0.0.1:0"}\n'), goesOn);
+  assert.deepEqual(JSON.parse(readFileSync(`${answers}.asked`, 'utf8')), { command: 'turn_on', root, port: 0 });
+  assert.match(again('{"answer":"refused","reason":"A person turned it off."}\n'), /setup refused: A person turned it off\./);
+  assert.match(again(''), /setup refused: .* did not answer/);
+  // A person changed the settings, or put another folder in its place.
+  writeFileSync(join(root, 'data/config.yaml'), '{"changed":1}');
+  assert.match(run(), /already on this server, in .*regular-staff-home\. Nothing was changed/);
+  writeFileSync(join(root, 'data/config.yaml'), '{}');
+  renameSync(root, `${root}.moved`);
+  cpSync(`${root}.moved`, root, { recursive: true });
+  assert.match(run(), /already on this server, in .*regular-staff-home\. Nothing was changed/);
 });
 
 test('a first server is remembered before the password goes out, and split lines arrive whole', async (t) => {
@@ -514,7 +654,9 @@ test('the stop reports a home that became ready, and never one that is gone', as
   const stand = (name, text) => writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o700 });
   stand('flock', 'exit 0');
   stand('sleep', 'exit 0');
-  stand('getent', `echo "panels:x:1:1::${home}:/bin/sh"`);
+  mkdirSync(join(home,'.local/share/panels-home/data'));
+  writeFileSync(join(home,'.local/share/panels-home/data/planner.db'),'');
+  stand('getent', `[ "$2" = panels ] && echo "panels:x:1:1::${home}:/bin/sh"`);
   stand('systemctl', `case "$1" in show) cat ${place}/state ;; stop) . ${place}/on-stop ;; esac`);
   const command = seen.commands.at(-1).replace('/run/regular-staff-setup', run);
   assert.ok(command.includes(`cd ${run} `) && !command.includes('/run/regular-staff-setup'));
@@ -539,6 +681,10 @@ test('the stop reports a home that became ready, and never one that is gone', as
   assert.deepEqual(stop({ state: 'inactive', result: done }), [0, done]);
   rmSync(join(home, '.local'), { recursive: true });
   assert.deepEqual(stop({ state: 'inactive', result: done }), [0, ''], 'the home is gone');
+  stand('getent', `[ "$2" = regularstaff ] && echo "regularstaff:x:1:1::${home}:/bin/sh"`);
+  mkdirSync(join(home,'.local/share/regular-staff-home/data'),{recursive:true});
+  writeFileSync(join(home,'.local/share/regular-staff-home/data/planner.db'),'');
+  assert.deepEqual(stop({ state: 'inactive', result: done }), [0, done]);
 });
 
 test('a key file that cannot be read has a result, also when the server refuses the connection', async (t) => {

@@ -90,11 +90,12 @@ export async function copy_sent_back_files(
         resolveFile(db_path, 'ticket', ticket_id, path),
       )),
     );
-  const note_files: FileCopy[] = [];
+  const note_files: SentBackCopies['note_files'][number][] = [];
   for (const upload_id of work.note_uploads) {
     try {
       const file = uploads!.decision_file(upload_id);
-      note_files.push(...(await copy(basename(file.filename), file.media_type, () => file.path)));
+      const [kept] = await copy(basename(file.filename), file.media_type, () => file.path);
+      if (kept) note_files.push({ ...kept, uploader: file.uploader });
     } catch (error) {
       console.error(`a file of a note is gone (ticket=${ticket_id})`, error);
       files_without_copy.push('a file of the note');

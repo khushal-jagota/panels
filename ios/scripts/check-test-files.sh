@@ -7,6 +7,7 @@ simulator_files='
 AvatarArtworkTests.swift            proves that the built app contains the artwork
 ConversationThreadListTests.swift   needs a real window
 KeepAwakeTests.swift                uses the iPhone recorder and sleep setting
+MessageBoxTests.swift               needs a real window and the keyboard
 ReviewerFaceTests.swift             uses the iPhone portrait painter
 RingSpinnerTests.swift              needs a real window
 ShareNoteTests.swift                needs a real window

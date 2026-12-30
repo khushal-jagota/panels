@@ -60,7 +60,7 @@ export function mergeParts(parts:ReadonlyArray<ChartPart|undefined>,datasetOf:(c
  return {...first,charts,values:stable([...values.values()],previous?.values),sources:stable([...sources.values()],previous?.sources),dataset_results:[],covered};
 }
 
-export function chartDatasets(page:PageDocument|null|undefined):Map<string,string>{
+export function chartDatasets(page:Pick<PageDocument,'blocks'>|null|undefined):Map<string,string>{
  const found=new Map<string,string>();
  const visit=(blocks:Block[])=>{for(const block of blocks){
   if(block.type==='chart'&&block.binding?.kind==='dataset')found.set(block.id,block.binding.dataset_id);

@@ -17,7 +17,8 @@
   const editor = createEmployeeConfigurationEditor(() => ({
     employee_backend: detail.employee_backend,
     employee_launch_model: detail.employee_launch_model,
-    employee_launch_reasoning_effort: detail.employee_launch_reasoning_effort
+    employee_launch_reasoning_effort: detail.employee_launch_reasoning_effort,
+    employee_account_id: detail.employee_account_id ?? null
   }), (next) => mutateJson<TicketDetail>(`/api/tickets/${detail.id}/employee-configuration`, {
     method: "PUT", body: next
   }), (refresh = false) => {

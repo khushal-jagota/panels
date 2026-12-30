@@ -7,6 +7,8 @@ import { CHIEF, OWNER } from '../../core/contracts.ts';
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
+import { SqliteCommandMailbox } from '../home_mailbox.ts';
+import { ExecutorStore } from './runs.ts';
 import {
   insert_child_command,
   insert_model_list_request,
@@ -54,7 +56,7 @@ test('an empty model list answer is recorded', () => {
   ).toEqual({ state: 'finished' });
 });
 
-test('a childless move inspection crosses the real mailbox poll and retains its source proof', async () => {
+test('a poll keeps the order of work whose number the machine passed, and a childless move inspection retains its proof', async () => {
   const database = fixture();
   const incarnation = '11111111-1111-4111-8111-111111111111';
   const command = database.write((tx) => {
@@ -73,13 +75,27 @@ test('a childless move inspection crosses the real mailbox poll and retains its 
       ORIGINAL_MAC_MACHINE_ID,
     );
   });
-  const prepared = await prepare_fetch(
-    database.read((sql) => read_fetch_rows(sql, incarnation, 0, ORIGINAL_MAC_MACHINE_ID)),
+  const second = database.write((tx) =>
+    insert_work_move_request(
+      tx,
+      { owner_kind: 'ticket', owner_id: 't_89abcdef' },
+      1,
+      ORIGINAL_MAC_MACHINE_ID,
+    ),
   );
-  const polled = database.write((tx) =>
-    fetch(tx, incarnation, 0, 2, 2, prepared, ORIGINAL_MAC_MACHINE_ID),
-  );
-  expect(polled?.reply?.commands).toEqual([command]);
+  // A restored home can give work a number that the machine already passed.
+  const mailbox = new SqliteCommandMailbox(database, {
+    clock: () => 2,
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+  });
+  const identity = { executor_incarnation: incarnation } as Parameters<typeof mailbox.poll>[0];
+  const passed = command.command_sequence;
+  const polled = await mailbox.poll(identity, passed, 0);
+  expect(polled.commands).toEqual([
+    { ...command, command_sequence: passed + 2 },
+    { ...second, command_sequence: passed + 3 },
+  ]);
+  expect(mailbox.high_sequence()).toBe(passed + 3);
   const proof = { published_branch: 'ticket/published', published_revision: 'a'.repeat(40) };
   const outcome = { command_id: command.command_id, work_move_result: { proof, error: null } };
   const recorded = database.write((tx) =>
@@ -90,6 +106,93 @@ test('a childless move inspection crosses the real mailbox poll and retains its 
     database.read((sql) => settled_row(sql, command.command_id))?.result?.work_move_result,
   ).toEqual({ proof, error: null });
 });
+
+/** Only the newest prompt of the run's own child and turn counts, while that turn has no answer. */
+function expect_pending_prompt_of_its_own_turn() {
+  const database = fixture();
+  const incarnation = '11111111-1111-4111-8111-111111111111';
+  const command = (
+    command_id: string,
+    options: { child_id?: string; turn?: number; operation?: string; state?: string } = {},
+  ) => {
+    const { child_id = 'child', turn = 2, operation = 'write_prompt', state = 'waiting' } = options;
+    const content = [{ text: command_id }];
+    const child_command = {
+      command_id,
+      child: { executor_incarnation: incarnation, child_id, conversation_id: 'c' },
+      turn: { conversation_id: 'c', turn_number: turn },
+      operation: 'write_prompt',
+      arguments: {
+        kind: 'write_prompt',
+        content,
+        sender_content: content,
+        sender_label: 'Invented',
+        mode: 'queue',
+      },
+    };
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,machine_id,outcome_json) VALUES(?,?,?,'c',?,?,?,?,1,?,?)",
+        [
+          command_id,
+          incarnation,
+          operation,
+          child_id,
+          turn,
+          JSON.stringify({
+            command_id,
+            command_sequence: 1,
+            created_at_vps_ms: 1,
+            child_command,
+          }),
+          state,
+          ORIGINAL_MAC_MACHINE_ID,
+          state === 'withdrawn'
+            ? '{"child_outcome":{"result":{"reason":"executor_process_replaced"}}}'
+            : null,
+        ],
+      ),
+    );
+  };
+  database.write((tx) => {
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,access,workspace_folder,created_at) VALUES('c','claude','full','/invented',0)",
+    );
+    tx.run(
+      "INSERT INTO machine_runs(conversation_id,executor_incarnation,child_id,principal_kind,principal_id,turn_number,delivery_uncertain,stop_state,machine_id) VALUES('c',?,'child','conversation','c',2,1,'open',?)",
+      [incarnation, ORIGINAL_MAC_MACHINE_ID],
+    );
+    tx.run(
+      "INSERT INTO conversation_lifecycle_facts(conversation_id,kind,identity,turn_number,operation,status) VALUES('c','turn','turn:2',2,'prompt','intent'),('c','attempt','prompt:2',2,'prompt','intent')",
+    );
+  });
+  const store = new ExecutorStore(database, ORIGINAL_MAC_MACHINE_ID);
+  const found = () => {
+    const [run] = store.retained_runs({ conversation_id: 'c' });
+    expect(store.retained_runs('open')).toEqual([run]);
+    expect(store.retained_runs()).toEqual([run]);
+    return [run!.pending_prompt?.command_id ?? null, run!.prompt_never_taken];
+  };
+  command('other-turn', { turn: 1 });
+  command('other-child', { child_id: 'old-child' });
+  command('steer', { operation: 'steer' });
+  command('cancel', { operation: 'cancel_running_turn' });
+  expect(found()).toEqual([null, false]);
+  command('first');
+  command('newest', { state: 'withdrawn' });
+  command('later-turn', { turn: 3 });
+  expect(found()).toEqual(['newest', true]);
+  for (const kind of ['turn', 'attempt']) {
+    const set = (status: string) =>
+      database.write((tx) =>
+        tx.run('UPDATE conversation_lifecycle_facts SET status=? WHERE kind=?', [status, kind]),
+      );
+    set(kind === 'turn' ? 'running' : 'accepted');
+    expect(found()).toEqual([null, false]);
+    set('intent');
+  }
+  expect(found()).toEqual(['newest', true]);
+}
 
 test('the mailbox withdraws obsolete delivery and retains the exact cancellation results', async () => {
   const database = fixture();
@@ -262,4 +365,5 @@ test('the mailbox withdraws obsolete delivery and retains the exact cancellation
     subsystem: null,
     outcome: 'succeeded',
   });
+  expect_pending_prompt_of_its_own_turn();
 });

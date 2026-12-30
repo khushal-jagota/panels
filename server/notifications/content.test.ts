@@ -4,7 +4,7 @@ import { delete_manager_rows } from '../managers/data.ts';
 import { queue_deliveries, register_subscription, pending_deliveries } from './data.ts';
 import { reconcile_attention } from './data.ts';
 import * as preview from './logic/preview.ts';
-import { notification_payload } from './apns.ts';
+import { notification_payload } from './payload.ts';
 import { notification_payload as web_payload } from './web_push.ts';
 
 // Optional copy failure must preserve a real canonical proposal and imported edge.

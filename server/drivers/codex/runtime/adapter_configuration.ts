@@ -1,16 +1,5 @@
-import type { ThreadStartParams } from './protocol.ts';
-
-export const CODEX_PERMISSION_DEFAULTS: Pick<
-  ThreadStartParams,
-  'approvalPolicy' | 'approvalsReviewer' | 'sandbox'
-> = {
-  approvalPolicy: 'never',
-  approvalsReviewer: 'user',
-  sandbox: 'danger-full-access',
-};
-
 export const CLIENT_NAME = 'panels';
-export const CLIENT_TITLE = 'Panels';
+export const CLIENT_TITLE = 'Regular Staff';
 export const CLIENT_VERSION = '2.0.0';
 export const INITIALIZE_CAPABILITIES = { experimentalApi: true } as const;
 export const TOOL_CALL_DETAIL_MAXIMUM_CHARACTERS = 4096;

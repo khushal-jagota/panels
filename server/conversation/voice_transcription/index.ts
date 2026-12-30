@@ -4,9 +4,11 @@ export { trim_surrounding_silence, production_voice_transcription_adapters } fro
 export {
   VoiceTranscriptionUnconfigured,
   VoiceTranscriptionFailed,
+  VoiceTranscriptionUnreadable,
   VoiceTranscriptionTransportError,
 } from './contracts.ts';
 export type {
+  SilenceTrimResult,
   VoiceTranscriptionAdapters,
   VoiceTranscriptionConfiguration,
   VoiceTranscriptionRequest,

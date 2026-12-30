@@ -1,5 +1,6 @@
 import { CHIEF_LABEL } from "../../../../../server/shared/identity.ts";
 import type { MachineRemovalView } from "../../../../../server/machines/contracts";
+import { loginNames } from "./worksAlone";
 
 type Destination = MachineRemovalView["destinations"][number];
 export type GoneLine = { lead: string; rest: string };
@@ -40,6 +41,8 @@ export function machineRemovalText(machine: MachineRemovalView, destination: Des
     ...(waiting.length ? [{ lead: waiting.length === 1 ? `The home of ${waiting[0]} did not reach ${name} yet.` : `The homes of ${list(waiting)} did not reach ${name} yet.`,
       rest: ` ${waiting.length === 1 ? "It goes" : "They go"} to ${target} complete.` }] : []),
     ...(cannotRun.length ? [{ lead: `${target} does not have the agent for ${list(cannotRun)}.`, rest: ` This work waits until you install the agent there or move it again.` }] : []),
+    ...(machine.logins.length ? [{ lead: `${name} still has a copy of these logins`,
+      rest: `: ${loginNames(machine.logins)}. If somebody else can have ${name}, end them at each service.` }] : []),
     { lead: `If ${name} still runs somewhere`, rest: `, its agents can go on until it reaches Regular Staff again. Then it stops them and removes Regular Staff${machine.had_server ? ", also its old copy with its backups" : ""}. Work and homes that are only there stay on it, and the Machines page tells you.` }
   ];
   return { remove, gone };

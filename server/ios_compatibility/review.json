@@ -1,6 +1,18 @@
 {
-  "oldest_supported_build": 21,
+  "oldest_supported_build": 36,
   "decision": "compatible",
-  "contract_sha256": "9986f31cbcc833371fca17e138a726e153288fdc3d963aff643fbc1d540ec02d",
-  "evidence": "Compared 7f7ffcd08198234be095bc7fe7052f7b9185dea0 with cc881abd3b3c6daae94ddc5000f6a583e7f4415c on fresh fictional homes. Simulated builds 21, 34 and 35 passed Review and Ticket reads, decisions, sends, output and reconnect. First sends succeeded with no saved model or list. Build 20 received HTTP 426 and socket close 4001 without decision or send writes. New review fields are additive. Default effort can be null. Keep floor 21 and home level 1. Update the home first. The old home refuses plain Approve without next_holder. Build 34 can replace the next Reviewer on the new home. Avoid phone approvals until the new Team build is installed. Its request kept the saved Reviewer on the candidate and replay returned the same receipt. This check excludes devices and Apple delivery."
+  "contract_sha256": "33c6c1a9f26e80a978bd2e70f51cd4e15e74ea4cc5f009f3c2aa3de9e588a69b",
+  "internal_testflight": {
+    "group": "Team",
+    "build": 39,
+    "expires_at": "2027-03-29T00:32:53Z",
+    "read_at": "2026-12-29T04:10:28Z",
+    "external_groups": [
+      {
+        "name": "External Testers",
+        "testers": 0
+      }
+    ]
+  },
+  "evidence": "Fresh private homes at e43fbfd7d0495f624578a3a1c3d469ab94cfb420 and e74f849384e5caab8dbf188948fc4c28146bbf9b returned identical probe results. Simulated builds 36 through 39 read Review and a workspace, approved a proposal, sent a message with a delivered outcome and received snapshots on connection and reconnect. Build 35 got 426 with no recorded decision, message or stream frames. The home still accepts answers_page for one page. No device or Apple delivery test."
 }

@@ -9,6 +9,7 @@ import SwiftData
     var ownerKey: String?
     var conversationID: String?
     var ownerReadThroughSequence: Int?
+    var finishedSequence: Int?
     var ticketID: String?
     var draftID: String?
     var audioFile: String?
@@ -46,6 +47,8 @@ import SwiftData
     var deliveryUncertain: Bool = false
     /// The refusal put the words back in the box that they came from.
     var wordsInBox: Bool = false
+    /// The live page that the message answers, as `AnsweredPage.key`.
+    var answersPage: String? = nil
 
     init(key: String, server: String, work: PendingWork, sequence: Int64) {
         let owner = work.owner.map(Self.ownerKey)
@@ -62,6 +65,8 @@ import SwiftData
         ownerKey = owner
         conversationID = destination
         askID = work.askAnswer?.request.id
+        answersPage = work.message?.answeredPages.first?.key
+        finishedSequence = work.finishedSequence
         ownerReadThroughSequence = through
         kind = work.kind.rawValue
         state = work.state.rawValue
@@ -116,6 +121,7 @@ final class OutgoingStore {
         let conversationID: String?
         let askID: String?
         let ownerReadThroughSequence: Int?
+        let finishedSequence: Int?
         let ticketID: String?
         let draftID: String?
         let lane: String
@@ -137,8 +143,10 @@ final class OutgoingStore {
         let wordsInBox: Bool
         let notificationReply: Bool
         let resultKnown: Bool
+        let answersPage: String?
         init(_ value: OutgoingMetadata) {
             id = value.identity; ownerKey = value.ownerKey; conversationID = value.conversationID; ownerReadThroughSequence = value.ownerReadThroughSequence
+            finishedSequence = value.finishedSequence
             askID = value.askID
             ticketID = value.ticketID; draftID = value.draftID; lane = value.lane
             state = value.state; kind = value.kind; note = Undelivered.rereadNote(value.note); sequence = value.sequence
@@ -150,6 +158,7 @@ final class OutgoingStore {
             refusalHasPush = value.refusalHasPush
             deliveryUncertain = value.deliveryUncertain; wordsInBox = value.wordsInBox
             notificationReply = value.notificationReply; resultKnown = value.replyOutcomeKnown
+            answersPage = value.answersPage
         }
         var refused: Bool { state == PendingWork.State.failed.rawValue }
         var gaveUp: Bool { refused && unsettledAttempts > 0 }
@@ -388,7 +397,7 @@ final class OutgoingStore {
         }).filter {
             if $0.possiblyArrived { return true }
             guard !$0.refused, !$0.resultKnown else { return false }
-            return try $0.sentFromReview || startedConversation(server, $0.id)
+            return try $0.sentFromReview || $0.answersPage != nil || startedConversation(server, $0.id)
         }
     }
     func failedReplies(server: String) throws -> [Summary] {
@@ -401,6 +410,13 @@ final class OutgoingStore {
             guard let row = try metadata(server, id), row.state == "sent" else { return }
             row.replyOutcomeKnown = true
             if uncertain { Self.markUncertain(row) }
+        }
+    }
+    /// Someone took the message out of the queue, so its page takes an answer again.
+    func reopenPage(server: String, id: String) throws {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.answersPage != nil else { return }
+            row.answersPage = nil
         }
     }
     /// The home recorded these messages. Each one that possibly arrived is settled now.
@@ -440,11 +456,13 @@ final class OutgoingStore {
             work.message = ConversationSend(conversationId: metadata.conversationID, content: message.content,
                 senderLabel: message.senderLabel, mode: message.mode,
                 backendKey: metadata.omitCreationSettings ? nil : message.backendKey,
+                accountId: metadata.omitCreationSettings ? nil : message.accountId,
                 model: metadata.omitModel ? nil : message.model,
                 reasoningEffort: metadata.omitEffort ? nil : message.reasoningEffort,
                 reasoningEffortIsSet: !metadata.omitEffort && message.reasoningEffortIsSet,
                 senderMessageId: message.senderMessageId, sentAtUnixMilliseconds: message.sentAtUnixMilliseconds,
-                ownerReadThroughSequence: message.ownerReadThroughSequence, reconcilesSequence: message.reconcilesSequence)
+                ownerReadThroughSequence: message.ownerReadThroughSequence, ownerFinishedSequences: message.ownerFinishedSequences, reconcilesSequence: message.reconcilesSequence,
+                answersPage: message.answersPage, answersPages: message.answersPages)
         }
         if let refused = metadata.refusedSequence { work.message?.reconcilesSequence = refused }
         return work
@@ -668,13 +686,23 @@ final class OutgoingStore {
     /// carries the highest point asked for.
     func enqueueMarkRead(server: String, owner: ConversationOwner?, conversationID: String, through: Int, now: Date = .now) throws {
         try transaction(server) {
-            let rows = try summaries(server: server, conversationID: conversationID).filter { $0.kind == "markRead" }
+            let rows = try summaries(server: server, conversationID: conversationID).filter { $0.kind == "markRead" && $0.finishedSequence == nil }
             if rows.contains(where: { !$0.refused && ($0.ownerReadThroughSequence ?? 0) >= through }) { return }
             for row in rows where row.state == "waiting" {
                 if let metadata = try metadata(server, row.id) { context.delete(metadata) }
                 if let payload = try raw(server, "outbox", row.id) { context.delete(payload) }
             }
             try insert(PendingWork(id: UUID().uuidString, created: now, kind: .markRead, owner: owner,
+                readConversationID: conversationID, readThroughSequence: through), server: server)
+        }
+    }
+    /// The home has this read point. It replaces the older ones of the conversation, so one stays.
+    func saveSentRead(server: String, owner: ConversationOwner?, conversationID: String, through: Int, now: Date = .now) throws {
+        try transaction(server) {
+            let rows = try summaries(server: server, conversationID: conversationID).filter { $0.kind == "markRead" && $0.finishedSequence == nil && !$0.refused }
+            if rows.contains(where: { $0.state == "sent" && ($0.ownerReadThroughSequence ?? 0) >= through }) { return }
+            for row in rows where (row.ownerReadThroughSequence ?? 0) <= through { try delete(server: server, id: row.id) }
+            try insert(PendingWork(id: UUID().uuidString, created: now, kind: .markRead, state: .sent, owner: owner, completed: now,
                 readConversationID: conversationID, readThroughSequence: through), server: server)
         }
     }
@@ -721,6 +749,13 @@ final class OutgoingStore {
             guard let row = try metadata(server, id) else { throw StoreError.missingWork }
             if restoreRejectedMessageDraft, let work = try work(server: server, id: id) {
                 try restoreMessageDraft(work, server: server, restoredAt: row.completed ?? now)
+            }
+            if state == .sent, row.kind == "markRead", row.finishedSequence == nil, let readID = row.conversationID {
+                let through = row.ownerReadThroughSequence ?? 0
+                for old in try summaries(server: server, conversationID: readID)
+                where old.kind == "markRead" && old.finishedSequence == nil && old.state == "sent" && old.id != id && (old.ownerReadThroughSequence ?? 0) <= through {
+                    try delete(server: server, id: old.id)
+                }
             }
             if state == .sent, row.kind == "askAnswer" { try clearAcceptedAnswerDraft(server: server, id: id) }
             if state == .sent, let decisionDraft,

@@ -28,6 +28,8 @@ import { create_linux_home_service } from './linux.ts';
 import { crash_restart_jobs } from './testing/home_fixture.ts';
 import { create_darwin_home_service } from './darwin.ts';
 import { initialize_candidate_home_database } from './database.ts';
+import { home_command_wrapper } from './logic/home.ts';
+import { STAFF_COMMAND } from './commands.ts';
 import { HOME_COMMAND } from './configuration.ts';
 import type { HomeInstallDependencies, HomeServicePlan, HomeCommand } from './contracts.ts';
 import { ChildProcesses, OneShotChildren } from '../lifecycle/owned_processes.ts';
@@ -89,9 +91,10 @@ test.skipIf(!admitted)(
     expect(process.arch).toBe(system === 'darwin' ? 'arm64' : 'x64');
     const evidence = process.env.NATIVE_EVIDENCE;
     if (!evidence) throw new Error('Native home proof requires an evidence directory');
-    const base = await realpath(await mkdtemp(join(tmpdir(), 'p7home-')));
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'h')));
     const account = system === 'linux' ? userInfo().homedir : join(base, 'account');
     const command_link = join(account, HOME_COMMAND);
+    const staff_link = join(account, STAFF_COMMAND);
     await mkdir(join(base, 'account'), { mode: 0o700 });
     const incompatible_node_log = join(base, 'unexpected-host-node');
     if (system === 'darwin') {
@@ -136,12 +139,19 @@ test.skipIf(!admitted)(
     let case_children_settled = true;
     try {
       if (system === 'darwin') {
-        mini_builds = await build_native_mini_homes(base, {
-          child_processes: build_processes,
-          signal: AbortSignal.timeout(MINI_BUILD_MS),
-          deadline: (performance.now() + MINI_BUILD_MS) / 1000,
-        });
-        report.mini_builds = mini_builds;
+        const phases: Record<string, unknown>[] = [];
+        // A build that stops at its limit still leaves its times.
+        report.mini_builds = { phases };
+        mini_builds = await build_native_mini_homes(
+          base,
+          {
+            child_processes: build_processes,
+            signal: AbortSignal.timeout(MINI_BUILD_MS),
+            deadline: (performance.now() + MINI_BUILD_MS) / 1000,
+          },
+          phases,
+        );
+        report.mini_builds = { ...mini_builds, phases };
         report.boundary =
           'Sealed mini-home archives exercise database initialization, package admission, launchd and the retained installer. The package build also boots the full production archive.';
       }
@@ -152,9 +162,18 @@ test.skipIf(!admitted)(
         save_report();
         const token = randomUUID().replaceAll('-', ''),
           // Keep Linux's root-local Unix socket within its native pathname limit.
-          root = join(base, token.slice(0, 12)),
-          service_name = 'panels-native-' + token;
-        const sentinel = join(base, 'foreign-' + token);
+          root = join(
+            base,
+            fault === 'none'
+              ? system === 'linux'
+                ? 'regular-staff-home'
+                : 'RegularStaff'
+              : token.slice(0, 12),
+          ),
+          service_name = fault === 'none' ? 'com.regularstaff.home' : 'panels-native-' + token;
+        const other = join(base, system === 'linux' ? 'panels-home' : 'PanelsHome');
+        await mkdir(other);
+        const sentinel = join(other, 'personal');
         await writeFile(sentinel, 'unrelated sentinel', { mode: 0o600 });
         const processes = new ChildProcesses(),
           commands = new OneShotChildren(processes);
@@ -202,6 +221,7 @@ test.skipIf(!admitted)(
             ...(plan?.files ?? []),
             ...(plan?.links ?? []),
             { path: command_link },
+            ...(installed ? [{ path: staff_link }] : []),
           ]) {
             if (retained.has(file.path)) continue;
             const stat = await lstat(file.path);
@@ -283,6 +303,7 @@ test.skipIf(!admitted)(
                   value,
                   host,
                   true,
+                  true,
                   fault === 'none' ? crash_restart_jobs : undefined,
                 )
               : create_linux_home_service(value, host));
@@ -341,10 +362,12 @@ test.skipIf(!admitted)(
           },
           // This service-custody fixture retains its mini application boundary. The separate
           // full-command hosted proof covers actual machine enrollment and protocol traffic.
-          prepare_machine: async (_candidate, runtime) => {
+          prepare_machine: async (candidate, runtime) => {
             await mkdir(join(runtime, 'server/installation'), { recursive: true });
             await mkdir(join(runtime, 'node/bin'), { recursive: true });
             await cp(process.execPath, join(runtime, 'node/bin/node'));
+            if (system === 'darwin')
+              await cp(join(candidate, 'launcher'), join(runtime, 'launcher'), { recursive: true });
             await writeFile(
               join(runtime, 'server/installation/machine_main.ts'),
               "process.on('SIGTERM',()=>process.exit(0));setInterval(()=>{},1000);\n",
@@ -373,6 +396,8 @@ test.skipIf(!admitted)(
           if (fault === 'none') {
             expect(await install_home(request, deps)).toBe(`http://127.0.0.1:${request.port}`);
             installed = true;
+            expect(await readFile(staff_link, 'utf8')).toBe(home_command_wrapper(root, 'staff'));
+            await capture();
             record.install_seconds = (performance.now() - started) / 1000;
             if (system === 'darwin') {
               const identity = JSON.parse(
@@ -403,6 +428,8 @@ test.skipIf(!admitted)(
               const home_io = create_darwin_home_io(execution(), { HOME: account }, { command });
               const job = await read_home_job(home_path, home_io);
               const info = await command(['/bin/launchctl', 'print', target], execution(), 10);
+              const snapshot = await primitives.snapshot(performance.now() / 1000 + 5);
+              // The signed program is between launchd and the supervisor.
               expect(
                 authenticate_loaded_job(
                   info.stdout,
@@ -411,15 +438,15 @@ test.skipIf(!admitted)(
                   ['PLAN_DB_PATH', 'PLAN_CONFIG_PATH'],
                   realpathSync,
                 ),
-              ).toBe(old.parent.pid);
-              const snapshot = await primitives.snapshot(performance.now() / 1000 + 5);
+              ).toBe(snapshot.get(old.parent.pid)?.parent);
               expect(snapshot.get(old.parent.pid)?.birth).toBe(old.parent.birth);
               await command(['/bin/launchctl', 'kill', 'SIGKILL', target], execution(), 10);
-              await wait_for(async () =>
-                (await primitives.is_absent(old.app, performance.now() / 1000 + 5))
-                  ? true
-                  : undefined,
-              );
+              for (const process of [old.app, old.parent])
+                await wait_for(async () =>
+                  (await primitives.is_absent(process, performance.now() / 1000 + 5))
+                    ? true
+                    : undefined,
+                );
               await wait_for(async () => {
                 try {
                   const next = await observe();
@@ -533,7 +560,8 @@ test.skipIf(!admitted)(
             // Failed copied-update proofs deliberately retain files for diagnosis.
             // Their original failure must survive this finalizer.
             if (!retain_resources)
-              await expect(lstat(command_link)).rejects.toMatchObject({ code: 'ENOENT' });
+              for (const command of [command_link, staff_link])
+                await expect(lstat(command)).rejects.toMatchObject({ code: 'ENOENT' });
             expect(await readFile(sentinel, 'utf8')).toBe('unrelated sentinel');
             clean = true;
             record.cleanup_verified = !retain_resources;
@@ -568,6 +596,7 @@ test.skipIf(!admitted)(
                 await rm(root, { recursive: true });
               }
               await unlink(sentinel);
+              await rmdir(other);
             }
           }
         }

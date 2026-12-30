@@ -24,7 +24,7 @@ import type {
 } from './contracts.ts';
 import { HttpTimeout, http_error, mark_not_taken } from './errors.ts';
 import { ExecutorLinkAgent } from './executor_link.ts';
-import { close_preview_channel } from '../../../previews/relay.ts';
+import { close_relay } from '../../relay.ts';
 function request_origin(address: string): string {
   return local_server_address(address) === null ? new URL(address).origin : 'http://localhost';
 }
@@ -499,7 +499,7 @@ export class HttpSessions {
         session.idle.clear();
         for (const request of session.requests)
           request.destroy(new DOMException('HTTP sessions reset', 'AbortError'));
-        for (const socket of session.websockets) close_preview_channel(socket, reason);
+        for (const socket of session.websockets) close_relay(socket, reason);
         session.agent.destroy();
       }
       for (const session of sessions) {

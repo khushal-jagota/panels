@@ -32,7 +32,7 @@
 {#if wideLayout.current}
   {#key key}
     <div class="deck-place" data-deck-place>
-      <div class="deck-item" data-deck-item in:deckItemIn out:deckItemOut={{ deck }}>
+      <div class="deck-item" data-deck-item in:deckItemIn={{ deck }} out:deckItemOut={{ deck }}>
         <div class="review-character" aria-hidden="true">{@render character()}</div>
         <div class="review-scroll" data-deck-scroll data-page-scroll>{@render screen(children)}</div>
       </div>
@@ -46,7 +46,7 @@
     <div class="deck-place" data-deck-place>
       <div class="review-scroll" data-deck-scroll data-page-scroll>
         <div class="deck-content" class:deck-content--final={final}>
-          <div class="deck-item" data-deck-item in:deckItemIn out:deckItemOut={{ deck }}>{@render screen(children)}</div>
+          <div class="deck-item" data-deck-item in:deckItemIn={{ deck }} out:deckItemOut={{ deck }}>{@render screen(children)}</div>
           <div class="deck-actions" data-review-phone-line>{#if shownTopLine() !== last}{@render screen(shownTopLine()!)}{/if}</div>
         </div>
       </div>
@@ -74,8 +74,10 @@
     .review-scroll { position:absolute; inset:0; pointer-events:auto; }
     .deck-content { position:relative; flex:1 0 auto; display:flex; flex-direction:column; overflow:clip; }
     .deck-content--final { flex:1; min-height:0; }
+    .review-screen--final :global(.review-place) { padding-left:var(--page-gutter); }
+    .review-screen--final :global(.phone-line) { padding-right:var(--page-gutter); }
     .deck-item { position:relative; flex:1; min-height:0; }
     .deck-actions { position:absolute; z-index:1; top:0; left:0; right:0; pointer-events:none; }
-    .deck-item:global([data-deck-leaving]) + .deck-actions { visibility:hidden; }
+    .deck-place:not(:global([data-deck-swiped])) .deck-item:global([data-deck-leaving]) + .deck-actions { visibility:hidden; }
   }
 </style>

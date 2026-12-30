@@ -1,6 +1,6 @@
 ---
 name: "panels-worker-research"
-description: "Stage-by-stage guidance for a research Worker type Panels Ticket."
+description: "Stage-by-stage guidance for a research Worker type Regular Staff Ticket."
 ---
 
 # Research ticket stages

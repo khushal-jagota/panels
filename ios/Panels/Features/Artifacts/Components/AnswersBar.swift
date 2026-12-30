@@ -1,50 +1,133 @@
 import SwiftUI
 
-/// Under an open page with a form that wants answers: it sends them to the agent.
-struct AnswersBar: View {
-    let scope: AnswersScope
-    let page: String
-    let owner: ConversationOwner
-    @Environment(AppStore.self) private var store
-    @State private var sending = false
-    @State private var error: String?
+extension EnvironmentValues {
+    @Entry var pageReply: PageReply? = nil
+}
+
+/// An expanded page shares the draft and destination of the message under it.
+enum PageReply: View {
+    case chat(ConversationModel)
+    case review(ReviewItem, Bool, ReviewMessageDecision, ReviewMessageActions, ReviewMessageActions.Resolution)
 
     var body: some View {
-        let answers = KeptAnswers.shared.summary(scope, page: page)
-        let sent = answers.count > 0 && answers.sent == answers.text
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: PanelsTheme.Space.md) {
-                Text(sent ? "Sent" : answers.count == 0 ? "No answers yet" : answers.count == 1 ? "1 answer" : "\(answers.count) answers")
-                    .foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
-                Button("Send answers") { Task { await send(answers.text) } }
-                    .buttonStyle(ReviewButtonStyle(primary: true)).fixedSize()
-                    .disabled(sending || sent || answers.count == 0)
-                    .accessibilityIdentifier("artifact-send-answers")
+        switch self {
+        case .chat(let model):
+            if let owner = model.composer.persistenceOwner {
+                ConversationComposer(model: model.composer, owner: owner, chatTurn: model)
             }
-            if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.Web.error) }
+        case .review(let item, let active, let decision, let actions, let resolve):
+            ReviewMessageDock(item: item, isActive: active, decision: decision, actions: actions, onSkip: nil, onResolve: resolve)
+                .environment(\.inReviewCard, false)
         }
-        .panelsScaledFont(size: 13)
-        .padding(.horizontal, 18).padding(.vertical, 8)
-        .background(PanelsTheme.Web.surface)
+    }
+}
+
+/// Both views use only the fields the app will send.
+struct AnswersTile: View {
+    let current: () -> KeptAnswers.Summary?
+    @ScaledMetric(relativeTo: .body) private var side = ConversationAttachmentTile.thumbnailSide
+    @Environment(\.colorScheme) private var scheme
+    @State private var open = false
+
+    var body: some View {
+        let answers = current()?.sections.flatMap(\.answers) ?? []
+        Button { open = true } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                if answers.count == 1, let answer = answers.first {
+                    Text(answer.name).foregroundStyle(PanelsTheme.Web.tertiary).font(.system(size: side * 0.16))
+                    Text(PageAnswers.oneLine(answer.words)).font(.system(size: side * 0.19)).lineLimit(2)
+                } else {
+                    let lines = answers.prefix(answers.count > 5 ? 4 : 5)
+                    ForEach(lines.indices, id: \.self) { index in
+                        let answer = lines[index]
+                        Text("\(Text(answer.name).foregroundStyle(PanelsTheme.Web.tertiary)) \(PageAnswers.oneLine(answer.words))")
+                    }
+                    if lines.count < answers.count {
+                        Text("\(answers.count - lines.count) more").foregroundStyle(PanelsTheme.Web.tertiary)
+                    }
+                }
+            }
+            .font(.system(size: side * 0.135)).foregroundStyle(PanelsTheme.Web.text)
+            .lineLimit(1).multilineTextAlignment(.leading)
+            .padding(.horizontal, side * 0.08)
+            .frame(width: side, height: side, alignment: .leading)
+            .background(PanelsTheme.Web.surface2, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Your answers")
+        .accessibilityValue(answers.count == 1 ? "1 answer" : "\(answers.count) answers")
+        .accessibilityIdentifier("answers-tile")
+        .fullScreenCover(isPresented: $open) {
+            AnswersView(current: current).environment(\.colorScheme, scheme).preferredColorScheme(.dark)
+        }
+    }
+}
+
+private struct AnswersView: View {
+    let current: () -> KeptAnswers.Summary?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let sections = current()?.sections ?? []
+        VStack(spacing: 8) {
+            HStack {
+                Text("Your answers").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").frame(width: 40, height: 40).background(.white.opacity(0.1), in: Circle())
+                }
+                .accessibilityLabel("Close")
+            }
+            .foregroundStyle(.white)
+            GeometryReader { room in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        if sections.isEmpty { Text("No answers now.").foregroundStyle(PanelsTheme.Web.text) }
+                        ForEach(sections.indices, id: \.self) { index in
+                            section(sections[index], width: room.size.width - 36)
+                        }
+                    }
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PanelsTheme.Web.surface2, in: RoundedRectangle(cornerRadius: 14))
+                    .frame(minHeight: room.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        .padding(.horizontal, 16).padding(.bottom, 12)
+        .background(Color(white: 0.043).ignoresSafeArea())
+        .accessibilityAction(.escape) { dismiss() }
     }
 
-    private func send(_ text: String) async {
-        sending = true
-        defer { sending = false }
-        do {
-            let conversation = try await store.conversationID(of: owner)
-            let id = UUID().uuidString
-            var message = ConversationSend(conversationId: conversation, content: [.init(text: text)],
-                senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
-            message.mode = "steer"
-            try Outbox.shared.enqueue(PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message), api: store.client)
-            KeptAnswers.shared.sent(text, in: scope, page: page)
-            error = nil
-            Haptics.play(.success)
-        } catch {
-            self.error = ServerActionFailure.readMessage(error)
-            Haptics.play(.error)
+    private func section(_ section: PageAnswers.Section, width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !section.title.isEmpty {
+                Text(section.title).font(.body.weight(.medium)).accessibilityAddTraits(.isHeader)
+            }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 10) {
+                ForEach(section.answers.indices, id: \.self) { index in
+                    let answer = section.answers[index]
+                    if index > 0 {
+                        Rectangle().fill(PanelsTheme.Web.border).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                    }
+                    let name = Text(answer.name).foregroundStyle(PanelsTheme.Web.tertiary)
+                    let words = Text(answer.words).fontWeight(.medium)
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 4) { name; words }
+                    } else {
+                        GridRow {
+                            name.frame(maxWidth: width * 0.4, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                            words.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            .font(.subheadline)
         }
+        .foregroundStyle(PanelsTheme.Web.strong)
     }
 }
 

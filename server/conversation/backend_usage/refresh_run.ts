@@ -4,10 +4,8 @@
  * usage has one for each machine in a window. The run is kept in memory: a restart ends it, and
  * the saved figures and failures stay.
  */
-export interface UsageRefreshPair {
-  readonly machine_id: string;
-  readonly backend_key: string;
-}
+import type { AccountKey } from '../account_readings/index.ts';
+export type UsageRefreshPair = AccountKey;
 export interface UsageRefreshView<Member = UsageRefreshPair> {
   /** Every member the running refresh asks. Empty when no refresh runs. */
   readonly members: readonly Member[];
@@ -15,7 +13,7 @@ export interface UsageRefreshView<Member = UsageRefreshPair> {
   readonly pending: ReadonlySet<string>;
 }
 export function usage_refresh_pair_key(pair: UsageRefreshPair): string {
-  return JSON.stringify([pair.machine_id, pair.backend_key]);
+  return JSON.stringify([pair.machine_id, pair.backend_key, pair.account_id]);
 }
 export class UsageRefreshRun<Member = UsageRefreshPair> {
   readonly #key: (member: Member) => string;

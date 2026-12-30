@@ -1,6 +1,7 @@
 <script lang="ts">
   import { CHIEF_LABEL } from "../../../../server/shared/identity";
   import { createQuery } from "@tanstack/svelte-query";
+  import AgentProgramList from "./AgentProgramList.svelte";
   import ConnectionDangerousMode from "../connections/ConnectionDangerousMode.svelte";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
   import SettingsModelRow from "./SettingsModelRow.svelte";
@@ -107,6 +108,7 @@
         <ConnectionDangerousMode bare rowId="agents:connection-dangerous-mode" />
       </SettingsSection>
     </SettingsRead>
+    <AgentProgramList />
   {:else if id === "chief-of-staff"}
     <SettingsRead error={boss.error} hasData={boss.data !== undefined} onRetry={() => boss.refetch()} loadingText="Loading Managers and staff…">
       {#if chief}

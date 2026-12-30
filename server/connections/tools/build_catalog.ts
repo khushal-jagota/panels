@@ -22,10 +22,23 @@ const listed = new Map(
     app,
   ]),
 );
+/** Services that we add to the connector. Their marks are in the last places of our icon pictures. */
+const OURS: Readonly<Record<string, Omit<ListedApp, 'service'>>> = {
+  circleback: {
+    searchAliases: ['meeting notes'],
+    categories: [{ displayName: 'AI' }, { displayName: 'Productivity' }],
+    iconSpritePosition: { x: 2001, y: 2051 },
+  },
+  googlecontacts: {
+    searchAliases: ['google contacts', 'google people', 'contacts'],
+    categories: [{ displayName: 'Productivity' }, { displayName: 'Communication' }],
+    iconSpritePosition: { x: 1951, y: 2051 },
+  },
+};
 const categories: string[] = [];
 const services: CatalogService[] = [];
 for (const { service, name, ways } of connector_services()) {
-  const app = listed.get(service);
+  const app = OURS[service] ?? listed.get(service);
   const position = app?.iconSpritePosition;
   services.push({
     service,

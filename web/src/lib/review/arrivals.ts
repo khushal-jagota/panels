@@ -1,80 +1,100 @@
-import type { ReviewMessageItem } from "../navigation/contracts";
+import type { NavigationReviewProposalItem, ReviewAskItem, ReviewMessageItem, ReviewPart } from "../navigation/contracts";
+import { serverSecondAt } from "../serverClock";
+import type { WebReviewCard } from "./queue";
 
-/** The parts of the open card. The parts that came in together are one group. */
-export interface Arrivals {
-  cardKey: string;
-  groups: string[][];
-}
-
-/** Every part that is new since the last call goes below the parts that are already there. */
-export function withArrivals(before: Arrivals | null, cardKey: string, parts: string[]): Arrivals {
-  const stood = before?.cardKey === cardKey ? before.groups : [];
-  const known = new Set(stood.flat());
-  const groups = [
-    ...stood.map((group) => group.filter((part) => parts.includes(part))),
-    parts.filter((part) => !known.has(part)),
-  ];
-  return { cardKey, groups: groups.filter((group) => group.length > 0) };
-}
-
-/** The messages of one conversation that came in together. They are one part of the open card. */
-export interface MessageRun {
-  /** The run holds the messages after this one. 0 is the first run, which holds every unread message. */
-  after: number;
-  /** The newest and the first message of the run, or null until its card has read them. */
-  through: number | null;
-  first: number | null;
-  /** It came in while the card was open. */
+export interface PagePart {
+  id: string;
+  /** Names the part for a file that opens from it. Versions of one proposal share it. */
+  origin: string;
+  /** It came in while the page was open. */
   late: boolean;
-  finished: boolean;
+  /** The queue no longer waits for it. It stays, without its own buttons, until the owner acts. */
+  ended: boolean;
+  ask?: ReviewAskItem;
+  proposal?: NavigationReviewProposalItem;
+  message?: ReviewMessageItem;
+  claims?: true;
 }
 
-/** The runs of the open card, by conversation. */
-export interface MessageRuns {
-  cardKey: string;
-  runs: Readonly<Record<string, readonly MessageRun[]>>;
+/** The open card and all that stands on it. */
+export interface ReviewPage {
+  /** Start of this visible visit in device milliseconds, or null while hidden. */
+  visibleSince: number | null;
+  card: WebReviewCard;
+  inQueue: boolean;
+  /** The parts that came in together are one group. */
+  groups: readonly (readonly PagePart[])[];
+  /** The parts that the owner finished. The queue can still hold them at the next arrival. */
+  finished: ReadonlySet<string>;
+  /** The message of each conversation whose reply box holds the owner's own draft. The others have
+   *  a box of their own. */
+  sharesDraft: Readonly<Record<string, string>>;
 }
 
-/** Every message that is newer than the runs on the card starts a run of its own. */
-export function withLateMessages(
-  before: MessageRuns | null,
-  cardKey: string,
-  messages: readonly Pick<ReviewMessageItem, "conversation_id" | "latest_sequence">[],
-): MessageRuns {
-  const open = before?.cardKey === cardKey ? before : null;
-  const runs: Record<string, readonly MessageRun[]> = {};
-  for (const { conversation_id, latest_sequence } of messages) {
-    const stood = open?.runs[conversation_id] ?? [];
-    const last = stood.at(-1);
-    const through = last?.through ?? null;
-    const newer = !last || (through !== null && (latest_sequence ?? 0) > through);
-    runs[conversation_id] = newer
-      ? [...stood, { after: through ?? 0, through: null, first: null, late: open !== null, finished: false }]
-      : stood;
-  }
-  // The finished runs stay, because the queue can still hold their messages at the next arrival.
-  for (const [conversation, stood] of Object.entries(open?.runs ?? {}))
-    if (!(conversation in runs) && stood.every(({ finished }) => finished)) runs[conversation] = stood;
-  const same = open && Object.keys(open.runs).length === Object.keys(runs).length
-    && Object.entries(runs).every(([conversation, now]) => open.runs[conversation] === now);
-  return same ? open : { cardKey, runs };
+export const partsOnPage = (page: ReviewPage | null): PagePart[] => page?.groups.flat() ?? [];
+
+function pagePart(part: ReviewPart, late: boolean): PagePart {
+  const { id } = part;
+  if (part.review_item_type === "proposal") return { id, origin: "proposal", late, ended: false, proposal: part };
+  return { id, origin: id, late, ended: false, ...(part.review_item_type === "message" ? { message: part } : { ask: part }) };
 }
 
-function changeRun(before: MessageRuns, conversation: string, after: number, change: Partial<MessageRun>): MessageRuns {
-  const runs = (before.runs[conversation] ?? []).map((run) => (run.after === after ? { ...run, ...change } : run));
-  return { ...before, runs: { ...before.runs, [conversation]: runs } };
+/** What the queue waits for on this card, in the order of the queue. */
+function waitingParts({ item }: WebReviewCard, visibleSince: number | null, readStartedAt: number | undefined): PagePart[] {
+  if (item.review_item_type === "claims") return [{ id: "claims", origin: "claims", late: false, ended: false, claims: true }];
+  const opened = visibleSince === null ? null : serverSecondAt(visibleSince);
+  // For a tie in whole seconds, use the start of the queue read.
+  const readWhileOpen = visibleSince !== null && readStartedAt !== undefined && readStartedAt >= visibleSince;
+  return item.parts.map((part) => pagePart(part, opened !== null &&
+    (part.waiting_since > opened || (part.waiting_since === opened && readWhileOpen))));
 }
 
-/** The card of a run has read its messages. */
-export function runShown(before: MessageRuns, conversation: string, after: number, through: number, first: number | null): MessageRuns {
-  const run = before.runs[conversation]?.find((each) => each.after === after);
-  return !run || run.through !== null ? before : changeRun(before, conversation, after, { through, first });
+/** The page after news from the queue: the card, null when the queue no longer holds it, or
+ *  undefined when the queue cannot say. The queue adds a part or marks one as ended. Only the owner
+ *  takes one away. After that, a page with only ended parts goes too, and this gives null.
+ *  A part that ended before it loaded has nothing to read and no button, so it goes by itself. */
+export function withNews(
+  before: ReviewPage | null, news: WebReviewCard | null | undefined,
+  actedOn: (part: PagePart) => boolean, loaded: (part: PagePart) => boolean,
+  visibleSince: number | null, readStartedAt?: number,
+): ReviewPage | null {
+  if (!before && !news) return null;
+  const card = news ?? before!.card;
+  const inQueue = news === undefined ? before!.inQueue : news !== null;
+  const finished = before?.finished ?? new Set<string>();
+  const continued = before !== null && visibleSince === before.visibleSince;
+  const same = continued && card === before.card && inQueue === before.inQueue;
+  const stood = partsOnPage(before);
+  const waiting = new Map((news === undefined ? stood.filter(({ ended }) => !ended) : news ? waitingParts(news, continued ? visibleSince : null, readStartedAt) : [])
+    .filter(({ id }) => !finished.has(id)).map((part) => [part.id, part]));
+  // The queue can still hold a part for a moment after the owner's act, which is not yet its end.
+  const gone = new Set(stood.filter((part) => finished.has(part.id) || (!waiting.has(part.id) && actedOn(part))).map(({ id }) => id));
+  const neverLoaded = new Set(stood.filter((part) => !waiting.has(part.id) && !loaded(part)).map(({ id }) => id));
+  if (same && !gone.size && !neverLoaded.size) return before;
+  const known = new Set(stood.map(({ id }) => id));
+  const added = [...waiting.values()].filter(({ id }) => !known.has(id));
+  const groups = (continued ? before.groups : [stood]).map((group) =>
+    group.filter(({ id }) => !gone.has(id) && !neverLoaded.has(id)).map((part) => {
+      const now = waiting.get(part.id);
+      const late = continued && part.late;
+      return now ? { ...now, late } : { ...part, late, ended: true };
+    })
+  ).filter((group) => group.length > 0);
+  const waitingAtOpen = added.filter(part => !part.late);
+  if (waitingAtOpen.length) (groups[0] ??= []).push(...waitingAtOpen);
+  const arrivals = added.filter(part => part.late);
+  if (arrivals.length) groups.push(arrivals);
+  if (groups.flat().every(({ ended }) => ended) && (gone.size > 0 || !groups.length)) return null;
+  const first = Object.fromEntries(groups.flat().flatMap(({ id, message }) => message ? [[message.conversation_id, id]] : []).reverse());
+  const sharesDraft = { ...first, ...before?.sharesDraft };
+  return { visibleSince, card, inQueue, groups, finished, sharesDraft };
 }
 
-/** The server keeps one read mark for each conversation, so a run below an open one moves no mark. */
-export function finishRun(before: MessageRuns, conversation: string, after: number): { runs: MessageRuns; readThrough: number | null } {
-  const runs = changeRun(before, conversation, after, { finished: true });
-  const all = runs.runs[conversation]!;
-  const open = all.findIndex(({ finished }) => !finished);
-  return { runs, readThrough: (open < 0 ? all : all.slice(0, open)).at(-1)?.through ?? null };
+export function finishParts(page: ReviewPage, ids: readonly string[]): ReviewPage {
+  return { ...page, finished: new Set([...page.finished, ...ids]) };
+}
+
+/** Whether an earlier message of the same conversation still waits on the page. */
+export function earlierWaits(page: ReviewPage, { conversation_id, sequence }: ReviewMessageItem): boolean {
+  return partsOnPage(page).some(({ message, ended }) => !ended && message?.conversation_id === conversation_id && message.sequence < sequence);
 }

@@ -58,11 +58,18 @@ export interface MailboxPreviews {
     request: import('../../wire.generated.ts').PreviewRequest,
   ): Promise<import('../../wire.generated.ts').PreviewResult>;
 }
+/** Messages and contacts of this Mac, for the memory of the home. */
+export interface MailboxMacSources {
+  answer(
+    request: import('../../wire.generated.ts').MacSourcesRequest,
+  ): Promise<import('../../wire.generated.ts').MacSourcesResult>;
+}
 export interface QueueDependencies {
   readonly report_failure?: import('../../../failure_records/contracts.ts').ReportFailure;
   runner: MailboxRunner;
   catalog: MailboxCatalog;
   previews?: MailboxPreviews;
+  mac_sources?: MailboxMacSources;
   journal: AsyncCommandJournal;
   result_finished(): void;
   on_failure(error: Error): void;

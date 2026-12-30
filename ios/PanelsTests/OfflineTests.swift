@@ -33,6 +33,8 @@ import UserNotifications
         XCTAssertEqual(reopened.draft(server: "a", id: "text"), "Keep my words")
         XCTAssertNil(reopened.draft(server: "b", id: "text"))
         XCTAssertEqual(try reopened.records(server: "a", kind: "cache").count, LocalStore.cacheLimit)
+        try await reopened.cacheResponse(server: "a", id: "after launch", data: Data([1]))
+        XCTAssertEqual(try reopened.records(server: "a", kind: "cache").count, LocalStore.cacheLimit, "Pages from before the launch count too")
         XCTAssertEqual(try reopened.outgoing.work(server: "a", id: "send")?.message?.senderMessageId, "send")
         XCTAssertNil(try reopened.outgoing.work(server: "b", id: "send"))
     }
@@ -96,8 +98,11 @@ import UserNotifications
         store.saveError = "Couldn’t save on this phone: temporary failure"
         try await store.cacheResponse(server: "a", id: "same", data: Data([1]), updated: Date(timeIntervalSince1970: 3))
         XCTAssertEqual(store.saveError, "Couldn’t save on this phone: temporary failure")
-        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: 3))
-        try await store.cacheResponse(server: "a", id: "same", data: Data([2]), updated: Date(timeIntervalSince1970: 4))
+        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: 1), "The same page is not written again only for its date")
+        let later = 1 + ResponseCacheWriter.unchangedPageDateInterval
+        try await store.cacheResponse(server: "a", id: "same", data: Data([1]), updated: Date(timeIntervalSince1970: later))
+        XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.updated, Date(timeIntervalSince1970: later))
+        try await store.cacheResponse(server: "a", id: "same", data: Data([2]), updated: Date(timeIntervalSince1970: later + 1))
         XCTAssertEqual(try store.record(server: "a", kind: "cache", id: "same")?.payload, Data([2]))
         XCTAssertNil(try store.record(server: "b", kind: "cache", id: "same"))
         XCTAssertEqual(store.workRevision, revision)
@@ -754,6 +759,23 @@ import UserNotifications
         XCTAssertEqual(model.rows.map(\.id), ["waiting", "refused", "unconfirmed"])
         XCTAssertNil(model.rows[2].undelivered)
         XCTAssertNil(Outbox.shared.work(server, id: "unconfirmed"))
+        // The answer of a live page keeps its page when it goes again. A page that has its answer takes no other.
+        let page = AnsweredPage(sequence: 7, place: 0, fields: [.init(name: "Size", values: ["Small"])])
+        for (id, note) in [("again", "Not delivered. The backend did not start"), ("late", "Not sent. This page has its answer already")] {
+            var answer = message(id, .failed, note: note)
+            answer.message?.answersPage = page
+            try Outbox.shared.save(answer, server: server)
+        }
+        model.syncOutbox()
+        func actions(_ id: String) -> [Undelivered.Action]? { model.rows.first { $0.id == id }?.undelivered?.actions }
+        XCTAssertEqual(actions("late"), [.copyMessage, .dismiss])
+        XCTAssertEqual(actions("again"), [.tryAgain, .chooseModel, .copyMessage, .copyError, .dismiss])
+        XCTAssertEqual(model.pages.sent, [:], "A refused answer leaves the page open")
+        await model.retry("again")
+        XCTAssertEqual(model.pages.sent, ["7:0": [.init(name: "Size", values: ["Small"])]])
+        let sent = try XCTUnwrap(Outbox.shared.entries(server).compactMap(\.message).first { $0.answersPage != nil && $0.content.words == "again" })
+        let body = try JSONSerialization.jsonObject(with: ConversationSendBody(sent).data) as? NSDictionary
+        XCTAssertEqual(body?["answers_page"] as? NSDictionary, ["sequence": 7, "place": 0, "fields": [["Size", ["Small"]]]])
     }
 }
 
@@ -1076,6 +1098,29 @@ import UserNotifications
         XCTAssertNil(store.draft(server: isolated, id: "chief"))
         XCTAssertTrue(outbox.entries(isolated).isEmpty)
         XCTAssertNotNil(try store.outgoing.work(server: server, id: "unsent"))
+    }
+
+    /// A person can go back to an address that they left. After an announced move, the new address stays.
+    func testThePersonCanGoBackToAnEarlierAddressButAnOldAddressDoesNotWinOverAMove() throws {
+        let suite = "earlier-address-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let first = URL(string: "https://first.invalid")!, second = URL(string: "https://second.invalid")!, third = URL(string: "https://third.invalid")!
+        func go(to address: URL, _ number: Int) throws {
+            try SettingsServerAddress.select(SavedHome(address: address, location: HomeLocation(address: address, id: "fern", number: number)), in: defaults)
+        }
+        try go(to: first, 5)
+        try go(to: second, 9_007_199_254_740_991)
+        try go(to: first, 5)
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults), first)
+        try go(to: second, 9_007_199_254_740_991)
+        try go(to: first, 5)
+
+        // The first address announces a move.
+        let saved = try XCTUnwrap(SettingsServerAddress.selection(in: defaults))
+        try SettingsServerAddress.confirm(HomeLocation(address: third, id: "fern", number: 6), replacing: saved, in: defaults)
+        XCTAssertThrowsError(try go(to: first, 5))
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults), third)
     }
 
     /// Risk: the User types the saved server in another spelling, and the unsent message stays
@@ -1589,6 +1634,56 @@ import UserNotifications
         _ = try await send("Second", from: model)
         XCTAssertEqual(model.ownSends, 2, "An uncertain send drew its message too")
         XCTAssertEqual(model.rows.map(\.text), ["First", "Second"])
+    }
+
+    // The single-page retry does not prove that a second page survives storage or reaches an older home as words.
+    func testPageReplyKeepsBothAnswersThroughRefusal() async throws {
+        let (model, _) = chat()
+        var scopes: [AnswersScope] = []
+        defer { for scope in scopes { KeptAnswers.shared.forget(scope) } }
+        for sequence in [4, 8] {
+            let url = api.baseURL.appendingPathComponent("api/conversation/conversations/conversation/files/page_\(sequence)_0")
+            let link = try XCTUnwrap(ConversationFileLink(url, baseURL: api.baseURL, label: "Poster.html").flatMap(MessagePageLink.init))
+            let scope = AnswersScope(server: server, page: link)
+            scopes.append(scope)
+            model.pages.offer(link, active: true)
+            let choice = try XCTUnwrap(PageAnswers.Message(["title": "Poster", "form": 1, "hidden": [String](),
+                "fields": [["Size", ["A\(sequence)"]]], "initial": [[Any]]()]))
+            KeptAnswers.shared.hear(choice, in: scope, page: link.address, name: "")
+            if sequence == 4 {
+                try XCTUnwrap(model.replyAnswers.tiles.first).remove()
+                XCTAssertTrue(model.replyAnswers.tiles.isEmpty)
+                let other = try XCTUnwrap(PageAnswers.Message(["title": "Poster", "form": 1, "hidden": [String](),
+                    "fields": [["Size", ["A2"]]], "initial": [[Any]]()]))
+                KeptAnswers.shared.hear(other, in: scope, page: link.address, name: "")
+                KeptAnswers.shared.hear(choice, in: scope, page: link.address, name: "")
+                XCTAssertEqual(model.replyAnswers.tiles.count, 1)
+            }
+        }
+        let card = AnswersScope(server: server, owner: .ticket("ticket"), reviewMessageID: "card")
+        XCTAssertEqual(model.pages.reply(in: card, conversationID: "conversation", only: 8).pages.map(\.key), ["8:0"])
+        let stub = OfflineProtocol.state
+        stub.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+        let original = try await send("Window", from: model)
+        XCTAssertEqual(model.replyAnswers.tiles.count, 2)
+        stub.messageAnswer = nil
+        await model.retry(original)
+        try await settle(model)
+        XCTAssertTrue(model.replyAnswers.tiles.isEmpty)
+        let (reopened, _) = chat()
+        XCTAssertEqual(Set(reopened.pages.sent.keys), ["4:0", "8:0"], "A home without multi-page status still has both local answers")
+        XCTAssertEqual(stub.messageBodies.count, 2)
+        for (_, data) in stub.messageBodies {
+            let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            XCTAssertNil(body["answers_page"])
+            XCTAssertEqual((body["answers_pages"] as? [Any])?.count, 2)
+            XCTAssertEqual(body["owner_finished_sequences"] as? [Int], [4, 8])
+            XCTAssertEqual(body["owner_read_through_sequence"] as? Int, 0)
+            let text = try XCTUnwrap((body["content"] as? [[String: Any]])?.first?["text"] as? String)
+            let bubble = ReplyAnswers.split(text)
+            XCTAssertEqual(bubble.words, "Window")
+            XCTAssertEqual(bubble.tiles.flatMap(\.sections).flatMap(\.answers).map(\.words), ["A4", "A8"])
+        }
     }
 
     func testExplicitRefusalRetriesInPlaceWithNewDeliveryIdentity() async throws {
@@ -2161,6 +2256,37 @@ import UserNotifications
         try await settle(model)
         XCTAssertTrue(model.composer.attachments.isEmpty)
         XCTAssertNil(model.composer.sendError)
+    }
+
+    /// Risk: the phone shows a page as answered for a day after its answer left the queue.
+    func testAWithdrawnAnswerOpensItsPageAgainFromEitherDevice() async throws {
+        let (model, outbox) = chat()
+        func answer(_ id: String) throws {
+            var work = message(id)
+            work.message?.answersPage = AnsweredPage(sequence: 7, place: 0, fields: [.init(name: "Size", values: ["Small"])])
+            work.state = .sent
+            try store.outgoing.save(work, server: server)
+            model.syncOutbox()
+            XCTAssertEqual(Array(model.pages.sent.keys), ["7:0"])
+        }
+        let removed = try APIClient.decoder().decode(ConversationHeldChange.self, from: Data(#"{"discarded":true}"#.utf8))
+        try answer("here")
+        model.applyHeldChange(removed, senderID: "here")
+        XCTAssertEqual(model.pages.sent, [:])
+
+        try answer("in-chat")
+        OfflineProtocol.state.viewReceipts = ["in-chat": "prompt_discarded"]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.pages.sent, [:])
+
+        try answer("elsewhere")
+        OfflineProtocol.state.ownerOutcomes = ["elsewhere": ["outcome": "pending"]]
+        await outbox.readOpenResults(api: api)
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: "elsewhere")?.answersPage, "7:0", "It still waits in the queue")
+        OfflineProtocol.state.ownerOutcomes = ["elsewhere": ["outcome": "discarded"]]
+        await outbox.readOpenResults(api: api)
+        model.syncOutbox()
+        XCTAssertEqual(model.pages.sent, [:])
     }
 
     /// Risk: a queued message from another device is dropped as out of date, and nothing on the
@@ -3204,6 +3330,34 @@ import UserNotifications
         XCTAssertEqual(outbox.entries(server).count, 2, "A point already sent is not saved again")
     }
 
+    func testAnOpenChatSendsItsNewestReadPointOnceInEachIntervalAndSavesTheRestWhenThePersonLeaves() async throws {
+        let open = Outbox(store: store, openReadInterval: 60)
+        var outbox = open
+        func read(_ through: Int) { open.readOpenChat(owner: .chief, conversationID: "conversation", through: through, api: api) }
+        for through in 1...3 { read(through) }
+        for _ in 0..<200 where OfflineProtocol.state.reads.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3])
+        XCTAssertTrue(outbox.entries(server).isEmpty, "An open chat writes no read points")
+        await outbox.saveOpenReads()
+        XCTAssertEqual(outbox.entries(server).map(\.state), [.sent])
+        XCTAssertEqual(OfflineProtocol.state.reads.count, 1, "A sent point is only saved")
+        read(4)
+        for _ in 0..<200 where OfflineProtocol.state.reads.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        for through in 5...9 { read(through) }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(OfflineProtocol.state.reads.map(\.1), [3, 4], "New rows wait for the interval")
+        OfflineProtocol.state.offline = true
+        await outbox.saveOpenReads()
+        await outbox.drain(api: api)
+        outbox = relaunch()
+        XCTAssertEqual(outbox.entries(server).compactMap(\.readThroughSequence).max(), 9, "Review knows it after a relaunch, also with no connection")
+        OfflineProtocol.state.offline = false
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.entries(server).map(\.readThroughSequence), [9], "One sent read point stays for each chat")
+    }
+
     // MARK: Ask answers
 
     private let question = AskAnswer(conversationID: "conversation", request: .userInput(requestID: "request-1"),
@@ -3403,6 +3557,29 @@ import UserNotifications
         XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent. The conversation is not the Ticket's active conversation")
         XCTAssertEqual(OfflineProtocol.state.answers, [operation])
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+    }
+    // The home keeps the first answer to a card. A second one of the same kind is the first that got lost.
+    func testAConnectionAnswerSurvivesALostReplyAndSaysWhenItCameTooLate() async throws {
+        let answer = AskAnswer(conversationID: "conversation", request: .connection(cardID: "cc1", answer: "once"),
+                               questions: [.init(id: "cc1", prompt: "Send email", answers: ["once"], labels: ["Allow once"])])
+        for (fate, state) in [("applied", PendingWork.State.sent), ("refused", .failed)] {
+            OfflineProtocol.state.answerFate = fate
+            var outbox = Outbox(store: store)
+            OfflineProtocol.state.loseResponse = true
+            let operation = try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api)
+            await outbox.drain(api: api)
+            outbox = relaunch()
+            await outbox.drain(api: api)
+            XCTAssertEqual(outbox.work(server, id: operation)?.state, state)
+            if state == .failed {
+                XCTAssertEqual(outbox.closedCards["cc1"]?.state, "declined")
+                XCTAssertEqual(outbox.work(server, id: operation)?.note,
+                               "Your answer came too late, so it did not count. This request is closed: You said no. Nothing was sent.")
+            }
+            await outbox.drain(api: api)
+        }
+        XCTAssertEqual(OfflineProtocol.state.answerBodies.map { $0["answer"] as? String }, Array(repeating: "once", count: 4))
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty, "A late answer never becomes a message")
     }
     func testRefusedAskAnswerWithAReceiptSendsNothingMore() async throws {
         let outbox = Outbox(store: store)
@@ -3761,9 +3938,9 @@ import UserNotifications
         XCTAssertEqual(store.draft(server: server, id: "leaving-draft"), "Recorded words")
     }
 
-    /// Risk: a silent recording that waited offline must still show "No speech heard. Try again."
-    /// when it finishes later, and must not leak that error onto another draft.
-    func testEmptyTranscriptAfterOfflineWaitShowsNoSpeechSentence() async throws {
+    /// Risk: a silent recording that waited offline must keep its sound for Retry when no
+    /// speech is heard, and must not show that failure on another draft.
+    func testEmptyTranscriptKeepsTheRecordingForRetry() async throws {
         let file = "test-\(UUID()).m4a"
         let url = LocalStore.directory.appendingPathComponent(file)
         try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
@@ -3783,11 +3960,20 @@ import UserNotifications
         OfflineProtocol.state.voiceTranscript = ""
         await outbox.drain(api: api)
         recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
-        XCTAssertEqual(recorder.phase, .idle)
-        XCTAssertEqual(recorder.error, "No speech heard. Try again.")
+        XCTAssertEqual(recorder.phase, .failed)
+        XCTAssertEqual(recorder.error, "No speech heard")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
 
         recorder.restore(api: api, draftID: "other-draft", savedWork: [])
+        XCTAssertEqual(recorder.phase, .idle)
         XCTAssertNil(recorder.error)
+
+        recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
+        OfflineProtocol.state.voiceTranscript = "Recorded words"
+        _ = await recorder.transcribe(api: api)
+        for _ in 0..<500 where outbox.work(server, id: "silent-voice")?.state != .sent { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.draft(server: server, id: "silent-draft"), "Recorded words")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 #endif
 }
@@ -4093,6 +4279,11 @@ private final class OfflineState: @unchecked Sendable {
                 let through = body["through_sequence"] as! Int
                 values.reads.append((String(path.split(separator: "/")[3]), through))
                 return try respond(JSONSerialization.data(withJSONObject: ["owner_read_through_sequence": through]))
+            }
+            if path.hasPrefix("/api/connections/cards/") {
+                values.answerBodies.append(body)
+                let state = values.answerFate == "refused" ? "declined" : "allowed_once"
+                return try respond(Data(#"{"kind":"connection_card","card_id":"cc1","state":"\#(state)","delivery":null,"words":{"title":"Send email in Gmail","line":null,"detail":null,"settled":"\#(state == "declined" ? "You said no. Nothing was sent." : "Allowed once. Sent.")"},"card":{"type":"action","service":"gmail","service_name":"Gmail","account_id":"ca1","account_name":null,"tool":"send_email","input":"{}","outcome":null}}"#.utf8))
             }
             if Self.isAskAnswer(path) {
                 let operationID = body["operation_id"] as! String

@@ -41,7 +41,7 @@ import {
 } from './logic/rules.ts';
 import { ATTACHMENT_UPLOAD_LIMITS } from './configuration.ts';
 import type { AttachmentUploadLimits } from './configuration.ts';
-import { probe_media_size, probe_video } from './probe.ts';
+import { missing_probe_notice, probe_media_size, probe_video } from './probe.ts';
 import { known_safe_file_media_type, validated_image_media_type } from '../file_validation.ts';
 
 export interface AttachmentUploadServiceOptions {
@@ -93,6 +93,7 @@ function remove_if_present(path: string): void {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
   }
 }
+const VIDEO_NAME = /\.(mp4|mov|webm)$/i;
 export class AttachmentUploadService {
   private sealed = false;
   private readonly transfers = new Set<Promise<AttachmentUploadStatus>>();
@@ -176,6 +177,12 @@ export class AttachmentUploadService {
         media_type: row.media_type,
         expires_at: row.expires_at,
         error: row.error,
+        notice:
+          row.state === 'ready' &&
+          VIDEO_NAME.test(row.filename) &&
+          !row.media_type?.startsWith('video/')
+            ? missing_probe_notice()
+            : null,
       };
     };
     return sql ? read(sql) : this.database.read(read);
@@ -185,7 +192,7 @@ export class AttachmentUploadService {
   ready_file(
     sql: ReadSql,
     upload_id: string,
-  ): { path: string; media_type: string; byte_count: number } {
+  ): { path: string; media_type: string; byte_count: number; uploader: Principal } {
     const row = this.row(sql, upload_id);
     if (row.state !== 'ready' || row.expires_at <= this.now() || row.media_type === null)
       throw new AttachmentUploadError('The upload is not ready. Send the file again.', 409);
@@ -193,16 +200,23 @@ export class AttachmentUploadService {
       path: this.temporary(upload_id),
       media_type: row.media_type,
       byte_count: row.byte_count,
+      uploader: JSON.parse(row.uploader) as Principal,
     };
   }
 
   /** A file that came with a decision, before or after a conversation takes it. */
-  decision_file(upload_id: string): { path: string; filename: string; media_type: string } {
+  decision_file(upload_id: string): {
+    path: string;
+    filename: string;
+    media_type: string;
+    uploader: Principal;
+  } {
     const row = this.database.read((sql) => this.row(sql, upload_id));
     return {
       path: this.path(row),
       filename: row.filename,
       media_type: row.media_type ?? 'application/octet-stream',
+      uploader: JSON.parse(row.uploader) as Principal,
     };
   }
 
@@ -404,7 +418,7 @@ export class AttachmentUploadService {
   }
 
   private async classify(path: string, filename: string): Promise<string> {
-    if (/\.(mp4|mov|webm)$/i.test(filename)) {
+    if (VIDEO_NAME.test(filename)) {
       try {
         return await this.probe(path, filename, { signal: this.signal });
       } catch {

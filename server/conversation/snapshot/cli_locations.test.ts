@@ -1,3 +1,4 @@
+import type { ArchiveAccountInstall } from '../../drivers/core/account_install.ts';
 import { built_in_driver_of } from '../../drivers/built_in_manifests.ts';
 import { local_action } from './contracts.ts';
 import { update_advisory, updates_beside_active_files } from './advisory.ts';
@@ -327,18 +328,23 @@ test('a first install is the last choice, only a right program counts as found, 
   let list = '';
   let answer = () => new Response(bytes);
   const asked: string[] = [];
+  let newest = '/releases';
   vi.stubGlobal('fetch', async (url: URL) => {
     asked.push(url.href);
+    if (url.pathname === '/releases/latest')
+      return new Response(null, { status: 302, headers: { location: newest } });
+    if (url.pathname.startsWith('/releases')) return new Response('a page');
     if (url.pathname === '/latest') return new Response('v1.2\n');
     return url.pathname.endsWith('.sha256') ? new Response(list) : answer();
   });
-  const publish = () =>
+  const in_the_text = { address: 'https://vendor.test/latest', pattern: /^(v[\d.]+)/ };
+  const publish = (version: ArchiveAccountInstall['version'] = in_the_text) =>
     install_bundled(
       machine,
       'tool',
       {
         kind: 'archive',
-        version: { address: 'https://vendor.test/latest', pattern: /^(v[\d.]+)/ },
+        version,
         platforms: { 'linux-x64': 'here', 'darwin-arm64': 'here' },
         archive: 'https://vendor.test/{version}/tool-{platform}.tar.gz',
         checksum: 'https://vendor.test/{version}/tool-{platform}.tar.gz.sha256',
@@ -373,6 +379,15 @@ test('a first install is the last choice, only a right program counts as found, 
     answer = () => new Response(bytes);
     expect((await publish()).exit_code).toBe(0);
     expect(readFileSync(join(tool_root, 'current/bin/tool'), 'utf8')).toBe('#!/bin/sh\n');
+    // The version can also be named only by the address that the vendor redirects to.
+    const in_the_address: ArchiveAccountInstall['version'] = {
+      address: 'https://vendor.test/releases/latest',
+      pattern: /\/tag\/(v[\d.]+)$/,
+      from: 'final_address',
+    };
+    await expect(publish(in_the_address)).rejects.toThrow('did not name a current version');
+    newest = '/releases/tag/v1.2';
+    expect((await publish(in_the_address)).exit_code).toBe(0);
   } finally {
     vi.unstubAllGlobals();
     rmSync(packed.home, { recursive: true, force: true });

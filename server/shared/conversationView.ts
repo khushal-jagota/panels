@@ -98,6 +98,8 @@ export interface PromptRowBody {
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
   worker_step?: ViewWorkerStepOpener;
+  /** Panels added this text from the memory, with so many pages. */
+  memory_pages?: number;
 }
 
 export interface ViewWorkerStepOpener {
@@ -208,6 +210,8 @@ export interface PermissionRowBody {
   answered_option_label: string | null;
   answer_fate: 'saved' | 'applied' | 'unconfirmed';
   answered_by_dangerous_mode?: boolean;
+  /** Nobody answered in time, and this agent takes that as a no. */
+  answered_by_time_limit?: boolean;
 }
 
 export interface UserInputOption {
@@ -305,6 +309,8 @@ export interface ProposalFiledRowBody {
   ticket_id: string;
   ticket_title: string;
   field_label: string;
+  /** Its whole text at the filing. Older events do not have it. */
+  text?: string;
 }
 
 export interface ProposalDecidedRowBody {
@@ -419,7 +425,47 @@ export type ConnectionCard =
       before: ConnectionPermission;
       after: ConnectionPermission;
       tools: Array<{ tool: string; before: ToolChoice | null; after: ToolChoice }>;
-    });
+    })
+  | {
+      /** A Ticket in the cloud waits for the one setup of cloud computers. */
+      type: 'cloud_setup';
+      ticket_id: string;
+      ticket_title: string;
+      /** The agent of the Ticket. Its sign-in is the last step. */
+      backend_key: string;
+    }
+  | {
+      /** An agent that asks first wrote something that Regular Staff runs. */
+      type: 'command';
+      approval_id: string;
+      runs: 'command' | 'watch_script' | 'chart_script';
+      name: string;
+      text: string;
+      /** The saved keys that a command gets. */
+      secret_names: string[];
+      /** Where it runs, if the chat does not say it: a Ticket or a Worker type. */
+      place: string | null;
+      /** A yes also counts in later Tickets of the agent that wrote it. */
+      counts_later: boolean;
+      /** The accounts that a watch script asks for. The answer counts for them too. */
+      accounts: ConnectionCardAccount[];
+    }
+  | {
+      /** The program of a sub-agent asks before it acts. */
+      type: 'subagent_ask';
+      /** The event in the conversation of the sub-agent that asked. */
+      asked_sequence: number;
+      title: string;
+      detail: string | null;
+      reason: string | null;
+    };
+
+/** The sub-agent that a card is for. The chat that shows the card belongs to the agent that asked. */
+export interface CardSubagent {
+  subagent_id: string;
+  /** Its model and its title, as the row of the sub-agent says it. */
+  name: string;
+}
 
 /** The home chooses the words of a card, so that each app says the same. */
 export interface ConnectionCardWords {
@@ -429,11 +475,17 @@ export interface ConnectionCardWords {
   detail: string | null;
   /** Null while the card waits. */
   settled: string | null;
+  /** What a request is about, such as the subject of a mail. */
+  about: string | null;
+  /** Who gets it, with each cc and bcc. It starts with "To", or with "Cc" or "Bcc". */
+  recipients: string | null;
 }
 export interface ConnectionCardRowBody {
   kind: 'connection_card';
   card_id: string;
   card: ConnectionCard;
+  /** Absent: the agent of this chat asks. */
+  subagent?: CardSubagent;
   words: ConnectionCardWords;
   state:
     | 'pending'
@@ -442,6 +494,8 @@ export interface ConnectionCardRowBody {
     | 'always_allowed'
     | 'everything_allowed'
     | 'allowed_by_dangerous_mode'
+    /** The program of the agent does not ask any more. */
+    | 'allowed_by_program_mode'
     | 'declined'
     /** The account went away, a permission now blocks it, or the conversation ended. */
     | 'canceled'
@@ -511,6 +565,8 @@ export type LinkedMedia = Record<
 
 export interface ConversationViewRow {
   linked_media?: LinkedMedia;
+  /** The places of the live pages in this message. The home keeps a copy of each one. */
+  pages?: number[];
   kind: 'row';
   key: string;
   row_kind: ViewRowKind;
@@ -674,12 +730,16 @@ export interface ConversationViewStatus {
   turn_running: boolean | null;
   stopped_without_ending: boolean;
   background_tasks: Array<ViewBackgroundTask>;
+  /** The home watches the checks of a pull request for this agent. An older home omits it. */
+  waiting_for_checks?: boolean;
   pending_permission: ViewRequestIdentity | null;
   pending_user_input: ViewRequestIdentity | null;
   plan: ViewBodyReference | null;
   live_output: ViewLiveOutput | null;
   live_tool_key: string | null;
   live_tool_progress: ViewBodyReference | null;
+  /** "sequence:place" of each live page that has the User's answer. */
+  answered_pages: string[];
 }
 
 export interface ConversationViewSnapshot {

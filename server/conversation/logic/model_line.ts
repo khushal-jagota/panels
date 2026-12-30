@@ -23,7 +23,7 @@ export function model_line(model_id: string): ModelLine | null {
     version: version![0].split(/[.-]/).map(Number),
   };
 }
-function compare_versions(left: readonly number[], right: readonly number[]): number {
+export function compare_versions(left: readonly number[], right: readonly number[]): number {
   for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
     const difference = (left[index] ?? 0) - (right[index] ?? 0);
     if (difference) return difference;

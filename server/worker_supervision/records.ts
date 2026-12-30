@@ -166,6 +166,7 @@ export async function read(
     'launchd_socket_directory',
     'launch_failed_step',
     'scratch',
+    'added_account',
   ])
     if (record[key] !== undefined && typeof record[key] !== 'string')
       throw new Error(`Invalid Worker record ${key}`);

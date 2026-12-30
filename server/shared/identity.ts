@@ -5,11 +5,23 @@ export interface PrincipalValue {
   id: string;
 }
 export interface Principal extends PrincipalValue {
-  /** An `agent` is a chosen Reviewer. A `reviewer` is that agent at work on one stage of one Ticket. */
-  kind: 'owner' | 'chief' | 'manager' | 'ticket' | 'agent' | 'reviewer' | 'unidentified';
+  /**
+   * An `agent` is a chosen Reviewer. A `reviewer` is that agent at work on one stage of one Ticket.
+   * A `subagent` works for the agent that asked for it, and never speaks as that agent.
+   */
+  kind:
+    'owner' | 'chief' | 'manager' | 'ticket' | 'agent' | 'reviewer' | 'subagent' | 'unidentified';
+}
+
+/** Who can review a stage. The server and the web app both check a Reviewer against this list. */
+export const REVIEWER_KINDS = ['owner', 'chief', 'manager', 'agent'] as const;
+export type ReviewerKind = (typeof REVIEWER_KINDS)[number];
+export function isReviewerKind(value: unknown): value is ReviewerKind {
+  return (REVIEWER_KINDS as readonly unknown[]).includes(value);
 }
 
 export const CHIEF_LABEL = 'The Boss';
+export const SUBAGENT_LABEL = 'Sub-agent';
 export const NO_FURTHER_REVIEW = 'No further review';
 export function reviewerLabel(value: PrincipalValue): string {
   switch (value.kind) {
@@ -23,6 +35,8 @@ export function reviewerLabel(value: PrincipalValue): string {
       return agentReviewerName(value.id);
     case 'reviewer':
       return agentReviewerName(reviewedStage(value.id).agent.id);
+    case 'subagent':
+      return SUBAGENT_LABEL;
     default:
       return 'Manager';
   }

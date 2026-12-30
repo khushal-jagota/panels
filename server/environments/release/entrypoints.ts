@@ -1,3 +1,4 @@
+import { STAFF_LAUNCHER } from '../../installation/commands.ts';
 import { access, chmod, mkdir, realpath, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -16,6 +17,11 @@ import { assert_release_execution } from './process.ts';
 import { validate_app_manifest, validate_app_sha, validate_app_tree } from './identity.ts';
 import { resolved_path } from '../paths.ts';
 import { execve } from './posix.ts';
+import {
+  COMMAND_ENTRYPOINT,
+  COMMANDS_FROM_SOURCE,
+  write_bundled_command,
+} from './bundled_command.ts';
 
 export async function validate_public_cli_entrypoint(root: string, input: string): Promise<void> {
   if (!input || isAbsolute(input) || input.split('/').includes('..'))
@@ -36,7 +42,6 @@ export async function write_app_entrypoints(
   app_sha: string,
   dependencies: ReleaseBuildDependencies,
   execution: ReleaseExecution,
-  target: RuntimeTarget,
 ): Promise<void> {
   const root = await realpath(app_root);
   await validate_app_tree(root);
@@ -47,9 +52,7 @@ export async function write_app_entrypoints(
     process.platform === 'darwin'
       ? ' DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH'
       : '';
-  const host_node = target.system === 'linux' && target.role === 'executor';
-  const node = host_node ? 'node' : '"$root/node/bin/node"';
-  const node_environment = host_node ? '' : 'export PATH="$root/node/bin:$PATH"\n';
+  const node = '"$root/node/bin/node"';
   const prefix =
     '#!/bin/sh\nset -eu\n' +
     'case "$0" in */*) script_dir=${0%/*};; *) script_dir=.;; esac\n' +
@@ -58,13 +61,23 @@ export async function write_app_entrypoints(
     darwin_loader_environment +
     '\n';
   assert_release_execution(execution);
+  // A build without its packages has no bundler, and its command starts from the source.
+  const bundled =
+    input === COMMAND_ENTRYPOINT &&
+    (await is_file(join(root, 'server/node_modules/esbuild/package.json')));
+  const start_bundled = bundled
+    ? `case "\${1-}" in --help) source_only=;; ${COMMANDS_FROM_SOURCE.join('|')}|-*) source_only=1;; *) source_only=;; esac\n` +
+      `[ -n "$source_only" ] || exec ${node} "$root/server/cli/start_bundled_command.mjs" ${await write_bundled_command(root)} "$@"\n`
+    : '';
+  assert_release_execution(execution);
   await mkdir(join(root, 'bin'), { recursive: true });
   assert_release_execution(execution);
   await writeFile(
     join(root, 'bin/panels'),
     prefix +
       'export PLAN_APP_ROOT="$root"\n' +
-      node_environment +
+      'export PATH="$root/node/bin:$PATH"\n' +
+      start_bundled +
       `PLAN_APP_SHA=$(${node} -e 'const m=require(process.argv[1]);if(!/^[0-9a-f]{40}$/.test(m.app_sha))throw Error("Invalid application revision");process.stdout.write(m.app_sha)' "$root/manifest.json")\n` +
       'export PLAN_APP_SHA\n' +
       `exec "$root"/${shell_quote(input)} "$@"\n`,
@@ -75,6 +88,7 @@ export async function write_app_entrypoints(
     prefix + `exec ${node} "$root/server/environments/release/launcher_main.ts" "$@"\n`,
   );
   assert_release_execution(execution);
+  await writeFile(join(root, 'bin/staff'), STAFF_LAUNCHER, { mode: 0o755 });
   await chmod(join(root, 'bin/panels'), 0o755);
   assert_release_execution(execution);
   await chmod(join(root, 'bin/panels-launcher'), 0o755);
@@ -123,9 +137,8 @@ export async function launch_app(
     ambient,
     process.platform === 'darwin' ? MAC_HOME : undefined,
   );
-  const version = /^22\.(\d+)\.(\d+)$/.exec(process.versions.node);
-  if (!version || Number(version[1]) < 18)
-    throw new AppValidationError('Node launcher requires Node 22 >=22.18.0');
+  if (!process.versions.node.startsWith('26.'))
+    throw new AppValidationError('Node launcher requires Node 26');
   const target = args.mode === 'foreground' ? 'foreground_main.ts' : 'managed_main.ts';
   return execve(
     process.execPath,

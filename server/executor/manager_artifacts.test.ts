@@ -345,7 +345,7 @@ test('a joined machine syncs and reads Manager artifacts across the ID cutover',
       const cleanup = () =>
         new DeletedManagerFolders({
           paths: machine_paths,
-          folders_are_served: () => false,
+          keeps_folders: () => false,
           client: joined,
           children: () => [],
           warn: (message) => {

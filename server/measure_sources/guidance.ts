@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../cli/command_name.ts';
 import { DEFAULT_LIMITS, FAILED_REPLY_EXCERPT_CHARACTERS } from './configuration.ts';
 import type { RuntimeLimits } from './contracts.ts';
 import {
@@ -63,12 +64,16 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
         signature: 'await service(account, tool, input) -> result',
         notes:
           'Uses a service that the User connected, such as a calendar. Prefer it to a saved key. ' +
-          'panels service list shows the accounts, and panels service tools SERVICE --tool NAME shows an input. ' +
+          `${CLI_COMMAND} service list shows the accounts, and ${CLI_COMMAND} service tools SERVICE --tool NAME shows an input. ` +
           'A null tool sends a request outside the list of tools, with method, endpoint, and optionally query, headers and body. ' +
           'The permissions of the account apply. If the script needs something that asks, a run that you request puts one ' +
           'approval in your chat and fails. Run it again after the answer. A changed script asks again. ' +
+          'If your program asks first, the User must also allow each new or changed script, and its first run fails with needs_user until then. ' +
           'So test the final script yourself before its daily run, because a daily run cannot ask. ' +
-          'A refusal fails with service_failed, and failure.response_body holds the reason.',
+          'If the User must allow something, the run fails with needs_user, and if the account is signed out, with signed_out. ' +
+          'The script is fine then. Another refusal fails with service_failed. failure.response_body holds the reason. ' +
+          'A run that only read before it meets the pause of an update waits and starts again after it. ' +
+          'If it changed something, it ends as interrupted. Look in the service before you run it again.',
       },
       agent_activity: {
         signature:
@@ -142,7 +147,7 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
         'Source Project and account are metadata, not credential scopes. ' +
         'Never embed secrets in scripts, output, or errors.',
       'The signed_token_request example needs a fields credential with key_id, issuer_id, and private_key (the .p8 text). ' +
-        'Request one with panels credential request --auth-kind fields --field key_id --field issuer_id --file-field private_key. ' +
+        `Request one with ${CLI_COMMAND} credential request --auth-kind fields --field key_id --field issuer_id --file-field private_key. ` +
         'App Store Connect refuses a token that expires more than 20 minutes after it is issued.',
       'The scalar_request example requires an existing owned taken measure and a matching named credential. ' +
         'Replace its provider URL and credential name. The example supplies no coverage facts or complete-period claim.',
@@ -157,7 +162,7 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
         'Test runs return candidates without changes to retained observations or collection health.',
       'Script submission uses source_revision as expected_revision. Run submission uses active_script.revision ' +
         'as expected_script_revision. Read the source before either operation. ' +
-        'Inspect the returned run ID with panels measure-source run-show RUN_ID --json until completion.',
+        `Inspect the returned run ID with ${CLI_COMMAND} measure-source run-show RUN_ID --json until completion.`,
       `The default wall limit is ${limits.wall_seconds} seconds. The configured server wall limit remains authoritative. ` +
         `The run allows ${limits.output_bytes} combined control/stdout/stderr bytes and ` +
         `${limits.response_bytes} aggregate decoded HTTP, service and activity response bytes. ` +
@@ -186,10 +191,10 @@ export const SCRIPT = {
     ...SCRIPT_NOTES,
     submission:
       'Read the source first. Replace expected_revision with its current source_revision; ' +
-      'send the object to panels measure-source submit-script SOURCE_ID on stdin. ' +
+      `send the object to ${CLI_COMMAND} measure-source submit-script SOURCE_ID on stdin. ` +
       'The text is a nonempty JavaScript ES module, saved immediately as a new active script revision.',
     runtime:
-      'Before authoring or adapting the example, read panels measure-source runtime --json for ' +
+      `Before authoring or adapting the example, read ${CLI_COMMAND} measure-source runtime --json for ` +
       runtime_guidance().helpers.request.signature +
       ', context declarations, dated output helpers and coverage. Printing JSON is not output.',
   }),

@@ -1,3 +1,4 @@
+import { STAFF_LAUNCHER } from '../../../installation/commands.ts';
 import {
   chmod,
   cp,
@@ -15,10 +16,15 @@ import { create as create_tar } from 'tar';
 import { hash_archive, write_hardlinks_as_files } from '../../../environments/release/archive.ts';
 import { digest_machine_build } from '../../../environments/release/machine_identity.ts';
 import { ARCHIVE_GZIP_LEVEL } from '../../../environments/release/configuration.ts';
-import { checked_source, export_app } from '../../../environments/release/build.ts';
+import {
+  checked_source,
+  check_packaged_node,
+  export_app,
+} from '../../../environments/release/build.ts';
 import type { ReleaseExecution } from '../../../environments/release/contracts.ts';
 import { path_is_within } from '../../../core/path_containment.ts';
-import { mac_launcher_bundle, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
+import { add_mac_helper } from '../../../memory/release_programs.ts';
+import { mac_launcher_bundle, MAC_APP_NAME, MAC_RUNTIME_LAUNCHER_APP } from '../platform.ts';
 import {
   MAC_RUNTIME_ARCHIVE_NAME,
   MAX_MAC_RUNTIME_ARCHIVE_BYTES,
@@ -39,8 +45,8 @@ export interface MacPackageOptions {
  * run.
  */
 async function mac_launcher_app(app: string): Promise<void> {
-  if (basename(app) !== 'Panels TypeScript.app' || !(await lstat(app)).isDirectory())
-    throw new Error('The launcher input must be a Panels TypeScript.app directory.');
+  if (basename(app) !== MAC_APP_NAME || !(await lstat(app)).isDirectory())
+    throw new Error('The launcher input must be a ' + MAC_APP_NAME + ' directory.');
   const info = await readFile(join(app, 'Contents/Info.plist'), 'utf8');
   if (!info.includes(`<string>${mac_launcher_bundle().bundle_id}</string>`))
     throw new Error('The launcher app has a different bundle identity.');
@@ -67,7 +73,10 @@ export async function assemble_mac_runtime(
   const runtime = join(output, 'runtime');
   await export_app(checked, runtime, true, execution);
   await chmod(runtime, 0o755);
-  return { output, ...(await complete_mac_runtime(runtime, options)) };
+  await add_mac_helper(runtime, execution);
+  const built = await complete_mac_runtime(runtime, options);
+  await check_packaged_node(runtime, execution);
+  return { output, ...built };
 }
 /** Adds the files that only a Mac has to the files that every package has. */
 export async function complete_mac_runtime(
@@ -87,6 +96,7 @@ export async function complete_mac_runtime(
     verbatimSymlinks: true,
   });
   await mkdir(join(runtime, 'bin'));
+  await writeFile(join(runtime, 'bin/staff'), STAFF_LAUNCHER, { mode: 0o755 });
   await writeFile(join(runtime, 'bin/panels'), MAC_RUNTIME_CONSOLE, { mode: 0o755 });
   await writeFile(
     join(runtime, 'mac-runtime.json'),

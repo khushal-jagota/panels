@@ -7,6 +7,7 @@
   import { reviewOutbox } from "../lib/review/outbox.svelte";
   import { cardReads } from "../lib/review/prepare";
   import { projectWebReviewQueue } from "../lib/review/queue";
+  import { claimsCards } from "../lib/review/claimsCards";
   import { reviewPlaceLeft } from "../lib/review/returnPlace";
 
   /** The count of the sidebar, which moves before the change check ends. */
@@ -29,4 +30,6 @@
   createQueries(() => ({ queries: reads.flatMap(({ proposals }) => proposals) }));
   createQueries(() => ({ queries: reads.flatMap(({ messages }) => messages) }));
   createQueries(() => ({ queries: reads.flatMap(({ questions }) => questions) }));
+  createQueries(() => ({ queries: reads.flatMap(({ claims }) => claims) }));
+  $effect(() => claimsCards.set(queue.data?.claims ? 1 : 0));
 </script>

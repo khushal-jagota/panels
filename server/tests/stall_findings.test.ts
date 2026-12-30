@@ -65,6 +65,7 @@ function present(
     last_contact_at_ms: last_lease_ms,
     last_lease_at_ms: last_lease_ms,
     continuous_since_ms: since_ms,
+    asleep_since_ms: null,
     lease: value,
     refusal: null,
   };
@@ -90,7 +91,8 @@ test('production limits with leases checker and watchdog stay within five minute
       CONTACT_FLUSH_INTERVAL_SECONDS + configuration.STALL_CHECK_INTERVAL_SECONDS,
   };
   const worst = new Map(
-    TRACKED_WAIT_KINDS.map((kind) => [
+    // A start can hold the first copy of a large project, so it has a longer limit.
+    TRACKED_WAIT_KINDS.filter((kind) => kind !== 'machine_start_unanswered').map((kind) => [
       kind,
       (first_sighting[kind] ?? 0) +
         configuration.stall_limit_seconds(kind) +
@@ -353,6 +355,7 @@ function failing_mac(options: {
       last_contact_at_ms: contact,
       last_lease_at_ms: options.last_accepted_ms,
       continuous_since_ms: options.last_accepted_ms,
+      asleep_since_ms: null,
       lease: null,
       refusal:
         refusal === null

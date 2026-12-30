@@ -17,7 +17,10 @@ export const kimi_code_driver: AgentDriver<null> = {
       environment_name: 'KIMI_CODE_HOME',
       default_path: '~/.kimi-code',
       isolated_directory_name: 'kimi-code',
+      skills: { directory: 'skills', form: 'links' },
     },
+    // The login is in `credentials/`.
+    accounts: 'several',
     launcher_environment_names: ['PLAN_KIMI_EXECUTABLE'],
     reserved_environment_prefixes: ['KIMI_'],
     cli_floor: {
@@ -48,12 +51,18 @@ export const kimi_code_driver: AgentDriver<null> = {
     },
     sign_in: {
       kind: 'command',
+      confirms_on_exit: true,
       arguments: ['login'],
       link: /https:\/\/www\.kimi\.(?:ai|com)\/code\/authorize_device\S*/,
       code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/i,
     },
     // The CLI has no logout command. Its ACP server offers logout.
     sign_out: { kind: 'acp', arguments: ['acp'] },
+    removal_sign_out: {
+      ends: 'some_logins',
+      // MoonshotAI/kimi-code: `packages/account/src/toolkit.ts` and `storage.ts`.
+      login_files: ['credentials/kimi-code.json'],
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

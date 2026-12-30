@@ -2,16 +2,21 @@
  * Unsupported Home support must refuse before any outbox publication, for send-back and for the
  * generic agent request.
  */
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as retry_wait } from 'node:timers/promises';
 import { expect, test, vi } from 'vitest';
 import { executor_response } from '../../../cli/http.ts';
 import { CliFailure } from '../../../cli/errors.ts';
 import { CliCommand } from '../../../cli/declarations.ts';
 import { AgentGateway } from './gateway.ts';
-import { ExecutorValidationError } from '../../protocol.ts';
+import { cli_mutation } from '../ipc_client.ts';
+import { encode_bounded, ExecutorValidationError } from '../../protocol.ts';
+import { OutboxStore } from '../storage/outbox.ts';
 import { ExecutorHttpError } from '../transport/errors.ts';
 import type { GatewayOptions } from './contracts.ts';
-import type { GatewayOutbox } from './outbox.ts';
+import { GatewayOutbox } from './outbox.ts';
 import type { MachineRunningChild } from '../runner/contracts.ts';
 import type {
   ExecutorIdentity,
@@ -20,6 +25,7 @@ import type {
   AcceptanceReceipt,
   IpcResponse,
 } from '../../wire.generated.ts';
+import { NEAR_DOOR } from '../../../connections/testing/near_door.ts';
 
 // The read retry waits through timers/promises, which fake timers do not reach.
 vi.mock('node:timers/promises', async (importOriginal) => {
@@ -39,14 +45,14 @@ test('a command is saved without a question to Home, and the agent reads a refus
   const wait_confirmed = vi.fn<GatewayOutbox['wait_confirmed']>();
   const send = (client: GatewayOptions['client']) =>
     new AgentGateway({
-      home: { near: async () => true },
+      connections: NEAR_DOOR,
       runner: {
         authenticate: () => child,
         admission_stopped: false,
         source_work: (async (_reference, work) =>
           work()) as GatewayOptions['runner']['source_work'],
       } as unknown as GatewayOptions['runner'],
-      outbox: { add, wait_confirmed } as unknown as GatewayOutbox,
+      outbox: { add, wait_confirmed, lookup: () => null } as unknown as GatewayOutbox,
       presence: {} as GatewayOptions['presence'],
       client,
       request_exit() {},
@@ -94,7 +100,7 @@ test('a refused read keeps its own message', async () => {
     .fn()
     .mockRejectedValue(new ExecutorValidationError('executor response exceeds its size bound'));
   const gateway = new AgentGateway({
-    home: { near: async () => true },
+    connections: NEAR_DOOR,
     runner: {
       authenticate: () => child,
       admission_stopped: false,
@@ -131,7 +137,7 @@ test('a command run reads its credentials and uses services as itself, and an ag
     read = vi.fn(),
     service_call = vi.fn(async () => ({ accounts: [] }));
   const gateway = new AgentGateway({
-    home: { near: async () => true },
+    connections: NEAR_DOOR,
     runner: {
       authenticate,
       admission_stopped: false,
@@ -173,8 +179,11 @@ test('a command run reads its credentials and uses services as itself, and an ag
     ],
     [
       'write',
-      { operation: 'service.call', arguments: { path: '/api/connections/run', body: {} } },
-      { path: '/api/connections/run', body: {} },
+      {
+        operation: 'service.call',
+        arguments: { path: '/api/connections/run', body: { account: 'a', input: {} } },
+      },
+      { path: '/api/connections/run', body: { account: 'a', input: {} } },
     ],
   ] as const) {
     const answer = await gateway.handle({
@@ -220,9 +229,9 @@ test('reads wait through a temporary server failure, and a write keeps its uncer
     async () => receipt as AcceptanceReceipt,
   );
   const read = vi.fn();
-  const lookup = vi.fn();
+  const lookup = vi.fn((): unknown => null);
   const gateway = new AgentGateway({
-    home: { near: async () => true },
+    connections: NEAR_DOOR,
     runner: {
       authenticate: () => child,
       admission_stopped: false,
@@ -341,11 +350,13 @@ test('reads wait through a temporary server failure, and a write keeps its uncer
     expect(response).toMatchObject({
       result: null,
       error: null,
+      receipt: 'uncertain',
       unconfirmed: { submission_id: 'original-write', acceptance: 'unconfirmed' },
     });
     lookup.mockReturnValue({
       envelope: {
         kind: 'cli_write',
+        conversation_id: child.reference.conversation_id,
         payload: {
           child: child.reference,
           operation: 'cli.request',
@@ -392,5 +403,105 @@ test('reads wait through a temporary server failure, and a write keeps its uncer
         });
       else expect(output.stdout).toContain('Do not repeat the original write.');
     }
+  }
+});
+
+// Risk: a caller that stopped before it read an answer repeats its write after a restart of the
+// machine code, and the Ticket gets the message or the proposal two times.
+test('a kept write answers again after a restart, until its caller has the answer', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kept-write-')));
+  const until = () => ({ deadline: performance.now() / 1000 + 10 });
+  const open = () =>
+    OutboxStore.open(
+      join(root, 'spool'),
+      { monotonic: () => performance.now() / 1000, now_ns: () => BigInt(Date.now()) * 1_000_000n },
+      until(),
+      (error) => {
+        throw error;
+      },
+    );
+  const send = (message: string, upload: string) => {
+    const [operation, given] = cli_mutation('POST', '/api/messages/send', {
+      ...{ target: { kind: 'owner', id: 'owner' }, message },
+      attachment_upload_ids: [upload],
+    });
+    return { operation, arguments: given, keep_answer: true };
+  };
+  let store = await open();
+  try {
+    const run = (child_id: string, conversation_id: string, request: Partial<IpcRequest>) => {
+      const outbox = new GatewayOutbox(store);
+      const reference = { executor_incarnation: 'inc', child_id, conversation_id };
+      const answer = new AgentGateway({
+        connections: NEAR_DOOR,
+        runner: {
+          authenticate: () => ({
+            reference,
+            active_turn: null,
+            owner: { kind: 'ticket', id: 't_one' },
+          }),
+          admission_stopped: false,
+          source_work: (_reference: unknown, work: () => unknown) => work(),
+        } as unknown as GatewayOptions['runner'],
+        outbox,
+        presence: {} as GatewayOptions['presence'],
+        client: null,
+        request_exit() {},
+        async settle_catalogs() {},
+        on_failure: (error) => {
+          throw error;
+        },
+      }).handle({
+        request_id: 'write-7-1',
+        operation: 'write',
+        child_id,
+        capability: 'capability',
+        payload: send('The count is 4.', 'upload-1'),
+        ...request,
+      });
+      return { answer, outbox };
+    };
+    const forget = {
+      request_id: 'forget',
+      operation: 'forget_answer' as const,
+      payload: { submission_id: 'write-7-1' },
+    };
+    const retry = { ...forget, request_id: 'retry', operation: 'retry' as const };
+    const first = run('child_1', 'chat', {});
+    await vi.waitFor(() => expect(store.pending_count()).toBe(1));
+    expect((await run('child_1', 'chat', forget).answer).error?.code).toBe('validation');
+    const receipt: AcceptanceReceipt = {
+      submission_id: 'write-7-1',
+      sender_id: store.sender_id,
+      disposition: 'accepted',
+      accepted_at_vps_ms: 1,
+      result: { fate: 'accepted' },
+    };
+    await store.acknowledge(
+      'write-7-1',
+      store.sender_id,
+      Buffer.from(encode_bounded(receipt, 'AcceptanceReceipt')),
+      () => first.outbox.notify_confirmed(receipt),
+    );
+    const answered = await first.answer;
+    expect(answered.result).toEqual({ fate: 'accepted' });
+
+    await store.stop(until());
+    store = await open();
+    const again = { payload: send('The count is 4.', 'upload-2') };
+    expect(await run('child_2', 'chat', again).answer).toEqual(answered);
+    expect((await run('child_2', 'chat', retry).answer).result).toEqual(answered.result);
+    expect(store.pending_count()).toBe(0);
+    for (const request of [{}, retry, { payload: { ...send('Mine.', 'x'), keep_answer: false } }])
+      expect((await run('child_3', 'other_chat', request).answer).error?.code).toBe(
+        'agent_forbidden',
+      );
+    const other = { payload: send('The count is 5.', 'upload-1') };
+    expect((await run('child_2', 'chat', other).answer).error?.code).toBe('validation');
+    expect((await run('child_2', 'chat', forget).answer).error).toBeNull();
+    expect(store.lookup('write-7-1')).toBeNull();
+  } finally {
+    await store.stop(until());
+    rmSync(root, { recursive: true, force: true });
   }
 });

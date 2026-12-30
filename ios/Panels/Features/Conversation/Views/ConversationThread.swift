@@ -85,6 +85,19 @@ private struct ThreadEntry: Identifiable, Equatable {
     /// Under the last message that waits for the connection or sends a file.
     var wait: String? = nil
     let content: Content
+    /// The layout that the row and its steps come from.
+    var layout: ConversationThreadLayout? = nil
+
+    /// Two entries of one layout have the same row, so their long text needs no comparison.
+    static func == (old: Self, new: Self) -> Bool {
+        guard old.id == new.id, old.gap == new.gap, old.wait == new.wait else { return false }
+        if let layout = old.layout, layout === new.layout,
+           case .row(_, _, let oldUnknown, let oldNote, let oldHandoff, let oldReadOnly, let oldLens) = old.content,
+           case .row(_, _, let unknown, let note, let handoff, let readOnly, let lens) = new.content {
+            return oldUnknown == unknown && oldNote == note && oldHandoff == handoff && oldReadOnly == readOnly && oldLens == lens
+        }
+        return old.content == new.content
+    }
 }
 
 struct ConversationThread: View {
@@ -103,12 +116,10 @@ struct ConversationThread: View {
     /// A transcript that arrives within a second opens with no loading line.
     @State private var loadingLineDue = false
     @State private var choosingModel = false
+    @State private var olderRead: Task<Void, Never>?
     @State private var scroll = ConversationThreadScroll()
     @State var openedRows = ConversationOpenedRows()
-    private var requests: [ConversationStatus.RequestIdentity] {
-        readOnly ? [] : model.pendingRequests
-    }
-
+    @State private var filedProposals = FiledProposalDecisions()
     /// A lost connection keeps the last status, as the dock does; the banner says what is wrong.
     private var activityUnknown: Bool {
         model.lastKnownStatus == nil || (model.error != nil && store.followsChanges) || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
@@ -120,6 +131,8 @@ struct ConversationThread: View {
     }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
     @Environment(AppStore.self) private var store
+    @Environment(PageFrame.self) private var frame: PageFrame?
+    @Environment(\.conversationModels) private var conversationModels
     @Environment(\.screenTextEntry) private var textEntry
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func note(_ row: ConversationRow) -> String? {
@@ -137,7 +150,7 @@ struct ConversationThread: View {
 
     var body: some View {
         let current = model.threadLayout
-        let request = FocusReplyLayouts.Request(sources: current.replySources, baseURL: store.baseURL,
+        let request = FocusReplyLayouts.Request(sources: current.replySources(model.conversationID, baseURL: store.baseURL), baseURL: store.baseURL,
                                                 conversationID: model.conversationID,
                                                 width: threadWidth > 0 ? threadWidth : pageWidth, scale: replyScale)
         // The model keeps them, so a chat that opens again has them at once.
@@ -158,6 +171,8 @@ struct ConversationThread: View {
             }
         }
         .modifier(ProseLinkNavigation(dock: .conversation(owner)))
+        // Leaving the app, or a page over the chat, removes no view, so `reading` stops the reads.
+        .task(id: "\(model.openingWindow)|\(reading)") { if reading { await model.loadOpening(using: store.client) } }
         .task(id: model.conversationID) {
             loadingLineDue = false
             do { try await Task.sleep(for: .seconds(1)); loadingLineDue = true } catch {}
@@ -165,7 +180,6 @@ struct ConversationThread: View {
     }
 
     private func entries(_ layout: ConversationThreadLayout) -> [ThreadEntry] {
-        let requests = self.requests
         let unknown = activityUnknown
         var entries: [ThreadEntry] = []
         if (model.lastKnownStatus ?? model.status)?.diagnosticsExpired == true { entries.append(.init(id: "~diagnostics", content: .diagnosticsExpired)) }
@@ -178,8 +192,9 @@ struct ConversationThread: View {
         let hidden = model.hiddenWorkTurn
         let firstWorkRow = hidden.flatMap { turn in layout.shown.first { $0.item?.turnKey == turn.key }?.id }
         let wait = waitLine(layout.shown)
+        let requestShown = !unknown && model.showsWaitingRequest(in: layout.shown)
         for row in layout {
-            if requests.contains(where: { $0.rowKey == row.item?.key }) { continue }
+            if requestShown, row.presentation == .turn, row.item?.settled != true { continue }
             if model.lens != .focus, let turn = hidden, row.id == firstWorkRow {
                 entries.append(.init(id: "~head|" + row.id, gap: layout.gapAbove[row.id] ?? 0, content: .workHead(turn, activityUnknown: unknown)))
             }
@@ -193,7 +208,7 @@ struct ConversationThread: View {
                                  wait: wait?.row == row.id ? wait?.words : nil, content: .row(
                 row, steps: layout.steps[row.id] ?? [],
                 activityUnknown: showsActivity && unknown,
-                note: note(row), handoff: reduceMotion ? nil : layout.bubbleTurn[row.id], readOnly: readOnly, lens: model.lens)))
+                note: note(row), handoff: reduceMotion ? nil : layout.bubbleTurn[row.id], readOnly: readOnly, lens: model.lens), layout: layout))
         }
         if model.status?.stoppedWithoutEnding == true, !model.rows.contains(where: { $0.body?.kind == "turn_stopped" }) {
             entries.append(.init(id: "~stopped", gap: 16, content: .stopped))
@@ -216,10 +231,10 @@ struct ConversationThread: View {
         Group {
             switch entry.content {
             case .diagnosticsExpired:
-                ConversationStatusLineView(line: .init(mark: .icon(.info), words: "Some diagnostic history expired."))
+                ConversationItemRow(line: .init(mark: .icon(.info), label: "Some diagnostic history expired."), open: openedRows.isOpen(entry.id))
                     .padding(.bottom, 16).accessibilityIdentifier("conversation-diagnostics-expired")
             case .earlier(let loading):
-                Button("Earlier messages") { Task { await model.loadOlder(using: store.client) } }
+                Button("Earlier messages") { olderRead = Task { await model.loadOlder(using: store.client) } }
                     .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
                     .disabled(loading).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 16)
             case .loading(let failed):
@@ -237,7 +252,7 @@ struct ConversationThread: View {
                 threadRow(row, steps: steps, activityUnknown: unknown, note: note, wait: entry.wait)
                     .environment(\.focusHandoff, handoff.map { FocusHandoff(turn: $0, clock: clockSize) })
             case .stopped:
-                ConversationStatusLineView(line: .init(mark: .icon(.stop), words: "Stopped before it finished"))
+                ConversationItemRow(line: .init(mark: .icon(.stop), label: "Stopped before it finished"), open: openedRows.isOpen(entry.id))
                     .accessibilityIdentifier("conversation-stopped-without-ending")
             }
         }
@@ -250,6 +265,7 @@ struct ConversationThread: View {
         .buttonStyle(ConversationThreadButtonStyle())
         .environment(\.conversationRowTap, ConversationRowTap { scroll.tap() })
         .environment(\.conversationOpenedRows, openedRows)
+        .environment(filedProposals)
         .environment(\.conversationListRow, entry.id)
     }
 
@@ -276,18 +292,23 @@ struct ConversationThread: View {
             scrolledFromTop: { scrolledFromTop = $0 },
             endEditing: { textEntry?.endEditing() },
             drawing: [AnyHashable(model.lens), AnyHashable(model.focusReplies.measuredFor)],
+            place: conversationModels?.place(for: owner), takesOver: frame?.turning == true,
             cell: cell)
             // Messages scroll under the bar and fade into the page there.
             .ignoresSafeArea(.container, edges: .top)
             .sheet(isPresented: $choosingModel) { ConversationModelSheet(model: model, owner: owner) }
             .background { VisibleConversationRows(scroll: scroll, model: model, openedRows: openedRows) }
+            .background { FiledProposalDecisionHosts(model: model, openedRows: openedRows, decisions: filedProposals) }
             .onAppear { appeared = true }
             .onDisappear {
                 appeared = false
+                olderRead?.cancel()
                 scroll.visibleRowIDs = []
                 model.setVisibleRows([])
                 model.setThreadMoving(false)
+                model.pages.close()
                 model.credentialDrafts.clearSecrets()
+                Task { await model.leaveOpenChat() }
             }
             .onChange(of: model.showDeferredLatest) { _, delayed in
                 if delayed && appeared && !scroll.moving && scroll.policy.shouldFollowContent {
@@ -296,10 +317,13 @@ struct ConversationThread: View {
             }
             .onChange(of: model.conversationID) { _, _ in
                 model.setThreadMoving(false)
+                olderRead?.cancel()
                 openedRows.clear()
                 scroll.reset()
+                Task { await model.leaveOpenChat() }
             }
             .task(id: readBoundary) { await model.acknowledgeOpenChat(active: reading, using: store.client) }
+            .onChange(of: reading) { _, reading in if !reading { olderRead?.cancel(); Task { await model.leaveOpenChat() } } }
             // The User's own send brings them to the end, wherever they were reading (F8).
             .onChange(of: model.ownSends) { _, _ in
                 ConversationLatestButton.returnToLatest(scroll: scroll, model: model, client: store.client, animated: !reduceMotion)
@@ -330,7 +354,10 @@ struct ConversationThread: View {
                 if !row.own && model.lens != .focus { Spacer(minLength: 0) }
             }
             .frame(maxWidth: model.lens == .focus ? .infinity : nil, alignment: row.own ? .trailing : .leading)
-            if let note = row.drawnNote { messageNote(row, note: note) }
+            if let note = row.drawnNote {
+                if let body = row.body, body.workerStep != nil { stepFailure(row, body: body, note: note) }
+                else { messageNote(note) }
+            }
             if let wait {
                 Text(wait).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, relativeTo: .footnote)
                     .foregroundStyle(PanelsTheme.Item.system)
@@ -346,39 +373,37 @@ struct ConversationThread: View {
 
 extension ConversationThread {
     /// A failed step restarts the Worker. The queue can drop a message of the User.
-    @ViewBuilder func messageNote(_ row: ConversationRow, note: String) -> some View {
-        let step = row.body?.workerStep != nil
-        let sessionMissing = row.body?.savedSessionMissing == true
-        let line: (failed: Bool, words: String) = if step, let body = row.body {
-            (true, ConversationItemPresentation.stepFailure(body) + (sessionMissing ? "\n" + ConversationDelivery.savedSessionMissing : ""))
-        } else {
-            ConversationItemPresentation.undeliveredLine(note)
+    private func stepFailure(_ row: ConversationRow, body: ConversationBody, note: String) -> some View {
+        let discarded = body.kind == "prompt_discarded"
+        let reason = discarded ? note : ConversationItemPresentation.stepFailure(body)
+        let line = ConversationItemLine(mark: .icon(.info), label: discarded ? "Discarded" : "Not delivered", preview: reason, failed: !discarded)
+        return ConversationItemRow(line: line, open: openedRows.isOpen("\(row.id)|failure"), copyText: { body.refusalDetail ?? note }) {
+            VStack(alignment: .leading, spacing: 0) {
+                ConversationItemWords(reason)
+                if let detail = body.refusalDetail { ConversationItemOutput(text: detail) }
+                if body.savedSessionMissing == true { ConversationItemWords(ConversationDelivery.savedSessionMissing) }
+                else if !readOnly, case .ticket(let id) = owner {
+                    WorkerRestartButton(ticketID: id, label: "Try again")
+                        .foregroundStyle(PanelsTheme.Item.action).padding(.leading, 24).frame(minHeight: 44)
+                }
+            }
         }
-        HStack(spacing: 8) {
-            if !step { Spacer(minLength: 0) }
+        .accessibilityIdentifier("conversation.refused")
+    }
+
+    private func messageNote(_ note: String) -> some View {
+        let line = ConversationItemPresentation.undeliveredLine(note)
+        return HStack(spacing: 8) {
+            Spacer(minLength: 0)
             // The dot is part of the words, so it stays beside them when they wrap.
             Group {
                 if line.failed {
                     Text("\(Text(Image(systemName: "circle.fill")).font(.system(size: 6)).foregroundStyle(PanelsTheme.Item.failure).baselineOffset(2))\u{2009}\u{2009}\(line.words)")
                 } else { Text(InlineMarkdown.label(line.words)) }
             }
-            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(step ? .leading : .trailing)
+            .foregroundStyle(PanelsTheme.Item.system).multilineTextAlignment(.trailing)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(InlineMarkdown.label(line.words))
-            if step, !readOnly {
-                if !sessionMissing, case .ticket(let id) = owner {
-                    WorkerRestartButton(ticketID: id, label: "Try again")
-                        .foregroundStyle(PanelsTheme.Item.action)
-                }
-                Menu {
-                    Button("Copy error") { UIPasteboard.general.string = row.body?.refusalDetail ?? note }
-                } label: {
-                    ConversationItemIcon(mark: .icon(.dots)).foregroundStyle(PanelsTheme.Item.quiet)
-                        .frame(width: 32, height: model.lens == .focus ? 20 : 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("More actions for this message")
-                .accessibilityIdentifier("conversation.message-menu")
-            }
         }
         .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
         .padding(.top, model.lens == .focus ? 6 : 8)

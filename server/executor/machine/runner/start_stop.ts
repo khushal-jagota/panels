@@ -2,7 +2,6 @@ import { failure_reason } from './logic/failure_reason.ts';
 /** Native starts and stops retain custody independently of command/result retries. */
 import { start_session } from '../../../conversation/backends/session.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
-import type { SessionNotice } from '../../../conversation/backends/contracts.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import { same_reference } from '../../child_reference.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -31,14 +30,17 @@ import type {
 import type { TicketMove } from '../transport/ticket_file_arrival.ts';
 import {
   add_arrival_notice,
+  clear_arrival_notice,
   read_arrival_notice,
   requested_move,
 } from '../transport/ticket_file_arrival.ts';
+import { add_repositories_before_start } from './ticket_code.ts';
 import { localize_start, supervisor_folder } from './localization.ts';
 import type {
   MachineNativeChildrenContract,
   MachineNativeChildrenOptions,
   MachineRunningChild,
+  StartNotice,
 } from './contracts.ts';
 import { MachineChildAdmissionRefused, MachinePermissionDenied } from './contracts.ts';
 import { remember_model_catalog_failure } from '../../../conversation/backends/catalog_cleanup.ts';
@@ -53,16 +55,21 @@ import {
 import type { MachineChildOwner } from './logic/child_owner.ts';
 const FRESH_COPY_TEXT =
   'The old Ticket checkout is gone. This is a fresh copy. Check the work against the Ticket artifacts before the next step.';
-interface StartNotice {
-  readonly text: string;
-  readonly clear: () => void | Promise<void>;
-}
-function start_notice(child: MachineRunningChild, notices: readonly StartNotice[]): SessionNotice {
-  return {
-    text: notices.map((notice) => notice.text).join('\n\n'),
+function wait_with_notices(child: MachineRunningChild, parts: readonly StartNotice[]): void {
+  if (!parts.length) {
+    delete child.notice;
+    return;
+  }
+  child.notice = {
+    text: parts.map(({ text }) => text).join('\n\n'),
+    parts,
     delivered() {
-      delete child.notice;
-      for (const { clear } of notices)
+      const waiting = child.notice?.parts ?? [];
+      wait_with_notices(
+        child,
+        waiting.filter((part) => !parts.includes(part)),
+      );
+      for (const { clear } of waiting.filter((part) => parts.includes(part)))
         // A failure to clear a marker must not replay an accepted turn.
         void Promise.resolve()
           .then(clear)
@@ -72,6 +79,8 @@ function start_notice(child: MachineRunningChild, notices: readonly StartNotice[
 }
 
 interface Entry {
+  /** The program and its account, also before the program runs. */
+  account: string;
   reference: ChildReference;
   owner: MachineChildOwner;
   retiring: boolean;
@@ -112,6 +121,10 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     return [...this.entries.values()].flatMap((entry) =>
       entry.child === null ? [] : [entry.child],
     );
+  }
+  /** Also true while a start prepares, and until a stop is proven. */
+  uses_account(program: string, account_id: string): boolean {
+    return [...this.entries.values()].some(({ account }) => account === `${program}/${account_id}`);
   }
   is_retiring(child_id: string): boolean {
     return this.entries.get(child_id)?.retiring ?? false;
@@ -192,7 +205,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       return Promise.reject(
         new BackendSpawnFailed('Conversation already has retained agent process custody'),
       );
+    const { backend_key, account_id } = input.resolved_start;
     const entry: Entry = {
+      account: `${backend_key}/${account_id ?? backend_key}`,
       reference,
       owner,
       retiring: false,
@@ -230,7 +245,10 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       this.assert_start(entry);
       report_setup('preparing_workspace');
       // Refuses a backend this machine does not run before anything is written.
-      const native_home = this.options.native_skill_home(input.resolved_start.backend_key);
+      const native_home = this.options.native_skill_home(
+        input.resolved_start.backend_key,
+        input.resolved_start.account_id,
+      );
       let generation: string;
       try {
         generation = await this.options.skills.install_native_skill_snapshot(
@@ -239,6 +257,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             root: this.options.paths.root,
             native_home: native_home.path,
             native_skills_directory: native_home.skills_directory,
+            skill_form: native_home.skill_form,
             owner_kind: entry.owner.kind,
             ...(this.options.paths.server_folders === null
               ? {}
@@ -263,8 +282,18 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       if (workspace_ticket && input.workspace_repository?.further?.length)
         await this.bring(
           entry,
-          (signal) =>
-            fill_further_mirrors(
+          async (signal) => {
+            await add_repositories_before_start(
+              { ticket_id: workspace_ticket, repository: input.workspace_repository! },
+              signal,
+              {
+                ticket_folders: this.options.paths.ticket_folders,
+                workspace_lock: this.options.workspace_lock,
+                workspace: { git_execution: this.options.workspace_git },
+                tell_worker: (id, words) => this.tell_worker(id, words),
+              },
+            );
+            await fill_further_mirrors(
               ticket_folder(this.options.paths.ticket_folders, workspace_ticket),
               input.workspace_repository,
               {
@@ -272,7 +301,8 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
                 git_execution: this.options.workspace_git,
                 mirror_root: join(this.options.paths.root, 'cache', 'git-mirrors'),
               },
-            ),
+            );
+          },
           'The repositories of the Ticket are not ready.',
         );
       const backend = input.resolved_start.backend_key;
@@ -296,6 +326,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         await this.bring_ticket_files(entry, workspace_ticket, move);
       if (input.home_list !== undefined) await this.bring_home(entry, input, input.home_list);
       let fresh_copy_delivered: (() => void) | undefined;
+      let manager_frame_written = false;
       const pending: { clone?: (signal: AbortSignal) => Promise<void> } = {};
       const overlap =
         ticket_id &&
@@ -319,6 +350,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             ...this.options,
             on_fresh_copy: (delivered) => {
               fresh_copy_delivered = delivered;
+            },
+            on_manager_frame_written: () => {
+              manager_frame_written = true;
             },
             tell_worker: (words) =>
               add_arrival_notice(
@@ -368,11 +402,12 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       const arrival_folder =
         ticket_id !== null
           ? ticket_folder(this.options.paths.ticket_folders, ticket_id)
-          : entry.owner.kind === 'conversation' || entry.owner.kind === 'reviewer'
+          : ['conversation', 'reviewer', 'subagent'].includes(entry.owner.kind)
             ? null
             : prepared.localized_start.workspace_folder;
-      const arrival = arrival_folder === null ? null : await read_arrival_notice(arrival_folder);
-      const child = await this.options.workspace_lock.run(() => {
+      const child = await this.options.workspace_lock.run(async () => {
+        // Nothing may wait between this read and the new child, or `tell_worker` finds neither.
+        const arrival = arrival_folder === null ? null : await read_arrival_notice(arrival_folder);
         this.assert_start(entry);
         if (
           prepared.workspace !== null &&
@@ -397,6 +432,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           launch_input: input,
           localized_start,
           workspace: prepared.workspace,
+          manager_frame_written,
           lock: new FifoLock(),
           active_turn: null,
           pending_agent_turn: null,
@@ -404,12 +440,14 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
           background_task_ids: new Set(),
           model: localized_start.model,
           reasoning_effort: localized_start.reasoning_effort,
+          asks_first: localized_start.asks_first === true,
         };
         const notices: StartNotice[] = [];
         if (fresh_copy_delivered)
           notices.push({ text: FRESH_COPY_TEXT, clear: fresh_copy_delivered });
-        if (arrival !== null) notices.push(this.arrival_notice(entry.reference, arrival));
-        if (notices.length) child.notice = start_notice(child, notices);
+        if (arrival !== null)
+          notices.push(this.arrival_notice(entry.reference, arrival_folder!, arrival));
+        wait_with_notices(child, notices);
         if (pending.clone) entry.preparation = new AbortController();
         entry.child = child;
         return child;
@@ -481,10 +519,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       release_launch?.();
     }
   }
-  private arrival_notice(
-    reference: ChildReference,
-    { text, told }: { text: string; told: () => Promise<void> },
-  ): StartNotice {
+  private arrival_notice(reference: ChildReference, folder: string, text: string): StartNotice {
     return {
       text,
       // The Worker has it now, and a person reads the same words in the conversation.
@@ -492,7 +527,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         await this.options
           .event_sink(reference)
           .report(null, new SystemNoticeReported({ notice_text: text }));
-        await told();
+        await clear_arrival_notice(folder, text);
       },
     };
   }
@@ -503,12 +538,11 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     const child = this.retained_children().find(
       ({ owner }) => child_ticket_id(owner) === ticket_id,
     );
-    const saved = child && (await read_arrival_notice(folder));
-    if (!child || !saved) return;
-    const earlier = child.notice;
-    child.notice = start_notice(child, [
-      ...(earlier ? [{ text: earlier.text, clear: () => earlier.delivered() }] : []),
-      this.arrival_notice(child.reference, { text: words, told: saved.told }),
+    // A start that just read the saved notice has these words already.
+    if (!child || child.notice?.text.includes(words)) return;
+    wait_with_notices(child, [
+      ...(child.notice?.parts ?? []),
+      this.arrival_notice(child.reference, folder, words),
     ]);
   }
   /** The start has its answer. Its process still holds this owner until the kill is sent. */
@@ -606,12 +640,13 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     if (entry.retiring || entry.preparation?.signal.aborted)
       throw new MachineChildAdmissionRefused('source child identity is retiring');
   }
-  begin_retirement(reference: ChildReference): void {
+  begin_retirement(reference: ChildReference, ends_work = false): void {
     const entry = this.entries.get(reference.child_id);
     if (entry && same_reference(entry.reference, reference)) {
       entry.retiring = true;
       entry.preparation?.abort();
       entry.child?.pending_agent_turn?.cancelled.abort();
+      if (ends_work) entry.child?.native.end_work?.();
     }
   }
   stop_child(reference: ChildReference, invoking: () => void): Promise<void> {

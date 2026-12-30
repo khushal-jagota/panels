@@ -39,6 +39,11 @@ jobs:
       - name: Read the release Ticket's check selection
         id: plan
         run: python3 server/environments/release/testing/check_promotion.py plan
+      - name: Require the page of this release
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 server/environments/release/testing/check_release_page.py "$BASE"
       - name: Check approval for test limits
         if: github.event_name == 'pull_request'
         env:
@@ -49,7 +54,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: github.event_name == 'pull_request'
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Count tests before qualification
         if: github.event_name == 'pull_request'
         run: |
@@ -60,12 +65,46 @@ jobs:
           node scripts/check-test-inventory.mjs --list web
           node scripts/check-test-inventory.mjs --list server
 
+  staging-upgrade:
+    name: Check staging upgrades
+    if: github.event_name != 'push' && github.run_attempt == 1
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - name: Add the candidate to staging's copy of the release history
+        run: |
+          git switch --detach origin/staging
+          echo "Checking staging at $(git rev-parse HEAD) against $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          git rev-parse origin/main "$GITHUB_SHA" > server/environments/updates/installer/testing/release_history.txt
+      - name: Upgrade used homes through startup and rollback
+        run: |
+          scripts/dev npm --prefix server ci
+          scripts/dev npm --prefix server run test -- environments/updates/installer/schema_steps.test.ts \
+            -t 'upgrades used release databases' --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/upgrade.json"
+          jq -e '.numPassedTests == 1' "$RUNNER_TEMP/upgrade.json"
+      - name: Report the staging result
+        if: always()
+        run: |
+          echo "Staging upgrade result: ${{ job.status }}. This does not affect release qualification." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${{ job.status }}" == failure ]]; then
+            echo "::warning::Check staging upgrades failed. Check the installer before refreshing the release history."
+          fi
+
   linux:
     needs: inventory
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
+      attempt: ${{ github.run_attempt }}
       artifact_id: ${{ steps.app.outputs.artifact-id }}
       build_artifact_id: ${{ steps.build.outputs.artifact-id }}
     steps:
@@ -74,9 +113,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Prepare native tools and the admission host Node
         run: |
           set -euo pipefail
@@ -84,7 +122,7 @@ jobs:
           sudo apt-get install -y patchelf binutils libicu-dev pkg-config
           selected_node=$(env -i PATH="$PATH" node -p 'require("node:fs").realpathSync(process.execPath)')
           if [ "$selected_node" != /usr/local/bin/node ]; then sudo ln -sfn "$selected_node" /usr/local/bin/node; fi
-          env -i PATH=/usr/local/bin:/usr/bin:/bin node -e 'const fs=require("node:fs");if(process.platform!=="linux"||process.arch!=="x64"||!/^22\.(?:1[89]|[2-9][0-9])\./.test(process.versions.node)||fs.realpathSync(process.execPath)!==process.argv[1])throw Error("Selected Linux Node22 >=22.18 is required in admission HOST_PATH")' "$selected_node"
+          env -i PATH=/usr/local/bin:/usr/bin:/bin node -e 'const fs=require("node:fs");if(process.platform!=="linux"||process.arch!=="x64"||!/^26\./.test(process.versions.node)||fs.realpathSync(process.execPath)!==process.argv[1])throw Error("Selected Linux Node 26 is required in admission HOST_PATH")' "$selected_node"
       - name: Build, seal, admit, and boot the exact Linux archive
         run: |
           set -euo pipefail
@@ -140,6 +178,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
+      attempt: ${{ github.run_attempt }}
       artifact_id: ${{ steps.executor.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -147,9 +186,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Prepare native tools and the admission host Node
         run: |
           set -euo pipefail
@@ -157,7 +195,7 @@ jobs:
           sudo apt-get install -y patchelf binutils libicu-dev pkg-config
           selected_node=$(env -i PATH="$PATH" node -p 'require("node:fs").realpathSync(process.execPath)')
           if [ "$selected_node" != /usr/local/bin/node ]; then sudo ln -sfn "$selected_node" /usr/local/bin/node; fi
-          env -i PATH=/usr/local/bin:/usr/bin:/bin node -e 'const fs=require("node:fs");if(process.platform!=="linux"||process.arch!=="x64"||!/^22\.(?:1[89]|[2-9][0-9])\./.test(process.versions.node)||fs.realpathSync(process.execPath)!==process.argv[1])throw Error("Selected Linux Node22 >=22.18 is required in admission HOST_PATH")' "$selected_node"
+          env -i PATH=/usr/local/bin:/usr/bin:/bin node -e 'const fs=require("node:fs");if(process.platform!=="linux"||process.arch!=="x64"||!/^26\./.test(process.versions.node)||fs.realpathSync(process.execPath)!==process.argv[1])throw Error("Selected Linux Node 26 is required in admission HOST_PATH")' "$selected_node"
       - name: Build and prove the relocated Linux executor archive
         run: |
           set -euo pipefail
@@ -201,6 +239,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     outputs:
+      attempt: ${{ github.run_attempt }}
       artifact_id: ${{ steps.mac.outputs.artifact-id }}
       signature_result: ${{ steps.signature.outcome }}
       mac_home_artifact_id: ${{ steps.mac_home.outputs.artifact-id }}
@@ -211,9 +250,8 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Prepare native Mac build prerequisites
         run: brew install icu4c pkgconf
       - name: Install the launcher build's dependencies without the signing secrets
@@ -376,16 +414,29 @@ jobs:
       machine_artifact_id: ${{ needs.mac.outputs.artifact_id }}
     uses: ./.github/workflows/typescript-mac-executor.yml
 
-  first-install:
-    needs: [inventory, linux, linux-executor, mac]
+  first-install-linux:
+    needs: [inventory, linux, linux-executor]
     if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'first-install')
-    with:
-      use_release_packages: true
     uses: ./.github/workflows/typescript-first-install.yml
+    with:
+      runner: ubuntu-24.04
+      home_artifact_id: ${{ needs.linux.outputs.artifact_id }}
+      home_build_artifact_id: ${{ needs.linux.outputs.build_artifact_id }}
+      machine_artifact_id: ${{ needs.linux-executor.outputs.artifact_id }}
+
+  first-install-mac:
+    needs: [inventory, mac]
+    if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'first-install')
+    uses: ./.github/workflows/typescript-first-install.yml
+    with:
+      runner: macos-15
+      home_artifact_id: ${{ needs.mac.outputs.mac_home_artifact_id }}
+      home_build_artifact_id: ${{ needs.mac.outputs.mac_home_build_artifact_id }}
+      machine_artifact_id: ${{ needs.mac.outputs.artifact_id }}
 
   release-gate:
     name: Release qualification
-    needs: [inventory, linux, mac, linux-executor, machine-compatibility-linux, machine-compatibility-darwin, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-join, first-install]
+    needs: [inventory, linux, mac, linux-executor, machine-compatibility-linux, machine-compatibility-darwin, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-join, first-install-linux, first-install-mac]
     if: ${{ !cancelled() && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     steps:
@@ -395,14 +446,10 @@ jobs:
       - name: Require every build and exactly the selected checks
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: python3 server/environments/release/testing/check_promotion.py gate
+          GH_TOKEN: ${{ github.token }}
+        run: python3 server/environments/release/testing/check_promotion.py gate > "$RUNNER_TEMP/qualified.json"
       - name: Verify the publisher refuses red, canceled and stale proofs
         run: python3 server/environments/release/testing/check_promotion_test.py
-      - name: Bind the successful qualification to the tested merge tree
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 server/environments/release/testing/check_promotion.py record > "$RUNNER_TEMP/qualified.json"
       - name: Preserve the successful PR receipt
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -443,18 +490,17 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - run: npm ci --prefix server --omit=dev
       - name: Download the exact qualified Mac runtime before opening the keychain
         env:
           GH_TOKEN: ${{ github.token }}
           MAC_ID: ${{ fromJSON(needs.select.outputs.qualified).artifacts.mac }}
+          MAC_DIGEST: ${{ fromJSON(needs.select.outputs.qualified).digests.mac }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$MAC_ID" --jq '.digest' > "$RUNNER_TEMP/qualified-digest"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$MAC_ID/zip" > "$RUNNER_TEMP/qualified.zip"
-          expected=$(cat "$RUNNER_TEMP/qualified-digest")
-          test "sha256:$(shasum -a 256 "$RUNNER_TEMP/qualified.zip" | awk '{print $1}')" = "$expected"
+          test "sha256:$(shasum -a 256 "$RUNNER_TEMP/qualified.zip" | awk '{print $1}')" = "$MAC_DIGEST"
           mkdir "$RUNNER_TEMP/qualified"
           for member in panels-mac-runtime.tar.gz mac-runtime-publication.json; do
             unzip -p "$RUNNER_TEMP/qualified.zip" "$member" > "$RUNNER_TEMP/qualified/$member"
@@ -521,7 +567,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Install receipt validation tools
         run: npm ci --prefix server
       - name: Bind the selected ZIPs to GitHub and the signed launcher proof
@@ -570,7 +616,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.receipt.outputs.release_tag }}

@@ -22,11 +22,11 @@ export function latestWorkMove(operations: readonly WorkMoveOperation[], owner: 
     latest === null || operation.started_at_ms > latest.started_at_ms ? operation : latest, null);
 }
 
-export const WORK_MOVE_ROWS: readonly {label: (machine: string) => string; side: "source" | "destination"; slowAfterMs: number}[] = [
+export const WORK_MOVE_ROWS: readonly {label: (machine: string, toCloud: boolean) => string; side: "source" | "destination"; slowAfterMs: number}[] = [
   {label: () => "Stop the turn", side: "source", slowAfterMs: 5000},
   {label: () => "Check work is pushed", side: "source", slowAfterMs: 15000},
   {label: machine => `Switch to ${machine}`, side: "destination", slowAfterMs: 3000},
-  {label: () => "Prepare the workspace", side: "destination", slowAfterMs: 30000},
+  {label: (_, toCloud) => toCloud ? "Start the computer and prepare the workspace" : "Prepare the workspace", side: "destination", slowAfterMs: 30000},
   {label: () => "Start the conversation", side: "destination", slowAfterMs: 15000}
 ];
 

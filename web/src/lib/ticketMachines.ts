@@ -45,7 +45,7 @@ export type ExecutorHealth = MachineStatus & {
   mode: "local" | "remote";
 };
 /** `savedName` comes with the Ticket. A removed machine is on no list any more. */
-export function machineName(locale?: TicketLocale, machineId?: string | null, machines?: readonly Machine[], savedName?: string | null): string {
+export function machineName(locale?: TicketLocale, machineId?: string | null, machines?: readonly Pick<Machine, "machine_id" | "name">[], savedName?: string | null): string {
   const stored = (machineId ? machines?.find(machine => machine.machine_id === machineId)?.name : undefined) ?? savedName;
   return stored || (locale === EXTERNAL_LOCALE ? "Remote machine" : locale === "vps" ? "Home" : "Machine");
 }

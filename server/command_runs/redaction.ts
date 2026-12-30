@@ -17,6 +17,13 @@ interface Masked {
   name: string;
 }
 
+/** The length of the longest end of `text` that starts `value` and does not complete it. */
+function started(text: Buffer, value: Buffer): number {
+  for (let length = Math.min(value.length - 1, text.length); length > 0; length--)
+    if (text.subarray(text.length - length).equals(value.subarray(0, length))) return length;
+  return 0;
+}
+
 /** The values that one run has read, by the name it read them under. */
 export class RunSecrets {
   private values: Secret[] = [];
@@ -27,31 +34,28 @@ export class RunSecrets {
       this.values = [...this.values, { name, bytes }];
     }
   }
-  /** The longest value, in bytes. */
-  longest(): number {
-    return Math.max(0, ...this.values.map((value) => value.bytes.length));
+  /** How many bytes at the end of `text` can be the start of a value. */
+  started(text: Buffer): number {
+    return Math.max(0, ...this.values.map(({ bytes }) => started(text, bytes)));
   }
   /**
-   * Every byte range of `text` that is part of a value, merged, so overlapping or nested values
-   * are masked whole. With `partial_tail`, the end of `text` that starts a value is masked too.
+   * Every byte range of `text` that is part of a value. Overlapping or nested values merge, so
+   * they are masked whole. Values that only touch stay apart, as they do in two chunks. With
+   * `partial_tail`, the end of `text` that starts a value is masked too.
    */
   masked(text: Buffer, partial_tail: boolean): Masked[] {
     const found: Masked[] = [];
     for (const { name, bytes } of this.values) {
       for (let at = text.indexOf(bytes); at >= 0; at = text.indexOf(bytes, at + 1))
         found.push({ start: at, end: at + bytes.length, name });
-      if (partial_tail)
-        for (let length = Math.min(bytes.length - 1, text.length); length > 0; length--)
-          if (text.subarray(text.length - length).equals(bytes.subarray(0, length))) {
-            found.push({ start: text.length - length, end: text.length, name });
-            break;
-          }
+      const length = partial_tail ? started(text, bytes) : 0;
+      if (length > 0) found.push({ start: text.length - length, end: text.length, name });
     }
     found.sort((left, right) => left.start - right.start || right.end - left.end);
     const merged: Masked[] = [];
     for (const range of found) {
       const last = merged.at(-1);
-      if (last !== undefined && range.start <= last.end) last.end = Math.max(last.end, range.end);
+      if (last !== undefined && range.start < last.end) last.end = Math.max(last.end, range.end);
       else merged.push({ ...range });
     }
     return merged;
@@ -95,8 +99,9 @@ export class RedactedStream {
     if (this.ended) return;
     const text = Buffer.concat([this.held, chunk]);
     const masked = this.secrets.masked(text, false);
-    // A value that starts at or after `cut` can still be incomplete, so those bytes wait.
-    let cut = Math.max(0, text.length - Math.max(0, this.secrets.longest() - 1));
+    // The start of a value waits for the rest of it. Everything before it goes out at once, so a
+    // reader of a live command sees each line when it comes.
+    let cut = text.length - this.secrets.started(text);
     for (const range of masked) if (range.start < cut && range.end > cut) cut = range.start;
     this.emit(text, cut, masked);
     this.held = Buffer.from(text.subarray(cut));

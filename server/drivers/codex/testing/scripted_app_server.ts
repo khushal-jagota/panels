@@ -338,6 +338,13 @@ function coreMessage(message: Record<string, unknown>): boolean {
     unconsumedNotifications('account/updated');
     if (['steer-base', 'steer-race-base', 'queue-base', 'interrupt-base'].includes(scenario))
       return true;
+    if (scenario === 'late') {
+      setTimeout(() => {
+        nativeText('late output');
+        nativeEnded();
+      }, 8_000);
+      return true;
+    }
     if (scenario === 'permission') {
       pendingAsk = 1000 + nativeState.nextTurn;
       send({

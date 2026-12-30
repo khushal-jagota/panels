@@ -12,11 +12,19 @@ import { CHIEF } from '../core/contracts.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { routes as file_routes } from '../files/routes.ts';
 import { FILE_PART_QUERY } from '../files/contracts.ts';
+import { create_measure } from '../measures/actions.ts';
+import { write_value } from '../measures/manual.ts';
+import { configure_page_documents } from '../pages/manager_documents.ts';
 import { routes as manager_routes } from '../managers/routes.ts';
-import { ManagerDocumentResources } from '../managers/resource_versions.ts';
+import {
+  configure_manager_resources,
+  ManagerDocumentResources,
+} from '../managers/resource_versions.ts';
 import { createRoutes as resource_routes } from '../resource_versions/routes.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { document_edit } from '../pages/logic/revisions.ts';
+import { load_worker_runtime_definitions } from '../worker_types/configuration.ts';
+import { delete_definition } from '../worker_types/store.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 
 // A stale save is refused, whatever number names its revision.
@@ -38,15 +46,26 @@ function page_revisions_are_exact_integers() {
 // the other.
 // Risk: a press on a button does its work twice, does more than its Manager can do, or reads as the
 // words of the User. No other route starts work from words that an agent saved on a page.
+// Risk: "Try again" after a restart of the home makes a second Worker, or an answer goes to an agent
+// that the User did not see, because the button changed while its question was open.
+// Risk: a tick fails because an old button names something that is gone. The iPhone app sends the
+// fields of a button in any order, so a comparison as text takes each old button for a new one.
+// Risk: the final page of Review shows old numbers, or a chart there writes a number for the User.
 test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone app, and a press works once, as its Manager, and only for the User', async () => {
   page_revisions_are_exact_integers();
   const database = fixture();
   let now = Date.parse('2026-12-25T10:00:00Z') / 1000;
-  const clock = { nowUnix: () => now, now: () => new Date(now * 1000) } as never;
+  const clock = {
+    nowUnix: () => now,
+    now: () => new Date(now * 1000),
+    isoformat: () => new Date(now * 1000).toISOString().replace('Z', '+00:00'),
+  } as never;
   const manager = database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'buttons-view',0)");
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'buttons')");
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-manager','high')");
+    tx.run(
+      "INSERT INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'codex','sample-manager','high')",
+    );
     return create_manager(tx, { title: 'Garden', project_id: 'project_other', clock });
   });
   const system = new InMemoryConversationSystem();
@@ -72,6 +91,8 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     areas: [
       { prefix: '/api', routes: manager_routes },
       { prefix: '/api', routes: button_routes },
+      // The same home after a restart: its memory of presses is empty.
+      { prefix: '/restarted', routes: button_routes },
       { prefix: '/api', routes: resource_routes([new ManagerDocumentResources()]) },
       { prefix: '', routes: file_routes },
     ],
@@ -196,7 +217,53 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
         url: '/api/managers/chief/review-page',
         payload: { page, ...(page && { files: { [file]: await upload(final) } }) },
       });
+    // The charts of this page have a second address, so it can show the numbers of another page.
+    configure_page_documents();
+    configure_manager_resources(clock);
+    const visits = database.write((tx) => {
+      const { id } = create_measure(
+        tx,
+        {
+          project_id: 'project_other',
+          name: 'Visits',
+          unit: '',
+          origin: 'manual',
+          kind: 'period_count',
+          timezone: 'UTC',
+          period: 'day',
+          formula: null,
+          source_id: null,
+        } as never,
+        now,
+      );
+      return id;
+    });
+    const write = (delta: number) =>
+      database.write((tx) =>
+        write_value(
+          tx,
+          visits,
+          {
+            request_id: `visits-${delta}`,
+            date: '2026-12-25',
+            expected_definition_revision: 1,
+            basis: 'date',
+            operation: 'increment',
+            delta,
+          } as never,
+          CHIEF,
+          now,
+        ),
+      );
+    write(12);
+    const chart = { type: 'chart', id: 'visits', kind: 'number', measure_id: visits };
+    const readings = '/api/managers/chief/review-page/readings';
+    const read_charts = async () =>
+      (await app.inject({ url: `/api/resource-body?key=${readings}` })).json();
     for (const wrong of [
+      { charts: [{ ...chart, manual: { model: 'cumulative_target' } }] },
+      { charts: [{ ...chart, id: undefined }] },
+      { charts: [{ ...chart, measure_id: 'measure_none' }] },
       { message_to: ['si_nobody'] },
       { actions: [{ ...tell, name: 'review-new' }] },
       { actions: [{ ...tell, to: 'si_nobody' }] },
@@ -208,8 +275,39 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       file: expect.stringMatching(/^\/files\/chief\/filed\/[0-9a-f]{64}\/final\.html$/),
       message_to: ['chief'],
       actions,
+      charts: [],
     });
+    const none = await read_charts();
+    expect(none.body.values).toEqual([]);
+    // The preview shows what a save keeps, and saves nothing.
+    const unsaved = (
+      await app.inject({ method: 'POST', url: readings, payload: { charts: [chart] } })
+    ).json();
+    expect((await read_charts()).revision).toBe(none.revision);
+    const with_chart = (await save_final({ file, actions, charts: [chart] })).json().page;
+    expect(unsaved.charts).toEqual(with_chart.charts);
+    const shown = await read_charts();
+    expect(shown.body.values).toMatchObject([{ measure_id: visits, value: 12 }]);
+    expect(unsaved.readings.values).toEqual(shown.body.values);
+    write(3);
+    const second = await read_charts();
+    expect(second.revision).not.toBe(shown.revision);
+    expect(second.body.values).toMatchObject([{ value: 15 }]);
     expect((await app.inject({ url: saved.file })).statusCode).toBe(200);
+    const press_final = {
+      method: 'POST',
+      url: '/api/managers/chief/review-page/buttons/tell/press',
+      payload: { press_id: 'final' },
+    } as const;
+    // The User saw this button while its message went to The Boss.
+    const to_boss = { ...press_final, payload: { press_id: 'seen', action: tell } };
+    expect((await app.inject(to_boss)).json().error.code).toBe('revision_conflict');
+    expect((await app.inject(press_final)).json()).toMatchObject({ done: 'Sent' });
+    expect(
+      database.read((sql) =>
+        sql.all('SELECT agent_key FROM agents WHERE conversation_id IS NOT NULL'),
+      ),
+    ).toEqual([{ agent_key: `manager_${manager.id}` }]);
     await save({ page: null });
     expect(kept()).toEqual([{ html: final }]);
     await save_final(null);
@@ -223,7 +321,10 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       [{ ...tell, do: { kind: 'approve' } }, 'do.kind'],
       [{ ...tell, do: { ...tell.do, to: 'chief' } }, 'do.to'],
       [{ ...later, do: { ...later.do, at: '25:00' } }, 'button later'],
-      [{ ...read, do: { ...read.do, ticket: { ...ticket, worker_type: 'none' } } }, 'button read'],
+      [
+        { ...read, do: { ...read.do, ticket: { ...ticket, worker_type: 'none' } } },
+        'button read: The task type "none" does not exist.',
+      ],
     ] as const) {
       const refused = await save_buttons([wrong]);
       expect(refused.statusCode, reason).toBeGreaterThanOrEqual(400);
@@ -237,29 +338,88 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
       press('read', 'a', 'fern.org'),
       press('read', 'b', 'fern.org'),
     ]);
-    for (const one of both) expect(one.json()).toEqual({ done: 'Created', what: 'Read fern.org' });
+    const created = { done: 'Created', what: 'Read fern.org' };
+    for (const one of both) expect(one.json()).toEqual(created);
     expect(tickets()).toEqual([{ title: 'Read fern.org', manager_id: manager.id }]);
+    // A window joins the press, loses the answer and tries again after the three seconds.
+    now += 1;
+    await press('read', 'joined', 'fern.org');
+    expect(tickets()).toHaveLength(1);
+    now += 4;
+    expect((await press('read', 'joined', 'fern.org')).json()).toEqual(created);
+    expect(tickets()).toHaveLength(1);
     // Another answer is another press, and later the same one is too.
     await press('read', 'c', 'moss.org');
-    now += 60;
     await press('read', 'd', 'fern.org');
     // The answer of this one was lost, so the page asked again.
     await press('read', 'd', 'fern.org');
     expect(tickets()).toHaveLength(3);
+    const repeat = async (name: string, press_id: string, answer?: string) =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: `${base.replace('/api', '/restarted')}/buttons/${name}/press`,
+          payload: { press_id, answer },
+        })
+      ).json();
+    for (const id of ['a', 'b', 'joined', 'd'])
+      expect(await repeat('read', id, 'fern.org')).toEqual(created);
+    now += 601;
+    expect((await press('read', 'd', 'fern.org')).json()).toEqual(created);
+    expect(tickets()).toHaveLength(3);
     expect((await press('read', 'e')).statusCode).toBeGreaterThanOrEqual(400);
 
     expect((await press('later', 'f')).json()).toEqual({ done: 'Tomorrow 9:00', what: 'Water' });
+    await press('later', 'joined-later');
     now += 60;
     await press('later', 'g');
     const planned = () =>
       database.read((sql) => sql.all<{ next_at: number }>('SELECT next_at FROM manager_schedules'));
     expect(planned()).toEqual([{ next_at: Date.parse('2026-12-26T09:00:00Z') / 1000 }]);
+    now += 86400;
+    expect(await repeat('later', 'f')).toEqual({ done: 'Tomorrow 9:00', what: 'Water' });
+    expect(await repeat('later', 'joined-later')).toEqual({ done: 'Tomorrow 9:00', what: 'Water' });
+    now -= 86400;
+    expect(planned()).toHaveLength(1);
     expect(tickets()).toHaveLength(3);
 
     expect((await press('tell', 'h')).json()).toMatchObject({ done: 'Sent', opens_chat: true });
+    const deliveries = sent.mock.calls.length;
+    await press('tell', 'joined-tell');
+    now += 5;
+    expect(await repeat('tell', 'joined-tell')).toMatchObject({ done: 'Sent', opens_chat: true });
+    expect(sent).toHaveBeenCalledTimes(deliveries);
     expect(JSON.stringify(sent.mock.calls.map((call) => call[1]))).toContain(
       'Sum up.\\n\\n(Button: Sum up)',
     );
+
+    // The button changed after the User opened its question. An old app does not say what it showed.
+    const press_seen = (press_id: string, action: object) =>
+      app.inject({
+        method: 'POST',
+        url: `${base}/buttons/read/press`,
+        payload: { press_id, answer: 'oak.org', action },
+      });
+    const { ask, ...rest } = read;
+    expect((await press_seen('k', { ask, ...rest })).json()).toMatchObject({ done: 'Created' });
+    expect((await press_seen('l', { ...read, label: 'Old' })).json().error).toMatchObject({
+      code: 'revision_conflict',
+      message: expect.stringContaining('This button changed'),
+    });
+    const renamed = await app.inject({
+      method: 'POST',
+      url: `${base}/buttons/gone/press`,
+      payload: { press_id: 'gone', answer: 'oak.org', action: { ...read, name: 'gone' } },
+    });
+    expect(renamed.json().error).toMatchObject({
+      code: 'revision_conflict',
+      message: expect.stringContaining('Copy your answer'),
+    });
+    // The repeat of a press that worked still gets its answer.
+    expect((await press_seen('k', { ...read, label: 'Old' })).json()).toMatchObject({
+      done: 'Created',
+    });
+    expect(tickets()).toHaveLength(4);
 
     // Its own Manager cannot press it either.
     const { conversation_id } = database.read((sql) =>
@@ -276,7 +436,85 @@ test('a page keeps its sealed HTML and buttons, also after a tick in the iPhone 
     const agent = launch_headers(database, conversation_id);
     expect((await press('read', 'i', 'x', agent)).json().error.code).toBe('agent_forbidden');
     expect((await press('gone', 'j')).statusCode).toBe(404);
-    expect(tickets()).toHaveLength(3);
+    expect(tickets()).toHaveLength(4);
+
+    // Things that buttons name go away. The page still saves, whatever the order of the fields.
+    const other = database.write((tx) =>
+      create_manager(tx, { title: 'Moss', project_id: 'project_other', clock }),
+    );
+    const machine_id = 'machine_shed';
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) SELECT ?,'Shed',icon,color,0 FROM machines WHERE is_home=1",
+        [machine_id],
+      ),
+    );
+    const naming = (name: string, extra: object) => ({
+      name,
+      label: name,
+      do: {
+        kind: 'create_ticket',
+        ticket: { title: 'Rake', brief: 'All', worker_type: 'coding', ...extra },
+      },
+    });
+    const gone = [
+      [naming('kind', { worker_type: 'exploration' }), 'The task type "exploration" does not'],
+      [naming('place', { machine_id }), 'The machine "Shed" was removed.'],
+      [naming('holder', { manager: { kind: 'manager', id: other.id } }), '"Moss" is archived.'],
+      [naming('job', { project_id: 'project_none' }), 'The project "project_none" does not'],
+      [naming('wait', { blocked_by_ticket_ids: ['t_none'] }), 'The blocking task "t_none" does'],
+      [naming('login', { employee_account_id: 'none' }), 'The account "none" does not'],
+      [
+        naming('brain', { employee_backend: 'codex', employee_launch_model: 'fern-1' }),
+        'The model "Fern 1" is disabled.',
+      ],
+    ] as const;
+    const old = gone.map(([action]) => action);
+    const final_actions = [{ ...tell, to: other.id }, gone[0][0]];
+    expect((await save_final({ file, actions: final_actions })).json().error).toBeUndefined();
+    database.write((tx) => {
+      const { page } = tx.get<{ page: string }>('SELECT page FROM managers WHERE id=?', [
+        manager.id,
+      ])!;
+      const saved = JSON.parse(page);
+      saved.blocks[0].actions = old;
+      tx.run('UPDATE managers SET page=? WHERE id=?', [JSON.stringify(saved), manager.id]);
+      tx.run('UPDATE machines SET removed_at_ms=1 WHERE machine_id=?', [machine_id]);
+      tx.run('UPDATE managers SET archived_at=1,settled=1 WHERE id=?', [other.id]);
+      tx.run("INSERT INTO backend_model_enablement VALUES('codex','fern-1',0)");
+      delete_definition(tx, 'exploration');
+    });
+    database.read(load_worker_runtime_definitions);
+    const reversed = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(reversed)
+        : value && typeof value === 'object'
+          ? Object.fromEntries(
+              Object.entries(value)
+                .reverse()
+                .map(([key, one]) => [key, reversed(one)]),
+            )
+          : value;
+    const again = (await save_buttons(reversed(old) as object[])).json();
+    expect(again.error).toBeUndefined();
+    expect(again.page.blocks[0].actions).toEqual(old);
+    for (const [action, reason] of gone) {
+      const changed = await save_buttons([{ ...action, label: 'New' }]);
+      expect(changed.json().error.message).toContain(`button ${action.name}: `);
+      expect(changed.json().error.message).toContain(reason);
+      const pressed = (await press(action.name, action.name)).json().error.message;
+      expect(pressed).toContain(reason);
+      expect(pressed).toMatch(/\. Ask the Manager "Garden" to repair the button\.$/);
+    }
+    expect(tickets()).toHaveLength(4);
+    const kept_final = await save_final({ file, actions: reversed(final_actions) });
+    expect(kept_final.json().page.actions).toEqual(final_actions);
+    const moved = await save_final({ file, actions: [{ ...gone[0][0], to: manager.id }] });
+    expect(moved.json().error.message).toContain('button kind: The task type');
+    const to_archived = await app.inject({ ...press_final, payload: { press_id: 'archived' } });
+    expect(to_archived.json().error.message).toBe(
+      'This button does not work now. The Manager "Moss" is archived. Ask The Boss to repair the button.',
+    );
   } finally {
     await app.close();
   }

@@ -1,3 +1,4 @@
+import { plain_text, answer_text } from './plain_text.ts';
 import child_process from 'node:child_process';
 import type { SpawnOptions } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
@@ -10,6 +11,9 @@ vi.mock('../../../conversation/backends/cli_compatibility.ts', () => ({
 }));
 
 it('pins real SDK child metadata and leaves the server environment unchanged', async () => {
+  const sample = 'mail@example.org @fern @types/node';
+  expect(plain_text(sample)).toBe('mail@\u2060example.org @\u2060fern @\u2060types/node');
+  expect(answer_text(plain_text(sample))).toBe(sample);
   const methods = [
     'spawn',
     'spawnSync',

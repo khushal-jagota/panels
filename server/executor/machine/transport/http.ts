@@ -9,8 +9,10 @@ import {
 } from '../../../message_delivery/attachment_transport.ts';
 /** Protocol-22 Mac client. Each request retains its loop's independent session owner. */
 import { SERVER_LOCATION_PATH } from '../../../server_link/contracts.ts';
+import { AGENT_SIGN_IN_PATH } from '../../../agent_sign_ins/contracts.ts';
+import type { AgentSignInMaterial } from '../../../agent_sign_ins/contracts.ts';
 import type { ServerLinkAdmission } from '../../../server_link/contracts.ts';
-import type { WorkerSetupReport } from '../../wire.generated.ts';
+import type { AgentAccountFolder, WorkerSetupReport } from '../../wire.generated.ts';
 import { CLIENT_IDENTITY_HEADER } from '../../../client_versions/contracts.ts';
 import type { ClientIdentity } from '../../../client_versions/contracts.ts';
 import type { ExecutorIdentity } from '../../../execution_identity.ts';
@@ -32,7 +34,13 @@ import type {
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
-import { SERVICE_CALL_SECONDS } from '../../../connections/configuration.ts';
+import {
+  CONNECTIONS_COPY_PATH,
+  DONE_ALONE_PATH,
+  MAXIMUM_COPY_BYTES,
+  SERVICE_CALL_SECONDS,
+} from '../../../connections/configuration.ts';
+import type { DoneAlone, Replica } from '../../../connections/replica/contracts.ts';
 import { SERVICE_CALL_PATH } from '../../service_calls.ts';
 import { validate_server_address } from '../../../server_link/logic.ts';
 import type { Readable } from 'node:stream';
@@ -65,6 +73,8 @@ const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-Platform',
   CLIENT_IDENTITY_HEADER,
 ]);
+const is_time = (value: unknown): value is number | null =>
+  value === null || typeof value === 'number';
 export class MachineHttpClient {
   readonly sessions: HttpSessions;
   readonly server_link: ServerLinkAdmission | undefined;
@@ -112,13 +122,13 @@ export class MachineHttpClient {
     );
   }
   /** Every request after this one carries the saved credential of this machine. */
-  async use_saved_credential(path: string): Promise<void> {
+  async use_saved_credential(path: string, staff = false): Promise<void> {
     return this.sessions.own('lease', async (require_open) => {
       const credential = await read_credential(path);
       require_open();
       if (credential === null)
         throw new ExecutorValidationError(
-          'This machine has no saved credential. Ask The Boss for a new one, and save it with "panels executor credential --file FILE".',
+          `This machine has no saved credential. Ask The Boss for a new one, and save it with "${staff ? 'staff' : 'panels'} executor credential --file FILE".`,
         );
       this.request_headers = Object.freeze({
         ...this.headers,
@@ -248,6 +258,10 @@ export class MachineHttpClient {
       this.headers,
     );
   }
+  /** The home names the channel in its request. */
+  channel(id: string) {
+    return this.sessions.websocket(`/api/executor/channels/${id}/connect`, this.headers);
+  }
   /** The one report that the server takes from a removed machine. */
   async report_kept_work(kept: KeptWork, signal?: AbortSignal): Promise<void> {
     const reply = await this.json({
@@ -283,6 +297,20 @@ export class MachineHttpClient {
     if (typeof value.return_url !== 'string')
       throw new ExecutorValidationError('The sign-in return address is unavailable.');
     return value.return_url;
+  }
+  async agent_sign_in(backend_key: string, signal: AbortSignal): Promise<AgentSignInMaterial> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'GET',
+      path: `${AGENT_SIGN_IN_PATH}/${encodeURIComponent(backend_key)}`,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    const { secret, ends_in_ms, renew_in_ms } = decode_bounded(reply.body, 'JsonObject');
+    if (typeof secret !== 'string' || !is_time(ends_in_ms) || !is_time(renew_in_ms))
+      throw new ExecutorValidationError('The sign-in of the home is unavailable.');
+    return { secret, ends_in_ms, renew_in_ms };
   }
   async upload_message_attachment(
     child: ChildReference,
@@ -388,6 +416,32 @@ export class MachineHttpClient {
       },
     );
   }
+  /** The copy of the connections. It can be large, because it has the tools of added services. */
+  async connections_copy(signal?: AbortSignal): Promise<Replica> {
+    const reply = await this.compressed_json(
+      {
+        loop: 'services',
+        method: 'GET',
+        path: CONNECTIONS_COPY_PATH,
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      },
+      MAXIMUM_COPY_BYTES,
+    );
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return JSON.parse(reply.body.toString('utf8')) as Replica;
+  }
+  async connections_done(done: readonly DoneAlone[], signal?: AbortSignal): Promise<void> {
+    const reply = await this.json({
+      loop: 'services',
+      method: 'POST',
+      path: DONE_ALONE_PATH,
+      body: encode_bounded({ done } as unknown as JsonObject, 'JsonObject'),
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 204) throw http_error(reply.status, reply.body);
+  }
   /** Fails if the home does not answer in this time. */
   async ping(milliseconds: number): Promise<void> {
     await this.sessions.request(
@@ -473,6 +527,30 @@ export class MachineHttpClient {
     return (
       decode_bounded(reply.body, 'WorkspaceStatesReply', { limit }).deleted_manager_ids ?? null
     );
+  }
+  /** Null from a home that is too old for the question. */
+  async removed_accounts(
+    account_folders: readonly AgentAccountFolder[],
+    signal?: AbortSignal,
+  ): Promise<readonly AgentAccountFolder[] | null> {
+    const limit = settings.MAX_WORKSPACE_STATES_BYTES;
+    const reply = await this.compressed_json(
+      {
+        loop: 'reads',
+        method: 'POST',
+        path: '/api/executor/workspaces/states',
+        body: encode_bounded(
+          { ticket_ids: [], account_folders: [...account_folders] },
+          'WorkspaceStatesRequest',
+          { limit },
+        ),
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      },
+      limit,
+    );
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return decode_bounded(reply.body, 'WorkspaceStatesReply', { limit }).removed_accounts ?? null;
   }
   async register_workspace(
     child: ChildReference,

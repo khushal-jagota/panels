@@ -65,7 +65,7 @@ test('idle compaction requires a large recorded count, an unfinished ticket, and
   expect((await child.inspect()).delivered_text).toEqual(['Role\n\none', '/compact']);
 });
 
-test('idle sweep does not restart a stopped child for compaction', async () => {
+test('idle sweep leaves a machine asleep, and does not restart a stopped child for compaction', async () => {
   let now = 100;
   const f = setup({
     record: { integer_now: () => now },
@@ -77,17 +77,33 @@ test('idle sweep does not restart a stopped child for compaction', async () => {
   await child.emit(new TokenUsageReported({ context_input_tokens: 30000 }));
   await child.finish();
   await f.core.wait_until_quiescent();
-  now += 31 * 60;
-  await f.core.sweep_idle_children();
-  await f.core.wait_until_quiescent();
+  const prompts = () =>
+    f.store.read_events_after('core', 0).filter((event) => event.payload.kind === 'prompt');
+  const sleeps = (since: number | null) =>
+    f.database.write((tx) =>
+      tx.run(
+        "INSERT INTO machine_presence(machine_id,last_lease_at_ms,asleep_since_ms) SELECT machine_id,1,? FROM conversations WHERE conversation_id='core' ON CONFLICT(machine_id) DO UPDATE SET asleep_since_ms=excluded.asleep_since_ms",
+        [since],
+      ),
+    );
+  const sweep_after = async (minutes: number) => {
+    now += minutes * 60;
+    await f.core.sweep_idle_children();
+    await f.core.wait_until_quiescent();
+  };
+  sleeps(1);
+  // The stop is due at 30 minutes, and the compaction at 50.
+  await sweep_after(31);
+  await sweep_after(20);
+  expect(f.core.conversation_state('core')?.child).toBe(child);
+  expect(prompts()).toHaveLength(1);
+  sleeps(null);
+  now -= 20 * 60;
+  await sweep_after(0);
   expect(f.core.conversation_state('core')?.child).toBeNull();
-  now += 19 * 60;
-  await f.core.sweep_idle_children();
-  await f.core.wait_until_quiescent();
+  await sweep_after(19);
   expect(f.children).toHaveLength(1);
-  expect(
-    f.store.read_events_after('core', 0).filter((event) => event.payload.kind === 'prompt'),
-  ).toHaveLength(1);
+  expect(prompts()).toHaveLength(1);
 });
 
 test('old usage and a later turn without a measurement never qualify the sweep', async () => {

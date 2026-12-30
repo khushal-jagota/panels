@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The slide-over Sidebar: Chief and the active Managers, then the bottom row as on the
+/// The Sidebar, over the page or beside it: Chief and the active Managers, then the bottom row as on the
 /// desktop: the Review card, and a card with Settled, Usage and Settings. Settled and Usage
 /// each open their own card above the row; Settings opens the Settings page. Cards carry no
 /// ticket rows.
@@ -9,9 +9,16 @@ struct SidebarView: View {
     let current: AppDestination
     let reviewBadge: Int
     var opening: Bool = false
+    /// It stays beside the page of an opened iPhone Duo.
+    var beside = false
+    /// The Manager or The Boss of the page on screen, and the Ticket.
+    var holder: AppDestination? = nil
+    var ticket: String? = nil
+    var openTicket: (String, AppDestination) -> Void = { _, _ in }
     let select: (AppDestination) -> Void
     /// Opens the Settings page itself.
     let openSettings: () -> Void
+    let openConnections: (ConnectionAccount?) -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -34,6 +41,9 @@ struct SidebarView: View {
     @State private var listBelow: CGFloat = 0
     @State private var panelHeight: CGFloat = 0
     @State private var slotHeight: CGFloat = 0
+    private var faces: Bool { beside && width <= SidebarWidth.faces }
+    private var outer: Edge.Set { beside ? .leading : .horizontal }
+    private var foot: CGFloat { beside ? 48 : SidebarBottomMetrics.row }
 
     var body: some View {
         let workingCrews = store.resolvedWorkingCrews
@@ -48,7 +58,7 @@ struct SidebarView: View {
                              workingCrews: workingCrews)
                         archiveFailure(manager.id)
                     }
-                }.padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.vertical, PanelsTheme.Web.Rail.gap)
+                }.padding(outer, PanelsTheme.Web.Rail.inset).padding(.vertical, PanelsTheme.Web.Rail.gap)
             }
             .scrollIndicators(.hidden)
             .onScrollPhaseChange { _, phase in
@@ -71,7 +81,7 @@ struct SidebarView: View {
                 // to the card's height, the card rises out from behind the row's top edge with
                 // it, and the list above gives it room. Nothing fades or grows sideways.
                 VStack(spacing: 0) {
-                    if let shown {
+                    if let shown, !faces {
                         drawerCard(shown).padding(.bottom, PanelsTheme.Web.Rail.gap)
                     }
                 }
@@ -81,13 +91,16 @@ struct SidebarView: View {
                 .clipped()
                 .allowsHitTesting(drawer != nil)
                 .accessibilityHidden(drawer == nil)
-                SidebarCardSlot()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { slotHeight = $0 }
+                // Beside the page there is no card above Review. Settings keeps the update.
+                if !beside {
+                    SidebarCardSlot(openConnections: openConnections)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { slotHeight = $0 }
+                }
                 bottomRow
             }
-            .padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.top, PanelsTheme.Web.Rail.gap)
+            .padding(outer, PanelsTheme.Web.Rail.inset).padding(.top, PanelsTheme.Web.Rail.gap)
         }
-        .background(PanelsTheme.Web.ground)
+        .background(beside ? .clear : PanelsTheme.Web.ground)
         .foregroundStyle(PanelsTheme.Web.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
         .resourceDemand(avatars)
@@ -112,12 +125,23 @@ struct SidebarView: View {
             CrewPainter.shared.cancelPending()
         }
         .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0 }
+        // From the faces, the card opens next to the Sidebar.
+        .overlay(alignment: .bottomLeading) {
+            if faces, let drawer {
+                drawerCard(drawer).frame(width: 300, height: 300, alignment: .top)
+                    .background(PanelsTheme.Web.rail, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+                    .shadow(color: .black.opacity(0.4), radius: 20, y: 8)
+                    .offset(x: width).padding(.bottom, PanelsTheme.Web.Rail.gap)
+            }
+        }
+        .onChange(of: [current, holder]) { _, _ in if beside, let drawer { toggle(drawer) } }
+        .onChange(of: ticket) { _, _ in if beside, let drawer { toggle(drawer) } }
     }
 
     private func card(_ identifier: String, owner: AvatarOwner, title: String, signal: ConversationSignal?,
                       destination: AppDestination, workingCrews: [String: [String]?]?) -> some View {
         let title = InlineMarkdown.label(title)
-        let selected = current == destination
+        let selected = beside ? holder == destination : current == destination
         let look = AvatarDrafts.shared.shown(owner, in: avatars.value)
         let target = switch owner {
         case .chief: Principal(kind: "chief", id: "chief")
@@ -127,9 +151,11 @@ struct SidebarView: View {
         let crewTickets = WorkingCrewsResolver.crew(for: target.id, in: workingCrews)
         let isVisible = visibleCards.contains(target.id)
         return Button { select(destination) } label: { Text(title) }
-            .buttonStyle(SidebarPortraitStyle(width: width, cardId: target.id, title: title, look: look,
-                                              signal: signal, crewTickets: crewTickets, crewClock: crewClock,
-                                              crewVisible: isVisible, suppressCrewMotion: scrolling || opening))
+            .modifier(SidebarManagerStyle(over: SidebarPortraitStyle(width: width, cardId: target.id, title: title, look: look,
+                                                                        signal: signal, crewTickets: crewTickets, crewClock: crewClock,
+                                                                        crewVisible: isVisible, suppressCrewMotion: scrolling || opening),
+                                             beside: beside ? SidebarBesideStyle(width: width - PanelsTheme.Web.Rail.inset, cardId: target.id, title: title,
+                                                                                 look: look, signal: signal, selected: selected, faces: faces) : nil))
             .accessibilityLabel(title)
             .accessibilityValue(CrewWords.cardAccessibilityValue(spokenSignal: signal?.spokenState,
                                                                  workingCount: crewTickets?.count))
@@ -144,6 +170,13 @@ struct SidebarView: View {
                 run($0, on: target, title: title)
             }
             .opacity(busy ? 0.45 : 1).disabled(busy)
+            .modifier(SidebarOpenManager(shows: beside, first: owner == .chief) {
+                if selected, !faces, current != .review || ticket != nil {
+                    SidebarWorkers(holder: owner == .chief ? .chief : .manager(target.id), selected: ticket) {
+                        openTicket($0, destination)
+                    }
+                }
+            })
     }
 
     private func run(_ action: PageAction, on target: Principal, title: String) {
@@ -155,6 +188,7 @@ struct SidebarView: View {
     /// A status card that larger text made taller than its usual 204 points takes the rest from here.
     /// On a short panel, as in landscape, it also leaves room for the bottom row.
     private var cardContentLimit: CGFloat {
+        if faces { return 250 }
         let half = max(160, panelHeight / 2 - 30 - max(0, slotHeight - 204))
         return max(44, min(half, panelHeight - slotHeight - 120))
     }
@@ -183,24 +217,36 @@ struct SidebarView: View {
     // MARK: The bottom row
 
     private var bottomRow: some View {
-        HStack(spacing: PanelsTheme.Web.Rail.gap) {
-            reviewCard
-            HStack(spacing: 0) {
-                placeButton(.settled, label: "Settled", identifier: "sidebar-settled") { Image(systemName: "archivebox") }
-                // No system symbol has the desktop's thin bars, so Usage draws them.
-                placeButton(.usage, label: "Usage", identifier: "sidebar-usage") { UsageBarsGlyph().frame(width: 22, height: 22) }
-                // Settings is a place, not a card: it opens the Settings page, as Review does.
-                Button { openSettings() } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 17)) }
-                    .buttonStyle(SidebarPlaceStyle(open: current == .settings))
-                    .accessibilityLabel("Settings")
-                    .accessibilityIdentifier("sidebar-settings")
-                    .accessibilityAddTraits(current == .settings ? .isSelected : [])
-            }
-            .background(PanelsTheme.Web.rail, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+        let layout = faces ? AnyLayout(VStackLayout(spacing: PanelsTheme.Web.Rail.gap)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Web.Rail.gap))
+        return layout {
+            if faces { places; reviewCard } else { reviewCard; places }
         }
         .padding(.bottom, PanelsTheme.Web.Rail.gap)
     }
 
+    private var places: some View {
+        let layout = faces ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return layout {
+            placeButton(.settled, label: "Settled", identifier: "sidebar-settled") { Image(systemName: "archivebox") }
+            // No system symbol has the desktop's thin bars, so Usage draws them.
+            placeButton(.usage, label: "Usage", identifier: "sidebar-usage") { UsageBarsGlyph().frame(width: 22, height: 22) }
+            // Settings is a place, not a card: it opens the Settings page, as Review does.
+            Button { openSettings() } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 17)) }
+                .buttonStyle(SidebarPlaceStyle(open: current == .settings, size: placeSize))
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("sidebar-settings")
+                .accessibilityAddTraits(current == .settings ? .isSelected : [])
+        }
+        .padding(.horizontal, beside && !faces ? 2 : 0)
+        .frame(maxWidth: faces ? .infinity : nil)
+        .background(PanelsTheme.Web.rail, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+    }
+
+    private var placeSize: CGSize {
+        faces ? CGSize(width: width - PanelsTheme.Web.Rail.inset, height: 36) : CGSize(width: beside ? 36 : 44, height: foot)
+    }
+
+    private var claims: Int { store.review?.claims ?? 0 }
     /// Review: the whole card is the button. It reads as the Review page does, "341 to
     /// review", or "All clear". When the words no longer fit, the count and the icon stay.
     private var reviewCard: some View {
@@ -211,15 +257,17 @@ struct SidebarView: View {
             .foregroundStyle(reviewColor)
         let count = Text(String(reviewBadge)).panelsScaledFont(size: 17, weight: .semibold).monospacedDigit()
             .foregroundStyle(reviewColor)
-        let words = Text(reviewBadge > 0 ? "to review" : "All clear")
+        let words = Text(reviewBadge > 0 ? "to review" : claims > 0 ? "Claims wait" : "All clear")
             .foregroundStyle(onReview ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
         return Button { select(.review) } label: {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    if reviewBadge > 0 { count }
-                    words
-                    Spacer(minLength: 8)
-                    icon
+                if !beside || width >= SidebarWidth.words {
+                    HStack(spacing: 0) {
+                        if reviewBadge > 0 { count.padding(.trailing, beside ? 5 : 6) }
+                        words
+                        Spacer(minLength: beside ? 6 : 20)
+                        icon
+                    }
                 }
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
@@ -229,12 +277,12 @@ struct SidebarView: View {
                 }
             }
             .panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .medium).lineLimit(1)
-            .padding(.leading, 14).padding(.trailing, 13)
-            .frame(maxWidth: .infinity, minHeight: SidebarBottomMetrics.row)
+            .padding(.leading, faces ? 8 : beside ? 16 : 14).padding(.trailing, faces ? 0 : beside ? 8 : 13)
+            .frame(maxWidth: .infinity, minHeight: faces ? 46 : foot)
             .contentShape(Rectangle())
         }
-        .buttonStyle(SidebarCardStyle())
-        .accessibilityLabel(reviewBadge > 0 ? "Review, \(reviewBadge) to review" : "Review, all clear")
+        .buttonStyle(SidebarCardStyle(open: beside && onReview, corner: beside ? 40 : PanelsTheme.Web.cardRadius))
+        .accessibilityLabel(reviewBadge > 0 ? "Review, \(reviewBadge) to review" : claims > 0 ? "Review. " + ReviewSummary.claimsWait(claims) : "Review, all clear")
         .accessibilityIdentifier("sidebar-review")
         .accessibilityAddTraits(onReview ? .isSelected : [])
     }
@@ -242,7 +290,7 @@ struct SidebarView: View {
     private func placeButton<Glyph: View>(_ kind: SidebarDrawer, label: String, identifier: String,
                                           @ViewBuilder glyph: () -> Glyph) -> some View {
         Button { toggle(kind) } label: { glyph().font(.system(size: 17)) }
-            .buttonStyle(SidebarPlaceStyle(open: drawer == kind))
+            .buttonStyle(SidebarPlaceStyle(open: drawer == kind, size: placeSize))
             .accessibilityLabel(label)
             .accessibilityValue(drawer == kind ? "Expanded" : "Collapsed")
             .accessibilityIdentifier(identifier)
@@ -404,7 +452,7 @@ private struct SidebarUsageCard: View {
                                 }
                                 // The driver's colour, as the desktop's card takes it; a source no driver
                                 // names takes the desktop's neutral grey.
-                                SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
+                                SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey), label: account.shownLabel(store.agentAccounts),
                                                     color: PanelsTheme.providerColor(UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
                                                     now: clock.date)
                             }
@@ -443,6 +491,7 @@ private struct SidebarUsageCard: View {
 private struct SidebarUsageAccount: View {
     let account: UsageAccounts.Account
     let backend: String
+    let label: String?
     let color: Color
     let now: Date
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -455,7 +504,7 @@ private struct SidebarUsageAccount: View {
                 ConversationBackendMark(backend: account.backendKey).foregroundStyle(color)
                 Text(backend).panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .semibold)
                     .foregroundStyle(PanelsTheme.Web.strong).lineLimit(1).layoutPriority(1)
-                if let label = account.accountLabel {
+                if let label {
                     Text(label).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
                         .lineLimit(1).truncationMode(.tail)
                 }
@@ -547,21 +596,31 @@ private struct UsageBarSweep: View {
 /// shows while it is pressed or its card is open.
 private struct SidebarPlaceStyle: ButtonStyle {
     let open: Bool
+    let size: CGSize
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(open || configuration.isPressed ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
             .frame(width: 32, height: 32)
             .background(open ? PanelsTheme.Web.selected : configuration.isPressed ? PanelsTheme.Web.hover : .clear,
                         in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
-            .frame(width: 44, height: SidebarBottomMetrics.row)
+            .frame(width: size.width, height: size.height)
             .contentShape(Rectangle())
     }
 }
 
-private struct SidebarTitleSize: PreferenceKey {
+struct SidebarTitleSize: PreferenceKey {
     static var defaultValue: CGSize? { nil }
     static func reduce(value: inout CGSize?, nextValue: () -> CGSize?) {
         value = nextValue() ?? value
+    }
+}
+
+/// The card of the Sidebar that slides over, or of the one that stays.
+private struct SidebarManagerStyle: ViewModifier {
+    let over: SidebarPortraitStyle
+    let beside: SidebarBesideStyle?
+    @ViewBuilder func body(content: Content) -> some View {
+        if let beside { content.buttonStyle(beside) } else { content.buttonStyle(over) }
     }
 }
 
@@ -797,10 +856,14 @@ private struct SpeechBubble: View {
 }
 
 private struct SidebarCardStyle: ButtonStyle {
+    let open: Bool
+    /// The lower outer corner, which follows the screen's round corner beside the page.
+    let corner: CGFloat
     func makeBody(configuration: Configuration) -> some View {
+        let radius = PanelsTheme.Web.cardRadius
         configuration.label
-            .background(configuration.isPressed ? PanelsTheme.Web.hover : PanelsTheme.Web.rail)
-            .clipShape(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+            .background(configuration.isPressed ? PanelsTheme.Web.hover : open ? PanelsTheme.Web.selected : PanelsTheme.Web.rail)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: radius, bottomLeadingRadius: corner, bottomTrailingRadius: radius, topTrailingRadius: radius, style: .continuous))
     }
 }
 

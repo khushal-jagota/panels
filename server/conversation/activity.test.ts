@@ -6,6 +6,7 @@ const none = {
   open_ask: false,
   turn_starting: false,
   live_background_task: false,
+  waiting_for_checks: false,
   last_turn_failed: false,
 };
 test.each([
@@ -19,8 +20,8 @@ test.each([
   ['a reserved turn that has not started', { turn_starting: true }, 'starting', true],
   ['a background task after the turn', { live_background_task: true }, 'background', true],
   [
-    'a running turn outranks a background task',
-    { turn_running: true, live_background_task: true },
+    'a running turn outranks a background task and a wait for checks',
+    { turn_running: true, live_background_task: true, waiting_for_checks: true },
     'working',
     true,
   ],

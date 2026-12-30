@@ -19,6 +19,7 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Managers and Chief](managers.md): shared direction and child Tickets.
 - [Needs and the mover](needs.md): follow-ups and the loop that runs them.
 - [Review](review.md): everything that waits on the owner.
+- [What has changed](what-has-changed.md): the page that each release brings.
 - [Sidebar cards](sidebar-cards.md): notices and setup steps in the web sidebar.
 - [Measures](measures.md): dated numbers, their sources and datasets.
 - [Historical attention](attention.md): where the owner was involved between two dates.
@@ -27,6 +28,8 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [The setup of a new home](home-setup.md): how a home knows that it is new, and the step "Choose your agents".
 - [Design](design.md): visual principles and the shared page kit.
 - [Live screens](live-updates.md): why an open screen moves after a write.
+- [Your month, wrapped](wrapped.md): the page that looks back at a month, and how it stays true.
+- [Self-improving staff](memory.md): the memory that learns how the owner judges work.
 - [Usage](usage.md): allowance, spend and backend setup.
 - [Notifications](notifications.md): which events can reach a phone.
 - [The desktop app](desktop.md): the Mac app.
@@ -37,7 +40,13 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 
 - [Conversations](conversations.md): the path into an agent.
 - [Talking with The Boss from Slack and Telegram](boss-chat.md): how a message gets in, which answers go out, and the known limits.
+- [Sub-agents that Regular Staff starts](subagents.md): how an agent gives a part of its work to an agent of any program.
 - [Connections](connections.md): accounts of outside services that every agent can use, and what each one allows.
+- [Cloud computers](cloud-computers.md): the life of the computer that one Ticket or Manager has in the cloud.
+- [Agent sign-ins of the home](agent-sign-ins.md): one sign-in for agents on machines that have none.
+- [Cloud boxes](cloud-boxes.md): the small computers at Fly that a Ticket can run on, and what a seller of boxes must do.
+- [Workers in the cloud of a maker](makers-clouds.md): Tickets that run in Claude's cloud or Codex Cloud, with no connection to the home.
+- [Scripts that watch services](watches.md): how an agent looks at a service on a timer.
 - [GitHub](github.md): the one GitHub sign-in, and how `git` and `gh` of agents use it.
 - [Extra machines](executor.md): Workers on other Mac and Linux machines.
 - [The command line](cli.md): how people and agents use `panels`.
@@ -49,4 +58,5 @@ Regular Staff is the workspace where the owner directs agents, reviews what they
 - [Backups](backups.md): snapshots and restore.
 - [Previews](previews.md): a tailnet link to a Ticket's running app.
 - [Diagnostics](vps.md): health of the home machine.
+- [Take in a new GBrain](../ops/runbooks/gbrain-update.md): how the memory gets a newer version.
 - [Measuring speed](../ops/runbooks/measuring-speed.md): scripts that time reads, stalls and clicks.

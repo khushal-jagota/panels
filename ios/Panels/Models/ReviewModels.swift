@@ -130,182 +130,73 @@ struct ReviewQueueCounts: Codable, Equatable, Sendable {
     }
 }
 
-struct ReviewQueueProposal: Decodable, Equatable, Sendable {
-    let ticketId: String
-    let field: String
-    let title: String
-    let waitingSince: Double
-    let proposalField: String
-    let proposalID: Int
-    let identity: String
-    let skipped: Bool
-    let skipMark: ReviewSkipWireMarks
+/// The entry supplies the heading and destination once for every card on the page.
+struct ReviewQueueEntry: Decodable, Equatable, Sendable {
+    let cards: [ReviewItem]
+    private(set) var needsHomeUpdate = false
 
-    private enum CodingKeys: String, CodingKey {
-        case ticketId = "ticket_id"
-        case field, title
-        case waitingSince = "waiting_since"
-        case proposalField = "proposal_field"
-        case proposalID = "proposal_id"
-        case proposalRevision = "proposal_revision"
-        case identity, skipped
-        case skipMark = "skip_mark"
+    private enum Keys: String, CodingKey {
+        case id, kind, title, recap, cards, identity, sequence, field, skipped
+        case ownerKind = "owner_kind", ownerID = "owner_id", conversation = "conversation_id", address = "address_id"
+        case waitingSince = "waiting_since", proposalID = "proposal_id", skipMark = "skip_mark"
+        case requestID = "request_id", ask = "pending_ask", alsoWaiting = "also_waiting"
     }
 
     init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        ticketId = try values.decode(String.self, forKey: .ticketId)
-        field = try values.decode(String.self, forKey: .field)
-        title = try values.decode(String.self, forKey: .title)
-        waitingSince = try values.decode(Double.self, forKey: .waitingSince)
-        proposalField = try values.decode(String.self, forKey: .proposalField)
-        proposalID = try values.decodeIfPresent(Int.self, forKey: .proposalID)
-            ?? values.decode(Int.self, forKey: .proposalRevision)
-        identity = try values.decode(String.self, forKey: .identity)
-        skipped = try values.decode(Bool.self, forKey: .skipped)
-        skipMark = try values.decode(ReviewSkipWireMarks.self, forKey: .skipMark)
-    }
-}
-
-struct ReviewQueueMessage: Codable, Equatable, Sendable {
-    let conversationId: String
-    let addressId: String
-    let addressCurrent: Bool
-    let ownerKind: String
-    let ownerId: String
-    let title: String
-    let waitingSince: Double
-    let latestSequence: Int?
-    let ownerReadThroughSequence: Int
-    let recap: String
-    let skipped: Bool
-    let skipMark: ReviewSkipWireMarks
-
-    private enum CodingKeys: String, CodingKey {
-        case conversationId = "conversation_id"
-        case addressId = "address_id"
-        case addressCurrent = "address_current"
-        case ownerKind = "owner_kind"
-        case ownerId = "owner_id"
-        case title
-        case waitingSince = "waiting_since"
-        case latestSequence = "latest_sequence"
-        case ownerReadThroughSequence = "owner_read_through_sequence"
-        case recap, skipped
-        case skipMark = "skip_mark"
-    }
-}
-
-struct ReviewQueueAsk: Decodable, Equatable, Sendable {
-    let conversationId: String
-    let addressId: String?
-    let ownerKind: String
-    let ownerId: String
-    let title: String
-    let waitingSince: Double
-    let recap: String
-    let pendingAsk: ViewPendingAsk?
-    let skipped: Bool
-    let skipMark: ReviewSkipWireMarks
-
-    private enum CodingKeys: String, CodingKey {
-        case conversationId = "conversation_id"
-        case addressId = "address_id"
-        case ownerKind = "owner_kind"
-        case ownerId = "owner_id"
-        case title
-        case waitingSince = "waiting_since"
-        case recap
-        case pendingAsk = "pending_ask"
-        case skipped
-        case skipMark = "skip_mark"
-    }
-
-    init(conversationId: String, addressId: String?, ownerKind: String, ownerId: String, title: String,
-         waitingSince: Double, recap: String, pendingAsk: ViewPendingAsk?, skipped: Bool, skipMark: ReviewSkipWireMarks) {
-        self.conversationId = conversationId; self.addressId = addressId; self.ownerKind = ownerKind
-        self.ownerId = ownerId; self.title = title; self.waitingSince = waitingSince; self.recap = recap
-        self.pendingAsk = pendingAsk; self.skipped = skipped; self.skipMark = skipMark
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        conversationId = try c.decode(String.self, forKey: .conversationId)
-        addressId = try c.decodeIfPresent(String.self, forKey: .addressId)
-        ownerKind = try c.decode(String.self, forKey: .ownerKind)
-        ownerId = try c.decode(String.self, forKey: .ownerId)
-        title = try c.decode(String.self, forKey: .title)
-        waitingSince = try c.decode(Double.self, forKey: .waitingSince)
-        recap = try c.decode(String.self, forKey: .recap)
-        skipped = try c.decode(Bool.self, forKey: .skipped)
-        skipMark = try c.decode(ReviewSkipWireMarks.self, forKey: .skipMark)
-        if let raw = try c.decodeIfPresent(RawJSONValue.self, forKey: .pendingAsk),
-           case .object = raw,
-           let data = try? JSONEncoder().encode(raw) {
-            pendingAsk = try? APIClient.decoder().decode(ViewPendingAsk.self, from: data)
-        } else {
-            pendingAsk = nil
+        let entry = try decoder.container(keyedBy: Keys.self)
+        guard entry.contains(.cards) else {
+            // A waiting entry from an older home cannot be shown as an empty page.
+            needsHomeUpdate = true
+            cards = []
+            return
         }
-    }
-}
-
-struct ReviewQueueTicketEntry: Decodable, Equatable, Sendable {
-    let id: String
-    let title: String
-    let stage: String
-    let waitingSince: Double
-    let skipped: Bool
-    let skipMark: ReviewSkipWireMarks
-    let proposal: ReviewQueueProposal?
-    let messages: [ReviewQueueMessage]
-    let ask: ReviewQueueAsk?
-
-    private enum CodingKeys: String, CodingKey {
-        case id, title, stage
-        case waitingSince = "waiting_since"
-        case skipped
-        case skipMark = "skip_mark"
-        case proposal, messages, ask
-    }
-}
-
-struct ReviewQueueConversationEntry: Decodable, Equatable, Sendable {
-    let id: String
-    let addressId: String
-    let ownerKind: String
-    let ownerId: String
-    let title: String
-    let waitingSince: Double
-    let skipped: Bool
-    let skipMark: ReviewSkipWireMarks
-    let message: ReviewQueueMessage?
-    let ask: ReviewQueueAsk?
-
-    private enum CodingKeys: String, CodingKey {
-        case id
-        case addressId = "address_id"
-        case ownerKind = "owner_kind"
-        case ownerId = "owner_id"
-        case title
-        case waitingSince = "waiting_since"
-        case skipped
-        case skipMark = "skip_mark"
-        case message, ask
-    }
-}
-
-enum ReviewQueueEntry: Decodable, Equatable, Sendable {
-    case ticket(ReviewQueueTicketEntry)
-    case conversation(ReviewQueueConversationEntry)
-
-    private enum CodingKeys: String, CodingKey { case kind }
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        switch try c.decode(String.self, forKey: .kind) {
-        case "ticket": self = .ticket(try ReviewQueueTicketEntry(from: decoder))
-        case "conversation": self = .conversation(try ReviewQueueConversationEntry(from: decoder))
-        case let other: throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "Unknown review entry kind \(other)")
+        let ticket = try entry.decode(String.self, forKey: .kind) == "ticket"
+        let ownerKind = ticket ? "ticket" : try entry.decode(String.self, forKey: .ownerKind)
+        let ownerID = try entry.decode(String.self, forKey: ticket ? .id : .ownerID)
+        let title = ownerKind == "chief" ? "The Boss" : try entry.decode(String.self, forKey: .title)
+        let recap = try entry.decode(String.self, forKey: .recap)
+        var list = try entry.nestedUnkeyedContainer(forKey: .cards)
+        var result: [ReviewItem] = []
+        while !list.isAtEnd {
+            let card = try list.nestedContainer(keyedBy: Keys.self)
+            let kind = try card.decode(String.self, forKey: .kind)
+            guard ["message", "proposal", "ask"].contains(kind) else { continue }
+            let proposal = kind == "proposal"
+            var item = ReviewItem(reviewItemType: kind, ticketId: proposal ? ownerID : "",
+                field: proposal ? try card.decode(String.self, forKey: .field) : "", title: title,
+                waitingSince: try card.decode(Double.self, forKey: .waitingSince),
+                proposalID: try card.decodeIfPresent(Int.self, forKey: .proposalID),
+                conversationId: proposal ? nil : try card.decode(String.self, forKey: .conversation),
+                ownerKind: ownerKind, ownerId: ownerID, serverSkipped: try card.decode(Bool.self, forKey: .skipped))
+            item.cardIdentity = try card.decode(String.self, forKey: .identity)
+            item.skipMark = try card.decode(ReviewSkipWireMarks.self, forKey: .skipMark)
+            item.proposalIdentity = item.skipMark?.proposal?.identity
+            item.recap = recap
+            item.addressId = try card.decodeIfPresent(String.self, forKey: .address)
+            if item.isMessage {
+                item.latestOwnerMessageSequence = try card.decode(Int.self, forKey: .sequence)
+            } else if item.isAsk {
+                item.requestID = try card.decodeIfPresent(String.self, forKey: .requestID)
+                item.alsoWaiting = try card.decodeIfPresent([String].self, forKey: .alsoWaiting) ?? []
+                if let raw = try card.decodeIfPresent(RawJSONValue.self, forKey: .ask) {
+                    let ask = try? APIClient.decoder().decode(ViewPendingAsk.self, from: JSONEncoder().encode(raw))
+                    item.pendingAsk = ask?.state
+                    item.keyRequest = ask?.keyRequest
+                    item.unknownCard = ask?.unknownCard
+                }
+            }
+            result.append(item)
         }
+        var oldest: [String: Int] = [:]
+        for card in result {
+            guard let id = card.conversationId, let sequence = card.messageSequence else { continue }
+            oldest[id] = min(oldest[id] ?? sequence, sequence)
+        }
+        for i in result.indices {
+            guard let id = result[i].conversationId, result[i].isMessage else { continue }
+            result[i].hasOlderMessage = oldest[id] != result[i].messageSequence
+        }
+        cards = result
     }
 }
 
@@ -316,11 +207,14 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
     let scope: String?
     let counts: ReviewQueueCounts?
     let entries: [ReviewQueueEntry]
+    /// Claims of self-improving staff. Only the web can answer them.
+    struct Claims: Decodable, Equatable, Sendable { let claims: Int }
+    var claims: Claims? = nil
 
     private enum CodingKeys: String, CodingKey {
         case available
         case installationId = "installation_id"
-        case scope, counts, entries
+        case scope, counts, entries, claims
     }
 
     /// Use plain JSONDecoder so conversation ID dictionary keys inside skip_mark stay intact.
@@ -328,59 +222,23 @@ struct ReviewQueueResponse: Decodable, Equatable, Sendable {
         try JSONDecoder().decode(ReviewQueueResponse.self, from: data)
     }
 
+    var unavailableReason: String? {
+        if entries.contains(where: \.needsHomeUpdate) { return "Update the home to use Review on this iPhone." }
+        return available ? nil : "Review can’t load right now."
+    }
+
     /// Return nil for an unavailable queue so the phone does not falsely show All clear.
     func reviewResponse(current: Bool) -> ReviewResponse? {
-        guard available else { return nil }
-        var items: [ReviewItem] = []
-        var ticketsWithOtherParts: Set<String> = []
-        for entry in entries {
-            switch entry {
-            case .ticket(let ticket):
-                if !ticket.messages.isEmpty || ticket.ask != nil { ticketsWithOtherParts.insert(ticket.id) }
-                if let proposal = ticket.proposal {
-                    var item = ReviewItem(reviewItemType: "proposal", ticketId: proposal.ticketId, field: proposal.field,
-                                          title: proposal.title, waitingSince: proposal.waitingSince, proposalID: proposal.proposalID)
-                    item.serverSkipped = proposal.skipped
-                    item.skipMark = proposal.skipMark
-                    item.proposalIdentity = proposal.identity
-                    items.append(item)
-                }
-                for message in ticket.messages { items.append(Self.messageItem(message)) }
-                if let ask = ticket.ask { items.append(Self.askItem(ask)) }
-            case .conversation(let conversation):
-                if let message = conversation.message { items.append(Self.messageItem(message)) }
-                if let ask = conversation.ask { items.append(Self.askItem(ask)) }
-            }
-        }
+        guard unavailableReason == nil else { return nil }
+        let items = entries.flatMap(\.cards)
+        let ticketsWithOtherParts = Set(items.filter { !$0.isProposal }.compactMap(\.owningTicketID))
         return ReviewResponse(items: items,
                               ticketsWithMessagesOrAsk: ticketsWithOtherParts,
                               installationId: installationId, scope: scope, current: current,
-                              entryTotal: (counts?.newEntries ?? 0) + (counts?.skippedEntries ?? 0))
+                              entryTotal: (counts?.newEntries ?? 0) + (counts?.skippedEntries ?? 0),
+                              claims: claims?.claims ?? 0)
     }
 
-    private static func messageItem(_ message: ReviewQueueMessage) -> ReviewItem {
-        var item = ReviewItem(reviewItemType: "message", title: message.title, waitingSince: message.waitingSince,
-                              conversationId: message.conversationId, ownerKind: message.ownerKind, ownerId: message.ownerId,
-                              ownerReadThroughSequence: message.ownerReadThroughSequence, addressCurrent: message.addressCurrent)
-        item.addressId = message.addressId
-        item.recap = message.recap
-        item.latestOwnerMessageSequence = message.latestSequence
-        item.serverSkipped = message.skipped
-        item.skipMark = message.skipMark
-        return item
-    }
-
-    private static func askItem(_ ask: ReviewQueueAsk) -> ReviewItem {
-        var item = ReviewItem(reviewItemType: "ask", title: ask.title, waitingSince: ask.waitingSince,
-                              conversationId: ask.conversationId, ownerKind: ask.ownerKind, ownerId: ask.ownerId)
-        item.addressId = ask.addressId
-        item.recap = ask.recap
-        item.pendingAsk = ask.pendingAsk?.state
-        item.keyRequest = ask.pendingAsk?.keyRequest
-        item.serverSkipped = ask.skipped
-        item.skipMark = ask.skipMark
-        return item
-    }
 }
 
 enum ReviewResources {
@@ -397,6 +255,7 @@ struct ReviewResponse: Equatable, Sendable {
     var scope: String? = nil
     var current = false
     var entryTotal = 0
+    var claims = 0
 
     func reviewBadge(count: Int, pendingDecisionTickets: Set<String>) -> Int {
         max(0, count - pendingDecisionTickets.subtracting(ticketsWithMessagesOrAsk).count)
@@ -418,10 +277,17 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     var ownerReadThroughSequence = 0
     var addressCurrent = true
     var latestOwnerMessageSequence: Int? = nil
+    var hasOlderMessage = false
+    var cardIdentity: String?
+    var requestID: String?
+    var alsoWaiting: [String] = []
+    var messageSequence: Int? { isMessage && cardIdentity != nil ? latestOwnerMessageSequence : nil }
     var pendingAsk: ReviewAskState? = nil
     /// The pending key request outlives its turn, so the ask card draws it from here, not from
     /// the conversation read.
     var keyRequest: ConversationBody? = nil
+    /// A connection card of a type that this app does not know.
+    var unknownCard: ConversationBody? = nil
     var serverSkipped = false
     var skipMark: ReviewSkipWireMarks? = nil
     /// Must match the server's canonical identity: JSON.stringify of ticket ID, field, proposal
@@ -431,19 +297,24 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
     var isProposal: Bool { reviewItemType == "proposal" }
     var isMessage: Bool { reviewItemType == "message" }
     static let returnedType = "returned"
-    var isReturned: Bool { reviewItemType == Self.returnedType }
+    /// The answer to a connection request that closed before. `field` is the ID of the saved answer.
+    static let lateAnswerType = "late_answer"
+    var isReturned: Bool { [Self.returnedType, Self.lateAnswerType].contains(reviewItemType) }
     func unreadRunIsCovered(through: Int) -> Bool {
         guard let latestOwnerMessageSequence else { return false }
         return through > ownerReadThroughSequence && through >= latestOwnerMessageSequence
     }
     var isAsk: Bool { reviewItemType == "ask" }
-    /// An ask with no recorded time sorts last under this time, and all such asks in a
-    /// conversation share one identity.
+    /// An ask with no recorded time sorts last under this time.
     static let unknownAskTime: Double = 9_007_199_254_740_991
     var id: String {
-        switch reviewItemType {
-        case "message": "message:\(conversationId ?? ""):\(waitingSince)"
-        case "ask": "ask:\(conversationId ?? ""):\(waitingSince)"
+        if let cardIdentity { return cardIdentity }
+        return switch reviewItemType {
+        // The time is the first unread message's, so it changes when that message is read elsewhere.
+        case "message": "message:\(conversationId ?? "")"
+        // Two asks of one conversation can share their second. The skip mark names the request, as on the web.
+        case "ask": "ask:\(conversationId ?? ""):\(waitingSince):\(skipMark?.asks.keys.first ?? "")"
+        case Self.lateAnswerType: "late_answer:\(field)"
         case Self.returnedType: "returned:\(ticketId):\(field):\(waitingSince):\(proposalID ?? 0)"
         default: "\(ticketId):\(field):\(waitingSince)" + (proposalID.map { ":proposal:\($0)" } ?? "")
         }
@@ -461,7 +332,7 @@ struct ReviewItem: Identifiable, Equatable, Sendable {
         }
     }
     var owningTicketID: String? {
-        if isProposal || isReturned { return ticketId }
+        if isProposal || reviewItemType == Self.returnedType { return ticketId }
         return ownerKind == "ticket" ? ownerId : nil
     }
     var recapTarget: Principal? {
@@ -494,6 +365,8 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let title: String
         let detail: String?
         let options: [PermissionOption]
+        /// The card of a connection. Its answer has its own address.
+        var connection: ConversationBody? = nil
         var orderedOptions: [PermissionOption] {
             let once = options.filter { $0.optionKind == "allow_once" }
             let other = options.filter { $0.optionKind != "allow_once" && !$0.optionKind.hasPrefix("reject") }

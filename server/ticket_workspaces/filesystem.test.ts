@@ -1,5 +1,6 @@
 import { OneShotChildren } from '../lifecycle/one_shot_children.ts';
 import { pathToFileURL } from 'node:url';
+import { remove_anchored } from './filesystem/safety.ts';
 import * as workspace_git from './filesystem/shared.ts';
 import * as child_git from '../environments/ticket_scratch/collect.ts';
 import { inspect_work_move as inspect_every_checkout } from './filesystem/work_move.ts';
@@ -14,6 +15,7 @@ import {
   writeFileSync,
   readFileSync,
   symlinkSync,
+  chmodSync,
   rmSync,
   renameSync,
   readdirSync,
@@ -43,8 +45,8 @@ import {
   prepare_workspace,
 } from './filesystem.ts';
 import { flock } from '../core/locks/flock.ts';
-import { clean_mirrors, warm_mirror } from './filesystem/mirror.ts';
-import { git, ticket_match } from './filesystem/shared.ts';
+import { clean_mirrors, fill_missing_mirror, warm_mirror } from './filesystem/mirror.ts';
+import { git, note_asks_first, ticket_match } from './filesystem/shared.ts';
 import { github_not_connected } from './start_failures.ts';
 import { RETENTION_SECONDS } from './contracts.ts';
 import type { WorkspaceOptions, WorkspaceCleanupOptions } from './contracts.ts';
@@ -122,7 +124,7 @@ function folder(name = ticket): string {
   return path;
 }
 async function command(path: string, args: string[], input?: string): Promise<string> {
-  const result = await git(admit(path), args, options, input);
+  const result = await git(admit(path), args, { ...options, checkout_asks_first: false }, input);
   expect(result.stderr, args.join(' ')).toBeDefined();
   expect(result.returncode, result.stderr).toBe(0);
   return result.stdout.trim();
@@ -217,6 +219,52 @@ test('a Ticket keeps its checkout or restores its branch and warns only on a fre
       options,
     ),
   ).rejects.toThrow(/Cannot clone/);
+});
+
+// Risk: A checkout with its own filter must work as before, and the choice can change at any time.
+test('git uses the own settings of a checkout until an agent that asks first starts in its Ticket folder', async () => {
+  const { remote } = await published_project({ 'tracked.txt': 'main' });
+  const repository = { repository_url: remote, default_branch: 'main' };
+  const path = folder();
+  const copied = async (checkout: string) =>
+    (await git(checkout, ['config', 'trial.own'], options)).returncode !== 0;
+  let finish: ((signal: AbortSignal) => Promise<void>) | undefined;
+  await prepare_workspace(path, ticket, repository, {
+    ...options,
+    defer_clone: (clone) => {
+      finish = clone;
+    },
+  });
+  await finish!(new AbortController().signal);
+  const checkout = join(path, 'worktree');
+  const arrived = join(path, 'artifacts', 'copy');
+  await command(root, ['clone', remote, arrived]);
+  for (const each of [checkout, arrived]) await command(each, ['config', 'trial.own', 'yes']);
+  await prepare_workspace(path, ticket, repository, options);
+  expect([await copied(checkout), await copied(arrived)]).toEqual([false, true]);
+
+  rmSync(checkout, { recursive: true });
+  await prepare_workspace(path, ticket, repository, {
+    ...options,
+    // The access changes while a preparation still holds the marker of before.
+    admit_path: (each) => {
+      if (basename(each).startsWith('.clone-')) note_asks_first(path);
+      return admit(each);
+    },
+  });
+  await command(checkout, ['config', 'trial.own', 'yes']);
+  await prepare_workspace(path, ticket, repository, options);
+  expect(await copied(checkout)).toBe(true);
+
+  const other = folder('t_other');
+  await prepare_workspace(other, 't_other', repository, options);
+  const second = join(other, 'worktree');
+  await command(second, ['config', 'trial.own', 'yes']);
+  expect(await copied(second)).toBe(false);
+  await prepare_workspace(other, 't_other', repository, { ...options, checkout_asks_first: true });
+  expect(await copied(second)).toBe(true);
+  rmSync(join(other, '.panels-workspace.json'));
+  expect(await copied(second)).toBe(true);
 });
 
 test('the synthetic guard rejects outside paths and symlink escapes before product dispatch', () => {
@@ -544,8 +592,8 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         options,
       ),
     ).toBe(checkout);
-    expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toContain('## logs/');
-    expect(readFileSync(join(path, 'CLAUDE.md'), 'utf8')).toContain('## logs/');
+    expect(readFileSync(join(path, 'AGENTS.md'), 'utf8')).toContain('## Build output');
+    expect(readFileSync(join(path, 'CLAUDE.md'), 'utf8')).toContain('## Build output');
     const marker = read_workspace_identity(path);
     const branch = await command(checkout, ['branch', '--show-current']);
     writeFileSync(join(path, 'artifacts', 'keep.txt'), 'review evidence');
@@ -649,7 +697,8 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
 );
 
 // Risk: A done Ticket's checkout stays forever when its branch was squash-merged and deleted;
-// unpushed commits may keep only the code, until day seven.
+// unpushed commits may keep only the code, until day seven. One closed subfolder of our own user
+// kept the whole folder for good, or hid an unpushed branch from Git.
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   'at done throwaway files go, unpushed code waits for day seven, and a pull request counts as origin',
   async () => {
@@ -718,7 +767,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     // ref holds the commit.
     await command(checkout, ['push', 'origin', 'HEAD:refs/pull/1/head']);
     const work_branch = await command(checkout, ['symbolic-ref', '--short', 'HEAD']);
-    await command(checkout, ['switch', '-c', 'side']);
+    await command(checkout, ['switch', '-c', 'side/work']);
     writeFileSync(join(checkout, 'tracked.txt'), 'side');
     await command(checkout, [
       '-c',
@@ -730,21 +779,23 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       'side',
     ]);
     await command(checkout, ['switch', work_branch]);
+    // Git leaves out a folder that it cannot read and still succeeds.
+    chmodSync(join(checkout, '.git', 'refs', 'heads', 'side'), 0o000);
     expect((await cleanup_local_workspaces(dirname(path), states, 1, options)).skipped).toEqual([
       { path, reason: `unpushed work in ${checkout}; the code waits for day seven` },
     ]);
-    const side = await command(checkout, ['rev-parse', 'side']);
-    await command(checkout, ['branch', '-D', 'side']);
+    const side = await command(checkout, ['rev-parse', 'side/work']);
+    await command(checkout, ['branch', '-D', 'side/work']);
     const changed = await cleanup_local_workspaces(dirname(path), states, 1, {
       ...options,
       async before_remove() {
-        await command(checkout, ['branch', 'side', side]);
+        await command(checkout, ['branch', 'side/work', side]);
         return null;
       },
     });
     expect(changed.removed).toEqual([]);
-    expect(await command(checkout, ['rev-parse', 'side'])).toBe(side);
-    await command(checkout, ['branch', '-D', 'side']);
+    expect(await command(checkout, ['rev-parse', 'side/work'])).toBe(side);
+    await command(checkout, ['branch', '-D', 'side/work']);
     scratch();
     const done = await cleanup_local_workspaces(dirname(path), states, 1, options);
     expect(done).toEqual({ removed: [checkout], skipped: [] });
@@ -763,14 +814,29 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       '-am',
       'unpushed',
     ]);
-    const expired = await cleanup_local_workspaces(
-      dirname(path),
-      states,
-      RETENTION_SECONDS,
-      options,
-    );
+    const outside = join(root, 'outside'),
+      image = join(path, 'artifacts', 'image');
+    const mode = (path: string) => lstatSync(path).mode & 0o777;
+    mkdirSync(outside);
+    mkdirSync(join(image, 'read-only', 'closed'), { recursive: true });
+    mkdirSync(join(image, 'no-list', 'inner'), { recursive: true });
+    symlinkSync(outside, join(image, 'link'), 'dir');
+    chmodSync(outside, 0o500);
+    chmodSync(join(image, 'read-only', 'closed'), 0o000);
+    chmodSync(join(image, 'read-only'), 0o555);
+    chmodSync(join(image, 'no-list'), 0o111);
+    const expire = () =>
+      cleanup_local_workspaces(dirname(path), states, RETENTION_SECONDS, options);
+    const another_user = vi.spyOn(process, 'getuid').mockReturnValue(process.getuid!() + 1);
+    const refused = await expire();
+    another_user.mockRestore();
+    expect(refused.removed).toEqual([]);
+    expect(refused.skipped[0]?.reason).toContain('EACCES');
+    expect(mode(join(image, 'no-list'))).toBe(0o111);
+    const expired = await expire();
     expect(expired).toEqual({ removed: [path], skipped: [] });
     expect(readdirSync(path)).toEqual(['logs']);
+    expect(mode(outside)).toBe(0o500);
   },
 );
 
@@ -785,15 +851,60 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     mkdirSync(join(path, 'logs'));
     writeFileSync(join(path, 'logs', 'tools.md'), '- a problem');
     const states = new Map([[ticket, { ticket_id: ticket, done_at: 0, deleted: false }]]);
+    // A walk through every served file on each pass would fail at this folder.
+    const deep = join(path, 'artifacts', 'deep');
+    mkdirSync(deep);
+    chmodSync(deep, 0o000);
     expect(await cleanup_local_workspaces(dirname(path), states, 1, options)).toEqual({
       removed: [],
       skipped: [{ path, reason: 'Ticket artifacts remain for seven days' }],
     });
+    chmodSync(deep, 0o700);
+    // On day seven the walk still finds a checkout, and then nothing goes.
+    mkdirSync(join(deep, '.git'));
+    const held = await cleanup_local_workspaces(dirname(path), states, RETENTION_SECONDS, options);
+    expect(held.removed).toEqual([]);
+    expect(readFileSync(join(path, 'artifacts', 'evidence.txt'), 'utf8')).toBe('review evidence');
+    rmSync(join(deep, '.git'), { recursive: true });
     expect(
       await cleanup_local_workspaces(dirname(path), states, RETENTION_SECONDS, options),
     ).toEqual({ removed: [path], skipped: [] });
     expect(readdirSync(path)).toEqual(['logs']);
     expect(readFileSync(join(path, 'logs', 'tools.md'), 'utf8')).toBe('- a problem');
+    // A published checkout goes on the first pass, also from a folder without a marker.
+    const { remote } = await published_project({ 'tracked.txt': 'published' });
+    const checkout = join(path, 'worktree');
+    await command(dirname(path), ['clone', '-q', remote, checkout]);
+    expect(await cleanup_local_workspaces(dirname(path), states, 1, options)).toEqual({
+      removed: [checkout],
+      skipped: [],
+    });
+    if (process.platform === 'darwin') {
+      const now = RETENTION_SECONDS + 1;
+      const expired = 't_87654321';
+      const deleted = 't_98765432';
+      const recent = 't_65432109';
+      const active = 't_43210987';
+      const paused = 't_54321098';
+      const kept = ['artifacts', 'logs', expired + '-copy', recent, active, paused];
+      for (const name of [...kept, expired, deleted])
+        writeFileSync(join(folder(name), 'one.txt'), name);
+      utimesSync(join(dirname(path), paused), 0, 0);
+      const cases = new Map([
+        [paused, { ticket_id: paused, done_at: null, deleted: false, is_backlogged: true }],
+        [deleted, { ticket_id: deleted, done_at: null, deleted: true }],
+        [expired, { ticket_id: expired, done_at: 0, deleted: false }],
+        [recent, { ticket_id: recent, done_at: now - 6 * 86400, deleted: false }],
+        [active, { ticket_id: active, done_at: null, deleted: false }],
+      ]);
+      const parent = dirname(path);
+      const result = await cleanup_local_workspaces(parent, cases, now, options);
+      expect(result.removed.sort()).toEqual([join(parent, expired), join(parent, deleted)]);
+      expect(existsSync(join(parent, deleted))).toBe(false);
+      expect(existsSync(join(parent, expired))).toBe(false);
+      for (const name of kept)
+        expect(readFileSync(join(parent, name, 'one.txt'), 'utf8')).toBe(name);
+    }
   },
 );
 
@@ -889,6 +1000,21 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       timeout.mockRestore();
     }
     expect(readdirSync(mirror_root).filter((name) => name.endsWith('.git'))).toHaveLength(1);
+    // A start that ends during the fetch must not keep the lock from the next one.
+    const ended = new AbortController();
+    const locked = { ...options, mirror_root: join(root, 'locked') };
+    const cut = vi.spyOn(child_git, 'git').mockImplementation(async (...args) => {
+      if (args[1].includes('fetch')) ended.abort();
+      return original_git(...args);
+    });
+    try {
+      await expect(fill_missing_mirror(url, { ...locked, signal: ended.signal })).rejects.toThrow(
+        'aborted',
+      );
+    } finally {
+      cut.mockRestore();
+    }
+    await fill_missing_mirror(url, { ...locked, signal: AbortSignal.timeout(5_000) });
     await publish('second');
     await warm_mirror(url, early);
     expect(await command(cached, ['rev-parse', 'main'])).toBe(original_tip);
@@ -1053,6 +1179,9 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
     mkdirSync(join(path, 'logs'));
     writeFileSync(join(path, 'logs', 'tools.md'), '- 17 Nov. The build failed.\n');
     writeFileSync(join(path, 'artifact.txt'), 'removed');
+    mkdirSync(join(path, 'read-only'));
+    writeFileSync(join(path, 'read-only', 'file.txt'), 'removed');
+    chmodSync(join(path, 'read-only'), 0o500);
     const target = await prepare_workspace_retirement(
       path,
       { ticket_id: ticket, done_at: 0, deleted: false },
@@ -1176,6 +1305,30 @@ test.skipIf(process.platform !== 'darwin')(
     mkdirSync(outside);
     writeFileSync(join(nested, 'original.txt'), 'original');
     writeFileSync(join(outside, 'sentinel.txt'), 'must survive');
+    const file = join(path, 'one.txt');
+    const parent = lstatSync(path);
+    const remove = (identity: { dev: number; ino: number; mode?: number }) =>
+      remove_anchored(file, undefined, identity, parent);
+    mkdirSync(file);
+    const directory = lstatSync(file);
+    renameSync(file, join(path, 'saved-folder'));
+    writeFileSync(file, 'original');
+    await expect(remove(directory)).rejects.toThrow(/changed/);
+    const original = lstatSync(file);
+    await expect(remove({ dev: original.dev, ino: original.ino })).rejects.toThrow(/changed/);
+    await expect(remove({ ...original, dev: original.dev + 1 })).rejects.toThrow(/changed/);
+    renameSync(file, join(path, 'saved.txt'));
+    writeFileSync(file, 'second');
+    await expect(remove(original)).rejects.toThrow(/changed/);
+    expect(readFileSync(file, 'utf8')).toBe('second');
+    await remove(lstatSync(file));
+    expect(existsSync(file)).toBe(false);
+    symlinkSync(join(outside, 'sentinel.txt'), file);
+    await expect(remove(original)).rejects.toThrow(/changed/);
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    await remove(lstatSync(file));
+    expect(readdirSync(path)).not.toContain('one.txt');
+    expect(readFileSync(join(outside, 'sentinel.txt'), 'utf8')).toBe('must survive');
     let injected = false;
     swap.before_native_open = (name) => {
       if (injected || name !== 'nested') return;
@@ -1273,6 +1426,7 @@ test.skipIf(process.platform !== 'darwin')(
             dev: actual.dev,
             ino: actual.ino,
             mode: actual.mode,
+            uid: actual.uid,
           });
         }
       } finally {

@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../../cli/command_name.ts';
 import { join } from 'node:path';
 import type { Page, Route, WebSocketRoute } from 'playwright-core';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
@@ -49,7 +50,7 @@ function failure_message(error: unknown): string {
   }
 }
 
-class Reads {
+export class Reads {
   open = 0;
   last = Date.now();
   readonly failed = new Map<string, string>();
@@ -57,11 +58,18 @@ class Reads {
   constructor(invocation: Invocation) {
     this.invocation = invocation;
   }
-  async get(path: string): Promise<{ value: unknown } | { failure: string }> {
+  get(path: string): Promise<{ value: unknown } | { failure: string }> {
+    return this.read('GET', path);
+  }
+  async read(
+    method: 'GET' | 'POST',
+    path: string,
+    json_body?: unknown,
+  ): Promise<{ value: unknown } | { failure: string }> {
     this.open++;
     try {
       const quiet = { ...this.invocation, values: { ...this.invocation.values, as_json: true } };
-      return { value: await send(quiet, 'GET', path) };
+      return { value: await send(quiet, method, path, json_body ? { json_body } : {}) };
     } catch (error) {
       const message = failure_message(error),
         route = path.split('?')[0]!;
@@ -86,7 +94,7 @@ class Reads {
   }
 }
 
-async function serve(
+export async function serve(
   invocation: Invocation,
   preview: WebPreview,
   reads: Reads,
@@ -122,7 +130,7 @@ async function serve(
   return preview.serve_app(route);
 }
 
-function answer_live(reads: Reads, socket: WebSocketRoute): void {
+export function answer_live(reads: Reads, socket: WebSocketRoute): void {
   let seq = 0;
   const send_frame = (sub: string | null, kind: string, data?: unknown) =>
     socket.send(JSON.stringify({ seq: ++seq, sub, kind, data }));
@@ -171,7 +179,7 @@ export async function run_page_preview(invocation: Invocation): Promise<CommandR
   const { hash, label } = target_hash(values);
   if (!hash)
     fail_validation(invocation, 'Use exactly one of --manager ID or --chief.', {
-      recovery: 'panels page preview --help',
+      recovery: `${CLI_COMMAND} page preview --help`,
     });
   const preview = await open_web_preview(invocation);
   const files: string[] = [];

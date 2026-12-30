@@ -7,8 +7,8 @@ files:
   - package.json
 publish:
   - provider: github
-    owner: khushal-jagota
-    repo: panels
+    owner: regularstaff
+    repo: regular-staff
 mac:
   # macOS draws the asset catalog icon named in CFBundleIconName; icon.icns is actool's fallback.
   icon: resources/icon.icns
@@ -22,6 +22,7 @@ mac:
   extendInfo:
     CFBundleIconName: Panels
     PanelsResumesMachineUpdates: true
+    NSMicrophoneUsageDescription: Regular Staff records the messages that you speak.
   artifactName: Panels-mac-${arch}.${ext}
   category: public.app-category.productivity
   target:

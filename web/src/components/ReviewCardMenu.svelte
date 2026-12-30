@@ -7,25 +7,25 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
-  import type { NavigationReviewItem } from "../lib/navigation/contracts";
+  import type { NavigationReviewPageItem } from "../lib/navigation/contracts";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
   import TicketLifecycleControls from "./TicketLifecycleControls.svelte";
   import HolderActions from "./pageHeader/HolderActions.svelte";
   import PageActionsMenu from "./pageHeader/PageActionsMenu.svelte";
 
   let { item, lead, error = $bindable(null), cleanupNote = $bindable(null) }: {
-    item: NavigationReviewItem;
+    item: NavigationReviewPageItem;
     lead: PageMenuEntry[];
     error?: unknown;
     cleanupNote?: string | null;
   } = $props();
 
   let menuState = $state<boolean | MenuPoint>(false);
-  const kind = $derived(item.review_item_type === "ticket" ? "ticket" : item.owner_kind);
-  const id = $derived(item.review_item_type === "ticket" ? item.ticket_id : item.owner_id);
+  const kind = $derived(item.owner_kind);
+  const id = $derived(item.owner_id);
   // A proposal's card already reads its Ticket.
   const ticket = createQuery(() => ({ ...queries.workspaceTicket(id),
-    enabled: menuState && kind === "ticket" && !(item.review_item_type === "ticket" && item.proposal) }));
+    enabled: menuState && kind === "ticket" && !item.parts.some((part) => part.review_item_type === "proposal") }));
 
   const manager = createQuery(() => ({ ...queries.managerWorkspaceContent(id), enabled: menuState && kind === "manager" }));
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: menuState && kind === "chief" }));

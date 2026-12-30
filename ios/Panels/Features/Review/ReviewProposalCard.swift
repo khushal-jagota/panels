@@ -11,18 +11,16 @@ struct ReviewProposalCard: View {
     /// Set when the proposal stopped waiting while on screen.
     let notice: ReviewNotice?
     @Binding var cardHeight: CGFloat
-    let motion: ReviewCardMotion
-    let onSkip: (CGFloat?) -> Void
     /// Holds the card from the moment its decision is saved, while a sheet still closes.
     let onHold: () -> Void
     /// The Reviewer sheet closed, so the card follows the queue again.
     var onReviewerClosed: () -> Void = {}
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
-    @State private var sheet: DecisionSheet?
+    @Binding var sheet: DecisionSheet?
+    let pinned: Bool
     @Binding var busyAction: String?
     @State private var appeared = false
-    private var recap: String? { decision.ticket?.recap ?? store.presentation?.ticketsById[item.ticketId]?.recap }
     /// A notice or a refusal of a proposal that no longer waits turns the decision off.
     private var actionable: Bool { notice == nil && decision.ready }
     /// The connection banner explains a loss, and the card reads again when the server returns.
@@ -31,16 +29,20 @@ struct ReviewProposalCard: View {
         return decision.failureNote(contact: store.client.serverConnection?.contact)
     }
     private var stamp: String? { store.ticketStamp(item.ticketId) }
+    var dock: ReviewProposalDock {
+        ReviewProposalDock(isActive: isActive, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
+                           sheet: $sheet, busyAction: $busyAction, onHold: onHold, onReviewerClosed: onReviewerClosed, onResolve: onResolve)
+    }
+
     var body: some View {
-        ReviewCardFrame(title: decision.ticket?.title ?? item.title, recap: recap, recapTarget: item.recapTarget, inline: true, motion: motion,
-                        locked: busyAction != nil || decision.busy, onSkip: onSkip, refresh: { await refresh() }) {
+        ReviewCardFrame {
             VStack(alignment: .leading, spacing: 14) {
                 if let olderHome = decision.olderHome, refusal?.shown(on: decision.ticket)?.homeTooOld != true {
                     ReviewInlineNote(tone: .info, title: olderHome)
                 }
                 if let proposal = decision.proposal, let ticket = decision.ticket {
                     VStack(alignment: .leading, spacing: 12) {
-                        StageHeader(label: decision.fieldLabel(item.field), reviewerTitle: notice?.reviewer) { EmptyView() } reviewer: { showsFace in
+                        StageHeader(label: decision.fieldLabel(item.field), reviewWords: ReviewWords.waiting(notice?.principal ?? ticket.currentReviewer)) { EmptyView() } reviewer: { showsFace in
                             reviewer(ticket, showsFace: showsFace)
                         }
                             // The words line up with the proposal. The key reaches into the corner of the card.
@@ -68,8 +70,7 @@ struct ReviewProposalCard: View {
             }
             .opacity(busyAction != nil ? 0.4 : 1)
         } dock: {
-            ReviewProposalDock(isActive: isActive, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
-                               sheet: $sheet, busyAction: $busyAction, onHold: onHold, onReviewerClosed: onReviewerClosed, onResolve: onResolve)
+            if !pinned { dock }
         }
         .modifier(ProseLinkNavigation(dock: .reviewProposal(itemID: item.id)))
         .onDisappear { decision.choosingReviewer = false }
@@ -91,8 +92,7 @@ struct ReviewProposalCard: View {
 
     private func reviewer(_ ticket: TicketDetail, showsFace: Bool) -> some View {
         let person = notice?.principal ?? ticket.currentReviewer
-        return ReviewerKey(ticket: ticket, stage: ticket.stage, open: sheet == .reviewer, showsFace: showsFace, person: person,
-                           name: notice?.reviewer ?? ticket.reviewerRole(person)) {
+        return ReviewerKey(ticket: ticket, stage: ticket.stage, open: sheet == .reviewer, showsFace: showsFace, person: person) {
             guard ticket.reviewerOff == nil else { decision.reviewerPressed = true; return }
             decision.choosingReviewer = true
             sheet = .reviewer
@@ -145,7 +145,7 @@ struct ReviewProposalDock: View {
     private var ready: Bool { actionable && sheet == nil }
     private var answers: KeptAnswers.Summary? {
         guard let ticket = decision.ticket, let proposal = decision.proposal else { return nil }
-        return KeptAnswers.shared.summary(AnswersScope(server: LocalStore.server(api.baseURL), ticketID: ticket.id, proposal: proposal))
+        return KeptAnswers.shared.summary(server: LocalStore.server(api.baseURL), ticketID: ticket.id, proposal: proposal)
     }
     /// A refusal says so where the dock's screen shows it, and the queue says what changed.
     private var error: String? { decision.error == refusal?.note || decision.changed ? nil : decision.error }
@@ -160,12 +160,10 @@ struct ReviewProposalDock: View {
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
                                 returned: refusal?.shown(on: decision.ticket)?.undelivered(ends: decision.finalApproval),
-                                attachments: decision.noteAttachments, answers: answers, takesFiles: !decision.changed, isCommandStage: decision.ticket?.isCommandStage == true,
+                                attachments: decision.noteAttachments, answers: { answers }, takesFiles: !decision.changed, isCommandStage: decision.ticket?.isCommandStage == true,
                                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
-                                onApprove: openApproval, onSendBack: { Task { await sendBack() } })
+                                onApprove: openApproval, onSendBack: sendBack)
         }
-        // The first stamp is not a change: the view gets the Ticket's record only after its card asks.
-        .onChange(of: decision.ticket.flatMap { store.ticketStamp($0.id) }) { old, _ in if old != nil { decision.ticketChanged() } }
         // The Ticket can say before the queue does that the proposal no longer waits.
         .task(id: decision.changed) { if decision.changed, notice == nil { await store.reviewQueueResource.refreshNow() } }
         // The end of the card turns the decision off, an open sheet included.
@@ -174,16 +172,10 @@ struct ReviewProposalDock: View {
             if value != nil { sheetPresented = true }
         }
         .decisionSheets($sheet, ticket: sheet == .approve ? approval?.ticket : decision.ticket,
-            manifest: sheet == .approve ? approval?.manifest : decision.manifest, note: approval?.guidance?.text,
+            manifest: sheet == .approve ? approval?.manifest : decision.manifest,
             onDismiss: approvalSheetDismissed,
             approve: { ceiling, holder in
-                guard let approval else { throw APIError(status: 0, message: "The proposal changed. Review it again.") }
-                busyAction = "approve"
-                if await saveApproval(approval, ceiling: ceiling, holder: holder) { finishApproval() }
-                else {
-                    busyAction = nil
-                    throw APIError(status: 0, message: decision.error ?? "The decision could not be saved.")
-                }
+                if let approval { approve(approval, ceiling: ceiling, holder: holder) }
             },
             setReviewer: { ticket, holder, note in
                 guard notice == nil else { return }
@@ -236,40 +228,36 @@ struct ReviewProposalDock: View {
 
     private func openApproval() {
         guard ready, busyAction == nil, let captured = decision.captureApproval(api: api) else { return }
-        // A read-ahead or a change that arrived under a sheet can leave an older plan here.
-        let current = store.followsChanges
-            && decision.planIsCurrent(store.resources)
-        if captured.manifest.approvesInOneTap(captured.ticket, isCurrent: current) {
-            Haptics.prepare(.success)
-            busyAction = "approve"
-            let shown = decision.error
-            Task {
-                if await saveApproval(captured) { Haptics.play(.success); finishApproval() }
-                else { busyAction = nil; Haptics.playError(shown: shown, now: decision.error) }
-            }
-        } else {
+        if captured.manifest.approvesInOneTap(captured.ticket) { approve(captured) }
+        else {
             approval = captured
             sheetPresented = true
             sheet = .approve
         }
     }
 
-    private func saveApproval(_ approval: ReviewDecision.Snapshot, ceiling: String? = nil, holder: Principal? = nil) async -> Bool {
-        await decision.approve(approval, api: api, ceiling: ceiling, holder: holder, isCurrent: {
-            store.permitsApproval(server: approval.server, ticket: approval.ticket, proposal: approval.proposal)
-        }, didSave: onHold)
+    private func approve(_ approval: ReviewDecision.Snapshot, ceiling: String? = nil, holder: Principal? = nil) {
+        Haptics.prepare(.success)
+        busyAction = "approve"
+        let shown = decision.error
+        Task {
+            if await decision.approve(approval, api: api, ceiling: ceiling, holder: holder, isCurrent: {
+                store.permitsApproval(server: approval.server, ticket: approval.ticket, proposal: approval.proposal)
+            }, didSave: onHold) {
+                Haptics.play(.success)
+                // The save can finish while the sheet still closes.
+                if exit.saved(sheetOpen: sheetPresented) { leave() }
+            } else { busyAction = nil; Haptics.playError(shown: shown, now: decision.error) }
+        }
     }
-
-    /// The direct path and the sheet's action each play the approval's success.
-    private func finishApproval() {
-        // The shared sheet dismisses itself after a successful confirmation.
-        if exit.saved(sheetOpen: sheetPresented) { leave() }
-    }
-    private func sendBack() async {
+    private func sendBack() {
+        guard let captured = decision.captureSendBack(api: api, message: decision.revisionDraft) else { return }
         busyAction = "back"; Haptics.prepare(.success)
         let shown = decision.error
-        if await decision.sendBack(api: api, message: decision.revisionDraft) { complete() }
-        else { busyAction = nil; Haptics.playError(shown: shown, now: decision.error) }
+        Task {
+            if await decision.sendBack(captured, api: api) { complete() }
+            else { busyAction = nil; Haptics.playError(shown: shown, now: decision.error) }
+        }
     }
     /// The decision is saved: the card leaves now, or once its sheet has closed.
     private func complete() {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { kept } from "../../lib/keptPage.svelte";
   import LinkedText from "../LinkedText.svelte";
   import { shownReadError } from "../../lib/connectionSign";
   import { createQuery } from "@tanstack/svelte-query";
@@ -19,6 +20,7 @@
   import { settingsHref } from "../../lib/settings/address";
   import { launchModelParts } from "../../lib/settings/launchModel";
   import { labelize, workerTypeName } from "../../lib/ui";
+  import { wideLayout } from "../../lib/stage/frame.svelte";
 
   /* Workers: one row per Worker type with its stage count and model. A Worker type's page
      holds its model beside the title, the path of its stages with one open stage, and the
@@ -59,11 +61,10 @@
       || workers.data?.workers.find((item) => item.worker_type === detail)?.label
       || labelize(detail));
   });
-  let skillOpen = $state(false);
-  $effect.pre(() => { void detail; skillOpen = false; });
+  const skillOpen = kept("skill-open", false);
   // The text stays while its row closes.
   let skillShown = $state(false);
-  $effect.pre(() => { if (skillOpen) skillShown = true; });
+  $effect.pre(() => { if (skillOpen.value) skillShown = true; });
   let modelError = $state<string | null>(null);
 </script>
 
@@ -81,7 +82,7 @@
     <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading task types…" rows={8}>
       <label class="settings-search">
         <PageIcon name="search" />
-        <input type="search" aria-label="Find a task type or model" placeholder="Find a task type or model" autocomplete="off" bind:value={search} />
+        <input type="search" aria-label="Find a task type or model" placeholder={wideLayout.current ? "Find a task type or model" : "Find a type"} autocomplete="off" bind:value={search} />
       </label>
       <SettingsSection first>
         {#if shownReadError(manifests.error, manifests.data !== undefined)}
@@ -113,10 +114,10 @@
             <SettingsSection>
               <SettingsRow label="Generated specialist skill">
                 {#snippet control()}
-                  <Button variant="ghost" aria-expanded={skillOpen} aria-controls="worker-settings-skill" onclick={() => (skillOpen = !skillOpen)}>{skillOpen ? "Hide" : "Show"}</Button>
+                  <Button variant="ghost" aria-expanded={skillOpen.value} aria-controls="worker-settings-skill" onclick={() => (skillOpen.value = !skillOpen.value)}>{skillOpen.value ? "Hide" : "Show"}</Button>
                 {/snippet}
               </SettingsRow>
-              <div class="worker-skill-fold" id="worker-settings-skill" inert={!skillOpen} use:fold={{ open: skillOpen, onclosed: () => { skillShown = false; } }}>
+              <div class="worker-skill-fold" id="worker-settings-skill" inert={!skillOpen.value} use:fold={{ open: skillOpen.value, onclosed: () => { skillShown = false; } }}>
                 <div>
                   {#if skillShown}
                     <div class="worker-skill-text worker-type-text" data-worker-skill>

@@ -2,10 +2,12 @@ import {
   api,
   decide,
   bindConversation,
+  captureSuccess,
   connectedMessage,
   expect,
   openReviewPass,
   proposeAsWorker,
+  settleAnimations,
   test,
   ticketPrincipal,
   WAIT_MS,
@@ -86,5 +88,49 @@ test('test_review_scroll_past_card_end_moves_nothing_above_it', async ({ signalS
     expect(result.end).toBeGreaterThan(0);
     expect(result.own).toBeGreaterThanOrEqual(result.end - 1);
     expect(result.moved, 'no box above the card scroll area has a scroll position').toEqual([]);
+    if (!desktopWindow) continue;
+
+    // Risk: something in the background moves the text that the owner reads. Each step starts where
+    // the last paragraph stands, and only the owner's press changes the place.
+    const front = page.locator('[data-deck-item]:not([data-deck-leaving])');
+    const versions = front.locator('[data-review-item-type="proposal"]');
+    const lastWords = versions.first().getByText('Paragraph 30 of');
+    const place = async () => (await lastWords.boundingBox())!.y;
+    const note = versions.first().locator('[data-review-revision-input]');
+    await note.fill('Half a note');
+    const before = await place();
+    // HTML that scrolls by itself, in the version that comes in below.
+    const moves = `/files/tickets/${id}/filed/moves/moves.html`;
+    const moving = Buffer.from('<p id="start">Start</p><div style="height:300px"></div>'
+      + '<script>let runs = 0; setInterval(() => { document.querySelector("#start").scrollIntoView(); if (++runs === 5) console.log("Tried often"); }, 100)</script>');
+    await page.route(`**${moves}*`, (route) => route.fulfill({ json: { size: moving.length, base64: moving.toString('base64'), version: '1' } }));
+    // A look inside the frame counts as a press there, and then the HTML can scroll. So it says itself that it tried.
+    const tried = page.waitForEvent('console', { predicate: (line) => line.text() === 'Tried often', timeout: WAIT_MS });
+    await proposeAsWorker(server, id, `![Moves](${moves})\n\n${LONG_PROPOSAL}`);
+    await expect(versions).toHaveCount(2);
+    await expect(versions.last().getByRole('heading', { name: 'New version' })).toBeAttached();
+    await tried;
+    expect(await place(), 'a new version and its HTML leave the old text in place').toBeCloseTo(before, 0);
+    await expect(note).toHaveValue('Half a note');
+    // The keys decide nothing on an old version.
+    await note.press('ControlOrMeta+Enter');
+    await expect(versions).toHaveCount(2);
+
+    await versions.first().getByRole('button', { name: 'Go to the new version' }).click();
+    await expect(versions).toHaveCount(1);
+    await expect(note).toHaveValue('Half a note');
+    await expect(versions.getByText('Paragraph 1 of')).toBeAttached();
+
+    await lastWords.scrollIntoViewIfNeeded();
+    await settleAnimations(page);
+    const beforeEnd = await place();
+    const { stage, stage_reviewers } = await api.get(server, `/api/tickets?id=${id}&detail=full`);
+    await api.patch(server, `/api/tickets/${id}`, {
+      stage_reviewers: { ...stage_reviewers, [stage]: { kind: 'chief', id: 'chief' } }, expected_stage_reviewers: stage_reviewers,
+    });
+    await expect(versions.locator('[data-review-ended]')).toHaveText('The Boss reviews this now.');
+    expect(await place(), 'a card that another Reviewer gets stays').toBeCloseTo(beforeEnd, 0);
+    // A picture counts as a press in the frame for about 5 s, and then the HTML can scroll. So it comes last.
+    await captureSuccess(page, 'review-ended-card-stays.png');
   }
 });

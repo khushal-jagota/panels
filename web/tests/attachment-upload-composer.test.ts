@@ -1,4 +1,4 @@
-import { closeDatabases, refuseDatabase, tabStorage } from "./support/tabStorage";
+import { closeDatabases, refuseDatabase, refuseFiles, tabStorage } from "./support/tabStorage";
 import { queuedMessageLabel } from "../src/lib/conversation/heldPrompts";
 import { recordedContent } from "../src/lib/conversation/sentMessages/parts";
 import { describe, expect, it, vi } from "vitest";
@@ -82,7 +82,7 @@ describe("video attachment send intent", () => {
     let attempts = 0;
     const adapter: AttachmentUploadAdapter = {
       reserve: vi.fn(async () => status(`upload-${++attempts}`)),
-      transfer: vi.fn(async (_id, _file, _signal, progress) => {progress(100); if (attempts === 1) return transfer.promise; return status("upload-2");}),
+      transfer: vi.fn(async (_id, _file, _signal, progress) => {progress(100); if (attempts === 1) return transfer.promise; return {...status("upload-2"), notice: "ffmpeg is missing"};}),
       status: vi.fn(async () => status()), copy: vi.fn(), cancel: vi.fn(async () => undefined)
     };
     const ledger = new SentMessageLedger("retry", null, adapter);
@@ -103,6 +103,7 @@ describe("video attachment send intent", () => {
       await vi.waitFor(() => expect(sent).toEqual(["first"]));
       // The whole file went again under a new reservation, and the dropped one was let go.
       expect(adapter.transfer).toHaveBeenCalledTimes(2);
+      expect(attachment.notice).toBe("ffmpeg is missing");
       expect(adapter.cancel).toHaveBeenCalledWith("upload-1");
     } finally { vi.useRealTimers(); }
   });
@@ -217,7 +218,7 @@ describe("video attachment send intent", () => {
 });
 // Generic tokens must survive the same ready-reference reload boundary as video did.
 it("accepts arbitrary and empty files under one cap, and restores ready refs without file bytes", async () => {
-  const transfers = new AttachmentTransfers({ reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(async () => ({ ...status("binary-token"), filename: "archive.bin", byte_count: 24 * 1024 * 1024, received_bytes: 24 * 1024 * 1024, media_type: "application/octet-stream" })), copy: vi.fn(), cancel: vi.fn() }, () => {});
+  const transfers = new AttachmentTransfers({ reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(async () => ({ ...status("binary-token"), filename: "archive.bin", notice: "ffmpeg is missing", byte_count: 24 * 1024 * 1024, received_bytes: 24 * 1024 * 1024, media_type: "application/octet-stream" })), copy: vi.fn(), cancel: vi.fn() }, () => {});
   const empty = transfers.create({ name: "empty.unknown", size: 0, type: "" } as File, 1, destination);
   expect(empty.byteCount).toBe(0);
   const selected = transfers.create({ name: "archive.bin", size: 24 * 1024 * 1024, type: "application/octet-stream" } as File, 2, destination);
@@ -228,7 +229,7 @@ it("accepts arbitrary and empty files under one cap, and restores ready refs wit
   const [restored] = restoredPendingUploads(pieces, destination);
   expect(restored.phase).toBe("validating"); expect(restored.file).toBeUndefined();
   await transfers.validate(restored);
-  expect(restored.fileName).toBe("archive.bin"); expect(restored.byteCount).toBe(24 * 1024 * 1024);
+  expect(restored.notice).toBe("ffmpeg is missing"); expect(restored.fileName).toBe("archive.bin"); expect(restored.byteCount).toBe(24 * 1024 * 1024);
   expect(pendingUploadsAsPieces([restored])).toEqual(pieces);
 });
 
@@ -316,7 +317,7 @@ it("does not race a live validating PUT with a status GET, and deduplicates resu
 
 // Existing reload cases serialize token metadata only. This case proves that the actual
 // local File and an explicitly refused reservation return to the upload owner together.
-it("restores File bytes after screen replacement and resumes only proven refused reservations", async () => {
+it("restores File bytes and photos after screen replacement and resumes only proven refused reservations", async () => {
   const { flushFiles, restoreFiles } = await import("../src/lib/outbox/files");
   const { recallDraftUploads, rememberDraftUploads } = await import("../src/lib/conversation/attachmentUploads/localSends");
   tabStorage();
@@ -369,6 +370,44 @@ it("restores File bytes after screen replacement and resumes only proven refused
   expect(adapter.transfer).toHaveBeenLastCalledWith("reserved-before-update", expect.any(File), expect.any(AbortSignal), expect.any(Function));
   owner.dispose();
   vi.unstubAllGlobals();
+
+  // Message and note boxes show their photos again, also when the browser refuses to store a File.
+  vi.resetModules();
+  tabStorage();
+  const allow = refuseFiles();
+  try {
+    const adapter: AttachmentUploadAdapter = { reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(), copy: vi.fn(), cancel: vi.fn() };
+    const boxes = ["owner:chief", "proposal:t_video:note"];
+    const before = await import("../src/lib/conversation/attachmentUploads/uploads");
+    const transfers = new before.AttachmentTransfers(adapter, () => undefined);
+    for (const [index, box] of boxes.entries())
+      before.publishAttachmentDraft(box, [transfers.create(new File([`photo ${index}`], "photo.jpg", { type: "image/jpeg" }), 1, destination),
+        // Edit makes a server copy of a sent photo. It has no file in this browser.
+        { id: 2, fileKey: `copy ${index}`, fileName: "sent.jpg", byteCount: 5, mediaType: "image/jpeg", destination,
+          uploadId: `copy-${index}`, phase: "ready", receivedBytes: 5, previewUrl: "/sent/photo" }]);
+    await (await import("../src/lib/outbox/files")).flushFiles();
+    await (await import("../src/lib/outbox/drafts")).flushDrafts();
+    transfers.dispose();
+    window.dispatchEvent(new Event("pagehide"));
+
+    vi.resetModules();
+    const files = await import("../src/lib/outbox/files");
+    const { openDraft } = await import("../src/lib/outbox/drafts");
+    const { openAttachmentDraft } = await import("../src/lib/conversation/attachmentUploads/uploads");
+    // A note box opens before the saved files are read.
+    openAttachmentDraft(boxes[1]!);
+    await files.restoreFiles([]);
+    await openDraft(boxes[0]!);
+    for (const [index, box] of boxes.entries()) {
+      const [photo, copy] = openAttachmentDraft(box);
+      expect(copy!.previewUrl).toBe("/sent/photo");
+      expect(await (await fetch(photo!.previewUrl!)).text()).toBe(`photo ${index}`);
+      expect(photo!.file).toMatchObject({ name: "photo.jpg", type: "image/jpeg" });
+      const inAnotherTab = { ...photo!, file: undefined };
+      await files.recoverUpload(inAnotherTab);
+      expect(inAnotherTab.file).toBeInstanceOf(File);
+    }
+  } finally { allow(); }
 });
 
 // An update replaces the page, so a file whose only bytes are here must be saved first. A saved
@@ -395,6 +434,14 @@ it("holds an update only while a file still needs a save that fails", async () =
   await expect(flushFiles()).rejects.toThrow("refused");
   transfers.remove(removed);
   await expect(flushFiles()).resolves.toBeUndefined();
+  allow();
+  // Full storage would refuse the bytes too, so a large file is not read into memory.
+  allow = refuseFiles("QuotaExceededError");
+  const large = new File(["four"], "large.mp4", { type: "video/mp4" });
+  const read = vi.spyOn(large, "arrayBuffer");
+  transfers.create(large, 4, destination);
+  await expect(flushFiles()).rejects.toThrow("File refused");
+  expect(read).not.toHaveBeenCalled();
   allow();
 });
 

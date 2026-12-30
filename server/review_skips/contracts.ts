@@ -40,4 +40,14 @@ export interface ReviewPlace {
   placed_at_ms: number;
 }
 
+/** The one card for all claims that the memory found and that the User did not judge. */
+export interface WaitingClaimsCard {
+  claims: number;
+  /** The number of the newest one. A skip names it. */
+  newest: number;
+  /** Unix seconds. */
+  waiting_since: number;
+  skipped: boolean;
+}
+
 export { REVIEW_SKIP_LIMIT } from '../shared/limits.ts';

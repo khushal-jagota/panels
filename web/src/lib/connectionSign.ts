@@ -1,5 +1,6 @@
 import { readable, type Readable } from "svelte/store";
 import { connectionStatus, type ConnectionStatus } from "./liveSocket";
+import { startedFromSaved } from "./phone/savedStart";
 import { errorCode } from "./ui";
 
 export const CONNECTION_SIGN_DELAY_MS = 5_000;
@@ -13,10 +14,11 @@ function isDown(status: ConnectionStatus): status is "unreachable" | "offline" {
   return status === "unreachable" || status === "offline";
 }
 
-let latest: ConnectionStatus = "connecting";
-let shown: ShownConnection = "connected";
+// A start from the saved copy knows that the server did not answer.
+let shown: ShownConnection = !startedFromSaved ? "connected" : navigator.onLine === false ? "offline" : "unreachable";
+let latest: ConnectionStatus = startedFromSaved ? shown : "connecting";
 let timer: ReturnType<typeof setTimeout> | undefined;
-let outage = 0;
+let outage = startedFromSaved ? 1 : 0;
 const shownListeners = new Set<(value: ShownConnection) => void>();
 
 function publish(next: ShownConnection): void {
@@ -27,6 +29,7 @@ function publish(next: ShownConnection): void {
 }
 
 connectionStatus.subscribe(status => {
+  if (status === "connecting" && startedFromSaved) return;
   const wasDown = isDown(latest);
   latest = status;
   if (!isDown(status)) {

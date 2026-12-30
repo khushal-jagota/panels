@@ -36,7 +36,6 @@ async function fixture() {
     home_url: 'https://home.example',
     root: join(home, 'executor'),
     home,
-    node_executable: process.execPath,
     isolated_providers: true,
   };
   const controller = new AbortController(),
@@ -113,6 +112,16 @@ test('namespace preflight preserves foreign state and successful join waits for 
     );
     expect(await readFile(value.unit, 'utf8')).toBe('foreign unit');
     await rm(value.unit);
+    const earlier = join(
+      value.request.home,
+      '.config/systemd/user/panels-executor-typescript.service',
+    );
+    await writeFile(earlier, 'existing');
+    await expect(install_linux_executor(value.request, value.execution)).rejects.toThrow(
+      'service already exists',
+    );
+    expect(await readFile(earlier, 'utf8')).toBe('existing');
+    await rm(earlier);
     await install_linux_executor(value.request, value.execution, {
       PLAN_DB_PATH: '/foreign/db',
       HOME: value.request.home,

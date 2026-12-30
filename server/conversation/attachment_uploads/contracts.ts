@@ -25,6 +25,8 @@ export interface AttachmentUploadStatus {
   media_type: string | null;
   expires_at: number;
   error: string | null;
+  /** Why a ready video is only a plain file, and what the person can do. */
+  notice: string | null;
 }
 export interface CheckedAttachmentUpload {
   readonly upload_id: string;

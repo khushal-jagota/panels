@@ -1,22 +1,27 @@
 <script lang="ts">
   /** The buttons of a Manager on its page: our typical buttons, or HTML that draws them. The HTML
    *  only names a saved action. Panels asks, does the press and says what it did. */
-  import { getContext, onDestroy } from "svelte";
+  import { getContext, onDestroy, type Snippet } from "svelte";
   import type { VirtualElement } from "@floating-ui/dom";
   import type { PageAction, PressAnswer } from "../../../../server/shared/pages";
   import { DONE_MS, FIRST_HEIGHT } from "../../lib/actionButtons/configuration";
   import { BUTTON_HOLDER, type ButtonHolder } from "../../lib/actionButtons/holder";
-  import { PlannerFetchError } from "../../lib/api";
+  import { serverRefused } from "../../lib/api";
   import { randomClientId } from "../../lib/clientIdentity";
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../../lib/connectionSign";
   import { mutateJson } from "../../lib/mutate";
-  import { pressedAction } from "../../lib/proposalCard/frame";
+  import { pressedAction, type FrameAct } from "../../lib/proposalCard/frame";
   import Button from "../Button.svelte";
   import SealedFrame from "../proposalCard/SealedFrame.svelte";
   import "../proposalCard/card.css";
   import ActionBox, { type OpenAction } from "./ActionBox.svelte";
 
-  let { actions, file }: { actions: readonly PageAction[]; file?: string } = $props();
+  let { actions, file, frame }: {
+    actions: readonly PageAction[];
+    file?: string;
+    /** A larger page that holds the buttons. It says what was pressed. */
+    frame?: Snippet<[(press: FrameAct, trigger: VirtualElement) => void]>;
+  } = $props();
   const holder = getContext<ButtonHolder | undefined>(BUTTON_HOLDER);
 
   let open = $state.raw<OpenAction | null>(null);
@@ -26,14 +31,18 @@
   onDestroy(() => clearTimeout(forgetting));
 
   /** `sure` is false when a page can have pressed with a focus that it moved. Then Panels asks first. */
-  function press(action: PageAction, trigger: Element | VirtualElement, sure: boolean): void {
+  function press(action: PageAction, trigger: Element | VirtualElement, sure: boolean, closed = false): void {
     // The second of two quick presses finds the first one running, done or asking.
     if (!holder?.pressable || running || done?.action === action || open?.action === action) return;
     clearTimeout(forgetting);
     done = null;
-    const next: OpenAction = { action, trigger, press_id: randomClientId(), sure, state: "asks" };
+    const next: OpenAction = { action, trigger, press_id: randomClientId(), sure, closed, state: "asks" };
     if (action.ask !== undefined || action.confirm !== undefined || !sure) open = next;
     else void run(next, "");
+  }
+  function onact(pressed: FrameAct, trigger: VirtualElement): void {
+    const action = pressedAction(actions, pressed);
+    if (action) press(action, trigger, pressed.direct, pressed.closed);
   }
   async function run(pressed: OpenAction, answer: string): Promise<void> {
     if (!holder || running) return;
@@ -45,19 +54,19 @@
     try {
       await reachPanels(NOT_DONE_UNREACHABLE);
       const said = await mutateJson<PressAnswer>(`${holder.path}/buttons/${encodeURIComponent(action.name)}/press`,
-        { method: "POST", body: { press_id: pressed.press_id, answer } });
+        { method: "POST", body: { press_id: pressed.press_id, answer, action } });
       done = { action, answer: said };
       if (open && trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
-      open = drawn && !said.opens_chat ? { ...pressed, state: "done", answer: said } : null;
-      if (said.opens_chat) holder.openChat();
+      open = drawn && !(said.opens_chat && holder.openChat) ? { ...pressed, state: "done", answer: said } : null;
+      if (said.opens_chat) holder.openChat?.();
       forgetting = setTimeout(() => {
         if (open?.state === "done") open = null;
         done = null;
       }, DONE_MS);
     } catch (error) {
-      // The server keeps its answer to a press_id. Only a press whose answer was lost asks for it again.
-      const lost = error instanceof PlannerFetchError && ["timeout", "network"].includes(error.code);
-      open = { ...pressed, press_id: lost ? pressed.press_id : randomClientId(), state: "failed", error, said: answer };
+      // The server keeps its answer to a press_id. A press whose answer was lost asks for it again,
+      // also if a proxy answered while the server restarted.
+      open = { ...pressed, press_id: serverRefused(error) ? randomClientId() : pressed.press_id, state: "failed", error, said: answer };
     } finally {
       running = null;
     }
@@ -78,10 +87,10 @@
   </div>
 {/snippet}
 
-{#if file}
+{#if frame}{@render frame(onact)}
+{:else if file}
   <div class="sp-card own" data-own-buttons inert={!holder?.pressable}>
-    {#key file}<SealedFrame id={file} title="Buttons" part scrolls firstHeight={FIRST_HEIGHT} instead={typical}
-      onact={(pressed, trigger) => { const action = pressedAction(actions, pressed); if (action) press(action, trigger, pressed.direct); }} />{/key}
+    {#key file}<SealedFrame id={file} title="Buttons" part scrolls firstHeight={FIRST_HEIGHT} instead={typical} {onact} />{/key}
   </div>
 {:else}{@render typical()}{/if}
 {#if open}
@@ -101,4 +110,5 @@
   .own { display:block; }
   .own[inert] { opacity:.5; }
   .own :global(.sp-html[data-part]) { max-width:none; }
+  @media (pointer:coarse) { .row :global(.action-button) { height:var(--button-main-height); padding-inline:16px; } }
 </style>

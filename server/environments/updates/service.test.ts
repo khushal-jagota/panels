@@ -1,17 +1,23 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { Database } from '../../core/database/contracts.ts';
+import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { FileUpdateAttemptStore } from './attempts.ts';
+import { SUPPORTED_UPDATE_SCHEMA_FLOOR } from './configuration.ts';
+import { UpdateProviderUnavailable } from './contracts.ts';
 import type { MachineUpdateState, PublishedUpdate } from './contracts.ts';
 import { GitHubUpdateProvider } from './provider.ts';
-import { UpdateService } from './service.ts';
+import { RESTARTED_DETAIL, UpdateService, staged_app_path } from './service.ts';
+import { create_release_staging } from './staging.ts';
 import { UntrustedRelease } from '../release/source.ts';
 import { press_deadline_seconds } from './logic/install_deadline.ts';
 import { attempt_body } from './routes.ts';
+import { release_page_view } from './release_page.ts';
 import { WriteAdmission, with_installer_lock } from '../write_admission.ts';
 
 test('a newer offer retains machine failure and recomputes interruption at the press', async () => {
@@ -52,17 +58,32 @@ test('a newer offer retains machine failure and recomputes interruption at the p
   const provider = new GitHubUpdateProvider('owner/repo', null);
   const available = vi
     .spyOn(provider, 'available')
-    .mockRejectedValueOnce(new Error('catalog unavailable'))
+    .mockRejectedValueOnce(new UpdateProviderUnavailable('catalog unavailable'))
     .mockRejectedValueOnce(new UntrustedRelease('The release failed its trust check.'))
     .mockResolvedValue(null);
   const admission = new WriteAdmission(join(root, 'barrier'));
+  const emit = vi.fn();
+  const prepare = vi.fn(() => []);
+  const stage = vi.fn().mockResolvedValue(root);
+  const first_snapshot = join(root, '.backup-staged-first');
+  const stage_snapshot = vi.fn(async () => {
+    mkdirSync(first_snapshot);
+    return first_snapshot;
+  });
   const service = new UpdateService({
     write_admission: admission,
     provider,
     now: () => now,
     attempts,
     runtime: {
-      database: { read: () => HOME_MACHINE_ID } as unknown as Database,
+      database: {
+        read: (work: (sql: unknown) => unknown) =>
+          work({
+            get: (sql: string) =>
+              sql.includes('is_home=1') ? { machine_id: HOME_MACHINE_ID } : undefined,
+          }),
+        write: () => {},
+      } as unknown as Database,
       conversation: () =>
         ({
           write_admission: admission,
@@ -71,19 +92,20 @@ test('a newer offer retains machine failure and recomputes interruption at the p
         }) as unknown as ConversationSystem,
       assert_database_owned: () => {},
     },
-    changes: { emit: () => {} },
+    changes: { emit },
     current_root: root,
     database: join(root, 'db'),
     backup_directory: root,
     current_app_sha: 'a'.repeat(40),
     health_url: '',
     service_unit: '',
-    staging: { stage: async () => root },
+    staging: { stage },
     installer: {
       node_schema_steps_pending: () => false,
-      stage_snapshot: async () => join(root, '.backup-staged-unused'),
-      prepare: () => [],
+      stage_snapshot,
+      prepare,
       launch: async () => {},
+      has_ended: async () => false,
     },
     machine_updates: {
       machine_states: (offer) => [
@@ -118,7 +140,8 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       allowed_actions: [],
     });
     await expect(service.prefetch()).rejects.toThrow('catalog unavailable');
-    expect(service.status()).toMatchObject({ state: 'check_unavailable', detail: null });
+    // Risk: one missed answer of GitHub shows as a problem, or a lasting one never shows.
+    expect(service.status()).toMatchObject({ state: 'not_checked', detail: null });
     now += 899;
     service.status();
     await Promise.resolve();
@@ -146,6 +169,44 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     read.mockRestore();
     await service.prefetch();
     expect(service.status().state).toBe('up_to_date');
+    available.mockRejectedValue(new UpdateProviderUnavailable('GitHub refused'));
+    for (const [seconds, state] of [
+      [0, 'up_to_date'],
+      [3 * 60 * 60 - 1, 'up_to_date'],
+      [1, 'check_unavailable'],
+    ] as const) {
+      now += seconds;
+      await expect(service.prefetch()).rejects.toThrow('GitHub refused');
+      expect(service.status().state).toBe(state);
+    }
+    // Risk: the offer stays after staging deleted its files for a newer release that fails.
+    const waiting = {
+      ...release,
+      manifest: {
+        ...release.manifest,
+        runtime_contract: {} as PublishedUpdate['manifest']['runtime_contract'],
+      },
+    };
+    writeFileSync(join(root, 'db'), '');
+    available.mockResolvedValue(waiting);
+    await service.prefetch();
+    expect(service.status().available?.manifest.app_sha).toBe('b'.repeat(40));
+    await vi.waitFor(() => expect(existsSync(first_snapshot)).toBe(true));
+    available.mockResolvedValue({
+      ...waiting,
+      manifest: { ...waiting.manifest, app_sha: 'f'.repeat(40) },
+    });
+    emit.mockClear();
+    stage.mockImplementationOnce(async () => {
+      expect(service.status().available).toBeNull();
+      expect(emit).toHaveBeenCalledOnce();
+      throw new UpdateProviderUnavailable('download failed');
+    });
+    await expect(service.prefetch()).rejects.toThrow('download failed');
+    expect(service.status()).toMatchObject({ state: 'up_to_date', available: null });
+    await vi.waitFor(() => expect(existsSync(first_snapshot)).toBe(false));
+    available.mockResolvedValue(null);
+    await service.prefetch();
     vi.spyOn(service, 'ready_release').mockReturnValue(release);
     const offered = service.status();
     expect(offered).toMatchObject({
@@ -179,10 +240,14 @@ test('a newer offer retains machine failure and recomputes interruption at the p
     // Risk: the take-over names the wrong step or counts from the wrong time.
     expect(attempt_body(pressed)).toMatchObject({ started_at: pressed.created_at, step: 'backup' });
     const installing = { ...pressed, state: 'installing' as const };
-    expect(attempt_body(installing).step).toBe('pausing');
+    expect(attempt_body(installing).step).toBe('starting');
     const stopped = {
       ...installing,
-      steps: { ...pressed.steps, service_stopped: pressed.created_at },
+      steps: {
+        ...pressed.steps,
+        installer_started: pressed.created_at,
+        service_stopped: pressed.created_at,
+      },
     };
     expect(attempt_body(stopped).step).toBe('restarting');
     expect(attempt_body({ ...stopped, state: 'done' }).step).toBeNull();
@@ -217,7 +282,162 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       device_id: 'owner-browser',
       version: 'web',
     });
+
+    // Risk: a press while GitHub answers loses its files, because the real staging deletes every
+    // other release than the one that it gets.
+    attempts.change(retried.attempt_id, new Set(['preparing']), (current) => ({
+      ...current,
+      state: 'failed',
+    }));
+    admission.reopen('update');
+    vi.mocked(service.ready_release).mockRestore();
+    const files = staged_app_path(root, 'b'.repeat(40));
+    stage.mockImplementationOnce(async () => {
+      mkdirSync(files);
+      return files;
+    });
+    // The saved attempt is read back, so its release needs a full runtime contract.
+    const pressed_release = {
+      ...release,
+      schema_floor: SUPPORTED_UPDATE_SCHEMA_FLOOR,
+      manifest: {
+        ...release.manifest,
+        runtime_contract: {
+          version: 2 as const,
+          system: 'linux' as const,
+          architecture: 'x86_64' as const,
+          node_major: 22,
+          minimum_node_version: '22.18.0',
+          inventory_sha256: 'c'.repeat(64),
+          platforms: [],
+          cpu_features: [],
+          external_libraries: [],
+          external_executables: [],
+        },
+      },
+    } as unknown as PublishedUpdate;
+    available.mockResolvedValue(pressed_release);
+    await service.prefetch();
+    const real = create_release_staging(
+      new ChildProcesses(),
+      new AbortController().signal,
+      async () => {},
+    );
+    stage.mockImplementation(real.stage);
+    vi.spyOn(provider, 'download_artifact').mockRejectedValue(new Error('no download'));
+    let answer!: (release: PublishedUpdate) => void;
+    available.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const check = service.prefetch().catch(() => {});
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    const second = service.install('b'.repeat(40), browser);
+    answer({
+      ...pressed_release,
+      manifest: { ...pressed_release.manifest, app_sha: 'f'.repeat(40) },
+    });
+    await check;
+    expect(existsSync(files)).toBe(true);
+    expect(attempts.read()).toMatchObject({ attempt_id: second.attempt_id, state: 'preparing' });
+    expect(admission.admits('send')).toBe(true);
+    await service.stop({ deadline: performance.now() + 30_000 });
+    service.start();
+    expect(attempts.read()).toMatchObject({ state: 'failed', detail: RESTARTED_DETAIL });
+    expect(admission.admits('send')).toBe(true);
+
+    // Risk: the old app stops although the memory has no programs for the new one, a press holds
+    // back messages for a whole download, or choices that nobody can read count as "off".
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
+    const whole = Buffer.from('programs');
+    let answers = Promise.withResolvers<Response>();
+    const fetch = vi.fn(() => answers.promise);
+    vi.stubGlobal('fetch', fetch);
+    mkdirSync(join(files, 'server/memory'), { recursive: true });
+    const system = `${process.platform}-${process.arch}`;
+    const sha256 = createHash('sha256').update(whole).digest('hex');
+    const programs = {
+      address: 'https://files.test',
+      files: { [system]: { name: 'programs', sha256, bytes: whole.length } },
+    };
+    writeFileSync(
+      join(files, 'server/memory/release.json'),
+      JSON.stringify({ programs, gbrain: { version: 'new' } }),
+    );
+    mkdirSync(join(root, 'memory'));
+    const choose = (choices: string) => writeFileSync(join(root, 'memory/choices.json'), choices);
+    const refuses = (words: string | RegExp) => {
+      expect(() => service.retry(second.attempt_id, browser)).toThrow(words);
+      expect(admission.writes_admitted).toBe(true);
+      expect(attempts.read()).toMatchObject({ attempt_id: second.attempt_id, state: 'failed' });
+    };
+    /** The next answers of the public address, and the end of this download. */
+    const answer_with = async (settle: (one: typeof answers) => void) => {
+      settle(answers);
+      const { work } = service as unknown as { work: Set<Promise<void>> };
+      await Promise.all(work);
+      answers = Promise.withResolvers();
+    };
+    choose('{');
+    refuses('nothing changed');
+    choose('{"enabled":true}');
+    available.mockResolvedValue(pressed_release);
+    await service.prefetch();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    refuses(/still downloading.*changed. Update again/);
+    refuses('still downloading');
+    await answer_with((one) => one.reject(new TypeError('fetch failed')));
+    for (const wait of [60, 120, 240]) {
+      fetch.mockClear();
+      now += wait - 1;
+      await service.prefetch();
+      expect(fetch).not.toHaveBeenCalled();
+      now += 1;
+      await service.prefetch();
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      await answer_with((one) => one.reject(new TypeError('fetch failed')));
+    }
+    // A press does not wait for the next try. After a damaged file only a press tries again.
+    refuses('The last try failed');
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await answer_with((one) => one.resolve(new Response('Programs')));
+    now += 24 * 60 * 60;
+    await service.prefetch();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    refuses(/damaged.*downloads it again/);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    await answer_with((one) => one.resolve(new Response(whole)));
+    await service.prefetch();
+    const { incarnation, launch_installer } = service as unknown as {
+      incarnation: number;
+      launch_installer(incarnation: number): Promise<void>;
+    };
+    const third = service.retry(second.attempt_id, browser);
+    writeFileSync(join(root, 'memory/packed-programs', `${sha256}.tar.zst`), 'Programs');
+    await launch_installer.call(service, incarnation);
+    expect(attempts.read()).toMatchObject({
+      attempt_id: third.attempt_id,
+      state: 'failed',
+      detail: expect.stringMatching(/^The programs that the memory needs.*nothing changed/),
+    });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(prepare).not.toHaveBeenCalled();
+    // Risk: the card of the release comes back after a restart, or a new update keeps the old mark.
+    const page = { release: '2', line: 'Calmer reviews.' };
+    const waits = (app_sha = third.to_sha) =>
+      release_page_view(page, new FileUpdateAttemptStore(attempts.path, () => {}).read(), app_sha)!
+        .waits;
+    expect(() => service.release_page_seen(third.attempt_id)).toThrow();
+    expect(waits()).toBe(false);
+    attempts.change(third.attempt_id, new Set(['failed']), (current) => ({
+      ...current,
+      state: 'done',
+    }));
+    expect([waits(), waits('f'.repeat(40))]).toEqual([true, false]);
+    service.release_page_seen(third.attempt_id);
+    expect(waits()).toBe(false);
+    attempts.create({ ...third, attempt_id: 'next', state: 'done' });
+    expect(waits()).toBe(true);
   } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     await service.stop({ deadline: performance.now() + 30_000 });
     rmSync(root, { recursive: true, force: true });
   }

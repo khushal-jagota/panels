@@ -57,6 +57,7 @@ function wire_path(scope: SyncedFileScope, relative_path: string): string {
 /** The Boss has no synced folder. Its lock is all that an arrival needs here. */
 export const CHIEF_OWNER = 'chief';
 export interface ArtifactSyncOptions {
+  readonly staff_command?: boolean;
   readonly scope: SyncedFileScope;
   readonly store: Pick<
     OutboxStore,
@@ -318,6 +319,7 @@ export class MachineArtifactSync {
   ): Promise<void> {
     const { store, transfer, files } = this.options;
     const held = await bring_ticket_files({
+      staff_command: this.options.staff_command,
       ticket_id,
       folder,
       files,
@@ -633,6 +635,9 @@ export class MachineArtifactSync {
       ...unsent,
     ]);
     return settled;
+  }
+  sending(): boolean {
+    return this.passes.size > 0;
   }
   stop(options: StopOptions): Promise<void> {
     this.closed = true;

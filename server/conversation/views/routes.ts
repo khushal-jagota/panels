@@ -7,13 +7,17 @@ import { HttpError } from '../../core/http/errors.ts';
 import type { LiveFrame } from '../../live_updates/contracts.ts';
 import { pump_frames } from '../../live_updates/frames.ts';
 import { readSync } from 'node:fs';
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { integerQuery, QueryIntegerError } from '../../list_reads/http.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
-import { resolve_linked_media } from './linked_media.ts';
+import type { ClientIdentity } from '../../client_versions/contracts.ts';
+import { declared_client } from '../../client_versions/identity.ts';
+import { gets_page_links, pages_as_file_links } from '../../ios_compatibility/message_pages.ts';
+import { linked_files, resolve_linked_media } from './linked_media.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
+import type { KeptMessagePages } from '../message_pages/kept.ts';
 import type { ConversationViewLiveOutput } from './live_output.ts';
 import { SUBSCRIBER_BYTE_LIMIT, SUBSCRIBER_CHANGE_LIMIT } from './configuration.ts';
 import { current_attention } from '../publication/attention.ts';
@@ -40,28 +44,33 @@ import type {
   ViewTailDelta,
 } from './contracts.ts';
 import { Selection, message_sequence } from './data/selection.ts';
-import { belongs as in_scope, changes_lens, type Segment } from './logic/layout.ts';
-import { read_status } from './status.ts';
+import { belongs as in_scope, changes_lens } from './logic/layout.ts';
+import { live_output_facts, read_status } from './status.ts';
+import { read_answer } from '../../database_readers/index.ts';
+import type { PageAnswer } from './opening.ts';
 import {
   ViewBodyChanged,
   ViewBodyRequestInvalid,
-  ViewPageStale,
+  _body,
+  _row_record,
   body_content,
   render_item,
   open_turn,
   encode_wire,
   iter_body_content,
   read_body_chunk,
-  read_page,
 } from './data/storage.ts';
 export interface ConversationViewRuntime {
   readonly message_files: ConversationMessageFiles;
+  readonly message_pages: KeptMessagePages;
   readonly database: Database;
   readonly readers?: AreaServices['readers'];
   readonly store: ConversationRecordStore;
   readonly live_tail: ConversationViewLiveOutput;
   readonly sse_heartbeat_ms: number;
   runtime_facts(conversation_id: string): Promise<{ running: boolean | null }>;
+  /** Who reads this view. */
+  readonly client?: ClientIdentity | null;
 }
 class HttpFailure extends Error {
   readonly status: number;
@@ -230,6 +239,31 @@ function number(raw: string | undefined, fallback?: number, nonnegative = false)
   return value;
 }
 
+async function finish_items(
+  runtime: ConversationViewRuntime,
+  conversation_id: string,
+  items: ConversationViewItem[],
+): Promise<void> {
+  if (runtime.database.read((sql) => gets_page_links(sql, runtime.client)))
+    for (const item of items) {
+      if (item.kind !== 'row' || item.row_kind !== 'agent_message') continue;
+      const { sequence } = item.order;
+      const value =
+        item.body.kind === 'inline'
+          ? item.body.value
+          : runtime.database.read((sql) =>
+              _body(sql, conversation_id, _row_record(sql, conversation_id, sequence)),
+            );
+      if (value.kind !== 'agent_message') continue;
+      const message = { conversation_id, sequence, pages: item.pages ?? [] };
+      const content = pages_as_file_links(message, value.content);
+      if (!content.some((piece, index) => piece !== value.content[index])) continue;
+      item.body = { kind: 'inline', value: { ...value, content } };
+      item.linked_media = linked_files(item.body.value);
+    }
+  await resolve_linked_media(runtime, items);
+}
+
 async function runtime_facts(runtime: ConversationViewRuntime, conversation_id: string) {
   const exists = runtime.database.read(
     (sql) =>
@@ -273,51 +307,24 @@ export function history_message_rows(
   }
   return messages;
 }
-function empty_page(conversation_id: string, lens: ConversationViewLens): ConversationViewPage {
-  return {
-    conversation_id,
-    protocol_version: VIEW_PROTOCOL_VERSION,
-    projection_version: VIEW_PROJECTION_VERSION,
-    lens,
-    scope: { kind: 'timeline', key: null },
-    items: [],
-    older: null,
-    newer: null,
-    body_bytes: 0,
-  };
-}
 export async function conversation_view_snapshot(
   runtime: ConversationViewRuntime,
   conversation_id: string,
   lens: ConversationViewLens,
   transcript: boolean,
-  newest?: Segment,
+  gone?: AbortSignal,
 ): Promise<ConversationViewSnapshot> {
-  const facts = await runtime_facts(runtime, conversation_id);
-  const snapshot = runtime.database.read((sql) => {
-    const view = new Selection(sql, conversation_id, undefined, newest);
-    const status = read_status(
-      sql,
-      conversation_id,
-      lens,
-      runtime.live_tail,
-      {
-        running: facts.running,
-        attention: current_attention(sql, [conversation_id]).get(conversation_id),
-      },
-      view,
-    );
-    const page = transcript
-      ? read_page(sql, conversation_id, lens, { stopped: status.stopped_without_ending }, view)
-      : empty_page(conversation_id, lens);
-    return {
-      page,
-      coverage: { through_sequence: view.latest },
-      status,
-      supported_lenses: [...CONVERSATION_VIEW_LENSES],
-    };
-  });
-  await resolve_linked_media(runtime, snapshot.page.items);
+  const { running } = await runtime_facts(runtime, conversation_id);
+  const live = live_output_facts(runtime.live_tail, conversation_id, lens);
+  const body = await read_answer(
+    runtime,
+    'conversation_opening',
+    { conversation_id, lens, transcript, running, live },
+    'conversation',
+    gone,
+  );
+  const snapshot = JSON.parse(body.toString()) as ConversationViewSnapshot;
+  await finish_items(runtime, conversation_id, snapshot.page.items);
   return snapshot;
 }
 export function conversation_view_changes(
@@ -439,7 +446,6 @@ export async function* conversation_view_frames(
   let previous: ConversationViewStatus | undefined;
   // One continuation per subscription. Never retain a database reader.
   let prior: ReturnType<typeof open_turn>;
-  let newest: Segment | undefined;
   const live = runtime.live_tail;
   const turn_key = runtime.database.read((sql) => {
     const dock = live.dock;
@@ -449,7 +455,7 @@ export async function* conversation_view_frames(
       undefined,
       dock?.id === conversation_id ? dock.turn : undefined,
     );
-    newest = view.newest();
+    const newest = view.newest();
     const turn = newest?.turn;
     live.dock =
       !transcript && newest && turn && !turn.ending_sequence
@@ -462,7 +468,11 @@ export async function* conversation_view_frames(
     transcript,
     turn_key,
   });
-  control.close = () => subscription.close();
+  const gone = new AbortController();
+  control.close = () => {
+    gone.abort();
+    subscription.close();
+  };
   try {
     if (after === null) {
       const snapshot = await conversation_view_snapshot(
@@ -470,9 +480,8 @@ export async function* conversation_view_frames(
         conversation_id,
         lens,
         transcript,
-        newest,
+        gone.signal,
       );
-      newest = undefined;
       after = snapshot.coverage.through_sequence;
       if (status_deltas) previous = snapshot.status;
       yield frame('snapshot', snapshot);
@@ -486,7 +495,6 @@ export async function* conversation_view_frames(
         ];
       }
     } else {
-      newest = undefined;
       subscription.notify({ durable: false });
     }
     while (true) {
@@ -514,7 +522,7 @@ export async function* conversation_view_frames(
             sql,
             conversation_id,
             lens,
-            runtime.live_tail,
+            live_output_facts(live, conversation_id, lens),
             {
               running: facts.running,
               attention: current_attention(sql, [conversation_id]).get(conversation_id),
@@ -551,7 +559,7 @@ export async function* conversation_view_frames(
           return changes;
         },
       );
-      if (result) await resolve_linked_media(runtime, result.upserts);
+      if (result) await finish_items(runtime, conversation_id, result.upserts);
       if (
         result === null ||
         (result.upserts.some((item) => item.kind === 'row' && item.linked_media) &&
@@ -581,6 +589,12 @@ export async function* conversation_view_frames(
     subscription.close();
     control.close = undefined;
   }
+}
+/** Aborted when the caller left. A read that still waits for its turn then never runs. */
+function caller_gone(reply: FastifyReply): AbortSignal {
+  const gone = new AbortController();
+  reply.raw.once('close', () => gone.abort());
+  return gone.signal;
 }
 async function open_view_tail(
   runtime: ConversationViewRuntime,
@@ -631,10 +645,16 @@ export function createConversationViewRoutes(
   record: () => ConversationViewRuntime,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
-    const getRuntime = () => ({ ...record(), readers: services.readers });
+    const getRuntime = (client: ClientIdentity | null = null) => ({
+      ...record(),
+      readers: services.readers,
+      client,
+    });
+    const client_of = (request: FastifyRequest) =>
+      declared_client(request.headers['x-panels-client']);
     const path = '/conversations/:conversation_id/view';
     services.live_subscriptions?.register('conversation_view', async (request, sink) => {
-      const runtime = getRuntime();
+      const runtime = getRuntime(request.client);
       const conversation_id = request.conversation_id;
       if (conversation_id === null) throw new HttpError(422, 'conversation_id is required');
       try {
@@ -665,15 +685,21 @@ export function createConversationViewRoutes(
       };
     app.get(
       path,
-      wrap(async (request) => {
+      wrap(async (request, reply) => {
         const q = queries(request);
-        return conversation_view_snapshot(getRuntime(), id(request), lens(q), transcript(q));
+        return conversation_view_snapshot(
+          getRuntime(client_of(request)),
+          id(request),
+          lens(q),
+          transcript(q),
+          caller_gone(reply),
+        );
       }),
     );
     app.get(
       path + '/pages',
-      wrap(async (request) => {
-        const runtime = getRuntime(),
+      wrap(async (request, reply) => {
+        const runtime = getRuntime(client_of(request)),
           conversation_id = id(request),
           q = queries(request),
           selected_lens = lens(q);
@@ -684,23 +710,24 @@ export function createConversationViewRoutes(
         if (direction !== 'older' && direction !== 'newer') {
           fail(422, 'invalid direction');
         }
-        try {
-          const page = runtime.database.read((sql) =>
-            read_page(sql, conversation_id, selected_lens, {
-              scope: selected_scope ?? undefined,
-              cursor: selected_cursor ?? undefined,
-              direction,
-              stopped: facts.running === false,
-            }),
-          );
-          await resolve_linked_media(runtime, page.items);
-          return page;
-        } catch (error) {
-          if (error instanceof ViewPageStale) {
-            fail(409, error.message);
-          }
-          throw error;
-        }
+        const body = await read_answer(
+          runtime,
+          'conversation_page',
+          {
+            conversation_id,
+            lens: selected_lens,
+            scope: selected_scope ?? undefined,
+            cursor: selected_cursor ?? undefined,
+            direction,
+            stopped: facts.running === false,
+          },
+          'conversation',
+          caller_gone(reply),
+        );
+        const answer = JSON.parse(body.toString()) as PageAnswer;
+        if ('stale' in answer) return fail(409, answer.stale);
+        await finish_items(runtime, conversation_id, answer.page.items);
+        return answer.page;
       }),
     );
     app.get(

@@ -1,4 +1,7 @@
+import { agent_accounts_upgrade } from '../../../../agent_accounts/testing/upgrade.ts';
+import { account_readings_upgrade } from '../../../../conversation/account_readings/upgrade.ts';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { CredentialMetadata, CredentialSecret } from '../../../../connections/keys/index.ts';
 import { application_schema_seed } from '../../../../core/database/admission.ts';
@@ -7,6 +10,7 @@ import {
   SCHEMA_STEPS,
   select_schema_steps,
 } from '../../../../core/database/schema_steps/contracts.ts';
+import { BUILT_IN_MANIFESTS } from '../../../../drivers/built_in_manifests.ts';
 import { read_dangerous_mode } from '../../../../dangerous_mode/data.ts';
 import { HOME_MACHINE_ID } from '../../../../execution_identity.ts';
 import { read_work_activity } from '../../../../measure_sources/work_activity.ts';
@@ -74,7 +78,8 @@ const assertions: Record<string, UpgradeAssertion> = {
   },
   ts_20261223_dangerous_mode(tx) {
     assert.equal(tx.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'"), undefined);
-    return { read: read_dangerous_mode, expected: { enabled: false, changed_at: null } };
+    // A later step replaces the table, so its result covers this one.
+    return { read: () => null, expected: null };
   },
   ts_20261224_simulator_keys(tx) {
     tx.run(
@@ -950,6 +955,15 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: { html: 0 },
     };
   },
+  ts_20270216_agent_accounts: agent_accounts_upgrade,
+  ts_20270217_removal_notices() {
+    // No account was removed before this release.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS notices FROM removal_notices'),
+      expected: { notices: 0 },
+    };
+  },
+  ts_20270215_account_readings: account_readings_upgrade,
   ts_20270215_review_final_page() {
     // Review shows its own final page until The Boss makes one.
     return {
@@ -962,6 +976,146 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) => sql.get('SELECT count(*) AS places FROM boss_chat_places'),
       expected: { places: 0 },
+    };
+  },
+  ts_20270216_learning(tx) {
+    // A finished Ticket and a Worker type from before the update stay as they were.
+    tx.run(
+      `INSERT INTO worker_types VALUES('orchard',90,'{"worker_type":"orchard","stages":[]}',30)`,
+    );
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,worker_type)
+      VALUES ('t_orchard','Prune the pear tree','codex','done','none','{}',1,30,'{"stages":[{"id":"done"}]}','orchard')`);
+    return {
+      read: (sql) => ({
+        ticket: sql.get(
+          "SELECT title,stage,updated_at,without_memory,slowed_down FROM tickets WHERE id='t_orchard'",
+        ),
+        worker_type: sql.get(
+          "SELECT definition_json,updated_at FROM worker_types WHERE worker_type='orchard'",
+        ),
+        // Work from before the memory is another Ticket, so the update puts nothing in the queue.
+        rows: sql.get(`SELECT (SELECT count(*) FROM stage_versions)+(SELECT count(*) FROM stage_learning)
+          +(SELECT count(*) FROM worker_type_learning)+(SELECT count(*) FROM learning_work) AS n`),
+      }),
+      expected: {
+        ticket: {
+          title: 'Prune the pear tree',
+          stage: 'done',
+          updated_at: 30,
+          without_memory: 0,
+          slowed_down: null,
+        },
+        worker_type: { definition_json: '{"worker_type":"orchard","stages":[]}', updated_at: 30 },
+        rows: { n: 0 },
+      },
+    };
+  },
+  ts_20270217_learning_notes(tx) {
+    // A note that waits for its filing is read again, and all other work stays as it was.
+    const has_work = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_work'");
+    const waits = [
+      ['ticket', 't_waits', 'file', 'sources/notes/waits'],
+      ['ticket', 't_set_aside', 'set_aside', 'sources/notes/set-aside'],
+      ['ticket', 't_done', 'done', 'sources/notes/done'],
+      ['remove', 'ideas', 'file', 'A list for the User.'],
+    ];
+    // An older home has no such work before the update.
+    const works = has_work ? waits : [];
+    for (const work of works)
+      tx.run(
+        `INSERT INTO learning_work(kind,subject_id,state,note,moment,attempts,created_at,updated_at)
+         VALUES(?,?,?,?,'1',2,1,1)`,
+        work,
+      );
+    return {
+      read: (sql) => ({
+        work: sql.all(
+          "SELECT subject_id,state,attempts,note FROM learning_work WHERE moment='1' ORDER BY rowid",
+        ),
+        notes: sql.all('SELECT * FROM learning_notes'),
+      }),
+      expected: {
+        work: works.map(([, subject_id, state, note], index) => ({
+          subject_id,
+          state: index < 2 ? 'read' : state,
+          attempts: index < 2 ? 0 : 2,
+          note,
+        })),
+        notes: [],
+      },
+    };
+  },
+  ts_20270220_lessons_not_used(tx) {
+    // The words of each message stay, in their order. An older home has no notes before the update.
+    const has_notes = tx.get("SELECT 1 FROM sqlite_schema WHERE name='learning_notes'");
+    const notes = has_notes
+      ? [
+          ['sources/notes/two', ['Say "why".', 'Zwei\nZeilen.']],
+          ['sources/notes/none', []],
+        ]
+      : [];
+    for (const [note, words] of notes)
+      tx.run('INSERT INTO learning_notes(note,own_words) VALUES(?,?)', [
+        note as string,
+        JSON.stringify(words),
+      ]);
+    return {
+      read: (sql) => sql.all('SELECT * FROM learning_notes ORDER BY rowid'),
+      expected: notes.map(([note, words]) => ({
+        note,
+        own_words: JSON.stringify(
+          (words as string[]).map((text) => ({ text, answers: '', answered: null })),
+        ),
+        not_used: '[]',
+      })),
+    };
+  },
+  ts_20270218_waiting_claims() {
+    // The switch is off after the update, so no claim waits.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS cards FROM waiting_claims'),
+      expected: { cards: 0 },
+    };
+  },
+  ts_20270221_manager_frames(tx) {
+    // The goal of each Manager waits for its file.
+    const goal = 'Grow ferns.\n\nThe Boss said: never water them.';
+    const { id } = tx.get<{ id: string }>("SELECT id FROM managers WHERE title='Garden'")!;
+    tx.run('UPDATE managers SET goal=? WHERE id=?', [goal, id]);
+    const has_drafts = !!tx.get(
+      "SELECT 1 FROM pragma_table_info('manager_packages') WHERE name='draft'",
+    );
+    if (has_drafts)
+      tx.run('UPDATE manager_packages SET draft=?,draft_revision=3', [
+        JSON.stringify({ title: 'Ferns', goal }),
+      ]);
+    const drafts = has_drafts ? tx.all('SELECT 1 FROM manager_packages').length : 0;
+    return {
+      read: (sql) => ({
+        managers: sql.all("SELECT title,unwritten_frame FROM managers WHERE title='Garden'"),
+        drafts: sql.all(
+          'SELECT draft,draft_revision FROM manager_packages WHERE draft IS NOT NULL',
+        ),
+      }),
+      expected: {
+        managers: [
+          {
+            title: 'Garden',
+            unwritten_frame: `This was your goal in Regular Staff. Keep what the User said they want, and take out each limit that did not come from them.\n\n${goal}`,
+          },
+        ],
+        drafts: Array.from({ length: drafts }, () => ({
+          draft: '{"title":"Ferns"}',
+          draft_revision: 3,
+        })),
+      },
+    };
+  },
+  ts_20270220_message_pages() {
+    // No message from before the update gets a live page.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS pages FROM conversation_message_pages'),
+      expected: { pages: 0 },
     };
   },
   ts_20270213_project_repositories(tx) {
@@ -1597,7 +1751,7 @@ const assertions: Record<string, UpgradeAssertion> = {
     return {
       read: (sql) => ({
         boss: sql.get(
-          'SELECT title,goal,project_id,manager_backend,manager_model,manager_reasoning_effort,settled,archived_at,recap,recap_updated_at,page,page_revision,avatar_default_character,avatar_default_eyes,avatar_character,avatar_eyes,colour_default,colour FROM managers WHERE id=?',
+          'SELECT title,unwritten_frame,project_id,manager_backend,manager_model,manager_reasoning_effort,settled,archived_at,recap,recap_updated_at,page,page_revision,avatar_default_character,avatar_default_eyes,avatar_character,avatar_eyes,colour_default,colour FROM managers WHERE id=?',
           ['chief'],
         ),
         chat: sql.all(
@@ -1622,7 +1776,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       expected: {
         boss: {
           title: 'The Boss',
-          goal: '',
+          unwritten_frame: '',
           project_id: null,
           manager_backend: 'codex',
           manager_model: 'pine',
@@ -1689,11 +1843,10 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270212_connections() {
-    // New tables only. A home has no connected account and no switch before this step.
+    // New tables only, and a later step takes the approvals of scripts into its own table. A home has no connected account and no switch before this step.
     const tables = [
       'connection_accounts',
       'connection_tool_choices',
-      'connection_script_approvals',
       'connection_permission_changes',
       'connection_cards',
       'connection_card_delivery_attempts',
@@ -1835,6 +1988,358 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270215_cloud_computers(tx) {
+    // Older releases have this table under its earlier name, and their own checks cover the rename.
+    const has_presence = tx.get("SELECT 1 FROM sqlite_schema WHERE name='machine_presence'");
+    if (has_presence) {
+      tx.run(
+        "INSERT INTO machines(machine_id,name,icon,color,is_home) VALUES('awake','Awake','laptop','jade',0)",
+      );
+      tx.run("INSERT INTO machine_presence(machine_id,last_lease_at_ms) VALUES('awake',5)");
+    }
+    return {
+      read: (sql) => ({
+        presence: sql.all(
+          "SELECT last_lease_at_ms,asleep_since_ms FROM machine_presence WHERE machine_id='awake'",
+        ),
+        boxes: sql.all('SELECT * FROM cloud_computers'),
+        on: sql.all('SELECT * FROM cloud_switch'),
+      }),
+      expected: {
+        presence: has_presence ? [{ last_lease_at_ms: 5, asleep_since_ms: null }] : [],
+        boxes: [],
+        on: [],
+      },
+    };
+  },
+  ts_20270215_private_texts() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS texts FROM connection_private_texts'),
+      expected: { texts: 0 },
+    };
+  },
+  ts_20270216_agent_sign_in_machines() {
+    // Each machine from before the update keeps its own sign-ins.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS machines FROM agent_sign_in_machines'),
+      expected: { machines: 0 },
+    };
+  },
+  ts_20270216_check_waits(tx) {
+    // A schedule wake that waits is still there, in its place, and nobody waits for checks yet.
+    const has_shape = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='manager_schedules'");
+    const wake = {
+      need_key: 'schedule_wake:moss',
+      kind: 'schedule_wake',
+      recipient_kind: 'chief',
+      recipient_id: 'chief',
+      summary: 'Water the moss.',
+      state: 'open',
+      not_before: 30,
+      created_at: 10,
+      updated_at: 20,
+    };
+    const columns = Object.keys(wake).join(',');
+    if (has_shape)
+      tx.run(
+        `INSERT INTO needs(${columns}) VALUES(${columns.replace(/\w+/g, '?')})`,
+        Object.values(wake),
+      );
+    return {
+      read: (sql) => ({
+        wakes: sql.all(`SELECT ${columns} FROM needs WHERE need_key='schedule_wake:moss'`),
+        waits: sql.all('SELECT * FROM check_waits'),
+      }),
+      expected: { wakes: has_shape ? [wake] : [], waits: [] },
+    };
+  },
+  ts_20270216_watch_scripts(tx) {
+    // A notice that waits, and one that is on its way, go on after the update as they were.
+    const columns =
+      'need_key,kind,ticket_id,recipient_kind,recipient_id,summary,state,submission_id,not_before,created_at,updated_at,turn_stop_origin';
+    const has_shape = !!tx.get(
+      "SELECT 1 FROM pragma_table_info('needs') WHERE name='turn_stop_origin'",
+    );
+    const needs = [
+      ['error_alert:t_moss:1:worker', 'open', null, 40],
+      ['error_alert:t_moss:2:worker', 'in_flight', 'notice_moss', null],
+    ].map(([key, state, submission, wait]) => ({
+      need_key: key,
+      kind: 'error_alert',
+      ticket_id: 't_moss',
+      recipient_kind: 'ticket',
+      recipient_id: 't_moss',
+      summary: 'Moss waits.',
+      state,
+      submission_id: submission,
+      not_before: wait,
+      created_at: 10,
+      updated_at: 20,
+      turn_stop_origin: null,
+    }));
+    for (const need of has_shape ? needs : [])
+      tx.run(
+        `INSERT INTO needs(${columns}) VALUES(${columns.replace(/\w+/g, '?')})`,
+        Object.values(need) as (string | number | null)[],
+      );
+    return {
+      read: (sql) => ({
+        needs: sql.all(`SELECT ${columns} FROM needs WHERE ticket_id='t_moss' ORDER BY rowid`),
+        scripts: sql.get('SELECT count(*) AS count FROM watch_scripts'),
+      }),
+      expected: { needs: has_shape ? needs : [], scripts: { count: 0 } },
+    };
+  },
+  ts_20270217_connection_copies() {
+    // No machine has a copy before this release.
+    return {
+      read: (sql) => sql.all('SELECT * FROM connection_copies'),
+      expected: [],
+    };
+  },
+  ts_20270217_ticket_machine_index(tx) {
+    // The index is new and every Ticket survives. A search by machine does not read each Ticket.
+    const tickets = (sql: ReadSql) => sql.all('SELECT id,title,stage FROM tickets ORDER BY id');
+    const before = tickets(tx);
+    return {
+      read: (sql) => ({
+        tickets: tickets(sql),
+        plan: sql
+          .all<{ detail: string }>('EXPLAIN QUERY PLAN SELECT id FROM tickets WHERE machine_id=?', [
+            'awake',
+          ])
+          .map((row) => row.detail),
+      }),
+      expected: {
+        tickets: before,
+        plan: ['SEARCH tickets USING INDEX idx_tickets_machine_id (machine_id=?)'],
+      },
+    };
+  },
+  // The new tables start empty. No older home could choose what the memory reads.
+  ts_20270215_memory_sources() {
+    const count = (sql: ReadSql, table: string) =>
+      sql.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)!.n;
+    return {
+      read: (sql) => [count(sql, 'memory_source_accounts'), count(sql, 'memory_source_links')],
+      expected: [0, 0],
+    };
+  },
+  ts_20270219_phone_message_keys(tx) {
+    // A registered phone keeps its token and its card, and stays on the direct way.
+    const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
+    if (!has('notification_live_activities')) return { read: () => null, expected: null };
+    tx.run(`INSERT INTO notification_apns_devices
+      (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at)
+      VALUES('sorrel-phone','owner','50e1','app.example','production',2,10,20)`);
+    tx.run(`INSERT INTO notification_live_activities(device_id,push_to_start_token,update_token,updated_at)
+      VALUES('sorrel-phone','50e2','50e3',20)`);
+    return {
+      read: (sql) =>
+        sql.get(
+          `SELECT device_token,registration_version,message_key,push_to_start_token,update_token,next_attempt_at
+          FROM notification_apns_devices JOIN notification_live_activities USING(device_id)
+          WHERE device_id='sorrel-phone'`,
+        ),
+      expected: {
+        device_token: '50e1',
+        registration_version: 2,
+        message_key: null,
+        push_to_start_token: '50e2',
+        update_token: '50e3',
+        next_attempt_at: null,
+      },
+    };
+  },
+  ts_20270219_agent_access(tx) {
+    // The switch for all stays as it was, and nobody chose for a program. The older releases have no
+    // switch yet.
+    if (tx.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'"))
+      tx.run('INSERT OR REPLACE INTO dangerous_mode(id,enabled,changed_at) VALUES(1,1,7)');
+    const before = tx.get("SELECT 1 FROM sqlite_schema WHERE name='dangerous_mode'")
+      ? { enabled: true, changed_at: 7 }
+      : { enabled: false, changed_at: null };
+    return {
+      read: (sql) => ({
+        dangerous_mode: read_dangerous_mode(sql),
+        chosen: sql.all('SELECT * FROM agent_access'),
+        writers: sql.get(
+          "SELECT group_concat(name) AS columns FROM pragma_table_info('file_writers')",
+        ),
+      }),
+      expected: {
+        dangerous_mode: before,
+        chosen: [],
+        writers: { columns: 'folder,content_id,byte_count,writer' },
+      },
+    };
+  },
+  ts_20270223_schedule_controls(tx) {
+    // A home can upgrade across several steps at once, before these tables exist.
+    const exists = (name: string) => tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [name]);
+    const note = !!exists('manager_schedules');
+    const script = !!exists('watch_scripts');
+    if (note)
+      tx.run(`INSERT INTO manager_schedules (id,actor_kind,actor_id,name,timing,note,next_at) VALUES
+      ('morning-note','chief','chief','Morning','{"zone":"UTC","times":["09:00"],"repeat":{"daily":true}}','Review the proofs',91)`);
+    if (script)
+      tx.run(`INSERT INTO watch_scripts (id,actor_kind,actor_id,name,text,every_seconds,off_by,memory,created_at)
+      VALUES ('order-mail','chief','chief','Order mail','export default async () => ({})',300,'owner','{"seen":9}',10)`);
+    return {
+      read: (sql) => ({
+        note: sql.all(
+          "SELECT note,next_at,paused_by FROM manager_schedules WHERE id='morning-note'",
+        ),
+        watch: sql.all(
+          "SELECT off_by,memory,every_seconds,timing,completed_at,last_usage,timer_revision FROM watch_scripts WHERE id='order-mail'",
+        ),
+        changed: sql.all(
+          'SELECT id FROM measure_sources WHERE paused_by_user<>0 OR schedule_from IS NOT NULL',
+        ),
+      }),
+      expected: {
+        note: note ? [{ note: 'Review the proofs', next_at: 91, paused_by: null }] : [],
+        watch: script
+          ? [
+              {
+                off_by: 'owner',
+                memory: '{"seen":9}',
+                every_seconds: 300,
+                timing: null,
+                completed_at: null,
+                last_usage: null,
+                timer_revision: 0,
+              },
+            ]
+          : [],
+        changed: [],
+      },
+    };
+  },
+  ts_20270222_button_presses() {
+    // No release before this one has buttons, so no press waits for its answer.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS presses FROM button_presses'),
+      expected: { presses: 0 },
+    };
+  },
+  ts_20270224_ticket_reviewers_index(tx) {
+    // The index is new and every Ticket survives. A search by reviewer opens no Ticket.
+    const tickets = (sql: ReadSql) => sql.all('SELECT id,title,stage FROM tickets ORDER BY id');
+    const before = tickets(tx);
+    return {
+      read: (sql) => ({
+        tickets: tickets(sql),
+        plan: sql
+          .all<{ detail: string }>(
+            'EXPLAIN QUERY PLAN SELECT id FROM tickets INDEXED BY idx_tickets_reviewers WHERE instr(stage_reviewers,?)',
+            ['manager'],
+          )
+          .map((row) => row.detail),
+      }),
+      expected: {
+        tickets: before,
+        plan: ['SCAN tickets USING COVERING INDEX idx_tickets_reviewers'],
+      },
+    };
+  },
+  ts_20270228_conversation_machine_index() {
+    // The programs of a machine come from the index alone, without a read of the conversations.
+    return {
+      read: (sql) =>
+        sql
+          .all<{ detail: string }>(
+            'EXPLAIN QUERY PLAN SELECT DISTINCT backend_key FROM conversations WHERE machine_id = ?',
+            ['machine'],
+          )
+          .map((row) => row.detail),
+      expected: [
+        'SEARCH conversations USING COVERING INDEX idx_conversations_machine_program (machine_id=?)',
+      ],
+    };
+  },
+  ts_20270301_memory_imports() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS loads FROM memory_imports'),
+      expected: { loads: 0 },
+    };
+  },
+  ts_20270227_working_text() {
+    // Nobody learned a text before the update.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS texts FROM working_text'),
+      expected: { texts: 0 },
+    };
+  },
+  ts_20270226_wrapped_months() {
+    // No release before this one makes a page, so each month is still open.
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS months FROM wrapped_months'),
+      expected: { months: 0 },
+    };
+  },
+  ts_20270225_finished_messages(tx) {
+    // The messages that the User read before the update stay read, and no other one becomes read.
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,owner_read_through_sequence,created_at)
+      VALUES('pear-tree','codex','garden','full',5,3,1)`);
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT owner_read_through_sequence AS mark,owner_finished_sequences AS finished FROM conversations WHERE conversation_id='pear-tree'",
+        ),
+      expected: { mark: 3, finished: '[]' },
+    };
+  },
+  ts_20270220_command_approvals(tx) {
+    // Each command of the home is allowed, and an approved script of a connected account stays so.
+    const command = { text: 'npm test', secret_names: ['b', 'a'] };
+    const after_fail = [{ label: 'Clean', command: { text: 'npm run clean' } }];
+    const workflow = JSON.stringify({ stages: [{ label: 'Checks', command, after_fail }] });
+    const types = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='worker_types'");
+    if (types)
+      tx.run('INSERT INTO worker_types VALUES(?,999,?,1)', ['approved-commands', workflow]);
+    const accounts = !!tx.get(
+      "SELECT 1 FROM sqlite_schema WHERE name='connection_script_approvals'",
+    );
+    if (accounts) {
+      tx.run(
+        `INSERT INTO connection_accounts(account_id,service,service_name,connector_service,auth_type,permission,state,created_at,updated_at)
+          VALUES('approved','mail','Mail','mail','oauth','changes','active',1,1)`,
+      );
+      tx.run(
+        "INSERT INTO connection_script_approvals VALUES('kept','approved',0,'/a.mjs','a.mjs','abc','everything',5)",
+      );
+    }
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+    return {
+      read: (sql) => ({
+        type: sql.all(
+          "SELECT sha256,name,state FROM command_approvals WHERE owner_id='approved-commands' ORDER BY name",
+        ),
+        script: sql.get(
+          "SELECT kind,owner_id,sha256,state,covers,changed_at FROM command_approvals WHERE approval_id='kept'",
+        ),
+      }),
+      expected: {
+        type: types
+          ? [
+              { sha256: sha('["npm test",["a","b"]]'), name: 'Checks', state: 'allowed' },
+              { sha256: sha('["npm run clean",[]]'), name: 'Clean', state: 'allowed' },
+            ]
+          : [],
+        script: accounts
+          ? {
+              kind: 'service_script',
+              owner_id: '/a.mjs',
+              sha256: 'abc',
+              state: 'allowed',
+              covers: 'everything',
+              changed_at: 5,
+            }
+          : undefined,
+      },
+    };
+  },
 };
 
 function pending(revision: string) {
@@ -1851,9 +2356,11 @@ export function require_upgrade_assertions(main: string) {
 }
 
 export function prepare_assertions(tx: TransactionSql, revision: string) {
-  // The command run check takes a snapshot of all attempts after the other fixtures insert theirs.
+  // These checks take a snapshot of all attempts or Tickets after the other fixtures insert theirs.
   const snapshot = (step: { revision: string }) =>
-    Number(step.revision === 'ts_20270112_command_runs');
+    Number(
+      ['ts_20270112_command_runs', 'ts_20270217_ticket_machine_index'].includes(step.revision),
+    );
   const checks = pending(revision)
     .filter((step) => Object.hasOwn(assertions, step.revision))
     .sort((a, b) => snapshot(a) - snapshot(b))

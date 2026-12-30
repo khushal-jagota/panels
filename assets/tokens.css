@@ -16,6 +16,24 @@
   src: url("/assets/fonts/InterVariable-Italic.woff2") format("woff2");
 }
 
+/* The two faces of Your month, wrapped, self-hosted (OFL; see THIRD_PARTY_NOTICES.md). A browser
+   loads them only when a page of a month opens. */
+@font-face {
+  font-family: "WrappedSerif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/AbrilFatface-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "WrappedSans";
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("/assets/fonts/Figtree-Variable.ttf") format("truetype");
+}
+
 /* JetBrains Mono, self-hosted (OFL; see THIRD_PARTY_NOTICES.md): the conversation's one code
  * face, so code reads the same on a Mac and on Linux (where ui-monospace falls to DejaVu). */
 @font-face {
@@ -122,21 +140,14 @@
    * its sentence; pictures and videos keep their own shape and open one at a time in
    * a near-black expanded view. Media overlays sit on arbitrary pictures, so they are
    * fixed black and white rather than surface tones. */
-  --media-max-width: min(100%, 28rem);
-  --media-max-height: 20rem;
-  --media-max-height-phone: 280px;
-  --media-grid-width: min(100%, 28rem);
-  --media-play-size: 56px;
-  --media-play-size-grid: 44px;
+  --media-play-size: 48px;
   --media-play-fill: rgb(0 0 0 / 55%);
   --media-play-edge: rgb(255 255 255 / 25%);
   --media-overlay-text: #fff;
   --media-duration-fill: rgb(0 0 0 / 60%);
   --media-duration-pad-block: 2px;
   --media-duration-line-height: 1.5;
-  /* One picture, video or card in a message. A narrow screen has its own sizes, below. */
-  --msg-box-w: 360px;
-  --msg-box-h: 320px;
+  /* One card in a message. A narrow screen has its own size, below. */
   --msg-card-w: 360px;
   --msg-part-gap: 4px;
   --msg-gap: 14px;
@@ -146,7 +157,6 @@
   --media-viewer-blur: 12px;
   --media-viewer-button-size: 40px;
   --media-viewer-button-fill: rgb(255 255 255 / 8%);
-  --media-viewer-chrome-height: 140px;
   --media-viewer-layer: 1000;
 
   --text-strong: var(--tone-strong);
@@ -221,6 +231,7 @@
   --timing-colour-duration: 350ms;
   --timing-make-room: 113ms;
   --motion-focus-exit: 110ms;
+  --motion-lamps: 700ms;
   --timing-ease: cubic-bezier(0, 0, 0.58, 1);
   /* timings: end */
   --motion-fast: 90ms;
@@ -426,7 +437,6 @@
   /* The shell's nav bar. A screen that has to be exactly as tall as the space it was
      given works it out from the viewport, so its height has to be a value and not a
      number written twice. */
-  --shell-nav-height: 50px;
 
   --border-hairline: 1px;
   --border-strong: 2px;
@@ -539,6 +549,7 @@
   --key-press-shadow: inset 0 1px 2px rgb(0 0 0 / 34%), inset 0 0 0 1px rgb(255 255 255 / 2%), 0 0 0 1px rgb(0 0 0 / 35%), 0 0 1px rgb(0 0 0 / 30%), 0 1px 2px -1px rgb(0 0 0 / 30%);
   /* Selected, or its menu is open: held down, and quieter than a hover. */
   --key-held: rgb(255 255 255 / 3.5%);
+  --fold-open: var(--key-held);          /* the card of an open fold */
   /* The same fill for a key that is a whole card on the frame. One plain color, so that it can ease. */
   --key-held-card: color-mix(in srgb, white 3.5%, var(--surface-rail));
   --key-held-shadow: inset 0 1px 2px rgb(0 0 0 / 38%);
@@ -794,6 +805,9 @@
   --type-body: 14px;
   --type-row: 13.5px;
   --type-small: 12.5px;
+  /* The small page of answers beside the files of a note. A press opens it at reading size. */
+  --type-answers-tile: 7.5px;
+  --type-answers-tile-name: 10.5px;
   --weight-body: 400;
   --weight-small: 450;
   --weight-needs-you: 500;
@@ -940,15 +954,14 @@
   --cv-hover-ink: #ffffff;
   --cv-quiet-ink: #bdbdbd;
   --cv-narration-ink: #c4c4c4;
-  --cv-narration-code-ink: #dcdcdc;
-  --cv-narration-compact-ink: #b4b4b4;
-  --cv-leading-narration-compact: 22px;
   --cv-list-marker: #8f8f8f;
   --cv-inline-code-surface: #232323;
   --cv-inline-code-ink: #e0e0e0;
 
   --cv-surface: #1c1c1c;
   --cv-bubble: #242424;
+  /* A button in a bubble. The usual fill almost disappears there. */
+  --cv-bubble-button: #383838;
   --cv-bubble-own: #3b3b3b;
   --cv-bubble-own-ink: var(--cv-t1);
   /* What lifts an agent's chat bubble. The dark page needs nothing: the fill separates it. */
@@ -1095,6 +1108,7 @@
   --key-shadow: inset 0 1px 0 rgb(255 255 255 / 70%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 7%), 0 1px 2px rgb(var(--lift-rgb) / 8%), 0 5px 10px -5px rgb(var(--lift-rgb) / 16%);
   --key-press-shadow: inset 0 1px 2px rgb(var(--lift-rgb) / 14%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 9%), 0 0 1px rgb(var(--lift-rgb) / 10%), 0 1px 2px -1px rgb(var(--lift-rgb) / 12%);
   --key-held: rgb(var(--lift-rgb) / 6%);
+  --fold-open: var(--cv-well);
   --key-held-card: color-mix(in srgb, rgb(var(--lift-rgb)) 6%, var(--paper-page));
   --key-held-shadow: inset 0 1px 2px rgb(var(--lift-rgb) / 13%);
   --key-bright-shadow: inset 0 0 0 99px rgb(0 0 0 / 0%), inset 0 1px 0 rgb(255 255 255 / 24%), inset 0 0 0 1px rgb(255 255 255 / 0%), 0 0 0 1px rgb(var(--lift-rgb) / 14%), 0 2px 3px rgb(var(--lift-rgb) / 18%), 0 10px 18px -6px rgb(var(--lift-rgb) / 38%);
@@ -1265,13 +1279,12 @@
   --cv-hover-ink: #000000;
   --cv-quiet-ink: #564d42;
   --cv-narration-ink: #534b40;
-  --cv-narration-code-ink: #38312a;
-  --cv-narration-compact-ink: #5b5246;
   --cv-list-marker: #857d6d;
   --cv-inline-code-surface: var(--paper-well);
   --cv-inline-code-ink: #2c261f;
   --cv-surface: var(--paper-card);
   --cv-bubble: var(--paper-card);
+  --cv-bubble-button: var(--button-secondary-fill);
   --cv-bubble-own: var(--paper-selected);
   --cv-bubble-own-ink: var(--cv-t1);
   --chat-bubble-lift: 0 1px 3px rgb(var(--lift-rgb) / 10%), 0 4px 14px rgb(var(--lift-rgb) / 8%);
@@ -1285,5 +1298,10 @@
 }
 
 @media (max-width: 720px) {
-  :root { --msg-box-w: 264px; --msg-box-h: 300px; --msg-card-w: 264px; }
+  :root { --msg-card-w: 264px; }
+}
+
+/* The largest text on the smallest phone: a long word must still fit in a title. */
+@media (max-width: 265px) {
+  :root { --type-page-title: 22px; }
 }

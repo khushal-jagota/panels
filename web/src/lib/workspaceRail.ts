@@ -9,7 +9,7 @@ import {
   type WorkItemAttentionFacts,
   type WorkItemTicketFacts
 } from "./workItemPresentation";
-import { formatDuration } from "./conversation/transcript";
+import { formatDuration } from "../../../server/shared/workedLine";
 import { BACKLOGGED, ERRORED, IDLE, PAIRED, USER_REVIEW, waitingRequestLabel } from "../../../server/tickets/logic/status_presentation";
 import { RAIL_MARK_PLACES, railMarkPlace, type RailMarkPlace } from "./railMark";
 

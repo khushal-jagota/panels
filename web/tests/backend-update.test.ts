@@ -21,6 +21,7 @@ it("updates only the selected machine even for current and unknown versions", as
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const url = new URL(path, "https://panels.test");
     if (url.pathname === "/api/machines") return Response.json({ machines });
+    if (url.pathname === "/api/agent-accounts") return Response.json({ accounts: [], removed_accounts: [] });
     const id = url.searchParams.get("machine_id");
     if (init?.method && init.method !== "GET") {
       writes.push(`${init.method} ${path}`);

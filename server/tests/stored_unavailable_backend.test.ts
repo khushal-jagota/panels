@@ -66,7 +66,10 @@ function stored_hermes() {
       "UPDATE managers SET manager_backend='hermes',manager_model=?,manager_reasoning_effort=NULL WHERE id='chief'",
       [MODEL],
     );
-    tx.run("INSERT OR REPLACE INTO manager_launch_defaults VALUES(1,'hermes',?,NULL)", [MODEL]);
+    tx.run(
+      "INSERT OR REPLACE INTO manager_launch_defaults(singleton,employee_backend,employee_launch_model,employee_launch_reasoning_effort) VALUES(1,'hermes',?,NULL)",
+      [MODEL],
+    );
     const manager = create_manager(tx, {
       title: 'Saved Hermes Manager',
       project_id: 'project',
@@ -85,7 +88,7 @@ function stored_hermes() {
 // or launches it on another backend. Gap: every other test stores only built-in keys, and the
 // one that stored an unknown backend expected the Ticket to be quarantined as broken.
 // One real server over one fixture, because the reads, the sends and the readiness pass each
-// take a different path to the same key. Measured at about 1.1 s.
+// take a different path to the same key.
 test('a build without Hermes reads every saved Hermes row and refuses only its launches', async () => {
   // The premise: this build's list, which every check below derives from, lacks the stored key.
   expect(KNOWN_BACKEND_INSTANCE_IDS).not.toContain('hermes');
@@ -99,8 +102,9 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     PLAN_SERVER_URL: 'http://127.0.0.1:0',
     PLAN_TEST_MODE: '1',
     PLAN_DISPATCH_ENABLED: 'false',
-    // One Ticket read would load a reader thread for a second. It has nothing to do with Hermes.
+    // Run the same queries inline so the first conversation read needs no reader startup.
     PLAN_READ_THREADS_LISTS: 'false',
+    PLAN_READ_THREADS_VERSIONS: 'false',
     PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),

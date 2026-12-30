@@ -21,6 +21,7 @@ import {
   submitBackendSignInReturnUrl,
   ConversationWireError,
   type BackendSignIn,
+  type InstallProgress,
   type ConversationBackendKey
 } from "./wire";
 
@@ -29,7 +30,7 @@ export type SheetAction = "sign_in" | "sign_out" | "switch";
 export type SheetMachine = { machineId: string; name: string; install?: boolean };
 export type StepStatus = "queued" | "installing" | "signing_out" | "signing_in" | "done" | "failed";
 /** `installFailed`: the machine still has no such agent, so the person can try it again. */
-export type SheetStep = SheetMachine & { status: StepStatus; detail: string | null; installFailed?: boolean };
+export type SheetStep = SheetMachine & { status: StepStatus; detail: string | null; progress?: InstallProgress; installFailed?: boolean };
 export type SheetState = {
   steps: SheetStep[];
   current: number | null;
@@ -38,27 +39,35 @@ export type SheetState = {
 };
 
 export type SheetPorts = {
+  /** The account to sign in. Undefined: the first one, whose ID is the key of its program. */
+  accountId: string | undefined;
   machine(machineId: string): Pick<SignInPorts, "start" | "read" | "cancel" | "submitReturnUrl">;
   signOut(backendKey: ConversationBackendKey, machineId: string): Promise<unknown>;
   /** Installs the agent. Rejects with what to do next. Stops waiting once `left` is true. */
-  install(backendKey: ConversationBackendKey, machineId: string, left: () => boolean): Promise<void>;
+  install(backendKey: ConversationBackendKey, machineId: string, left: () => boolean,
+    tell: (progress: InstallProgress | undefined) => void): Promise<void>;
   reloadCards(machineId: string): Promise<void>;
   setTimer(run: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
 };
 
-export function createSheetPorts(reloadCards: (machineId: string) => Promise<void>): SheetPorts {
+export function createSheetPorts(reloadCards: (machineId: string) => Promise<void>, accountId: string | undefined): SheetPorts {
   return {
+    accountId,
     machine: id => ({
-      start: key => startBackendSignIn(key, id),
-      read: key => readBackendSignIn(key, id),
-      cancel: (key, sessionId) => cancelBackendSignIn(key, sessionId, id),
-      submitReturnUrl: (key, sessionId, text) => submitBackendSignInReturnUrl(key, sessionId, text, id)
+      start: key => startBackendSignIn(key, id, accountId),
+      read: key => readBackendSignIn(key, id, accountId),
+      cancel: (key, sessionId) => cancelBackendSignIn(key, sessionId, id, accountId),
+      submitReturnUrl: (key, sessionId, text) => submitBackendSignInReturnUrl(key, sessionId, text, id, accountId)
     }),
-    signOut: (key, id) => signOutBackend(key, id),
-    install: (key, id, left) => {
+    signOut: (key, id) => signOutBackend(key, id, accountId),
+    install: (key, id, left, tell) => {
       const installId = crypto.randomUUID();
-      return installAgent(() => installBackend(key, id, installId), left);
+      return installAgent(async () => {
+        const answer = await installBackend(key, id, installId);
+        tell(answer.progress);
+        return answer;
+      }, left);
     },
     reloadCards,
     setTimer: (run, ms) => setTimeout(run, ms),
@@ -77,11 +86,11 @@ function settled(state: SignInPageState): boolean {
   return state.signIn !== null || state.error !== null;
 }
 
-/** The last start or unseen cancel under way for each machine and agent. A sheet that left can
+/** The last start or unseen cancel under way for each machine and account. A sheet that left can
  *  still have one, so this outlives the sheets. */
 const underWay = new Map<string, Promise<unknown>>();
 
-/** Runs `work` once the one before it for the same machine and agent has settled. */
+/** Runs `work` once the one before it for the same machine and account has settled. */
 function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
   const turn = (underWay.get(key) ?? Promise.resolve()).then(work);
   const settled = turn.catch(() => {});
@@ -101,7 +110,7 @@ const TRY_AGAIN_LIMIT_MS = 70_000;
  *  home waits 60 s for the machine, and the agent has 60 s for its link. */
 const START_CAN_RUN_MS = 130_000;
 
-/** What this page left on a machine for an agent, for `tryAgain` to cancel. A start that answers
+/** What this page left on a machine for an account, for `tryAgain` to cancel. A start that answers
  *  ends it: the sheet that asked for the start shows that sign-in, which must not be cancelled. */
 type LeftBehind = {
   /** Sign-ins to cancel, each with the time after which it is let go. */
@@ -260,7 +269,7 @@ export class BackendSignInSheet {
   }
 
   private turnKey(machineId: string): string {
-    return JSON.stringify([machineId, this.backendKey]);
+    return JSON.stringify([machineId, this.backendKey, this.ports.accountId ?? this.backendKey]);
   }
 
   /** Starts one machine's sign-in, and cancels it if the sheet left before the answer.
@@ -303,7 +312,7 @@ export class BackendSignInSheet {
     if (this.action === "sign_in" && step.install) {
       this.putStep(index, { status: "installing", detail: null });
       try {
-        await this.ports.install(this.backendKey, step.machineId, () => this.left);
+        await this.ports.install(this.backendKey, step.machineId, () => this.left, progress => this.putStep(index, { progress }));
       } catch (problem) {
         this.putStep(index, { status: "failed", installFailed: true, detail: `Not installed. ${sentenceFor(problem)}` });
         await this.reload(step.machineId);

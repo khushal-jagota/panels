@@ -1,6 +1,6 @@
 import type { GitHubCaller } from '../../../github/relay/machine.ts';
 import { MachinePermissionDenied } from './contracts.ts';
-import { repeat_open_cleanups } from '../../../worker_supervision/index.ts';
+import { agent_can_still_run, repeat_open_cleanups } from '../../../worker_supervision/index.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { SHOWN_NAMES } from '../../../files/logic/name_list.ts';
 import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_move.ts';
@@ -122,6 +122,7 @@ export class MachineRunner implements MachineRunnerContract {
       publication,
       mark_published: (command_id) => options.journal.mark_outputs_published(command_id),
       bring_ticket_files: options.native.bring_ticket_files,
+      tell_worker: (ticket_id, words) => native.tell_worker(ticket_id, words),
       now_ms: options.now_ms,
     });
     this.command_runs = command_runs;
@@ -130,13 +131,14 @@ export class MachineRunner implements MachineRunnerContract {
       state,
       sources,
       publication,
-      machine_credential: options.machine_credential,
+      secrets: options.secrets,
       supports_agent_turns: options.supports_agent_turns,
       supports_native_timers: options.supports_native_timers,
       confirm_agent_turn: options.confirm_agent_turn,
     });
     const retirement = new MachineRetirement({ native_children: native, state, sources });
     const commands = new MachineCommandService({
+      secrets: options.secrets,
       report_failure: options.native.report_failure,
       incarnation: options.incarnation,
       native_children: native,
@@ -369,6 +371,17 @@ export class MachineRunner implements MachineRunnerContract {
     const known = new Set(unkilled.map((item) => item.conversation_id));
     return [...unkilled, ...this.uncertainties.filter((item) => !known.has(item.conversation_id))];
   }
+  /** Also counts an agent of an earlier machine process, which only a process record names. */
+  async can_still_use_account(program: string, account_id: string): Promise<boolean> {
+    return (
+      this.native_children.uses_account(program, account_id) ||
+      (await agent_can_still_run(
+        join(this.options.native.paths.run, 'worker-processes'),
+        `${program}/${account_id}`,
+        this.options.cleanup.runtime,
+      ))
+    );
+  }
   /** Repeats each open cleanup that is due, also of an earlier machine process. */
   async repeat_open_cleanups(): Promise<void> {
     if (await repeat_open_cleanups(this.options.cleanup.runtime))
@@ -553,6 +566,9 @@ export class MachineRunner implements MachineRunnerContract {
   }
   working_turns() {
     return this.maintenance.working_turns();
+  }
+  works(): boolean {
+    return this.maintenance.works();
   }
   quiesce(signal: AbortSignal) {
     return this.maintenance.quiesce(signal);

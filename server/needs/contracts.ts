@@ -8,10 +8,12 @@ export type NeedKind =
   | 'source_failure_notice'
   | 'schedule_wake'
   | 'schedule_failure'
+  | 'watch_notice'
   | 'delivery_failure_notice'
   | 'assignment_notice'
   | 'completion_notice'
-  | 'first_message';
+  | 'first_message'
+  | 'check_result';
 
 /** A done need row must stay while its key is still derived, or its notice repeats. */
 export type NeedState = 'open' | 'in_flight' | 'done' | 'stopping';

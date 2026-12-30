@@ -1,6 +1,6 @@
 <script lang="ts">
   import { addSavedKey, valueName } from "../../lib/connections/savedKeys";
-  import { errorMessage } from "../../lib/ui";
+  import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
   import Fold from "./Fold.svelte";
   import SecretInput from "./SecretInput.svelte";
@@ -22,7 +22,7 @@
     busy = true;
     error = null;
     try { await addSavedKey(name.trim(), values); open = false; clear(); }
-    catch (problem) { error = errorMessage(problem); }
+    catch (problem) { error = connectionProblem(problem); }
     finally { busy = false; }
   }
 </script>

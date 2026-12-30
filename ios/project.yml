@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: '6.0'
-    CURRENT_PROJECT_VERSION: 21
+    CURRENT_PROJECT_VERSION: 37
     MARKETING_VERSION: '1.0'
     DEVELOPMENT_TEAM: ''
     CODE_SIGNING_ALLOWED: NO
@@ -25,6 +25,10 @@ targets:
         type: folder
         buildPhase: resources
         group: Artwork
+      - path: ../assets/memory-setup
+        type: folder
+        buildPhase: resources
+        group: Artwork
       - path: ../web/src/lib/avatars/felt
         type: folder
         buildPhase: resources
@@ -38,6 +42,12 @@ targets:
         buildPhase: resources
         group: ProposalCard
       - path: ../assets/htmlAnswers.js
+        buildPhase: resources
+        group: ProposalCard
+      - path: ../server/files/closed_page/says_left_out.js
+        buildPhase: resources
+        group: ProposalCard
+      - path: ../server/files/closed_page/without_scripts.js
         buildPhase: resources
         group: ProposalCard
       - path: ../web/src/lib/proposalCard/insideFrame.css
@@ -58,7 +68,7 @@ targets:
         DEVELOPMENT_TEAM: FB99BBDJBA
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: '0.1'
-        CURRENT_PROJECT_VERSION: 21
+        CURRENT_PROJECT_VERSION: 37
         PRODUCT_BUNDLE_IDENTIFIER: $(PANELS_APP_BUNDLE_IDENTIFIER)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Panels/Panels.entitlements
@@ -86,7 +96,7 @@ targets:
         DEVELOPMENT_TEAM: FB99BBDJBA
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: '0.1'
-        CURRENT_PROJECT_VERSION: 21
+        CURRENT_PROJECT_VERSION: 37
         INFOPLIST_FILE: PanelsLiveActivity/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: '1'
@@ -111,7 +121,7 @@ targets:
         DEVELOPMENT_TEAM: FB99BBDJBA
         CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: '0.1'
-        CURRENT_PROJECT_VERSION: 21
+        CURRENT_PROJECT_VERSION: 37
         CODE_SIGN_ENTITLEMENTS: PanelsShare/PanelsShare.entitlements
         INFOPLIST_FILE: PanelsShare/Info.plist
         GENERATE_INFOPLIST_FILE: YES

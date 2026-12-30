@@ -9,7 +9,7 @@ import type {
 import type { ConversationBackendKey } from "./wire";
 import type { ProviderOptionDescriptor, SelectProviderOptionDescriptor } from "../usage/contracts/model";
 import type { TranscriptRow } from "./transcript";
-import { messageNotDelivered, refusalSentence } from "./transcript";
+import { messageNotDelivered, refusalSentence, startRefusal } from "./transcript";
 import { latestMessageOutcomes } from "./messageOutcome";
 
 /** Reserve key 1 for one-time approval. A broader grant never inherits that shortcut. */
@@ -35,12 +35,15 @@ function isReject(option: PermissionAskOption): boolean {
 
 export type RunValues = {
   backendKey: ConversationBackendKey | null;
+  accountId?: string | null;
   model: string | null;
   reasoningEffort: string | null;
 };
 
 export type RunSelection = Readonly<{
   backendKey: ConversationBackendKey;
+  /** Absent: the choice names no account, so the saved one stays. */
+  accountId?: string;
   model: string;
   reasoningEffort: string | null;
 }>;
@@ -51,6 +54,7 @@ export function runSelectionToSend(
 ): RunSelection | null {
   if (selection === null) return null;
   const unchanged = selection.backendKey === runsNow.backendKey
+    && (selection.accountId === undefined || selection.accountId === runsNow.accountId)
     && selection.model === runsNow.model
     && selection.reasoningEffort === runsNow.reasoningEffort;
   return unchanged ? null : selection;
@@ -74,6 +78,7 @@ export function sendBodyFor(input: {
     ...(input.message.reconcilesSequence === undefined ? {} : { reconciles_sequence: input.message.reconcilesSequence }),
     ...(selection === null ? {} : {
       backend_key: selection.backendKey,
+      ...(selection.accountId === undefined ? {} : { account_id: selection.accountId }),
       model: selection.model,
       reasoning_effort: selection.reasoningEffort
     })
@@ -170,8 +175,11 @@ export function fateSentence(fate: PromptDeliveryFate): string | null {
       return null;
     case "injected":
       return null;
-    case "refused":
+    case "refused": {
+      const known = startRefusal(fate.reason);
+      if (known !== null) return messageNotDelivered(known.line);
       return messageNotDelivered(refusalSentence(fate.refusal_reason, fate.reason));
+    }
     case "uncertain":
       return "delivery uncertain, do not resend";
     case "suppressed":

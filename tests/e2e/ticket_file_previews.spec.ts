@@ -25,7 +25,7 @@ type TestWindow = Window & {
 };
 
 async function settleArtifactDock(page: Page): Promise<void> {
-  await page.locator('[data-conversation-box]').evaluate(async (box, timeout) => {
+  await page.locator('[data-conversation-box]:not([data-page-copy] *)').evaluate(async (box, timeout) => {
     const deadline = performance.now() + timeout;
     const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     let previous = '';
@@ -62,7 +62,7 @@ async function proveDockArtifactRetention(page: Page, label: string, evidence: s
   const artifact = page.locator('[data-ticket-artifact]');
   const iframe = artifact.locator(CURRENT_HTML_FILE);
   const frame = artifact.frameLocator(CURRENT_HTML_FILE);
-  const pane = page.locator('[data-conversation-pane]');
+  const pane = page.locator('[data-conversation-pane]:not([data-page-copy] *)');
   const draft = pane.locator('[data-conversation-input]');
   const settledDock = page
     .locator('[data-conversation-dock-state="rest"]:not([data-conversation-dock-transition])')
@@ -368,12 +368,12 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   const artifactLink = `[Dock artifact](/files/tickets/${ticketId}/previews/index.html)`;
   const project = await api.post(server, '/api/projects', { name: 'Dock artifact proof' });
   const manager = await api.post(server, '/api/managers', { title: 'Dock manager', project_id: project.id });
-  const response = await context.request.patch(server.base + `/api/managers/${manager.id}`, {
-    data: { goal: artifactLink },
+  const { page_revision } = await api.get(server, `/api/managers/${manager.id}/page`);
+  await api.patch(server, `/api/managers/${manager.id}/page`, {
+    expected_revision: page_revision,
+    page: { kind: 'headroom.page', version: 1, title: 'Dock manager', summary: '', blocks: [{ type: 'text', id: 'dock', text: artifactLink }] },
   });
-  await expectResponse(response.ok(), true, response);
   await page.goto(`${server.base}/#/workspace/manager/${manager.id}`);
-  await page.locator('[data-goal-band] > button').click({ timeout: WAIT_MS });
   await page.locator('a:visible[href*="index.html"]').first().click();
   for (const [width, height, layout] of [
     [1440, 1000, 'desktop'],

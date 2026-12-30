@@ -1,7 +1,9 @@
 // The one server address the app holds, and the check that a Panels server answers there.
+import { words } from './this_computer/system';
 import { net } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { desktopIdentityHeaders } from './client_identity';
+import { noteAddress } from './first_start';
 import { readJson, removeJson, writeJson } from './stored_json';
 import { DEVICE_REMOVED_CODE } from './removal_check';
 
@@ -40,6 +42,7 @@ export function serverScope(): string | null {
 export function storeServerAddress(address: string, sameServer = false): void {
   const next = scope === null || (!sameServer && address !== scope) ? address
     : sameServer ? scope : `${address}#${randomUUID()}`;
+  noteAddress();
   writeJson('server.json', { address, ...(next !== address && { scope: next }) } satisfies StoredServer);
   current = address;
   scope = next;
@@ -102,7 +105,7 @@ async function checkServer(address: string): Promise<CheckedAddress> {
     });
     const body: unknown = await response.json().catch(() => null);
     if (response.status === 410 && (body as { error?: { code?: unknown } } | null)?.error?.code === DEVICE_REMOVED_CODE)
-      return { ok: false, removed: true, problem: 'This Mac was removed from this Regular Staff. Connect again to add it as a new device.' };
+      return { ok: false, removed: true, problem: `This ${words.computer} was removed from this Regular Staff. Connect again to add it as a new device.` };
     if (response.status === 503 && (body as { state?: unknown } | null)?.state === 'moved')
       return { ok: false, moved: address, problem: 'This Regular Staff moved to another address.' };
     if (!response.ok) return { ok: false, problem: `The address answered ${response.status}.` };

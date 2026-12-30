@@ -9,7 +9,8 @@
   import { createComposerTextareaMeasurement } from "./composer/textareaMeasurement";
   import type { PendingAttachment } from "../../lib/conversation/attachmentUploads/contracts";
   import { formatVoiceTime, voiceFailureText, type VoiceCaptureState } from "../../lib/conversation/voiceCapture";
-  import { isDesktopWindow } from "../../lib/stage/frame.svelte";
+  import { makePhoneRoom } from "./composer/phoneRoom";
+  import { isDesktopWindow, wideLayout } from "../../lib/stage/frame.svelte";
 
   type Attributes = Record<string, string | boolean | undefined>;
   type Send = {
@@ -36,8 +37,10 @@
     attachments: givenAttachments,
     attachmentProgress,
     attachmentsDisabled = false,
+    beforeAttachments: givenBefore,
     addHidden = false,
     onFiles,
+    onFilesRefused,
     onRemoveAttachment,
     onRetryAttachment,
     voice,
@@ -74,8 +77,12 @@
     attachments: readonly ComposerAttachment[];
     attachmentProgress: (upload: PendingAttachment) => string;
     attachmentsDisabled?: boolean;
+    /** Goes with the words as the files do, and stands before them. */
+    beforeAttachments?: Snippet;
     addHidden?: boolean;
     onFiles: (files: File[]) => void;
+    /** The person tried to add files while `attachmentsDisabled` holds. */
+    onFilesRefused?: () => void;
     onRemoveAttachment: (attachment: ComposerAttachment) => void;
     onRetryAttachment: (upload: PendingAttachment) => void;
     voice?: {
@@ -129,6 +136,17 @@
     if (submitBlocked || event.repeat) return;
     onsubmit();
   }
+
+  let shownHint = $state<string | null>(null);
+  $effect(() => {
+    if (wideLayout.current || !compact || !box || !input) { shownHint = null; return; }
+    const line = box, field = input, words = placeholder;
+    const fit = () => { if (line.clientWidth > 0) shownHint = makePhoneRoom(line, field, words); };
+    const seen = new ResizeObserver(fit);
+    seen.observe(line);
+    seen.observe(field);
+    return () => { seen.disconnect(); delete line.dataset.modelShows; };
+  });
 
   $effect(() => {
     if (disabled) addMenuOpen = false;
@@ -203,8 +221,9 @@
   /** The box takes its files in its own step. A caller can change them inside an effect, and
    *  Svelte then redraws what reads them at once, before the old positions below are read. */
   let attachments = $state.raw<readonly ComposerAttachment[]>(untrack(() => givenAttachments));
-  $effect.pre(() => { attachments = givenAttachments; });
-  let hasAttachments = $derived(attachments.length > 0);
+  let beforeAttachments = $state.raw<Snippet | undefined>(untrack(() => givenBefore));
+  $effect.pre(() => { attachments = givenAttachments; beforeAttachments = givenBefore; });
+  let hasAttachments = $derived(attachments.length > 0 || beforeAttachments !== undefined);
   let compact = $derived(!textWraps && !hasAttachments && voicePhase === "idle");
   let textareaMeasurement: ReturnType<typeof createComposerTextareaMeasurement> | null = null;
 
@@ -396,7 +415,7 @@
   class={["chat-box", boxClass]}
   bind:this={box}
   class:drag={dragging}
-  class:has-attachments={attachments.length > 0}
+  class:has-attachments={hasAttachments}
   class:keyboard-focus={keyboardFocus}
   class:is-voice={voicePhase !== "idle"}
   class:is-compact={compact}
@@ -407,7 +426,7 @@
   style:min-height={held !== null ? `${held.box}px` : undefined}
   role="group"
   aria-label={label ?? "Composer"}
-  use:attachmentSurface={{ disabled: disabled || attachmentsDisabled || addHidden, onFiles, onDragChange: (active) => dragging = active }}
+  use:attachmentSurface={{ disabled: disabled || attachmentsDisabled || addHidden, onFiles, onRefused: disabled ? undefined : onFilesRefused, onDragChange: (active) => dragging = active }}
   onmousedown={keepTheFieldFocused}
   onclick={focusTheFieldFromTheBox}
   {...boxAttributes}
@@ -418,7 +437,7 @@
     </div>
   {/if}
   {#if sentText !== null && sentAttachmentNames.length}<div class="sending-attachments" aria-label="Attachments being sent">{#each sentAttachmentNames as name}<span>{name}</span>{/each}</div>{/if}
-  <ComposerAttachments {attachments} inputDisabled={disabled || attachmentsDisabled} uploadProgress={attachmentProgress}
+  <ComposerAttachments {attachments} first={beforeAttachments} inputDisabled={disabled || attachmentsDisabled} uploadProgress={attachmentProgress}
     onChooseAgain={() => fileInput?.click()}
     onRetry={onRetryAttachment}
     onRemove={onRemoveAttachment}
@@ -447,8 +466,8 @@
   <textarea
     class="chat-ta"
     rows="1"
-    {placeholder}
-    aria-label={label}
+    placeholder={shownHint ?? placeholder}
+    aria-label={label ?? (shownHint !== null && shownHint !== placeholder ? placeholder : undefined)}
     bind:this={input}
     value={displayedText}
     disabled={disabled || sentText !== null}
@@ -490,7 +509,7 @@
             title="Stop recording and transcribe"
             onclick={voice.stop}
           ><span class="chat-send-fill" aria-hidden="true"></span></button>
-        {:else if voice.state.phase === "failed" && voice.state.canRetry}
+        {:else if voice.state.phase === "failed"}
           <button
             type="button"
             class="cv-btn cv-btn--primary chat-voice-again"
@@ -690,6 +709,15 @@
   .chat-box.is-compact > .chat-foot > :global([data-conversation-model-picker]) { margin-inline-start: 0; }
   .chat-box:not(.has-ask) > .chat-foot > :global(.chat-submit) { gap: var(--cv-s2); }
   .chat-box:not(.has-ask) > .chat-foot > :global([data-conversation-model-picker]) { margin-inline-end: var(--cv-s1); }
+  @media (max-width:720px) {
+    .chat-box.is-compact:not(.has-ask) { flex-wrap:nowrap; }
+    .chat-box.is-compact[data-model-shows] :global(.model-picker-face), .chat-box.is-compact[data-model-shows="nothing"] :global([data-conversation-model-picker]) { display:none; }
+  }
+  @media (max-width:265px) {
+    .chat-box.is-compact:not(.has-ask) { column-gap:0; }
+    .chat-box.is-compact:not(.has-ask) > .chat-ta { padding-inline:0; }
+    .chat-box.is-compact:not(.has-ask) > .chat-foot > :global(.chat-submit) { gap:0; }
+  }
   .chat-box.is-compact .chat-ta::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .chat-box.has-ask, .chat-box.has-ask.is-compact { padding: var(--cv-s1) var(--cv-s2) var(--cv-s2); }

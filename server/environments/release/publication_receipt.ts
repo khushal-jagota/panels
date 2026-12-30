@@ -148,6 +148,7 @@ export async function validate_linux_executor_publication(
     inspected.manifest.build_id !== value.build_id ||
     inspected.native_linux?.app_sha !== requested ||
     !inspected.native_linux.panels ||
+    !inspected.node ||
     !inspected.entrypoint
   )
     throw new Error('Linux executor archive lacks its native source-bound runtime');
@@ -160,7 +161,14 @@ export async function validate_linux_executor_publication(
 export async function write_publication_receipt(
   options: PublicationReceiptOptions,
   publishing_run: PublicationSourceRun,
-  qualified: { build_run: PublicationSourceRun; head: string; branch: string; checks: string[] },
+  qualified: {
+    build_run: PublicationSourceRun;
+    head: string;
+    branch: string;
+    checks: string[];
+    attempts: Record<string, string>;
+    inputs: Record<string, number[]>;
+  },
   execution: ReleaseExecution,
   github_token: string,
 ): Promise<PublicationReceipt> {
@@ -168,6 +176,10 @@ export async function write_publication_receipt(
   fence();
   require_publication_run(publishing_run);
   const { build_run } = qualified;
+  const producer_run = (job: string) => ({
+    ...build_run,
+    run_attempt: publication_id(qualified.attempts[job], job + ' attempt'),
+  });
   if (execution.deadline === null || !Number.isFinite(execution.deadline))
     throw new Error('Receipt requires the original finite publication deadline');
   const signal = AbortSignal.any([
@@ -314,6 +326,7 @@ export async function write_publication_receipt(
     const build = await json_file(join(linux, 'linux-publication-build.json')),
       producer = record(build.source_run);
     if (integer(build.version) !== 1) throw new Error('Unsupported Linux publication evidence');
+    const linux_run = producer_run('linux');
     for (const field of [
       'repository',
       'source_sha',
@@ -324,8 +337,8 @@ export async function write_publication_receipt(
       'run_id',
       'run_attempt',
     ] as const)
-      if (producer[field] !== build_run[field])
-        throw new Error('Linux build differs from the current publication attempt');
+      if (producer[field] !== linux_run[field])
+        throw new Error('Linux build differs from the recorded build attempt');
     const manifest_value = record(build.manifest),
       identity = manifest_identity({ format: APP_FORMAT, ...manifest_value }, build_run.source_sha),
       runtime_contract = parse_optional_runtime_contract(manifest_value.runtime_contract);
@@ -393,7 +406,7 @@ export async function write_publication_receipt(
       throw new Error('Publication license evidence differs from its inventory');
     const published_mac = await validate_mac_publication(
       mac_root,
-      build_run,
+      producer_run('mac'),
       mac_artifact_id,
       options.mac_build_result,
       execution,
@@ -417,7 +430,7 @@ export async function write_publication_receipt(
       await mkdir(home_work, { mode: 0o700 });
       mac_home = await validate_mac_home_receipt(
         mac_home_options,
-        build_run,
+        producer_run('mac'),
         home_work,
         execution,
         member,
@@ -468,7 +481,7 @@ export async function write_publication_receipt(
         await member(zip, `machine-compatibility-${platform}.json`, path);
         await validate_machine_compatibility(
           await publication_json_file(path),
-          build_run,
+          producer_run('machine-compatibility-' + platform),
           platform,
           archive_digest,
           await json_file(build_path),
@@ -519,6 +532,8 @@ export async function write_publication_receipt(
       publishing_run,
       build_run,
       release_checks: qualified.checks,
+      job_attempts: qualified.attempts,
+      check_inputs: qualified.inputs,
       qualified_pull_head: qualified.head,
       source_run: { ...publishing_run, source_sha: build_run.source_sha },
       artifacts: artifacts.map(({ metadata }) => metadata),

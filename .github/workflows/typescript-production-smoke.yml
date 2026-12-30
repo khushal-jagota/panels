@@ -9,9 +9,9 @@ permissions:
   contents: read
 
 concurrency:
-  # Each push gets its own group, so that a later merge never cancels its run.
-  group: ${{ github.workflow }}-${{ (github.event_name == 'push' && github.run_id) || github.ref }}
-  cancel-in-progress: true
+  # Staging pushes replace only the waiting run. Manual checks run separately.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   production-smoke:
@@ -22,9 +22,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Build and smoke the production server with a private populated fixture
         shell: bash
         run: |

@@ -27,8 +27,8 @@ it('ends a queued reply at acceptance and keeps it as held in the ledger', async
   const page = textDraft(messageDraftKey({ kind: 'chief', id: 'chief' }));
   page.text = 'Use Postgres, please.';
   expect(composer.text).toBe(page.text);
-  await composer.send(3);
-  await vi.waitFor(() => expect(composer.accepted).toEqual({ through: 3 }));
+  await composer.send(0, [3]);
+  await vi.waitFor(() => expect(composer.accepted).toEqual({ through: 0, finished: [3] }));
   expect(page.text).toBe('');
   expect(composer.replies).toEqual([]);
   expect(composer.sending).toBe(false);
@@ -39,7 +39,7 @@ it('ends a queued reply at acceptance and keeps it as held in the ledger', async
 // A saved draft that could not be read is still there, so the box cannot be saved. A refused reply
 // then stays above the box, once, and a later save of the box brings the saved file back.
 it('keeps an unread draft file and a refused reply, and brings both back when the browser can read', async () => {
-  tabStorage();
+  tabStorage(true);
   const options = {
     draftKey: 'review-unread-test', attachmentDraftId: 'review-unread-test', owner: { kind: 'chief' as const, id: 'chief' },
     destination: () => 'conversation-1'
@@ -111,4 +111,68 @@ it('keeps an unread draft file and a refused reply, and brings both back when th
   expect([again.textDraft(late).text, again.textDraft(live).text]).toEqual(['', '']);
   await (await import('../src/lib/outbox/drafts')).openDraft(live);
   expect(again.textDraft(live).text).toBe('still typing');
+
+  // After a reload the chat can open before Review. Another tab still holds its own reply.
+  const main = composer.textKey;
+  const saved = await import('../src/lib/outbox/drafts');
+  const photo = { ...openAttachmentDraft(main)[1]!, fileKey: 'new', fileName: 'new.png', uploadId: 'new.png', mediaType: 'image/png' };
+  await saved.saveDraft(late, { words: 'new reply', files: [photo] });
+  await (await import('../src/lib/outbox/draftPieces')).saveVoiceRecording(late,
+    { blob: new Blob(['sound']), mediaType: 'audio/webm', keptMs: 1500 });
+  await saved.flushDrafts();
+  window.dispatchEvent(new Event('pagehide'));
+  vi.resetModules();
+  const other = await import('../src/lib/conversation/composerDraft');
+  await (await import('../src/lib/outbox/drafts')).openDraft(live);
+  vi.resetModules();
+  vi.doUnmock('svelte');
+  const { mount, unmount } = await import('svelte');
+  const { default: Chat } = await import('./fixtures/ComposerWithQueryClient.svelte');
+  const { attachmentUploadAdapter: adapter } = await import('../src/lib/conversation/attachmentUploads/adapter');
+  vi.spyOn(adapter, 'status').mockImplementation(async id => ({ ...status(id), media_type: id.endsWith('.png') ? 'image/png' : 'text/plain' }));
+  for (let visit = 0; visit < 2; visit++) {
+    const chat = mount(Chat, { target: document.body, props: { draftKey: main, onSend: async () => 'accepted' as const } });
+    await vi.waitFor(() => {
+      expect(document.querySelector<HTMLTextAreaElement>('[data-conversation-input]')?.value).toBe('hello\n\nlate words\n\nnew reply');
+      expect([...document.querySelectorAll('.chat-att-name')].map(tile => tile.textContent))
+        .toEqual(['kept.txt', 'proof.png', 'late.txt', 'new.png']);
+      expect(document.querySelectorAll('[data-voice-retry]')).toHaveLength(1);
+    });
+    expect(other.textDraft(live).text).toBe('still typing');
+    await unmount(chat);
+  }
+
+  // Risk: the send of a late card left its words saved in that card's draft, so a reload before the
+  // answer gave them back to send again.
+  {
+    tabStorage();
+    vi.resetModules();
+    const { ReviewReplyComposer } = await import('../src/lib/review/replyComposer.svelte');
+    const { postOwnerSend } = await import('../src/lib/conversation/ownerSend');
+    const { lateDraftKey, flushDrafts, draftPrefix } = await import('../src/lib/outbox/drafts');
+    const { list } = await import('../src/lib/outbox/storage');
+    const { sentMessageLedgerFor: ledgerFor } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
+    const owner = { kind: 'chief' as const, id: 'chief' }, main = messageDraftKey(owner), late = lateDraftKey(main, 7);
+    vi.mocked(postOwnerSend).mockReset().mockReturnValue(new Promise(() => undefined));
+    const composer = new ReviewReplyComposer({ draftKey: 'review-late-test', attachmentDraftId: 'review-late-test', owner,
+      destination: () => 'conversation-1', textKey: late });
+    composer.ready = true;
+    // The first takes the empty line. The second waits behind it, which is another way in.
+    for (const [index, words] of ['First reply.', 'Second reply.'].entries()) {
+      composer.text = words;
+      await flushDrafts();
+      expect(await list(draftPrefix(late))).toHaveLength(1);
+      // The last keys are still on their way to the disk at the press.
+      for (let key = 0; key < 50; key++) composer.text = words + ' '.repeat(key % 2);
+      composer.text = words;
+      void composer.send(3);
+      await vi.waitFor(() => expect(ledgerFor(owner).messages).toHaveLength(index + 1));
+      await flushDrafts();
+      expect(await list(draftPrefix(late)), words).toEqual([]);
+    }
+    window.dispatchEvent(new Event('pagehide'));
+    vi.resetModules();
+    await (await import('../src/lib/review/lateDrafts')).gatherLateDrafts(owner, []);
+    expect((await import('../src/lib/conversation/composerDraft')).textDraft(main).text).toBe('');
+  }
 });

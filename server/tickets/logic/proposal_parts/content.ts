@@ -497,6 +497,45 @@ export function map_content(
   return out.join('');
 }
 
+/**
+ * Where HTML starts that is not complete, in a text that still arrives. HTML that ends the text can
+ * go on, because pieces with only empty lines between them are one page. Without any, the length.
+ */
+export function open_html_start(text: string): number {
+  const { lines, tags } = read_lines(text);
+  const failed = new Set<number>();
+  const last_line = lines.at(-1)?.start ?? 0;
+  const empty = lines.findLast(
+    ({ start, end, next }) => next > end && !text.slice(start, end).trim(),
+  );
+  const settled = Math.max(text.lastIndexOf('>'), empty?.start ?? -1);
+  /** A tag that has no end yet is no tag for `read_lines`. Its attributes can stand on more lines. */
+  const is_open_tag = (start: number) =>
+    start > settled &&
+    (start === last_line ? /^ {0,3}</ : /^ {0,3}<[a-z!/]/i).test(text.slice(start, start + 5));
+  for (let at = 0; at < lines.length;) {
+    const line = lines[at]!;
+    if (!line.in_fence && is_open_tag(line.start)) return line.start;
+    if (!starts_html(text, line, tags)) {
+      at += 1;
+      continue;
+    }
+    const last = read_pieces(text, lines, tags, at, failed).at(-1)?.last ?? at - 1;
+    let next = last + 1;
+    while (next < lines.length && !text.slice(lines[next]!.start, lines[next]!.end).trim())
+      next += 1;
+    if (next >= lines.length) return line.start;
+    const after = lines[next]!;
+    const arrives = is_open_tag(after.start);
+    const is_open =
+      starts_html(text, after, tags) &&
+      tags.slice(after.first_tag, after.after_tags).some((tag) => tag.closed_at < 0);
+    if (arrives || is_open) return line.start;
+    at = Math.max(next, at + 1);
+  }
+  return text.length;
+}
+
 /** The name of a page for its image line, or nothing. */
 export function page_name(html: string): string {
   const title = /<title[^<>]*>([^<]*)<\/title/i.exec(html)?.[1] ?? '';

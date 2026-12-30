@@ -1,4 +1,4 @@
-import { paintFelt, restingPose, type AvatarPose, type AvatarRole, type FeltLook } from "./felt";
+import { paintFelt, restingPose, TILT_ROOM, type AvatarPose, type AvatarRole, type FeltLook } from "./felt";
 
 const { sin, pow, abs, exp, PI } = Math;
 const TAU = 2 * PI;
@@ -35,7 +35,7 @@ let installed = false;
 const motionOff = () => matchMedia("(prefers-reduced-motion: reduce)");
 const reduced = () => motionOff().matches || document.hidden;
 
-function paint(o: AvatarMotion) { paintFelt(o.el, o.px, o.role, o.look, o); }
+function paint(o: AvatarMotion) { paintFelt(o.el, o.px, o.role, o.look, o, TILT_ROOM); }
 function schedule(o: AvatarMotion | null | undefined) {
   if (!o?.visible || !o.el.isConnected || reduced()) return;
   if (!moving.has(o)) { o.last = performance.now(); moving.add(o); }

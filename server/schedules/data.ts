@@ -1,11 +1,11 @@
-import { CHIEF_LABEL } from '../shared/identity.ts';
+import { schedule_name_key } from './logic/names.ts';
+export { list_schedules, settings } from './read.ts';
 import { randomUUID } from 'node:crypto';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { withdraw_schedule_wake } from '../needs/data.ts';
-import type { ScheduleGroup } from './contracts.ts';
-import { active, details, summary, type ScheduleRow } from './rows.ts';
+import { details, schedule_view, type ScheduleRow } from './rows.ts';
 import { run_due } from './clock.ts';
 import { skip_pending_wake } from './lifecycle.ts';
 import { timing, occurrences } from './logic/timing.ts';
@@ -13,7 +13,7 @@ import { save_ticket } from './tickets.ts';
 
 export function find(sql: ReadSql, actor: Principal, name: string) {
   return sql.get<ScheduleRow>(
-    'SELECT * FROM manager_schedules WHERE actor_kind=? AND actor_id=? AND name=?',
+    schedule_view + ' WHERE s.actor_kind=? AND s.actor_id=? AND s.name=?',
     [actor.kind, actor.id, name],
   );
 }
@@ -21,28 +21,6 @@ export function schedule(sql: ReadSql, actor: Principal, name: string) {
   const row = find(sql, actor, name);
   if (!row) throw new PlannerError('not_found', 'Schedule not found.');
   return row;
-}
-export function list_schedules(sql: ReadSql, actor: Principal) {
-  return sql
-    .all<ScheduleRow>(
-      'SELECT * FROM manager_schedules WHERE actor_kind=? AND actor_id=? ORDER BY name',
-      [actor.kind, actor.id],
-    )
-    .map(summary);
-}
-export function settings(sql: ReadSql): ScheduleGroup[] {
-  const rows = sql.all<
-    ScheduleRow & { manager: string }
-  >(`SELECT s.*,COALESCE(m.title,'${CHIEF_LABEL}') AS manager FROM manager_schedules s
- LEFT JOIN managers m ON s.actor_kind='manager' AND m.id=s.actor_id
- WHERE (${active}) AND (s.next_at IS NOT NULL OR s.result IN ('failed','skipped')) ORDER BY s.actor_kind,m.sidebar_position,s.actor_id,s.name`);
-  const groups: ScheduleGroup[] = [];
-  for (const row of rows) {
-    if (groups.at(-1)?.manager_id !== row.actor_id)
-      groups.push({ manager: row.manager, manager_id: row.actor_id, schedules: [] });
-    groups.at(-1)!.schedules.push(summary(row));
-  }
-  return groups;
 }
 const fail = (s: string): never => {
   throw new PlannerError('validation', s);
@@ -59,6 +37,16 @@ export function save(
     fail('Use a schedule name without slashes or outer whitespace.');
   const previous = edit ? schedule(tx, actor, name) : null;
   if (!edit && find(tx, actor, name)) fail('That schedule name is in use.');
+  if (
+    !edit &&
+    tx
+      .all<{ name: string }>(
+        "SELECT name FROM manager_schedules WHERE actor_kind=? AND actor_id=? AND paused_by='owner'",
+        [actor.kind, actor.id],
+      )
+      .some((row) => schedule_name_key(row.name) === schedule_name_key(name))
+  )
+    throw new PlannerError('agent_forbidden', 'Only the User can end this pause.');
   for (const k of Object.keys(body))
     if (!['note', 'ticket', 'times', 'zone', 'once', 'daily', 'weekly'].includes(k))
       fail('Unknown schedule field: ' + k);
@@ -103,6 +91,8 @@ export function save(
 }
 export function stop(tx: TransactionSql, actor: Principal, name: string) {
   const row = schedule(tx, actor, name);
+  if (row.paused_by === 'owner')
+    throw new PlannerError('agent_forbidden', 'Only the User can end this pause.');
   withdraw_schedule_wake(tx, row.id);
   tx.run('DELETE FROM manager_schedules WHERE id=?', [row.id]);
   return { name };

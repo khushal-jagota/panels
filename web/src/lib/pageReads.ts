@@ -1,4 +1,7 @@
 import type { QueryKey } from "@tanstack/svelte-query";
+import { get } from "svelte/store";
+import { shownConnection } from "./connectionSign";
+import { installedOnPhone } from "./phone/isInstalled";
 import { queries } from "./queryCatalogue";
 import { queryClient } from "./queryClient";
 import { holderPageQuery } from "./pageKit/holderEditing";
@@ -6,7 +9,9 @@ import { cachedImport, importSettled } from "./lazyViews";
 import { navigationWindow } from "./navigation/presentation";
 import type { NavigationApplication } from "./navigation/application.svelte";
 import type { ViewOwner, ViewWindowRequest } from "./navigation/contracts";
-import { TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardWindow } from "./ticketsCard";
+import { groupsLeft } from "./groupsLeft";
+import { choicesOn } from "./keptPage.svelte";
+import { LIST_WINDOW_ROWS, TICKETS_CARD_ACTIVE_GROUPS, ticketsCardGroupOpen, ticketsCardWindow } from "./ticketsCard";
 import type { WorkItemTicketGroupKey } from "./workItemPresentation";
 import { whatTheAddressOpens, type WorkspaceAddress, type WorkspaceOpening } from "./workspaceAddress";
 
@@ -44,24 +49,42 @@ function warmArtifacts(kind: "ticket" | "manager", id: string): void {
   void fetched(queries.artifactCatalogCount(kind, id));
 }
 
-function ticketsCardWindows(navigation: NavigationApplication, owner: ViewOwner): { ready: boolean; next: ViewWindowRequest[] } {
-  const effective = navigation.selectors.effective;
+function ticketsCardWindows(navigation: NavigationApplication, owner: ViewOwner, effective = navigation.selectors.effective, ahead = false): { ready: boolean; next: ViewWindowRequest[] } {
   const view = effective ? navigation.presentationFor(effective) : undefined;
+  const chosen = groupsLeft(view, owner);
+  const starts = (choicesOn(owner.kind === "chief" ? "chief" : `${owner.kind}:${owner.id}`).get("group-starts") ?? {}) as Record<string, number>;
   const groups: { key: WorkItemTicketGroupKey; filter: ViewWindowRequest["child_filter"]; group: ViewWindowRequest["group"] }[] = [
     ...TICKETS_CARD_ACTIVE_GROUPS.map(({ key }) => ({ key, filter: "active" as const, group: key })),
     { key: "backlog", filter: "backlogged", group: "all" }, { key: "done", filter: "done", group: "all" }];
   const windows = groups.map((group) => ({ ...group, window: navigationWindow(view, "children", owner, group.filter, group.group) }));
   const answered = windows.every(({ key, window }) => window !== undefined
-    && (!ticketsCardGroupOpen(key, {}) || window.total === 0 || window.request.limit > 0));
-  return { ready: answered, next: windows.map(({ key, window }) => ticketsCardWindow(owner, key, window?.total ?? 0, ticketsCardGroupOpen(key, {}))) };
+    && (!ticketsCardGroupOpen(key, chosen) || window.total === 0 || window.request.limit > 0));
+  return { ready: answered, next: windows.map(({ key, window }) => ticketsCardWindow(owner, key, ahead ? LIST_WINDOW_ROWS : window?.total ?? 0, ticketsCardGroupOpen(key, chosen), starts[key])) };
 }
 
 const settled = (): PageReads => ({ ready: true, done: Promise.resolve(), cancel: () => {} });
 
 let stopAhead = () => {};
 
+/** A pause can warm the page, but only opening it can change the live list. */
+export function warmManagerPage(navigation: NavigationApplication | undefined, owner: ViewOwner): void {
+  readPage({ markedTicketId: null, openManagerId: owner.kind === "manager" ? owner.id : null, chiefMarked: owner.kind === "chief" }, undefined);
+  if (!navigation) return;
+  const windows = ticketsCardWindows(navigation, owner, navigation.selectors.effective, true);
+  if (!windows.ready) void navigation.owner.readAhead(windows.next).catch(() => {});
+}
+
+export function firstTicketsView(navigation: NavigationApplication, owner: ViewOwner) {
+  const live = navigation.selectors.effective;
+  if (ticketsCardWindows(navigation, owner, live).ready) return live;
+  const ahead = navigation.owner.aheadView();
+  return ahead && ticketsCardWindows(navigation, owner, ahead).ready ? ahead : undefined;
+}
+
 function ticketsCardRead(navigation: NavigationApplication | undefined, owner: ViewOwner): PageReads {
-  if (!navigation || ticketsCardWindows(navigation, owner).ready) return settled();
+  if (!navigation || firstTicketsView(navigation, owner)) return settled();
+  // Without a server, the list never comes. The app on a phone then shows the rest of the saved page.
+  if (installedOnPhone() && get(shownConnection) !== "connected") return settled();
   stopAhead();
   let stop = () => {};
   const done = new Promise<void>((resolve) => {

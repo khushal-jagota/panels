@@ -42,7 +42,7 @@ test('added imports and helper definitions fail while shared owners and service 
 @@ -0,0 +1,1 @@
 +import { strip } from './core/whitespace.ts';
 +++ b/server/github/example.ts
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +import { ConnectorClient } from '../connections/connector/client.ts';
 +} from '../connections/accounts/data.ts';
 +  tx.run('DELETE FROM connection_tool_choices');
@@ -51,6 +51,7 @@ test('added imports and helper definitions fail while shared owners and service 
 +  sql.all("SELECT * FROM connection_accounts");
 +import { connection_cards } from '../connections/cards/data.ts';
 +import type { Permit } from '../connections/permissions/index.ts';
++import { PrivateTexts } from '../connections/private_texts.ts';
 +const { AccountStore } = await import('../connections/accounts/index.ts');
 +import { secrets_for_a_new_home } from '../connections/home_files.ts';
 +import { createConnectorRuntime } from '@oomol-lab/open-connector';
@@ -62,6 +63,21 @@ test('added imports and helper definitions fail while shared owners and service 
 +++ b/server/connections/accounts/example.ts
 @@ -0,0 +1,1 @@
 +import { ConnectorClient } from '../connector/client.ts';
++++ b/server/tickets/example_routes.ts
+@@ -4,1 +4,6 @@
+     // Short read: one row by its key.
++    return services.database.read((sql) => row(sql));
++    return services.database.read((sql) => rows(sql));
++    // Short read:
++    const all = database.read(rows);
++    const one = database.read(row); // Short read: one row by its key.
++++ b/server/resource_versions/registry.ts
+@@ -20,0 +20,2 @@
++  new ExampleResources(),
++  new KeyResources(), // Short read: one row by its key.
++++ b/server/tickets/example.ts
+@@ -0,0 +1,1 @@
++  const ids = database.read(rows);
 +++ b/server/core/locks/flock.ts
 @@ -0,0 +1,2 @@
 +import ffi from 'koffi';
@@ -69,8 +85,14 @@ test('added imports and helper definitions fail while shared owners and service 
 `;
   expect(native_style_findings(diff).map(({ path, line }) => [path, line])).toEqual([
     ...Array.from({ length: 17 }, (_, index) => ['server/example.ts', index + 4]),
-    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((line) => ['server/github/example.ts', line]),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((line) => [
+      'server/github/example.ts',
+      line,
+    ]),
     ['server/connections/cards/example.ts', 1],
+    ['server/tickets/example_routes.ts', 6],
+    ['server/tickets/example_routes.ts', 8],
+    ['server/resource_versions/registry.ts', 20],
   ]);
 
   // The diff shows only new lines. Nothing in the whole server goes around Connections.

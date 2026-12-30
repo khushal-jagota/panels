@@ -10,4 +10,6 @@
 <style>
   .reviewer-name { display:inline-flex; flex:none; align-items:center; gap:var(--space-2); white-space:nowrap; }
   .close { gap:var(--space-1); }
+  /* Larger text on a phone: the stage keeps its name, and the face says who. */
+  @media (max-width:319px) { .reviewer-name { gap:0; font-size:0; } }
 </style>

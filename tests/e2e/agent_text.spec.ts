@@ -6,7 +6,7 @@ const MESSAGE = [
   'Model: Codex, high.',
   'Frames:',
   '/files/tickets/t_dr3z8y22/artifacts/frames.html',
-  '/files/tickets/t_dr3z8y22/artifacts/kite.png',
+  '![](/files/tickets/t_dr3z8y22/artifacts/kite.png)',
   '',
   'After the paywall',
   '5. The kite is off-centre.',
@@ -45,9 +45,8 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
       linkSentence: [...root.querySelectorAll('p')].find((p) => p.textContent?.includes('open the design'))?.textContent?.trim(),
       lineHeight: getComputedStyle(root.querySelector('.markdown-block p')!).lineHeight,
       shortCellWraps: getComputedStyle(root.querySelector('td.cv-cell-short')!).whiteSpace !== 'nowrap',
-      narration: root.querySelector('.markdown-block')!.closest('.chat-a')!.classList.contains('chat-a--narration'),
     }));
-    expect(drawn).toEqual({ linkSentence: 'I recommend the one under the recap: open the design.', lineHeight: '22px', shortCellWraps: false, narration: false });
+    expect(drawn).toEqual({ linkSentence: 'I recommend the one under the recap: open the design.', lineHeight: '22px', shortCellWraps: false });
 
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -55,5 +54,12 @@ test('test_agent_text_reads_as_written_in_focus_and_full', async ({ signalServer
       await captureSuccess(page, `agent-text-${lens}-${width}.png`);
     }
   }
+
+  // A chart has no width of its own, so alone in a message it must still get the full bubble.
+  const chart = JSON.stringify({ kind: 'bar', series: [{ name: 'Panels', points: [{ label: 'Week 1', value: 4 }] }] });
+  await post(signalServer, `/api/test/signals/${conversationId}/message`, { kind: 'ticket', id: ticketId, label: 'Proof Worker', text: '```panels-chart\n' + chart + '\n```' });
+  const context = await newContext({ viewport: { width: 390, height: 900 } });
+  const page = await openTicketConversation(signalServer, ticketId, context, '.chat-chart');
+  await expect.poll(async () => (await page.locator('.chat-chart').boundingBox())?.width, { timeout: WAIT_MS }).toBeGreaterThan(200);
   await post(signalServer, `/api/test/signals/${conversationId}/finish`);
 });

@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from './command_name.ts';
 import type { CommandDefinition, CommandResult } from './contracts.ts';
 import { CliArgument, CliOption } from './declarations.ts';
 
@@ -21,35 +22,35 @@ export class CliFailure extends Error {
   }
 }
 const recovery: Record<string, string> = {
-  'send-message':
-    'panels send-message --owner|--chief|--ticket TICKET_ID|--manager MANAGER_ID < MESSAGE_FILE',
-  recap: 'panels recap < RECAP_FILE',
-  'ticket propose': 'panels ticket propose < PROPOSAL_FILE',
-  'ticket approve': 'panels ticket approve TICKET_ID --ceiling STAGE',
-  'ticket move-review': 'panels ticket move-review TICKET_ID --to owner < NOTE_FILE',
-  'ticket send-back': 'panels ticket send-back TICKET_ID < GUIDANCE_FILE',
-  'ticket create': 'panels ticket create < TICKET_FILE',
-  'ticket edit': 'panels ticket edit TICKET_ID < EDIT_FILE',
-  'ticket assign': 'panels ticket assign TICKET_ID --manager MANAGER_ID|--chief',
-  'ticket show': 'panels ticket show [TICKET_ID] [PART_NAMES...]',
-  'manager create': 'panels manager create --title TEXT --project-id PROJECT_ID',
-  'manager archive': 'panels manager archive MANAGER_ID --tickets-to chief|MANAGER_ID',
-  'manager delete':
-    'panels manager delete MANAGER_ID --yes [--tickets-to chief|MANAGER_ID | --delete-tickets]',
-  'manager set': 'panels manager set MANAGER_ID FIELD < VALUE_FILE',
-  'manager show': 'panels manager show [MANAGER_ID] [PART_NAMES...]',
-  'project set': 'panels project set PROJECT_ID FIELD < VALUE_FILE',
-  'page edit': 'panels page schema',
-  'page show': 'panels page show --manager MANAGER_ID|--chief',
-  'skill edit': 'panels skill edit NAME --description TEXT < SKILL_FILE',
-  'structure preview': 'panels structure schema',
-  'structure save': 'panels structure schema',
-  'structure answer': 'panels structure show MESSAGE_ID --out DIR',
-  'worker-type save': 'panels worker-type save < RECORD_FILE',
-  'worker-type skill': 'panels worker-type skill WORKER_TYPE --description TEXT < SKILL_FILE',
+  'send-message': `${CLI_COMMAND} send-message --owner|--chief|--ticket TICKET_ID|--manager MANAGER_ID < MESSAGE_FILE`,
+  recap: `${CLI_COMMAND} recap < RECAP_FILE`,
+  'ticket propose': `${CLI_COMMAND} ticket propose < PROPOSAL_FILE`,
+  'ticket approve': `${CLI_COMMAND} ticket approve TICKET_ID --ceiling STAGE`,
+  'ticket move-review': `${CLI_COMMAND} ticket move-review TICKET_ID --to owner < NOTE_FILE`,
+  'ticket send-back': `${CLI_COMMAND} ticket send-back TICKET_ID < GUIDANCE_FILE`,
+  'ticket create': `${CLI_COMMAND} ticket create < TICKET_FILE`,
+  'ticket edit': `${CLI_COMMAND} ticket edit TICKET_ID < EDIT_FILE`,
+  'ticket assign': `${CLI_COMMAND} ticket assign TICKET_ID --manager MANAGER_ID|--chief`,
+  'ticket show': `${CLI_COMMAND} ticket show [TICKET_ID] [PART_NAMES...]`,
+  'manager create': `${CLI_COMMAND} manager create --title TEXT --project-id PROJECT_ID`,
+  'manager archive': `${CLI_COMMAND} manager archive MANAGER_ID`,
+  'manager delete': `${CLI_COMMAND} manager delete MANAGER_ID --yes [--tickets-to chief|MANAGER_ID | --delete-tickets]`,
+  'manager set': `${CLI_COMMAND} manager set MANAGER_ID FIELD < VALUE_FILE`,
+  'manager show': `${CLI_COMMAND} manager show [MANAGER_ID] [PART_NAMES...]`,
+  'project set': `${CLI_COMMAND} project set PROJECT_ID FIELD < VALUE_FILE`,
+  'page edit': `${CLI_COMMAND} page schema`,
+  'review-page preview': `${CLI_COMMAND} review-page guide`,
+  'review-page save': `${CLI_COMMAND} review-page guide`,
+  'page show': `${CLI_COMMAND} page show --manager MANAGER_ID|--chief`,
+  'skill edit': `${CLI_COMMAND} skill edit NAME --description TEXT < SKILL_FILE`,
+  'structure preview': `${CLI_COMMAND} structure schema`,
+  'structure save': `${CLI_COMMAND} structure schema`,
+  'structure answer': `${CLI_COMMAND} structure show MESSAGE_ID --out DIR`,
+  'worker-type save': `${CLI_COMMAND} worker-type save < RECORD_FILE`,
+  'worker-type skill': `${CLI_COMMAND} worker-type skill WORKER_TYPE --description TEXT < SKILL_FILE`,
 };
 export function command_path(command: CommandDefinition): string {
-  return ['panels', ...command.path].join(' ');
+  return [CLI_COMMAND, ...command.path].join(' ');
 }
 export function command_shape(command: CommandDefinition): string {
   const override = recovery[command.path.join(' ')];
@@ -90,7 +91,9 @@ export function human_error(
       options.recovery === null
         ? undefined
         : (options.recovery ??
-          (/(?:^|[`'" ])panels(?:[ `]|$)/.test(line) ? undefined : command_shape(command)));
+          (/(?:^|[`'" ])(?:panels|staff)(?:[ `]|$)/.test(line)
+            ? undefined
+            : command_shape(command)));
     if (shape !== undefined) stderr += 'Use: ' + shape + '\n';
   }
   return { exit_code, stdout: '', stderr };

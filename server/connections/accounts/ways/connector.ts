@@ -1,7 +1,7 @@
 /** The ways of the connector: a page of the service, a key, other fields, or an MCP address. */
 import { PlannerError } from '../../../core/contracts.ts';
 import { CONNECT_ATTEMPT_SECONDS } from '../../configuration.ts';
-import { login_state } from '../../connector/client.ts';
+import { FIELDS_REFUSED, login_state } from '../../connector/client.ts';
 import type { ConnectorClient } from '../../connector/client.ts';
 import type { Permissions } from '../../permissions/index.ts';
 import type { AccountRow } from '../data.ts';
@@ -9,7 +9,49 @@ import type { Logins } from '../logins.ts';
 import { check_tool } from '../logic/check_tool.ts';
 import type { StartedSignIn, WaysToSignIn } from './contracts.ts';
 
-export const KEY_REFUSED = 'The service did not accept this key.';
+/** The services where the connector can end a sign-in. A test compares them with the connector. */
+export const ENDS_SIGN_INS: ReadonlySet<string> = new Set([
+  'attio',
+  'bling',
+  'box',
+  'calendly',
+  'canva',
+  'conta_azul',
+  'discord',
+  'dropbox',
+  'github',
+  'gmail',
+  'google_analytics',
+  'google_bigquery',
+  'google_search_console',
+  'googleads',
+  'googlecalendar',
+  'googlechat',
+  'googlecontacts',
+  'googledocs',
+  'googledrive',
+  'googleforms',
+  'googlemeet',
+  'googlephotos',
+  'googlesheets',
+  'googleslides',
+  'googletasks',
+  'intercom',
+  'jira',
+  'limrun_mcp',
+  'linear',
+  'linear_mcp',
+  'olist_tiny',
+  'openalex_mcp',
+  'quickbooks',
+  'salesforce',
+  'slack',
+  'twitter',
+  'xero',
+  'youtube',
+  'zendesk',
+  'zoom',
+]);
 
 export interface ConnectorWaysRuntime {
   readonly client: ConnectorClient;
@@ -63,21 +105,37 @@ export function connector_ways(runtime: ConnectorWaysRuntime): WaysToSignIn {
       // The connector saves a key for an address without a try.
       if (mcp_address && !(await client.read_mcp_tools(connector_service, login.id))) {
         await client.disconnect(login, false);
-        throw new PlannerError('validation', KEY_REFUSED);
+        throw new PlannerError('validation', FIELDS_REFUSED);
       }
       return {
         ...{ connector_service, mcp_address, setup: null },
         ...{ login_id: login.id, auth_type: null, own_login: null },
       };
     },
-    async works({ account_id, connector_service, mcp_address }: AccountRow) {
+    async works(row: AccountRow) {
+      const { account_id, connector_service, mcp_address } = row;
       const tool = check_tool(await client.tools(connector_service, mcp_address !== null));
       if (tool === null) return null;
       const { connector_id } = logins.open(
-        await permissions.for_regular_staff(account_id, [tool], {}),
+        await permissions.for_regular_staff(account_id, [tool], {}, row),
       );
-      return login_state(await client.run(connector_service, tool, connector_id!, {})) === 'works';
+      return (
+        login_state(
+          await client.run(connector_service, tool, connector_id!, {}, mcp_address !== null),
+        ) === 'works'
+      );
     },
     end: async () => null,
+    can_end: (row, others) =>
+      row.auth_type === 'oauth2' &&
+      ENDS_SIGN_INS.has(row.connector_service) &&
+      // `disconnect` leaves the login of a person who has another account here.
+      !others.some(
+        ({ connector_id, provider_account_id }) =>
+          connector_id !== null &&
+          provider_account_id !== null &&
+          provider_account_id === row.provider_account_id,
+      ),
+    end_replaced: async () => {},
   };
 }

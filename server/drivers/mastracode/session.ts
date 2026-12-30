@@ -1,10 +1,20 @@
 /** Run the installed npm package in the supervised child, never in the Panels process. */
+import { readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
 import { dangerous_mode_policy } from './dangerous_mode_policy.ts';
-const [entry, resource, choice, saved, access] = process.argv.slice(2);
+const [entry, resource, choice, saved, access, skills] = process.argv.slice(2);
 const dangerous_mode = access === 'dangerous_mode';
 function emit(value: object) {
   process.stdout.write(JSON.stringify(value) + '\n');
+}
+/** MastraCode does not export this, so an update can move it. */
+async function plugin_manager() {
+  const sdk = pathToFileURL(createRequire(entry!).resolve('@mastra/code-sdk/package.json'));
+  const { PluginManager } = await import(new URL('dist/plugins/manager.js', sdk).href);
+  const { detectProject } = await import(new URL('dist/utils/project.js', sdk).href);
+  return new PluginManager({ projectRoot: detectProject(process.cwd()).rootPath });
 }
 async function main() {
   console.log = console.error;
@@ -20,13 +30,27 @@ async function main() {
             ? { resumeData: 'No' }
             : denyPolicy.onSuspension(event),
       };
+  let load_problem: unknown;
+  const pluginManager = skills
+    ? await plugin_manager().catch((error: unknown) => {
+        load_problem = error;
+      })
+    : undefined;
+  const initial_state = { projectPath: process.cwd(), yolo: dangerous_mode };
+  // Our value replaces the plugin folders, and MastraCode reads it after it loads the plugins.
+  if (pluginManager)
+    Object.defineProperty(initial_state, 'pluginSkillPaths', {
+      enumerable: true,
+      get: () => [...pluginManager.getPluginSkillPaths(), skills],
+    });
   const boot = await createMastraCode({
     cwd: process.cwd(),
     createInitialThread: false,
     resumeLatestThread: false,
     disableEnvFile: true,
     unixSocketPubSub: false,
-    initialState: { projectPath: process.cwd(), yolo: dangerous_mode },
+    ...(pluginManager && { pluginManager }),
+    initialState: initial_state,
   });
   const { controller, session } = boot;
   if (!resource) {
@@ -60,8 +84,26 @@ async function main() {
     )
       throw new Error('MastraCode changed permissions, thread, resource or model.');
   }
+  async function skills_problem() {
+    const ours = (await readdir(skills!, { withFileTypes: true }).catch(() => []))
+      .filter((entry) => entry.isSymbolicLink())
+      .map((entry) => entry.name);
+    if (!ours.length) return;
+    try {
+      const workspace = await controller.resolveWorkspace({ session });
+      await workspace.skills.maybeRefresh();
+      const listed = new Set(
+        (await workspace.skills.list()).map((skill: { name: string }) => skill.name),
+      );
+      const missing = ours.filter((name) => !listed.has(name));
+      if (missing.length)
+        return `it does not list ${missing.join(', ')}. ${load_problem ?? ''}`.trim();
+    } catch (error) {
+      return `it gave no skill list. ${load_problem ?? error}`;
+    }
+  }
   check();
-  emit({ type: 'ready', thread, resource, model });
+  emit({ type: 'ready', thread, resource, model, skills_problem: await skills_problem() });
   async function prompt(text: string) {
     check();
     const run = runMC({

@@ -1,4 +1,5 @@
 /** Backend news from the machine, serialized behind accepted prompt and steer receipts. */
+import { account_name_to_show } from '../../agent_accounts/index.ts';
 import { doubt_unproven_steers } from './interrupted_steers.ts';
 import {
   AgentTurnStarted,
@@ -17,6 +18,7 @@ import {
   ToolCallProgress,
 } from '../backends/contracts.ts';
 import type { BackendEventSink, BackendEventValue, TurnToken } from '../backends/contracts.ts';
+import { dangerous_mode_is_on } from './access.ts';
 import { new_running_turn } from './delivery.ts';
 import {
   PermissionAskedEventPayload,
@@ -37,6 +39,8 @@ import type { JsonObject } from '../../executor/wire.generated.ts';
 import type { Message, RuntimeMutation } from './contracts.ts';
 import { field_mutation, RemoteEventPrediction } from './save_attempt.ts';
 import { acquire_after_steers } from './synchronization.ts';
+import { conversation_machine_id } from '../../machines/conversation_machine.ts';
+import { home_machine_id } from '../../machines/home.ts';
 import {
   cancel_no_turn_fallback,
   turn_is_maintenance,
@@ -257,6 +261,14 @@ export async function take_backend_event_with_receipt(
       event instanceof TurnEnded && event.ending === 'failed' && event.account_limit
         ? account_limit_message(
             built_in_driver_of(state.record.backend_key)?.client.label ?? state.record.backend_key,
+            host.options.store.start_admission_database.read((sql) =>
+              account_name_to_show(
+                sql,
+                state.record.backend_key,
+                state.record.account_id,
+                conversation_machine_id(sql, state.record.conversation_id) ?? home_machine_id(sql),
+              ),
+            ),
             event.account_limit,
             new Date(),
           )
@@ -274,7 +286,7 @@ export async function take_backend_event_with_receipt(
             event instanceof TurnEnded
               ? host.options.store.open_requests(state.record.conversation_id)
               : [],
-            event instanceof PermissionAskRaised && (host.options.dangerous_mode?.() ?? false),
+            event instanceof PermissionAskRaised && dangerous_mode_is_on(host),
           )
         : {
             payloads: [],
@@ -462,8 +474,11 @@ export async function take_backend_event_with_receipt(
     if (!result.taken) return result;
     applied = true;
     const asked = interpreted.payloads[0];
-    if (asked instanceof PermissionAskedEventPayload && asked.dangerous_mode_option_id !== null)
-      dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
+    if (asked instanceof PermissionAskedEventPayload) {
+      answers.close_ask_at_its_limit(host, state, asked);
+      if (asked.dangerous_mode_option_id !== null)
+        dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
+    }
     if (agent_acted) state.background_tasks_stopped_since_the_agent_last_acted.clear();
     if (model_notice !== null) {
       replaced_model = { previous: failed_model!, selection: replacement!.selection! };

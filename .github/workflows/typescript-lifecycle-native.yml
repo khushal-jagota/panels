@@ -3,7 +3,7 @@ name: TypeScript lifecycle native ABI
 # macOS runners are scarce, so neither pull requests nor pushes run this workflow.
 on:
   schedule:
-    - cron: '17 */4 * * *'
+    - cron: '57 0 * * *'
   workflow_dispatch:
     inputs:
       prove_first_install:
@@ -25,19 +25,50 @@ jobs:
     permissions: {contents: read, actions: read}
     uses: ./.github/workflows/typescript-first-install.yml
 
+  source:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, actions: read}
+    outputs:
+      commit: ${{ steps.lookup.outputs.commit }}
+      passed: ${{ steps.lookup.outputs.passed }}
+    steps:
+      - id: lookup
+        name: Find a passing native run for the current staging commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          commit=$(gh api "$repo/commits/staging" --jq .sha)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Native checks for staging at $commit" >> "$GITHUB_STEP_SUMMARY"
+          # The scheduled run's head is main. Its evidence names the staging checkout.
+          runs=$(gh api "$repo/actions/artifacts?name=native-staging-$commit" \
+            --jq '.artifacts[] | select(.expired == false) | .workflow_run.id') || exit 0
+          for run in $runs; do
+            result=$(gh api "$repo/actions/runs/$run" --jq '[.path,.event,.head_sha,.conclusion] | join(" ")') || continue
+            if [[ "$result" == ".github/workflows/typescript-lifecycle-native.yml schedule $GITHUB_SHA success" ]]; then
+              echo "passed=true" >> "$GITHUB_OUTPUT"
+              echo "Already passed in [run $run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run)." >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+          done
+
   linux-executor:
-    if: ${{ !inputs.prove_first_install }}
-    name: Linux executor sealed archive and relocation (Node 22)
+    needs: source
+    if: >-
+      !cancelled() && !inputs.prove_first_install &&
+      (github.event_name == 'workflow_dispatch' || (needs.source.result == 'success' && needs.source.outputs.passed != 'true'))
+    name: Linux executor sealed archive and relocation (Node 26)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event_name == 'schedule' && 'staging' || github.sha }}
+          ref: ${{ needs.source.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
       - name: Build and admit one executor archive without a service or peer
         shell: bash
         run: |
@@ -87,8 +118,8 @@ jobs:
           node --input-type=module <<'EXECUTOR_REQUEST'
           import { realpathSync, writeFileSync } from 'node:fs';
           import { join } from 'node:path';
-          if (process.platform !== 'linux' || process.arch !== 'x64' || !/^22\.(?:1[89]|[2-9][0-9])\./.test(process.versions.node))
-            throw new Error('Linux x64 Node 22 >=22.18 is required');
+          if (process.platform !== 'linux' || process.arch !== 'x64' || !/^26\./.test(process.versions.node))
+            throw new Error('Linux x64 Node 26 is required');
           const root = process.env.EXECUTOR_ROOT;
           writeFileSync(join(root, 'request.json'), JSON.stringify({
             source_root: process.env.GITHUB_WORKSPACE,
@@ -126,18 +157,24 @@ jobs:
           if-no-files-found: warn
 
   darwin-locks:
-    if: ${{ !inputs.prove_first_install }}
-    name: Darwin arm64 lifecycle, archive, and Worker process ABI (Node 22)
+    needs: source
+    if: >-
+      !cancelled() && !inputs.prove_first_install &&
+      (github.event_name == 'workflow_dispatch' || (needs.source.result == 'success' && needs.source.outputs.passed != 'true'))
+    name: Darwin arm64 lifecycle, archive, and Worker process ABI (Node 26)
     runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event_name == 'schedule' && 'staging' || github.sha }}
+          ref: ${{ needs.source.outputs.commit || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
+      - name: Verify the Node download for the package
+        run: scripts/package-node.sh
+      - name: Install ffmpeg, which the Mac runner does not have
+        run: |
+          brew install ffmpeg
+          ffprobe -version
       - name: Prove lifecycle and archive sequences on the Darwin ABI
         shell: bash
         run: |
@@ -246,6 +283,16 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: lifecycle-native-darwin-arm64-node-22
+          name: lifecycle-native-darwin-arm64-node-26
           path: ${{ runner.temp }}/lifecycle-native-evidence
           if-no-files-found: warn
+
+      - name: Record the staging commit for the next nightly check
+        if: github.event_name == 'schedule'
+        run: git rev-parse HEAD > "$RUNNER_TEMP/native-staging.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'schedule'
+        with:
+          name: native-staging-${{ needs.source.outputs.commit }}
+          path: ${{ runner.temp }}/native-staging.txt
+          retention-days: 30

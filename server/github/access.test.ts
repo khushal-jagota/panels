@@ -3,8 +3,7 @@
  * what the permission module is asked, and that a Ticket without a sign-in waits and goes on.
  */
 import { Readable } from 'node:stream';
-import type { ServerResponse } from 'node:http';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { create as create_ticket, fixture } from '../tests/ticket_fixture.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -12,13 +11,16 @@ import type { Acted, Caller, ProgramAction, ProgramAnswer } from '../connections
 import type { UpdateProjectBody } from '../projects/contracts.ts';
 import { updateProject } from '../projects/data/index.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { delete_account } from '../connections/accounts/data.ts';
 import { HomeGitHubAccess } from './access.ts';
 import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
+import { branch_heads } from './branches.ts';
+import { HomeGitHub } from './compose.ts';
 import * as data from './data.ts';
 import { create_project_together } from './projects.ts';
 import { judge } from './logic/request.ts';
 import type { RelayRequest } from './relay/contracts.ts';
-import type { Refusal, RelayHandler } from './relay/home.ts';
+import type { Refusal, RelayHandler, RelayOutput } from './relay/home.ts';
 
 const AGENT: RequestContext = { principal: { kind: 'chief', id: 'chief' }, conversationId: 'talk' };
 const agent: GitHubCaller = { ctx: AGENT, ticket_id: null };
@@ -69,7 +71,6 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
   /** What GitHub answers to the next request. */
   let status = 200;
   const runtime = {
-    database: db,
     client: {
       access: async (login: string, repository: string) =>
         opens.get(`${login} ${repository.toLowerCase()}`) ?? null,
@@ -85,14 +86,19 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
       serve: async (
         request: RelayRequest,
         _source: Readable,
-        _response: ServerResponse,
+        _output: RelayOutput,
         handle: RelayHandler,
       ) => {
         let authorization: string | null | undefined;
-        const refusal = await handle(judge(request, current_body), current_body, async (login) => {
-          authorization = login;
-          return { status, pass_on: async () => {} };
-        });
+        const refusal = await handle(
+          request,
+          judge(request, current_body),
+          current_body,
+          async (login) => {
+            authorization = login;
+            return { status, pass_on: async () => {} };
+          },
+        );
         heard = { refusal, authorization };
       },
     },
@@ -121,7 +127,7 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
       },
     },
   } as unknown as GitHubAccessRuntime;
-  const access = new HomeGitHubAccess(runtime);
+  const access = new HomeGitHubAccess(db, runtime);
   let current_body: Buffer | null = null;
   const decide = async (
     caller: GitHubCaller,
@@ -130,7 +136,7 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
   ): Promise<Heard> => {
     current_body = body;
     status = github;
-    await access.serve(caller, request, Readable.from([]), {} as ServerResponse, {});
+    await access.serve(caller, request, Readable.from([]), {} as RelayOutput);
     return heard!;
   };
   const login = async (...args: Parameters<typeof decide>) => {
@@ -193,6 +199,15 @@ test('the account follows the repository, then access, then the Project, and a n
   // The home reads the branches of a lost machine in the same way, and never with another login.
   const heads = () => access.branch_heads('acorn-books/shop', ['ticket/']);
   expect(await heads()).toEqual(new Map([['ticket/one', 'two']]));
+  // The parts that have only the database reach the same reader.
+  new HomeGitHub({ child_processes: {} as never, home_machine: () => null }).connect(
+    db,
+    {} as never,
+  );
+  const reader = vi.spyOn(HomeGitHubAccess.prototype, 'branch_heads');
+  await branch_heads(db, 'acorn-books/shop', ['ticket/']);
+  expect(reader).toHaveBeenCalledOnce();
+  reader.mockRestore();
   // The account of a repository counts also when it is signed out. No other person acts there.
   db.write((tx) =>
     tx.run("UPDATE connection_accounts SET state='signed_out' WHERE account_id='two'"),
@@ -266,7 +281,7 @@ test('the permission module gets the action, and its answer reaches the program'
 });
 
 test('a Ticket waits for the GitHub sign-in or a machine update, and goes on after it', async () => {
-  const { db, decide, sign_ins, login } = start();
+  const { db, decide, sign_ins, login, opens } = start();
   const ticket = create_ticket(db);
   db.write((tx) => tx.run("UPDATE tickets SET project_id='project_other' WHERE id=?", [ticket.id]));
   const blocker = () => db.read((sql) => data.github_blocker(sql, ticket.id, HOME_MACHINE_ID));
@@ -304,6 +319,13 @@ test('a Ticket waits for the GitHub sign-in or a machine update, and goes on aft
   const ended = await decide(itself, clone('acorn-books/shop'), 401);
   expect(ended.refusal?.message).toContain('GitHub is not connected.');
   expect(blocker()).toContain('Waiting for a sign-in to GitHub');
+  // After a disconnect, the next sign-in is a new account, and the same work goes on with it.
+  db.write((tx) => delete_account(tx, 'one'));
+  account(db, 'next', 'mira');
+  opens.set('next acorn-books/shop', { push: true });
+  expect(await login(agent, clone('acorn-books/shop'))).toBe(
+    Buffer.from('x-access-token:next').toString('base64'),
+  );
 
   await two_accounts_in_one_ticket();
 });

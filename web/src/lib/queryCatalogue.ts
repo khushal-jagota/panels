@@ -8,7 +8,7 @@ import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query"
 import type { ConversationStartValues, OwnerMessage } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
 import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
-import type { ConnectionAccount, ConnectionTool } from "../../../server/shared/connections";
+import type { CloudAccount, ConnectionAccount, ConnectionTool } from "../../../server/shared/connections";
 import { readBossInSlack } from "./connections/bossInSlack";
 import { readBossInTelegram } from "./connections/bossInTelegram";
 import { readSavedKeys } from "./connections/savedKeys";
@@ -35,6 +35,9 @@ const FIRST_TASK_POLL_MS = 2_000;
 const BOSS_CODE_POLL_MS = 1_500;
 const BOSS_LINE_POLL_MS = 15_000;
 const PROPOSAL_MESSAGE_POLL_MS = 5_000;
+const WRAPPED_POLL_MS = 2_000;
+const WRAPPED_SIGN_IN_POLL_MS = 30_000;
+const HOUR_MS = 3_600_000;
 type ProposalMessages = { messages: import("../../../server/proposal_editor/contracts").ProposalMessage[] };
 
 type ChiefConversationReference = {
@@ -69,6 +72,15 @@ export const queries = {
       ["machine-removal", machineId], `/api/machines/${encodeURIComponent(machineId)}/removal`),
     retry: false, refetchInterval: MACHINE_REMOVAL_POLL_MS}),
   schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
+  watches: () => jsonQuery<import("../../../server/watches/contracts").WatchList>(["watches"], "/api/watches"),
+  // Only a new month or a running page changes it, so it does not follow the change stream.
+  wrapped: (shelf = false) => ({
+    ...jsonQuery<import("../../../server/wrapped/contracts").WrappedView>(["wrapped", shelf ? "shelf" : "card"],
+      `/api/wrapped?zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}${shelf ? "&shelf=true" : ""}`),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnWindowFocus: true, retry: false,
+    refetchInterval: (state: {state: {data?: {body: import("../../../server/wrapped/contracts").WrappedView}}}) =>
+      { const view = state.state.data?.body; return view?.running || view?.missing?.looking ? WRAPPED_POLL_MS : view?.missing ? WRAPPED_SIGN_IN_POLL_MS : HOUR_MS; }
+  }),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
@@ -83,6 +95,7 @@ export const queries = {
     queryKey: ["drivers"], queryFn: readDrivers, staleTime: Infinity, retry: false,
     meta: { followsChangeStream: false }
   }),
+  agentAccounts: () => ({...jsonQuery<import("./agentAccounts").AgentAccounts>(["agent-accounts"], "/api/agent-accounts"), retry: false}),
   backends: (refresh = false) => backendQuery(["backends"], undefined, refresh),
   ticketBackends: (ticketId: string, machineId: string | undefined, locale: TicketLocale | undefined,
     values: ConversationStartValues | null | undefined, refresh = false) =>
@@ -119,12 +132,20 @@ export const queries = {
     select: (result: ResourceQueryData<RecordedUsage>): RecordedUsageRead => ({ ...result.body, window: input }),
     retry: false
   }),
+  memory: () => ({...jsonQuery<import("./memory/memory").MemoryView>(["memory"], "/api/memory"), retry: false}),
+  claims: () => ({...jsonQuery<import("./memory/memory").ClaimsView>(["claims"], "/api/memory/claims"), retry: false}),
+  lessonsNotUsed: () => jsonQuery<{ lessons: readonly import("../../../server/memory/contracts").LessonNotUsed[] }>(["memory", "not-used"], "/api/memory/learning/not-used"),
+  workingText: () => jsonQuery<import("../../../server/memory/contracts").WorkingText>(["memory", "working-text"], "/api/memory/working-text"),
+  memorySources: () => jsonQuery<import("../../../server/memory_sources/contracts").MemorySourcesView>(["memory-sources"], "/api/memory/sources"),
+  memoryTokens: () => ({...jsonQuery<import("./memory/memory").MemoryTokensView>(["memory-tokens"], "/api/memory/tokens"), retry: false}),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
   avatars: () => versionedJsonQuery<import("../../../server/managers/contracts").AvatarsResponse>(["avatars"], "/api/avatars"),
   reviewQueue: () => ({
     ...versionedJsonQuery<ReviewQueueResponse>(["review-queue"], "/api/review/queue"),
     select: ({ body, readStartedAt }: ResourceQueryData<ReviewQueueResponse>) => ({ ...body, readStartedAt })
   }),
+  reviewFinalPage: () =>
+    versionedJsonQuery<{ page: import("../../../server/shared/reviewFinalPage.ts").ReviewFinalPage | null }>(["review-final-page"], "/api/managers/chief/review-page"),
   /** The messages that Review still shows from this one on. None are left after a reply on any device,
    *  or when their owner takes no more messages. */
   unansweredMessages: (conversationId: string, fromSequence: number) => ({
@@ -183,6 +204,10 @@ export const queries = {
   }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
+  // The proposal that a line in a chat opens.
+  filedProposal: (ticketId: string, conversationId: string, sequence: number) =>
+    jsonQuery<import("../../../server/shared/ticketWorkspace").FiledProposalBody>(["ticket", ticketId, "filed-proposal", conversationId, sequence],
+      `/api/tickets/${encodeURIComponent(ticketId)}/workspace/filed-proposals/${encodeURIComponent(conversationId)}/${sequence}`),
   // What a conversation started right now would run on, for each owner that starts one.
   // It follows the change stream because the owner can change it: Config sets the
   // Chief's, and a Ticket's own last-chosen values move when its worker is talked to.
@@ -212,6 +237,8 @@ export const queries = {
   supportedWorkerTypeManifests: () => versionedJsonQuery<WorkerTypesResponse>(["worker-types", "supported"], "/api/worker-types?supported=true"),
   workerTypeRecord: (workerType: string) =>
     jsonQuery<import("./types").WorkerTypeRecord>(["worker-type-record", workerType], `/api/worker-types/${encodeURIComponent(workerType)}`),
+  workerTypeLearning: (workerType: string) =>
+    jsonQuery<import("../../../server/shared/workflow").WorkerTypeLearning>(["worker-type-learning", workerType], `/api/worker-types/${encodeURIComponent(workerType)}/learning`),
   // The list of other people comes from the internet, so it does not follow each change here.
   packages: () => ({
     ...jsonQuery<import("../../../server/packages/contracts").PackageListResponse>(["packages", "list"], "/api/packages"),
@@ -259,7 +286,13 @@ export const queries = {
     refetchInterval: query => query.state.data?.first_task ? FIRST_TASK_POLL_MS : false,
     retry: false, meta: { followsChangeStream: false }
   }),
-  connections: () => jsonQuery<{ accounts: ConnectionAccount[] }>(["connections"], "/api/connections"),
+  connections: () => jsonQuery<{ accounts: ConnectionAccount[]; cloud_accounts: CloudAccount[] }>(["connections"], "/api/connections"),
+  /** `on` is the switch of the whole home. A computer that exists stays in the list while it is off. */
+  cloudComputers: () => jsonQuery<{ on: boolean; computers: import("../../../server/shared/cloud").CloudComputerRow[] }>(["cloud-computers"], "/api/cloud-computers"),
+  agentSignIns: () => jsonQuery<{ sign_ins: import("./cloud/setupSteps").AgentSignIn[] }>(["agent-sign-ins"], "/api/agent-sign-ins"),
+  /** The setup card of the chat that waits for this task. Null when no agent asked for it. */
+  cloudSetupCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["cloud-setup-card", ticketId], `/api/cloud-setup/tickets/${encodeURIComponent(ticketId)}`),
+  commandApprovalCard: (ticketId: string) => jsonQuery<{ card: import("../../../server/shared/conversationView").ConnectionCardRowBody | null }>(["command-approval-card", ticketId], `/api/command-approvals/tickets/${encodeURIComponent(ticketId)}`),
   savedKeys: () => queryOptions({ queryKey: ["saved-keys"], queryFn: readSavedKeys, retry: false }),
   connectionCatalog: () => queryOptions({
     queryKey: ["connection-catalog"], queryFn: readServiceCatalog, staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
@@ -283,5 +316,12 @@ export const queries = {
   connectionDangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["connection-dangerous-mode"], "/api/connections/dangerous-mode"),
   dangerousMode: () =>
-    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")
+    jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode"),
+  agentAccess: () =>
+    jsonQuery<import("../../../server/agent_access/contracts").AgentAccessResponse>(["agent-access"], "/api/agent-access"),
+  // Each start asks again, because the answer can change while the app is closed.
+  agentAsksFirst: () => ({
+    ...jsonQuery<{ asks_first: boolean; version: string }>(["agent-asks-first"], "/api/agent-access/asks-first"),
+    meta: { resourceBody: true, savedForNextLaunch: false }
+  })
 };

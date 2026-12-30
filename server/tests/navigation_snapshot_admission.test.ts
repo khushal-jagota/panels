@@ -18,7 +18,8 @@ import {
 } from './ticket_fixture.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket } from '../tickets/data/index.ts';
-import { set_manager_settled } from '../managers/data.ts';
+import { ticket_state } from '../tickets/workspace/state.ts';
+import { set_manager_settled, update_supervisor } from '../managers/data.ts';
 import { OWNER } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
@@ -27,10 +28,19 @@ import { registerArea } from '../core/authority/register.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
 import type { CurrentViewSnapshot } from '../shared/navigation.ts';
+import { finish_owner_messages } from '../conversation/record/data/read_mark.ts';
+import { USER_MESSAGE } from '../shared/conversation.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import type { ReviewQueueTicketEntry } from '../navigation/views/review_queue_contracts.ts';
+import {
+  initialize_notifications,
+  queue_deliveries,
+  register_subscription,
+} from '../notifications/data.ts';
+import { register_device } from '../notifications/apns_data.ts';
 import { read_review_cards } from '../notifications/live_activity.ts';
 import type { ReviewSkipEntry } from '../review_skips/contracts.ts';
+import { skip_claims_card, write_claims_card } from '../review_skips/claims.ts';
 import { move_review_cards } from '../review_skips/move.ts';
 import { order_review_cards } from '../review_skips/order.ts';
 import { read_review_skips, write_review_skips } from '../review_skips/data.ts';
@@ -423,11 +433,17 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       new_cards: 1,
       skipped_cards: 0,
     });
+    answerable.database.write((tx) =>
+      update_supervisor(tx, 'chief', { edits: { recap: 'One picture is missing.' }, now: 30 }),
+    );
     // Risk: A Review card's read bound is the newest owner message, not the newest event, and its
     // ask shows only while waiting and within the cap.
     expect(chiefEntry(answerable)).toMatchObject({
-      message: { latest_sequence: 1 },
-      ask: { pending_ask: { kind: 'permission', ...permission('ls') } },
+      message: { latest_sequence: 1, recap: 'One picture is missing.' },
+      ask: {
+        recap: 'One picture is missing.',
+        pending_ask: { kind: 'permission', ...permission('ls') },
+      },
     });
     expect(chiefEntry(answered)).toMatchObject({
       message: { latest_sequence: 1 },
@@ -474,12 +490,14 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       total: 0,
       skipped: 0,
       cards: [],
+      claims: null,
     });
     expect(fixture().read(review_body)).toEqual({
       available: false,
       total: null,
       skipped: null,
       cards: [],
+      claims: null,
     });
     expect(fixture().read(read_review_queue)).toEqual({
       available: false,
@@ -487,6 +505,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       scope: null,
       counts: null,
       entries: [],
+      claims: null,
     });
   } finally {
     await asking.app.close();
@@ -549,9 +568,24 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
     };
     add(2, 'user_input_requested', form);
     expect(waiting()?.ask?.pending_ask).toStrictEqual({ kind: 'user_input', ...form });
+    expect(waiting()?.cards).toMatchObject([
+      { kind: 'ask', request_id: 'request-1' },
+      { kind: 'ask', request_id: 'request-2' },
+    ]);
     f.held.inputs.delete('request-2');
     add(3, 'user_input_answered', { request_id: 'request-2', answers: [] });
     expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-1' } } });
+    // Distinct risk: a newer message that the User finished first comes back, or takes the older one
+    // with it. Everything else on the page stays, in the order in which it came.
+    add(4, USER_MESSAGE, { text: 'First' });
+    add(5, USER_MESSAGE, { text: 'Second' });
+    const shown = () =>
+      waiting()?.cards.map((card) => (card.kind === 'message' ? card.sequence : card.kind));
+    expect(shown()).toEqual([4, 5, 'ask']);
+    f.database.write((tx) =>
+      finish_owner_messages(tx, 'ticket-conversation', { through: 0, sequences: [5] }),
+    );
+    expect(shown()).toEqual([4, 'ask']);
   } finally {
     await f.app.close();
     f.navigation.close();
@@ -652,6 +686,7 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
       total: 0,
       skipped: 0,
       cards: [],
+      claims: null,
     });
     const flag = (id: string, type: string) =>
       f.database.read(
@@ -903,13 +938,13 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     });
     skip([chief({ messages: { actual: 1 } }, 2)]);
     const snapshot = (await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot;
-    expect(snapshot.content.counts.review).toBe(3);
+    expect(snapshot.content.counts.review).toBe(2);
     expect(f.database.read(review_body)).toMatchObject({
-      total: 3,
+      total: 2,
+      skipped: 0,
       cards: [
-        { kind: 'chief', waits: ['message'], waiting_since: 10 },
+        { kind: 'chief', waits: ['message', 'question'], waiting_since: 10 },
         { kind: 'ticket', waits: ['proposal'], waiting_since: 20 },
-        { kind: 'chief', waits: ['question'], waiting_since: 30 },
       ],
     });
     expect(state()).toMatchObject({ 'chief:chief:message:': true, 'chief:chief:question': false });
@@ -934,6 +969,8 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
       'chief:chief:message:': false,
       'chief:chief:question': true,
     });
+    // Risk: a new message on a skipped page waits without the earlier one that explains it.
+    expect(f.database.read(review_body)).toMatchObject({ total: 2, skipped: 1 });
 
     // Risk: a command moves some of its cards and then refuses, or a moved card comes back wrong.
     const move = (
@@ -946,10 +983,10 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     expect(state()[proposalKey]).toBe(true);
     move('new', ticketCard, chiefCard);
     expect(Object.values(state())).toEqual([false, false, false]);
-    expect(f.database.read(review_body)).toMatchObject({ total: 3, skipped: 0 });
+    expect(f.database.read(review_body)).toMatchObject({ total: 2, skipped: 0 });
     move('skipped', ticketCard, chiefCard);
     expect(Object.values(state())).toEqual([true, true, true]);
-    expect(f.database.read(review_body)).toMatchObject({ total: 3, skipped: 3 });
+    expect(f.database.read(review_body)).toMatchObject({ total: 2, skipped: 2 });
 
     // Risk: a place outlives its wait or its pile, or a refused order changes some cards.
     const order = (cards: string[], at_ms = 60_000) =>
@@ -960,8 +997,8 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
         .cards.map(
           ({ kind, waits, placed }) => `${kind} ${waits.join()}${placed ? ' placed' : ''}`,
         );
-    const oldestFirst = ['chief message', 'ticket proposal', 'chief question'];
-    const ticketFirst = ['ticket proposal placed', 'chief message', 'chief question'];
+    const oldestFirst = ['chief message,question', 'ticket proposal'];
+    const ticketFirst = ['ticket proposal placed', 'chief message,question'];
     expect(shown()).toEqual(oldestFirst);
     order([ticket.id]);
     expect(shown()).toEqual(ticketFirst);
@@ -972,11 +1009,7 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     expect(() => order(['chief', 't_gone'])).toThrow('t_gone');
     expect(shown()).toEqual(ticketFirst);
     order(['chief']);
-    expect(shown()).toEqual([
-      'chief message placed',
-      'chief question placed',
-      'ticket proposal placed',
-    ]);
+    expect(shown()).toEqual(['chief message,question placed', 'ticket proposal placed']);
     order([]);
     expect(shown()).toEqual(oldestFirst);
     order([ticket.id]);
@@ -1016,7 +1049,7 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
 
 // Risk: settling a Manager previously left its child Tickets' unread messages and asks in Review
 // (the production stale-item bug).
-test('settling a Manager drops child Ticket messages and asks from Review while keeping parked proposals', async () => {
+test('settling a Manager drops child Ticket proposals, messages and asks from Review until it returns', async () => {
   const f = await setup(true);
   try {
     const createConversation = (id: string, text: string, asks = true) =>
@@ -1102,19 +1135,22 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     });
     expect(liveCardKeys()).toContain(`ticket:${childMsg.id}:question`);
     expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:message:conv-child-msg`);
-    const answerAlert = () =>
+    const alert = (id: string, type: string) =>
       f.database.read(
         (sql) =>
           sql.get<{ active: number }>(
-            "SELECT active FROM notification_attention_state WHERE subject_id=? AND notification_type='awaiting_answer'",
-            [childMsg.id],
+            'SELECT active FROM notification_attention_state WHERE subject_id=? AND notification_type=?',
+            [id, type],
           )?.active,
       );
+    const answerAlert = () => alert(childMsg.id, 'awaiting_answer');
+    const approvalAlert = () => alert(childProp.id, 'awaiting_approval');
     expect(answerAlert()).toBe(1);
     const crew = async () =>
       ((await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot).content.working_tickets;
     const atWork = (id: string) => ({ id, parent_kind: 'manager', parent_id: 'm-settled' });
     expect(await crew()).toMatchObject([childMsg.id, childProp.id].sort().map(atWork));
+    expect((await crew()).find(({ id }) => id === childMsg.id)?.group).toBe('blocked');
     const everySidebarIsTold = () =>
       f.database.read(
         (sql) =>
@@ -1129,6 +1165,8 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     expect(everySidebarIsTold()).toBe(true);
     f.database.write((tx) => assign(tx, childMsg.id, 'm-settled'));
     f.database.write((tx) => apply(tx, 'unblock', childProp.id, childMsg.id, now));
+    expect(everySidebarIsTold()).toBe(true);
+    expect((await crew()).find(({ id }) => id === childMsg.id)?.group).toBe('awaiting_answer');
     const settle = (settled: boolean) =>
       f.database.write((tx) =>
         set_manager_settled(tx, 'm-settled', {
@@ -1137,7 +1175,23 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
           clock: buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' })),
         }),
       );
+    // No conversation: settlement must reach a proposal that has none.
+    const quietProp = propose(
+      f.database,
+      create(f.database, {
+        title: 'Child With Proposal Only',
+        settle_kickoff: false,
+        stated_ceiling: 'needs_what_changes',
+        manager_id: 'm-settled',
+      }),
+      'Parked quiet proposal',
+    );
+    expect(alert(quietProp.id, 'awaiting_approval')).toBe(1);
+    expect(approvalAlert()).toBe(1);
     settle(true);
+    expect(alert(quietProp.id, 'awaiting_approval')).toBe(0);
+    expect(approvalAlert()).toBe(0);
+    f.database.write((tx) => apply(tx, 'delete', quietProp.id, { principal: OWNER, now }));
     const window = {
       group: 'all',
       child_filter: 'all',
@@ -1193,26 +1247,35 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
       },
     ]);
     expect(answerAlert()).toBe(0);
-    expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
-    expect(ticketEntries()[0]).toMatchObject({
-      id: childProp.id,
-      manager_id: 'm-settled',
-      project_id: 'project_vylo',
-      proposal: { ticket_id: childProp.id },
-      messages: [],
-      ask: null,
-    });
+    expect(ticketEntries()).toEqual([]);
     const queue = f.database.read(read_review_queue);
     expect(queue.entries.find((entry) => entry.kind === 'conversation')).toMatchObject({
       owner_kind: 'chief',
       project_id: null,
     });
-    expect(await reviewCount()).toBe(2);
-    expect(f.database.read(review_body).cards.map((c) => c.id)).not.toContain(childMsg.id);
-    expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:message:conv-child-msg`);
-    expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:question`);
-    expect(liveCardKeys()).toContain(`ticket:${childProp.id}:proposal`);
-    expect(liveCardKeys()).not.toContain(`ticket:${childProp.id}:message:conv-child-prop`);
+    expect(await reviewCount()).toBe(1);
+    expect(f.database.read(review_body).cards.map((c) => c.id)).toEqual(['chief']);
+    expect(liveCardKeys().filter((key) => key.startsWith('ticket:'))).toEqual([]);
+    // The Ticket itself still says that its proposal waits, so the User can decide it there.
+    const stillParked = read(f.database, childProp.id);
+    expect(f.database.read((sql) => ticket_state(sql, stillParked, false))).toMatchObject({
+      group: 'awaiting_approval',
+      awaiting_approval: true,
+    });
+
+    f.database.write((tx) => assign(tx, childProp.id, 'm-live'));
+    expect(ticketEntries()).toMatchObject([
+      {
+        id: childProp.id,
+        proposal: {
+          ticket_id: childProp.id,
+          waiting_since: childProp.pending_proposal!.created_at,
+        },
+      },
+    ]);
+    expect(approvalAlert()).toBe(1);
+    f.database.write((tx) => assign(tx, childProp.id, 'm-settled'));
+    expect(approvalAlert()).toBe(0);
 
     f.database.write((tx) => assign(tx, childMsg.id, 'm-live'));
     expect(ticketEntries().find((e) => e.id === childMsg.id)).toMatchObject({
@@ -1221,9 +1284,19 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     });
 
     f.database.write((tx) => assign(tx, childMsg.id, 'm-settled'));
-    expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
+    expect(ticketEntries()).toEqual([]);
     settle(false);
+    expect(approvalAlert()).toBe(1);
     expect(answerAlert()).toBe(1);
+    // The old question returns without an alert: its newest edge is already decided.
+    expect(
+      f.database.read((sql) =>
+        sql.get(
+          "SELECT decided FROM notification_attention_edges WHERE subject_id=? AND notification_type='awaiting_answer' ORDER BY generation DESC LIMIT 1",
+          [childMsg.id],
+        ),
+      ),
+    ).toEqual({ decided: 1 });
     expect(
       ticketEntries()
         .map((entry) => entry.id)
@@ -1259,6 +1332,72 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     expect(advance(f.database, read(f.database, childMsg.id)).stage).toBe('done');
     expect(await crew()).toEqual([]);
     expect(everySidebarIsTold()).toBe(true);
+
+    // One press on reopen or move must not send an alert for every old proposal that returns.
+    f.database.write((sql) => {
+      initialize_notifications(sql, now);
+      register_subscription(sql, {
+        endpoint: 'https://quiet.invalid',
+        p256dh: 'key',
+        auth: 'auth',
+        now,
+      });
+      register_device(sql, {
+        device_token: 'aa',
+        bundle_id: 'invalid.panels',
+        environment: 'development',
+        now,
+      });
+    });
+    /** The Tickets whose proposal one pass delivers, on the web and on the iPhone. */
+    const delivered = () =>
+      f.database.write((sql) => {
+        const tables = ['notification_deliveries', 'notification_apns_deliveries'];
+        for (const table of tables) sql.run(`DELETE FROM ${table}`);
+        queue_deliveries(sql, now);
+        return tables.map((table) =>
+          sql
+            .all<{ subject_id: string }>(
+              `SELECT subject_id FROM ${table} WHERE notification_type='awaiting_approval' ORDER BY subject_id`,
+            )
+            .map((row) => row.subject_id),
+        );
+      });
+    const both = (...ids: string[]) => [ids.sort(), ids.sort()];
+    const inReview = () => ticketEntries().map((entry) => entry.id);
+    const ticket = () => create(f.database, { manager_id: 'm-settled' });
+    delivered();
+    const [seen, unseen, moved] = [ticket(), ticket(), ticket()];
+    const managerHeld = edit(f.database, ticket(), {
+      ceiling_holder: { kind: 'manager', id: 'm-settled' },
+    });
+    for (const parked of [seen, moved, managerHeld]) propose(f.database, parked, 'Parked');
+    expect(delivered()).toEqual(both(seen.id, moved.id));
+
+    settle(true);
+    propose(f.database, unseen, 'Filed while settled');
+    expect(inReview()).toEqual([]);
+    f.database.write((tx) => assign(tx, moved.id, 'm-live'));
+    expect(inReview()).toEqual([moved.id]);
+    expect(delivered()).toEqual(both());
+    settle(false);
+    expect(inReview()).toEqual(expect.arrayContaining([seen.id, unseen.id, moved.id]));
+    expect(delivered()).toEqual(both());
+
+    // What comes after the return alerts as usual, also on a Ticket that returned.
+    const later = ticket();
+    propose(f.database, later, 'Later');
+    accept(f.database, read(f.database, seen.id), 'what_changes', 'needs_implementation');
+    propose(f.database, read(f.database, seen.id), 'Next stage');
+    expect(delivered()).toEqual(both(later.id, seen.id));
+
+    // A review that the move takes from the settled Manager is new to the User.
+    settle(true);
+    edit(f.database, read(f.database, managerHeld.id), {
+      manager: { kind: 'manager', id: 'm-live' },
+      ceiling_holder: OWNER,
+    });
+    expect(delivered()).toEqual(both(managerHeld.id));
   } finally {
     await f.app.close();
     f.navigation.close();
@@ -1267,6 +1406,8 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
 
 // Risk: clients previously loaded only a 60-card Review window and guessed counts for skipped
 // entries beyond 60.
+// Risk: claims stand among the entries, where an installed iPhone app stops reading Review.
+// Risk: a skipped card of claims stays away when a night finds more, or comes back without a new one.
 test('server-evaluated skips stay exact beyond 60 Review entries when an item past 60 changes', async () => {
   const f = await setup(false);
   try {
@@ -1320,7 +1461,38 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
       skipped_cards: 64,
     });
     expect(after.entries.find((entry) => entry.id === lastId)?.skipped).toBe(false);
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
+    const claims_after = (waiting: number[]) => {
+      f.database.write((tx) =>
+        write_claims_card(
+          tx,
+          waiting.map((id) => ({ id, found_at: id * 10 })),
+        ),
+      );
+      const { claims, ...queue } = f.database.read(read_review_queue);
+      expect({ ...queue, claims: null }).toEqual(after);
+      return claims;
+    };
+    expect(claims_after([7, 9])).toEqual({
+      claims: 2,
+      newest: 9,
+      waiting_since: 70,
+      skipped: false,
+    });
+    f.database.write((tx) => skip_claims_card(tx, 9));
+    expect(claims_after([7])).toEqual({ claims: 1, newest: 7, waiting_since: 70, skipped: true });
+    expect(claims_after([7, 10])).toEqual({
+      claims: 2,
+      newest: 10,
+      waiting_since: 70,
+      skipped: false,
+    });
+    expect(claims_after([])).toBe(null);
+    // Hidden, a claim that waits makes no card.
+    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '');
+    expect(claims_after([7, 11])).toBe(null);
   } finally {
+    vi.unstubAllEnvs();
     await f.app.close();
     f.navigation.close();
   }

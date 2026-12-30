@@ -1,4 +1,4 @@
-import type { PageAction } from './pages.ts';
+import type { ChartBlock, PageAction } from './pages.ts';
 
 /** What a button on this page can always do: `<button data-panels="review-new">`. It only moves the
  *  User, so nothing is saved for it. Of these, the page must have the two with a label. */
@@ -12,6 +12,9 @@ export const REVIEW_PAGE_NAMES = {
   'open-card': null,
   /** The place of the message box. It is not a button. */
   message: null,
+  /** The places of a chart and of its figure alone. Panels draws over them. */
+  chart: null,
+  figure: null,
 } as const;
 
 /** A Manager in `to` gets the message or the Ticket. Without it, The Boss does. */
@@ -24,4 +27,6 @@ export interface ReviewFinalPage {
   /** Who can get a message from this page: "chief", IDs of Managers, or all active ones. */
   readonly message_to: 'all' | readonly string[];
   readonly actions: readonly ReviewPageAction[];
+  /** A page that was saved before charts has none. */
+  readonly charts?: readonly ChartBlock[];
 }

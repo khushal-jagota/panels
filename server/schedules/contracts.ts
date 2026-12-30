@@ -25,6 +25,9 @@ export type SavedTicket = {
 };
 export type ScheduleResult = 'created' | 'sent' | 'skipped' | 'failed';
 export interface ScheduleSummary {
+  id?: string;
+  paused?: boolean;
+  manager_state?: 'settled' | 'archived' | null;
   name: string;
   kind: 'wake' | 'ticket';
   timing: Timing;
@@ -41,4 +44,18 @@ export interface ScheduleGroup {
   manager: string;
   manager_id: string;
   schedules: ScheduleSummary[];
+  charts?: ChartSchedule[];
+}
+
+export interface ChartSchedule {
+  id: string;
+  name: string;
+  local_time: string;
+  zone: string;
+  on: boolean;
+  revision: number;
+  last_at: number | null;
+  result: string | null;
+  failed: boolean;
+  ticket_title: string | null;
 }

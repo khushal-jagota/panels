@@ -42,6 +42,11 @@ export const operator_commands: OperatorTable = {
     'environment',
     async () => (await import('./cli.ts')).environment_restore,
   ),
+  'take-over-machines': definition(
+    'take-over-machines',
+    'environment',
+    async () => (await import('./cli.ts')).environment_take_over_machines,
+  ),
   prepare: definition(
     'prepare',
     'environment',

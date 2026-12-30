@@ -6,7 +6,7 @@ const TAU = 2 * PI;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, l = 0, h = 1) => max(l, min(h, v));
 
-export type AvatarRole = "mini" | "peek" | "head" | "settled" | "still" | "hero" | "choice" | "eyes";
+export type AvatarRole = "mini" | "peek" | "head" | "settled" | "still" | "hero" | "choice" | "eyes" | "sticker";
 export interface AvatarPose { x: number; y: number; gx: number; gy: number; progress: number; hit: number; blink: number; spin: number; }
 export const restingPose = (): AvatarPose => ({ x: 0, y: 0, gx: 0, gy: 0, progress: 1, hit: 0, blink: 0, spin: 0 });
 export interface FeltLook { character: number; eyes: number; colour: number; blackAndWhite?: boolean; tone?: FeltTone; markStep?: "rest" | "lit"; }
@@ -18,7 +18,7 @@ export function feltLook(avatar: Avatar, colour: string | null | undefined, blac
   return { character: AVATAR_CHARACTERS.indexOf(avatar.character), eyes: AVATAR_EYES.indexOf(avatar.eyes), colour: colourIndex(colour), blackAndWhite };
 }
 
-const KINDS = [21, 22, 20, 19, 23, 18, 6, 7, 9, 10, 11, 12, 13, 14, 16, 5, 2, 4];
+const KINDS = [21, 22, 20, 19, 23, 18, 6, 7, 9, 10, 11, 12, 13, 14, 16, 5, 2, 4, 24, 25];
 const ORBIT = 14;
 const EDGE = 344, AREA = EDGE * EDGE;
 
@@ -78,9 +78,9 @@ function sampleTokens(): void {
 const tint = (index: number, step: number) => shades!.subarray(4 * (index + AVATAR_COLOURS.length * step), 4 * (index + AVATAR_COLOURS.length * step) + 3);
 
 /** `packed` is the same pixels as `image`, one number for each as in the artwork. */
-let work: { scratch: HTMLCanvasElement; brush: CanvasRenderingContext2D; image: ImageData; packed: Uint32Array } | null = null;
+let work: { image: ImageData; packed: Uint32Array } | null = null;
 function workspace() {
-  if (!work) { const scratch = slab(EDGE), brush = scratch.getContext("2d")!, image = brush.createImageData(EDGE, EDGE); work = { scratch, brush, image, packed: new Uint32Array(image.data.buffer) }; }
+  if (!work) { const image = new ImageData(EDGE, EDGE); work = { image, packed: new Uint32Array(image.data.buffer) }; }
   return work;
 }
 const layers = new Map<number, HTMLCanvasElement>(), large = new Map<number, HTMLCanvasElement>(), dyes = new Map<number, Uint32Array>();
@@ -146,7 +146,7 @@ function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTML
   const key = kind * colourDyes * 3 + dyeKey, cache = full ? large : layers, limit = full ? 3 : 40;
   const cached = cache.get(key);
   if (cached) { cache.delete(key); cache.set(key, cached); return cached; }
-  const { scratch, brush, image, packed } = workspace();
+  const { image, packed } = workspace();
   const raw = tiles.get(kind)!, plain = blackAndWhite ? blackAndWhiteDye(mini, plainKey) : dye(col, mini, markStep, plainKey), table = tone ? toneTable(plain, tone, dyeKey) : plain, toned = tone && toner(tone);
   for (let i = 0; i < AREA; i++) {
     const own = raw[i];
@@ -158,7 +158,12 @@ function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTML
   const n = full ? EDGE : mini ? 84 : 144;
   const upper = slab(n), ctx = upper.getContext("2d")!;
   if (full) ctx.putImageData(image, 0, 0);
-  else { brush.putImageData(image, 0, 0); ctx.imageSmoothingQuality = "high"; ctx.drawImage(scratch, 0, 0, n, n); }
+  else {
+    // Safari can copy a canvas late, after the next character is on it, so no two characters share one.
+    const scratch = slab(EDGE);
+    scratch.getContext("2d")!.putImageData(image, 0, 0);
+    ctx.imageSmoothingQuality = "high"; ctx.drawImage(scratch, 0, 0, n, n);
+  }
   if (cache.size >= limit) cache.delete(cache.keys().next().value!);
   cache.set(key, upper);
   return upper;
@@ -167,37 +172,19 @@ function layer(kind: number, look: FeltLook, mini: boolean, full: boolean): HTML
 export function canvasPixels(px: number): number {
   return px > 80 ? EDGE : Math.ceil(px * min(3, max(2, globalThis.devicePixelRatio ?? 2)));
 }
-const railOffsets = new Map<string, number>();
-function railOffset(ctx: CanvasRenderingContext2D, px: number, look: FeltLook) {
-  const size = ctx.canvas.width, key = `${look.character}:${size}`;
-  const cached = railOffsets.get(key);
-  if (cached !== undefined) return cached;
-  ctx.save();
-  ctx.translate(size / 2, size / 2);
-  ctx.scale(size / 100, size / 100);
-  felt(ctx, px, "mini", look, restingPose(), false);
-  ctx.restore();
-  const data = ctx.getImageData(0, 0, size, size).data;
-  let left = size;
-  for (let i = 3; i < data.length; i += 4) {
-    if (data[i] > 40) left = min(left, (i >> 2) % size);
-  }
-  const offset = Math.round(4 * size / px) - left;
-  railOffsets.set(key, offset);
-  ctx.clearRect(0, 0, size, size);
-  return offset;
-}
+/** A character that tilts goes a little past its box. The canvas of a moving one is this much larger than the box. */
+export const TILT_ROOM = 1.08;
+export const movingCanvasPixels = (px: number) => Math.round(canvasPixels(px) * TILT_ROOM);
 
-export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, look: FeltLook, pose: AvatarPose = restingPose()): boolean {
+export function paintFelt(el: HTMLCanvasElement, px: number, role: AvatarRole, look: FeltLook, pose: AvatarPose = restingPose(), room = 1): boolean {
   if (!feltReady(look.character)) return false;
   sampleTokens();
   const ctx = el.getContext("2d")!, size = el.width;
   ctx.clearRect(0, 0, size, size);
   // The cream eyes and the drawn details keep their colour in the canvas.
   el.style.filter = look.blackAndWhite ? "grayscale(1)" : "";
-  const offset = role === "mini" ? railOffset(ctx, px, look) : 0;
-  ctx.save(); ctx.translate(size / 2 + offset, size / 2);
-  const scale = size / 100 * (1 - .024 * pose.hit);
+  ctx.save(); ctx.translate(size / 2, size / 2);
+  const scale = size / (100 * room) * (1 - .024 * pose.hit);
   ctx.scale(scale, scale);
   if (pose.progress < 1) { const t = 1 - pose.progress; ctx.translate(0, t * 2); ctx.rotate(-.05 * t); }
   ctx.lineJoin = "round"; ctx.lineCap = "round";
@@ -211,7 +198,34 @@ const SOCKET = [
   [56, 224, 274], [56, 224, 254], [56, 224, 235], [57, 219, 276], [57, 219, 254], [57, 219, 240],
   [59, 164, 255], [51, 255, 242], [59, 227, 234], [42, 354, 256], [53, 245, 255], [42, 226, 250],
   [56, 235, 236], [40, 230, 257], [66, 254, 256], [55, 260, 264], [53, 362, 255], [67, 236, 257],
+  [77.824, 188.5116279, 256], [58, 187.0232558, 257.4883721],
 ];
+/** Heads have one size and one middle line. Hats, ears and rays do not count.
+ *  The numbers are hundredths of the picture, and the places are from its centre. `face` is the middle of a face whose eyes stand beside it. */
+const FIT: Record<AvatarCharacter, [scale: number, eyeLine: number, face?: number]> = {
+  wizard: [1.037, -1],
+  toadstool: [.916, 20],
+  racer: [.846, 0],
+  diver: [.962, -3],
+  ghost: [.931, -2.5],
+  officer: [1.091, -2],
+  painter: [1.064, -2.5],
+  headphones: [.974, -2.5],
+  press: [1.091, -2.5],
+  jester: [1.01, -2.5],
+  director: [1.082, -1.5],
+  terminal: [.843, -8.5],
+  daisy: [.916, -2, -1.7],
+  orbit: [.938, -1.5],
+  flare: [.916, -1.5],
+  kettle: [1.026, -4],
+  centurion: [.98, -1],
+  wings: [1.026, -4],
+  owl: [.857, -4.5],
+  sage: [.974, -7],
+};
+/** Shoulders end here, in the same unit, so that all characters stand on one ground. */
+const GROUND = 44;
 /** The cream of the character that is being drawn. */
 let cream = CREAM;
 type Pen = CanvasRenderingContext2D;
@@ -237,20 +251,27 @@ function felt(p: Pen, px: number, role: AvatarRole, look: FeltLook, a: AvatarPos
   const kind = KINDS[look.character], col = look.colour, upper = layer(kind, look, tiny, px > 80), tone = look.blackAndWhite ? undefined : look.tone, orbit = kind === ORBIT ? moonIn(tone) : null;
   cream = creamIn(tone);
   const { x, y, gx, hit, blink } = a;
-  const [space, level, middle] = SOCKET[kind], object = kind >= 12 && kind !== 18 && kind !== 21, swatch = role === "eyes";
+  const [space, level, middle] = SOCKET[kind], object = kind >= 12 && kind !== 18 && kind !== 21 && kind !== 25, swatch = role === "eyes";
   const cx = (middle / 512 - .5) * 100;
   const cy = ((level + (kind >= 9 && kind <= 10 ? 19 : kind === 11 ? 19 : kind === 18 ? 0 : kind >= 15 ? 2 : 0)) / (kind === 11 ? 530 : kind >= 6 && kind < 9 ? 493 : 512) - .5) * 100;
   const studio = kind >= 6 && kind < 12 || kind === 18 || kind === 21;
-  const base = swatch ? 1 : kind === 23 ? .87 : kind === 20 ? .972 : kind === 14 ? .83 : studio ? .902 : tiny ? .943 : .916;
   if (swatch) {
     p.beginPath(); p.roundRect(-45, -31, 90, 62, 11); p.clip();
     const mag = object ? 1.54 : 1.98;
     p.scale(mag, mag); p.translate(-cx, -cy);
   } else {
     if (kind === 23) p.translate(0, (hit * 2.1 - .85 * Math.sin(gx * 3.14)) * (tiny ? .25 : 1));
-    p.translate(x * (tiny ? .35 : 1.35), y * (tiny ? .35 : 1.02) + hit * (tiny ? .25 : .74) - (studio ? 1.12 : 0));
+    p.translate(x * (tiny ? .35 : 1.35), y * (tiny ? .35 : 1.02) + hit * (tiny ? .25 : .74));
     p.rotate((x * (kind === 13 ? .21 : kind === 16 ? .235 : studio ? .074 : .093) + hit * (object ? -.084 : .035)) * (tiny ? .34 : 1));
-    p.scale(base, base);
+    if (role === "sticker") {
+      // Stickers are sold in this size, so they do not follow FIT.
+      const scale = kind === 23 ? .87 : kind === 20 ? .972 : kind === ORBIT ? .83 : studio || kind >= 24 ? .902 : .916;
+      p.translate(0, studio ? -1.12 : 0); p.scale(scale, scale);
+    } else {
+      const [scale, eyeLine, face = cx] = FIT[AVATAR_CHARACTERS[look.character]];
+      p.beginPath(); p.rect(-100, -100, 200, 100 + GROUND); p.clip();
+      p.translate(-face * scale, eyeLine - cy * scale); p.scale(scale, scale);
+    }
   }
   const angle = gx * .59 + hit * .72, orbX = 40.5 * cos(angle) - 16 * sin(angle), orbY = -32 + 24 * sin(angle);
   const satellite = () => { p.save(); p.translate(orbX - 31.3, orbY + 32.5); p.drawImage(orbit!, -50, -50, 100, 100); p.restore(); };
@@ -291,15 +312,15 @@ function spiralTracks(): Path2D[] {
 }
 
 function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: AvatarPose, tiny: boolean, col: number, spacing: number, opened: number) {
-  const { gx, gy, hit } = a, object = kind >= 12 && kind !== 18 && kind !== 21;
+  const { gx, gy, hit } = a, object = kind >= 12 && kind !== 18 && kind !== 21 && kind !== 25;
   const [w, h] = EYE_SIZES[eyes];
   const ink = palette.ink;
   let scaleX = 1, scaleY = 1, gap = spacing, dx = 0, dy = 0;
   if (object) {
     const flower = kind === 13, flare = kind === 16, pc = kind === 12;
-    const boost = kind === 19 ? 1.08 : kind === 20 ? 1.61 : kind === 22 ? 1.29 : kind === 23 ? 1.48 : flower ? 1.25 : flare ? 1.32 : 1.56;
+    const boost = kind === 19 ? 1.08 : kind === 20 ? 1.61 : kind === 22 ? 1.29 : kind === 23 ? 1.48 : kind === 24 ? 1.5 : flower ? 1.25 : flare ? 1.32 : 1.56;
     const squareCorner = eyes === 2;
-    const edge = kind === 19 ? (squareCorner ? 16 : 17.65) : kind === 20 ? 29.7 : kind === 22 ? 21.18 : kind === 23 ? (squareCorner ? 23.03 : 24.41) : flower ? (squareCorner ? 19.9 : 21.78) : flare ? (squareCorner ? 22 : 23.8) : pc ? 24.25 : 31.6;
+    const edge = kind === 19 ? (squareCorner ? 16 : 17.65) : kind === 20 ? 29.7 : kind === 22 ? 21.18 : kind === 23 ? (squareCorner ? 23.03 : 24.41) : kind === 24 ? 30 : flower ? (squareCorner ? 19.9 : 21.78) : flare ? (squareCorner ? 22 : 23.8) : pc ? 24.25 : 31.6;
     scaleX = scaleY = boost;
     if (!pc) {
       if (eyes === 1) scaleX = scaleY = kind === 19 ? 1.154 : kind === 22 ? 1.39 : flower ? 1.45 : flare ? 1.55 : kind === 23 ? 1.62 : 1.74;
@@ -328,6 +349,7 @@ function drawEyes(p: Pen, role: AvatarRole, kind: number, eyes: number, a: Avata
   }
   for (const s of [-1, 1]) {
     p.save();
+    if (kind === 25) { p.translate(s * .8, 0); p.scale(.86, .86); }
     const fringe = kind === 8 && s === 1;
     if (!object) {
       const outline = kind === 3 ? "M3.3 -6.68L25.26 -6.34V5.52L3.3 7.11Z" :

@@ -158,6 +158,9 @@
     measureEditorHero();
   }
 
+  // The error line makes the editor taller.
+  $effect(() => { if (error) place(); });
+
   function onDocumentPointerDown(event: PointerEvent) {
     const target = event.target as Node;
     if (!pop || narrow || pop.contains(target) || trigger.contains(target)) return;
@@ -216,8 +219,7 @@
   });
 </script>
 
-<div bind:this={pop} class="avatar-editor popover-panel" class:avatar-editor--staff={staff.length > 0} popover="manual" out:popoverOut|global role="dialog" aria-modal={narrow} aria-label={owner.kind === "sticker" ? name : `Edit avatar for ${name}`} tabindex="-1"
-  onscroll={measureEditorHero} data-avatar-editor>
+<div bind:this={pop} class="avatar-editor popover-panel" class:avatar-editor--staff={staff.length > 0} popover="manual" out:popoverOut|global role="dialog" aria-modal={narrow} aria-label={owner.kind === "sticker" ? name : `Edit avatar for ${name}`} tabindex="-1" data-avatar-editor>
   <div class="avatar-editor-head">
     <h2 class="avatar-editor-name" title={linkLabels(name)}>{linkLabels(name)}</h2>
     <div class="avatar-editor-tools">
@@ -310,8 +312,9 @@
     position:fixed; inset:auto; margin:0; box-sizing:border-box;
     width:min(calc(var(--rail-preview-width) + var(--space-6)), calc(100vw - var(--space-5))); max-height:calc(100dvh - var(--space-5)); padding:var(--inset);
     background:var(--surface-raised); color:var(--tone-primary); border:var(--border-hairline) solid var(--border-raised); border-radius:var(--radius-lg);
-    box-shadow:var(--shadow-float); overscroll-behavior:contain; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--surface-selected) transparent;
+    box-shadow:var(--shadow-float); display:flex; flex-direction:column; overflow:hidden;
     transform-origin:top left; -webkit-user-select:none; user-select:none; touch-action:manipulation; }
+  .avatar-editor > * { flex:none; }
   .avatar-editor:focus { outline:none; }
   .avatar-editor::backdrop { background:transparent; }
   .avatar-editor-head { display:flex; justify-content:space-between; align-items:center; gap:var(--space-2); min-height:var(--window-control-size); }
@@ -327,7 +330,9 @@
   .avatar-editor-play:active { cursor:grabbing; }
   .avatar-editor-play:disabled { opacity:1; background:none; filter:none; cursor:default; }
   .avatar-editor-play :global(.avatar-editor-hero) { width:auto; height:100%; max-width:100%; aspect-ratio:1/1; }
-  .avatar-editor-controls { display:flex; flex-direction:column; gap:var(--section); min-width:0; }
+  .avatar-editor > .avatar-editor-controls { display:flex; flex:0 1 auto; flex-direction:column; gap:var(--section); min-width:0; min-height:0; margin:calc(-1 * var(--space-1)) calc(-1 * var(--inset)); padding:var(--space-1) var(--inset);
+    overflow:hidden auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--surface-selected) transparent; }
+  .avatar-editor-controls > * { flex:none; }
   .avatar-editor-line { display:flex; justify-content:space-between; align-items:baseline; margin:0 0 var(--space-1); color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:var(--rail-row-line); }
   .avatar-editor-current { color:var(--tone-primary); }
   .avatar-editor-set { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:var(--gap); align-items:center; }
@@ -365,7 +370,7 @@
   @media (min-width:540px) and (max-height:525px) {
     .avatar-editor { width:min(calc(100vw - var(--space-5)), calc(var(--setup-column-width) + var(--space-6))); display:grid;
       grid-template-columns:minmax(0, 1fr) minmax(0, var(--rail-preview-width)); grid-template-rows:auto 1fr auto; column-gap:var(--space-4); align-items:center; --inset:var(--space-3); --portrait:var(--setup-tile-height); }
-    .avatar-editor-controls { grid-area:1/2/4/3; }
+    .avatar-editor-controls { grid-area:1/2/4/3; max-height:calc(100% + 2 * var(--space-1)); }
     .avatar-editor-portrait { width:100%; --portrait:min(var(--setup-tile-height), 30dvh); }
     .avatar-editor-end { grid-area:3/1; }
     .avatar-editor-head { flex-wrap:wrap; gap:var(--space-1); }

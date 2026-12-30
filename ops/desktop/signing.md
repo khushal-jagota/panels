@@ -1,6 +1,6 @@
 # Desktop app signing
 
-The desktop app workflow (`.github/workflows/desktop.yml`) signs the macOS app with a Developer ID, notarizes it, and staples it. It needs two things from the Blue Door Labs Apple team (`FB99BBDJBA`): a Developer ID Application certificate and an App Store Connect API key. Notarization can use the team key that TestFlight already uses. The certificate expires on 2027-12-22. Do the steps again before that date, or when a secret is lost.
+The desktop app workflow (`.github/workflows/desktop.yml`) signs the macOS app with a Developer ID, notarizes it, and staples it. The same workflow signs [GBrain Helper](../runbooks/gbrain-update.md#sign-gbrain-helper) when a person asks for it. It needs two things from the Blue Door Labs Apple team (`FB99BBDJBA`): a Developer ID Application certificate and an App Store Connect API key. Notarization can use the team key that TestFlight already uses. The certificate expires on 2027-12-22. Do the steps again before that date, or when a secret is lost.
 
 Only the Account Holder can create a Developer ID certificate. Do the steps on a Mac.
 
@@ -27,14 +27,14 @@ If you still have the `.p8` file of the TestFlight API key, you can use it and s
 
 ## 3. Give them to CI
 
-Run these commands in a terminal on your Mac. They store the values as GitHub secrets of `khushal-jagota/panels`. Nobody can read a secret back, and pull requests from forks do not receive them.
+Run these commands in a terminal on your Mac. They store the values as GitHub secrets of `regularstaff/regular-staff`. Nobody can read a secret back, and pull requests from forks do not receive them.
 
 ```sh
-base64 -i DeveloperID.p12 | gh secret set MAC_DEVELOPER_ID_P12_BASE64 -R khushal-jagota/panels
-gh secret set MAC_DEVELOPER_ID_P12_PASSWORD -R khushal-jagota/panels      # paste the .p12 password
-gh secret set APPLE_NOTARY_API_KEY_P8 -R khushal-jagota/panels < AuthKey_XXXXXXXXXX.p8
-gh secret set APPLE_NOTARY_API_KEY_ID -R khushal-jagota/panels            # paste the Key ID
-gh secret set APPLE_NOTARY_API_ISSUER_ID -R khushal-jagota/panels         # paste the Issuer ID
+base64 -i DeveloperID.p12 | gh secret set MAC_DEVELOPER_ID_P12_BASE64 -R regularstaff/regular-staff
+gh secret set MAC_DEVELOPER_ID_P12_PASSWORD -R regularstaff/regular-staff      # paste the .p12 password
+gh secret set APPLE_NOTARY_API_KEY_P8 -R regularstaff/regular-staff < AuthKey_XXXXXXXXXX.p8
+gh secret set APPLE_NOTARY_API_KEY_ID -R regularstaff/regular-staff            # paste the Key ID
+gh secret set APPLE_NOTARY_API_ISSUER_ID -R regularstaff/regular-staff         # paste the Issuer ID
 ```
 
 Then delete `DeveloperID.p12` and the `.p8` from Downloads. Keep copies in your password manager.

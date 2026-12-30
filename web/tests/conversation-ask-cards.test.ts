@@ -1,11 +1,14 @@
 import { render } from "svelte/server";
+import { QueryClient, setQueryClientContext } from "@tanstack/svelte-query";
 import { describe, expect, it } from "vitest";
 import { tabStorage } from "./support/tabStorage";
 import PermissionAskCard from "../src/components/conversation/PermissionAskCard.svelte";
 import UserInputQuestionPanel from "../src/components/conversation/UserInputQuestionPanel.svelte";
 import KeyRequestCard from "../src/components/connections/KeyRequestCard.svelte";
+import ConnectionCard from "../src/components/connections/ConnectionCard.svelte";
 import AskItem from "../src/components/conversation/items/AskItem.svelte";
 import { userInputOptionForKey } from "../src/lib/conversation/userInput";
+import { requestLines } from "../src/lib/conversation/connectionCard";
 import { pastedKeyNote } from "../src/lib/conversation/credentialRequest.svelte";
 import type { CredentialRequestRowBody } from "../src/lib/conversation/view/contracts";
 
@@ -25,7 +28,43 @@ function count(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
+const withQueries = ((renderer: never, props: never) => {
+  setQueryClientContext(new QueryClient());
+  return ConnectionCard(renderer, props);
+}) as unknown as typeof ConnectionCard;
+describe("the question for a command", () => {
+  const card = {
+    kind: "connection_card", card_id: "card-1", state: "pending", delivery: null,
+    card: { type: "command", approval_id: "a", runs: "command", name: "Checks", text: "npm test\u202e && ls", secret_names: [], place: null, counts_later: false, accounts: [] },
+    words: { title: "Let Regular Staff run the command “Checks”", line: "If the command changes, it asks again.", detail: "It runs with full access.", settled: null, about: null, recipients: null }
+  } as const;
+  it("shows the whole text with its hidden characters, and two answers", () => {
+    const { body } = render(withQueries, { props: { onPage: true, card: { ...card, card: { ...card.card, secret_names: [] } } } });
+    const order = [card.words.title, card.words.line, "npm test[U+202E] &amp;&amp; ls", card.words.detail, "Allow this command", ">No<"].map(text => body.indexOf(text));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(count(body, "data-connection-answer=")).toBe(2);
+  });
+});
+
 describe("the permission ask", () => {
+  it("says who gave an answer that no person gave", () => {
+    const row = { key: "1", kind: "permission_ask", askId: "a", title: "Run a command", detail: null, options: ask.options, state: "answered", deadReason: null, answeredOptionLabel: "Allow once" } as const;
+    const label = (answeredBy: "time_limit" | "dangerous_mode" | null) => render(AskItem, { props: { row: { ...row, answeredBy }, conversationId: "c" } }).body;
+    expect(label(null)).not.toContain("allowed once by");
+    expect(label("dangerous_mode")).toContain("Permission allowed once by Dangerous mode");
+    expect(label("time_limit")).toContain("Permission denied, no answer in one minute");
+  });
+
+  it("says what a preview can do, before the command and apart from the agent's reason", () => {
+    const reason = "I show the page. ".repeat(200).trim();
+    const { body } = render(PermissionAskCard, { props: { ask: { ...ask, title: "Run a command", detail: "panels preview register --port 4000", reason }, onAnswer: () => {} } });
+    const order = ["Run a command", "<strong>Regular Staff:</strong> If you allow this, the preview opens with your login and can act as you.", "data-conversation-ask-detail", reason].map(text => body.indexOf(text));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(render(PermissionAskCard, { props: { ask, onAnswer: () => {} } }).body).not.toContain("Regular Staff:");
+  });
+
   it("omits the session-wide allow option when Claude suppresses it", () => {
     const restricted = { ...ask, title: "Read [the plan](/files/plan.md)?", options: ask.options.filter(option => option.option_id !== "always") };
     const { body } = render(PermissionAskCard, { props: { ask: restricted, onAnswer: () => {} } });
@@ -59,6 +98,13 @@ describe("the permission ask", () => {
   });
 
   it("never substitutes a broader grant or invents an answer when one-time approval is absent", () => {
+    // Risk: a character that no screen shows makes one address read as another, and the person allows it.
+    const [to, text] = requestLines(JSON.stringify({ to: "ada@\u202Egro.live\u200B", body: "Hi\r\n\t\u{1F469}\u200D\u{1F4BB} \u2764\uFE0F" }));
+    expect(to!.value).toBe("ada@[U+202E]gro.live[U+200B]");
+    expect(text!.value).toBe("Hi\r\n\t\u{1F469}\u200D\u{1F4BB} \u2764\uFE0F");
+    expect(requestLines(JSON.stringify({ "send\u202ETo": "x" }))[0]!.name).toBe("Send[U+202E]To");
+    expect(requestLines("a\uFE0Fb\u200Dc")[0]!.value).toBe("a[U+FE0F]b[U+200D]c");
+
     const options = [
       { option_id: "plan_bypass", option_kind: "allow_plan_bypass", label: "Bypass plan once" },
       ...ask.options.slice(0, 2)
@@ -79,7 +125,7 @@ describe("the permission ask in the thread", () => {
     detail: command, options: ask.options, state: "answered" as const, deadReason: null, answeredOptionLabel: "Deny"
   };
 
-  it("waits as one still accent row, then records what the chosen option granted, by its kind", () => {
+  it("waits as one closed accent line, then records what the chosen option granted, by its kind", () => {
     const said = (answeredOptionLabel: string, options: typeof ask.options = ask.options) =>
       render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, options, answeredOptionLabel } } }).body;
     expect(said("Allow once")).toContain(">Permission allowed once<");
@@ -91,7 +137,8 @@ describe("the permission ask in the thread", () => {
     expect(live).toMatch(/data-conversation-row="permission_ask"[^>]*data-conversation-ask-state="live"/);
     expect(live).toContain("is-waiting");
     expect(live).toContain(">Needs your permission<");
-    expect(live).not.toContain("<button");
+    expect(live).toContain('aria-expanded="false"');
+    expect(live).not.toContain(command);
     const answered = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, answerFate: "saved" } } }).body;
     expect(answered).toContain(">Not delivered yet<");
     expect(answered).not.toContain("Answer saved at home");
@@ -158,6 +205,8 @@ describe("the question panel", () => {
     expect(body).not.toContain("data-user-input-continue");
     expect(body).not.toContain("is-focused");
     expect(count(body, "data-conversation-ask-stop")).toBe(1);
+    // Risk: a line about files looks like an error to a person who attached none.
+    expect(body).not.toContain("data-composer-attachment-unavailable");
   });
 });
 
@@ -190,7 +239,7 @@ describe("the credential request", () => {
   });
 
   it("has a title saying what the key is for, labelled fields, a worded help toggle, and Save held until there is a key", () => {
-    const { body } = render(KeyRequestCard, { props: { request } });
+    const { body } = render(KeyRequestCard, { props: { request, inReview: true } });
     expect(body).toContain("Key from Sentry");
     expect(body).toContain(request.use);
     expect(body.indexOf(request.use)).toBeLessThan(body.indexOf("<form"));
@@ -205,6 +254,7 @@ describe("the credential request", () => {
   it("asks a fields request for each named value, with a file picker for a file field", () => {
     const { body } = render(KeyRequestCard, {
       props: {
+        inReview: true,
         request: {
           ...request,
           provider: "App Store Connect",
@@ -222,7 +272,7 @@ describe("the credential request", () => {
 
   it("keeps a settled request one still row, without the ask label or the form", () => {
     const { body } = render(KeyRequestCard, {
-      props: { request: { ...request, state: "rejected" } }
+      props: { inReview: true, request: { ...request, state: "rejected" } }
     });
     expect(body).not.toContain(">Needs a key<");
     expect(body).not.toContain("<input");

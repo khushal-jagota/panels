@@ -30,6 +30,41 @@ function notificationPayload(event) {
   };
 }
 
+// Only the app on a phone's Home Screen asks for the worker with this word. The page writes the copy
+// (web/src/lib/phone/savedStart.ts).
+if (self.location.search === '?saved-start') {
+  const ANSWER_MS = 4000;
+  const saved = (request) =>
+    caches.match(request, { cacheName: 'panels-saved-start', ignoreVary: true });
+
+  async function savedFirst(request) {
+    return (await saved(request)) ?? fetch(request);
+  }
+
+  async function serverFirst(request) {
+    const copy = await saved(request.mode === 'navigate' ? '/' : request);
+    if (!copy) return fetch(request);
+    const late = new Promise((resolve) => setTimeout(resolve, ANSWER_MS, null));
+    const answer = await Promise.race([fetch(request).catch(() => null), late]);
+    // A proxy answers with 502 for a home that is away.
+    return answer && answer.status < 500 ? answer : copy;
+  }
+
+  self.addEventListener('fetch', (event) => {
+    const { request } = event;
+    const url = new URL(request.url);
+    if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+    // A name under /_app/assets/ changes with its content, so its copy is never old.
+    if (url.pathname.startsWith('/_app/assets/') || url.search === '?saved-start')
+      event.respondWith(savedFirst(request));
+    else if (
+      url.pathname.startsWith('/assets/') ||
+      (request.mode === 'navigate' && url.pathname === '/')
+    )
+      event.respondWith(serverFirst(request));
+  });
+}
+
 self.addEventListener('push', (event) => {
   const payload = notificationPayload(event);
   event.waitUntil(

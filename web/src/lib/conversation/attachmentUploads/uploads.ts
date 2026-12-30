@@ -1,5 +1,5 @@
 import { randomClientId } from "../../clientIdentity";
-import { rememberAttachmentFile, forgetAttachmentFile, checkpointAttachmentFiles, watchRestoredAttachments, takeRefusedAttachment } from "../../outbox/files";
+import { addRestoredFile, rememberAttachmentFile, forgetAttachmentFile, checkpointAttachmentFiles, watchRestoredAttachments, takeRefusedAttachment } from "../../outbox/files";
 import { byteSizeText } from "../../byteSize";
 import { isSafeConversationFileName } from "../pendingFiles";
 import { draftFiles } from "../../outbox/drafts";
@@ -89,6 +89,7 @@ export class AttachmentTransfers {
       if (ready.state !== "ready") throw new Error(ready.error || "The file is not ready. Retry the upload.");
       attachment.phase = "ready"; attachment.receivedBytes = ready.byte_count;
       attachment.mediaType = ready.media_type || attachment.mediaType;
+      attachment.notice = ready.notice ?? undefined;
       attachment.file = undefined;
     } catch (error) {
       if (abort.signal.aborted) return;
@@ -119,6 +120,7 @@ export class AttachmentTransfers {
       attachment.byteCount = status.byte_count;
       attachment.receivedBytes = status.received_bytes;
       attachment.mediaType = status.media_type || attachment.mediaType;
+      attachment.notice = status.notice ?? undefined;
       attachment.phase = "ready";
       attachment.error = undefined;
     } catch (error) {
@@ -139,6 +141,12 @@ export { pendingUploadsAsPieces, restoredPendingUploads } from "./pieces";
 
 /** A composer can move under an artifact without creating a second transfer owner. */
 export const liveAttachmentDrafts = draftFiles;
+// This runs before any AttachmentTransfers hears of the restore, because a refused upload starts from its file.
+const stopWatching = watchRestoredAttachments(() => {
+  stopWatching();
+  for (const [key, uploads] of liveAttachmentDrafts)
+    if (uploads.filter(addRestoredFile).length) liveAttachmentDrafts.set(key, [...uploads]);
+});
 export function publishAttachmentDraft(key: string, uploads: PendingAttachment[]): boolean {
   liveAttachmentDrafts.set(key, uploads);
   for (const attachment of uploads) rememberAttachmentFile(attachment);

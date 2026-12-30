@@ -34,9 +34,10 @@ const bridge: PanelsBridge = {
     ipcRenderer.on(RESUME_CHANNEL, receive);
     return () => { ipcRenderer.removeListener(RESUME_CHANNEL, receive); };
   },
+  ...(process.platform === 'linux' && { linuxTailscale: () => call('linuxTailscale') }),
   tailscaleIsOn: () => call('tailscaleIsOn'),
   findTailscaleHomes: () => call('findTailscaleHomes'),
-  openTailscaleApp: () => call('openTailscaleApp'),
+  ...(process.platform === 'darwin' && { openTailscaleApp: () => call('openTailscaleApp') }),
   openHomeSharing: (purpose) => call('openHomeSharing', purpose),
   homeSharingStart: () => call('homeSharingStart'),
   shareThisHome: (asked) => call('shareThisHome', asked),
@@ -52,7 +53,7 @@ const bridge: PanelsBridge = {
   thisMacQuestion: () => call('thisMacQuestion'),
   leaveThisMac: () => call('leaveThisMac'),
   joinThisMac: () => call('joinThisMac'),
-  shareLink: () => call('shareLink'),
+  ...(process.platform === 'darwin' && { shareLink: () => call('shareLink') }),
   setUpThisMac: () => call('setUpThisMac'),
   thisMacSetup: () => call('thisMacSetup'),
   onThisMacSetup: (listener) => {

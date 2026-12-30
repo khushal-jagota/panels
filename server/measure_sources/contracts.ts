@@ -3,7 +3,13 @@ import type { Observation, OutputMeasure } from '../measures/contracts.ts';
 import type { CandidateDatasetResult, OutputDataset } from '../datasets/contracts.ts';
 import type { CredentialResolver } from '../connections/keys/index.ts';
 import type { ActionAnswer, ActionRequest } from '../connections/contracts.ts';
+import type {
+  ScriptFault,
+  ScriptLimits as RuntimeLimits,
+  ScriptMetrics as RunMetrics,
+} from '../script_runner/contracts.ts';
 import type { NumericJSON } from '../core/http/numeric_json.ts';
+export type { RunMetrics, RuntimeLimits };
 export interface SourceScope {
   project_id: string;
   account: string;
@@ -50,6 +56,11 @@ export type FailureCode =
   | 'malformed_protocol'
   | 'credential_unavailable'
   | 'service_failed'
+  /** The next two wait for the User. */
+  | 'signed_out'
+  | 'needs_user'
+  /** An update or a move holds writes back. The run waits again or is interrupted, so no record has it. */
+  | 'paused'
   | 'transport_failure'
   | 'http_error'
   | 'invalid_json'
@@ -57,23 +68,13 @@ export type FailureCode =
   | 'stale_definition'
   | 'budget_exhausted'
   | 'interrupted';
-export type RuntimeBudget = 'wall_seconds' | 'output_bytes' | 'response_bytes' | 'heap_bytes';
-export interface RunFailure {
-  code: FailureCode;
-  budget: RuntimeBudget | null;
-  http_status: number | null;
+export const waits_for_user = (failure: { code: string } | null): boolean =>
+  failure?.code === 'signed_out' || failure?.code === 'needs_user';
+export const script_is_fine = (failure: { code: string } | null): boolean =>
+  waits_for_user(failure) || failure?.code === 'interrupted';
+export interface RunFailure extends ScriptFault<FailureCode> {
   measure_id: string | null;
   date: string | null;
-  exception_type: string | null;
-  source_line: number | null;
-  response_body: string | null;
-}
-export interface RunMetrics {
-  request_count: number;
-  response_bytes: number;
-  child_output_bytes: number;
-  elapsed_milliseconds: number;
-  script_cpu_milliseconds: number;
 }
 export interface HistoryWindow {
   first_date: string;
@@ -117,12 +118,6 @@ export interface SourceRunDetail {
   test_candidates: NumericJSON<CandidateObservation[]> | null;
   test_dataset_results: NumericJSON<CandidateDatasetResult[]> | null;
 }
-export interface RuntimeLimits {
-  wall_seconds: number;
-  output_bytes: number;
-  response_bytes: number;
-  heap_megabytes: number;
-}
 export interface RunAdmission {
   run: SourceRun;
   script_text: string;
@@ -136,8 +131,14 @@ export interface RunResult {
   metrics: RunMetrics;
   dataset_results: NumericJSON<CandidateDatasetResult[]>;
 }
-/** Runs one tool of a connected service, or refuses with the reason. */
-export type ScriptService = (request: Omit<ActionRequest, 'script'>) => Promise<ActionAnswer>;
+export type ServiceCall = Pick<ActionRequest, 'account' | 'tool' | 'input'>;
+/** The connected services, as one run of a script uses them. */
+export interface ScriptService {
+  /** Runs one tool, or refuses with the reason. */
+  run(call: ServiceCall): Promise<ActionAnswer>;
+  /** False also if nothing says what the call does. */
+  only_reads(call: ServiceCall): Promise<boolean>;
+}
 export interface SourceRuntime {
   cancel(run_id: string): void;
   execute(

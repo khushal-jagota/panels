@@ -4,15 +4,19 @@ import { installCompatibility } from '../core/http/compatibility.ts';
 import { saved_keys_at } from '../testing/saved_keys.ts';
 import type { WorkActivityDay } from './contracts.ts';
 import { work_activity_routes } from './work_activity_routes.ts';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { TestClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { OWNER } from '../core/contracts.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
 import {
+  AgentMessageEventPayload,
   AgentTurnStartedEventPayload,
   BackgroundTaskStartedEventPayload,
+  MessageToOwnerEventPayload,
+  PermissionAnsweredEventPayload,
+  PermissionAskedEventPayload,
   PromptEventPayload,
   ToolCallFinishedEventPayload,
   ToolCallStartedEventPayload,
@@ -30,10 +34,18 @@ import { read_run_detail, read_source } from './data.ts';
 import { SourceDispatcher } from './dispatcher.ts';
 import { request_run } from './run_actions.ts';
 import { Runtime } from './runtime/supervisor.ts';
+import { AgentAnswerRefused } from '../drivers/core/question.ts';
+import { launch_headers } from '../testing/launch_identity.ts';
+import type { WrappedPage, WrappedView } from '../wrapped/contracts.ts';
+import { says_you_are_right, telling_words } from '../wrapped/logic/wording.ts';
+import { save_start } from '../wrapped/pages.ts';
+import { create_wrapped_routes } from '../wrapped/routes.ts';
+import { WrappedMonths } from '../wrapped/service.ts';
+import { find_writer_with } from '../wrapped/writer.ts';
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
 
-test('a source reads daily work starts and a page sees corrected Wednesday activity', async () => {
+test('a source reads daily work starts, a page sees corrected Wednesday activity, and a wrapped month says only what the record holds', async () => {
   const database = fixture();
   const ticket = create(database, { project_id: 'project_vylo' });
   const supervisor = manager(database, 'Fixture Manager');
@@ -360,5 +372,273 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
     expect(counts(5, 'project_other')).toEqual([0, 0, 0, 1]);
   } finally {
     await app.close();
+  }
+
+  // September, wrapped. Risk: a page shows an invented number or a private word, counts a message
+  // twice or in the wrong month, or an agent opens it.
+  const said = (at: string, text: string, sender_message_id: string, chat = 'manager') =>
+    event(
+      chat,
+      at,
+      new PromptEventPayload({
+        ...{ sender_label: 'Owner', sender: OWNER, mode: 'queue', sender_message_id },
+        content: text_message_content(text),
+      }),
+    );
+  const often = {
+    ...{ ok: 6, yes: 5, shorter: 4, 'go on': 3, 'the goat again': 3 },
+    // The word list stops the first one, and the agent must stop the second one.
+    ...{ 'call my doctor': 9, 'krebs macht müde': 8 },
+  };
+  for (const [text, times] of Object.entries(often))
+    for (let i = 0; i < times; i++) said(`2026-09-0${i + 1}T10:00:00Z`, text, `${text} ${i}`);
+  said('2026-09-20T10:00:00Z', 'ok', 'ok 0');
+  // In London this is 1 October.
+  said('2026-09-30T23:30:00Z', 'ok', 'after midnight');
+  for (const title of ['Draw a goat', 'Bigger goat', 'Goat with a hat', 'No goat'])
+    dates(create(database, { title }).id, '2026-09-08T10:00:00Z', null);
+  dates(create(database, { title: 'Wait for spring' }).id, '2026-08-01T00:00:00Z', null);
+  edit(database, ticket, { title: 'Paint the door' });
+  database.write((tx) =>
+    tx.run("UPDATE tickets SET conversation_id='older-worker' WHERE id=?", [ticket.id]),
+  );
+  event('older-worker', '2026-09-10T10:00:00Z', start());
+  // Twelve times “no” in three chats. The answers to ten of them can go to the agent that reads them.
+  const nos = [
+    ...Array.from({ length: 6 }, () => ['no, smaller', 'You are right.'] as const),
+    ...[0, 1].map(() => ['no, it is too big', 'It is small enough.'] as const),
+    ...[0, 1].map(() => ['no, a hat', 'Done.'] as const),
+    ['no, my doctor hates it', 'It stays.'] as const,
+    ['no, green', 'It is green, as 4711 says.'] as const,
+  ];
+  for (const chat of ['talk-0', 'talk-1', 'talk-2']) conversation(chat, 'claude', []);
+  let minutes = 0;
+  /** An agent speaks with a message, or its last words are the answer. The other words are no answer. */
+  const turn = (chat: number, text: string, answer: string, with_message: boolean) => {
+    const id = `talk-${chat}`;
+    const at = () => new Date(Date.UTC(2026, 8, 14, 9, minutes++)).toISOString();
+    const words = (line: string) =>
+      event(id, at(), new AgentMessageEventPayload({ content: text_message_content(line) }));
+    said(at(), text, `turn ${minutes}`, id);
+    words('You are right, I look at it.');
+    if (with_message)
+      event(
+        id,
+        at(),
+        new MessageToOwnerEventPayload({
+          ...{ sender_label: 'Fixture', sender: { kind: 'manager', id: supervisor } },
+          ...{ recipient: OWNER, content: text_message_content(answer) },
+        }),
+      );
+    words(with_message ? 'I wrote that you are right.' : answer);
+    event(id, at(), finish());
+  };
+  nos.forEach(([no, answer], i) => {
+    turn(i % 3, 'draw the goat', 'Here it is.', i % 2 === 0);
+    turn(i % 3, no, answer, i % 2 === 0);
+  });
+  for (const chat of [0, 1, 2]) turn(chat, 'why is it taking so long', 'The goat.', true);
+  turn(0, 'you are right about the goat', 'Good.', true);
+  for (const chat of [0, 1, 2, 2]) turn(chat, "I don't care", 'Fine.', false);
+  event('older-worker', '2026-09-10T11:00:00Z', finish());
+  database.write((tx) =>
+    tx.run("UPDATE managers SET avatar_default_character='sage',avatar_default_eyes='round'"),
+  );
+  const agreed = [
+    'You are exactly right on both.',
+    'no, you’re right',
+    'I am sorry, and you are also right.',
+  ];
+  const other = [
+    "I don't think you're right",
+    'never say that you’re right',
+    'Say if you are right.',
+  ];
+  expect([...agreed, ...other].filter(says_you_are_right)).toEqual(agreed);
+  expect(telling_words('What the Tickets need to work on the iPhone')).toEqual(['iphone']);
+  const screen = (fact: string, scene: string, text: string) => ({
+    ...{ fact, scene, lines: [{ size: 'title', text }] },
+    ...(scene === 'hits' && { remarks: ['Fine.', 'Yes.', 'We cut.', 'We went.', 'Again.'] }),
+  });
+  const story = (sign: string, day: string, type = 'The Goat Keeper') => ({
+    opening: 'You like a goat.',
+    screens: [
+      screen(
+        'you_are_right',
+        'towers',
+        'We said it in {you_are_right.staff}, you in {you_are_right.user}.',
+      ),
+      screen('character', 'spotlight', 'You are the {character.character}.'),
+      screen('same_thing', 'sign', sign),
+      screen('said_no', 'grid', 'You said no {said_no.no}. We held on {said_no.held}.'),
+      screen(
+        'taking_so_long',
+        'sign',
+        'You asked {taking_so_long.question} in {taking_so_long.chats}.',
+      ),
+      screen('i_dont_care', 'shrug', 'You did not care in {i_dont_care.messages}.'),
+      screen('still_open', 'calendar', day),
+    ],
+    type: { name: type, because: ['a', 'b', 'c'], turn: 'You keep it.' },
+    ending: 'A goat for the fixture-manager.',
+  });
+  const good = '“{still_open.job}” waits for {still_open.days}.';
+  const invented = 'You asked “are we there”.';
+  const answers = [
+    story('You wanted 9 goats.', good, 'The fixture manager Fan'),
+    story(invented, 'It waits for ten weeks.'),
+    story(invented, good),
+  ];
+  const questions: string[] = [];
+  let judged = '';
+  let read = '';
+  let refuses = true;
+  let approves_all = true;
+  let is_ready = false;
+  const wrapped = new WrappedMonths({
+    database,
+    now: () => clock.nowUnix(),
+    find_writer: async () => ({
+      able: [{ key: 'sample', label: 'Sample' }],
+      silent: [],
+      looking: !is_ready,
+      writer: !is_ready
+        ? null
+        : {
+            ...{ key: 'sample', agent_label: 'Sample', model: 'sample', tokens_for: () => 25_000 },
+            async ask(text) {
+              if (refuses) throw new AgentAnswerRefused('usage_limit', 'Later');
+              let answer: unknown;
+              if (text.includes('"harmless"')) {
+                judged = text;
+                const lines = [...text.matchAll(/^(\d+)\. (.*)$/gm)];
+                const harmless = lines.filter(
+                  ([, , line]) => approves_all || !/krebs|tumour|PIN|Keller/.test(line!),
+                );
+                answer = { harmless: harmless.map(([, number]) => Number(number)) };
+              } else if (text.includes('"held"')) {
+                read = text;
+                const held = [...text.matchAll(/^(\d+)\. .*\n   Agent: It is small enough/gm)];
+                answer = { held: held.map(([, number]) => Number(number)) };
+              } else {
+                questions.push(text);
+                answer = approves_all ? {} : answers.shift();
+              }
+              return { text: JSON.stringify(answer), input_tokens: 10, output_tokens: 1 };
+            },
+          },
+    }),
+  });
+  const pages = Fastify();
+  installCompatibility(pages);
+  registerArea(
+    pages,
+    { prefix: '/api', routes: create_wrapped_routes(wrapped) },
+    { database, clock, config },
+  );
+  const zone = 'Europe/London';
+  const months = async () => (await pages.inject(`/api/wrapped?zone=${zone}`)).json<WrappedView>();
+  const wrap = async (month: string, agent = 'sample') => {
+    const url = `/api/wrapped/${month}`;
+    const { statusCode } = await pages.inject({ url, method: 'POST', payload: { zone, agent } });
+    while ((await months()).running) await new Promise((done) => setTimeout(done, 5));
+    return statusCode;
+  };
+  try {
+    const headers = launch_headers(database, 'older-worker');
+    const refused = await pages.inject({ url: `/api/wrapped?zone=${zone}`, headers });
+    expect(refused.json()).toMatchObject({ error: { code: 'agent_forbidden' } });
+    expect(await months()).toMatchObject({
+      ...{ offer: { month: '2026-09', tokens: null }, agent: null },
+      missing: { looking: true, agents: ['Sample'] },
+    });
+    is_ready = true;
+    expect(await months()).toMatchObject({
+      ...{ offer: { month: '2026-09', tokens: 25_000 }, missing: null },
+      agent: { key: 'sample', label: 'Sample' },
+    });
+    // The words go to no other agent than the one that the card named.
+    await wrap('2026-09', 'other');
+    expect((await months()).failed).toMatchObject({ problem: 'no_agent' });
+    // A home that stopped during the work says so.
+    database.write((tx) => save_start(tx, '2026-09', 1));
+    const after_restart = new WrappedMonths({
+      ...{ database, now: () => clock.nowUnix() },
+      find_writer: async () => ({ writer: null, looking: false, silent: [], able: [] }),
+    });
+    expect((await after_restart.view(zone, false)).failed).toMatchObject({ problem: 'stopped' });
+    // A home that cannot write the start does not count for ever.
+    const full_disk = new WrappedMonths({
+      now: () => clock.nowUnix(),
+      find_writer: async () => ({ writer: null, looking: false, silent: [], able: [] }),
+      database: {
+        read: (read: never) => database.read(read),
+        write: () => {
+          throw new Error('Full');
+        },
+      } as never,
+    });
+    expect(() => full_disk.start('2026-09', zone, 'sample')).toThrow('Full');
+    expect((await full_disk.view(zone, false)).running).toBeNull();
+    // An agent that never answers is named after a minute.
+    const driver = {
+      manifest: { memory: { works_without_other_tools: true } },
+      client: { label: 'Sample' },
+    };
+    const backends = { backend_ids: [], driver_of: () => driver };
+    const find = find_writer_with(
+      { snapshot: async () => null } as never,
+      { backends, database } as never,
+      '',
+    );
+    const clock_of_home = vi.spyOn(Date, 'now').mockReturnValue(0);
+    expect(await find()).toMatchObject({ looking: true, silent: [] });
+    clock_of_home.mockReturnValue(61_000);
+    expect(await find()).toMatchObject({ looking: false, silent: ['Sample'] });
+    clock_of_home.mockRestore();
+    expect(await wrap('2026-10')).toBe(400);
+    await wrap('2026-09');
+    expect(await months()).toMatchObject({
+      offer: { month: '2026-09' },
+      failed: { problem: 'usage_limit', agent: 'Sample' },
+    });
+    refuses = false;
+    // A judge that also approves the invented private lines gets no trust, so no line is left.
+    await wrap('2026-09');
+    expect((await months()).failed).toMatchObject({ problem: 'failed' });
+    expect(questions.splice(0).join()).not.toMatch(/“[^”]*goat/i);
+    approves_all = false;
+    await wrap('2026-09');
+    expect(await months()).toMatchObject({
+      ...{ offer: null, failed: null },
+      months: [{ month: '2026-09', type: 'The Goat Keeper' }],
+    });
+    // The draft, the editor and one repair. A second press asks for nothing.
+    await wrap('2026-09');
+    expect(questions).toHaveLength(3);
+    expect(questions[1]).toContain('writes a number itself');
+    expect(questions[1]).toContain('type.name holds a name');
+    expect(questions[2]).toContain('quotes words that are not in the facts');
+    expect(judged).toContain('krebs macht müde');
+    expect(judged + read + questions.join()).not.toMatch(/doctor|4711/);
+    expect(questions.join()).not.toMatch(/krebs/);
+    const page = (await pages.inject('/api/wrapped/2026-09')).json<WrappedPage>();
+    // The screen that still quotes invented words is not on the page. The character is the first screen.
+    expect(page.screens.map(({ lines }) => lines[0]!.text)).toEqual([
+      'You are the centurion.',
+      'We said it in 6 messages, you in 1 message.',
+      'You said no 10 times. We held on twice.',
+      'You asked “why is it taking so long” in 3 chats.',
+      'You did not care in 4 messages.',
+      '[[1]] waits for 60 days.',
+    ]);
+    // A shared picture says the other words.
+    expect(page.names).toEqual([
+      ['fixture-manager', 'one Manager'],
+      ['“Wait for spring”', 'one job'],
+    ]);
+  } finally {
+    await pages.close();
+    await wrapped.close();
   }
 });

@@ -6,7 +6,8 @@ import Fastify from 'fastify';
 import { fixture, create, propose, accept } from '../tests/ticket_fixture.ts';
 import { TestClock } from '../core/clock.ts';
 import { registerArea, type AreaServices } from '../core/authority/register.ts';
-import { live_activity_payload, plan_live_activity, read_review_cards } from './live_activity.ts';
+import { live_activity_payload } from './payload.ts';
+import { plan_live_activity, read_review_cards } from './live_activity.ts';
 import {
   LIVE_ACTIVITY_LIFETIME_SECONDS,
   LIVE_ACTIVITY_HISTORY_SECONDS,
@@ -41,6 +42,7 @@ const running = (last_cards: string[] | null, started_at = 1000): ActivityDevice
   can_start: false,
   pending_attempt_id: null,
   last_attempt_at: null,
+  next_attempt_at: null,
 });
 const device = {
   device_token: 'ab12',
@@ -139,6 +141,39 @@ test('a skip or a newer part updates the activity though the same cards wait', (
   expect(
     plan_live_activity(running(['a']), [card('a'), card('c', 'Skipped', true)], 2000)!.content,
   ).toEqual({ count: 2, skipped: 1 });
+});
+
+test('after a refusal a card waits as long as the answer says, but its end does not', () => {
+  const waiting = { ...running(['a']), last_attempt_at: 1000, next_attempt_at: 5000 };
+  expect(plan_live_activity(waiting, [card('b')], 1100)).toBeNull();
+  expect(plan_live_activity(waiting, [card('b')], 5000)).toMatchObject({ kind: 'update' });
+  expect(plan_live_activity(waiting, [], 1100)).toMatchObject({ kind: 'end' });
+
+  const f = setup();
+  f.report();
+  const refused = f.reserve()!;
+  f.finish(refused, { delivered: false, status: 429, retry_after: 4000 });
+  f.report({ observed_generation: refused.generation }, 1100);
+  expect(f.reserve([card('a')], 1200)).toBeNull();
+  // The limit belongs to one token, so a new token does not wait.
+  f.report({ observed_generation: refused.generation, push_to_start_token: 'c1' }, 1200);
+  expect(f.reserve([card('a')], 1200)).toMatchObject({ plan: { kind: 'start', token: 'c1' } });
+
+  // The service can never accept a malformed push. An update waits for a change of Review.
+  const g = setup();
+  const malformed = { delivered: false, malformed: true };
+  g.active(5);
+  g.finish(g.reserve([card('a')], 1100)!, malformed, 1100);
+  expect(g.reserve([card('a')], 1200), 'malformed, no change').toBeNull();
+  const changed = g.reserve([card('a'), card('b')], 1200)!;
+  expect(changed, 'malformed, a change').toMatchObject({ plan: { kind: 'update' } });
+  g.finish(changed, { delivered: true, status: 200 }, 1200);
+  const end = g.reserve([], 1300)!;
+  expect(end.plan.kind).toBe('end');
+  g.finish(end, malformed, 1300);
+  expect(g.reserve([], 1400), 'malformed end').toBeNull();
+  // Only the token of that card is gone, so a later card can start.
+  expect(g.row()).toMatchObject({ update_token: null, push_to_start_token: 'cc' });
 });
 
 test('empty Review ends, aging ends before replacement, and an unreported phone never starts', () => {
@@ -389,7 +424,7 @@ test('diagnostics retain push outcomes and inventories without token values, bou
   ).toHaveLength(1);
 });
 
-test('runtime reserves before the async adapter and sends the actual waiting card count, then ends when Review clears', async () => {
+test('runtime reserves before the async adapter, sends the waiting card count, ends when Review clears, and leaves out a phone without a way', async () => {
   const began = performance.now();
   const f = setup(true);
   f.report();
@@ -403,16 +438,18 @@ test('runtime reserves before the async adapter and sends the actual waiting car
   let dispatched!: () => void;
   const started = new Promise<void>((resolve) => (dispatched = resolve));
   const payloads: Record<string, unknown>[] = [];
+  let reachable = false;
   const loop = new NotificationLoop({
     database: f.database,
     clock,
     canonical_origin: null,
     adapter: { send: async () => ({ delivered: true }) },
     apns_adapter: {
+      reaches: () => reachable,
       send: async () => ({ delivered: true }),
       close() {},
       send_live_activity: async (push) => {
-        payloads.push(JSON.parse(push.payload.toString()).aps);
+        payloads.push(JSON.parse(live_activity_payload(push.plan, 1000).toString()).aps);
         expect(f.row().pending_attempt_id).not.toBeNull();
         dispatched();
         return payloads.length === 1
@@ -421,6 +458,10 @@ test('runtime reserves before the async adapter and sends the actual waiting car
       },
     },
   });
+  // A phone without a way gets no attempt, and its card comes when the way comes back.
+  await loop.poll_once();
+  expect(f.row()).toMatchObject({ phase: 'clear', last_attempt_at: null });
+  reachable = true;
   const polling = loop.poll_once();
   await started;
   const count = f.database.read((sql) => read_review_cards(sql)!.length);
@@ -450,6 +491,10 @@ test('runtime reserves before the async adapter and sends the actual waiting car
   ).toBe(true);
   accept(f.database, ticket, ticket.pending_proposal!.field);
   clock.set(new Date(1200 * 1000).toISOString());
+  reachable = false;
+  await loop.poll_once();
+  expect(payloads).toHaveLength(1);
+  reachable = true;
   await loop.poll_once();
   expect(payloads.at(-1)).toMatchObject({
     event: 'end',
@@ -563,4 +608,42 @@ test('HTTP reports require the new inventory contract and only the owner and Chi
   } finally {
     await app.close();
   }
+});
+
+test('a card number that no clock gives starts no card, and a stored one is ignored', () => {
+  const { database, report, row, reserve } = setup();
+  const now = 2_000_000;
+  const most = (now + 24 * 3600) * 1000;
+  const huge = (generation: number, state: 'active' | 'dismissed' = 'active') =>
+    report(
+      {
+        observed_generation: generation,
+        activities: [{ id: 'other', generation, state }],
+        selected_activity_id: 'other',
+        update_token: 'dd',
+      },
+      now,
+    );
+  expect(huge(Number.MAX_SAFE_INTEGER)).toMatchObject({ applied: true, generation: 0 });
+  expect(reserve([card('a')], now)).toBeNull();
+  // The app can remember the number after the card is gone, and it then ends each new card.
+  expect(report({ observed_generation: most + 1 }, now)).toMatchObject({ generation: 0 });
+  expect(reserve([card('a')], now)).toBeNull();
+  report({}, now);
+  expect(row().can_start).toBe(true);
+
+  database.write((sql) =>
+    sql.run('UPDATE notification_live_activities SET generation=?', [Number.MAX_SAFE_INTEGER]),
+  );
+  expect(reserve([card('a')], now)!.plan).toMatchObject({ kind: 'start', generation: now * 1000 });
+  expect(row().generation).toBe(now * 1000);
+  database.write((sql) =>
+    sql.run('UPDATE notification_live_activities SET generation=?', [Number.MAX_SAFE_INTEGER]),
+  );
+  // The card of the phone counts, although its number is lower than the stored one.
+  expect(huge(now * 1000)).toMatchObject({ applied: true, generation: now * 1000 });
+  expect(row()).toMatchObject({ generation: now * 1000, phase: 'active' });
+  // A number inside the limit counts, as before.
+  huge(most);
+  expect(row()).toMatchObject({ generation: most, phase: 'active' });
 });

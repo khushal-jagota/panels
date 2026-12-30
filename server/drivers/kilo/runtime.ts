@@ -18,7 +18,8 @@ function configuration(env: Readonly<NodeJS.ProcessEnv>) {
 
 function sign_in_error(error: unknown): string | null {
   return is_sign_in_error(error) ||
-    (error instanceof RequestError && /invalid (?:provider )?api key/i.test(error.message))
+    (error instanceof RequestError &&
+      /invalid (?:provider )?api key|you need to sign in to use this model/i.test(error.message))
     ? 'Check the Kilo Code provider credentials or run `kilo auth login` on this machine.'
     : null;
 }

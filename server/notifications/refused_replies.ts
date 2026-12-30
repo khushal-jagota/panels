@@ -5,7 +5,7 @@
 import { ATTENTION_CHANGED } from '../core/changes/index.ts';
 import { notice_after_commit } from '../core/database/index.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { record_result } from './apns_data.ts';
+import { PHONE_COLUMNS, record_result } from './apns_data.ts';
 import { NOTIFICATION_FRESHNESS_SECONDS } from './config.ts';
 import type { APNsDevice, APNsResult, PendingAPNsDelivery } from './contracts.ts';
 import { failed_reply_tag } from './logic/failed_reply.ts';
@@ -14,7 +14,7 @@ import { notification_label } from './logic/preview.ts';
 
 const PUSH = "json_extract(m.payload,'$.notification_reply.push')";
 /** The app can register a new token, and Apple refuses the old one. */
-const DEVICE = `d.device_id=(SELECT device_id FROM notification_apns_devices
+const DEVICE = `phone.device_id=(SELECT device_id FROM notification_apns_devices
   WHERE client_device_id=json_extract(m.payload,'$.notification_reply.device_id')
   ORDER BY updated_at DESC LIMIT 1)`;
 const oldest_settled_at = (now: number) => (now - NOTIFICATION_FRESHNESS_SECONDS) * 1000;
@@ -46,7 +46,7 @@ export function refusal_has_push(sql: ReadSql, message_order: number, now: numbe
   return (
     sql.get(
       `SELECT 1 FROM messages m WHERE m.message_order=? AND (${PUSH}='delivered' OR (${PUSH}='pending'
-        AND m.settled_at>? AND EXISTS (SELECT 1 FROM notification_apns_devices d WHERE ${DEVICE})))`,
+        AND m.settled_at>? AND EXISTS (SELECT 1 FROM notification_apns_devices phone WHERE ${DEVICE})))`,
       [message_order, oldest_settled_at(now)],
     ) !== undefined
   );
@@ -71,8 +71,8 @@ export function next_refused_reply_push(
     // The plus keeps the search on the settle time. The message order would read every message.
     `SELECT m.message_order,m.message_id,m.conversation_id,m.recipient_kind,m.recipient_id,m.settled_at,
         json_extract(m.payload,'$.notification_reply.name') AS name,
-        d.device_id,d.device_token,d.bundle_id,d.environment,d.registration_version,d.updated_at
-      FROM messages m JOIN notification_apns_devices d ON ${DEVICE}
+        ${PHONE_COLUMNS}
+      FROM messages m JOIN notification_apns_devices phone ON ${DEVICE}
       WHERE m.payload IS NOT NULL AND m.settled_at>? AND +m.message_order>? AND ${PUSH}='pending'
       ORDER BY +m.message_order LIMIT 1`,
     [oldest_settled_at(now), after],

@@ -12,6 +12,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { antigravity_manifest } from '../antigravity/manifest.ts';
+import { maki_driver } from '../maki/driver.ts';
+import { kimi_code_driver } from '../kimi_code/driver.ts';
 import { claude_manifest } from '../claude/manifest.ts';
 import type { DriverManifest } from '../core/manifest.ts';
 import {
@@ -210,6 +212,32 @@ test('sign-out removes the login through ACP logout to a short-lived agent', asy
     () => null,
   );
   await expect(engine.sign_out!()).resolves.toBeUndefined();
+  await expect(engine.sign_out_for_removal!()).resolves.toBe('confirmed');
+
+  // Most agents sign out without a word, and their recipe names no text for a failure.
+  await engine.shutdown();
+  engine = engine_for(
+    { sign_out: { kind: 'command', arguments: ['logout'] } },
+    '#!/bin/sh\nexit 0\n',
+    () => '',
+  );
+  await expect(engine.sign_out_for_removal!()).resolves.toBe('confirmed');
+
+  // The login goes, but the agent fails. The button asked for no more. A removal promised more.
+  for (const [sign_out, answer] of [
+    ['sign_out', undefined],
+    ['sign_out_for_removal', 'unconfirmed'],
+  ] as const) {
+    let signed_in = true;
+    await engine.shutdown();
+    engine = engine_for(claude_manifest, '#!/bin/sh\nexit 1\n', () => {
+      const before = signed_in;
+      signed_in = false;
+      return before ? '' : null;
+    });
+    if (sign_out === 'sign_out') signed_in = false;
+    await expect(engine[sign_out]!()).resolves.toBe(answer);
+  }
 });
 
 // Risk: The hidden terminal path fails, so agents that refuse a pipe (Maki, Factory Droid, Pi)
@@ -244,6 +272,27 @@ test('a device-code agent in a hidden terminal gets its menu answer and finishes
   });
   await expect.poll(() => engine.read()?.state, { timeout: 10_000 }).toBe('confirmed');
   expect(engine.read()).toMatchObject({ account_label: 'ana@example.test', user_code: null });
+
+  // These login commands have no separate identity reader. A failed command must still fail.
+  for (const [driver, page, exit] of [
+    [maki_driver, 'https://auth.openai.com/codex/device', 0],
+    [kimi_code_driver, 'https://www.kimi.com/code/authorize_device', 0],
+    [kimi_code_driver, 'https://www.kimi.com/code/authorize_device', 1],
+  ] as const) {
+    await engine.shutdown();
+    engine = engine_for(
+      { home: undefined, sign_in: driver.manifest.sign_in },
+      `#!/bin/sh
+echo "${page} Enter code: ABCD-1234"
+sleep 0.1
+exit ${exit}
+`,
+      () => null,
+    );
+    await engine.start();
+    await expect.poll(() => engine.read()?.state).toBe(exit ? 'ended' : 'confirmed');
+    if (!exit) expect(engine.read()?.detail).toBe('Signed in.');
+  }
 
   // One terminal stays open. Only a transition observed by its own ACP peer can stop it.
   await engine.shutdown();

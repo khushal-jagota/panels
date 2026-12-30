@@ -1,6 +1,7 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { fetchJson, PlannerFetchError } from "../api";
 import { mutateJsonAndWaitForScreen } from "../mutate";
+import { replaceAddress } from "../phone/phoneHistory";
 import { parseWorkspaceAddress, workspaceAddress } from "../workspaceAddress";
 
 /** Managers that left the screen at the press, until the sidebar's own data shows them archived. */
@@ -18,14 +19,14 @@ export async function archiveManager(id: string): Promise<void> {
   const leftPage = leavePage(id);
   try {
     await mutateJsonAndWaitForScreen(`/api/managers/${encodeURIComponent(id)}/archive`,
-      { method: "POST", body: { tickets_to: "chief" }, transport: "http" });
+      { method: "POST", body: {}, transport: "http" });
   } catch (error) {
     const refused = error instanceof PlannerFetchError && error.isPlannerError === true;
     if (!await isArchived(id, refused)) {
       leavingManagers.delete(id);
       archiveFailures.set(id, refused ? error as Error : new Error("Regular Staff lost the connection. The Manager is not archived."));
       // Only a person who is still where the press left them goes back.
-      if (leftPage && location.hash === leftPage.to) location.replace(leftPage.from);
+      if (leftPage && location.hash === leftPage.to) replaceAddress(leftPage.from);
       return;
     }
   }
@@ -53,7 +54,7 @@ function leavePage(id: string): { from: string; to: string } | null {
   const selection = parseWorkspaceAddress(from)?.selection;
   if (selection?.kind !== "manager" || selection.id !== id) return null;
   const to = workspaceAddress({ kind: "chief" });
-  location.replace(to);
+  replaceAddress(to);
   return { from, to };
 }
 

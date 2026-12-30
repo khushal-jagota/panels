@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { desktopRelease, newestDesktopRelease } from './logic';
 import type { DesktopRelease } from './contracts';
-import { REPOSITORY, REPOSITORY_API } from '../this_mac/release';
+import { releaseRepository, REPOSITORY_API } from '../this_computer/release';
 
 
 export async function updateFeed(signal?: AbortSignal): Promise<string> {
@@ -19,6 +19,7 @@ export async function updateFeed(signal?: AbortSignal): Promise<string> {
     return url.href;
   }
 
+  let repository: string | undefined;
   const releases: DesktopRelease[] = [];
   const feeds = new Map<string, string>();
   // GitHub returns releases in creation order, which need not equal desktop version order.
@@ -26,6 +27,7 @@ export async function updateFeed(signal?: AbortSignal): Promise<string> {
     const response = await net.fetch(`${REPOSITORY_API}/releases?per_page=100&page=${page}`, {
       headers: { Accept: 'application/vnd.github+json' },
       cache: 'no-store',
+      redirect: 'error',
       signal: signal ?? AbortSignal.timeout(30_000),
     });
     if (!response.ok) {
@@ -42,10 +44,12 @@ export async function updateFeed(signal?: AbortSignal): Promise<string> {
       const release = desktopRelease(entry.tag_name, entry.draft, entry.prerelease);
       if (!release) continue;
       const tag = encodeURIComponent(release.tag);
-      if (entry.html_url !== `https://github.com/${REPOSITORY}/releases/tag/${tag}`)
+      const current = releaseRepository(entry.html_url, tag);
+      if (!current || (repository && repository !== current))
         throw new UpdateFault('metadata', 'Desktop release URL differs from the official repository');
+      repository = current;
       releases.push(release);
-      feeds.set(release.tag, `https://github.com/${REPOSITORY}/releases/download/${tag}/`);
+      feeds.set(release.tag, `https://github.com/${repository}/releases/download/${tag}/`);
     }
     if (entries.length < 100) break;
   }

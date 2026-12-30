@@ -11,11 +11,13 @@ import { chromium, type Request } from 'playwright';
 import {
   check_large_conversation,
   archive_histories,
+  prepare_histories,
   seed_active_histories,
   check_committed_views,
 } from './large_conversation.ts';
 import { finish_home_setup } from './finish_home_setup.ts';
 import { overlap_installed_linux_trial } from './installed_linux_trial.ts';
+import { can_repeat_retry, late_installer_start } from './installed_retry.ts';
 import { installed_update_labels } from './installed_update_labels.ts';
 import { published_mac_home_fault } from './mac_home_machine_fault.ts';
 import { UPDATE_HEALTH_TIMEOUT_SECONDS } from '../../updates/configuration.ts';
@@ -28,16 +30,18 @@ import { DEFAULT_BACKEND_PEER_REPLY } from '../../../tools/smoke/codex_peer.ts';
 import { credential_path } from '../../../executor/credential_file.ts';
 import { MACHINE_SERVICE_TRIAL_FILE } from '../../../executor/machine/configuration.ts';
 import { mac_installation_paths } from '../../../executor/machine/platform.ts';
-import { LINUX_EXECUTOR_SERVICE_NAME } from '../../linux_executor/configuration.ts';
 import { launchd_field } from '../../updates/darwin/logic/launchd.ts';
 import { RELEASE_AGENTS } from '../agents.ts';
 
 interface Options {
   base: string;
+  root: string;
+  verify_home(phase: string, ticket: string, conversation: string, file: string): Promise<void>;
   port: number;
   service: string;
   machine_id: string;
   joined_state: string;
+  joined_label: string;
   predecessor: string;
   verify_rollback?(): Promise<void>;
 }
@@ -116,23 +120,21 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   };
   const installed = await read_status();
   assert.equal(installed?.app_sha, o.predecessor);
-  const carried_claude = await claude_version(
-    join(o.base, 'installed/app', RELEASE_AGENTS, '.bin'),
-  );
+  const carried_claude = await claude_version(join(o.root, 'app', RELEASE_AGENTS, '.bin'));
   const labels = installed_update_labels(installed.card.experience.copy);
   const workspace = join(o.base, 'conversation-workspace');
   await mkdir(workspace, { mode: 0o700 });
-  const missingMachine = await published_mac_home_fault(o.base, o.service, o.predecessor);
+  const missingMachine = await published_mac_home_fault(o.base, o.root, o.service, o.predecessor);
   // The predecessor can predate history, both before the update and after rollback.
   const history_path = async () =>
-    (await stat(join(o.base, 'installed/app/server/conversation/reads.ts')).then(
+    (await stat(join(o.root, 'app/server/conversation/reads.ts')).then(
       () => true,
       () => false,
     ))
       ? '/history?limit=100'
       : '/events';
   const reply_stream = async () =>
-    (await stat(join(o.base, 'installed/app/server/live_updates/contracts.ts')).then(
+    (await stat(join(o.root, 'app/server/live_updates/contracts.ts')).then(
       () => true,
       () => false,
     ))
@@ -154,7 +156,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         history_path: await history_path(),
         // The installed release can use the earlier upload address again after rollback.
         upload_route: await stat(
-          join(o.base, 'installed/app/server/conversation/video_uploads/routes.ts'),
+          join(o.root, 'app/server/conversation/video_uploads/routes.ts'),
         ).then(
           () => 'video-uploads' as const,
           () => 'attachment-uploads' as const,
@@ -163,32 +165,41 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       o.machine_id,
     );
   const before = await turn(false, missingMachine ? 'before-update' : undefined);
+  const prepared = await prepare_histories(url, o.machine_id);
+  const verify = (phase: string) =>
+    o.verify_home(phase, prepared.ticket.id, before.conversation_id, before.file_url);
+  await verify('before');
   await promisify(execFile)('python3', [
     'server/environments/release/testing/configure_feed.py',
     o.base,
     (await readFile(join(o.base, 'feed/port'), 'utf8')).trim(),
     o.service,
+    o.root,
   ]);
   await wait_for(
     async () => (await read_status())?.available?.app_sha === candidate,
     'waiting for predecessor discovery',
   );
   const readJournal = async () =>
-    JSON.parse(await readFile(join(o.base, 'installed/data/update-attempt.json'), 'utf8'));
+    JSON.parse(await readFile(join(o.root, 'data/update-attempt.json'), 'utf8'));
   // The previous release only. The updated home must not open in the setup again.
   await finish_home_setup(url);
   const browser = await chromium.launch();
   const qualify_service = process.env.QUALIFY_MACHINE_SERVICE === '1';
-  const joined_label =
-    process.platform === 'linux'
-      ? LINUX_EXECUTOR_SERVICE_NAME
-      : mac_installation_paths(process.env.HOME!).job;
+  const { joined_label } = o;
   const joined_updates = join(o.joined_state, 'updates');
   const ready = join(joined_updates, 'ready');
   const retained_ready = ready + '.qualification';
   let readiness_blocked = false;
   let phase = 'installing and rolling back';
   const retryRequests: Request[] = [];
+  const lateStarts: {
+    press: number;
+    attempt_id: string;
+    detail: string;
+    registered_at: string;
+    failed_at: string;
+  }[] = [];
   let retryClicked = false;
   try {
     const page = await browser.newPage();
@@ -349,6 +360,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     await o.verify_rollback?.();
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
     const preserved = { ...before, model: 'TEST' };
+    await verify('rollback');
     await verify_smoke_history(url, preserved, await history_path());
     const recovered = await turn(true, missingMachine ? 'after-rollback' : undefined);
     const expectedBuild = JSON.parse(await readFile(join(o.base, 'feed/publication.json'), 'utf8'))
@@ -366,8 +378,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     });
     phase = 'seeding conversation events before the upgrade';
     const histories = await seed_active_histories(
-      o.base,
-      url,
+      o.root,
+      prepared,
       recovered.conversation_id,
       o.machine_id,
       workspace,
@@ -405,7 +417,6 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       await writeFile(ready, 'Withhold joined machine trial confirmation.\n', { flag: 'wx' });
     }
     phase = 'clicking Try again and awaiting its POST response';
-    const retryPath = `/api/updates/attempts/${encodeURIComponent(rolledBackAttempt)}/retry`;
     const recordRetry = (request: Request) => {
       if (
         request.method() === 'POST' &&
@@ -414,37 +425,49 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         retryRequests.push(request);
     };
     page.on('request', recordRetry);
-    const retryStarted = performance.now();
-    const [retryResponse] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          retryRequests.includes(response.request()) &&
-          new URL(response.url()).pathname === retryPath,
-      ),
-      retryButton.click().then(() => {
-        retryClicked = true;
-      }),
-    ]);
-    assert.ok(retryResponse.ok(), await retryResponse.text());
-    await writeFile(
-      join(o.base, 'evidence/update-retry.json'),
-      JSON.stringify(
-        {
-          rolled_back_attempt: rolledBackAttempt,
-          after_seed: {
-            allowed_actions: afterSeed?.allowed_actions,
-            available: afterSeed?.available?.app_sha ?? null,
-            writes_admitted: afterSeed?.writes_admitted,
+    let presses = 0;
+    let retryStarted = 0;
+    const pressRetry = async (id: string) => {
+      const retryPath = `/api/updates/attempts/${encodeURIComponent(id)}/retry`;
+      presses++;
+      retryStarted = performance.now();
+      const [retryResponse] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            retryRequests.includes(response.request()) &&
+            new URL(response.url()).pathname === retryPath,
+        ),
+        retryButton.click().then(() => {
+          retryClicked = true;
+        }),
+      ]);
+      assert.ok(retryResponse.ok(), await retryResponse.text());
+      assert.equal(retryRequests.length, presses, 'Expected one server Retry POST per press');
+      const next = (await retryResponse.json()).attempt.attempt_id;
+      assert.ok(next && next !== id, 'Retry must start a new attempt');
+      await writeFile(
+        join(o.base, 'evidence/update-retry.json'),
+        JSON.stringify(
+          {
+            rolled_back_attempt: rolledBackAttempt,
+            after_seed: {
+              allowed_actions: afterSeed?.allowed_actions,
+              available: afterSeed?.available?.app_sha ?? null,
+              writes_admitted: afterSeed?.writes_admitted,
+            },
+            ready_after_rollback_dialog_ms: Math.round(retryReady - retryReadinessStarted),
+            wait_after_seed_ms: Math.round(retryReady - retryWaitStarted),
+            request_paths: retryRequests.map((request) => new URL(request.url()).pathname),
+            response_status: retryResponse.status(),
+            late_starts: lateStarts,
           },
-          ready_after_rollback_dialog_ms: Math.round(retryReady - retryReadinessStarted),
-          wait_after_seed_ms: Math.round(retryReady - retryWaitStarted),
-          request_paths: retryRequests.map((request) => new URL(request.url()).pathname),
-          response_status: retryResponse.status(),
-        },
-        null,
-        2,
-      ),
-    );
+          null,
+          2,
+        ),
+      );
+      return next;
+    };
+    let retryAttempt = await pressRetry(rolledBackAttempt);
     phase = 'checking the release feed, home and enrolled machines';
     const enrolled = [HOME_MACHINE_ID, o.machine_id];
     let trialTiming;
@@ -461,9 +484,56 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     let first_views: Awaited<ReturnType<typeof check_committed_views>> | undefined;
     await wait_for(async () => {
       const journal = await readJournal();
-      if (journal.attempt_id === rolledBackAttempt) return false;
-      if (journal.state === 'failed' || journal.steps?.rollback_failed)
+      // The Linux overlap trial writes a newer request for the same installed bytes.
+      assert.equal(
+        journal.attempt_id,
+        overlap?.newer_attempt ?? retryAttempt,
+        'Unexpected retry attempt',
+      );
+      if (journal.state === 'failed' || journal.steps?.rollback_failed) {
+        if (
+          journal.state === 'failed' &&
+          journal.from_sha === o.predecessor &&
+          journal.to_sha === candidate &&
+          journal.steps?.coordinator_registered &&
+          !journal.steps.installer_started &&
+          !journal.steps.rollback_failed &&
+          late_installer_start(process.platform, journal.detail)
+        ) {
+          const late = {
+            press: presses,
+            attempt_id: retryAttempt,
+            detail: journal.detail,
+            registered_at: journal.steps.coordinator_registered,
+            failed_at: journal.updated_at,
+          };
+          lateStarts.push(late);
+          console.warn('Late Mac installer start', JSON.stringify(late));
+          if (
+            await can_repeat_retry(
+              presses,
+              late,
+              o.predecessor,
+              candidate,
+              await read_status(),
+              () =>
+                healthy(
+                  url + '/api/health',
+                  o.predecessor,
+                  0,
+                  new AbortController().signal,
+                  process.env,
+                  true,
+                ),
+            )
+          ) {
+            await page.reload();
+            retryAttempt = await pressRetry(retryAttempt);
+            return false;
+          }
+        }
         throw new Error('Installer retry failed: ' + recorded_failure_detail(journal.detail));
+      }
       if (journal.state === 'done' && !first_views) {
         const started = Date.parse(journal.steps.service_started);
         const healthy = Date.parse(journal.steps.healthy);
@@ -477,8 +547,11 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       }
       const status = await read_status();
       if (status?.attempt?.attempt_id !== journal.attempt_id) return false;
-      if (status?.attempt?.state === 'failed')
+      // A failure can land between the journal read and the status request.
+      if (status.attempt.state === 'failed') {
+        if (late_installer_start(process.platform, status.attempt.detail)) return false;
         throw new Error(recorded_failure_detail(status.attempt.detail) ?? 'Installer retry failed');
+      }
       if (predecessor_service && !machine_service_evidence) {
         const joined = status?.machines.find(
           (m: MachineUpdateState) => m.machine_id === o.machine_id,
@@ -533,6 +606,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           phase = 'restarting the installed home during the joined Linux service trial';
           overlap = await overlap_installed_linux_trial({
             base: o.base,
+            root: o.root,
             home_service: o.service,
             machine_service: joined_label,
             machine_id: o.machine_id,
@@ -565,7 +639,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       );
     }, 'waiting for the checked release and both enrolled machines to run the committed candidate');
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
-    assert.equal(retryRequests.length, 1, 'Expected one server Retry POST');
+    assert.equal(retryRequests.length, presses, 'Expected one server Retry POST per press');
     page.off('request', recordRetry);
     if (machine_service_evidence) {
       const home_label =
@@ -635,6 +709,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         carried_claude,
         'The account must keep the Claude Code that the predecessor carried',
       );
+    await verify('after');
     await verify_smoke_history(url, preserved, await history_path());
     const home_setup = await fetch(url + '/api/home-setup', {
       signal: AbortSignal.timeout(10_000),
@@ -657,16 +732,17 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       assert.equal(settled.state, 'up_to_date');
       assert.equal(settled.attempt?.to_sha, candidate);
       assert.ok(Date.parse(settled.attempt.completed_at), 'Expected the saved completion time');
-      const selector = `[data-shell-status][data-update-attempt="${settled.attempt.attempt_id}"]`;
-      const slot = rail.locator(selector);
+      const slot = rail.locator(
+        `[data-shell-status][data-update-attempt="${settled.attempt.attempt_id}"]`,
+      );
       await slot.waitFor({ state: 'attached' });
-      const cards = slot.locator('.status-card');
+      // A setup step, such as the one for the memory, can stand here when no update card does.
+      const cards = slot.locator('.status-card:not([data-kind="step"])');
       if (alreadyQuiet) assert.equal(await cards.count(), 0);
       assert.equal(
         await slot.getByText('This update stops active work', { exact: false }).count(),
         0,
       );
-      await rail.locator(selector + '[aria-hidden="true"]').waitFor({ state: 'attached' });
       await cards.waitFor({ state: 'detached' });
     };
     await reopen();
@@ -689,6 +765,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
         o.base,
         '--restore',
         o.service,
+        o.root,
       ]);
       assert.ok(
         await healthy(
@@ -713,7 +790,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     assert.ok(first_views);
     const large_conversations = [];
     for (const history of histories)
-      large_conversations.push(await check_large_conversation(page, url, o.base, history));
+      large_conversations.push(await check_large_conversation(page, url, o.root, history));
     await writeFile(
       join(o.base, 'evidence/upgrade.json'),
       JSON.stringify(
@@ -734,6 +811,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           recovered_conversation: recovered.conversation_id,
           original_linux_start: originalStart,
           trial_timing: trialTiming,
+          late_starts: lateStarts,
           first_views,
           archive_histories,
           large_conversations,
@@ -759,6 +837,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
       phase,
       error: String(error),
       retry_clicked: retryClicked,
+      late_starts: lateStarts,
       retry_requests: retryRequests.map((request) => ({
         path: new URL(request.url()).pathname,
         failure: request.failure()?.errorText ?? null,

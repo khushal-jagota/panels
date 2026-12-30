@@ -10,5 +10,6 @@
   .key-caps { display:inline-flex; flex:none; gap:var(--space-1); }
   .key-caps kbd { display:inline-block; min-width:20px; padding:0 5px; border-radius:var(--radius-sm); background:var(--surface-selected); color:var(--tone-secondary);
     font:var(--weight-small) var(--type-small)/18px var(--font-ui); text-align:center; }
+  @media (max-width:720px) { .key-caps { display:none; } }
   .key-caps--faint kbd { min-width:0; background:var(--state-step); color:var(--tone-tertiary); }
 </style>

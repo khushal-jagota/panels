@@ -12,6 +12,7 @@
   import { BUTTON_HOLDER, type ButtonHolder } from "../lib/actionButtons/holder";
   import ManagerFrame from "./ManagerFrame.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { keepsPage } from "../lib/keptPage.svelte";
   import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import ButtonsAboveTickets from "./actionButtons/ButtonsAboveTickets.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
@@ -34,6 +35,7 @@
     return value;
   })();
 
+  keepsPage("chief");
   let root = $state<HTMLElement | null>(null);
   let displayed = $state.raw<import("../lib/navigation/knowledge").EffectiveNavigationView | null>(null);
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
@@ -116,6 +118,7 @@
     senderLabel="owner"
     sendMessage={sendToTheChief}
     onNewConversation={newConversation}
+    onSaveAccount={(choice) => mutateJson("/api/managers/chief/launch-defaults", { method: "PUT", body: choice })}
     emptyState={first ? firstWords : undefined}
   />
 

@@ -5,7 +5,7 @@ import type { ViewMessagePiece } from './contracts';
 import type { TranscriptRow } from '../transcript';
 import { messageNotDelivered, refusalSentence } from '../transcript';
 import { senderOf, whatThisRowSays } from '../whatHappened';
-import type { ConversationViewItem, ConversationViewPage, ViewHistoryScope, ViewPageCursor } from './contracts';
+import type { ConversationViewItem, ConversationViewLens, ConversationViewPage, ViewHistoryScope, ViewPageCursor } from './contracts';
 
 export function transcriptHistoryEdges(pages: readonly Pick<ConversationViewPage, 'scope' | 'items' | 'older' | 'newer'>[], items: readonly ConversationViewItem[]): {
     scope: ViewHistoryScope; cursor: ViewPageCursor; direction: 'older' | 'newer'; anchorKey: string | null;
@@ -38,14 +38,14 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
         case 'agent_turn_started': return { ...base, kind: body.kind, reason: body.reason };
         case 'background_task_started': return { ...base, kind: body.kind, taskDescription: body.task_description, taskStatus: body.task_status, launchesSubagent: body.launches_subagent };
         case 'background_task_ended': return { ...base, kind: body.kind, taskDescription: body.task_description, taskStatus: body.task_status };
-        case 'prompt': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender, mode: body.mode, sentAtUnixMilliseconds: body.sent_at_unix_milliseconds, workerStep: body.worker_step ?? null };
+        case 'prompt': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender, mode: body.mode, sentAtUnixMilliseconds: body.sent_at_unix_milliseconds, workerStep: body.worker_step ?? null, ...(body.memory_pages === undefined ? {} : { memoryPages: body.memory_pages }) };
         case 'prompt_refused': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender, requestedMode: body.requested_mode, reason: body.reason, sentence: refusalSentence(body.reason, body.refusal_detail), refusalCode: body.refusal_code, ...(body.saved_session_missing ? { savedSessionMissing: true } : {}), workerStep: body.worker_step ?? null };
         case 'prompt_uncertain': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender, workerStep: body.worker_step ?? null };
         case 'prompt_discarded': return { ...base, kind: body.kind, content: pieces(body.content), senderLabel: body.sender_label, senderMessageId: item.sender_message_id ?? null, sender: body.sender };
         case 'agent_message': return { ...base, kind: body.kind, content: pieces(body.content), toOwner: body.to_owner };
         case 'message_to_agent': return { ...base, kind: body.kind, content: pieces(body.content), recipient: body.recipient, deliveryFailure: body.delivery_failure };
         case 'tool_call': return { ...base, kind: body.kind, toolCallId: body.tool_call_id, title: body.title, toolKind: body.tool_kind, detail: body.detail, startedDetail: body.started_detail, cappedDetailSequence: body.capped_detail_sequence, status: body.status, progress: null, launchesSubagent: body.launches_subagent };
-        case 'permission_ask': return { ...base, kind: body.kind, askId: body.ask_id, title: body.title, detail: body.detail, reason: body.reason, options: body.options, state: body.state, deadReason: body.dead_reason, answeredOptionLabel: body.answered_option_label, answeredByDangerousMode: body.answered_by_dangerous_mode === true, answerFate:body.answer_fate };
+        case 'permission_ask': return { ...base, kind: body.kind, askId: body.ask_id, title: body.title, detail: body.detail, reason: body.reason, options: body.options, state: body.state, deadReason: body.dead_reason, answeredOptionLabel: body.answered_option_label, answeredBy: body.answered_by_dangerous_mode ? 'dangerous_mode' : body.answered_by_time_limit ? 'time_limit' : null, answerFate:body.answer_fate };
         case 'user_input': return { ...base, kind: body.kind, requestId: body.request_id, canDecline: body.can_decline === true, questions: body.questions, state: body.state, deadReason: body.dead_reason, answers: body.answers === null ? null : Object.fromEntries(body.answers.map(a => [a.question_id, { answers: a.answers, ...(a.attachments?.length ? { attachments: pieces(a.attachments) } : {}) }])), failureDetail: body.failure_detail, answerFate:body.answer_fate };
         case 'model_changed': return { ...base, kind: body.kind, model: body.model, reasoningEffort: body.reasoning_effort };
         case 'token_usage': return { ...base, kind: body.kind, inputTokens: body.input_tokens, outputTokens: body.output_tokens, cachedInputTokens: body.cached_input_tokens, costUsd: body.cost_usd };
@@ -55,7 +55,7 @@ function uncachedRowForBody(item: Pick<ConversationViewRow, 'key' | 'source_sequ
         case 'system_notice': return { ...base, kind: body.kind, noticeText: body.notice_text };
         case 'ticket_created': return { ...base, kind: body.kind, ticketId: body.ticket_id, title: body.title };
         case 'package_drafted': return { ...base, kind: body.kind, managerId: body.manager_id, title: body.title };
-        case 'proposal_filed': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label };
+        case 'proposal_filed': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label, text: body.text ?? null };
         case 'proposal_decided': return { ...base, kind: body.kind, ticketId: body.ticket_id, ticketTitle: body.ticket_title, fieldLabel: body.field_label, decision: body.decision };
         case 'context_compacted':
         case 'turn_stopped': return { ...base, kind: body.kind };
@@ -90,4 +90,15 @@ export function happened(event: ViewRestEvent | null, sender: string): {
     if (event.kind === 'turn_ended' || event.kind === 'context_compacted' || event.kind === 'turn_stopped')
         return whatThisRowSays(rowForBody({ key: 'rest', source_sequence: 0, created_at: 0 }, event), sender);
     return null;
+}
+
+/** Full shows what the agent wrote during its work. The last words of a settled turn are its reply. */
+export function isWorkingNote(reader: { lens: ConversationViewLens; pages: readonly { items: readonly ConversationViewItem[] }[] }, item: ConversationViewRow): boolean {
+    if (reader.lens !== 'full' || item.row_kind !== 'agent_message') return false;
+    if (item.turn_key === null) return true;
+    for (const page of reader.pages)
+        for (const each of page.items)
+            if (each.kind === 'turn' && each.key === item.turn_key)
+                return !each.settled || each.latest_message_key !== item.key;
+    return true;
 }

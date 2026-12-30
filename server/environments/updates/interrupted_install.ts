@@ -56,7 +56,10 @@ export async function recover_interrupted_install(
       new InstallationRecord({ data_directory, attempt_id: next.attempt_id }),
       async (backup) => {
         restore_served_folders(database, next.attempt_id);
-        await restore_database_snapshot(backup, database, { live_stopped: true });
+        await restore_database_snapshot(backup, database, {
+          live_stopped: true,
+          failed_update: true,
+        });
       },
     );
     return 'rolled_back';

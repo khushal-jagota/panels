@@ -86,6 +86,7 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
     request_id: '1:user_input:input-1',
     answers: expectedAnswers,
     operation_id: submitted.postDataJSON().operation_id,
+    answered_by: { kind: 'owner', id: 'owner' },
   }]);
   await page.locator('[data-conversation-user-input-state="answered"] button.cv-item-row').click({ timeout: WAIT_MS });
   await expect(page.locator('[data-conversation-user-input-answers]')).toBeVisible();
@@ -145,6 +146,16 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   });
   await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
   await expect(input).toHaveValue(followUp);
+  // The line about files shows only after the person tries to add one, and nothing is added.
+  const refused = page.locator('[data-composer-attachment-unavailable]');
+  await expect(refused).toHaveCount(0);
+  await input.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['late'], 'late.txt', { type: 'text/plain' }));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(refused).toBeVisible();
+  await ready();
   const answered = page.waitForResponse(
     (response) => response.url().endsWith('/user-input-answers') && response.request().method() === 'POST',
   );
@@ -735,6 +746,8 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   await openConversationLayer(page);
   await expect(card).toHaveAttribute('data-credential-state', 'pending', { timeout: WAIT_MS });
   await expect(page.locator(`[data-conversation-box] ${cardSelector}`)).toHaveCount(0);
+  await expect(card.locator('input')).toHaveCount(0);
+  await card.locator('button.cv-item-row').click();
   // Three captures share this connected case; no repeated backend or state matrix.
   for (const [label, width, height] of [
     ['desktop', 1280, 900],

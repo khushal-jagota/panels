@@ -5,6 +5,7 @@
 // standalone MachineRuns start; no provider process starts.
 import { dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
+import type { TransactionSql } from '../core/database/contracts.ts';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -14,7 +15,7 @@ import { HomeExecutorRegistry } from '../executor/registry.ts';
 import { withdraw } from '../executor/data/mailbox.ts';
 import { CommandSettlementReason } from '../executor/contracts.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { require_restartable } from '../tickets/worker_restart.ts';
 import {
   read_worker_setup,
@@ -262,6 +263,27 @@ test('Another machine declares its setup while its start is open, and a withdraw
         tx.run("UPDATE tickets SET project_id='project_vylo' WHERE id=?", [ticket.id]);
       });
       expect(first_copy()).toBe(index === 0);
+      if (index === 1) {
+        // The first conversation made a copy. It counts only for its own repository and machine.
+        const unrelated = create(database);
+        const places = [
+          (tx: TransactionSql, here: boolean) =>
+            tx.run('UPDATE ticket_workspace_conversations SET ticket_id=?', [
+              here ? ticket.id : unrelated.id,
+            ]),
+          (tx: TransactionSql, here: boolean) =>
+            tx.run(
+              'UPDATE conversations SET machine_id=? WHERE conversation_id IN (SELECT conversation_id FROM ticket_workspace_conversations)',
+              [here ? ORIGINAL_MAC_MACHINE_ID : HOME_MACHINE_ID],
+            ),
+        ];
+        for (const place of places) {
+          database.write((tx) => place(tx, false));
+          expect(first_copy()).toBe(true);
+          database.write((tx) => place(tx, true));
+          expect(first_copy()).toBe(false);
+        }
+      }
       database.write((tx) =>
         register_workspace(tx, ticket.id, conversation_id, {
           machine_id: 'machine',
@@ -326,6 +348,7 @@ test('Another machine declares its setup while its start is open, and a withdraw
       const values = worker_resolve(database, ticket);
       const start = {
         ...values,
+        account_id: undefined,
         conversation_id,
         role_materials: {
           ...values.role_materials,

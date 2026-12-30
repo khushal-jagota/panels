@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import { CLI_COMMAND } from './command_name.ts';
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import type { Writable } from 'node:stream';
+import { with_kept_identity } from '../agent_identity/kept_identity.ts';
 import { create_commands } from './commands.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
 import { CliFailure, MissingResponseValue } from './errors.ts';
@@ -13,6 +15,7 @@ export async function run(
   stdin?: () => Promise<Buffer>,
   write_stderr?: Invocation['write_stderr'],
 ): Promise<CommandResult> {
+  environment = with_kept_identity(environment);
   const stdin_is_terminal = stdin === undefined && process.stdin.isTTY === true;
   stdin ??= async () => {
     const chunks: Buffer[] = [];
@@ -24,6 +27,17 @@ export async function run(
     const parsed = parse(argv, create_commands, environment);
     if (parsed.help) return { exit_code: 0, stdout: parsed.help, stderr: '' };
     invocation = { ...parsed, environment, stdin, stdin_is_terminal, write_stderr };
+    if (environment.PLAN_LAUNCH_TOKEN || environment.PLAN_EXECUTOR_CAPABILITY) {
+      const { shared_service_above } = await import('./shared_service.ts');
+      const service = shared_service_above(Number(environment.PLAN_EXECUTOR_PROCESS));
+      if (service !== null) {
+        const { fail_validation } = await import('./http.ts');
+        fail_validation(
+          invocation,
+          `This terminal runs in a shared ${service} server, and \`${CLI_COMMAND}\` does not run there. Run the command in the chat itself.`,
+        );
+      }
+    }
     switch (parsed.command.path[0]) {
       case 'api':
         return await (await import('./api.ts')).run_api_command(invocation);
@@ -38,6 +52,10 @@ export async function run(
         return await (await import('../tickets/card_cli/index.ts')).run_card_command(invocation);
       case 'page':
         return await (await import('../managers/page_cli/index.ts')).run_page_command(invocation);
+      case 'review-page':
+        return await (
+          await import('../managers/review_page_cli/index.ts')
+        ).run_review_page_command(invocation);
       case 'credential':
         return await (
           await import('../connections/keys/cli/index.ts')
@@ -48,8 +66,14 @@ export async function run(
         return await (await import('../attention/cli/index.ts')).run_attention_command(invocation);
       case 'package':
         return await (await import('../packages/cli.ts')).run_package_command(invocation);
+      case 'account':
+        return await (
+          await import('../agent_accounts/cli/index.ts')
+        ).run_account_command(invocation);
       case 'schedule':
         return await (await import('../schedules/cli.ts')).run_schedule_command(invocation);
+      case 'watch':
+        return await (await import('../watches/cli.ts')).run_watch_command(invocation);
       case 'measure-source':
         return await (
           await import('../measure_sources/cli/index.ts')
@@ -58,6 +82,10 @@ export async function run(
         if (parsed.command.path[1] === 'as')
           return await (await import('../github/cli.ts')).run_as_account(invocation);
         return await (await import('../connections/cli/index.ts')).run_service_command(invocation);
+      case 'agent-sign-in':
+        return await (
+          await import('../agent_sign_ins/cli/index.ts')
+        ).run_agent_sign_in_command(invocation);
       case 'connection':
         return await (
           await import('../environments/vps_metrics/cli.ts')
@@ -74,6 +102,8 @@ export async function run(
         return await (await import('../previews/cli/index.ts')).run_preview_command(invocation);
       case 'file':
         return await (await import('../files/cli/index.ts')).run_file_command(invocation);
+      case 'memory':
+        return await (await import('../memory/cli/index.ts')).run_memory_command(invocation);
       case 'iphone-code':
         return await (await import('../machines/iphone_code_cli.ts')).run_iphone_code(invocation);
       case 'dataset':

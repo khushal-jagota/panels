@@ -1,8 +1,7 @@
 <script lang="ts" module>
+  import { linuxDesktop, computer, tailscalePage } from "./computer";
   import { desktopBridge } from "./bridge";
 
-  /** Tailscale's page in the Mac App Store app. It shows Open when Tailscale is already installed. */
-  export const TAILSCALE_APP_STORE = "macappstore://apps.apple.com/app/id1475387142";
 
   /** Whether Tailscale is on. An app without the check reports on, so its setup goes on as before. */
   async function tailscaleIsOn(): Promise<boolean> {
@@ -44,20 +43,27 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
 
-  const steps = $derived([
+  let connection = $state("missing");
+  const steps = $derived(linuxDesktop ? [
+    "Install Tailscale for your Linux distribution.",
+    "In Terminal, run sudo systemctl enable --now tailscaled.",
+    "Run sudo tailscale up and follow the sign-in link. These commands can require an administrator password.",
+  ] : [
     "Get Tailscale from the App Store, and open it.",
     purpose === "join" ? "Sign in with the account that your other devices use." : "Sign in, or make a free account.",
-    "Click Allow when your Mac asks to add a VPN. Tailscale uses it only to link your devices.",
+    `Click Allow when your ${computer} asks to add a VPN. Tailscale uses it only to link your devices.`,
   ]);
   const words = {
-    server: ["Connect to your server.", "This Mac reaches it through Tailscale, a free app."],
-    join: ["Find your Regular Staff.", "Your Macs reach it through Tailscale, a free app. Sign in with the account that you use there."],
-    iphone: ["Connect your iPhone.", "It reaches this Mac through Tailscale, a free app. Put it on both, and start with this Mac."],
-    computer: ["Get Tailscale", "Your other devices reach this Mac through Tailscale, a free app that links your own devices privately. They all need it, so start on this Mac."],
+    server: ["Connect to your server.", `This ${computer} reaches it through Tailscale, a free app.`],
+    join: ["Find your Regular Staff.", `Your ${computer}s reach it through Tailscale, a free app. Sign in with the account that you use there.`],
+    iphone: ["Connect your iPhone.", `It reaches this ${computer} through Tailscale, a free app. Put it on both, and start with this ${computer}.`],
+    computer: ["Get Tailscale", `Your other devices reach this ${computer} through Tailscale, a free app that links your own devices privately. They all need it, so start on this ${computer}.`],
   };
 
   async function check(): Promise<void> {
-    const result = await tailscaleIsOn();
+    const read = desktopBridge().linuxTailscale;
+    if (read) connection = await read().catch(() => "service");
+    const result = read ? connection === "on" : await tailscaleIsOn();
     if (stopped) return;
     if (result) {
       on = true;
@@ -73,13 +79,18 @@
 <OfficeStep {name} title={words[purpose][0]!} lead={words[purpose][1]} onback={back}>
   {#snippet buttons()}
     {#if !on}
-      <a class="button button--primary" href={TAILSCALE_APP_STORE} target="_blank" rel="noreferrer">Get Tailscale</a>
+      {#if connection === "missing"}<a class="button button--primary" href={tailscalePage} target="_blank" rel="noreferrer">Get Tailscale</a>{/if}
       {#if oncancel}<button type="button" class="button button--secondary" onclick={oncancel}>{purpose === "iphone" ? "Not now" : "Cancel"}</button>{/if}
     {/if}
   {/snippet}
   {#snippet after()}
     <div role="status"><OfficeLine state={on ? "done" : "runs"}>{on ? "Tailscale is on" : "Waiting for Tailscale"}</OfficeLine></div>
     {#if !on}
+      {#if connection !== "missing"}
+        <p>{connection === "service" ? "Tailscale is installed but its service does not answer. Run sudo systemctl enable --now tailscaled in Terminal."
+          : connection === "login" ? "Sign in to Tailscale. Run sudo tailscale up in Terminal and open its link."
+          : "Start Tailscale. Run sudo tailscale up in Terminal."} This can require an administrator password.</p>
+      {/if}
       <button type="button" class="office-link" aria-expanded={guideOpen} aria-controls="tailscale-guide" onclick={() => guideOpen = !guideOpen}>How to set up Tailscale</button>
       <div class="guide" inert={!guideOpen} use:fold={{ open: guideOpen }}>
         <ol id="tailscale-guide">{#each steps as step}<li>{step}</li>{/each}</ol>

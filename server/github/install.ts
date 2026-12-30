@@ -11,8 +11,10 @@ const RELEASES = 'https://github.com/cli/cli/releases/download/v{version}';
 const GH_INSTALL: AccountInstall = {
   kind: 'archive',
   version: {
-    address: 'https://api.github.com/repos/cli/cli/releases/latest',
-    pattern: /"tag_name":\s*"v([\d.]+)"/,
+    // Not api.github.com: it refuses after 60 requests an hour from one internet address.
+    address: 'https://github.com/cli/cli/releases/latest',
+    pattern: /\/releases\/tag\/v([\d.]+)$/,
+    from: 'final_address',
   },
   platforms: { 'linux-x64': 'linux_amd64.tar.gz', 'darwin-arm64': 'macOS_arm64.zip' },
   archive: `${RELEASES}/gh_{version}_{platform}`,

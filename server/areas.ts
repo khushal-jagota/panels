@@ -1,5 +1,7 @@
 import { routes as action_buttons } from './action_buttons/routes.ts';
 import { routes as schedules } from './schedules/routes.ts';
+import { routes as watches } from './watches/routes.ts';
+import { WatchRunner } from './watches/runner.ts';
 import { routes as packages } from './packages/routes.ts';
 import { schedule_clock } from './schedules/clock.ts';
 import { observe_move_delivery } from './work_moves/delivery_events.ts';
@@ -27,6 +29,7 @@ import { configure_headline_resources } from './pages/resource_versions.ts';
 import { configure_page_documents } from './pages/manager_documents.ts';
 import { routes as credentials } from './connections/keys/routes.ts';
 import { connection_key_requests } from './connections/keys/requests/data.ts';
+import { unsettled_restore_of_home } from './connections/restored.ts';
 import { connection_cards } from './connections/cards/data.ts';
 import { reconcile_running_actions } from './connections/cards/data.ts';
 import { pre_dispatch_validate, is_notice_submission } from './needs/data.ts';
@@ -35,6 +38,7 @@ import { report_review_turns } from './tickets/review_turns.ts';
 import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
 import { routes as managers } from './managers/routes.ts';
+import { routes as cloudComputers } from './cloud/routes.ts';
 import { routes as machines } from './machines/routes.ts';
 import { routes as devices } from './devices/routes.ts';
 import { routes as workMoves } from './work_moves/routes.ts';
@@ -42,6 +46,7 @@ import { routes as messageDelivery } from './message_delivery/routes.ts';
 import { configure_manager_resources } from './managers/resource_versions.ts';
 import { routes as notifications } from './notifications/routes.ts';
 import { routes as home_setup } from './home_setup/routes.ts';
+import { routes as agentAccess } from './agent_access/routes.ts';
 import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
@@ -61,6 +66,8 @@ import { routes as ticketCode } from './ticket_workspaces/routes.ts';
 import { finalize as artifactLinks } from './files/catalog/links.ts';
 import type { ConversationEventPayload } from './conversation/events.ts';
 import type { Config } from './core/config.ts';
+import { add_first_accounts } from './agent_accounts/index.ts';
+import { routes as agentAccounts } from './agent_accounts/routes.ts';
 import { initialize_worker_settings } from './worker_settings/startup.ts';
 import { routes as proposalEditor } from './proposal_editor/routes.ts';
 import { routes as workerSettings } from './worker_settings/routes.ts';
@@ -93,10 +100,11 @@ export function createAreasRuntime(
       },
       startup_participant(tx) {
         const grouped = new Map<string, ConversationEventPayload[]>();
+        const restored_at = unsettled_restore_of_home(config.db_path);
         for (const part of [
-          connection_key_requests.reconcile_deliveries(tx),
+          connection_key_requests.reconcile_deliveries(tx, restored_at),
           reconcile_running_actions(tx),
-          connection_cards.reconcile_deliveries(tx),
+          connection_cards.reconcile_deliveries(tx, restored_at),
         ])
           for (const [id, events] of part) grouped.set(id, [...(grouped.get(id) ?? []), ...events]);
         return grouped;
@@ -171,6 +179,7 @@ export function createAreasRuntime(
       open_runs: ReadonlyMap<string, OpenRunTurn> = new Map(),
     ): void {
       database.write((tx) => initialize_notifications(tx, clock.nowUnix()));
+      database.write((tx) => add_first_accounts(tx, clock.nowUnix()));
       // A Home setup ran inside the previous server process, which is gone.
       database.write((tx) => close_orphaned_home_worker_setups(tx, clock.nowUnix()));
       initialize_worker_settings(database, config);
@@ -212,12 +221,16 @@ export function createAreasRuntime(
         { prefix: '/api', routes: managers },
         { prefix: '/api', routes: action_buttons },
         { prefix: '/api', routes: schedules },
+        { prefix: '/api', routes: watches },
         { prefix: '/api', routes: packages },
         { prefix: '/api', routes: machines },
+        { prefix: '/api', routes: cloudComputers },
         { prefix: '/api', routes: devices },
+        { prefix: '/api', routes: agentAccounts },
         { prefix: '/api', routes: workMoves },
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
+        { prefix: '/api', routes: agentAccess },
         { prefix: '/api', routes: dangerous_mode },
         ...boss_chat_settings.map((routes) => ({ prefix: '/api', routes })),
         { prefix: '/api', routes: home_setup },
@@ -272,7 +285,12 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
     sources = new SourceScheduleLoop({
       database: context.database,
       clock: context.clock,
-      participants: [...source_participants(context, new SourceRuntime()), schedule_clock],
+      participants: [
+        ...source_participants(context, new SourceRuntime()),
+        schedule_clock,
+        new WatchRunner(context),
+        ...(context.check_waits ? [context.check_waits] : []),
+      ],
       assert_database_owned: context.assert_database_owned,
       write_admission: context.conversationSystem?.write_admission,
     });

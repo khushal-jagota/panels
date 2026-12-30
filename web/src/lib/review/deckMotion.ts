@@ -1,6 +1,8 @@
 import type { TransitionConfig } from "svelte/transition";
 import { viewerFades } from "../artifactViewer.svelte";
-import { move, valueNow } from "../motion/engine";
+import { tick } from "svelte";
+import type { Moved } from "../phone/drag";
+import { move, release, valueNow } from "../motion/engine";
 import { untilMoved } from "../motion/presence";
 import { MAKE_ROOM_MS, TIMINGS } from "../motion/timings";
 import { depth } from "../pageSwipe/logic/depth";
@@ -80,6 +82,40 @@ function goUnder(page: HTMLElement, moved: HTMLElement): TransitionConfig {
 export class Deck {
   covering = false;
   layerExit: "drop" | "under" = "drop";
+  /** How far left a finger took the card that it skips, in px. The next card follows it in. */
+  swiped: number | null = null;
+}
+
+const placeOf = (node: HTMLElement) => node.closest<HTMLElement>("[data-deck-place]")!;
+/** At this part of the width, a slow finger skips. */
+const SKIP_PART = 0.3;
+
+/** A finger that takes the card to the left. The card returns if `skip` does not make it leave. */
+export function swipeCard(card: HTMLElement, deck: Deck, skip: () => void): Moved {
+  const place = placeOf(card), width = place.clientWidth;
+  const from = 1 + Math.min(0, valueNow(place, "x")) / width;
+  const xAt = (part: number) => (part - 1) * width;
+  const back = (part: number) => {
+    place.style.removeProperty("transform");
+    move(place, { x: 0 }, "move", { from: { x: xAt(part) } });
+  };
+  release(place);
+  return {
+    reach: width, at: from, middle: 1 - SKIP_PART,
+    draw(part) { place.style.transform = `translate3d(${xAt(part)}px, 0, 0)`; },
+    end(part, stays) {
+      if (stays) { back(part); return; }
+      deck.swiped = -xAt(part);
+      place.dataset.deckSwiped = "";
+      skip();
+      void tick().then(() => {
+        deck.swiped = null;
+        if (card.hasAttribute(LEAVING)) return;
+        delete place.dataset.deckSwiped;
+        back(part);
+      });
+    },
+  };
 }
 
 type DeckParams = { deck: Deck };
@@ -88,11 +124,17 @@ export function deckItemOut(node: HTMLElement, { deck }: DeckParams): Transition
   leaves(node);
   if (deck.covering) node.style.visibility = "hidden";
   if (reducedMotion()) return { duration: readDeckTokens(node).fade, css: (t) => `opacity:${t}` };
-  return goUnder(node, node.closest<HTMLElement>("[data-deck-place]")!);
+  const place = placeOf(node);
+  if (deck.swiped !== null) return untilMoved(node, move(place, { x: -place.clientWidth }, "move", { from: { x: -deck.swiped }, hold: true }));
+  return goUnder(node, place);
 }
 
-export function deckItemIn(node: HTMLElement): TransitionConfig {
+export function deckItemIn(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
   if (reducedMotion()) return { duration: readDeckTokens(node).fade, css: (t) => `opacity:${t}` };
+  if (deck.swiped !== null) {
+    const place = placeOf(node);
+    return { duration: move(place, { x: 0 }, "move", { from: { x: place.clientWidth - deck.swiped } }).duration };
+  }
   // The owner's name passes the actions that keep still, so it shows once it is clear of them.
   const place = node.querySelector("[data-review-place]");
   if (place) move(place, { opacity: 1 }, "state", { from: { opacity: 0 }, delay: MAKE_ROOM_MS });

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider, QueryObserver, type QueryObserverOpti
 import type { Component, Snippet } from "svelte";
 import { render } from "svelte/server";
 import { expect, it, vi } from "vitest";
-import TicketCreatedRow from "../src/components/conversation/TicketCreatedRow.svelte";
+import TicketLinkRow from "../src/components/conversation/TicketLinkRow.svelte";
 import AgentMessageItem from "../src/components/conversation/items/AgentMessageItem.svelte";
 import { queries } from "../src/lib/queryCatalogue";
 import { createResourceCoordinator } from "../src/lib/resourceVersions/coordinator";
@@ -31,12 +31,12 @@ it("shows the new name of a Ticket and a Manager after a change check, and reads
     client, children: ((renderer: never) => row(renderer, props)) as unknown as Snippet,
   } }).body;
   const message = (kind: "ticket" | "manager", id: string) => draw(AgentMessageItem, {
-    lens: "team", direction: "received", principal: { kind, id }, content: [], conversationId: "c",
+    direction: "received", principal: { kind, id }, content: [], conversationId: "c",
   });
   const chat = () => [
     message("ticket", "t_1"),
     message("manager", "m_1"),
-    draw(TicketCreatedRow, { ticketId: "t_1", title: "First name" }),
+    draw(TicketLinkRow, { kind: "ticket_created", ticketId: "t_1", title: "First name" }),
   ];
   // Server rendering mounts no observer, so these stand for the rows in an open chat.
   const observers = [queries.ticketTitle("t_1"), queries.managerTitle("m_1")].map((query) =>

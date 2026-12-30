@@ -23,6 +23,10 @@ function decode(inv: Invocation, raw: Buffer, source: string): string {
 }
 const source_name = (spec: string) => (spec === '-' ? 'stdin' : spec);
 
+/** The file as it is, for a program whose text must not change. */
+export async function read_text_file(inv: Invocation, spec: string): Promise<string> {
+  return decode(inv, await read_bytes(inv, spec), source_name(spec));
+}
 export interface TextInput {
   inline: 'message' | 'value';
   label: string;

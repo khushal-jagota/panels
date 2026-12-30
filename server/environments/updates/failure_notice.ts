@@ -1,13 +1,8 @@
 import { NOTIFICATION_DESTINATIONS } from '../../notifications/logic/destinations.ts';
 import type { ReadAccess } from '../../core/database/contracts.ts';
-import type { Config } from '../../core/config.ts';
-import type {
-  APNsDevice,
-  NotificationIntent,
-  PushSubscription,
-  WebPushIdentity,
-} from '../../notifications/contracts.ts';
-import { send_push } from '../../stalls/alarms.ts';
+import type { NotificationIntent } from '../../notifications/contracts.ts';
+import type { PhoneWayConfig } from '../../notifications/phone_sender.ts';
+import { read_push_targets, send_push } from '../../stalls/alarms.ts';
 import type { UpdateAttempt } from './contracts.ts';
 
 export function update_failure_intent(attempt: UpdateAttempt): NotificationIntent {
@@ -22,26 +17,15 @@ export function update_failure_intent(attempt: UpdateAttempt): NotificationInten
 
 export async function notify_update_failure(
   database: Pick<ReadAccess, 'read'>,
-  config: Pick<Config, 'trusted_ingress_canonical_origin' | 'apns'>,
+  config: PhoneWayConfig,
   attempt: UpdateAttempt,
 ): Promise<void> {
-  const targets = database.read((sql) => ({
-    web_push_identity:
-      sql.get<WebPushIdentity>(
-        'SELECT private_key,public_key FROM notification_web_push_identity WHERE singleton=1',
-      ) ?? null,
-    subscriptions: sql.all<PushSubscription>(
-      'SELECT subscription_id,endpoint,p256dh,auth FROM notification_push_subscriptions WHERE disabled_at IS NULL ORDER BY created_at,subscription_id',
-    ),
-    apns_devices: sql.all<APNsDevice>(
-      'SELECT device_id,device_token,bundle_id,environment,registration_version,updated_at FROM notification_apns_devices ORDER BY created_at,device_id',
-    ),
-  }));
+  const targets = database.read(read_push_targets);
   const { StandardsWebPushAdapter } = await import('../../notifications/web_push.ts');
-  const { TokenAPNsAdapter, canonical_server_origin } = await import('../../notifications/apns.ts');
+  const { open_phone_sender } = await import('../../notifications/phone_sender.ts');
+  const { canonical_server_origin } = await import('../../notifications/payload.ts');
   const origin = canonical_server_origin(config.trusted_ingress_canonical_origin);
-  const apns_config = config.apns;
-  const apns = apns_config && origin ? new TokenAPNsAdapter(apns_config) : null;
+  const apns = open_phone_sender(config);
   try {
     await send_push(update_failure_intent(attempt), targets, {
       web_push: new StandardsWebPushAdapter(),

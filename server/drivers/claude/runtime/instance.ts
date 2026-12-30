@@ -48,7 +48,11 @@ export async function create_claude_instance(
     }),
   };
   if (host.test_mode || backend_io_is_test())
-    return { ...base, status: create_claude_status({ catalog: null }), dispose: async () => {} };
+    return {
+      ...base,
+      status: create_claude_status({ catalog: null, environment: host.environment }),
+      dispose: async () => {},
+    };
   const catalog = create_claude_catalog_source(host.one_shot_children, host.environment);
   const launch = claude_launch(host);
   const home = home_path(claude_manifest.home!, host.environment, homedir(), {
@@ -60,6 +64,7 @@ export async function create_claude_instance(
     ...base,
     status: create_claude_status({
       catalog: catalog.source,
+      environment: host.environment,
       read_freshness: () => read_claude_auth_freshness(auth_paths),
     }),
     allowance_usage: new ClaudeUsageAdapter({

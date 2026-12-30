@@ -1,10 +1,19 @@
+import { OWNERSHIP_FILE } from '../../../ticket_workspaces/contracts.ts';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Settings } from '@anthropic-ai/claude-agent-sdk';
 import { setup } from '../../../tests/conversation_core_fixture.ts';
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
 import { encode_backend_event, decode_event_arguments } from '../../../executor/backend_events.ts';
-import { CommandReplyReported } from '../../../conversation/backends/contracts.ts';
+import {
+  CommandReplyReported,
+  PermissionAskRaised,
+} from '../../../conversation/backends/contracts.ts';
 import { readFileSync } from 'node:fs';
+import type { HomeSignInOnMachine } from '../../core/executor.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 /** A terminal reader failure must not prevent cleanup of its exact injected client. */
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
@@ -31,6 +40,7 @@ import {
   NativeTimersReported,
 } from '../../../conversation/backends/contracts.ts';
 import { MessageImage, text_message_content } from '../../../conversation/message_content.ts';
+import type { ClaudeAccess } from './access.ts';
 import { ClaudeAgentSdkBackendChild } from './adapter.ts';
 import type { ClaudeSdkClient, ClaudeSdkMessage, ClaudeSdkOptions } from './query_contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
@@ -63,6 +73,7 @@ it('clears a failed reader and disconnects once across repeated stop calls', asy
     stop_task: async () => {},
     task_output_bytes: async () => 0,
     apply_reasoning_effort: async () => {},
+    change_access: async () => {},
     disconnect,
     settled: () => native_settled.promise,
   };
@@ -171,6 +182,7 @@ it('classifies only the native SDK initialization-timeout discriminator before r
         stop_task: unexpected,
         task_output_bytes: unexpected,
         apply_reasoning_effort: unexpected,
+        change_access: unexpected,
         disconnect,
         settled: async () => {},
       };
@@ -217,6 +229,8 @@ async function live_child(
     message_files?: import('../../../conversation/message_files.ts').ConversationMessageFiles;
     admits_native_timers?: boolean;
     worker?: boolean;
+    home_sign_in?: HomeSignInOnMachine;
+    asks_first_with_path?: string;
   } = {},
 ) {
   const delivered: IteratorResult<ClaudeSdkMessage>[] = [];
@@ -251,6 +265,7 @@ async function live_child(
     stop_task: async () => {},
     task_output_bytes: async () => 0,
     apply_reasoning_effort: async () => {},
+    change_access: async () => {},
     disconnect: async () => {},
     ...options.client,
   };
@@ -271,6 +286,7 @@ async function live_child(
     workspace_folder: '/synthetic/workspace',
     workspace_path_policy: 'absolute',
     access: 'full',
+    asks_first: options.asks_first_with_path !== undefined,
   });
   const turn_endings: TurnEnded[] = [];
   const reported: unknown[] = [];
@@ -282,7 +298,13 @@ async function live_child(
     child_processes,
     one_shot_children,
     worker_supervision: uncontained_worker_supervision(one_shot_children),
-    launch: { claude_executable: '/synthetic/claude' },
+    launch: {
+      claude_executable: '/synthetic/claude',
+      home_sign_in: options.home_sign_in,
+      ...(options.asks_first_with_path === undefined
+        ? {}
+        : { environment_overrides: [['PATH', options.asks_first_with_path]] }),
+    },
     resolved_start: start,
     client_factory: (value) => {
       sdk_options = value;
@@ -332,6 +354,72 @@ async function live_child(
     stream_ended: stream_ended.promise,
   };
 }
+
+it('Claude Code that asks first uses its sandbox only where it can start, and takes a change while it runs', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'claude-asks-first-'));
+  const change_access = vi.fn((_access: ClaudeAccess) => {});
+  try {
+    const without = await live_child('no-sandbox', { asks_first_with_path: folder });
+    const settings = without.sdk_options.settings as Settings;
+    expect(without.sdk_options.permissionMode).toBe('default');
+    // On a Mac nothing is missing.
+    if (process.platform === 'linux') expect(settings.sandbox).toEqual({ enabled: false });
+    await without.child.stop();
+
+    for (const name of ['bwrap', 'socat'])
+      await writeFile(join(folder, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const state = await live_child('sandbox', {
+      asks_first_with_path: `${folder}:/usr/bin:/bin`,
+      client: { change_access: async (resolve_access) => change_access(await resolve_access()) },
+    });
+    expect((state.sdk_options.settings as Settings).sandbox).toMatchObject({
+      enabled: true,
+      failIfUnavailable: true,
+    });
+    // A change to the settings of an agent program asks.
+    const { permissions, sandbox, autoMode } = state.sdk_options.settings as Settings;
+    // Our rule stands next to the own rules of Claude Code and does not replace them.
+    expect(autoMode?.hard_deny).toEqual(['$defaults', expect.stringContaining('Only the User')]);
+    const settings_folder = join(state.sdk_options.cwd!, '.codex');
+    expect(sandbox!.filesystem!.denyWrite).toContain(settings_folder);
+    expect(permissions!.ask).toContain(`Edit(/${settings_folder}/**)`);
+    const record = join(state.sdk_options.cwd!, OWNERSHIP_FILE);
+    expect(sandbox!.filesystem!.denyWrite).toContain(record);
+    expect(permissions!.deny).toEqual([`Edit(/${record})`]);
+    await state.child.change_access({ mode: 'bypassPermissions' });
+    await state.child.change_access({ asks_first: true, mode: 'auto' });
+    expect(change_access.mock.calls).toEqual([
+      [{ asks_first: false }],
+      [{ asks_first: true, mode: 'auto', has_sandbox: true }],
+    ]);
+    // A yes for this session leaves no rule in a settings file.
+    await state.prompt(1, 'low');
+    const rules = [{ toolName: 'Bash', ruleContent: 'npm test' }];
+    const answer = state.can_use_tool(
+      'Bash',
+      { command: 'npm test' },
+      {
+        ...{ signal: new AbortController().signal, toolUseID: 'bash', requestId: 'bash' },
+        suggestions: [{ type: 'addRules', behavior: 'allow', rules, destination: 'localSettings' }],
+      },
+    );
+    const raised = () => state.reported.find((event) => event instanceof PermissionAskRaised);
+    await vi.waitFor(() => expect(raised()).toBeDefined());
+    const { ask_id } = (raised() as PermissionAskRaised).ask;
+    await state.child.answer_permission_ask(ask_id, 'always_allow_this_session');
+    expect(await answer).toMatchObject({
+      behavior: 'allow',
+      updatedPermissions: [{ type: 'addRules', rules, destination: 'session' }],
+    });
+    await state.child.stop();
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+  const full = await live_child('full');
+  expect(full.sdk_options).toMatchObject({ permissionMode: 'bypassPermissions' });
+  expect(full.sdk_options).not.toHaveProperty('settings');
+  await full.child.stop();
+});
 
 // Risk: a caller that writes without the core's selection check (the Mac runner, a replayed
 // prompt) runs a turn on a model or effort the session never took.
@@ -425,6 +513,13 @@ it('ends the turn broken after a cancel that Claude never settles, ignoring its 
 });
 
 /** A started child whose results name the prompts that the test says they name. */
+const home_sign_in: HomeSignInOnMachine = {
+  command: '/synthetic/node',
+  args: ['print.ts', "/a person's/sign-in.sock"],
+  state: 'signed_in',
+  check: async () => 'signed_in',
+  secret: async () => null,
+};
 async function child_with_named_results(
   conversation_id: string,
   client: Partial<ClaudeSdkClient> = {},
@@ -434,6 +529,7 @@ async function child_with_named_results(
   const named_by_result = new Map<string, ReadonlySet<string>>();
   const live = await live_child(conversation_id, {
     worker,
+    home_sign_in,
     client: {
       ...client,
       watch_user_message: (uuid) => void prompt_uuids.push(uuid),
@@ -753,6 +849,20 @@ it('ends a turn without a prompt id, and a cancelled turn, on a result that name
   result('interrupted-result', [], { terminal_reason: 'aborted_streaming' });
   expect(await cancelled).toEqual({ unread_steers: [unread] });
   expect(turn_endings[1]).toMatchObject({ ending: 'interrupted', child_disposition: 'reusable' });
+  // Claude refused the key of the home, so the words send the person there.
+  await child.write_prompt({ ...token, turn_number: 3 }, content, {
+    sender_label: 'Owner',
+    sender_content: content,
+    mode: 'send_now',
+    selection_change: null,
+    automatic_compaction: true,
+  });
+  result('refused-key', [], { is_error: true, api_error_status: 401 });
+  await vi.waitFor(() => expect(turn_endings).toHaveLength(3));
+  expect(turn_endings[2]).toMatchObject({
+    error_summary: 'Claude needs a new key.',
+    sign_in_needed: true,
+  });
   await child.stop();
 });
 
@@ -780,7 +890,7 @@ it.each([null, 'existing-session'])(
       child_processes,
       one_shot_children,
       worker_supervision: uncontained_worker_supervision(one_shot_children),
-      launch: { claude_executable: '/synthetic/claude' },
+      launch: { claude_executable: '/synthetic/claude', home_sign_in },
       resolved_start: start,
       client_factory: client_factory as never,
       event_sink: { report: async () => {} },
@@ -797,6 +907,9 @@ it.each([null, 'existing-session'])(
     expect(options.permissionMode).toBe('bypassPermissions');
     expect(options.resume).toBe(resume ?? undefined);
     expect(options).not.toHaveProperty('allowDangerouslySkipPermissions');
+    expect(options.settings).toEqual({
+      apiKeyHelper: `'/synthetic/node' 'print.ts' '/a person'\\''s/sign-in.sock'`,
+    });
   },
 );
 
@@ -1411,7 +1524,7 @@ it.each(['owned-first', 'background-first'] as const)(
       native_children:
         children as unknown as import('../../../executor/machine/runner/contracts.ts').MachineNativeChildrenContract,
       publication: { add: async () => {} },
-      machine_credential: () => null,
+      secrets: () => [],
       supports_agent_turns: () => true,
       confirm_agent_turn: confirm,
     }).event_sink(reference);

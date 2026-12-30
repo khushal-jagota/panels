@@ -2,16 +2,19 @@
   /** What a part holds, in the form of its kind. */
   import { byteSizeText } from "../../lib/byteSize";
   import { renderMarkdownToElement } from "../../lib/markdownPipeline";
-  import { openMediaViewer } from "../../lib/mediaViewer.svelte";
+  import { pictureLimitStyle } from "../../lib/pictureSize";
   import { FRAME_SEAL } from "../../lib/proposalCard/frame";
   import { itemRows, numberText, tableForm, type CardValue, type CardValues, type FileValue, type ImageValue, type ProposalPart } from "../../lib/proposalCard/layout";
-  import MarkdownBlock from "../MarkdownBlock.svelte";
+  import type { PartPath } from "../../lib/proposalCard/partEdit";
+  import PictureStrip from "../PictureStrip.svelte";
+  import TextWithPictures from "../TextWithPictures.svelte";
   import CardPart from "./CardPart.svelte";
   import { cardContext, editMarks } from "./context";
+  import PartEdit from "./PartEdit.svelte";
   import PartValue from "./PartValue.svelte";
   import SealedFrame from "./SealedFrame.svelte";
 
-  let { part, value, as = "" }: { part: ProposalPart; value: CardValue; as?: string } = $props();
+  let { part, value, as = "", path = [part.id] }: { part: ProposalPart; value: CardValue; as?: string; path?: PartPath } = $props();
   const card = cardContext();
   const text = $derived(String(value));
   const images = $derived(value as readonly ImageValue[]);
@@ -25,8 +28,12 @@
     return (root.children.length === 1 && root.firstElementChild?.tagName === "P" ? root.firstElementChild : root).innerHTML;
   }
 
+  const downloadName = (address: string) => decodeURIComponent(address.split("/").at(-1) ?? "");
+
+  const viewed = (image: ImageValue) => ({ href: image.address, label: image.caption || part.label, kind: "image" as const, downloadName: downloadName(image.address) });
+
   let at = $state(0);
-  /** The dots under a strip name the picture or the item that stands first. */
+  /** The dots under a strip name the item that stands first. */
   function follow(event: Event): void {
     const track = event.currentTarget as HTMLElement;
     const start = track.getBoundingClientRect().left;
@@ -36,7 +43,7 @@
   }
 
   let frame = $state<SealedFrame>();
-  export function openFull(): void { frame?.openFull(); }
+  export function openPage(event: MouseEvent): void { frame?.openPage(event); }
 </script>
 
 {#snippet dots(count: number)}
@@ -45,46 +52,59 @@
   {/if}
 {/snippet}
 
+{#snippet cellWords(cell: string, row: number, column: number, copy: string)}
+  {#if card.edit && part.kind === "table"}<PartEdit edit={card.edit} path={[...path, row, column]} value={cell} label={`${part.columns[column]}, row ${row + 1}`} markdown {copy} />
+  {:else}{@html inline(cell || (copy ? "–" : ""))}{/if}
+{/snippet}
+
 {#if part.kind === "text" || part.kind === "anything"}
   <div class="sp-text">
-    {#if card.still}{@html renderMarkdownToElement(text).outerHTML}{:else}<MarkdownBlock {text} />{/if}
+    {#if card.still}{@html renderMarkdownToElement(text).outerHTML}
+    {:else if card.edit}<PartEdit edit={card.edit} {path} value={text} label={part.label} markdown multiline />
+    {:else}<TextWithPictures {text} />{/if}
   </div>
 {:else if part.kind === "number"}
   {@const shown = numberText(part, text)}
-  <div class="sp-figure">{shown.text}{#if shown.unit}<small>{shown.unit}</small>{/if}</div>
+  <div class="sp-figure">{#if card.edit}<PartEdit edit={card.edit} {path} value={shown.text} label={part.label} />{:else}{shown.text}{/if}{#if shown.unit}<small>{shown.unit}</small>{/if}</div>
 {:else if part.kind === "choice"}
-  <div class="sp-figure">{text}</div>
+  <div class="sp-figure">{#if card.edit}<PartEdit edit={card.edit} {path} value={text} label={part.label} options={part.options} />{:else}{text}{/if}</div>
 {:else if part.kind === "table"}
   {@const form = tableForm(part.columns, rows)}
   <div class="sp-table-box">
     <table class="sp-table" data-blocks={form.blocks || undefined}>
       <thead><tr>{#each part.columns as column, index}<th class:n={form.numeric[index]}>{column}</th>{/each}</tr></thead>
       <tbody>
-        {#each rows as row}<tr>{#each row as cell, index}<td class:n={form.numeric[index]}>{@html inline(cell)}</td>{/each}</tr>{/each}
+        {#each rows as row, at}<tr>{#each row as cell, index}<td class:n={form.numeric[index]}>{@render cellWords(cell, at, index, "")}</td>{/each}</tr>{/each}
       </tbody>
     </table>
     {#if form.blocks}
       <div class="sp-rows" data-pairs={form.pairs || undefined}>
-        {#each rows as row}
+        {#each rows as row, at}
           <div>
-            <b>{@html inline(row[0] ?? "")}</b>
+            <b>{#if row[0] || card.edit}{@render cellWords(row[0] ?? "", at, 0, "block")}{/if}</b>
             <dl>{#each part.columns.slice(1) as column, index}{@const cell = row[index + 1]}
-              {#if cell || form.pairs}<dt>{column}</dt><dd>{@html inline(cell || "–")}</dd>{/if}{/each}</dl>
+              {#if cell || form.pairs}<dt>{column}</dt><dd>{@render cellWords(cell ?? "", at, index + 1, "block")}</dd>{/if}{/each}</dl>
           </div>
         {/each}
       </div>
     {/if}
   </div>
+{:else if part.kind === "images" && !card.still && as !== "cover"}
+  <div class="sp-strip">
+    <PictureStrip still={card.editing} wraps={as === "grid"} onopen={card.openPicture && ((item, from) => card.openPicture!(item.href, from))} items={images.map((image) => ({ ...viewed(image), caption: image.caption }))}>
+      {#snippet caption(words)}{@html inline(words)}{/snippet}
+    </PictureStrip>
+  </div>
 {:else if part.kind === "images"}
   <div class="sp-images" data-as={as}>
-    <div class="sp-track" onscroll={follow}>
+    <div class="sp-track">
       {#each images as image}
         <figure>
           {#if card.still}
-            <img src={source(image.address)} alt={image.caption} />
+            <img src={source(image.address)} alt={image.caption} style={as === "cover" ? undefined : pictureLimitStyle(card.still.size(image.address))} />
           {:else}
             <button type="button" class="sp-picture" tabindex={card.editing ? -1 : undefined} aria-label={`Open ${image.caption || part.label}`}
-              onclick={(event) => openMediaViewer([{ href: image.address, label: image.caption || part.label, kind: "image", downloadName: decodeURIComponent(image.address.split("/").at(-1) ?? "") }], 0, event.currentTarget)}>
+              onclick={(event) => card.openPicture?.(image.address, event.currentTarget)}>
               <img src={image.address} alt={image.caption} />
             </button>
           {/if}
@@ -92,7 +112,6 @@
         </figure>
       {/each}
     </div>
-    {@render dots(images.length)}
   </div>
 {:else if part.kind === "file"}
   <a class="sp-file" href={file.address} tabindex={card.editing ? -1 : undefined}>
@@ -110,18 +129,20 @@
   {@const items = value as readonly CardValues[]}
   <div class="sp-items" data-as={as} data-n={items.length}>
     <div class="sp-track" onscroll={follow}>
-      {#each items as item}
+      {#each items as item, index}
         {@const drawn = itemRows(part.parts, item)}
         <article class="sp-item">
           {#if drawn.images}
             {#if card.editing}<CardPart drawn={{ ...drawn.images, label: null }} within={part.id} />
             {:else}<PartValue part={drawn.images.part} value={drawn.images.value} as={drawn.images.as} />{/if}
           {/if}
-          {#if drawn.title}<div class="sp-item-title" {...editMarks(card, drawn.title.part, part.id)}>{@html inline(String(drawn.title.value))}</div>{/if}
+          {#if drawn.title}<div class="sp-item-title" {...editMarks(card, drawn.title.part, part.id)}>
+            {#if card.edit}<PartEdit edit={card.edit} path={[...path, index, drawn.title.part.id]} value={String(drawn.title.value)} label={drawn.title.part.label} markdown />
+            {:else}{@html inline(String(drawn.title.value))}{/if}</div>{/if}
           {#each drawn.rows as row}
             {#if row.kind === "facts"}
-              <div class="sp-facts">{#each row.parts as fact}<CardPart drawn={fact} within={part.id} />{/each}</div>
-            {:else}<CardPart drawn={row.part} within={part.id} />{/if}
+              <div class="sp-facts">{#each row.parts as fact}<CardPart drawn={fact} within={part.id} path={[...path, index, fact.part.id]} />{/each}</div>
+            {:else}<CardPart drawn={row.part} within={part.id} path={[...path, index, row.part.part.id]} />{/if}
           {/each}
         </article>
       {/each}

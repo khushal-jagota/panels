@@ -1,9 +1,10 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
+  import { kept } from "../../lib/keptPage.svelte";
   import Fold from "./Fold.svelte";
 
   /* One row that opens in place. `end` stands beside the row's own press. */
-  let { name, meta = "", icon, end, inside = false, rowId, flash = false, open = $bindable(false), children }: {
+  let { name, meta = "", icon, end, inside = false, rowId, flash = false, expansion, children }: {
     name: string;
     meta?: string;
     icon?: Snippet;
@@ -12,20 +13,21 @@
     inside?: boolean;
     rowId: string;
     flash?: boolean;
-    open?: boolean;
+    expansion?: { value: boolean };
     children: Snippet;
   } = $props();
   const id = $props.id();
+  const open = expansion ?? kept(`row:${untrack(() => rowId)}`, false);
 </script>
 
-<div class="expanding" class:open class:inside data-connection-row={rowId}>
+<div class="expanding" class:open={open.value} class:inside data-connection-row={rowId}>
   <div class="head" class:flash>
-    <button type="button" class="connection-row disclosure-row" aria-expanded={open} aria-controls={id} onclick={() => { open = !open; }}>
+    <button type="button" class="connection-row disclosure-row" aria-expanded={open.value} aria-controls={id} onclick={() => { open.value = !open.value; }}>
       {@render icon?.()}<span class="name">{name}</span>{#if meta}<span class="meta">{meta}</span>{/if}
     </button>
     {@render end?.()}
   </div>
-  <Fold {open} {id}><div class="body">{@render children()}</div></Fold>
+  <Fold open={open.value} {id}><div class="body">{@render children()}</div></Fold>
 </div>
 
 <style>

@@ -55,6 +55,22 @@ import XCTest
         XCTAssertFalse(evidence.isCovered, "Background time cannot join separate short drops")
     }
 
+    /// Risk: each answer of a healthy home draws the shell and the open chat again.
+    func testAnAnswerWakesTheScreensOnlyAfterAFailure() throws {
+        let home = URL(string: "https://home.local")!
+        let connection = ServerConnection(server: home, now: { 0 }, tunnelUp: { true })
+        connection.begin()
+        func answerWakes() throws -> Bool {
+            let woken = OSAllocatedUnfairLock(initialState: false)
+            withObservationTracking { _ = (connection.loss, connection.banner) } onChange: { woken.withLock { $0 = true } }
+            connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+            return woken.withLock { $0 }
+        }
+        XCTAssertFalse(try answerWakes())
+        connection.failed(URLError(.cannotFindHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
+        XCTAssertTrue(try answerWakes())
+    }
+
     /// Risk: a LAN or test server, a phone with no network, or a carrier's 100.64/10 cellular
     /// address shows "Tailscale is off", which covers the app.
     func testConnectionLossNamesTheReasonThePhoneCanSee() throws {

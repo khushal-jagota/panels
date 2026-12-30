@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
-  import { useQueryClient } from "@tanstack/svelte-query";
-  import type { ConnectWay, ServiceSetup, SetupField } from "../../../../server/shared/connections";
-  import { CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
+  import { createQuery, useQueryClient } from "@tanstack/svelte-query";
+  import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField, SetupStep } from "../../../../server/shared/connections";
+  import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
+  import { closesWithBack } from "../../lib/phone/travel.svelte";
   import { queries } from "../../lib/queryCatalogue";
-  import { errorMessage } from "../../lib/ui";
+  import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
   import CopyLine from "./CopyLine.svelte";
   import RowSkeletons from "./RowSkeletons.svelte";
@@ -14,9 +15,8 @@
 
   /* The one sheet that connects a service, or signs one account in again. It opens on CONNECT_EVENT. */
   const POLL_MS = 1500;
-  const GOOGLE_SETUP_PAGE = "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true";
   const DOES: Record<string, string> = {
-    gmail: "Read, write and send email", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
+    gmail: "Read, write and send email", googlecontacts: "Read and change contacts", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
     slack: "Read and send messages", github: "Read and change your code", posthog: "Read product numbers", resend: "Send email", stripe: "Read payments and customers",
   };
   type Way = ConnectWay | "address";
@@ -38,6 +38,7 @@
   let newGoogle = $state(false);
   let address = $state("");
   let connectedHost = $state("");
+  let connectedAccount = $state<string | null>(null);
   let entered = $state<Record<string, string>>({});
   let pageUrl = $state("");
   /** Each opening, closing and new sign-in ends the answers of the one before. */
@@ -47,16 +48,21 @@
   const again = $derived(request?.account !== undefined);
   const added = $derived(request?.service === null || request?.service.startsWith("mcp:") === true);
   const name = $derived(phase === "done" && request?.service === null ? connectedHost : request?.name ?? "");
-  const title = $derived(phase === "done" ? (again ? `${name} works again` : `${name} is connected`)
+  /** The person signed in with a different account, so the account that stopped still needs its sign-in. */
+  const other = $derived(phase === "done" && request?.account && connectedAccount && connectedAccount !== request.account.account_id ? connectedAccount : null);
+  const accounts = createQuery(() => ({ ...queries.connections(), enabled: other !== null }));
+  const title = $derived(other ? "A different account is connected" : phase === "done" ? (again ? `${name} works again` : `${name} is connected`)
     : again ? `Sign in to ${name} again` : request?.service === null ? "Something else" : `Connect ${name}`);
-  const line = $derived(phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
+  const line = $derived(other ? `${accounts.data?.accounts.find(item => item.account_id === other)?.name ?? "Another account"} is connected now. ${request?.account?.name ?? "The first one"} still needs a sign-in.`
+    : phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
     : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
   const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
     : setup?.key_ways[0]);
   const keyPage = $derived(keyWay?.fields.map(field => field.description?.match(/https:\/\/[^\s"'<>)]+[^\s"'<>).,;:]/)?.[0]).find(Boolean));
   /** A saved setup signs in, and a new account can still bring its own. */
   const usesSavedSetup = $derived(way === "sign_in" && !again && !!setup?.saved_setups.length && ways.includes("service_setup"));
-  const other = $derived(ways.filter(item => !usesSavedSetup || item !== "service_setup").slice(0, 2).find(item => item !== way));
+  const otherWay = $derived(ways.filter(item => !usesSavedSetup || item !== "service_setup").slice(0, 2).find(item => item !== way));
+  const steps = $derived(setup?.steps ?? []);
   const ready = (fields: readonly SetupField[]) => fields.every(field => !field.required || entered[field.key]?.trim());
 
   /** Changes what the sheet shows. Its height moves from the old size to the new one. */
@@ -73,7 +79,7 @@
     turn += 1;
     clearTimeout(timer);
     request = next;
-    step = 0; newGoogle = false; address = ""; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null;
+    step = 0; newGoogle = false; address = ""; entered = {}; error = null; setup = null; ways = []; unread = false; userCode = null; connectedAccount = null;
     openDialog(dialog);
     dialog.focus({ preventScroll: true });
     void read();
@@ -93,10 +99,10 @@
     try {
       const [catalog, found] = await Promise.all([queryClient.ensureQueryData(queries.connectionCatalog()), readSetup(service)]);
       if (mine !== turn) return;
-      const listed: Way[] = [...catalog.byId.get(service)?.ways ?? []];
+      const listed: Way[] = (catalog.byId.get(service)?.ways ?? []).filter(item => item !== "key" || !request?.withoutKey);
       // An account keeps the setup that it started with. Panels also uses a saved one for the next account, except at Google.
       if (account?.auth_type === "oauth2" || (found.saved_setups.length && listed.includes("service_setup"))) listed.unshift("sign_in");
-      const byKey = account && !["oauth2", "short_code"].includes(account.auth_type);
+      const byKey = account && !request?.withoutKey && !["oauth2", "short_code"].includes(account.auth_type);
       const first = byKey ? "key" : listed[0] ?? "key";
       if (first === "github") { setup = found; ways = [...new Set(listed)]; way = first; void showCode(); return; }
       void change(() => {
@@ -107,7 +113,7 @@
       });
     } catch (problem) {
       if (mine !== turn) return;
-      void change(() => { phase = "form"; unread = true; error = errorMessage(problem); });
+      void change(() => { phase = "form"; unread = true; error = connectionProblem(problem); });
     }
   }
   function close(): void {
@@ -115,7 +121,8 @@
     clearTimeout(timer);
     void closeDialog(dialog);
   }
-  function finish(): void {
+  function finish(accountId: string | null): void {
+    connectedAccount = accountId;
     if (request?.service === null) connectedHost = new URL(address.trim()).host;
     phase = "done"; entered = {}; pageUrl = ""; userCode = null;
   }
@@ -141,13 +148,13 @@
       if (page) page.location.href = started.sign_in_url;
       else if (inApp) window.open(started.sign_in_url);
       void change(() => { pageUrl = started.sign_in_url; phase = "waiting"; });
-      timer = setTimeout(() => void follow(started.attempt_id, mine), POLL_MS);
+      timer = setTimeout(() => void follow(started, mine), POLL_MS);
     } catch (problem) {
       page?.close();
       if (mine !== turn) return;
       const setupWay = ways.find(item => item === "google" || item === "service_setup");
       // A restore without its key loses the saved setup, so the person gives it again.
-      void change(() => { phase = "form"; error = errorMessage(problem); if (again && way === "sign_in" && setupWay) way = setupWay; });
+      void change(() => { phase = "form"; error = connectionProblem(problem); if (again && way === "sign_in" && setupWay) way = setupWay; });
     }
   }
   /** The code is the first thing on the sheet, and its page opens on the press of the person. */
@@ -160,9 +167,9 @@
       const started = await startSignIn(target());
       if (mine !== turn) return;
       void change(() => { userCode = started.user_code ?? null; pageUrl = started.sign_in_url; phase = "waiting"; });
-      timer = setTimeout(() => void follow(started.attempt_id, mine), POLL_MS);
+      timer = setTimeout(() => void follow(started, mine), POLL_MS);
     } catch (problem) {
-      if (mine === turn) void change(() => { phase = "form"; error = errorMessage(problem); });
+      if (mine === turn) void change(() => { phase = "form"; error = connectionProblem(problem); });
     }
   }
   function useWay(next: Way): void {
@@ -171,14 +178,16 @@
     void change(() => { way = next; phase = "form"; error = null; entered = {}; userCode = null; });
     if (next === "github") void showCode();
   }
-  async function follow(attemptId: string, mine: number): Promise<void> {
-    const attempt = await readAttempt(attemptId).catch(() => null);
+  async function follow(started: ConnectStarted, mine: number): Promise<void> {
+    const read = await readAttempt(started.attempt_id).catch(() => null);
     if (mine !== turn) return;
-    if (attempt === null || attempt.state === "waiting") { timer = setTimeout(() => void follow(attemptId, mine), POLL_MS); return; }
+    // The home says itself when the time is over. If it does not answer, the sheet says it.
+    const over = Date.now() / 1000 >= started.expires_at;
+    const attempt = read ?? { state: over ? "timed_out" as const : "waiting" as const, message: undefined };
+    if (attempt.state === "waiting") { timer = setTimeout(() => void follow(started, mine), POLL_MS); return; }
     void change(() => {
-      if (attempt.state === "connected") finish(); else phase = "form";
-      error = attempt.state === "not_approved" ? "You did not approve. Nothing changed." : attempt.state === "timed_out" ? "The sign-in ran out of time."
-        : attempt.state === "failed" ? attempt.message ?? "The service did not finish the sign-in." : null;
+      if (attempt.state === "connected") finish(attempt.account_id); else phase = "form";
+      error = attemptProblem(attempt);
     });
   }
   async function saveKey(event: SubmitEvent): Promise<void> {
@@ -188,10 +197,10 @@
     phase = "busy";
     error = null;
     try {
-      await connectWithKey({ ...target(), auth_type: keyWay.auth_type, fields: filled(keyWay.fields) });
-      if (mine === turn) void change(finish);
+      const { account_id } = await connectWithKey({ ...target(), auth_type: keyWay.auth_type, fields: filled(keyWay.fields) });
+      if (mine === turn) void change(() => finish(account_id));
     } catch (problem) {
-      if (mine === turn) void change(() => { phase = "form"; error = errorMessage(problem); });
+      if (mine === turn) void change(() => { phase = "form"; error = connectionProblem(problem); });
     }
   }
   $effect(() => {
@@ -216,12 +225,23 @@
     <label class="settings-field">{item.label}<input class="settings-input" type={item.secret ? "password" : "text"} placeholder={item.placeholder ?? ""} autocomplete="off" spellcheck="false" bind:value={entered[item.key]} /></label>
   {/if}
 {/snippet}
+{#snippet marked(text: string)}{#each text.split("**") as part, index}{#if index % 2}<b>{part}</b>{:else}{part}{/if}{/each}{/snippet}
+{#snippet setupStep({ text, page, copy, after_copy, fields, help }: SetupStep)}
+  <div class="form">
+    <p>{@render marked(text)}</p>
+    {#if page}<div><Button href={page.address} target="_blank" rel="noopener noreferrer">{page.label} ↗</Button></div>{/if}
+    {#if copy}<CopyLine text={copy} label="Return address" />{/if}
+    {#if after_copy}<p>{@render marked(after_copy)}</p>{/if}
+    {#if fields}{#each setup?.client_fields ?? [] as item (item.key)}{@render field(item)}{/each}{/if}
+    {#if help}<small class="help">{help}</small>{/if}
+  </div>
+{/snippet}
 {#snippet signInKey(label: string, from: Parameters<typeof signIn>[0], disabled = false)}
   <Button variant="primary" class="wide" disabled={disabled || phase === "busy"} onclick={() => void signIn(from)}>{phase === "busy" ? "Opening…" : error ? "Try again" : label}</Button>
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dialog} class="connect-sheet" aria-labelledby={heading} tabindex="-1" data-connect-sheet data-connect-phase={phase}
+<dialog bind:this={dialog} {@attach closesWithBack} class="connect-sheet" aria-labelledby={heading} tabindex="-1" data-connect-sheet data-connect-phase={phase}
   oncancel={event => { event.preventDefault(); close(); }} onclose={() => { if (!dialog.open) { entered = {}; pageUrl = ""; address = ""; } }}
   onclick={event => { if (event.target === dialog) close(); }}>
   <div class="body" bind:this={body}>
@@ -234,6 +254,7 @@
       </div>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       {#if phase === "done"}
+        {#if connectedAccount && request.connected}{@render request.connected(connectedAccount)}{/if}
         <Button variant="primary" class="wide" onclick={close}>Done</Button>
       {:else if phase === "reading"}
         <RowSkeletons rows={1} label="Loading…" />
@@ -252,17 +273,14 @@
             {#each setup.saved_setups as saved (saved.account_id)}{@render signInKey(saved.name ? `Sign in as ${saved.name}` : "Sign in with Google", { setup_of: saved.account_id })}{/each}
             <Button class="wide" onclick={() => void change(() => { newGoogle = true; error = null; })}>Use another Google account</Button>
           </div>
+        {:else if setup?.setup_problem}
+          <p class="center">{setup.setup_problem}</p>
         {:else}
-          <div class="dots" role="img" aria-label={`Step ${step + 1} of 4`}>{#each [0, 1, 2, 3] as dot (dot)}<i class:on={dot <= step}></i>{/each}</div>
-          <div class="step">
-            {#if step === 0}<p>Make a project on Google’s page, and give it a name.</p><Button href={GOOGLE_SETUP_PAGE} target="_blank" rel="noopener noreferrer">Open Google ↗</Button>
-            {:else if step === 1}<p>Paste this return address there.</p><CopyLine text={setup?.return_address ?? ""} label="Return address" />
-            {:else if step === 2}<p>Agree to Google’s terms. Then press Continue on Google’s page.</p>
-            {:else}<p>Copy the ID and the secret from Google to here.</p><div class="form">{#each setup?.client_fields ?? [] as item (item.key)}{@render field(item)}{/each}</div>{/if}
-          </div>
+          <div class="dots" role="img" aria-label={`Step ${step + 1} of ${steps.length}`}>{#each steps as _, dot (dot)}<i class:on={dot <= step}></i>{/each}</div>
+          <div class="step">{@render setupStep(steps[step]!)}</div>
           <div class="between">
-            {#if step > 0}<Button variant="ghost" onclick={() => void change(() => { step -= 1; })}>Back</Button>{:else}<small>Once, for Gmail, Calendar and Drive</small>{/if}
-            {#if step < 3}<Button variant="primary" onclick={() => void change(() => { step += 1; })}>Next</Button>
+            {#if step > 0}<Button variant="ghost" onclick={() => void change(() => { step -= 1; })}>Back</Button>{:else}<small>Once for each Google account</small>{/if}
+            {#if step < steps.length - 1}<Button variant="primary" disabled={steps[step]!.fields && !ready(setup?.client_fields ?? [])} onclick={() => void change(() => { step += 1; })}>Next</Button>
             {:else}<Button variant="primary" disabled={phase === "busy" || !ready(setup?.client_fields ?? [])} onclick={() => void signIn({ client: filled(setup?.client_fields ?? []) })}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Sign in with Google"}</Button>{/if}
           </div>
         {/if}
@@ -270,9 +288,7 @@
         <Button variant="primary" class="wide" onclick={() => void showCode()}>{error ? "Try again" : "Get a code"}</Button>
       {:else if way === "service_setup"}
         <div class="form">
-          <p>Make an ID and a secret at {name}. Paste this return address there.</p>
-          <CopyLine text={setup?.return_address ?? ""} label="Return address" />
-          {#each setup?.client_fields ?? [] as item (item.key)}{@render field(item)}{/each}
+          {#each steps as own}{@render setupStep(own)}{/each}
           {@render signInKey(`Sign in with ${name}`, { client: filled(setup?.client_fields ?? []) }, !ready(setup?.client_fields ?? []))}
         </div>
       {:else if way === "key"}
@@ -293,8 +309,8 @@
           {#if usesSavedSetup}<Button class="wide" disabled={phase === "busy"} onclick={() => useWay("service_setup")}>Use another ID and secret</Button>{/if}
         </div>
       {/if}
-      {#if other && (phase === "form" || userCode) && !unread}
-        <button type="button" class="other" onclick={() => useWay(other)}>{other === "key" ? "Use a key instead" : way === "sign_in" ? "Use your own ID and secret" : "Sign in instead"}</button>
+      {#if otherWay && (phase === "form" || userCode) && !unread}
+        <button type="button" class="other" onclick={() => useWay(otherWay)}>{otherWay === "key" ? "Use a key instead" : way === "sign_in" ? "Use your own ID and secret" : "Sign in instead"}</button>
       {/if}
     {/if}
   </div>
@@ -317,7 +333,9 @@
   .form p { margin:0; }
   .body :global(.wide) { width:100%; justify-content:center; min-height:36px; }
   .body .settings-input { background:var(--surface-recessed); font-style:normal; }
-  .code-line { text-align:center; }
+  .form b { font-weight:600; color:var(--tone-strong); }
+  .help { font-size:var(--type-small); line-height:1.5; color:var(--tone-tertiary); }
+  .code-line, .center { text-align:center; }
   .body :global(.code-page) { margin-top:var(--space-3); }
   .dots { display:flex; justify-content:center; gap:5px; margin-bottom:var(--space-4); }
   .dots i { width:22px; height:3px; border-radius:2px; background:var(--surface-input); transition:background-color var(--motion-base) var(--motion-ease); }

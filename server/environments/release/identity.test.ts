@@ -1,9 +1,13 @@
 import { createHash } from 'node:crypto';
-import { link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
-import { digest_app_artifact, validate_app_manifest } from './identity.ts';
+import { AppValidationError } from './contracts.ts';
+import type { RuntimeContract } from './contracts.ts';
+import { os_release_values, verify_runtime_host_facts } from './logic/host.ts';
+import { MINIMUM_GLIBC, SUPPORTED_PLATFORMS } from '../updates/logic/runtime_contract.ts';
+import { digest_app_artifact, validate_app_manifest, validate_app_tree } from './identity.ts';
 import { create_app_archive } from './archive.ts';
 import { ArchiveMembers } from './logic/archive_members.ts';
 import { gunzipSync } from 'node:zlib';
@@ -55,8 +59,73 @@ test('a release that lacks this version’s files and constants still validates'
         verify_artifact_digest: false,
       });
     expect((await validate()).runtime_contract).toEqual(contract);
+
+    // Risk: a home installs on a system without its own entry, and can then never update.
+    const systems = JSON.parse(
+      await readFile(new URL('./testing/linux_systems.json', import.meta.url), 'utf8'),
+    ) as { os_release: string[]; glibc: string }[];
+    const old_contract = { ...contract, platforms: [...SUPPORTED_PLATFORMS] } as RuntimeContract;
+    const admitted = (candidate: RuntimeContract) =>
+      systems.flatMap(({ os_release, glibc }) => {
+        const { ID = '', VERSION_ID = '' } = os_release_values(os_release.join('\n'));
+        try {
+          verify_runtime_host_facts(candidate, {
+            system: 'linux',
+            architecture: 'x86_64',
+            distribution: ID,
+            version: VERSION_ID,
+            glibc,
+            feature_sets: [['sse2']],
+          });
+          return [ID];
+        } catch (error) {
+          expect(error).toBeInstanceOf(AppValidationError);
+          return [];
+        }
+      });
+    expect(admitted({ ...old_contract, minimum_glibc: MINIMUM_GLIBC } as RuntimeContract)).toEqual([
+      'ubuntu',
+      'debian',
+      'fedora',
+      'linuxmint',
+      'pop',
+      'zorin',
+      'arch',
+    ]);
+    expect(admitted(old_contract)).toEqual(['ubuntu', 'debian', 'fedora']);
     await rm(join(root, 'bin/panels-launcher'));
     await expect(validate()).rejects.toThrow('runtime file is missing: bin/panels-launcher');
+
+    // During an update, the old and the new version hash the same package and compare.
+    const app = join(root, 'other');
+    await mkdir(join(app, 'a/empty'), { recursive: true });
+    for (const name of ['a/z', 'a.b', 'B', 'é', '𝒳', '\uff5e'])
+      await writeFile(join(app, name), 'text of ' + name);
+    await symlink('../B', join(app, 'a/file'));
+    await symlink('a', join(app, 'folder'));
+    const text = (name: string) => `${name}\0text of ${name}\0`;
+    const link_to = (name: string, target: string) => `${name}\0SYMLINK\0${target}\0`;
+    expect(await digest_app_artifact(app)).toBe(
+      createHash('sha256')
+        .update(
+          text('B') +
+            link_to('a/file', '../B') +
+            text('a/z') +
+            text('a.b') +
+            link_to('folder', 'a') +
+            text('é') +
+            text('\uff5e') +
+            text('𝒳'),
+        )
+        .digest('hex'),
+    );
+    await validate_app_tree(app);
+    await symlink('../../../bin', join(app, 'a/empty/out'));
+    await expect(validate_app_tree(app)).rejects.toThrow('a symlink outside its root');
+    await rm(join(app, 'a/empty/out'));
+    await chmod(join(app, 'a/empty'), 0);
+    for (const read of [validate_app_tree, digest_app_artifact])
+      await expect(read(app)).rejects.toThrow('EACCES');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

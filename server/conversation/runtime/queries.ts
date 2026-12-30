@@ -89,6 +89,28 @@ export async function agent_program_runs(
   return state !== undefined && (state.running_turn !== null || has_agent_program(state));
 }
 
+export function running_conversations(host: SqliteProcessConversationSystem): string[] {
+  return [...host.conversations].flatMap(([id, state]) => (state.running_turn ? [id] : []));
+}
+
+/** Also a program that starts now, that waits idle, or whose end is not known. */
+export function conversations_with_a_program(host: SqliteProcessConversationSystem): string[] {
+  return [...host.conversations].flatMap(([id, state]) =>
+    state.child ||
+    state.preparing_child ||
+    state.child_is_quarantined ||
+    state.reserved_turn ||
+    state.running_turn ||
+    state.sends_running.size
+      ? [id]
+      : [],
+  );
+}
+
+export function any_turn_runs(host: SqliteProcessConversationSystem): boolean {
+  return [...host.conversations.values()].some((state) => state.running_turn !== null);
+}
+
 export async function is_running(
   host: SqliteProcessConversationSystem,
   conversation_id: string,

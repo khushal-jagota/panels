@@ -11,6 +11,7 @@ import type {
   BackendCardSource,
   BackendInstaller,
   CommandOutcome,
+  ProbeCommandOptions,
   BackendProbeEnvironment,
   BackendSnapshot,
   BackendSnapshotServiceContract,
@@ -337,7 +338,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
   }
   async install_backend(
     backend_key: BackendInstanceId,
-    options: { signal?: AbortSignal } = {},
+    { signal, progress }: Pick<ProbeCommandOptions, 'signal' | 'progress'> = {},
   ): Promise<BackendUpdateResult> {
     const source = this.source(backend_key);
     const failed = (detail: string, output_tail = ''): BackendUpdateResult => ({
@@ -346,14 +347,14 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       output_tail,
     });
     return this.update_locks.get(backend_key)!.run(async () => {
-      options.signal?.throwIfAborted();
+      signal?.throwIfAborted();
       const { environment } = this.options;
       const read = () =>
         this.snapshot(backend_key, {
           refresh: true,
           after_change: true,
           same_login: true,
-          ...options,
+          signal,
         });
       const before = await read();
       // Whoever put it there, an agent on the machine stays as it is.
@@ -375,11 +376,12 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
           {
             timeout_seconds: UPDATE_COMMAND_TIMEOUT_SECONDS,
             home: source.home,
-            signal: options.signal,
+            signal,
+            progress,
           },
         );
       } catch (error) {
-        options.signal?.throwIfAborted();
+        signal?.throwIfAborted();
         return failed(stopped_because(backend_key, error));
       }
       if (result.exit_code !== 0) return failed(installer_failure(result), output_tail_of(result));

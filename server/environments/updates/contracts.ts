@@ -27,12 +27,18 @@ import type { ClientCompatibility } from '../../client_versions/contracts.ts';
 export interface RuntimePlatform {
   distribution: string;
   version: string;
+  /** Only a home from before `minimum_glibc` of the contract reads this. */
   minimum_glibc: string;
+  /** The name of this version in the os-release file of a system that is built on it. */
+  codename?: string;
 }
 interface RuntimeBoundary {
   system: string;
   architecture: string;
+  /** The systems that we tested. */
   platforms: RuntimePlatform[];
+  /** A package from before this fact runs only on its `platforms`. */
+  minimum_glibc?: string;
   node_major: number;
   cpu_features: string[];
   external_libraries: string[];
@@ -43,8 +49,7 @@ export interface LinuxNodeRuntimeContract extends RuntimeBoundary {
   version: 2;
   system: 'linux';
   architecture: 'x86_64';
-  node_major: 22;
-  minimum_node_version: '22.18.0';
+  minimum_node_version: string;
 }
 export interface DarwinNodeRuntimeContract {
   version: 2;
@@ -52,8 +57,8 @@ export interface DarwinNodeRuntimeContract {
   architecture: 'arm64';
   role: 'home';
   minimum_os: '15.0';
-  node_major: 22;
-  minimum_node_version: '22.18.0';
+  node_major: number;
+  minimum_node_version: string;
   inventory_sha256: string;
   external_libraries: string[];
 }
@@ -138,6 +143,8 @@ export type UpdateExperience = readonly [
   string | null,
   string | null,
 ];
+/** GitHub did not answer, or refused to. It says nothing about a release. */
+export class UpdateProviderUnavailable extends Error {}
 export interface UpdateProvider {
   readonly refresh_interval_seconds?: number;
   available(proof_artifact_id?: number): Promise<PublishedUpdate | null>;
@@ -160,6 +167,8 @@ export interface InstallerOperations {
     health_timeout_seconds: number;
   }): string[];
   launch(attempt_id: string, command: readonly string[]): Promise<void>;
+  /** True only if the system says that the launched job has ended or is not loaded. */
+  has_ended(attempt_id: string): Promise<boolean>;
 }
 export interface MachineUpdateOperations {
   machine_states(release?: PublishedUpdate | null): MachineUpdateState[];

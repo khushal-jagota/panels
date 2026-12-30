@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from './command_name.ts';
 import { is_record } from '../core/records.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { CLIENT_IDENTITY_HEADER } from '../client_versions/contracts.ts';
@@ -9,7 +10,6 @@ import { isIP, type Socket } from 'node:net';
 import { request as http_request, type ClientRequest } from 'node:http';
 import { request as https_request, type RequestOptions } from 'node:https';
 import { gunzipSync, inflateSync, brotliDecompressSync } from 'node:zlib';
-import { HttpsProxyAgent } from 'https-proxy-agent';
 import { rates_proxy_for } from '../conversation/usage/proxy.ts';
 import { parse_numeric_json, stringify_numeric_json } from '../core/http/numeric_json.ts';
 import {
@@ -100,7 +100,7 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
   if (error.code === 'agent_forbidden')
     throw new CliFailure(
       human_error(inv.command, String(error.message), 1, {
-        no_route: 'No panels call can perform it as this actor.',
+        no_route: `No ${CLI_COMMAND} call can perform it as this actor.`,
       }),
       { refusal: error },
     );
@@ -112,9 +112,9 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
     );
   const no_route =
     error.code === 'gateway_offline'
-      ? 'No panels call can work until the gateway is available.'
+      ? `No ${CLI_COMMAND} call can work until the gateway is available.`
       : error.code === 'http_error'
-        ? 'No panels call can recover from this server response.'
+        ? `No ${CLI_COMMAND} call can recover from this server response.`
         : undefined;
   // A refusal of several lines is complete, and its lines show which part each problem is in.
   if (/\n/.test(error.message))
@@ -256,7 +256,9 @@ async function read_request(
     selected === null ? null : new URL(selected.includes('://') ? selected : 'http://' + selected);
   const tls = certificate_options(env);
   const tunnel =
-    proxy !== null && url.protocol === 'https:' ? new HttpsProxyAgent(proxy, tls) : null;
+    proxy !== null && url.protocol === 'https:'
+      ? new (await import('https-proxy-agent')).HttpsProxyAgent(proxy, tls)
+      : null;
   const endpoint = proxy !== null && tunnel === null ? new URL(proxy.href) : new URL(url.href);
   const outgoing: Record<string, string> = {
     Accept: '*/*',
@@ -482,14 +484,27 @@ async function request(
     return fail_connection(inv, error);
   }
 }
+const IN_A_SANDBOX =
+  'This command ran in the sandbox of your agent program, so it did not reach Regular Staff.';
+const ALONE = `Run the ${CLI_COMMAND} command alone, without a pipe, a redirect or another command.`;
+/** A sandbox refuses the connection itself. A server that is down gives another code. */
+const stopped_by_a_sandbox = (error: unknown): boolean =>
+  [error, error instanceof Error ? error.cause : null].some(
+    (cause) => cause instanceof Error && 'code' in cause && cause.code === 'EPERM',
+  );
 export async function fail_connection(inv: Invocation, error: unknown): Promise<never> {
+  const in_a_sandbox = stopped_by_a_sandbox(error);
   if (inv.values.as_json)
     throw new CliFailure({
       exit_code: 2,
       stdout: '',
       stderr:
         json({
-          error: { code: 'connection', message: await connection_message(error), detail: {} },
+          error: {
+            code: 'connection',
+            message: in_a_sandbox ? `${IN_A_SANDBOX} ${ALONE}` : await connection_message(error),
+            detail: {},
+          },
         }) + '\n',
     });
   if (is_read_timeout(error))
@@ -498,9 +513,11 @@ export async function fail_connection(inv: Invocation, error: unknown): Promise<
         no_route: 'The request may still be running on the server.',
       }),
     );
+  if (in_a_sandbox)
+    throw new CliFailure(human_error(inv.command, IN_A_SANDBOX, 2, { no_route: ALONE }));
   throw new CliFailure(
     human_error(inv.command, 'The Regular Staff server is unavailable.', 2, {
-      no_route: 'No panels call can work until the server is available.',
+      no_route: `No ${CLI_COMMAND} call can work until the server is available.`,
     }),
   );
 }
@@ -521,7 +538,7 @@ export function executor_response(inv: Invocation, response: IpcResponse): any {
         (inv.values.as_json
           ? json(value)
           : `Submission ${outcome.submission_id}: ${outcome.publication}; VPS acceptance is unconfirmed. ` +
-            `Inspect with panels executor retry ${outcome.submission_id}. Do not repeat the original write.`) +
+            `Inspect with ${CLI_COMMAND} executor retry ${outcome.submission_id}. Do not repeat the original write.`) +
         '\n',
     });
   }
@@ -537,6 +554,13 @@ export async function executor_request(
   request_id?: string,
 ): Promise<any> {
   const { request } = await import('../executor/machine/ipc_client.ts');
+  if (
+    operation === 'write' &&
+    kept_write_id(inv) &&
+    !payload.keep_answer &&
+    payload.operation !== 'message.attach'
+  )
+    fail_validation(inv, 'This command cannot take the ID of its write from PANELS_WRITE_ID.');
   let response: IpcResponse;
   try {
     response = await request(
@@ -564,6 +588,33 @@ export async function executor_request(
     fail_validation(inv, 'Home did not confirm the attachment upload. The message was not sent.');
   return executor_response(inv, response);
 }
+/** As direct HTTP writes it, because the messages of the machine code take only native numbers. */
+function plain_json(inv: Invocation, body: unknown): any {
+  const parse = JSON.parse as (
+    text: string,
+    reviver: (key: string, value: unknown, context: { source?: string }) => unknown,
+  ) => unknown;
+  return parse(stringify_numeric_json(body), (_key, value, context) => {
+    if (
+      typeof value === 'number' &&
+      context.source !== undefined &&
+      /^-?\d+$/.test(context.source) &&
+      !Number.isSafeInteger(value)
+    )
+      fail_validation(
+        inv,
+        'Machine code cannot relay JSON integers outside the safe integer range without precision loss.',
+      );
+    return value;
+  });
+}
+/**
+ * A caller that can stop before it reads the answer names its one write itself. The machine code
+ * keeps the answer, so the same command with the same ID gives it again and does nothing twice.
+ */
+export function kept_write_id(inv: Invocation): string | undefined {
+  return inv.environment.PANELS_WRITE_ID || undefined;
+}
 async function executor_send(
   inv: Invocation,
   method: string,
@@ -572,10 +623,11 @@ async function executor_send(
 ): Promise<any> {
   if (method.toUpperCase() === 'GET')
     return executor_request(inv, 'read', { path, params: options.params ?? {} });
+  const body = plain_json(inv, options.json_body ?? null);
   if (is_service_call(method.toUpperCase(), path))
     return executor_request(inv, 'write', {
       operation: SERVICE_CALL_OPERATION,
-      arguments: { path, body: options.json_body },
+      arguments: { path, body },
     });
   const { cli_mutation } = await import('../executor/machine/ipc_client.ts');
   // A write carries its query in the path, as the local request would send it.
@@ -583,37 +635,21 @@ async function executor_send(
   add_params(target, options.params);
   let translated: ReturnType<typeof cli_mutation>;
   try {
-    translated = cli_mutation(
-      method.toUpperCase(),
-      target.pathname + target.search,
-      // Match direct HTTP serialization before the IPC schema sees native numeric markers.
-      (
-        JSON.parse as (
-          text: string,
-          reviver: (key: string, value: unknown, context: { source?: string }) => unknown,
-        ) => unknown
-      )(stringify_numeric_json(options.json_body ?? null), (_key, value, context) => {
-        if (
-          typeof value === 'number' &&
-          context.source !== undefined &&
-          /^-?\d+$/.test(context.source) &&
-          !Number.isSafeInteger(value)
-        )
-          throw new ExecutorValidationError(
-            'Machine code cannot relay JSON integers outside the safe integer range without precision loss.',
-          );
-        return value;
-      }),
-    );
+    translated = cli_mutation(method.toUpperCase(), target.pathname + target.search, body);
   } catch (error) {
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     throw error;
   }
+  const kept_id = kept_write_id(inv);
   return executor_request(
     inv,
     'write',
-    { operation: translated[0], arguments: translated[1] },
-    options.request_id,
+    {
+      operation: translated[0],
+      arguments: translated[1],
+      ...(kept_id ? { keep_answer: true } : {}),
+    },
+    kept_id ?? options.request_id,
   );
 }
 export async function send(

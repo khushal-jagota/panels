@@ -1,3 +1,4 @@
+import { CLI_COMMAND } from '../../cli/command_name.ts';
 /** The commands that show a card before or after a proposal: `structure ...` and `ticket preview`. */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -6,11 +7,13 @@ import { emit, fail_validation, json, send } from '../../cli/http.ts';
 import { read_json_input, read_text } from '../../cli/input.ts';
 import { read_design_files } from '../../cli/stage_designs.ts';
 import { read_served_file } from '../../files/cli/index.ts';
+import { find_artifact } from '../../cli/proposal_files.ts';
 import { file_type } from '../../files/mime.ts';
 import { design_address } from '../logic/proposal_parts/addresses.ts';
 import { shown_kind } from '../logic/proposal_parts/content.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import {
+  ANYTHING,
   card_of_text,
   is_one_text,
   shape_of,
@@ -29,6 +32,7 @@ import {
 import { sample_filing } from '../logic/proposal_parts/sample.ts';
 import {
   names_saved_design,
+  parts_not_drawn,
   read_stage_settings,
   type StageSettings,
 } from '../logic/proposal_parts/settings.ts';
@@ -42,10 +46,21 @@ const screens = (count: number) =>
   `The card takes ${count} phone screen${count === 1 ? '' : 's'}. Open the images and look at them.`;
 
 type Shape = StageSettings & { structure: ProposalStructure };
+/** The parts that the current Stage of the calling Worker has. */
+async function own_parts(inv: Invocation): Promise<ProposalStructure | undefined> {
+  const own_ticket = inv.environment.PLAN_TICKET_ID;
+  if (!own_ticket) return undefined;
+  const ticket = await send(inv, 'GET', `/api/tickets/${own_ticket}/worker-self`);
+  const stage = ticket.workflow.stages.find((one: { id: string }) => one.id === ticket.stage);
+  return stage?.structure ? plain(stage.structure) : undefined;
+}
 /** The two keys of a stage. One refusal names every mistake. `structure show` adds a version. */
 async function read_shape(inv: Invocation): Promise<Shape & { version?: unknown }> {
   const { version, ...shape } = plain(await read_json_input(inv, SHAPE));
-  await read_design_files(inv, [shape]);
+  await read_design_files(inv, [shape], inv.environment.PLAN_TICKET_ID);
+  // A Worker that designs one proposal of a Stage with parts sends only a design.
+  if (inv.command.path[1] === 'preview' && shape.structure === undefined)
+    shape.structure = await own_parts(inv);
   const extra = Object.keys(shape).filter((key) => !['structure', 'design'].includes(key));
   const { settings, problems } = read_stage_settings({
     structure: shape.structure ?? null,
@@ -58,7 +73,7 @@ async function read_shape(inv: Invocation): Promise<Shape & { version?: unknown 
   if (all.length)
     fail_validation(
       inv,
-      `The ${SHAPE} is not right yet:\n${problem_lines(all)}\nUse: panels structure schema`,
+      `The ${SHAPE} is not right yet:\n${problem_lines(all)}\nUse: ${CLI_COMMAND} structure schema`,
       { keep_lines: true },
     );
   return { ...(settings as Shape), ...(version !== undefined && { version }) };
@@ -84,15 +99,32 @@ async function read_content(inv: Invocation, structure: ProposalStructure) {
       `${content} has no === lines. Write it as the Worker will file it. ${part_instructions(structure)}`,
       { keep_lines: true },
     );
-  return { text, read: (path: string) => readFile(resolve(folder, path)).catch(() => null) };
+  return {
+    text,
+    read: (path: string) =>
+      readFile(resolve(folder, path)).catch(() => {
+        const own = find_artifact(inv, inv.environment.PLAN_TICKET_ID ?? '', path);
+        return own ? readFile(own) : null;
+      }),
+  };
 }
 
+/** An agent has an open stdin that never ends, so a preview reads it only on request. */
+async function read_preview_shape(inv: Invocation): Promise<Shape> {
+  if (inv.values.input_json != null) return read_shape(inv);
+  if (inv.values.content == null)
+    fail_validation(
+      inv,
+      `name the ${SHAPE} with --input-json FILE, the text with --content FILE, or both`,
+    );
+  return { structure: (await own_parts(inv)) ?? ANYTHING };
+}
 async function preview_structure(inv: Invocation): Promise<CommandResult> {
-  const { structure, design = null } = await read_shape(inv);
+  const { structure, design = null } = await read_preview_shape(inv);
   if (design && 'html' in design && names_saved_design(design.html))
     fail_validation(
       inv,
-      'design.html names HTML that Regular Staff keeps, and a preview needs the HTML itself. Get it with panels worker-type show NAME --out DIR. That writes a file for each design. Name the file here: {"html": "@FILE.html"}.',
+      `design.html names HTML that Regular Staff keeps, and a preview needs the HTML itself. Get it with ${CLI_COMMAND} worker-type show NAME --out DIR. That writes a file for each design. Name the file here: {"html": "@FILE.html"}.`,
     );
   const content = await read_content(inv, structure);
   // The check asks for each file at once, so they are read first.
@@ -149,6 +181,8 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
       },
     },
   );
+  const not_drawn =
+    design && 'html' in design ? parts_not_drawn(design.html, structure, filing.values) : [];
   const agent_text = filing_instructions(structure);
   return emit(
     { files: images, phone_screens, agent_text },
@@ -156,6 +190,9 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
     [
       images.join('\n'),
       screens(phone_screens),
+      ...(not_drawn.length
+        ? [`The design does not show ${not_drawn.join(', ')}. The reader would not see it.`]
+        : []),
       `The agent will read this text (about ${Math.round(agent_text.length / 4)} tokens):`,
       agent_text,
     ].join('\n\n'),
@@ -228,7 +265,7 @@ async function show_message_stage(inv: Invocation): Promise<CommandResult> {
       ...(now.structure
         ? []
         : ['This Stage names no structure, so it takes anything. The file says it in full.']),
-      `Change only what the message asks for, and keep version. Then save and answer: panels structure answer ${message_id} --input-json ${files[0]}`,
+      `Change only what the message asks for, and keep version. Then save and answer: ${CLI_COMMAND} structure answer ${message_id} --input-json ${files[0]}`,
     ].join('\n\n'),
   );
 }
@@ -321,8 +358,9 @@ export async function run_card_command(inv: Invocation): Promise<CommandResult> 
   const path = inv.command.path.join(' ');
   switch (path) {
     case 'structure schema': {
-      const { STRUCTURE_GUIDE } = await import('./guide.ts');
-      return emit({ guide: STRUCTURE_GUIDE }, inv.values.as_json, STRUCTURE_GUIDE);
+      const { card_guide } = await import('./guide.ts');
+      const guide = card_guide(inv.values.for);
+      return emit({ guide }, inv.values.as_json, guide);
     }
     case 'structure preview':
       return preview_structure(inv);

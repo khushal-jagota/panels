@@ -1,3 +1,4 @@
+import { isReviewerKind } from "../../../../server/shared/identity.ts";
 import { releaseSubmittedFiles, uploadFileKeys } from "../outbox/files";
 import { fetchJson, PlannerFetchError } from "../api";
 import { CountedOutbox, type Outcome } from "../outbox/countedOutbox";
@@ -37,7 +38,7 @@ function validCommand(value: unknown): value is DecisionCommand {
   return !("next_holder" in value) || value.next_holder === null || validHolder(value.next_holder);
 }
 function validHolder(value: unknown): boolean {
-  return isObject(value) && ["owner", "chief", "manager"].includes(String(value.kind)) && typeof value.id === "string";
+  return isObject(value) && isReviewerKind(value.kind) && typeof value.id === "string";
 }
 function parseSaved(raw: string, identity: string): SavedDecision {
   const value: unknown = JSON.parse(raw);
@@ -141,6 +142,10 @@ export async function returnedTicket(decision: ReturnedDecision): Promise<"waits
   }
 }
 
+const decidedHere = new Set<string>();
+/** Decided in this window, and not back. A decision of another window comes in through the shared outbox too. */
+export const isDecidedHere = (identity: string): boolean => decidedHere.has(identity);
+
 /** Save a decision, then send it. It throws only if the decision was not saved. */
 export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision, noteAlone?: string): Promise<Outcome> {
   const { attachments = [], ...body } = decision.body;
@@ -148,9 +153,18 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
   const identity = decisionIdentity(ticketId, command.proposal_id);
   const uploads = attachments.flatMap(piece => "upload_id" in piece ? [piece.upload_id] : []);
   const fileKeys = uploads.length ? uploadFileKeys(new Set(uploads)) : undefined;
+  decidedHere.add(identity);
   // The new decision replaces an earlier one that came back.
-  return decisions.submit(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
+  const submitted = decisions.submit(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
     ...(noteAlone === undefined ? {} : { noteAlone }),
     ...(attachments.length ? { attachmentCount: attachments.length, attachments, fileKeys } : {}) },
     () => forgetReturnedDecisions(entry => entry.ticketId === ticketId));
+  try {
+    const outcome = await submitted;
+    if (outcome === "came_back") decidedHere.delete(identity);
+    return outcome;
+  } catch (problem) {
+    decidedHere.delete(identity);
+    throw problem;
+  }
 }

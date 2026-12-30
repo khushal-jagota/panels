@@ -1,7 +1,9 @@
+import { is_subagent_id } from '../../../agent_identity/subagents.ts';
 import { TURN_STARTS } from '../../../shared/conversation.ts';
 import { ORDINARY_MANAGERS } from '../../../managers/supervisors.ts';
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
+import { save_message_pages } from '../../message_pages/data.ts';
 import { settle_message } from '../../../message_delivery/data/messages.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
@@ -85,22 +87,27 @@ import {
   PromptDiscardedEventPayload,
 } from '../../events.ts';
 import { PromptDeliveryRefusedEventPayload, type ConversationEventPayload } from '../../events.ts';
+import { finish_owner_messages } from './read_mark.ts';
+import { conversation_account } from './run_choice.ts';
 import { isDeepStrictEqual } from 'node:util';
 
 interface ConversationRow extends Omit<
   ConversationRecordValues,
-  'identity_environment_variables' | 'composer_catalog'
+  'account_id' | 'identity_environment_variables' | 'composer_catalog'
 > {
+  account_id: string | null;
   identity_environment_variables: string;
   composer_catalog: string;
+  owner_finished_sequences: string;
 }
 interface EventRow extends Omit<StoredConversationEvent, 'payload'> {
   payload: string;
 }
 const EVENT_COLUMNS = 'conversation_id,sequence,kind,payload,created_at';
-function record(row: ConversationRow): ConversationRecord {
+function record({ owner_finished_sequences: _, ...row }: ConversationRow): ConversationRecord {
   return new ConversationRecord({
     ...row,
+    account_id: conversation_account(row),
     identity_environment_variables: JSON.parse(row.identity_environment_variables) as [
       string,
       string,
@@ -120,6 +127,7 @@ function record_from_start(
   return new ConversationRecord({
     conversation_id: start.conversation_id,
     backend_key: start.backend_key,
+    account_id: start.account_id ?? start.backend_key,
     model: start.model,
     reasoning_effort: start.reasoning_effort,
     workspace_folder: start.workspace_folder,
@@ -165,6 +173,9 @@ function worker_step_ticket(
   );
 }
 
+// SQLite prefers the primary key for `kind IN (...) ORDER BY sequence`, and then reads every event of
+// the conversation. Such a statement names the index conversation_event_kind.
+
 // Each kind can use its own last-event index lookup, even after a long turn.
 const TURN_START_SQL =
   'SELECT MAX(sequence) AS sequence FROM (' +
@@ -200,14 +211,15 @@ export class ConversationStorePrimitives {
     try {
       this.database.write((tx) => {
         tx.run(
-          'INSERT INTO conversations (conversation_id,backend_key,model,reasoning_effort,workspace_folder,' +
+          'INSERT INTO conversations (conversation_id,backend_key,account_id,model,reasoning_effort,workspace_folder,' +
             'workspace_path_policy,role_text,identity_environment_variables,access,vendor_session_cursor,' +
             'composer_catalog,latest_sequence,latest_agent_activity_at,latest_agent_activity_sequence,' +
             'automatically_compacted_through_sequence,automatic_compaction_attempted_through_sequence,' +
-            'owner_read_through_sequence,created_at,machine_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            'owner_read_through_sequence,created_at,machine_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           [
             value.conversation_id,
             value.backend_key,
+            value.account_id,
             value.model,
             value.reasoning_effort,
             value.workspace_folder,
@@ -396,7 +408,7 @@ export class ConversationStorePrimitives {
   last_refusal(conversation_id: string): PromptDeliveryRefusedEventPayload | null {
     const last = this.database.read((sql) =>
       sql.get<EventRow>(
-        `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? ` +
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events INDEXED BY conversation_event_kind WHERE conversation_id=? ` +
           "AND kind IN ('prompt','prompt_delivery_refused') ORDER BY sequence DESC LIMIT 1",
         [conversation_id],
       ),
@@ -691,6 +703,7 @@ export class ConversationStore
           created_at,
         ],
       );
+      save_message_pages(tx, conversation_id, sequence, payload);
       settle_message(tx, conversation_id, payload);
       for (const operation of operations) {
         if (
@@ -782,10 +795,7 @@ export class ConversationStore
       );
     }
     if (options.owner_read_through_sequence != null) {
-      tx.run(
-        'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,?) WHERE conversation_id=?',
-        [options.owner_read_through_sequence, conversation_id],
-      );
+      finish_owner_messages(tx, conversation_id, { through: options.owner_read_through_sequence });
     }
     this.#participate(tx, conversation_id, written);
     return written;
@@ -863,10 +873,7 @@ export class ConversationStore
         .map((row) => row.sequence);
       if (owner_sequences.length > 0) {
         const through = options.owner_read_through_sequence ?? Math.max(...owner_sequences);
-        tx.run(
-          'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,?) WHERE conversation_id=?',
-          [through, conversation_id],
-        );
+        finish_owner_messages(tx, conversation_id, { through });
       }
       if (options.told_stages)
         apply(tx, 'stages_told', options.told_stages.ticket_id, {
@@ -895,16 +902,20 @@ export class ConversationStore
   advance_owner_read_through_sequence(
     conversation_id: string,
     through_sequence: number,
+    finished_sequences: readonly number[] = [],
   ): ConversationRecord | null {
     if (through_sequence < 0) {
       throw new Error('through_sequence must be non-negative');
     }
     return this.#write((tx) => {
-      tx.run(
-        'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,MIN(?,latest_sequence)) ' +
-          'WHERE conversation_id=?',
-        [through_sequence, conversation_id],
+      const latest = tx.get<{ latest_sequence: number }>(
+        'SELECT latest_sequence FROM conversations WHERE conversation_id=?',
+        [conversation_id],
       );
+      finish_owner_messages(tx, conversation_id, {
+        through: Math.min(through_sequence, latest?.latest_sequence ?? 0),
+        sequences: finished_sequences,
+      });
       const row = tx.get<ConversationRow>('SELECT * FROM conversations WHERE conversation_id=?', [
         conversation_id,
       ]);
@@ -916,7 +927,8 @@ export class ConversationStore
     return this.database.read((sql) => {
       const rows = sql.all<{ sender_message_id: string | null }>(
         "SELECT json_extract(payload,'$.sender_message_id') AS sender_message_id " +
-          "FROM conversation_events WHERE conversation_id=? AND kind IN ('prompt','prompt_delivery_uncertain') " +
+          'FROM conversation_events INDEXED BY conversation_event_kind ' +
+          "WHERE conversation_id=? AND kind IN ('prompt','prompt_delivery_uncertain') " +
           'AND sequence>COALESCE((SELECT MAX(sequence) FROM conversation_events ' +
           "WHERE conversation_id=? AND kind='turn_ended'),0) ORDER BY sequence",
         [conversation_id, conversation_id],
@@ -1186,7 +1198,7 @@ export class ConversationStore
         `SELECT json_extract(payload,'$.run_id') AS run_id,
           json_extract(payload,'$.task_status') AS task_status,
           json_extract(payload,'$.task_description') AS task_description
-         FROM conversation_events WHERE conversation_id=?
+         FROM conversation_events INDEXED BY conversation_event_kind WHERE conversation_id=?
          AND kind IN ('background_task_started','background_task_ended')
          AND json_extract(payload,'$.task_id')=? ORDER BY sequence DESC LIMIT 1`,
         [conversation_id, task_id],
@@ -1213,7 +1225,10 @@ export class ConversationStore
       [conversation_id],
     );
     const taken = rows.filter(
-      (row) => options.task_ids == null || options.task_ids.includes(row.task_id),
+      (row) =>
+        // A sub-agent of Regular Staff does not end with the process of the agent that asked for it.
+        !is_subagent_id(row.task_id) &&
+        (options.task_ids == null || options.task_ids.includes(row.task_id)),
     );
     for (const row of taken) {
       tx.run('DELETE FROM conversation_background_tasks WHERE conversation_id=? AND task_id=?', [
@@ -1333,7 +1348,7 @@ export class ConversationStore
   ): readonly StoredConversationEvent[] {
     return tx
       .all<EventRow>(
-        `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? ` +
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events INDEXED BY conversation_event_kind WHERE conversation_id=? ` +
           "AND kind IN ('permission_answered','user_input_answered','answer_applied') " +
           "AND json_extract(payload,'$.answer_id')=? ORDER BY sequence",
         [conversation_id, answer_id],
@@ -1441,6 +1456,7 @@ export function ensure_started_conversation_record(
   );
   const expected = [
     start.backend_key,
+    start.account_id ?? start.backend_key,
     start.workspace_folder,
     start.workspace_path_policy,
     start.role_materials?.role_text ?? null,
@@ -1449,12 +1465,13 @@ export function ensure_started_conversation_record(
     options.machine_id,
   ];
   tx.run(
-    'INSERT OR IGNORE INTO conversations (conversation_id,backend_key,model,reasoning_effort,' +
+    'INSERT OR IGNORE INTO conversations (conversation_id,backend_key,account_id,model,reasoning_effort,' +
       'workspace_folder,workspace_path_policy,role_text,identity_environment_variables,access,created_at,machine_id) ' +
-      'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+      'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
     [
       start.conversation_id,
       start.backend_key,
+      start.account_id ?? start.backend_key,
       start.model,
       start.reasoning_effort,
       start.workspace_folder,
@@ -1470,6 +1487,7 @@ export function ensure_started_conversation_record(
     Pick<
       ConversationRow,
       | 'backend_key'
+      | 'account_id'
       | 'workspace_folder'
       | 'workspace_path_policy'
       | 'role_text'
@@ -1477,7 +1495,7 @@ export function ensure_started_conversation_record(
       | 'access'
     > & { machine_id: string }
   >(
-    'SELECT backend_key,workspace_folder,workspace_path_policy,role_text,identity_environment_variables,access,machine_id ' +
+    'SELECT backend_key,account_id,workspace_folder,workspace_path_policy,role_text,identity_environment_variables,access,machine_id ' +
       'FROM conversations WHERE conversation_id=?',
     [start.conversation_id],
   );
@@ -1486,6 +1504,7 @@ export function ensure_started_conversation_record(
       ? null
       : [
           row.backend_key,
+          conversation_account(row),
           row.workspace_folder,
           row.workspace_path_policy,
           row.role_text,

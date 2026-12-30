@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { is_record } from '../../../core/records.ts';
 import { with_message_attachment } from '../../../message_delivery/local_attachment.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -14,6 +15,8 @@ import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import { scalar_text } from '../../../cli/text.ts';
 import { as_object, decode_value, ExecutorValidationError } from '../../protocol.ts';
 import type {
+  ChildReference,
+  CliWrite,
   AcceptanceReceipt,
   IpcRequest,
   IpcResponse,
@@ -22,7 +25,12 @@ import type {
   ServiceCall,
 } from '../../wire.generated.ts';
 import { NO_ANSWER_MESSAGE } from '../../../connections/contracts.ts';
-import { is_service_read, SERVICE_CALL_OPERATION } from '../../service_calls.ts';
+import { answer_from_copy, HomeIsAway } from '../../../connections/replica/door.ts';
+import { waiting_agent } from './outbox.ts';
+import { action_request } from '../../../connections/request.ts';
+import { PlannerError } from '../../../core/contracts.ts';
+import { is_service_read, SERVICE_CALL_OPERATION, SERVICE_RUN_PATH } from '../../service_calls.ts';
+import type { WaitingAgent } from '../../../connections/replica/door.ts';
 import { safe_component } from '../files.ts';
 import { CLI_RESULT_TIMEOUT_SECONDS, CLI_READ_RETRY_SECONDS } from '../configuration.ts';
 import { same_reference } from '../../child_reference.ts';
@@ -38,8 +46,27 @@ const monotonic = () => {
   return seconds + nanoseconds / 1_000_000_000;
 };
 class GatewayConnectionError extends Error {}
+const as_the_home_tells = ({ code, message }: PlannerError): JsonObject => ({
+  error: { code, message, detail: {} },
+});
 const permission = (message: string) => new MachinePermissionDenied(message);
 const connection = (message: string) => new GatewayConnectionError(message);
+
+/** A repeat uploads its files again, so only the IDs of the uploads can differ. */
+function is_same_write(
+  earlier: Pick<CliWrite, 'operation' | 'arguments'>,
+  now: Pick<CliWrite, 'operation' | 'arguments'>,
+): boolean {
+  const plain = ({ operation, arguments: given }: typeof now) => {
+    const { attachment_upload_ids: ids, files, ...body } = is_record(given.body) ? given.body : {};
+    return {
+      ...{ operation, given: { ...given, body } },
+      ids: Array.isArray(ids) ? ids.length : 0,
+      files: is_record(files) ? Object.keys(files).sort() : [],
+    };
+  };
+  return isDeepStrictEqual(plain(earlier), plain(now));
+}
 
 export class AgentGateway {
   private readonly options: GatewayOptions;
@@ -142,16 +169,24 @@ export class AgentGateway {
           throw connection('VPS unavailable; reads never use journal');
         let result: JsonObject;
         try {
-          result = await this.read_through_restart(
-            {
-              child: child.reference,
-              path: scalar_text(request.payload.path),
-              params: (request.payload.params ?? {}) as JsonObject,
-            },
-            deadline,
-          );
+          const read = {
+            child: child.reference,
+            path: scalar_text(request.payload.path),
+            params: (request.payload.params ?? {}) as JsonObject,
+          };
+          const from_copy = child.asks_first ? null : answer_from_copy(read.path, read.params);
+          const at_home = (patient: boolean) => this.read_through_restart(read, deadline, patient);
+          result = (await (from_copy
+            ? this.options.connections.look(from_copy, at_home)
+            : at_home(true))) as JsonObject;
         } catch (error) {
           if (error instanceof ExecutorValidationError) throw error;
+          if (error instanceof PlannerError)
+            return {
+              request_id: request.request_id,
+              result: as_the_home_tells(error),
+              error: null,
+            };
           if (error instanceof ExecutorHttpError) {
             if (error.status === 400 && error.message === 'unsupported executor read')
               throw new ExecutorValidationError(
@@ -176,16 +211,21 @@ export class AgentGateway {
             throw permission('submission belongs to another executor child');
           return this.unconfirmed(request.request_id, submission, 'preparing');
         }
-        const record = this.options.outbox.lookup(submission);
+        const record = this.own_write(submission, child.reference);
         if (record === null) return this.unconfirmed(request.request_id, submission, 'unknown');
-        if (
-          record.envelope.kind !== 'cli_write' ||
-          !same_reference(decode_value(record.envelope.payload, 'CliWrite').child, child.reference)
-        )
-          throw permission('submission belongs to another executor child');
         return record.receipt === null
           ? this.unconfirmed(request.request_id, submission, 'queued')
           : this.receipt_response(request.request_id, record.receipt);
+      }
+      if (request.operation === 'forget_answer') {
+        const submission = safe_component(
+          decode_value(request.payload, 'IpcRetryPayload').submission_id,
+        );
+        const record = this.own_write(submission, child.reference);
+        if (record?.receipt === null)
+          throw new ExecutorValidationError('This write has no answer yet.');
+        this.options.outbox.forget_answer(submission);
+        return { request_id: request.request_id, result: {}, error: null };
       }
       if (request.operation !== 'write')
         throw new ExecutorValidationError('unsupported executor IPC operation');
@@ -212,8 +252,16 @@ export class AgentGateway {
         return { request_id: request.request_id, result, error: null };
       }
       if (incoming.operation === SERVICE_CALL_OPERATION) {
+        const { runner, outbox } = this.options;
+        const agent = waiting_agent(child, runner, outbox);
         const caller = { child: child.reference, command_run: null };
-        return await this.service_write(request.request_id, caller, incoming.arguments);
+        return await this.service_write(
+          request.request_id,
+          caller,
+          incoming.arguments,
+          agent,
+          child.asks_first,
+        );
       }
       if (incoming.operation === 'message.attach') {
         const { target, message_id, path, filename } = incoming.arguments;
@@ -265,6 +313,9 @@ export class AgentGateway {
           throw new ExecutorValidationError(`Could not attach ${filename}. ${reason}`);
         }
       }
+      const earlier = this.own_write(submission, child.reference);
+      if (earlier && !is_same_write(decode_value(earlier.envelope.payload, 'CliWrite'), incoming))
+        throw new ExecutorValidationError('This ID already names another write.');
       const write = {
         operation: incoming.operation,
         arguments: incoming.arguments,
@@ -272,7 +323,13 @@ export class AgentGateway {
         turn: child.active_turn,
       };
       const task = this.options.runner.source_work(child.reference, () =>
-        this.options.outbox.add(write, submission, child_ticket_id(child.owner)),
+        this.options.outbox.add(
+          write,
+          submission,
+          child_ticket_id(child.owner),
+          false,
+          incoming.keep_answer,
+        ),
       );
       const publication = { child: child.reference, task };
       this.publishing.set(submission, publication);
@@ -316,7 +373,17 @@ export class AgentGateway {
       };
     }
   }
-  /** Reads have no effects. Only transport failures and temporary refusals repeat. */
+  /** After a restart the agent is a new child, so a write belongs to its conversation. */
+  private own_write(submission: string, child: ChildReference) {
+    const record = this.options.outbox.lookup(submission);
+    if (
+      record !== null &&
+      (record.envelope.kind !== 'cli_write' ||
+        record.envelope.conversation_id !== child.conversation_id)
+    )
+      throw permission('submission belongs to another conversation');
+    return record;
+  }
   /** A command uses its declared credentials and the connected services, and nothing else. */
   private async command_run_request(
     request: IpcRequest,
@@ -325,7 +392,7 @@ export class AgentGateway {
     const { operation, payload } = request;
     const caller = { child: null, command_run };
     if (operation === 'write' && payload.operation === SERVICE_CALL_OPERATION)
-      return await this.service_write(request.request_id, caller, payload.arguments);
+      return await this.service_write(request.request_id, caller, payload.arguments, null);
     if (operation === 'read' && typeof payload.path === 'string') {
       if (payload.path === COMMAND_RUN_CREDENTIAL_READ_PATH)
         return await this.command_run_credential(request, command_run);
@@ -334,7 +401,7 @@ export class AgentGateway {
         for (const [name, value] of Object.entries((payload.params ?? {}) as JsonObject))
           if (value !== null) params.append(name, String(value));
         const path = params.size === 0 ? payload.path : `${payload.path}?${params}`;
-        const result = await this.service_call({ ...caller, path, body: null });
+        const result = await this.service_call({ ...caller, path, body: null }, null);
         return { request_id: request.request_id, result, error: null };
       }
     }
@@ -346,11 +413,17 @@ export class AgentGateway {
     request_id: string,
     caller: Pick<ServiceCall, 'child' | 'command_run'>,
     given: unknown,
+    agent: WaitingAgent | null,
+    only_at_home = false,
   ): Promise<IpcResponse> {
     const { path, body } = is_record(given) ? given : {};
     if (typeof path !== 'string' || !is_record(body))
       throw new ExecutorValidationError('Invalid service call.');
-    const result = await this.service_call({ ...caller, path, body: body as JsonObject });
+    const result = await this.service_call(
+      { ...caller, path, body: body as JsonObject },
+      agent,
+      only_at_home,
+    );
     return { request_id, result, error: null };
   }
   /**
@@ -392,20 +465,42 @@ export class AgentGateway {
     this.options.runner.command_runs!.remember(run.attempt_id, name, value);
     return { request_id: request.request_id, result: { value }, error: null };
   }
-  private async service_call(call: ServiceCall): Promise<JsonObject> {
-    const { client, home } = this.options;
-    if (!client?.service_call || !(await home.near()))
-      throw connection('The home is not available. Nothing was sent.');
+  /**
+   * A running command has no conversation, so no message can wake it. Each request
+   * of an agent that asks first goes to the home.
+   */
+  private async service_call(
+    call: ServiceCall,
+    agent: WaitingAgent | null,
+    only_at_home = false,
+  ): Promise<JsonObject> {
+    const { client, connections } = this.options;
+    const { path, body } = call;
+    const at_home = async (signal?: AbortSignal) => {
+      if (!client?.service_call) throw connection('The home is not available. Nothing was sent.');
+      return await client.service_call(
+        call,
+        AbortSignal.any([this.controller.signal, ...(signal ? [signal] : [])]),
+      );
+    };
+    const from_copy = body === null ? answer_from_copy(path, {}) : null;
     try {
-      return await client.service_call(call, this.controller.signal);
+      if (only_at_home) return (await at_home()) as JsonObject;
+      if (from_copy) return (await connections.look(from_copy, () => at_home())) as JsonObject;
+      return (await (path === SERVICE_RUN_PATH && body
+        ? connections.run(agent, action_request(body), at_home)
+        : connections.only_at_home(agent, at_home))) as JsonObject;
     } catch (error) {
+      if (error instanceof HomeIsAway) throw connection(error.message);
+      if (error instanceof PlannerError) return as_the_home_tells(error);
       if (was_not_taken(error))
         throw connection(
           error instanceof ExecutorHttpError && error.message
             ? `${error.message} Nothing was done. Try again later.`
             : 'The home is not available. Nothing was sent.',
         );
-      if (error instanceof ExecutorValidationError) throw error;
+      if (error instanceof ExecutorValidationError || error instanceof GatewayConnectionError)
+        throw error;
       if (error instanceof ExecutorHttpError && error.status < 500) {
         if (error.status === 403) throw permission(error.message || 'The home refused this.');
         throw new ExecutorValidationError(error.message || 'The home refused this.');
@@ -413,9 +508,11 @@ export class AgentGateway {
       throw new ExecutorValidationError(NO_ANSWER_MESSAGE);
     }
   }
+  /** Reads have no effects. Only transport failures and temporary refusals repeat. */
   private async read_through_restart(
     request: LiveReadRequest,
     deadline: number,
+    patient: boolean,
   ): Promise<JsonObject> {
     const signal = AbortSignal.any([
       this.controller.signal,
@@ -434,7 +531,7 @@ export class AgentGateway {
               (error instanceof Error &&
                 'code' in error &&
                 error.code === 'ERR_STREAM_PREMATURE_CLOSE');
-        if (!temporary || signal.aborted || monotonic() >= deadline) throw error;
+        if (!patient || !temporary || signal.aborted || monotonic() >= deadline) throw error;
         await sleep(
           Math.min(CLI_READ_RETRY_SECONDS, Math.max(0, deadline - monotonic())) * 1000,
           undefined,
@@ -517,11 +614,14 @@ export class AgentGateway {
     };
   }
   private receipt_response(request_id: string, receipt: AcceptanceReceipt): IpcResponse {
-    if (receipt.disposition === 'uncertain')
-      return this.unconfirmed(request_id, receipt.submission_id, 'queued');
-    return receipt.disposition === 'refused'
-      ? { request_id, result: null, error: (receipt.result.error ?? receipt.result) as JsonObject }
-      : { request_id, result: receipt.result, error: null };
+    const { disposition, result } = receipt;
+    // Only this says that the write ended. Another error is about the question.
+    const ended = { request_id, receipt: disposition };
+    if (disposition === 'uncertain')
+      return { ...this.unconfirmed(request_id, receipt.submission_id, 'queued'), ...ended };
+    return disposition === 'refused'
+      ? { ...ended, result: null, error: (result.error ?? result) as JsonObject }
+      : { ...ended, result, error: null };
   }
   stop(options: StopOptions): Promise<void> {
     if (!this.cleanup) {
