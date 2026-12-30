@@ -35,6 +35,7 @@ extension SettingsModelWords {
     var visibleRows=Set<String>()
     var moving=false
     let composer = ComposerDraft()
+    let credentialDrafts = CredentialRequestDrafts()
     var focusReplies = FocusReplyLayouts()
     var lens = ConversationLens.focus
     var asksForNewConversation=false

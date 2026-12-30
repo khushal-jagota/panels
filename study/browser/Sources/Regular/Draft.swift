@@ -109,7 +109,6 @@ struct ConversationKeyboard {
     func keepsKeyboard(for owner: ConversationOwner) -> Bool { false }
     func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID, passes: Bool) {}
 }
-struct ConversationCommand { let displayText: String, insertionText: String, description: String }
 extension ConversationModel {
     struct Status { var turnRunning = false }
     var replyAnswers: ReplyAnswers { .init() }
@@ -121,8 +120,6 @@ extension ConversationModel {
     func refresh(using api: APIClient,transcript: Bool) async {}
 }
 extension APIClient {
-    func commands(_ id: String) async throws -> [ConversationCommand] { [] }
-    func interruptConversation(_ id: String) async throws { throw APIError(status: 501) }
 }
 struct DemoConnection {
     struct Banner { var voiceWaitSubtitle: String? }

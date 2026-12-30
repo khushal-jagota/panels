@@ -140,3 +140,9 @@ Conversation/Video/VideoImport.swift
 Avatars/FeltPainter.swift
 ../Core/Theme/AvatarPalette.swift
 ../Core/Theme/Theme.swift
+Conversation/Views/ConversationCredentialCard.swift
+Conversation/Logic/CredentialRequestEntry.swift
+Conversation/Networking/ConversationAPI.swift
+../Core/Persistence/PendingWork.swift
+Review/ReviewAPI.swift
+Conversation/Logic/ConversationRetention.swift

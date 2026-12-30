@@ -19,12 +19,6 @@ extension Resources {
     func handle(_ key:ResourceRegistration<WorkMoveOperations>)->ResourceHandle<WorkMoveOperations>{.init(value:.init(operations:[]))}
 }
 extension APIClient {
-    func reviewWrite<T:Encodable>(_ path:String,method:String="POST",body:T)async throws->Data {
-        var request=try request(url(path))
-        request.httpMethod=method
-        request.httpBody=try JSONEncoder().encode(body)
-        return try await data(for:request).0
-    }
 }
 enum ViewTicketValue {struct StageDisplay:Codable {let title:String}}
 extension APIClient {func ticket(_ id:String)async throws->TicketDetail {throw APIError(status:501)}}

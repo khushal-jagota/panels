@@ -65,6 +65,22 @@ if '--workspace' in args:
             name=method[0].upper()+method[1:]+typ
             result=result.replace(local[0],'').replace('extension APIClient.'+typ+' {','extension '+name+' {').replace(typ+'(',name+'(')
             result+='\n'+local[0].strip().replace('struct '+typ,'struct '+name)+'\n'
+        # Several functions can each have a different local Response.
+        # Move those declarations to the enclosing type in source order.
+        # Keep each generated decoder with its own local schema.
+        if 'extension APIClient' in result:
+            locals_ = list(re.finditer(r'^ {8,}struct (\w+): EmbeddedDecodable(?:, Sendable)? \{[^\n]*\}$',result,re.M))
+            for i,m in enumerate(locals_):
+                name=m[1]
+                if sum(t[1]==name for t in locals_)<2 and 'struct ' not in m[0].split('{',1)[1]: continue
+                prefix='extension APIClient.'+name
+                if prefix+' {' not in result:continue
+                key=f.stem+name+'Local'+str(i)
+                declaration=m[0].replace('struct '+name+':','struct '+key+':',1)
+                result=result.replace(m[0],'        typealias '+name+' = APIClient.'+key,1)
+                result=result.replace(prefix+' {','extension APIClient.'+key+' {',1)
+                result=result.replace('APIClient.'+name+'.','APIClient.'+key+'.')
+                result+='\nextension APIClient {\n'+declaration+'\n}\n'
         # Give local response types a namespace visible to generated decoders.
         if 'extension APIClient {' in result:
             structs={}

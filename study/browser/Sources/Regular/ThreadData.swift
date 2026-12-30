@@ -17,7 +17,6 @@ extension AppStore {
 }
 extension APIClient {
     func currentConversation(_ owner:ConversationOwner)async throws->String? {"demo"}
-    func resetConversation(_ owner:ConversationOwner)async throws {throw APIError(status:501)}
 }
 func AfterSidebarClose<C:View>(room:CGFloat,@ViewBuilder _ content:()->C)->C {content()}
 extension DemoConnection {var isConnected:Bool {true};var lastFailure:APIError? {nil}}
@@ -134,8 +133,6 @@ enum SampleChat {
     ]
     static var rows:[ConversationRow] {lines.enumerated().map { ConversationRow(id:"lake-\($0.offset)",text:$0.element,own:$0.offset%2==0,note:nil) }}
 }
-enum ConversationRetention {static let inlineByteLimit=1024*1024}
-enum PendingWork {enum State:String {case waiting}}
 extension ConnectionWait {var line:String {"Waiting"}}
 extension ChatPages {func close(){recording=false}}
 extension ConversationBody {var connectionPermission:String? {nil}}
@@ -162,8 +159,6 @@ extension ConversationModel {
     var preparingPhoto:Bool{composer.preparingPhoto}
     var expandedBodies:[String:ConversationBody]{[:]}
     var ticketTitles:[String:ChatTitle]{["lake":.title("Lake poster")]}
-    struct Credentials {func clearSecrets(){}}
-    var credentialDrafts:Credentials{.init()}
     func send(to owner:ConversationOwner)async->Bool {
         guard !composer.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return false}
         rows.append(.init(id:"sent-\(ownSends)",text:composer.draft,own:true,note:nil))
@@ -196,8 +191,6 @@ extension ConversationModel {
     func removeFailed(_ id:String){rows.removeAll{$0.messageID==id && $0.undelivered != nil}}
 }
 extension APIClient {
-    func conversationToolDetail(_ id:String,sequence:Int)async throws->String?{throw APIError(status:501)}
-    func conversationLiveText(_ id:String,reference:ConversationBodyReference)async throws->String{throw APIError(status:501)}
 }
 extension ReplyAnswers {static func split(_ source:String)->(words:String,tiles:[KeptAnswers.Summary]){(source,[])}}
 extension ArrivingReply {var hasPage:Bool {MessagePageLink.isIn(words)}}
@@ -208,7 +201,6 @@ extension ConversationTypography {static var metadataFont:UIFont{.preferredFont(
     Group {if model.rows.contains(where: { $0.body?.kind == "proposal_filed" }) {Unsupported("Filed proposal actions")}}
 }
 func ConversationFiledProposal(filed:FiledProposal)->some View {Unsupported("Filed proposal")}
-func ConversationCredentialCard(request:ConversationBody,drafts:ConversationModel.Credentials,readOnly:Bool,threadOpen:Binding<Bool>)->some View {Unsupported("Credential request")}
 func ConversationConnectionRow(row:ConversationBody,model:ConversationModel,readOnly:Bool,open:Binding<Bool>)->some View {Unsupported("Connection request")}
 func ConversationFileTile(piece:ConversationBody.Piece,conversationID:String?)->some View {Unsupported(piece.fileName ?? "File")}
 func CardHold(excludingLinks:Bool,present:@escaping()->Void)->some Gesture {LongPressGesture().onEnded{_ in present()}}

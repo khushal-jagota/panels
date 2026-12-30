@@ -142,3 +142,15 @@ func browserNSError(_ error:Error)->NSError {
     return NSError(domain:String(reflecting:type(of:error)),code:error._code,
                    userInfo:["NSLocalizedDescription":String(describing:error)])
 }
+
+// Browser files are local samples. Never grant a native security scope.
+extension URL {
+    func startAccessingSecurityScopedResource() -> Bool { false }
+    func stopAccessingSecurityScopedResource() {}
+}
+extension CharacterSet {
+    func subtracting(_ other:Self) -> Self {
+        let ascii=(0...127).compactMap { UnicodeScalar($0) }
+        return .init(charactersIn:String(String.UnicodeScalarView(ascii.filter { contains($0) && !other.contains($0) })))
+    }
+}

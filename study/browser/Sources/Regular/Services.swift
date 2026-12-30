@@ -155,3 +155,18 @@ extension APIClient {
         throw APIError(status:501, message:"⚠ Live model catalog is offline")
     }
 }
+
+extension APIClient {
+    // All reads use the same in-memory response table as writes.
+    func get<T:Decodable>(_ path:String,query:[URLQueryItem]=[]) async throws -> T {
+        let (bytes,response)=try await data(for:request(url(path,query:query)))
+        try Self.validate(response,data:bytes)
+        return try Self.decoder().decode(T.self,from:bytes)
+    }
+    func liveEvents<T:Sendable>(kind:String,conversationID:String?=nil,params:[String:String]=[:],
+                               transform:@escaping @Sendable (LiveEvent)throws->T?) -> AsyncThrowingStream<T,Error> {
+        AsyncThrowingStream { stream in
+            stream.finish(throwing:APIError(status:501,message:"⚠ Live events need the iPhone app."))
+        }
+    }
+}

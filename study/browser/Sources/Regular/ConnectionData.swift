@@ -33,7 +33,7 @@ extension String {
     func localizedStandardCompare(_ other:String)->Order {lowercased()==other.lowercased() ? .orderedSame : (lowercased()<other.lowercased() ? .orderedAscending : .orderedDescending)}
 }
 extension APIClient {
-    func responseData(_ path:String,query:[URLQueryItem])async throws->(Data,URLResponse){throw APIError(status:501,message:"⚠ No account access in the preview.")}
+    func responseData(_ path:String,query:[URLQueryItem]=[])async throws->(Data,URLResponse){throw APIError(status:501,message:"⚠ No account access in the preview.")}
 }
 extension UserDefaults {
     func data(forKey:String)->Data? {nil}
