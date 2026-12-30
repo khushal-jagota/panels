@@ -34,3 +34,25 @@ it("restores only the last request and yields to the reader during a slow return
   expect(scroll.scrollTop).toBe(75);
   expect(uncover).toHaveBeenCalledTimes(2);
 });
+
+it("waits for the Manager and its lower content before clamping a return", async () => {
+  const page = document.createElement("main");
+  page.innerHTML = '<div class="skeleton-region--fill"><div class="skeleton-content"></div></div>';
+  const content = page.firstElementChild!.firstElementChild!;
+  const uncover = vi.fn();
+  const arrival = createArrival(page, uncover);
+  arrival.start({ scroll: 522, conversation: null });
+  await tick();
+  expect(arrival.pending).toBe(true);
+  content.innerHTML = '<div data-page-scroll><div class="skeleton-region" aria-busy="true"></div></div>';
+  const scroll = content.firstElementChild!;
+  let height = 50;
+  Object.defineProperty(scroll, "scrollHeight", { get: () => height });
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  expect(uncover).not.toHaveBeenCalled();
+  height = 522;
+  scroll.firstElementChild!.setAttribute("aria-busy", "false");
+  await vi.waitFor(() => expect(scroll.scrollTop).toBe(522));
+  expect(uncover).toHaveBeenCalledTimes(1);
+});
