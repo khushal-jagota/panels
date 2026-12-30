@@ -12,7 +12,7 @@ const tests=process.argv.slice(3)
  try{
   const results=[]
   for(const [name,plan] of Object.entries(plans)){
-   if(tests.length?!tests.includes(name):name==='Server move')continue
+   if(tests.length?!tests.includes(name):['Server move','Choose program'].includes(name))continue
    const p=await b.newPage({viewport:{width:402,height:874},locale:'en-GB'})
    const errors=[]
    p.on('pageerror',e=>errors.push(e.message.slice(0,120)))

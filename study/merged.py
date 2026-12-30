@@ -13,8 +13,15 @@ cases=[
 def main():
     frozen=git('rev-parse','HEAD:study')
     out=Path('../artifacts/merged')
+    selected=cases
+    if len(sys.argv)>1:
+        plan=json.loads(Path(sys.argv[1]).read_text())
+        if plan['tree']!=frozen:sys.exit('Wrong preview revision for this plan.')
+        selected=plan['cases']
+        if len(set(i[0] for i in selected))!=5 or {i[0] for i in selected}&{i[0] for i in cases}:sys.exit('Need five new changes.')
+        out=Path('../artifacts/second')
     out.mkdir(exist_ok=False)
-    for n,merge,page,fixture in cases:
+    for n,merge,page,fixture in selected:
         for side,branch,other in [('before',merge+'^1',merge),('after',merge,merge+'^1')]:
             if git('rev-parse','HEAD:study')!=frozen or git('status','--porcelain','--','study'):
                 sys.exit('Study changed. Stop the comparison.')
@@ -27,7 +34,7 @@ def main():
                 print(result.stdout[-380:],result.stderr[-420:],flush=True)
                 sys.exit('No revision report. Check infrastructure.')
             data=Path('../build-cache/browser/runs')/address.split('/')[-2]
-            for f in ('state.json','result.json','screen.png'):
+            for f in ('state.json','result.json','screen.png','diagnostic.png'):
                 if (data/f).exists():shutil.copyfile(data/f,folder/f)
             report=json.loads((folder/'result.json').read_text())
             assert report['revision']==git('rev-parse',branch)

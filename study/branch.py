@@ -32,7 +32,13 @@ def build(commit,run,fixture,failures=frozenset()):
     skipped,affected=isolate.plan(failures)
     paths=[p for p in inputs() if Path(p).stem not in skipped]
     missing=set(paths)-set(git('ls-tree','-r','--name-only',commit,'ios').decode().splitlines())
-    if missing:raise ValueError('Missing source files • '+' '.join(sorted(missing)))
+    if missing:
+        report['missingSources']=sorted(missing)
+        for f in missing:
+            if f in report.get('included',[]):
+                report['included'].remove(f)
+                report['excluded'].append(f)
+        raise ValueError('Missing source files • '+' '.join(sorted(missing)))
     sources=work/'checkout'
     extract(commit,paths,sources)
     # Isolate all mutable outputs from the preview currently open for the User.
@@ -43,7 +49,7 @@ def build(commit,run,fixture,failures=frozenset()):
     support=work/'fixture'
     if support.exists():shutil.rmtree(support)
     shutil.copytree('study/browser',support)
-    from fixtures import prepare
+    from fixtures import prepare,theme_names
     prepare(support,fixture)
     # The shell inherits the caller's toolchain. No branch setting crosses this boundary.
     for name in ['PHONE_FILES','PHONE_EDITS','PHONE_PRIMARY','PHONE_TRACE']:os.environ.pop(name,None)
@@ -52,6 +58,8 @@ def build(commit,run,fixture,failures=frozenset()):
         manifest=work/'subset'
         isolate.configure(failures,support,manifest)
         os.environ['PHONE_FILES']=str(manifest)
+    if theme_names(support,sources):
+        report['aliases']='Study support uses the earlier names for the theme and related APIs.'
     for mode in ('quick-link','quick-check'):
         start=time.monotonic()
         log=work/(mode+'.txt')
@@ -104,6 +112,9 @@ def publish(run):
         intro+=group('Omitted from this build',report['omitted'])
         intro+=group('Compiler diagnostics',report['firstErrors'][:6])
     intro+=group('Selected files. Visibility unverified.',report['included'])
+    if 'aliases' in report:intro+='<p>'+escape(report['aliases'])+'</p>'
+    if report['fixture']=='limited':intro+='<p>Cedar can run Workers only.</p>'
+    if report['fixture'] in ('livecard','answer'):intro+='<p>The sample has a page link. Live HTML and answer callbacks are unavailable.</p>'
     if report['fixture']=='available':intro+='<p>The invented laptop is available.</p>'
     template=Path('study/assets/preview.html').read_text().replace('<h1>Browser preview</h1>',intro)
     template=template.replace('src="/"','src="index.html"').replace('Try Settings, send a reply in Review or open Design in Task types.','')
@@ -120,8 +131,10 @@ def main():
     parser.add_argument('branch')
     parser.add_argument('page',choices=list(pages))
     parser.add_argument('--base',help='Compare with this exact revision')
-    parser.add_argument('--fixture',choices=['default','available','accounts','pair'],default='default')
+    parser.add_argument('--fixture',choices=['default','available','accounts','pair','limited','livecard','answer','busy'],default='default')
     args=parser.parse_args()
+    if args.page=='Choose program' and args.fixture=='default':args.fixture='limited'
+    if args.page=='Server move' and args.fixture=='default':args.fixture='available'
     rev=resolve(args.branch)
     if args.base:ref=resolve(args.base)
     else:

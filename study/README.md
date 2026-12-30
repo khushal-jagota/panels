@@ -67,3 +67,7 @@ bash study/limited.sh python3 -B study/survey-page.py ../artifacts/survey
 ```
 
 The pan bridge supports one pointer and local coordinates. The fixture cache supplies two offline graphics. The app reads their declared sizes. The embedded web frame is an identity for list layout only. Live page rendering and answer events remain unavailable. A successful build does not verify a live answer or its scroll position.
+
+For revisions before the internal Swift rename, only the study support symbols use the earlier spellings. The reviewed app files remain byte-for-byte copies. The named fixtures also include a catalog with one Worker-only program, a working Worker, and local page links. These links cannot deliver a live page.
+
+To repeat a second fixed comparison, pass the saved JSON plan to study/merged.py. The plan names the frozen study tree and five different changes. Both runs refuse to overwrite existing evidence.

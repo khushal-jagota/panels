@@ -30,5 +30,6 @@
   "The Boss": ["The Boss"],
   "Manager": ["Lake studio"],
   "Worker": ["The Boss","Lake poster"],
-  "Chat": ["Chat"]
+  "Chat": ["Chat"],
+  "Choose program": ["Choose program"]
 }

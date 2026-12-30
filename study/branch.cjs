@@ -27,6 +27,7 @@ const [url,dir]=process.argv.slice(2)
   const depth=plan.filter(step=>!step.startsWith('@')&&!step.startsWith('!')&&!['Tokens','7 days','Custom'].includes(step)).length-Number(inSheet)
   if(Number(state.depth)!==depth||sheet!==inSheet||state.text.includes('Unsupported in preview'))state.route='wrong destination'
   fs.writeFileSync(dir+'/state.json',JSON.stringify({...state,errors},null,2))
+  if(state.route!=='ready' && !errors.length)await p.screenshot({path:dir+'/diagnostic.png'})
   if(state.text.includes('Build status unavailable')||state.route!=='ready'||errors.length||!state.text.trim()||Number(state.depth)<1)throw Error('Page unavailable. '+JSON.stringify(errors))
   await p.screenshot({path:dir+'/screen.png'})
  }finally{await browser.close()}
