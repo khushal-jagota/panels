@@ -788,10 +788,8 @@ test('a document can update native pages without a User message', async () => {
   ])
     expect(MEMORY_AGENT_COMMANDS).toContain(name);
   await close();
-});
 
-// Risk: a cursor reads the wrong revision or hides an error as a missing page.
-test('markdown windows keep byte offsets and actual failures', async () => {
+  // Risk: a cursor reads the wrong revision or hides an error as a missing page.
   const topic = 'wiki/concepts/colors';
   const windows = ['It is café time.\n', 'Second part.'];
   const parts = new LearnedPages({
@@ -889,6 +887,10 @@ test('filing retries only missing receipts and imports checked pages', async () 
   await file_past_work();
   await recover_past_work();
   await shared_pages();
+  await close();
+  await fetches_user_links_and_uploads_raw();
+  await close();
+  await sends_long_link_parts_and_resumes_failed();
 });
 
 // Risk: a private value survives in a raw copy or a slow reading stops other work.
@@ -1839,7 +1841,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(stage()).not.toHaveProperty('learned');
 });
 
-test('fetches User links before filing, keeps agent remarks, skips own origin, and uploads raw source', async () => {
+async function fetches_user_links_and_uploads_raw() {
   const fetched_urls: string[] = [];
   const filing_prompts: string[] = [];
   const { database, learning, pages, stored_files, work_after } = learning_with(
@@ -1926,9 +1928,9 @@ test('fetches User links before filing, keeps agent remarks, skips own origin, a
       bytes: Buffer.from('<article>Open with a three-second before/after card.</article>'),
     },
   ]);
-});
+}
 
-test('sends long link text in sequential parts across questions without cutting and resumes failed parts without re-filing earlier ones', async () => {
+async function sends_long_link_parts_and_resumes_failed() {
   const filing_prompts: string[] = [];
   const long_body =
     'PART_ONE_MARKER ' +
@@ -2045,4 +2047,4 @@ test('sends long link text in sequential parts across questions without cutting 
   for (const prompt of filing_prompts) {
     expect(prompt.length).toBeLessThan(100_000);
   }
-});
+}
