@@ -560,3 +560,4 @@ body:has(.sheet-panel[data-presentation-detent-selection=medium]) #phone-header.
   content:attr(data-missing);display:inline-block;font:600 13px/18px var(--phone-font);
   padding:4px 8px;color:#821a08;background:#fff0cd;border-radius:7px
 }
+.copy-offer{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:50010;background:#28251f;color:white;font:inherit;padding:12px 20px;border-radius:12px;border:none}

@@ -271,10 +271,30 @@ if '--workspace' in args:
         result=re.sub(r'(struct \w+: UIViewControllerRepresentable \{)(?=[^{}]*func makeUIViewController\(context: Context\) -> (\w+) \{)',r'\1\n    typealias Coordinator = Void\n    typealias UIViewControllerType = \2',result)
         result=result.replace('extension Section where Parent ==', 'extension Section where Header ==')
         result=result.replace('    typealias Coordinator = Coordinator\n','')
+        if "UIViewControllerRepresentable {" in result:
+            for decl in re.finditer(r'(?m)^((?:private )?struct \w+[^\n]*: UIViewControllerRepresentable \{)([\s\S]*?)^\}',result):
+                text=decl[2]
+                match=re.search(r'func makeUIViewController\(context: Context\) -> (\w+)',text)
+                if match and 'typealias UIViewControllerType' not in text:
+                    names='\n    typealias UIViewControllerType = '+match[1]
+                    if 'func makeCoordinator(' not in text:names+='\n    typealias Coordinator = Void'
+                    result=result.replace(decl[1],decl[1]+names)
+            result=result.replace('    typealias Coordinator = Void\n    typealias UIViewControllerType = DataScannerViewController','    typealias UIViewControllerType = DataScannerViewController')
+        result=result.replace('struct RingRefreshControl: UIViewRepresentable {','struct RingRefreshControl: UIViewRepresentable {\n    typealias UIViewType = RefreshIndicatorInstaller\n    typealias Coordinator = Void')
+        result=result.replace('#selector(Coordinator.refresh(_:))','context.coordinator.refresh').replace('#selector(Coordinator.swipedFromEdge(_:))','context.coordinator.swipedFromEdge')
+        result=result.replace("view === self.webView { self.canGo", "let self, view === self.webView { self.canGo")
+        result=result.replace("if hasForm, case .agent? = answersGo { pageReply }","if hasForm, case .agent? = answersGo, let pageReply { pageReply }")
+        result=result.replace("[self = Optional(self), view = Optional(view)] in if let view, let self,", "[weak self, weak view] in if let view, let self,")
+        if "struct SharePortrait:" in result:result=result.replace("#if os(iOS)", "#if os(iOS) || os(WASI)")
+        result=result.replace("@ViewBuilder buttons: () -> some View","@ViewBuilder buttons: @escaping () -> some View")
+        # WebAssembly cannot register an iOS application delegate. Its app
+        # entry point is the browser. The notification controller still runs.
+        result=result.replace("#if canImport(UIKit)\nfinal class RegularStaffNotificationDelegate", "#if os(iOS) && canImport(UIKit)\nfinal class RegularStaffNotificationDelegate")
         # DOMViewRepresentable is the framework's bridge for bitmap drawing.
         result=result.replace('Image(decorative: ', 'BrowserBitmap(decorative: ')
+        result=result.replace('import PhotosUI','import SwiftUIWebPhotosUI')
         result=result.replace('import CoreGraphics','import SwiftUI')
-        result=re.sub(r'^import (os|ObjectiveC|Network|CoreImage)$', '// Browser platform adapters',result,flags=re.M)
+        result=re.sub(r'^import (os|ObjectiveC|Network|CoreImage|CoreTransferable|VisionKit|QuickLook|Intents)$', '// Browser platform adapters',result,flags=re.M)
         if 'NSMutableString(string:' in result:
             for name in re.findall(r'(\w+) = NSMutableString\(string:',result):
                 result=result.replace(name+' as String',name+'.string')

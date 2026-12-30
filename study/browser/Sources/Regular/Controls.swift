@@ -22,7 +22,6 @@ struct UIContentUnavailableConfiguration {
     let secondaryTextProperties = Properties(color: UIColor(.secondary), font: .systemFont(ofSize: 15, weight: .regular))
 }
 extension View {
-    func regularStaffRefreshable(_ action: @escaping () async -> Void) -> some View { refreshable { await action() } }
 }
 
 extension UIColor {

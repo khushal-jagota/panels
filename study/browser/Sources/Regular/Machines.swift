@@ -14,8 +14,6 @@ extension Resources {
     func handle(_ key:ResourceRegistration<WorkMoveOperations>)->ResourceHandle<WorkMoveOperations>{.init(value:.init(operations:[]))}
 }
 extension UserDefaults {
-    func dictionary(forKey key:String)->[String:Any]? {nil}
-    func set(_ value:[String:String],forKey key:String){}
 }
 struct LocalMachineChange:Decodable {let name:String;let icon:String;let color:String}
 extension APIClient {

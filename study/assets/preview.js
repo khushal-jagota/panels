@@ -785,3 +785,92 @@ components.define('navigation-font',()=>({
   update(host,state){if(host.dataset.titleWeight!==state){host.dataset.titleWeight=state;queueMicrotask(refresh)}},
   dispose(host){delete host.dataset.titleWeight;queueMicrotask(refresh)}
 }))
+
+// The app supplies a copy value through UIPasteboard. A second explicit tap
+// gives browsers that require a user activation a chance to write it.
+components.define('copy-request',()=>({
+  mount(host,root,emit,state){
+    const instance={state}
+    if(state)offerCopy(instance,state)
+    return instance
+  },
+  update:offerCopy,
+  dispose(instance){instance.button?.remove()}
+}))
+let lastCopyRequest=""
+function offerCopy(instance,state){
+    if(state && lastCopyRequest===state)return
+    if(state)lastCopyRequest=state
+    if(instance.last===state)return
+    instance.last=state
+    instance.button?.remove()
+    if(!state)return
+    const button=document.createElement('button')
+    button.className='copy-offer'
+    button.textContent='Copy'
+    button.addEventListener('click',async()=>{
+      try{await navigator.clipboard.writeText(state.slice(state.indexOf('|')+1));notice('Copied')}
+      catch{notice('Copy unavailable. Select the text in the browser.')}
+      button.remove()
+    })
+    document.body.append(button)
+    instance.button=button
+    setTimeout(()=>button.remove(),4500)
+}
+// UIKit measures in local points and cancels holds that turn into drags.
+components.define('ui-press',()=>({
+  mount(host,root,emit,state){
+    const controller=new AbortController(),opt={signal:controller.signal,passive:true}
+    const area=host.closest('.overlay-layer,.backdrop-layer')||host.parentElement
+    let current
+    const instance={controller,state,close:()=>finish('cancel')}
+    function send(p,kind,e){
+      const b=area.getBoundingClientRect()
+      emit([kind,p.index,e.clientX-b.x,e.clientY-b.y,b.width,b.height].join(','))
+    }
+    function finish(kind,e){
+      if(!current||e&&e.pointerId!==current.id)return
+      for(const p of current.positions){
+        clearTimeout(p.timer)
+        if(p.began)send(p,kind,e||current.start)
+      }
+      current=null
+    }
+    area.addEventListener('pointerdown',e=>{
+      if(!e.isPrimary||e.button!==0||e.target.closest('iframe,textarea,input'))return
+      finish('cancel')
+      const positions=instance.state.split('|').filter(Boolean).map((s,index)=>{
+        const [seconds,limit]=s.split(',').map(Number)
+        const p={index,limit,began:false}
+        const begin=()=>{p.began=true;send(p,'begin',e)}
+        if(seconds>0)p.timer=setTimeout(begin,seconds*1000)
+        else begin()
+        return p
+      })
+      current={id:e.pointerId,start:e,positions}
+    },opt)
+    window.addEventListener('pointermove',e=>{
+      if(!current||current.id!==e.pointerId)return
+      for(const p of current.positions){
+        if(p.began)send(p,'move',e)
+        else if(Math.hypot(e.clientX-current.start.clientX,e.clientY-current.start.clientY)>p.limit)clearTimeout(p.timer)
+      }
+    },opt)
+    window.addEventListener('pointerup',e=>finish('end',e),opt)
+    window.addEventListener('pointercancel',e=>finish('cancel',e),opt)
+    return instance
+  },
+  update(instance,state){instance.state=state},
+  dispose(instance){instance.close();instance.controller.abort()}
+}))
+components.define('outside-tap',()=>({
+  mount(host,root,emit){
+    const outside=e=>{
+      const area=host.closest('.overlay-layer,.backdrop-layer')||host.parentElement
+      if(area&&!area.contains(e.target))emit('outside')
+    }
+    document.addEventListener('click',outside,true)
+    return outside
+  },
+  dispose(fn){document.removeEventListener('click',fn,true)}
+}))

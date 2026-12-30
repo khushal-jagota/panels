@@ -9,7 +9,11 @@ extension UIImage {
 @MainActor class UIViewController {
     var presentedViewController:UIViewController?
     weak var presentingViewController:UIViewController?
-    var isBeingPresented=false
+    var isBeingPresented=false,isBeingDismissed=false
+    var children:[UIViewController]=[]
+    func addChild(_ child:UIViewController){child.parent=self;children.append(child)}
+    func willMove(toParent parent:UIViewController?){}
+    func removeFromParent(){parent?.children.removeAll{$0===self};parent=nil}
     func present(_ next:UIViewController,animated:Bool){
         presentedViewController=next;next.presentingViewController=self
         WindowPresenter.shared.present(next)
@@ -35,11 +39,12 @@ extension UIImage {
     func viewDidLayoutSubviews(){}
     func didMove(toParent parent:UIViewController?){self.parent=parent}
     var content:AnyView {
+        if let child=children.first{return child.content}
         guard let attributes=navigationItem.standardAppearance else {return AnyView(Unsupported("View controller"))}
         return AnyView(BrowserTitleStyle(appearance:attributes).frame(width:0,height:0))
     }
 }
-@MainActor final class UIHostingController<Page:View>:UIViewController {
+@MainActor class UIHostingController<Page:View>:UIViewController {
     var rootView:Page
     init(rootView:Page){self.rootView=rootView}
     override var content:AnyView { AnyView(rootView) }
@@ -105,6 +110,8 @@ protocol UIScrollViewDelegate:AnyObject {}
 }
 extension Color {init(white:Double,alpha:Double) {self=Color(white:white).opacity(alpha)}}
 @MainActor class UIScrollView:UIView {
+    var refreshControl:UIRefreshControl?
+    var alwaysBounceVertical=false
     var onOffset:(()->Void)?
     var contentSize=CGSize.zero
     var contentOffset=CGPoint.zero {didSet {bounds.origin=contentOffset;onOffset?()}}

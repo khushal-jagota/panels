@@ -96,7 +96,7 @@ final class UICollectionViewLayoutInvalidationContext {var contentOffsetAdjustme
     enum DismissMode {case interactive}
     enum Adjust {case always}
     var keyboardDismissMode=DismissMode.interactive,contentInsetAdjustmentBehavior=Adjust.always
-    var alwaysBounceVertical=false,allowsSelection=false
+    var allowsSelection=false
     let collectionViewLayout:UICollectionViewLayout
     var cells:[UICollectionViewCell]=[],reconfiguring:UICollectionViewCell?
     var visibleCells:[UICollectionViewCell]{cells.filter{$0.frame.intersects(bounds)}}
@@ -124,7 +124,7 @@ final class UICollectionViewLayoutInvalidationContext {var contentOffsetAdjustme
         publishOffset?()
         if animated {callback?.scrollViewDidEndScrollingAnimation(self)}
     }
-    func layoutIfNeeded(){
+    override func layoutIfNeeded(){
         if needsLayout {needsLayout=false;layoutSubviews()}
     }
     override func layoutSubviews(){
@@ -181,7 +181,7 @@ typealias CFTimeInterval=TimeInterval
     func invalidate(){tick=nil}
 }
 
-class UITextField:UIView {}
+class UITextField:UIView {var text:String?}
 typealias UIEdgeInsets=EdgeInsets
 
 // Keep the app's coordinator and layout across SwiftUI updates. DOM events carry

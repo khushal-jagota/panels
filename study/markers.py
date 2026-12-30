@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 # Implementations and adapters, not substitutes for absent content.
 implemented={'RegularStaffSectionTitle',
-             'ReviewStudy','ScreenTextEntryScope','CollectionHost','Unsupported'}
+             'ReviewStudy','BrowserSubview','CollectionHost','Unsupported'}
 def validate(folder):
     audited=[]
     for f in sorted(folder.glob('*.swift')):

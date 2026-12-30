@@ -3,9 +3,6 @@ import SwiftUI
 import Foundation
 
 func AfterSidebarClose<C:View>(room:CGFloat,@ViewBuilder _ content:()->C)->C {content()}
-enum UIResponder {case keyboardWillShowNotification,keyboardWillHideNotification}
-extension NotificationCenter {func publisher(for event:UIResponder)->UIResponder{event}}
-extension View {func onReceive(_ event:UIResponder,perform:(UIResponder)->Void)->Self{self}}
 enum SampleChat {
     static let lines=[
         "Make a poster for the lake.",
@@ -43,6 +40,3 @@ enum SampleChat {
         return String(decoding:try encoder.encode(model),as:UTF8.self)
     }
 }
-extension ConversationTypography {static var metadataFont:UIFont{.preferredFont(forTextStyle:.footnote)}}
-
-func ConversationFileTile(piece:ConversationBody.Piece,conversationID:String?)->some View {Unsupported(piece.fileName ?? "File")}

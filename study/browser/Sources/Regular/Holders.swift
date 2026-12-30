@@ -26,12 +26,7 @@ extension ActiveTickets {
     }
 }
 func AfterSidebarClose<C:View>(@ViewBuilder _ content:()->C)->C {content()}
-extension AvatarDrafts {
-    func set(_ owner:AvatarOwner,_ draft:AvatarLook){drafts[owner]=draft}
-    func clear(_ owner:AvatarOwner){drafts[owner]=nil}
-}
 extension APIClient {
-    @MainActor func saveAvatar(_ owner:AvatarOwner,_ look:AvatarLook,entry:AvatarEntry)async throws {AvatarDrafts.shared.saved[owner]=look}
 }
 extension ReviewSavedWork {
     static let sample=ReviewSavedWork()
@@ -39,8 +34,6 @@ extension ReviewSavedWork {
 extension Environment where Value == ReviewSavedWork? {
     init(_ type:ReviewSavedWork.Type) {self.init(_embedded:{_ in ReviewSavedWork.sample})}
 }
-func ArtifactShareSheet(document:ArtifactDocument)->some View {Unsupported("Sharing")}
-func ArtifactListView(owner:ArtifactOwner,count:Int)->some View {Unsupported("File list")}
 extension UIAction {
     struct Attribute:OptionSet {let rawValue:Int;static let disabled=Self(rawValue:1)}
     convenience init(title:String,image:UIImage?,attributes:Attribute,handler:@escaping (UIAction)->Void){
@@ -68,7 +61,6 @@ extension View {
 extension APIClient {
     func deleteTicketAfterQuestion(_ id:String,title:String)async->Bool {false}
 }
-func StartingBranchSheet(current:String?,save:@escaping (String?)async throws->Void)->some View {Unsupported("Branch change")}
 extension UIImage {init?(systemName:String) {self.init(local:systemName)}}
 extension ResourceOwner {
     func handle<T>(_ seed:T)->ResourceHandle<T> {.init(value:seed)}

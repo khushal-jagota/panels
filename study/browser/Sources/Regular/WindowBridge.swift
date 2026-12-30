@@ -56,10 +56,12 @@ import Foundation
     }
 }
 @MainActor class UIAlertController:UIViewController {
+    var textFields:[UITextField]?
+    func addTextField(configurationHandler:(UITextField)->Void){let field=UITextField();configurationHandler(field);textFields=[field]}
     enum Style {case alert}
     let heading:String,detail:String?
     var actions:[UIAlertAction]=[]
-    init(title:String,message:String?,preferredStyle:Style){heading=title;detail=message;super.init(nibName:nil,bundle:nil)}
+    init(title:String?,message:String?,preferredStyle:Style){heading=title ?? "";detail=message;super.init(nibName:nil,bundle:nil)}
     func addAction(_ action:UIAlertAction){actions.append(action)}
     override var content:AnyView {
         AnyView(VStack(spacing:12){

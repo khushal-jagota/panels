@@ -14,15 +14,15 @@ struct WKUserScript {
     init(source:String,injectionTime:Point,forMainFrameOnly:Bool,in world:WKContentWorld){}
 }
 struct WKFrameInfo {var isMainFrame:Bool}
-struct WKScriptMessage {let name:String,body:Any,frameInfo:WKFrameInfo}
+struct WKScriptMessage {var webView:WKWebView?=nil;let name:String,body:Any,frameInfo:WKFrameInfo}
 @MainActor protocol WKScriptMessageHandler:AnyObject {
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage)
 }
 protocol WKNavigationDelegate:AnyObject {}
 protocol WKUIDelegate:AnyObject {}
-struct WKNavigationAction {let targetFrame:WKFrameInfo?,shouldPerformDownload:Bool,request:URLRequest}
-struct WKNavigationResponse {let canShowMIMEType:Bool}
-enum WKNavigationActionPolicy {case allow,cancel}
+struct WKNavigationAction {enum Kind {case linkActivated,other};var navigationType=Kind.other;let targetFrame:WKFrameInfo?,shouldPerformDownload:Bool,request:URLRequest}
+struct WKNavigationResponse {let response:URLResponse,isForMainFrame:Bool;let canShowMIMEType:Bool}
+enum WKNavigationActionPolicy {case allow,cancel,download}
 typealias WKNavigationResponsePolicy=WKNavigationActionPolicy
 enum WKPermissionDecision {case deny}
 struct WKSecurityOrigin {}
@@ -49,6 +49,11 @@ struct WKContentRuleListStore {
     }
 }
 @MainActor final class WKWebViewConfiguration {
+    final class Preferences {var javaScriptCanOpenWindowsAutomatically=false}
+    let preferences=Preferences()
+    var allowsInlineMediaPlayback=false
+    private var sources:[String:WKURLSchemeHandler]=[:]
+    func setURLSchemeHandler(_ source:WKURLSchemeHandler,forURLScheme name:String){sources[name]=source}
     struct Store {static func nonPersistent()->Self{Self()}}
     enum Media {case all}
     var websiteDataStore=Store.nonPersistent()
@@ -56,6 +61,8 @@ struct WKContentRuleListStore {
     let userContentController=WKUserContentController()
 }
 @MainActor final class WKWebView:UIView {
+    var isOpaque=false,url:URL?
+    let scrollView=UIScrollView()
     weak var navigationDelegate:WKNavigationDelegate?
     weak var uiDelegate:WKUIDelegate?
     var allowsLinkPreview=false
@@ -106,4 +113,36 @@ struct WKContentRuleListStore {
 }
 extension SealedFrame {
     func showPictures(at y:CGFloat){} // The sandbox blocks remote pictures.
+}
+
+// File browsing stays offline. Do not give a URL from a branch to a browser.
+@MainActor protocol WKURLSchemeHandler:AnyObject {}
+@MainActor protocol WKURLSchemeTask:AnyObject {
+    var request:URLRequest{get}
+    func didFailWithError(_ error:Error)
+    func didReceive(_ data:Data)
+    func didReceive(_ response:URLResponse)
+    func didFinish()
+}
+protocol WKDownloadDelegate:AnyObject {}
+final class WKDownload {weak var delegate:WKDownloadDelegate?}
+final class WKNavigation {}
+struct WKWindowFeatures {}
+extension WKContentWorld {static let defaultClient=Self(name:"client")}
+extension WKWebView {
+    enum Option {case new}
+    struct Change<V>{var newValue:V?}
+    func observe<V>(_ path:KeyPath<WKWebView,V>,options:Set<Option>,handler:@escaping (WKWebView,Change<V>)->Void)->NSKeyValueObservation{.init()}
+    var canGoBack:Bool {false}
+    var canGoForward:Bool {false}
+    func goBack(){}
+    func goForward(){}
+    @discardableResult func load(_ request:URLRequest)->WKNavigation? {
+        issue="Remote pages and offline copies require WebKit"
+        return nil
+    }
+    func reload()->WKNavigation? {nil}
+    func evaluateJavaScript(_ script:String,completionHandler:((Any?,Error?)->Void)?=nil) {
+        completionHandler?(nil,APIError(status:0,message:"No script runtime in this preview"))
+    }
 }

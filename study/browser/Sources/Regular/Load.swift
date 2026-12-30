@@ -14,6 +14,7 @@ struct UIBezierPath {
     var cgPath:Self {self}
 }
 final class CAShapeLayer {
+    var anchorPoint=CGPoint.zero,position=CGPoint.zero
     var fillColor:Color?,strokeColor:Color?,lineWidth:CGFloat=1,path:UIBezierPath?
     var parts:[CAShapeLayer]=[]
     var animations:[String:CABasicAnimation]=[:]

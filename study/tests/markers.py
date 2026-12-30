@@ -16,7 +16,10 @@ with tempfile.TemporaryDirectory() as tmp:
                "AgentAskForm", "ReviewMoveSheet", "StageReviewerSheet", "TicketDecisionDock",
                "TicketWorkerSetup", "PageBlocks", "CommandApprovalStep", "LiveHTMLPart",
                "ConversationFiledProposal", "ConversationFileTile", "ArtifactWebView",
-               "ProposalCardView", "ConversationMediaViewer", "PageSaveFailure"}
+               "ProposalCardView", "ConversationMediaViewer", "PageSaveFailure",
+               "ArtifactListView", "ArtifactShareSheet", "StartingBranchSheet",
+               "ArtifactSystemPreview", "ArtifactURLShareSheet", "AttachmentMenu",
+               "ScreenTextEntryScope", "AfterSidebarClose", "ReviewStrip", "PictureStrip"}
     names = [name for folder in (Path("study/browser/Sources/Regular"),Path("study/isolation"))
              for name in markers.validate(folder)]
     for name in names + sorted(retired.difference(names)):

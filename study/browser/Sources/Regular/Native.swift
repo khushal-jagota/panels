@@ -25,9 +25,18 @@ final class UIApplication {
     static let shared = UIApplication()
     @MainActor var connectedScenes: [Any] { [UIWindow.scene] }
 }
-final class UIPasteboard {
+@Observable final class UIPasteboard {
     static let general = UIPasteboard()
-    var string: String?
+    var serial=0
+    var request=""
+    var string: String? {didSet{serial+=1;request=string.map{String(serial)+"|"+$0} ?? ""}}
+}
+struct BrowserPasteboard:DOMViewRepresentable {
+    let value:String
+    func makeDOMView(context:Context)->DOMView{DOMView(component:"copy-request",state:value)}
+    func updateDOMView(_ d:DOMView,context:Context){
+        d.state=value
+    }
 }
 @MainActor protocol UITextViewDelegate: AnyObject {
     func textViewDidBeginEditing(_ view: UITextView)
@@ -60,6 +69,10 @@ final class UIPasteboard {
     var frame = CGRect.zero
     weak var superview:UIView?
     var subviews:[UIView]=[]
+    var clipsToBounds=false,translatesAutoresizingMaskIntoConstraints=true
+    var transform=CGAffineTransform.identity
+    func setNeedsLayout(){layoutSubviews()}
+    func layoutIfNeeded(){layoutSubviews()}
     var mask:UIView?
     var fittingHeight:CGFloat=0
     let traitCollection=UITraitCollection()
@@ -78,12 +91,35 @@ final class UIPasteboard {
     var isFirstResponder = false
     @discardableResult func becomeFirstResponder() -> Bool { isFirstResponder = true; return true }
     @discardableResult func resignFirstResponder() -> Bool { isFirstResponder = false;return true }
-    var component: String {layer.parts.isEmpty ? "no-layout":"ring"}
+    var component: String {
+        if !presses.isEmpty{return "ui-press"}
+        if outsideTap != nil{return "outside-tap"}
+        return layer.parts.isEmpty ? "no-layout":"ring"
+    }
+    private var presses:[UIPanGestureRecognizer]{gestures.compactMap{$0 as? UIPanGestureRecognizer}}
+    weak var outsideTap:UITapGestureRecognizer?
     var payload: String {
+        if !presses.isEmpty{return presses.map{String($0.minimumPressDuration)+","+String($0.allowableMovement)}.joined(separator:"|")}
         guard let arc=layer.parts.last else{return ""}
         return String(arc.lineWidth)+","+String(layer.animations.values.first?.duration ?? 0)
     }
-    func receive(_ data: String) {}
+    func receive(_ data: String) {
+        if data=="outside",let outsideTap {outsideTap.action(outsideTap);return}
+        let parts=data.split(separator:",")
+        guard parts.count==6,let i=Int(parts[1]),presses.indices.contains(i),let x=Double(parts[2]),let y=Double(parts[3]),
+            let w=Double(parts[4]),let h=Double(parts[5]) else{return}
+        bounds.size=CGSize(width:w,height:h)
+        let press=presses[i]
+        guard press.isEnabled else{return}
+        press.local=CGPoint(x:x,y:y)
+        switch parts[0] {
+        case "begin":press.state = .began
+        case "move":press.state = .changed
+        case "end":press.state = .ended
+        default:press.state = .cancelled
+        }
+        press.pressed?(press)
+    }
 }
 @MainActor class UITextView: UIView {
     var isEditable=true,isSelectable=true
@@ -105,7 +141,7 @@ final class UIPasteboard {
     init(frame:CGRect = .zero,textContainer:Container?=nil){super.init(frame:frame)}
     func setContentCompressionResistancePriority(_ value:Priority,for axis:Axis){}
 
-    func setNeedsLayout(){}
+    override func setNeedsLayout(){super.setNeedsLayout()}
     func cut(_ sender:Any?){}
     func insertText(_ value:String){
         textStorage.replace(selectedRange,with:value)
@@ -166,6 +202,7 @@ extension UIViewRepresentable where Coordinator == Void { func makeCoordinator()
 extension UIViewRepresentable {
     static func dismantleUIView(_ view: UIViewType, coordinator: Coordinator) {}
     var body: some View {
+        if UIViewType.self is ArtifactWebContainer.Type {return AnyView(Unsupported("Remote HTML and offline copies"))}
         if UIViewType.self is UICollectionView.Type {return AnyView(CollectionHost(value:self))}
         else if UIViewType.self is UITextView.Type {
             let context=Context(coordinator:makeCoordinator())
@@ -190,8 +227,10 @@ private struct NativeHost<V:UIViewRepresentable>: DOMViewRepresentable {
         let view: V.UIViewType
         init(_ value: V){
             context = .init(coordinator:value.makeCoordinator())
+            let previous=UIWindow.main.outsideTaps.last
             view = value.makeUIView(context:context)
             value.updateUIView(view,context:context)
+            if let tap=UIWindow.main.outsideTaps.last,tap !== previous {view.outsideTap=tap}
         }
     }
     func makeCoordinator() -> Pair {

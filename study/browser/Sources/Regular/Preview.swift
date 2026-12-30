@@ -67,6 +67,7 @@ struct RegularPreview: BrowserApp {
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 Color.clear.frame(width: 0, height: 0).accessibilityIdentifier("toolbar-reservation")
+                                    .background { BrowserCopyMenu().frame(width:0,height:0) }
                             }
                         }
                     }
@@ -94,3 +95,10 @@ struct Unsupported: View {
     }
 }
 @Observable final class Routes { var path: [AppRoute] = [] }
+
+// Observe clipboard changes on the active destination. An inactive list
+// does not update when a detail page presents a menu.
+private struct BrowserCopyMenu:View {
+    @Bindable var clipboard:UIPasteboard = .general
+    var body:some View {BrowserPasteboard(value:clipboard.request)}
+}

@@ -54,7 +54,6 @@ extension EmbeddedDecoder {
 }
 struct Meta {let selfImprovingStaffIsShown:Bool}
 extension String {func localizedCaseInsensitiveContains(_ text:String)->Bool {lowercased().contains(text.lowercased())}}
-enum MemorySetup {static let couldNotStart="⚠ First setup is unavailable in this preview."}
 extension MemoryPatch.Key:Encodable {func _embeddedJSONValue()throws->EmbeddedJSONValue {throw APIError(status:501,message:"⚠ No account access in this preview.")}}
 extension String {func localizedCaseInsensitiveContains(_ text:Substring)->Bool {localizedCaseInsensitiveContains(String(text))}}
 @Observable final class Studio {
