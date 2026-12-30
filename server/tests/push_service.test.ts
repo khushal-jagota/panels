@@ -865,6 +865,35 @@ test('many questions with invented tokens hold back no message and leave nothing
   expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
   now += 2000;
   expect(await ask_proof(secret(), real)).toMatchObject({ code: 'asked' });
+  // Apple says goodbye while a question is open. The wait starts at once, and not again at the end.
+  const goodbye = async () => {
+    apple.delay = 600;
+    apple.answer = BAD_TOKEN;
+    const open = ask_proof(secret(), '203.0.113.50');
+    const pushes = apple.pushes.length;
+    await vi.waitFor(() => expect(apple.pushes).toHaveLength(pushes + 1));
+    // Only the open question gets the refusal.
+    apple.delay = 0;
+    apple.answer = { status: 200 };
+    for (const session of apple.sessions) session.goaway();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // An object, so that the caller does not wait for the open question.
+    return { open };
+  };
+  const first = await goodbye();
+  const since = Date.now();
+  expect(await own.send('alert', alert())).toMatchObject({ code: 'sent' });
+  expect(Date.now() - since, 'a message').toBeLessThan(200);
+  expect(await refused('203.0.113.51')).toMatchObject({ status: 503 });
+  expect(Date.now() - since, 'the first proof').toBeGreaterThan(900);
+  await first.open;
+  now += 1000;
+  const second = await goodbye();
+  expect(await ask_proof(secret(), real)).toEqual(later(2));
+  await second.open;
+  expect(await ask_proof(secret(), real)).toEqual(later(2));
+  now += 2000;
+  expect(await ask_proof(secret(), real)).toMatchObject({ code: 'asked' });
   // It never becomes more than five minutes.
   for (let i = 0; i < 10; i++) {
     now += 300_000;

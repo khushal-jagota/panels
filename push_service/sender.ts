@@ -96,13 +96,20 @@ class Connection {
     if (this.session && !this.session.closed && !this.session.destroyed) return this.session;
     const session = connect(this.origin);
     session.on('error', () => session.destroy());
-    session.on('goaway', () => session.close());
-    session.on('close', () => {
-      // An old connection can close late, when the new one already works.
-      if (this.session !== session) return;
+    let lost = false;
+    const lose = () => {
+      // Our own change of the connection is no loss, and each connection is lost only once.
+      if (lost || this.session !== session) return;
+      lost = true;
       this.reopen_at = this.clock() + this.reopen_ms;
       this.reopen_ms = Math.min(this.reopen_ms * 2, REOPEN_MOST_MS);
+    };
+    session.on('goaway', () => {
+      // It closes only after its last answer, and a new proof can come before that.
+      lose();
+      session.close();
     });
+    session.on('close', lose);
     this.session = session;
     return session;
   }
