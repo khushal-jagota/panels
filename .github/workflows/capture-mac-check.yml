@@ -33,7 +33,7 @@ jobs:
           fixture="$RUNNER_TEMP/capture"
           mkdir -p "$fixture/Helpers" "$fixture/Resources" "$fixture/data"
           nice -n 15 xcrun clang -fobjc-arc -framework AppKit -framework CoreGraphics -Wno-deprecated-declarations mac/front_window.m -o "$fixture/Helpers/front-window"
-          nice -n 15 xcrun clang -fobjc-arc -framework AppKit -framework Carbon -Wno-deprecated-declarations capture-smoke/windows.m -o "$fixture/windows"
+          nice -n 15 xcrun clang -fobjc-arc -framework AppKit -framework CoreGraphics -framework Carbon -Wno-deprecated-declarations capture-smoke/windows.m -o "$fixture/windows"
           nice -n 15 node -e "require('electron')"
           binary=$(nice -n 15 node -p "require('electron')")
           test -x "$binary"

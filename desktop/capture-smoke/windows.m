@@ -5,11 +5,22 @@
 int main(int argc, char **argv) {
   @autoreleasepool {
     NSApplication *app = NSApplication.sharedApplication;
+    if (argc > 1 && !strcmp(argv[1],"press")) {
+      if (!CGPreflightPostEventAccess()) { puts("blocked"); return 0; }
+      for(int i=0;i<2;i++) {
+        CGEventRef key = CGEventCreateKeyboardEvent(NULL,kVK_ANSI_S,i==0);
+        CGEventSetFlags(key,kCGEventFlagMaskAlternate | kCGEventFlagMaskShift);
+        CGEventPost(kCGHIDEventTap,key);
+        CFRelease(key);
+      }
+      puts("posted");
+      return 0;
+    }
     if (argc > 1) {
       EventHotKeyRef key = NULL;
       EventHotKeyID id = { 'test', 1 };
       OSStatus status = RegisterEventHotKey(kVK_ANSI_S, optionKey | shiftKey, id,
-                                          GetApplicationEventTarget(), 0, &key);
+                                          GetApplicationEventTarget(), kEventHotKeyExclusive, &key);
       if (key) UnregisterEventHotKey(key);
       puts(status == noErr ? "free" : "taken");
       return 0;
@@ -40,6 +51,11 @@ int main(int argc, char **argv) {
     [NSFileHandle fileHandleWithStandardInput].readabilityHandler = ^(NSFileHandle *handle) {
       if (!handle.availableData.length) dispatch_async(dispatch_get_main_queue(), ^{ [app terminate:nil]; });
     };
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+      if(event.keyCode==kVK_ANSI_S && (event.modifierFlags & NSEventModifierFlagOption) &&
+          (event.modifierFlags & NSEventModifierFlagShift)) { puts("received"); fflush(stdout); return nil; }
+      return event;
+    }];
     [app run];
     (void)windows;
   }
