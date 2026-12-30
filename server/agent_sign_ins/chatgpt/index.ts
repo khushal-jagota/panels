@@ -80,8 +80,11 @@ export class ChatGptSignIn implements PageSignIn {
     }
     const account = another_account ? null : saved.account;
     const attempt = {
-      ...{ state: random(), nonce: random(), verifier: random() },
-      ...{ account, used: false },
+      state: random(),
+      nonce: random(),
+      verifier: random(),
+      account,
+      used: false,
     };
     this.attempt = attempt;
     this.return_page.open();
@@ -133,17 +136,12 @@ export class ChatGptSignIn implements PageSignIn {
       });
       person = await this.openai.person(answer.id_token ?? '', client_id, attempt.nonce);
     } catch (error) {
+      this.check_newest(attempt);
       console.warn('the ChatGPT sign-in failed', reason(error));
       throw refused('OpenAI did not accept the sign-in. Start it again.');
     }
-    // A person can sign out or start again while OpenAI answers. No revoke here: at OpenAI it can
-    // also end the newer sign-in of the same account.
-    if (this.attempt !== attempt)
-      throw refused(
-        this.attempt === null
-          ? 'You signed out, so this sign-in does not count.'
-          : 'You started a newer sign-in, so only that one counts.',
-      );
+    // No revoke of the older tokens: at OpenAI it can also end the newer sign-in of the same account.
+    this.check_newest(attempt);
     if (attempt.account !== null && attempt.account.subject !== person.subject)
       throw refused('This is another ChatGPT account. Start again and choose another account.');
     if (!answer.scopes.includes(PLAN_SCOPE))
@@ -155,6 +153,15 @@ export class ChatGptSignIn implements PageSignIn {
       signed_in_at_ms: this.now_ms(),
     });
     return this.view();
+  }
+  /** A person can sign out or start again while OpenAI answers. */
+  private check_newest(attempt: Attempt): void {
+    if (this.attempt === attempt) return;
+    throw refused(
+      this.attempt === null
+        ? 'You signed out, so this sign-in does not count.'
+        : 'You started a newer sign-in, so only that one counts.',
+    );
   }
   async close(): Promise<void> {
     this.return_page.close();

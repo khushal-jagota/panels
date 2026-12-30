@@ -80,7 +80,7 @@ OpenAI lets a person use the ChatGPT plan only in the application that the perso
 - No backup and no move of the home takes this folder. After a move, the person signs in again.
 - The program renews the token. One program at a time works in the folder, so all that ask share one renewal. A renewal uses no model.
 - If the program fails, the home gives the present token until its end, and tries again after 30 seconds. No program says if OpenAI refused the sign-in. So the state is `ended` when a program did not renew for 15 minutes and OpenAI answers.
-- A new sign-in works in `<agent>.next` and replaces the old one only when it is complete. A newer `start` ends an open one first. If the person already approved that one, it waits until it is complete.
+- A new sign-in works in `<agent>.next` and replaces the old one only when it is complete. A newer `start` or a `sign_out` ends an older one first, also if the person already approved it.
 - `finish` opens the address where the browser ended, because the program waits there for it.
 - `sign_out` runs the sign-out of the program and then removes the folder. A machine can hold the present token in memory until that token ends, one hour at most. Panels does not tell OpenAI. A person ends the access at OpenAI in ChatGPT, in Settings > Security and login > Sign in with ChatGPT ([OpenAI's page](https://learn.chatgpt.com/docs/sign-in-with-chatgpt), read on 25 December 2026).
 - The output of the program can hold the lasting sign-in, so no log and no error has it.

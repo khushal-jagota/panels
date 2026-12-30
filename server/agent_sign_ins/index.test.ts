@@ -245,7 +245,7 @@ async function the_newest_sign_in_counts() {
     const { held } = openai.state;
     openai.state.hold = answer.promise;
     const asked = Promise.allSettled([ask()]);
-    await vi.waitFor(() => expect(openai.state.held).toBe(held + 1));
+    await vi.waitFor(() => expect(openai.state.held).toBe(held + 1), 5000);
     openai.state.hold = null;
     await meanwhile();
     answer.resolve();
@@ -288,6 +288,13 @@ async function the_newest_sign_in_counts() {
     refused('a newer key'),
   );
 
+  // A sign-out also ends a sign-in that is just opening.
+  const open = () => sign_ins.start('opencode', { another_account: false });
+  const opening = open();
+  await sign_ins.sign_out('opencode');
+  const back = program.person_signs_in(await opening);
+  await expect(sign_ins.finish('opencode', back)).rejects.toThrow('No sign-in is open');
+
   database.write((tx) => sign_ins.use_on(tx, machine_id));
   // The newer sign-in got its tokens first.
   expect(await secret('codex')).toBe(openai.state.secrets.at(-4));
@@ -302,7 +309,6 @@ async function the_newest_sign_in_counts() {
 
   // Two starts at one time: the program of the older one must not run on.
   now = Date.now();
-  const open = () => sign_ins.start('opencode', { another_account: false });
   const [first, second] = (await Promise.all([open(), open()])).map(program.person_signs_in);
   await expect(fetch(first!)).rejects.toThrow();
   await sign_ins.finish('opencode', second!);
@@ -313,7 +319,7 @@ async function the_newest_sign_in_counts() {
   await vi.waitFor(() => expect(program.calls('renewal')).toBe(renewals + 1), 5000);
   program.order({ token_seconds: 200, renewal: 'works' });
   expect(await program_signs_in()).toMatchObject({ state: 'signed_in' });
-  await older;
+  expect((await older)[0]).toMatchObject(refused('A newer sign-in or a sign-out'));
   // The home gives up a sign-in while the person makes a new one.
   program.order({ renewal: 'refused' });
   now = Date.now() + 201_000;
