@@ -130,7 +130,7 @@ export class PastWork {
     } catch {
       throw new PlannerError(
         'validation',
-        'Check the files, counts, links and private words again.',
+        'Check the files, counts, links and keys and passwords again.',
       );
     }
     if (confirm)
@@ -141,7 +141,7 @@ export class PastWork {
             input.report,
           ) &&
           !input.report.includes('..'),
-        'Give the checked SHA-256 and a link to the private check report.',
+        'Give the checked SHA-256 and a link to the check report.',
       );
     const { time_zone } = memory.ready;
     const plan = await this.#plan(set, memory.import_limit, time_zone);

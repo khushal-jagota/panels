@@ -46,7 +46,6 @@ import { WorkingTextStore } from '../working_text/store.ts';
 import { TAKEN_BACK } from './taken_back.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
-import { cleaned } from './private.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
 import {
@@ -76,7 +75,6 @@ afterEach(() => close());
 function learning_with(
   answer: (asked: Asked) => unknown,
   who_wrote: (piece: string) => string = () => 'person',
-  privacy: (work: Asked) => unknown = () => ({ private: [] }),
 ) {
   /** What the next readings say in place of the writers. */
   const other_answers: unknown[] = [];
@@ -187,8 +185,6 @@ function learning_with(
     },
     run_agent: async (work: Asked) => {
       const reads_writers = work.text.includes('Say for each piece who wrote it');
-      if (work.text.includes('starts with {"private":'))
-        return { text: JSON.stringify(await privacy(work)), input_tokens: 1, output_tokens: 1 };
       if (work.text.startsWith('Below is a list of things')) {
         const things = [...work.text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
           n: Number(n),
@@ -1500,8 +1496,8 @@ test('Only my taste gives craft a general destination and keeps lessons closed',
   expect(item.state(id)).toMatchObject({ state: 'done' });
 });
 
-// Risk: a private value survives in a raw copy or a slow reading stops other work.
-test('private readings finish before authorship and hold only the unfinished item', async () => {
+// Risk: repeated health details cut off the source or a failed reading blocks other work.
+test('full sources keep health details, speakers and proposals while other readings retry', async () => {
   expect(proposal_text('<script type="text/plain">' + 'a_b-'.repeat(500_000) + '</script>')).toBe(
     '<script type="text/plain">[packed data]</script>',
   );
@@ -1509,147 +1505,9 @@ test('private readings finish before authorship and hold only the unfinished ite
   expect(proposal_text('<img src="' + image + '">')).toBe(
     '<img src="data:image/png;base64,[a picture or a font]">',
   );
-  const questions = async (src: string) => {
-    let count = 0;
-    const file = {
-      path: 'plants.html',
-      text: proposal_text('<p>Flowers</p><img src="' + src + '">'),
-    };
-    await cleaned({ files: [[file]] }, 'Flowers', async () => {
-      count++;
-      return '{"private":[]}';
-    });
-    return count;
-  };
-  expect(await questions(image)).toBe(await questions('flower.png'));
   expect(() => json_answer('{"a": garden}')).toThrow('The model gave no JSON');
-  const search = (word: string) => async (size: string, text: string) =>
-    size === 'small'
-      ? JSON.stringify({ private: text.includes(word) ? [{ about: 'state', words: word }] : [] })
-      : '{"private":[1]}';
-  expect(await cleaned('Status 🌱', '', search('🌱'))).toBe('Status […]');
-  const mismatch = (confirmed: boolean) => {
-    const checked: string[] = [];
-    const result = cleaned('depresed', '', async (size, text) => {
-      if (size === 'small') return '{"private":[{"words":"depressed","about":"state"}]}';
-      checked.push(text);
-      return confirmed ? '{"private":[1]}' : '{"private":[]}';
-    });
-    return { result, checked };
-  };
-  const declined_match = mismatch(false);
-  await expect(declined_match.result).resolves.toBe('depresed');
-  expect(declined_match.checked[0]).toContain('Words: "depressed"');
-  const confirmed = mismatch(true);
-  await expect(confirmed.result).rejects.toThrow('did not match');
-  expect(confirmed.checked[0]).toContain('Words: "depressed"');
-  const lines = 'People on medication see a banner.\nI am on medication since May.';
-  const windows: string[] = [];
-  const long = '> Pasted text\nI cannot stand this list.' + ' leaf'.repeat(3000);
-  expect(
-    await cleaned(long, '', async (size, text) => {
-      if (size === 'small')
-        return '{"private":[{"words":"I cannot stand this list.","about":"state"}]}';
-      windows.push(text);
-      return '{"private":[]}';
-    }),
-  ).toBe(long);
-  expect(windows).toHaveLength(2);
-  expect(windows[1]!.length).toBeLessThan(3000);
-  const seen: string[] = [];
-  const both = await cleaned(lines, 'Private heading', async (size, text) => {
-    if (size === 'small')
-      return JSON.stringify({
-        private: text.includes('on medication')
-          ? [{ about: 'episode', words: 'on medication' }]
-          : [],
-      });
-    seen.push(text);
-    return '{"private":[2]}';
-  });
-  expect(both).not.toContain('I am on medication');
-  expect(seen[0]).toContain('### 2');
-  expect(seen.join('')).not.toContain('Private heading');
-  let checks = 0;
-  const rejected = new Set<string>();
-  const mixed = await cleaned(
-    '> Product manual\nMy ankle ached.\nI cannot stand this list.',
-    'List',
-    async (size, text) => {
-      if (size === 'small')
-        return JSON.stringify({
-          private: ['My ankle ached.', 'I cannot stand this list.']
-            .filter((words) => text.includes(words))
-            .map((words) => ({ about: 'state', words })),
-        });
-      checks++;
-      return JSON.stringify({
-        private: !text.includes('Product manual') && text.includes('My ankle ached.') ? [1] : [],
-      });
-    },
-    rejected,
-  );
-  await cleaned(
-    mixed,
-    'List',
-    async (size) => {
-      if (size === 'middle') checks++;
-      return JSON.stringify({ private: [{ words: 'I cannot stand this list.', about: 'state' }] });
-    },
-    rejected,
-  );
-  expect(mixed).toBe('> Product manual\n[…].\nI cannot stand this list.');
-  expect(checks).toBe(3);
-  const started: string[] = [];
-  const details = Array.from({ length: 20 }, (_, i) => 'detail' + (100 + i));
-  const { database, pages, originals, asked, state, work_after } = learning_with(
-    () => READING,
-    () => 'person',
-    ({ size, text }) => {
-      if (size === 'middle') return { private: [1] };
-      started.push(text);
-      const words = ['ankle ached', ...details].find((word) => text.includes(word));
-      return { private: words ? [{ about: 'habit', words }] : [] };
-    },
-  );
-  const slow = add_invented_ticket(
-    database,
-    ticket({ talk: [{ by: 'user', text: details.join(' ') }] }),
-  );
-  const other = add_invented_ticket(
-    database,
-    ticket({ title: 'Plants', talk: [{ by: 'user', text: 'ankle ached. Keep the labels.' }] }),
-  );
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  await work_after();
-  expect(started.slice(0, 2).filter((text) => text.includes('Plants'))).toHaveLength(1);
-  expect(started.filter((text) => text.includes('Plants'))).toHaveLength(3);
-  expect(started.filter((text) => text.includes('Frost alerts'))).toHaveLength(20);
-  expect(state(slow)).toEqual({ state: 'read', attempts: 1 });
-  expect(state(other)).toEqual({ state: 'done', attempts: 0 });
-  expect(JSON.stringify([...pages, ...originals, ...asked])).not.toContain('ankle ached');
-  expect([...pages.values()][0]).toContain('Keep the labels.');
-  await close();
-
-  const limited = learning_with(
-    ({ use }) =>
-      use
-        ? 'DONE'
-        : {
-            things: [
-              { ...point('Keep the photos.'), wants: 'User felt ill.', context: 'User felt ill.' },
-            ],
-          },
-    () => 'person',
-    ({ size, text }) => {
-      if (size === 'middle') return { private: [1] };
-      const words = [
-        'User felt ill.',
-        'sore wrist',
-        ...(!text.includes('Other text.') ? ['My knee hurt.'] : []),
-      ].find((one) => text.includes(one));
-      return { private: words ? [{ about: 'body', words }] : [] };
-    },
+  const limited = learning_with(({ use }) =>
+    use ? 'DONE' : { things: [point('Keep the photos.')] },
   );
   const id = add_invented_ticket(
     limited.database,
@@ -1664,49 +1522,26 @@ test('private readings finish before authorship and hold only the unfinished ite
   const queue = new LearningQueue(limited.database);
   queue.add({ kind: 'ticket', subject_id: id, moment: String(START - 3600) }, START);
   const reading = await limited.learning.read_note(queue.next(START)[0]!, 'UTC');
-  expect(reading.draft?.restricted).toBe(true);
-  expect(limited.pages.size + limited.originals.size).toBe(0);
-  expect(limited.state(id)).toMatchObject({ state: 'read' });
+  expect(reading.draft?.page).toContain('My knee hurt.');
   expect(reading.points.join(' ')).toContain('Keep the photos.');
-  expect(JSON.stringify(reading)).not.toMatch(/knee hurt|sore wrist|Other text|User felt ill/);
-  limited.originals.set('proposal-earlier-1', { text: 'Older text' });
   await limited.learning.save_note(reading);
-  expect(limited.originals.get('proposal-earlier-1')).toEqual({});
-  expect(limited.state(id)).toMatchObject({ state: 'file' });
-  limited.database.write((tx) => tx.run("UPDATE learning_notes SET own_words='[]'"));
-  await limited.work_after();
-  expect(limited.asked.filter((one) => one.size === 'small').length).toBeGreaterThan(1);
-  expect(limited.state(id)).toMatchObject({ state: 'done' });
-  const stored = JSON.stringify([...limited.pages, ...limited.originals]);
-  expect(stored).toContain('Keep the photos.');
-  expect(stored).not.toMatch(/sore wrist|Other text|A proposed heading|User felt ill/);
-  const filing = limited.asked.find((one) => one.use)!.text;
-  expect(filing).toContain('Keep the photos.');
-  expect(filing).not.toMatch(/knee hurt|Other text|User felt ill/);
-  const shorter = add_invented_ticket(
-    limited.database,
-    ticket({
-      talk: [
-        { by: 'agent', text: 'Other text.' },
-        { by: 'user', text: 'sore wrist. '.repeat(4) + 'Keep the photos.' },
-      ],
-    }),
-  );
-  const below = await limited.learning.read_note({ ...reading.work, subject_id: shorter }, 'UTC');
-  expect(below.draft?.restricted).toBe(false);
-  expect(JSON.stringify(below.draft?.raw)).toContain('Other text.');
+  const stored = JSON.stringify([...limited.originals]);
+  for (const phrase of [
+    'sore wrist. '.repeat(5),
+    'My knee hurt.',
+    'Other text.',
+    'A proposed heading.',
+  ])
+    expect(stored).toContain(phrase);
   await close();
 
   let calls = 0;
-  const malformed = learning_with(
-    () => READING,
-    () => 'person',
-    ({ text }) => {
-      if (!text.includes('Unclear answer')) return { private: [] };
-      calls++;
-      return { private: [calls % 2 ? { about: 'body' } : { about: 'unknown', words: '  ' }] };
-    },
-  );
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const malformed = learning_with(({ text }) => {
+    if (!text.includes('A private line.')) return READING;
+    calls++;
+    throw new Error('No answer');
+  });
   const held = add_invented_ticket(
     malformed.database,
     ticket({ title: 'Unclear answer', talk: [{ by: 'user', text: 'A private line.' }] }),
@@ -2045,26 +1880,15 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   const written = { guidance: 'Show the flow.', questions: ['Is there a picture?'], reason: 'New' };
   let while_it_writes = () => {};
   const first_answers: string[] = [];
-  const learning = learning_with(
-    ({ size, text }) => {
-      if (size === 'small') return READING;
-      if (text.includes('the line DONE')) return 'DONE';
-      while_it_writes();
-      while_it_writes = () => {};
-      const guidance = first_answers.shift() ?? written.guidance;
-      const used = ['lessons/coding/what-changes/flow'];
-      return { ...written, guidance, used, hard_facts: 'Use git.' };
-    },
-    () => 'person',
-    ({ size, text }) => ({
-      private:
-        size === 'middle'
-          ? [1]
-          : text.includes('ankle ached')
-            ? [{ about: 'body', words: 'ankle ached' }]
-            : [],
-    }),
-  );
+  const learning = learning_with(({ size, text }) => {
+    if (size === 'small') return READING;
+    if (text.includes('the line DONE')) return 'DONE';
+    while_it_writes();
+    while_it_writes = () => {};
+    const guidance = first_answers.shift() ?? written.guidance;
+    const used = ['lessons/coding/what-changes/flow'];
+    return { ...written, guidance, used, hard_facts: 'Use git.' };
+  });
   const { database, pages, asked, work_after, options, texts } = learning;
   learning.write_for_managers('Talk softly.');
   const stage = () =>
@@ -2155,7 +1979,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
       .filter(([slug]) => slug.startsWith('guidance/'))
       .map(([, page]) => page)
       .join(''),
-  ).toContain('By hand. […]');
+  ).toContain('By hand. ankle ached');
   await work_after(DAY);
   expect(learned().waiting).toBeNull();
   expect(

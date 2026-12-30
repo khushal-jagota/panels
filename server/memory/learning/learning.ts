@@ -6,7 +6,6 @@ import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { is_record } from '../../core/records.ts';
-import { cleaned, removed_places } from './private.ts';
 import { place_of, plain } from './exact_words.ts';
 import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
@@ -306,7 +305,7 @@ export class Learning {
       case 'day':
         return this.save_note(await this.read_note(work, ready.time_zone));
       case 'version':
-        await this.#writer.write_stage_page(worker_type, stage_id, this.#ask.bind(this));
+        await this.#writer.write_stage_page(worker_type, stage_id);
         this.#replace_dropped_text(worker_type, stage_id, ready);
         return this.#take_edit(work, worker_type, stage_id, ready);
       case 'guidance':
@@ -364,23 +363,16 @@ export class Learning {
     });
     if (source === null) return { work, points: [], note: null };
     const ask = this.#ask.bind(this);
-    const original = clean_record({
+    const { found, files } = clean_record({
       found: source,
       files: source.proposals.map((p) => read_proposal_files(this.#options, source.id, p)),
     });
-    const reconsidered = new Set<string>();
-    const { found, files } = await cleaned(original, original.found.title, ask, reconsidered);
-    const count = ({ found, files }: typeof original) =>
-      removed_places({ ...found, said: undefined, files });
-    const restricted = count({ found, files }) - count(original) >= 5;
     // A Ticket that opened again has one note. New words of the User change it.
     const { read_until, note } =
       kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
     const is_new = found.said.some(({ at }) => read_until === null || at > read_until);
     const pieces = is_new ? await who_wrote(found.said, (text) => ask('middle', text)) : [];
-    const result = is_new
-      ? await extract(found, pieces, time_zone, ask, restricted, reconsidered)
-      : null;
+    const result = is_new ? await extract(found, pieces, time_zone, ask) : null;
     let delays: string[] | undefined;
     if (kind === 'ticket') {
       try {
@@ -405,29 +397,14 @@ export class Learning {
     if (!result) return { work, note, delays, points: [] };
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    const { page, own_words } = note_page(
-      found,
-      result.remarks,
-      result.pieces,
-      time_zone,
-      restricted,
-    );
-    const raw = restricted
-      ? {
-          proposals: [],
-          lines: own_words.map(({ at, text }) => ({
-            at,
-            by: 'user' as const,
-            text: text.replaceAll(' \u0000 ', ' […] '),
-          })),
-        }
-      : { lines: found.lines, proposals: found.proposals };
+    const { page, own_words } = note_page(found, result.remarks, result.pieces, time_zone);
+    const raw = { lines: found.lines, proposals: found.proposals };
     return {
       work,
       note,
       delays,
       points: result.points,
-      draft: { slug, page, own_words, raw, files: restricted ? [] : files, restricted },
+      draft: { slug, page, own_words, raw, files },
     };
   }
   /** A separate import can stop after reading and resume with the same lines. */
@@ -448,9 +425,8 @@ export class Learning {
       }
     }
     if (!draft) return this.#queue.done(work, this.#now, note ?? undefined);
-    const { slug, page, own_words, raw, files, restricted } = draft;
+    const { slug, page, own_words, raw, files } = draft;
     await this.#pages.write(slug, page);
-    if (restricted) await this.#pages.clear_original(slug);
     await this.#keep_original(slug, raw, files);
     this.#queue.file(work, this.#now, slug, own_words, points);
   }
@@ -495,11 +471,7 @@ export class Learning {
     const lines = (text: StageGuidanceText) => guidance_lines(text);
     if (!found || lines(found.before).join('\n') === lines(found.after).join('\n'))
       return this.#queue.done(work, this.#now);
-    const { definition, stage, before, after } = await cleaned(
-      found,
-      found.stage.label,
-      this.#ask.bind(this),
-    );
+    const { definition, stage, before, after } = found;
     const { date } = local_time(new Date(after.saved_at * 1000), time_zone);
     const slug = `sources/notes/${date}-guidance-${type_folder(worker_type)}-${stage_folder(stage_id)}-v${after.version}`;
     const { page, own_words } = edit_page({
