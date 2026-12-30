@@ -5,7 +5,27 @@ import SwiftUIWebWeb
 
 extension UIFont {
     static func preferredFont(forTextStyle style:TextStyle,compatibleWith traits:UITraitCollection)->UIFont {
-        preferredFont(forTextStyle:style)
+        let font=preferredFont(forTextStyle:style)
+        guard let size=traits.preferredContentSizeCategory?.size,size != .large else {return font}
+        // Standard categories change in point steps. Small captions stop
+        // shrinking at 11. Larger accessibility styles use the body ratio.
+        let points:CGFloat
+        switch size {
+        case .xSmall: points=14
+        case .small: points=15
+        case .medium: points=16
+        case .xLarge: points=19
+        case .xxLarge: points=21
+        case .xxxLarge: points=23
+        case .accessibility1: points=28
+        case .accessibility2: points=33
+        case .accessibility3: points=40
+        case .accessibility4: points=47
+        case .accessibility5: points=53
+        default:return font
+        }
+        let scaled=size.isAccessibilitySize ? font.pointSize*points/17 : max(11,font.pointSize+points-17)
+        return .systemFont(ofSize:scaled,weight:font.weight)
     }
 }
 final class UINavigationBarAppearance {

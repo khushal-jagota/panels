@@ -261,6 +261,11 @@ function refresh(){
   }
   header.querySelector('button').hidden=!(+nav.dataset.navigationDepth)
   header.classList.toggle('sheet-open',!!sheet)
+  const panel=sheet?.closest('.sheet-panel')
+  if(panel?.dataset.presentationDetentSelection?.startsWith('height(')){
+    panel.style.setProperty('--sheet-fill',sheet.dataset.presentationBackground||'var(--surface)')
+    header.style.setProperty('--sheet-title-y',Math.max(63,innerHeight-panel.offsetHeight-8)+26+'px')
+  }else header.style.removeProperty('--sheet-title-y')
   if(sheet){
     let h=header.querySelector('h2')
     if(!h){h=document.createElement('h2');header.append(h)}
@@ -277,7 +282,7 @@ function refresh(){
     }
   }
 }
-new MutationObserver(refresh).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-navigation-title','data-navigation-depth','data-lucide-fallback']})
+new MutationObserver(refresh).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-navigation-title','data-presentation-detent-selection','data-navigation-depth','data-lucide-fallback']})
 refresh()
 function displayDraft(input,payload){
   const at=payload.indexOf('\n')
@@ -549,7 +554,7 @@ components.define('ui-collection',()=>({
       for(const type of gestures)list.addEventListener(type,intend,{passive:true})
       const sync=()=>{
         if(!instance.live||!list.clientHeight)return
-        const sizes=[list.clientWidth,list.clientHeight]
+        const sizes=[list.clientWidth,list.clientHeight-parseFloat(getComputedStyle(list).paddingTop)]
         for(const row of content.querySelectorAll('[data-testid^="collection-item-"]')){
           sizes.push(+row.dataset.testid.slice(16),Math.ceil(row.getBoundingClientRect().height))
         }
@@ -575,7 +580,7 @@ components.define('ui-collection',()=>({
       const click=e=>{
         if(e.target.closest('input,textarea,button,iframe,a'))return
         const box=list.getBoundingClientRect()
-        emit('tap,'+(e.clientX-box.x)+','+(e.clientY-box.y))
+        emit('tap,'+(e.clientX-box.x)+','+(e.clientY-box.y-parseFloat(getComputedStyle(list).paddingTop)))
       }
       list.addEventListener('scroll',scroll,{passive:true})
       list.addEventListener('click',click)
@@ -874,3 +879,40 @@ components.define('outside-tap',()=>({
   },
   dispose(fn){document.removeEventListener('click',fn,true)}
 }))
+
+// Deliver size changes as an environment update, even on an open page.
+let requestedType='large'
+const typeClients=new Set()
+function typeNotice(){
+  const current=document.querySelector('[data-dynamic-type-size]:not([data-navigation-inactive=true] *)')?.dataset.dynamicTypeSize
+  const size=current||'large'
+  let warning=''
+  if(requestedType!=='large'&&requestedType!==current)warning='⚠ Text size did not reach this page'
+  else if(size!=='large')warning='⚠ Text size · Check fixed controls and wrapping on iPhone'
+  let output=document.getElementById('type-warning')
+  if(!warning){output?.remove();return}
+  if(!output){
+    output=document.createElement('output')
+    output.id='type-warning'
+    output.className='preview-gap'
+    document.body.append(output)
+  }
+  if(output.textContent!==warning)output.textContent=warning
+}
+components.define('type-control',()=>({
+  mount(host,root,emit){
+    typeClients.add(emit)
+    if(requestedType!=='large')requestAnimationFrame(()=>{if(typeClients.has(emit))emit(requestedType)})
+    return emit
+  },
+  update(){},dispose(emit){typeClients.delete(emit)}
+}))
+window.addEventListener('message',e=>{
+  if(e.origin!==location.origin||e.source!==parent)return
+  const size=e.data?.previewTextSize
+  if(!['small','large','xLarge','xxLarge','xxxLarge'].includes(size))return
+  requestedType=size
+  for(const send of typeClients)send(size)
+  setTimeout(typeNotice,350)
+})
+new MutationObserver(typeNotice).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-dynamic-type-size','data-navigation-depth']})

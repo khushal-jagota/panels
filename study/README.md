@@ -33,7 +33,7 @@ Open the preview.html path on the assigned private host. Changes to the app data
 
 ## Checks
 
-With the server running and the watcher stopped, use the same wrapper for each command. Run `node study/flows.cjs` for the main routes, `node study/touch.cjs` for touch scrolling, and `node study/stage.cjs` for formatted editing. Run `node study/bench.cjs` in a private session. It changes disposable source copies ten times and restores the baseline. It replaces the measurements in the sibling artifacts directory. The screenshot comparisons require the separate private Simulator captures and JSON. Do not publish those files. Supply fixtures and captures at the same size, date, locale and text scale.
+With the server running and the watcher stopped, use the same wrapper for each command. Run `node study/flows.cjs` for the main routes, `node study/touch.cjs` for touch scrolling, and `node study/stage.cjs` for formatted editing. Run `node study/bench.cjs ../artifacts/times-new.json` in a private session. It changes disposable source copies ten times and restores the baseline. Give it a new file name for each run. The screenshot comparisons require the separate private Simulator captures and JSON. Do not publish those files. Supply fixtures and captures at the same size, date, locale and text scale.
 
 ## Open components
 

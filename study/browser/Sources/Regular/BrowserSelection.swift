@@ -17,7 +17,11 @@ struct UIContentSizeCategory {
     init(_ size:DynamicTypeSize){self.size=size}
 }
 extension UIFontMetrics {
-    func scaledValue(for value:CGFloat,compatibleWith collection:UITraitCollection)->CGFloat{scaledValue(for:value)}
+    func scaledValue(for value:CGFloat,compatibleWith collection:UITraitCollection)->CGFloat{
+        let nominal=UIFont.preferredFont(forTextStyle:forTextStyle).pointSize
+        let actual=UIFont.preferredFont(forTextStyle:forTextStyle,compatibleWith:collection).pointSize
+        return value * actual / nominal
+    }
 }
 extension String {
     func size(withAttributes attrs:[NSAttributedString.Key:Any])->CGSize {
@@ -118,7 +122,15 @@ struct AttributeScopes {var uiKit:Bool{true}}
 extension NSAttributedString {
     enum Drawing {case usesLineFragmentOrigin,usesFontLeading}
     convenience init(_ part:AttributedString,including scope:KeyPath<AttributeScopes,Bool>) throws{
-        self.init(string:String(part.characters),attributes:part.runs.first?.link.map{[.link:$0]} ?? [:])
+        self.init(string:String(part.characters),attributes:[:])
+        var offset=0
+        for run in part.runs {
+            let count=String(part[run.range].characters).utf16.count
+            if let url=run.link {
+                for i in offset..<(offset+count) {styles[i][.link]=url}
+            }
+            offset+=count
+        }
     }
     func isEqual(to other:NSAttributedString)->Bool {self === other}
     func boundingRect(with limit:CGSize,options:Set<Drawing>,context:Any?)->CGRect {
@@ -157,8 +169,16 @@ extension UITextView {
         for ch in value.string {
             var part=AttributedString(String(ch))
             let style=value.styles[at]
-            if let url=style[.link] as? URL {part.link=url}
-            if let tint=style[.foregroundColor] as? UIColor,tint != color {part.foregroundColor=tint.value}
+            let url=style[.link] as? URL
+            if let url {part.link=url}
+            let attributes=url == nil ? [:] : linkTextAttributes
+            let tint=(attributes[.foregroundColor] ?? style[.foregroundColor]) as? UIColor
+            if let tint,tint != color || url != nil {part.foregroundColor=tint.value}
+            if let raw=(attributes[.underlineStyle] ?? style[.underlineStyle]) as? Int,raw != 0 {
+                let ink=(attributes[.underlineColor] ?? style[.underlineColor]) as? UIColor
+                part.underlineStyle=Text.LineStyle(color:(ink ?? tint ?? color).value)
+            }
+            if let spacing=style[.kern] as? CGFloat {part.kern=spacing}
             if let run=style[.font] as? UIFont,run.weight != face.weight || run.pointSize != face.pointSize {
                 part.font = .system(size:run.pointSize,weight:run.weight)
             }

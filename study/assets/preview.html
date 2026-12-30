@@ -18,6 +18,10 @@ iframe{position:absolute;inset:0;transform-origin:top left;transform:scale(var(-
 <p>Try Settings, send a reply in Review or open Design in Task types.</p>
 <p>The sample data stays in this tab.</p>
 <a href="preview.html">Start again</a>
+<p><label>Text size <select id="type-size">
+<option value="small">Small</option><option value="large" selected>Large (standard)</option>
+<option value="xLarge">XL</option><option value="xxLarge">XXL</option><option value="xxxLarge">XXXL</option>
+</select></label></p>
 <details><summary>What it cannot show</summary>
 <p>Notification permissions and alerts stay in memory. The iOS launch delegate, Siri contacts, contact images, the scanner, Quick Look, WebKit downloads and native pull-to-refresh need an iPhone. The browser does not open remote file pages. The memory setup card can group several rows as one.</p>
 <p>The outbox and cache use memory in this tab. The preview cannot check disk failures, recovery after a restart, or simultaneous writes. Keychain access, native image decoding, JPEG export, video tracks and video export are unavailable. The network monitor reports only the sample connection. Sockets, download progress and system notifications need the iPhone app. The browser has no native URL credential store or URL cache. This demo uses offline data.</p>
@@ -31,6 +35,11 @@ iframe{position:absolute;inset:0;transform-origin:top left;transform:scale(var(-
 <small>Built with <a href="https://github.com/Vitorsilveira31/SwiftUIWeb/tree/bd9bd8287b2597637bb01768f12466cdc3634d6c" rel="noreferrer">SwiftUIWeb</a> under the <a href="LICENSE">MPL 2.0</a>. See the <a href="THIRD_PARTY_NOTICES.md">notices</a> and <a href="Apache-2.0.txt">Apache license</a>. Icons use Lucide and our own paths.</small></details></aside>
 <div class="phone"><iframe title="Regular Staff app" src="/"></iframe></div></main>
 <script>
+const phone=document.querySelector('iframe')
+const control=document.getElementById('type-size')
+function sendSize(){phone.contentWindow.postMessage({previewTextSize:control.value},location.origin)}
+control.addEventListener('change',sendSize)
+phone.addEventListener('load',sendSize)
 function fitPhone(){
  const factor=Math.min(1,Math.max(1,innerHeight-36)/874)
  document.documentElement.style.setProperty('--zoom',factor)

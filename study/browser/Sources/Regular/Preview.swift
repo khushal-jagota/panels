@@ -1,4 +1,5 @@
 import WebKit
+import SwiftUIWebWeb
 import SwiftUI
 import SwiftUIWebBrowser
 
@@ -7,6 +8,7 @@ struct RegularPreview: BrowserApp {
     @State private var store = AppStore(baseURL:URL(string:"https://demo.example.org")!)
     @State private var notifications = NotificationController()
     @State private var routes = Routes()
+    @State private var previewSize:DynamicTypeSize = .large
     @State private var shelf = ConversationModelShelf()
     var body: some Scene {
         WindowGroup {
@@ -61,13 +63,14 @@ struct RegularPreview: BrowserApp {
                             } }
                         default: Unsupported(String(describing: route))
                         }
-                        }.id(route)
+                        }.id(route).dynamicTypeSize(previewSize)
                         // Reserve the toolbar position during asynchronous loads.
                         // Adding a leading sibling later remounts the destination.
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 Color.clear.frame(width: 0, height: 0).accessibilityIdentifier("toolbar-reservation")
-                                    .background { BrowserCopyMenu().frame(width:0,height:0) }
+                                    .background { BrowserCopyMenu().frame(width:0,height:0)
+                                        BrowserTypeControl { previewSize=$0 }.frame(width:0,height:0) }
                             }
                         }
                     }
@@ -102,4 +105,25 @@ struct Unsupported: View {
 private struct BrowserCopyMenu:View {
     @Bindable var clipboard:UIPasteboard = .general
     var body:some View {BrowserPasteboard(value:clipboard.request)}
+}
+
+private struct BrowserTypeControl:DOMViewRepresentable {
+    let select:(DynamicTypeSize)->Void
+    func makeDOMView(context:Context)->DOMView{
+        let d=DOMView(component:"type-control",state:"")
+        updateDOMView(d,context:context)
+        return d
+    }
+    func updateDOMView(_ d:DOMView,context:Context){
+        d.onMessage={ name in
+            switch name {
+            case "small": select(.small)
+            case "xLarge": select(.xLarge)
+            case "xxLarge": select(.xxLarge)
+            case "xxxLarge": select(.xxxLarge)
+            case "large": select(.large)
+            default: break
+            }
+        }
+    }
 }

@@ -97,9 +97,14 @@ extension UIAccessibility {
     enum Event {case screenChanged}
     static func post(notification:Event,argument:Any?){print("⚠ Native accessibility announcement unavailable in preview")}
 }
+private struct SizeLimit:ViewModifier {
+    @Environment(\.dynamicTypeSize) var current
+    let upper:DynamicTypeSize
+    func body(content:Content)->some View {content.dynamicTypeSize(min(current,upper))}
+}
 extension View {
     func dynamicTypeSize(_ range:PartialRangeThrough<DynamicTypeSize>)->some View {
-        dynamicTypeSize(min(DynamicTypeSize.large,range.upperBound))
+        modifier(SizeLimit(upper:range.upperBound))
     }
 }
 extension Int {static let normal=UIWindow.Level.normal}
