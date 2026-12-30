@@ -19,6 +19,14 @@ export const factory_droid_driver: AgentDriver<null> = {
       isolated_directory_name: 'droid',
       skills: { directory: '.factory/skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Factory Droid',
+      files: ['.factory/mcp.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      env_syntax: 'dollar_brace_strict',
+      strip_login_keys: ['oauth'],
+    },
     // The login is in `.factory/`. An added account keeps its key there too, not in the keychain.
     accounts: 'several',
     launcher_environment_names: ['PLAN_DROID_EXECUTABLE'],

@@ -64,6 +64,14 @@ export const opencode_driver: AgentDriver<null> = {
         XDG_CACHE_HOME: 'xdg-cache',
       },
     },
+    mcp_config: {
+      program_name: 'OpenCode',
+      files: ['opencode.json', 'opencode.jsonc'],
+      format: 'jsonc',
+      server_paths: ['mcp.servers', 'mcp'],
+      env_syntax: 'env_brace',
+      strip_login_keys: ['oauth'],
+    },
     // Below the data root, the login is in `opencode/opencode.db`, or in `opencode/auth.json` for OpenCode 1.
     accounts: 'several',
     launcher_environment_names: ['PLAN_OPENCODE_EXECUTABLE', 'OPENCODE_CONFIG'],
