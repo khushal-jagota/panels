@@ -172,5 +172,15 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]>.too
 #embedded-app-root .scroll-view .overlay-layer:has(>[data-layout-kind=background] [data-dom-view])>.shape-layer{pointer-events:none}
 #embedded-app-root>main.navigation-stack>.toolbar-item:has([data-testid=path-pop]){display:none!important}
 #embedded-app-root .section-row [data-control-kind=toggle] .rich-text-run{font-size:17px!important}
-#embedded-app-root .section-row>.padding-box:has(>.frame-box>.vstack .toggle-control){padding-block:12px!important}
-#embedded-app-root .scroll-view .hstack:has(>.text-area)>.frame-box:has(.symbol-icon){min-height:21px!important}
+#embedded-app-root .section-row>.padding-box:has(>.frame-box>.vstack>.toggle-switch){padding-block:12px!important}
+#embedded-app-root .scroll-view .hstack:has(>.text-area)>.frame-box:has(.symbol-icon)>.overlay-layer{min-width:12px!important;min-height:20px!important}
+/* A leading stack inside row padding gets the proposed width. */
+#embedded-app-root .section-row[data-align-x="0"]>.padding-box>.padding:has(>.vstack[data-layout-alignment=flex-start]){justify-self:stretch!important;width:100%!important;justify-items:start!important}
+#embedded-app-root .section-row>.padding-box:has(>.frame-box>.vstack>.layout-box>.button-borderless){padding-block:12px!important}
+#embedded-app-root .section-row .layout-box>.push-button.button-borderless{color:#4761a0!important;width:auto!important;min-height:24px!important}
+#embedded-app-root .section-row .picker-control:has(>.select-menu){display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;width:100%!important;font:17px var(--phone-font)!important;position:relative}
+#embedded-app-root .section-row .picker-label{font:inherit!important;color:var(--ink)!important}
+#embedded-app-root .section-row .picker-control>.select-menu{appearance:none!important;background:none!important;border:none!important;box-shadow:none!important;text-align:right;font:17px var(--phone-font)!important;color:#71695c!important;padding:0 22px 0 0!important;field-sizing:content;width:auto!important;max-width:70%}
+#embedded-app-root .picker-control:has(>.select-menu)::after{content:"";position:absolute;right:2px;pointer-events:none;width:10px;height:15px;background:#71695c;clip-path:polygon(0 28%,50% 0,100% 28%,88% 36%,50% 15%,12% 36%,0 28%,0 72%,12% 64%,50% 85%,88% 64%,100% 72%,50% 100%,0 72%)}
+#embedded-app-root .section-row>.padding-box>.padding:has(>.vstack[data-layout-alignment=flex-start])>.vstack{justify-self:start!important;width:100%!important}
+#embedded-app-root .section-row>.padding-box:has(>.padding>.vstack[data-layout-alignment=flex-start]){justify-items:stretch!important;grid-template-columns:1fr!important}

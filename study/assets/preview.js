@@ -74,6 +74,22 @@ document.body.append(header)
 function refresh(){
   const nav=document.querySelector('#embedded-app-root>main')
   if(!nav)return
+  // The numeric x scale puts the centers on the two grid endpoints.
+  // Reserve half a cell at both ends for uniformly spaced columns.
+  for(const chart of nav.querySelectorAll('svg:has([data-chart-mark=bar])')){
+    const grid=chart.querySelector('line[data-chart-axis-grid=y]')
+    const bars=[...chart.querySelectorAll('[data-chart-mark=bar] rect')]
+    if(!grid||!bars.length)continue
+    const a=+grid.getAttribute('x1'),b=+grid.getAttribute('x2')
+    const centers=bars.map(r=>+r.getAttribute('x')+r.width.baseVal.value/2)
+    if(b<=a||Math.abs(centers[0]-a)>.1||Math.abs(centers.at(-1)-b)>.1)continue
+    const cell=(b-a)/bars.length
+    bars.forEach((r,i)=>{
+      const w=r.width.baseVal.value,scale=Math.min(1,.75*cell/w)
+      const move='translateX('+(a+cell*(i+.5)-centers[i]*scale)+'px) scaleX('+scale+')'
+      if(r.dataset.position!==move||!r.style.transform){r.dataset.position=move;r.style.transform=move}
+    })
+  }
   const sheet=nav.querySelector('.sheet-panel main')
   const title=nav.dataset.navigationTitle||''
   const heading=header.querySelector('h1')
@@ -226,7 +242,7 @@ components.define('styled-editor',()=>({
      button[aria-pressed=true]{background:#e5eafd}
      button:disabled{opacity:.42}
      button:last-child{margin-left:auto;font-weight:600}
-     i{position:absolute;left:2px;width:18px;text-align:right;font-style:normal}`
+     i{display:inline-block;width:18px;text-align:left;font-style:normal}`
     const panel=document.createElement('section'),paint=document.createElement('pre'),input=document.createElement('textarea'),bar=document.createElement('nav')
     paint.setAttribute('aria-hidden','true')
     input.spellcheck=false
@@ -317,6 +333,9 @@ function renderText(model,state){
   input.style.height='auto'
   input.style.height=Math.max(input.scrollHeight,76)+'px'
   paint.replaceChildren()
+  // Keep markers inside the editor inset. Reserve the same first-line
+  // advance for the native selection and the painted text.
+  input.style.textIndent=markers.startsWith('0,')?'18px':'0'
   const signs=new Map(markers.split(';').filter(Boolean).map(s=>s.split(',')))
   for(const run of runs.split(';').filter(Boolean)){
     const [start,n,style]=run.split(',').map(Number)
@@ -340,3 +359,6 @@ function renderText(model,state){
     else if(i<4)b.disabled=flags[i]!=='1'
   }
 }
+new MutationObserver(records=>{
+  if(records.some(({target})=>target.matches('[data-chart-mark=bar] rect')))refresh()
+}).observe(document.body,{subtree:true,attributes:true,attributeFilter:['x','width','style']})
