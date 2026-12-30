@@ -58,8 +58,8 @@ export interface WaysToSignIn {
   end(row: AccountRow): Promise<boolean | null>;
   /** Whether `Disconnect` surely tries to end this login at the service. `others`: the other accounts. */
   can_end(row: AccountRow, others: readonly AccountRow[]): boolean;
-  /** Ends the login that a new sign-in replaced, if the new one surely stays alive. */
-  end_replaced(row: AccountRow): Promise<void>;
+  /** Ends a login that a newer sign-in replaced or outran, if the newer one surely stays alive. */
+  end_replaced(row: Pick<AccountRow, 'auth_type' | 'sealed_login'>): Promise<void>;
   /** Only for a login that the home itself must renew. */
   renew?(login: string): Promise<LoginRenewal>;
 }

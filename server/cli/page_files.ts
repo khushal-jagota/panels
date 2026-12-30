@@ -10,6 +10,7 @@ import { ARTIFACTS_DIRECTORY } from '../files/logic/ticket_folder.ts';
 import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
 import type { Invocation } from './contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
+import { upload_films } from './page_films.ts';
 import { pack_page } from './pack_page.ts';
 import { write_temporary_file } from './temporary_file.ts';
 
@@ -57,25 +58,38 @@ export async function packed_page(
   holder: Holder,
   file: string,
   missing: Set<string>,
+  filing?: { temporary: string; files: Record<string, string | null> },
 ): Promise<{ name: string; html: string } | null> {
   const local = local_file(holder, file);
   const address = address_of(holder, file, local);
   if (!address) return null;
   /** A file beside the page comes from this machine, because the home can have an older one. */
-  const read = async (needed: string): Promise<Buffer | null> => {
+  const beside_page = (needed: string) => {
     const beside = address.slice(0, address.lastIndexOf('/') + 1);
     if (local && needed.startsWith(beside)) {
       const names = needed.slice(beside.length).split('/').map(decodeURIComponent);
       const path = join(dirname(local), ...names);
-      if (existsSync(path)) return readFile(path);
+      if (existsSync(path)) return path;
     }
+    return null;
+  };
+  const read = async (needed: string) => {
+    const path = beside_page(needed);
+    if (path) return readFile(path);
     return read_served_file(inv, needed).catch(() => null);
   };
   const html = await (local ? readFile(local) : read(address));
   if (!html) return null;
   return {
     name: basename(local ?? decodeURIComponent(address)),
-    html: await pack_page(read, address, html.toString('utf8'), missing),
+    html: await pack_page(
+      read,
+      address,
+      html.toString('utf8'),
+      missing,
+      undefined,
+      filing && upload_films(inv, holder, filing.temporary, file, filing.files, beside_page),
+    ),
   };
 }
 
@@ -97,7 +111,7 @@ export async function send_page_files(
       const address = address_of(holder, file, local_file(holder, file));
       // The home has this copy already.
       if (address?.startsWith(prefix) && filed_reference(address.slice(prefix.length))) continue;
-      const packed = await packed_page(inv, holder, file, missing);
+      const packed = await packed_page(inv, holder, file, missing, { temporary, files });
       if (!packed) {
         files[file] = null;
         continue;

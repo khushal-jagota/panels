@@ -12,6 +12,7 @@ export type DriverPresentation = {
   machine_named?: boolean;
   account_name?: string;
   first_in_setup?: true;
+  worker_only?: true;
   installed_by_person?: { how: string; page: string };
   icon: DriverIconPresentation;
   accent_color: string;

@@ -23,7 +23,8 @@ import { change_references } from '../tickets/logic/proposal_parts/filing.ts';
 import type { Invocation } from './contracts.ts';
 import { send } from './http.ts';
 import { upload_message_files } from './message_attachments.ts';
-import { pack_page, read_page_file } from './pack_page.ts';
+import { upload_films } from './page_films.ts';
+import { pack_page, read_page_file, local_page_file } from './pack_page.ts';
 import { write_temporary_file } from './temporary_file.ts';
 
 /**
@@ -89,6 +90,10 @@ export async function send_proposal_files(
   const missing = new Set<string>();
   const read_page = (address: string) => read_page_file(inv, ticket_id, address);
   const temporary = await mkdtemp(join(inv.environment.TMPDIR || tmpdir(), 'panels-proposal-'));
+  const films = (page: string) =>
+    upload_films(inv, { kind: 'ticket', id: ticket_id }, temporary, page, files, (needed) =>
+      local_page_file(inv, ticket_id, needed),
+    );
   const send_file = async (path: string, file: string) => {
     [files[path]] = (await upload_message_files(
       inv,
@@ -105,7 +110,11 @@ export async function send_proposal_files(
     if (long) await send_bytes(LONG_TEXT, 'proposal.md', text);
     for (const [path, html] of written) {
       const address = `/files/tickets/${ticket_id}/${path}`;
-      await send_bytes(path, path, await pack_page(read_page, address, html, missing));
+      await send_bytes(
+        path,
+        path,
+        await pack_page(read_page, address, html, missing, undefined, films(path)),
+      );
     }
     for (const path of named) {
       const own = find_artifact(inv, ticket_id, path);
@@ -126,7 +135,16 @@ export async function send_proposal_files(
       await send_bytes(
         path,
         basename(own ?? address_names(address!).at(-1)!),
-        packs ? await pack_page(read_page, address, bytes.toString('utf8'), missing) : bytes,
+        packs
+          ? await pack_page(
+              read_page,
+              address,
+              bytes.toString('utf8'),
+              missing,
+              undefined,
+              films(path),
+            )
+          : bytes,
       );
     }
   } finally {

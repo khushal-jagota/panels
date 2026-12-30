@@ -45,7 +45,7 @@ export class Logins {
     this.runtime.permissions.redeem(permit);
     return { row, login };
   }
-  own_login(row: AccountRow): string | null {
+  own_login(row: Pick<AccountRow, 'sealed_login'>): string | null {
     return row.sealed_login && this.runtime.unseal(row.sealed_login);
   }
   /** Nothing waits between this and the use of the login, so the account cannot change there. */

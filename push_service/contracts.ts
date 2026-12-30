@@ -39,8 +39,8 @@ export interface Services {
   proof_key: string | undefined;
   send(request: AppleRequest): Promise<AppleAnswer>;
   health(): Promise<HealthState>;
-  /** False when one of these networks made too many pass requests in the last minute. */
-  permits(networks: Networks): Promise<boolean>;
+  /** False when one of these networks made too many of these requests in the last minute. */
+  permits(requests: 'all' | 'passes', networks: Networks): Promise<boolean>;
 }
 export interface Networks {
   near: string;

@@ -19,6 +19,7 @@ private struct ApprovalSheet: View {
     @State private var height: CGFloat?
     @Namespace private var parts
     @AccessibilityFocusState private var focusedRow: String?
+    @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -107,7 +108,7 @@ private struct ApprovalSheet: View {
             }
             if part == .reviewer || !stacked {
                 list(.reviewer, "Reviewer", from: Self.slide) {
-                    ForEach(ticket.holders(chosen: plannedReviewer), id: \.self) { person in
+                    ForEach(ticket.holders(chosen: plannedReviewer, drivers: store.pickerDrivers), id: \.self) { person in
                         listRow(name(person), row: person.id, selected: person == reviewer, face: .forReviewer(person)) { pick(reviewer: person) }
                             .accessibilityIdentifier("decision.holder.\(person.kind)")
                     }

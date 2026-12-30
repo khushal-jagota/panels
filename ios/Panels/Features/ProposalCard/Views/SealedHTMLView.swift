@@ -70,7 +70,8 @@ struct SealedHTMLView<Instead: View>: View {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 8) {
                     if let leftOut = frame.leftOut { LeftOutLine(leftOut: leftOut) }
-                    if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touchBegan) }
+                    if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touchBegan)
+                        .onAppear { frame.showPictures(at: 0) } }
                 }
                     .padding(.horizontal, 16)
                     .safeAreaInset(edge: .bottom) {
@@ -119,6 +120,12 @@ struct SealedHTMLView<Instead: View>: View {
         Group {
             if let web = frame.webView { SealedWebHost(web: web, holds: !inFull && !frame.isAsleep && isHere, wakes: frame.wakes, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touchBegan) }
             else { Color.clear }
+        }
+        .onGeometryChange(for: CGRect.self) { proxy in
+            let place = proxy.frame(in: .global)
+            return CGRect(x: 0, y: (place.minY / 64).rounded() * 64, width: 0, height: place.height)
+        } action: { place in
+            if !inFull { frame.showPictures(at: place.minY) }
         }
         .opacity(frame.isShown ? 1 : 0)
         .overlay { if !frame.isShown { LiveHTMLSkeleton().accessibilityElement().accessibilityLabel("Loading \(title)") } }

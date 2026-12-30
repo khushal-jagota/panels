@@ -4,6 +4,8 @@ A Ticket can run on the computers of the company that makes its agent, with the 
 
 The Ticket, its checkout and its files stay on the home or on the machine of the Ticket. Only the agent works in the cloud. The cloud opens no connection to the home. Each answer of the Worker can end with a list of requests. The machine runs them, and sends the results back as the next message.
 
+Both programs can only run Workers. For The Boss, a Manager or an agent Reviewer, choose another program. If a home has an earlier choice saved, it stays readable. Change that choice before starting the agent.
+
 ## Claude's cloud
 
 Choose **Claude's cloud** as the agent of a Ticket, or `"employee_backend": "claude_cloud"` in `staff ticket create`. It needs:
@@ -37,6 +39,7 @@ Choose **Codex Cloud** as the agent of a Ticket, or `"employee_backend": "codex_
 - Stop with Claude stops the effects and not the work. The open requests do not run, but Claude works until its turn ends. The next message waits for that.
 - An answer of Claude can take up to 3 minutes more to arrive in a turn of more than 10 minutes. After each 30 minutes, the chat shows the link to the session, and the program asks for the answer. It takes a late answer.
 - The Worker starts from the default branch of the project. If the Ticket has a starting branch, the Worker gets it first.
+- A new first part of a file replaces all old parts. Add each next part in order.
 - Files go as text, at most 200 KB for all results of one message. Pictures and other files do not go in or out.
 - The Worker can push with the link between the maker and GitHub. Regular Staff does not ask there, because it does not see that push.
 
@@ -58,6 +61,6 @@ The program never changes a scheduled task, so two Tickets cannot change the pro
 
 **A turn that changed nothing** gets one more message, `NOTHING_CHANGED` in `rules.ts`: a Worker can write its answer only in the chat, where no message goes out, or stop because it finds no `panels` program. The record keeps what the turn changed and that the message was made, so a restart does not send it two times.
 
-**Requests** come from one table, in `requests/table.ts`. The program splits the line itself and uses no shell. A `panels` command has the rights of its Ticket. Each write has an ID, so the home does it one time (see [Executor](executor.md)). A write has a result only after its receipt ended. Until then, the program asks the machine code again each 5 seconds, also after a restart. If the receipt is uncertain, the result is "not known". A Stop ends that wait and the running `panels` command. A request of a stopped turn, or of an earlier Stage, does not run. The next message tells the Worker what ran, what did not run, and what is not known.
+**Requests** come from one table, in `requests/table.ts`. The program splits the line itself and uses no shell. Start a command with `staff`, with `panels` or with the command itself. A command has the rights of its Ticket. Each write has an ID, so the home does it one time (see [Executor](executor.md)). A write has a result only after its receipt ended. Until then, the program asks the machine code again each 5 seconds, also after a restart. If the receipt is uncertain, the result is "not known". The program checks for Stop before each change. If a change has already gone out, the program reports its result. A Stop ends that wait and the running `panels` command. A request of a stopped turn, or of an earlier Stage, does not run. A proposal can still take its recap in the same reply when the Stage ends. The next message tells the Worker what ran, what did not run, and what is not known.
 
 **Code.** The Worker pushes a branch and asks for `code take BRANCH`. That moves the checkout forward and never merges. `code pull-request open` and `code pull-request merge` use `gh`. A merge takes one exact commit: the one of `--head COMMIT`, or else the one that the branch held just before. If the branch moved, nothing is merged, and the Worker reads which commit it holds now. The result names the merged commit. A merge into the default branch of the project is always refused: the Manager does it.
