@@ -1,5 +1,6 @@
 import { settingsHref } from "../settings/address";
-import { chooseInSidebar, phonePlace } from "../phone/travel.svelte";
+import { chooseInSidebar, phonePlace } from "../pageMove/travel.svelte";
+import { visit } from "../pageMove/visit";
 import type { SidebarCard } from "../sidebarCards";
 import type { UpdateStatus } from "./contracts";
 
@@ -32,7 +33,7 @@ export function agentProgramCard(status?: UpdateStatus): SidebarCard | null {
     press: () => {
       close();
       if (phonePlace.on) chooseInSidebar(programResults);
-      else window.location.hash = programResults;
+      else visit(programResults);
     },
   };
 }
