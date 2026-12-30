@@ -1,0 +1,116 @@
+import { tick } from "svelte";
+import { ARRIVAL_WAIT_MS, PAGES_KEPT, PLACE_WAIT_MS } from "../pageSwipe/config";
+import { copyPage, type PageCopy } from "../pageSwipe/pageCopies";
+import { viewAt } from "../pageSwipe/pageAddress";
+import { pageScroll, placeOf, setReturningPlace, type PagePlace } from "../pageSwipe/pagePlace.svelte";
+import { pageLoads } from "../pageSwipe/pageState";
+import { listenForUserScroll } from "../workspaceRailInteraction";
+
+type Saved = { hash: string; place: PagePlace; copy: PageCopy | null };
+const stores = new WeakMap<HTMLElement, Map<string | number, Saved>>();
+
+export function keptPages(page: HTMLElement, stands: (hash: string) => boolean) {
+  const pages = stores.get(page) ?? new Map<string | number, Saved>();
+  stores.set(page, pages);
+  return {
+    save(hash: string, entry?: number) {
+      const key = entry ?? viewAt(hash);
+      const copy = copyPage(page, entry !== undefined);
+      pages.delete(key);
+      pages.set(key, { hash, copy, place: placeOf(page) });
+      if (pages.size > PAGES_KEPT) pages.delete(pages.keys().next().value!);
+      return copy;
+    },
+    get(hash: string, entry?: number): Saved | null {
+      const key = viewAt(hash);
+      const saved = entry === undefined ? [...pages.values()].reverse().find(item => viewAt(item.hash) === key) : pages.get(entry);
+      if (!saved || entry !== undefined && saved.hash !== hash) return null;
+      if (saved.copy && !stands(hash)) saved.copy = null;
+      return saved;
+    },
+    forget(entry: number) { pages.delete(entry); },
+  };
+}
+
+/** A mounted target can replace a pending page position, never race it. */
+let stopPlacement: (() => void) | null = null;
+function place(root: HTMLElement, apply: () => boolean, finish: () => void) {
+  stopPlacement?.();
+  let frame = 0;
+  const stop = () => {
+    if (stopPlacement !== stop) return;
+    stopPlacement = null;
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    clearTimeout(deadline);
+    unlisten();
+    root.removeEventListener("pointerdown", stop);
+    finish();
+  };
+  stopPlacement = stop;
+  const check = () => {
+    frame = 0;
+    if (stopPlacement === stop && apply()) stop();
+  };
+  const observer = new MutationObserver(() => { frame ||= requestAnimationFrame(check); });
+  observer.observe(root, { subtree: true, childList: true, attributes: true,
+    attributeFilter: ["aria-busy", "data-page-body-waiting", "data-review-loaded", "data-conversation-dock-state"] });
+  const unlisten = listenForUserScroll(window, event => {
+    if (event.type === "wheel") {
+      const wheel = event as WheelEvent & { momentum?: boolean };
+      if (wheel.momentum || Math.abs(wheel.deltaY) <= Math.abs(wheel.deltaX)) return;
+    }
+    stop();
+  });
+  root.addEventListener("pointerdown", stop);
+  const deadline = setTimeout(stop, PLACE_WAIT_MS);
+  void tick().then(check);
+  return stop;
+}
+
+function restore(scroll: Element | null, top: number, loading: boolean): boolean {
+  if (!scroll) return !loading;
+  const most = scroll.scrollHeight - scroll.clientHeight;
+  if (!loading || most >= top) scroll.scrollTop = Math.min(most, top);
+  return !loading;
+}
+
+export function placeReview(root: HTMLElement, top: number) {
+  return place(root, () => {
+    const card = root.querySelector("[data-deck-scroll]");
+    return restore(card, top, !card || !!card.querySelector("[aria-busy='true'], [data-review-loaded='false']"));
+  }, () => {});
+}
+
+export function scrollToBlock(root: HTMLElement, id: string, done: () => void) {
+  return place(root, () => {
+    const block = root.querySelector(`[data-block-id="${CSS.escape(id)}"]`);
+    block?.scrollIntoView({ block: "start", behavior: "smooth" });
+    return !!block || !pageLoads(root);
+  }, done);
+}
+
+export function createArrival(page: HTMLElement, uncover: () => void) {
+  let stop: (() => void) | null = null;
+  let revision = 0;
+  function cancel() {
+    revision++;
+    stop?.();
+    stop = null;
+    setReturningPlace(null);
+  }
+  function start(target: PagePlace | null) {
+    cancel();
+    const mine = revision;
+    setReturningPlace(target);
+    const limit = setTimeout(uncover, ARRIVAL_WAIT_MS);
+    stop = place(page, () => restore(pageScroll(page), target?.scroll ?? 0, pageLoads(page)), () => {
+      clearTimeout(limit);
+      if (revision !== mine) return;
+      stop = null;
+      setReturningPlace(null);
+      uncover();
+    });
+  }
+  return { start, cancel, get pending() { return !!stop; } };
+}

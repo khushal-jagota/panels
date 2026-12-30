@@ -64,7 +64,8 @@
   import { retryLiveSocket } from "../lib/liveSocket";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
-  import { leaveReview, returnToReview, scrollBackTo, withKeptMessages, withoutMessages, type KeptMessages, type ReviewPass } from "../lib/review/returnPlace";
+  import { placeReview } from "../lib/pageMove/arrival";
+  import { leaveReview, returnToReview, withKeptMessages, withoutMessages, type KeptMessages, type ReviewPass } from "../lib/review/returnPlace";
   import { staffOf } from "../lib/reviewPage/facts";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
@@ -652,7 +653,7 @@
     if (viewKey === 'none') return;
     untrack(() => {
       stopReturn?.();
-      stopReturn = back?.place.scroll && lastView === null && viewKey === back.place.card?.key ? scrollBackTo(rootElement!, back.place.scroll) : null;
+      stopReturn = back?.place.scroll && lastView === null && viewKey === back.place.card?.key ? placeReview(rootElement!, back.place.scroll) : null;
       lastView = viewKey;
     });
   });
