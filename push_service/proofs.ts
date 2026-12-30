@@ -21,7 +21,7 @@ import { APP_TOPIC } from './topics.ts';
 import type { AppleAnswer, Services } from './contracts.ts';
 
 /** For all phones together. A question that Apple does not take counts here too. */
-const ALL_PROOFS_PER_DAY = 2_000;
+const ALL_PROOFS_PER_DAY = 10_000;
 const PROOFS_PER_DAY = 5;
 /** A phone that is offline gets it later. It never becomes too old. */
 const LIFETIME_SECONDS = 24 * 3600;

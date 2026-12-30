@@ -614,7 +614,7 @@ test('the daily limits hold for the phone and for the whole service, and a card 
   await leaving.put(1);
   const kinds: [string, number, (() => Promise<object>)[]][] = [
     ['all sends', 30_000, [() => fresh.send('alert', alert())]],
-    ['all proofs', 2_000, [() => ask_proof(secret())]],
+    ['all proofs', 10_000, [() => ask_proof(secret())]],
     ['all pass changes', 10_000, [() => fresh.put(revision++), () => phone().put(1)]],
   ];
   for (const [subject, most, requests] of kinds) {
@@ -1092,7 +1092,7 @@ test('the pass requests of a network count together, and only a proven phone has
   services = real;
   refused_requests = null;
 
-  // Requests of strangers store no pass, and they never stop a new phone.
+  // Requests of strangers store no pass, and they use up no limit of new passes.
   sqlite.prepare('INSERT INTO counts VALUES(?, ?, ?)').run('2027-01-10', 'new passes', 20_000);
   for (let i = 0; i < 60; i++) {
     expect(await phone().remove()).toEqual({ status: 200, code: 'deleted' });

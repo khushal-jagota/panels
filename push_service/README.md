@@ -81,7 +81,7 @@ The setting moves with the home. Test mode has no service unless an address is s
 | Requests for proofs and passes of one network address | About 20 a minute, and 100 for a wide IPv6 network | `wrangler.jsonc` |
 | Sends to known addresses | 30,000 a day | `ALL_SENDS_PER_DAY` in `sending.ts` |
 | New and renewed passes | 10,000 a day | `ALL_PASS_CHANGES` in `passes.ts` |
-| Proofs | 2,000 a day | `ALL_PROOFS_PER_DAY` in `proofs.ts` |
+| Proofs | 10,000 a day | `ALL_PROOFS_PER_DAY` in `proofs.ts` |
 | Size of a request | 4 KB. The largest correct one has 3,919 bytes. | `BODY_MAX_BYTES` in `common.ts` |
 | Processor time of one request | 50 ms | `wrangler.jsonc` |
 | Containers | One, of the size `lite` | `wrangler.jsonc` |
@@ -92,7 +92,7 @@ A day is a UTC day. When a daily total is reached, the answer is `unavailable` w
 npx wrangler@4.176.2 d1 execute regularstaff-push --remote --command "SELECT day, subject, total FROM counts WHERE subject LIKE 'all %'"
 ```
 
-The totals keep the database inside the 50 million rows that the plan includes in a month. We measured the rows written, with indexes: at most 6 for a send, 23 for a new or renewed pass, 4 for its delete and 5 for a proof. The daily job deletes later what they made. A pass is deleted only once, and a second delete writes nothing. With all totals reached on 31 days, this is about 21 million rows. Measure again when you change a total, a table or an index.
+The totals keep the database inside the 50 million rows that the plan includes in a month. We measured the rows written, with indexes: at most 6 for a send, 23 for a new or renewed pass, 4 for its delete and 5 for a proof. The daily job deletes later what they made. A pass is deleted only once, and a second delete writes nothing. With all totals reached on 31 days, this is about 23 million rows. Measure again when you change a total, a table or an index.
 
 A fault at a send or a proof writes at most two lines in the log, so the totals limit them too. Other faults of the front write about one line a minute for each running copy of the Worker.
 
