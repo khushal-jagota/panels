@@ -414,6 +414,11 @@
   };
   let shownOver: HTMLElement | null = null;
   let slotSizes: ResizeObserver | undefined;
+  $effect(() => {
+    if (!full) return;
+    window.addEventListener("page-swipe-rest", cover);
+    return () => window.removeEventListener("page-swipe-rest", cover);
+  });
   /** The page stays where it is in the document, because Safari loads a frame again when it moves.
    *  app.css hides what is around it. */
   function cover(): void {
