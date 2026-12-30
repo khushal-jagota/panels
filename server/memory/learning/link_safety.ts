@@ -17,8 +17,15 @@ const brotli_async = promisify(brotliDecompress);
 /** General client name only: sends no name, email, or project of the User. */
 export const GENERAL_USER_AGENT = 'Mozilla/5.0 (compatible; LinkReader/1.0)';
 export const DEFAULT_TIMEOUT_MS = 15_000;
-export const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
+/** Matches GBrain's standard file upload threshold (SIZE_THRESHOLD = 100 MB in files.ts). */
+export const DEFAULT_MAX_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_MAX_REDIRECTS = 5;
+
+function size_limit_reason(max_bytes: number): string {
+  const mb = max_bytes / (1024 * 1024);
+  const label = mb >= 1 ? `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB` : `${max_bytes} bytes`;
+  return `file over size limit (${label})`;
+}
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const INTERNAL_SUFFIXES = [
@@ -468,7 +475,7 @@ function request_once(
         const declared = Number(headers['content-length']);
         if (Number.isFinite(declared) && declared > options.max_bytes) {
           res.destroy();
-          finish({ ok: false, kind: 'too_large', reason: 'too large' });
+          finish({ ok: false, kind: 'too_large', reason: size_limit_reason(options.max_bytes) });
           return;
         }
         const chunks: Buffer[] = [];
@@ -477,7 +484,7 @@ function request_once(
           total += chunk.length;
           if (total > options.max_bytes) {
             res.destroy();
-            finish({ ok: false, kind: 'too_large', reason: 'too large' });
+            finish({ ok: false, kind: 'too_large', reason: size_limit_reason(options.max_bytes) });
             return;
           }
           chunks.push(chunk);
@@ -489,7 +496,11 @@ function request_once(
             options.max_bytes,
           ).then((body) => {
             if (body === null) {
-              finish({ ok: false, kind: 'too_large', reason: 'too large' });
+              finish({
+                ok: false,
+                kind: 'too_large',
+                reason: size_limit_reason(options.max_bytes),
+              });
             } else {
               finish({ ok: true, status, headers, body });
             }

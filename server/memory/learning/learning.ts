@@ -22,14 +22,14 @@ import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { Work } from './contracts.ts';
 import { read_proposal_files } from './files.ts';
 import {
-  enrich_point_with_links,
+  expand_point_with_links,
   fetch_link,
   upload_link_raw,
   with_user_link_context,
   type ConnectionLinkReader,
+  type EnrichedPoint,
   type LinkFetcher,
   type LinkFetchOutcome,
-  type RawLinkSource,
 } from './links.ts';
 import { general_slugs, GuidanceWriter, guidance_lines } from './guidance.ts';
 import {
@@ -670,30 +670,23 @@ export class Learning {
     const fetch_one = this.#fetch_one_link();
     const link_cache = new Map<string, LinkFetchOutcome>();
     const temp_root = new MemoryFolder(this.#options.db_path).temporary;
-    for (let start = 0; start < points.length;) {
-      const batch: string[] = [];
-      const enriched_points: string[] = [];
-      const raw_by_thing = new Map<number, { url: string; raw: RawLinkSource }[]>();
-      let size = 0;
-      while (start < points.length && batch.length < 10) {
-        const point = points[start]!;
-        const enriched = await enrich_point_with_links(point, fetch_one, link_cache);
-        if (batch.length && size + enriched.point.length > 100_000) break;
-        batch.push(point);
-        enriched_points.push(enriched.point);
-        if (enriched.raws.length && Number.isInteger(enriched.thing_n)) {
-          const list = raw_by_thing.get(enriched.thing_n) ?? [];
-          list.push(...enriched.raws);
-          raw_by_thing.set(enriched.thing_n, list);
-        }
-        size += enriched.point.length;
-        start++;
-      }
+    const store_file =
+      typeof this.#options.memory.store_file === 'function'
+        ? (path: string, slug: string) => this.#options.memory.store_file(path, slug)
+        : null;
+
+    const run_question = async (
+      entries: readonly { readonly original: string; readonly enriched: EnrichedPoint }[],
+    ): Promise<Set<string>> => {
       const saved = new Set<string>();
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
         uses_memory: true,
-        text: filing_instruction(note, enriched_points, projects),
+        text: filing_instruction(
+          note,
+          entries.map((e) => e.enriched.point),
+          projects,
+        ),
         use: async (name, input) => {
           const result = await this.#options.memory.use_for_learning(name, input);
           if (
@@ -713,12 +706,9 @@ export class Learning {
       });
       const decisions = json_answer(answer.text).things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
-      const store_file =
-        typeof this.#options.memory.store_file === 'function'
-          ? (path: string, slug: string) => this.#options.memory.store_file(path, slug)
-          : null;
-      for (const point of batch) {
-        const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
+      const failed = new Set<string>();
+      for (const { original, enriched } of entries) {
+        const n = enriched.thing_n;
         const matches = decisions.filter((one) => is_record(one) && one.thing === n);
         const decision = matches.length === 1 ? matches[0] : null;
         if (
@@ -733,15 +723,14 @@ export class Learning {
           decision.pages.length &&
           decision.pages.every((page: unknown) => typeof page === 'string' && saved.has(page))
         ) {
-          const raws = raw_by_thing.get(n);
-          if (store_file && raws?.length) {
+          if (store_file && enriched.raws.length) {
             const target_slugs = (decision.pages as string[]).filter(
               (s) => !!s.trim() && !s.startsWith('sources/notes/'),
             );
             for (const slug of target_slugs) {
               const exists = await this.#pages.current(slug).catch(() => null);
               if (!exists) continue;
-              for (const { url, raw } of raws) {
+              for (const { url, raw } of enriched.raws) {
                 await upload_link_raw(temp_root, store_file, slug, url, raw).catch(
                   (err: unknown) => {
                     if (err instanceof PlannerError && err.code === 'memory_not_ready') throw err;
@@ -753,7 +742,42 @@ export class Learning {
           }
           continue;
         }
-        remaining.push(point);
+        failed.add(original);
+      }
+      return failed;
+    };
+
+    for (let start = 0; start < points.length;) {
+      const batch: { original: string; enriched: EnrichedPoint }[] = [];
+      let size = 0;
+      let multi_parts: { original: string; parts: EnrichedPoint[] } | null = null;
+      while (start < points.length && batch.length < 10) {
+        const point = points[start]!;
+        const parts = await expand_point_with_links(point, fetch_one, link_cache);
+        if (parts.length > 1 || parts[0]?.own_question) {
+          if (batch.length) break;
+          multi_parts = { original: point, parts };
+          start++;
+          break;
+        }
+        const enriched = parts[0]!;
+        if (batch.length && size + enriched.point.length > 100_000) break;
+        batch.push({ original: point, enriched });
+        size += enriched.point.length;
+        start++;
+      }
+      if (multi_parts) {
+        let part_failed = false;
+        for (const part of multi_parts.parts) {
+          const failed = await run_question([{ original: multi_parts.original, enriched: part }]);
+          if (failed.size) part_failed = true;
+        }
+        if (part_failed) remaining.push(multi_parts.original);
+      } else {
+        const failed = await run_question(batch);
+        for (const item of batch) {
+          if (failed.has(item.original)) remaining.push(item.original);
+        }
       }
       if (start < points.length)
         this.#queue.filed(work, this.#now, words, [...remaining, ...points.slice(start)]);

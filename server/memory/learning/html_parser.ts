@@ -175,17 +175,35 @@ function parse_tag(src: string, start: number, collect_attrs: boolean): ParsedTa
   return { name, closing, self_closing, end: len, attrs };
 }
 
+function ascii_lower_code(code: number): number {
+  return code >= 65 && code <= 90 ? code + 32 : code;
+}
+
+/** Finds an ASCII lowercase `needle` in `src` starting at `start` without allocating a lowercased copy. */
+function index_of_ascii_ci(src: string, needle: string, start: number): number {
+  const nlen = needle.length;
+  const limit = src.length - nlen;
+  const first = needle.charCodeAt(0);
+  outer: for (let p = start; p <= limit; p++) {
+    if (ascii_lower_code(src.charCodeAt(p)) !== first) continue;
+    for (let k = 1; k < nlen; k++) {
+      if (ascii_lower_code(src.charCodeAt(p + k)) !== needle.charCodeAt(k)) continue outer;
+    }
+    return p;
+  }
+  return -1;
+}
+
 /** Finds the end of a raw-text tag (`</script` or `</style`), returning content slice and next cursor. */
 function read_raw_element(
   src: string,
-  lower: string,
   start: number,
   tag: string,
 ): { readonly content: string; readonly next: number } {
   const needle = `</${tag}`;
   let pos = start;
   for (;;) {
-    const found = lower.indexOf(needle, pos);
+    const found = index_of_ascii_ci(src, needle, pos);
     if (found < 0) return { content: '', next: src.length };
     const after = found + needle.length;
     if (after < src.length) {
@@ -227,7 +245,6 @@ const ATTR_TAGS = new Set(['meta', 'script', 'time']);
 
 /** Parses an HTML document in one linear pass (metadata, JSON-LD, article/main/body text). */
 export function parse_html_document(html: string): ParsedHtmlDocument {
-  const lower = html.toLowerCase();
   const len = html.length;
 
   const meta = new Map<string, string>();
@@ -286,7 +303,7 @@ export function parse_html_document(html: string): ParsedHtmlDocument {
     if (name_pos < len && html.charCodeAt(name_pos) === 47) name_pos++;
     let name_end = name_pos;
     while (name_end < len && is_tag_name_char(html.charCodeAt(name_end))) name_end++;
-    const quick_name = name_end > name_pos ? lower.slice(name_pos, name_end) : '';
+    const quick_name = name_end > name_pos ? html.slice(name_pos, name_end).toLowerCase() : '';
     const need_attrs = skip_depth === 0 && !in_title && ATTR_TAGS.has(quick_name);
 
     const tag = parse_tag(html, lt, need_attrs);
@@ -299,7 +316,7 @@ export function parse_html_document(html: string): ParsedHtmlDocument {
 
     // Raw text elements: script / style
     if (!tag.closing && !tag.self_closing && (tag.name === 'script' || tag.name === 'style')) {
-      const raw = read_raw_element(html, lower, i, tag.name);
+      const raw = read_raw_element(html, i, tag.name);
       i = raw.next;
       if (tag.name === 'script' && skip_depth === 0) {
         const type = (tag.attrs.get('type') ?? '').trim().toLowerCase();

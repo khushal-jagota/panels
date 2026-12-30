@@ -1750,15 +1750,16 @@ test('fetches User links before filing, keeps agent remarks, skips own origin, a
   ]);
 });
 
-test('counts fetched link text in the 100k batch budget and marks cut link text for the filing agent', async () => {
+test('sends long link text in sequential parts across questions without cutting', async () => {
   const filing_prompts: string[] = [];
+  const long_body = 'FIRST_PART_MARKER ' + 'Ad copy example. '.repeat(4500) + 'SECOND_PART_MARKER';
   const { database, learning, work_after } = learning_with(
     async (asked) => {
       if (asked.text.includes('You pull out the things')) {
         return {
           things: [
-            point('Read https://long.example.test/one'),
-            point('Read https://long.example.test/two'),
+            point('Read https://long.example.test/full-book'),
+            point('Read https://short.example.test/second'),
           ],
         };
       }
@@ -1777,14 +1778,12 @@ test('counts fetched link text in the 100k batch budget and marks cut link text 
         url,
         final_url: url,
         kind: 'article',
-        title: 'Long Article',
+        title: url.includes('full-book') ? 'Long Guide' : 'Short Guide',
         author: null,
         published: null,
         site: null,
         notice: null,
-        text: `${url} `.repeat(10_000),
-        original_characters: 90_000,
-        truncated: true,
+        text: url.includes('full-book') ? long_body : 'Short second article text.',
       }),
     },
   );
@@ -1793,19 +1792,22 @@ test('counts fetched link text in the 100k batch budget and marks cut link text 
     database,
     ticket({
       talk: [
-        { by: 'user', text: 'Read https://long.example.test/one' },
-        { by: 'user', text: 'Read https://long.example.test/two' },
+        { by: 'user', text: 'Read https://long.example.test/full-book' },
+        { by: 'user', text: 'Read https://short.example.test/second' },
       ],
     }),
   );
   await work_after();
   await learning.drain();
 
-  // Each enriched item is ~64k chars, so two items must split into two separate filing questions.
-  expect(filing_prompts).toHaveLength(2);
+  // Long guide splits into 2 sequential continuation questions, followed by the short second link.
+  expect(filing_prompts).toHaveLength(3);
+  expect(filing_prompts[0]).toContain('"part":1,"total":2');
+  expect(filing_prompts[0]).toContain('FIRST_PART_MARKER');
+  expect(filing_prompts[1]).toContain('"part":2,"total":2,"continuation":true');
+  expect(filing_prompts[1]).toContain('SECOND_PART_MARKER');
+  expect(filing_prompts[2]).toContain('Short second article text.');
   for (const prompt of filing_prompts) {
-    expect(prompt.length).toBeLessThan(105_000);
-    expect(prompt).toContain('"truncated":true');
-    expect(prompt).toContain('[Text cut at ');
+    expect(prompt.length).toBeLessThan(100_000);
   }
 });

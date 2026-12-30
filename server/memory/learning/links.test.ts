@@ -334,7 +334,7 @@ test('enforces timeout, size limit, and reports true failure reasons', async () 
   ).toEqual({
     status: 'fetch_failed',
     url: `http://site.example.test:${port}/huge`,
-    reason: 'too large',
+    reason: 'file over size limit (512 bytes)',
   });
 
   expect(await fetch_link(`http://site.example.test:${port}/paywall`, options)).toEqual({
@@ -769,6 +769,18 @@ test('parses a 10 MB page with unclosed tags quickly', () => {
   const start_cap = performance.now();
   expect(parse_caption_text(unclosed_captions)).toBe('');
   expect(performance.now() - start_cap).toBeLessThan(2000);
+
+  // Turkish capital I with dot (İ) expands to two code units under toLowerCase(); offsets must stay exact.
+  const turkish_html =
+    '<html><body>' +
+    `<p>${'İ'.repeat(40)} İstanbul</p>` +
+    '<script>var hidden = "ignore me";</script>' +
+    '<article><p>Text after script stays intact for İstanbul readers.</p></article>' +
+    '</body></html>';
+  const turkish = parse_html_document(turkish_html);
+  expect(turkish.article_text).toBe('Text after script stays intact for İstanbul readers.');
+  expect(turkish.body_text).toContain('Text after script stays intact');
+  expect(turkish.body_text).not.toContain('ignore me');
 });
 
 test('blocks action links via clean_text and is_action_url without opening them', async () => {
@@ -823,16 +835,16 @@ test('blocks action links via clean_text and is_action_url without opening them'
   expect(hits).toEqual(['/posts/how-to-confirm-ad-hooks']);
 });
 
-test('marks cut link text explicitly when fetched text exceeds the prompt cap', async () => {
+test('keeps full text of long links without cutting so filing receives all parts', async () => {
+  const full_text = 'Slideshow ad note. '.repeat(4500) + 'FINAL_SENTENCE_AT_END.';
   const { port, options } = await stand_in_server((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Slideshow ad note. '.repeat(4500));
+    res.end(full_text);
   });
   const res = await fetch_link(`http://long.example.test:${port}/big.txt`, options);
   expect(res.status).toBe('fetched');
   if (res.status === 'fetched') {
-    expect(res.truncated).toBe(true);
-    expect(res.original_characters).toBeGreaterThan(64_000);
-    expect(res.text).toContain('[Text cut at 64000 of ');
+    expect(res.text.length).toBeGreaterThan(80_000);
+    expect(res.text).toContain('FINAL_SENTENCE_AT_END.');
   }
 });
