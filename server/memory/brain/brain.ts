@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { PlannerError } from '../../core/contracts.ts';
@@ -26,6 +26,7 @@ import type {
 import type { MemoryFolder } from '../folder.ts';
 import { bring_pages } from './bring.ts';
 import { CLAIM_PAGE_TYPES, judge_claim, read_claims } from './claims.ts';
+import { with_installed_skills } from './installed_skills.ts';
 import { GBrainClient } from './client.ts';
 import {
   DATABASE_FILES_STOP_SECONDS,
@@ -201,29 +202,11 @@ export class Brain {
     if (!(await this.commands()).some((command) => command.name === name))
       throw new PlannerError('not_found', 'There is no such command');
     const answer = await agents_client.use(name, input, stopping.signal);
-    // GBrain's shared catalog need not publish the skills that ship with the program.
     if (
-      name === 'get_skill' &&
-      answer.is_error &&
-      answer.text.includes('skill_not_found') &&
-      this.#state?.applied_settings['mcp.publish_skills'] === 'true' &&
-      input &&
-      typeof input === 'object' &&
-      'name' in input &&
-      Object.keys(input).length === 1 &&
-      typeof input.name === 'string' &&
-      /^[a-zA-Z0-9_-]+$/.test(input.name)
-    ) {
-      try {
-        const text = await readFile(
-          join(this.#options.programs!.skills, input.name, 'SKILL.md'),
-          'utf8',
-        );
-        return { text, is_error: false, notices: [] };
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
-    }
+      (name === 'list_skills' || name === 'get_skill') &&
+      this.#state?.applied_settings['mcp.publish_skills'] === 'true'
+    )
+      return with_installed_skills(this.#options.programs!.skills, name, input, answer);
     return answer;
   }
   /** On every page. */

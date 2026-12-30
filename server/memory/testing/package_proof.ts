@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { createServer as create_http_server } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [app, work, packed_programs, claude] = [
   realpathSync(process.argv[2]!),
@@ -601,6 +601,29 @@ note(
     commands.some(({ name }: { name: string }) => name === 'search_by_image') &&
     (await use(m, 'list_skills', { schema_version: 2 })).text.includes('memory-care'),
   `${commands.length} commands`,
+);
+// A fresh home publishes only its starter catalog. Open each installed skill and file through a Worker.
+const installed = join(m.memory, 'programs', programs()[0]!, 'gbrain', 'skills');
+const catalog = JSON.parse((await use(m, 'list_skills', {})).text);
+const names = catalog.skills.map((skill: { name: string }) => skill.name);
+const missing_files: string[] = [];
+let opened = 0;
+for (const entry of readdirSync(installed, { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile()) continue;
+  const file = join(entry.parentPath, entry.name);
+  const path = relative(installed, file);
+  const skill = /^([^/]+)\/SKILL\.md$/.exec(path)?.[1];
+  const name = skill ?? 'skills/' + path;
+  const listed = skill ? names.includes(name) : catalog.installed_files.includes(name);
+  const result = await use(m, 'get_skill', { name });
+  if (!listed || result.is_error || result.text !== readFileSync(file, 'utf8'))
+    missing_files.push(path);
+  if (skill) opened++;
+}
+note(
+  'Each installed skill and supporting file opens unchanged',
+  opened > 0 && !missing_files.length && names.length === new Set(names).size,
+  { opened, missing_files },
 );
 /** All that the login of the agents can run in GBrain itself, with skills and advice on. */
 const in_gbrain = async (h: Home): Promise<string[]> => {

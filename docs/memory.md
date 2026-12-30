@@ -112,7 +112,6 @@ agent ── panels memory ──► server ──► GBrain server ──┐
 
 - The server starts three programs when the memory is on: Postgres, one GBrain server and GBrain's job worker. They listen on this machine only. A program that ends starts again. With the memory off, none of them runs.
 - Workers, Managers and The Boss share a GBrain connection for the User. It has read and write scopes, shared reads and writes to the default source. On upgrade GBrain renews existing grants without folder limits. The same commands work on personal pages, taste and source notes. Original conversations keep their access checks. Pages grant no permissions.
-- When the login offers `get_skill`, GBrain looks up the published revision first. If a plain name returns `skill_not_found` and skill sharing is on, Regular Staff reads that name from the installed GBrain skills. A request for a specific source or revision uses only the catalog. `list_skills` shows the published catalog.
 - **Save during chats** in Settings → Self-improving staff starts off. On selects GBrain’s `memory.auto_writeback salient`. Every agent program receives the same reminder to follow `get_memory_settings` and the shipped skills. A message marked chat only skips automatic saving. The switch is independent of page suggestions and learning after work. An agent can miss a signal. Recall before saving and update the existing page. GBrain skips eligible exact automatic duplicates, but explicit saves, simultaneous writes and paraphrases can repeat.
 - Use `staff memory use correct` for a stated rule. Report the receipt. An active rule can be searchable before the User approves it for standing context. For confirmation, the User opens a terminal on the memory host with that memory selected, runs the exact `gbrain rules approve <id>@<revision>` command in the receipt and types the displayed code. The browser dashboard and chat cannot approve a rule. `forget` withdraws a fact from active recall. History and backups can retain it.
 - Use `get_versions` and `revert_version` with the version ID to undo an edit. Use `delete_page` and `restore_page` to remove and recover pages. Add past work also tracks its queue, source files and subsequent edits across pages. GBrain has no single undo operation for that load.
@@ -225,6 +224,12 @@ Everything is in `data/memory`. The pages are in `pages`, the database is in `da
 - **Never open a copy on the machine where its home still runs.** The take-over removes the marks of the living home, which then refuses to save.
 
 ## What we change in GBrain's settings
+
+**Installed skills beside the shared catalog.** Regular Staff activates the shared catalog with `--shared-skills`. In GBrain 0.60.886.0, [both skill commands](https://github.com/garrytan/gbrain/blob/95ac71fc894dd18ce35a1fd6c1d9b020b140b111/src/core/ops/skills-catalog.ts#L60-L134) select that catalog before they check `mcp.skills_dir`. The folder setting cannot supply the files that GBrain normally installs beside an agent. The shared catalog stays in charge of published revisions.
+
+- When Memory skills is on and the login offers the commands, the ordinary `list_skills` adds installed skills missing from the shared list. A shared name appears once. Its published revision wins.
+- For a plain name missing from the catalog, `get_skill` returns the installed text unchanged. The list also gives the paths of installed supporting files. For example, use `get_skill` with `{"name":"skills/conventions/brain-first.md"}`. Only paths in the verified package are available.
+- Source and revision requests and version 2 of the catalog go directly to GBrain. Regular Staff does not publish installed files to the shared catalog.
 
 GBrain's list of claims in the night is off until the owner turns on "Suggest claims", and then reads only [some types of pages](#the-claims-of-the-night). Its reports about usage are off. It never updates itself. It keeps no archive of conversations. `server/memory/brain/brain.ts` holds the list.
 
