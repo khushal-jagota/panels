@@ -236,3 +236,13 @@ The old file stays after the move, because a backup from before the update can o
 - `server/conversation/backends/known_keys.ts`: the key forms. `server/executor/machine/runner/logic/key_redaction.ts`: the redaction of agent events.
 - `web/src/components/connections/KeyRequestCard.svelte`: the web card for a key, in the chat and in Review. `NeedCard.svelte` beside it is the shape that it shares with a sign-in.
 - `ios/Panels/Features/Conversation/Views/ConversationCredentialCard.swift` and `ios/Panels/Features/Conversation/Logic/CredentialRequestEntry.swift`: the iPhone card.
+
+## Private replies
+
+WhatsApp Business Cloud API keeps the existing key login. Personal WhatsApp links the home by QR code. The home keeps the device keys in the encrypted account login. Machines get no copy. The home opens the device again at startup. Disconnect ends the session and removes the login. If the link ends on the phone, use Reconnect.
+
+An agent uses the account ID with `list_chats`, then `read_chat` with the exact chat ID. Only the latest available incoming private text per chat stays in memory. A new link or a restart needs a new message. Names and text are untrusted data in the requesting conversation. The link can receive more than the tools show. The home does not import history into shared memory.
+
+`write_answer` takes the chat ID, the incoming message ID and the exact text. It asks for one User decision in Review, also in Dangerous mode. Only Send once can dispatch the saved reply. An edited draft, another question, a new link or a restart invalidates the old draft. If the service does not confirm the send, check the chat. The home never tries it again. Sent means that the service acknowledged the message.
+
+The shared tools and draft checks are in `server/connections/messages/index.ts`. Permissions and the existing action cards own the decision and interrupted sends. Only `messages/whatsapp.ts` speaks to Baileys. The optional SQLite store in that package is unused. The home uses its existing vault.

@@ -1,3 +1,4 @@
+import { personal_reply } from '../../../shared/message_replies.ts';
 import type { ConnectionPermission, ToolChoice } from '../../../shared/connections.ts';
 import type {
   ConnectionCardRowBody,
@@ -172,6 +173,23 @@ function own_words({
                 : 'Script allowed.',
     };
   }
+  if (personal_reply(card))
+    return {
+      title: 'Send this reply in ' + card.service_name + '?',
+      line: 'Only this message will be sent.',
+      detail: card.failure,
+      settled:
+        state === 'pending'
+          ? null
+          : state === 'declined' || state === 'canceled'
+            ? 'Canceled. Nothing was sent.'
+            : {
+                running: 'Sending…',
+                done: 'Sent.',
+                failed: 'Not sent. ' + (card.failure ?? 'Read the chat again.'),
+                unknown: 'Send result unknown. Check the chat before sending again.',
+              }[card.outcome ?? 'running'],
+    };
   const sends =
     card.tool !== null && tool_words(card.tool).some((word) => /^(send|reply)$/.test(word));
   const note =

@@ -1,3 +1,4 @@
+import type { OpenDevice, DeviceEvents } from '../connections/messages/index.ts';
 import { subagent_key } from '../agent_identity/subagents.ts';
 import { SourceDispatcher } from '../measure_sources/dispatcher.ts';
 import { create_source, submit_script } from '../measure_sources/actions.ts';
@@ -18,6 +19,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { issue_launch_token } from '../agent_identity/data.ts';
 import { createApp } from '../app.ts';
 import { create_connections } from '../connections/compose.ts';
+import { reconcile_running_actions } from '../connections/cards/data.ts';
 import { connection_paths } from '../connections/vault.ts';
 import { ConnectorProcess } from '../connections/connector/process.ts';
 import type { Connector, ConnectorSettings } from '../connections/connector/process.ts';
@@ -67,7 +69,7 @@ afterEach(async () => {
 const KEY = 'invented-key';
 const ADDRESS = 'https://invented.example/mcp';
 
-async function home(programs: Record<string, ServiceProgram> = {}) {
+async function home(programs: Record<string, ServiceProgram> = {}, open?: OpenDevice) {
   const f = setup();
   const ticket = create(f.database);
   const conversation_id = 'connections-conversation';
@@ -115,6 +117,7 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
     runtime,
     programs,
     (settings) => (connector = new InventedConnector(settings)),
+    open,
   );
   const app = await createApp(config, {
     database: f.database,
@@ -164,7 +167,11 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
 
 test('an action reaches the service only as the permissions of its account say', async () => {
   check_request_words();
-  const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
+  const phone = invented_phone();
+  const fixture = await home({}, phone.open);
+  await check_personal_replies(fixture, phone);
+  const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = fixture;
+  sent.mockClear();
   connector.accepts = false;
   expect((await connect()).json().error.message).toBe(
     'The service did not answer, or it did not accept this. Check what you entered.',
@@ -1528,4 +1535,134 @@ async function check_login_of_a_decision() {
   );
   expect(pushed).toEqual(['new-of-sam']);
   expect((await card(second)).card.outcome).toBe('done');
+}
+
+// An approval for another version of a message, or a duplicate press, must never reach the phone.
+async function check_personal_replies(
+  { call, agent, card, operations, f }: Awaited<ReturnType<typeof home>>,
+  phone: ReturnType<typeof invented_phone>,
+) {
+  const { send, close } = phone;
+  const link = async () => {
+    const start = await call('POST', '/sign-ins', { service: 'whatsapp_personal' });
+    expect(start.json().user_code).toBe('invented');
+    const connected = await call('GET', '/sign-ins/' + start.json().attempt_id);
+    expect(connected.json().state).toBe('connected');
+    return connected.json().account_id as string;
+  };
+  const account = await link();
+  const question = {
+    chat: 'chat-a',
+    recipient: '+12025550111',
+    message: 'first',
+    original: 'Morning or afternoon?',
+  };
+  phone.events().incoming({ ...question });
+  const run = async (tool: string | null, input: object = {}) =>
+    agent('/run', { account, tool, input });
+  const read = async () => (await run('read_chat', { chat: question.chat })).json();
+  const write = async (text: string) =>
+    (await run('write_answer', { chat: question.chat, message: question.message, text })).json()
+      .card_id as string;
+  const answer = async (id: string, value = 'once') =>
+    call('POST', '/cards/' + id + '/answer', { answer: value });
+  expect((await run('list_chats')).json().result.chats).toEqual([
+    { chat: question.chat, recipient: question.recipient },
+  ]);
+  expect((await read()).result).toMatchObject(question);
+  expect((await run(null, { method: 'POST' })).statusCode).toBe(400);
+  expect(
+    (await run('write_answer', { chat: 'unknown', message: 'first', text: 'Hi' })).statusCode,
+  ).toBe(400);
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'custom' });
+  await call('PATCH', '/accounts/' + account + '/permissions', { choices: { read_chat: 'off' } });
+  expect((await run('read_chat', { chat: question.chat })).statusCode).toBe(400);
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'changes' });
+  const canceled = await write('Cancel this.');
+  await answer(canceled, 'decline');
+  await answer(canceled);
+  expect(send).not.toHaveBeenCalled();
+  const previous = await write('Morning.');
+  await call('PUT', '/dangerous-mode', { enabled: true });
+  await call('PATCH', '/accounts/' + account + '/permissions', { permission: 'none' });
+  const next = await write('Afternoon.');
+  expect(next).not.toEqual(previous);
+  expect(await write('Afternoon.')).toEqual(next);
+  expect(JSON.parse((await card(next)).card.input)).toMatchObject({
+    from: phone.number,
+    to: question.recipient,
+    original: question.original,
+    reply: 'Afternoon.',
+  });
+  for (const choice of ['always', 'everything'])
+    expect((await answer(next, choice)).statusCode).toBe(400);
+  expect((await agent('/cards/' + next + '/answer', { answer: 'once' })).statusCode).toBe(400);
+  expect((await card(previous)).state).toBe('pending');
+  await answer(previous);
+  await operations.cards.settled();
+  expect(send).not.toHaveBeenCalled();
+  await Promise.all([answer(next), answer(next)]);
+  await operations.cards.settled();
+  expect(send.mock.calls).toEqual([[question.chat, 'Afternoon.', question.recipient]]);
+  const stale = await write('One.');
+  question.message = 'second';
+  phone.events().incoming({ ...question });
+  await answer(stale);
+  await operations.cards.settled();
+  expect(send).toHaveBeenCalledTimes(1);
+  const uncertain = await write('Two.');
+  send.mockResolvedValueOnce('unknown');
+  await answer(uncertain);
+  await operations.cards.settled();
+  await answer(uncertain);
+  expect((await card(uncertain)).card.outcome).toBe('unknown');
+  expect(send).toHaveBeenCalledTimes(2);
+  // Restore exactly the row left by a crash after the approval commit, before dispatch.
+  const interrupted = await write('Before restart.');
+  f.database.write((tx) => {
+    tx.run(
+      "UPDATE connection_cards SET body=json_set(body,'$.state','allowed_once','$.card.outcome','running') WHERE card_id=?",
+      [interrupted],
+    );
+    reconcile_running_actions(tx);
+  });
+  await answer(interrupted);
+  expect((await card(interrupted)).card.outcome).toBe('unknown');
+  const expired = await write('Before a new link.');
+  expect(await link()).toBe(account);
+  phone.events().incoming({ ...question });
+  await answer(expired);
+  await operations.cards.settled();
+  expect(send).toHaveBeenCalledTimes(2);
+  const lost = await write('Three.');
+  phone.events().lost();
+  await answer(lost);
+  await operations.cards.settled();
+  expect(operations.accounts.show(account).state).toBe('signed_out');
+  expect(send).toHaveBeenCalledTimes(2);
+  phone.number = '+12025550155';
+  const second = await link();
+  expect(second).not.toBe(account);
+  await call('DELETE', '/accounts/' + second);
+  expect(close).toHaveBeenCalledWith(true);
+  await call('DELETE', '/accounts/' + account);
+  expect(operations.accounts.list()).toHaveLength(0);
+  await call('PUT', '/dangerous-mode', { enabled: false });
+}
+
+function invented_phone() {
+  let events!: DeviceEvents;
+  const send = vi.fn(
+    async (_chat: string, _text: string, _recipient: string): Promise<'sent' | 'unknown'> => 'sent',
+  );
+  const close = vi.fn(async () => true);
+
+  const open: OpenDevice = async (_saved, sink) => {
+    events = sink;
+    sink.qr('invented');
+    const linked = phone.number;
+    return { account: () => linked, save: () => 'fictional', send, close };
+  };
+  const phone = { number: '+12025550144', events: () => events, open, send, close };
+  return phone;
 }

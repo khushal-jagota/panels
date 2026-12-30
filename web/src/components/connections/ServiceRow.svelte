@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { message_service } from "../../../../server/shared/message_replies";
   import type { ConnectionAccount } from "../../../../server/shared/connections";
   import { connectService, PERMISSION_LABEL, signInAgain } from "../../lib/connections/connect";
   import Button from "../Button.svelte";
@@ -10,6 +11,7 @@
   /* One connected service. With two or more accounts, each account is a row of its own inside. */
   let { accounts, flash = false }: { accounts: readonly ConnectionAccount[]; flash?: boolean } = $props();
   const first = $derived(accounts[0]!);
+  const lost = $derived(message_service(first.service) ? { state: "Link lost", action: "Reconnect" } : {});
   const many = $derived(accounts.length > 1);
   const stopped = $derived(accounts.find(account => account.state === "signed_out"));
   const added = $derived(first.service.startsWith("mcp:"));
@@ -21,12 +23,12 @@
 <div class="service">
   <ExpandingRow rowId={first.service} name={first.service_name} meta={many ? `${accounts.length} accounts` : stopped ? "" : first.name ?? ""} {flash}>
     {#snippet icon()}<ServiceIcon service={first.service} name={first.service_name} />{/snippet}
-    {#snippet end()}{#if stopped}<span class="service-key" class:many><StoppedRowKey name={first.service_name} onclick={() => signInAgain(stopped)} /></span>{/if}{/snippet}
+    {#snippet end()}{#if stopped}<span class="service-key" class:many><StoppedRowKey {...lost} name={first.service_name} onclick={() => signInAgain(stopped)} /></span>{/if}{/snippet}
     {#if many}
       <div class="accounts">
         {#each accounts as account (account.account_id)}
           <ExpandingRow inside rowId={account.account_id} name={accountName(account)} meta={account.state === "signed_out" ? "" : PERMISSION_LABEL[account.permission]}>
-            {#snippet end()}{#if account.state === "signed_out"}<StoppedRowKey name={accountName(account)} onclick={() => signInAgain(account)} />{/if}{/snippet}
+            {#snippet end()}{#if account.state === "signed_out"}<StoppedRowKey {...lost} name={accountName(account)} onclick={() => signInAgain(account)} />{/if}{/snippet}
             <AccountPermissions {account} />
           </ExpandingRow>
         {/each}

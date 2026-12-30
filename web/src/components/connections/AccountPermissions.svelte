@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { message_service } from "../../../../server/shared/message_replies";
   import type { ConnectionAccount, ConnectionPermission } from "../../../../server/shared/connections";
   import { changePermissions, disconnect, disconnectQuestion, PERMISSION_LABEL } from "../../lib/connections/connect";
   import { sayLoginNotEnded } from "../../lib/connections/loginNotEnded";
@@ -13,6 +14,7 @@
   import ToolChoices from "./ToolChoices.svelte";
 
   let { account, start }: { account: ConnectionAccount; /** Stands across from Disconnect. */ start?: Snippet } = $props();
+  const personal = $derived(message_service(account.service));
   const CHOICES: ReadonlyArray<{ value: ConnectionPermission; tip: string }> = [
     { value: "none", tip: "Agents use every tool without asking" },
     { value: "changes", tip: "Reading runs. Changes and deletes ask." },
@@ -54,12 +56,13 @@
   <span class="thumb" style:transform={`translateX(${at * 100}%)`}></span>
   {#each CHOICES as choice (choice.value)}
     <button type="button" role="radio" class="permission-choice" aria-checked={choice.value === shown} tabindex={choice.value === shown ? 0 : -1}
-      title={choice.tip} onclick={() => void choose(choice.value)}>{PERMISSION_LABEL[choice.value]}</button>
+      title={personal && choice.value === "none" ? "Read chats without asking" : choice.tip} onclick={() => void choose(choice.value)}>{personal && choice.value === "none" ? "Allow reads" : PERMISSION_LABEL[choice.value]}</button>
   {/each}
 </div>
 <Fold open={shown === "custom"}><ToolChoices {account} /></Fold>
 <Fold open={account.scripts.length > 0}><ApprovedScripts {account} /></Fold>
-{#if $selfImprovingStaffIsShown}<LearnFromAccount {account} />{/if}
+{#if personal}<p class="always">Only you can send a reply. Each message needs your approval, even in Dangerous mode.</p>{/if}
+{#if !personal && $selfImprovingStaffIsShown}<LearnFromAccount {account} />{/if}
 {#if error}<p class="permission-error" role="alert">{error}</p>{/if}
 <div class="permission-foot">
   <span>{@render start?.()}</span>
@@ -67,6 +70,7 @@
 </div>
 
 <style>
+  .always { color:var(--tone-secondary); font-size:var(--type-small); margin:var(--space-3) 0; }
   .permission { position:relative; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); padding:3px; border-radius:10px; background:var(--surface-recessed); }
   .thumb { position:absolute; top:3px; bottom:3px; left:3px; width:calc((100% - 6px) / 3); border-radius:var(--radius-md); background:var(--popover-choice-fill); box-shadow:var(--popover-choice-shadow); transition:transform var(--motion-slow) var(--motion-ease); }
   .permission-choice { position:relative; min-width:0; height:28px; padding:0 var(--space-1); border:0; border-radius:var(--radius-md); background:none; color:var(--tone-secondary); font-family:var(--font-ui); font-size:var(--type-small); cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:color var(--motion-base) var(--motion-ease); }

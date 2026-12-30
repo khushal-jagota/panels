@@ -1,4 +1,5 @@
 /** The accounts of connected services: connect, sign in, renew, check and disconnect. */
+import { message_service } from '../../shared/message_replies.ts';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { EventMutation } from '../../conversation/record/contracts.ts';
@@ -217,6 +218,7 @@ export class Accounts {
 
   /** The ways to connect that a service takes, with the fields of each. */
   async ways(service: string): Promise<ConnectorAuth[]> {
+    if (message_service(service)) return [];
     return this.runtime.ways(service).offered(await this.runtime.client.setup(service));
   }
   async start_sign_in(
@@ -467,6 +469,7 @@ export class Accounts {
       if (script) permissions.approve_built_in(tx, created.account_id, script, 'everything');
       return { row: created, replaced: null };
     });
+    this.runtime.ways(service).connected?.(row);
     if (replaced) {
       if (replaced.connector_id) await this.forget_login(replaced.connector_id);
       if (this.runtime.logins.own_login(replaced) !== own_login)
@@ -568,8 +571,11 @@ export class Accounts {
   async check(restored = false): Promise<void> {
     const { database, client, now } = this.runtime;
     const [own, others] = [[] as AccountRow[], [] as AccountRow[]];
-    for (const row of database.read(data.list_accounts))
-      (this.runtime.home_only(row.service) ? own : others).push(row);
+    for (const row of database.read(data.list_accounts)) {
+      if (message_service(row.service)) {
+        if (row.state === 'active') await this.runtime.logins.check(row);
+      } else (this.runtime.home_only(row.service) ? own : others).push(row);
+    }
     await Promise.all(own.map((row) => this.check_own(row)));
     if (!restored && others.length === 0) return;
     const named = new Set(database.read(data.list_accounts).map((row) => row.connector_id));
@@ -579,7 +585,12 @@ export class Accounts {
     const rows = database.read((sql) =>
       data
         .list_accounts(sql)
-        .filter((row) => row.state === 'active' && !this.runtime.home_only(row.service)),
+        .filter(
+          (row) =>
+            row.state === 'active' &&
+            !message_service(row.service) &&
+            !this.runtime.home_only(row.service),
+        ),
     );
     for (const row of rows) {
       const login = row.connector_id ? logins.get(row.connector_id) : undefined;
