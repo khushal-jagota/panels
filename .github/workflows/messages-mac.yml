@@ -21,5 +21,7 @@ jobs:
           node-version-file: .node-version
           architecture: arm64
       - run: npm ci --prefix server --omit=dev
+      - name: Report the hosted Mac protection status
+        run: /usr/bin/csrutil status
       - name: Verify the two app identities and check access without asking
         run: node server/executor/imessage/testing/proof.ts

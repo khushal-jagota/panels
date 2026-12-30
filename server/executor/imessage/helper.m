@@ -109,10 +109,10 @@ static NSDictionary *deliver(NSDictionary *request, NSData *bytes) {
     }
 }
 
-// A signed-out installation can have no database. Check the protected
-// Messages directory itself without listing it or reading any file.
-static NSDictionary *preflight(NSString *base) {
-    int fd = open(base.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+// Opening the parent directory does not prove access to the database.
+// Close the descriptor without reading. A missing file proves nothing.
+static NSDictionary *preflight(NSString *database) {
+    int fd = open(database.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     int status = errno;
     if (fd >= 0) close(fd);
     NSString *disk = fd >= 0 ? @"allowed" : (status == EPERM ? @"not allowed yet" : @"unknown");
@@ -130,11 +130,12 @@ static NSDictionary *preflight(NSString *base) {
 static NSDictionary *handle(NSDictionary *request, NSData *bytes, NSData **output) {
     NSString *action = request[@"action"];
     NSString *base = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Messages"];
-    if ([action isEqual:@"preflight"]) return preflight(base);
+    NSString *database = [base stringByAppendingPathComponent:@"chat.db"];
+    if ([action isEqual:@"preflight"]) return preflight(database);
     BOOL setup = [@[@"disk",@"contacts",@"automation",@"status"] containsObject:action];
     sqlite3 *db = NULL;
     @try {
-        if (sqlite3_open_v2([base stringByAppendingPathComponent:@"chat.db"].fileSystemRepresentation,&db,SQLITE_OPEN_READONLY,NULL) != SQLITE_OK ||
+        if (sqlite3_open_v2(database.fileSystemRepresentation,&db,SQLITE_OPEN_READONLY,NULL) != SQLITE_OK ||
             !rows(db,@"SELECT ROWID FROM chat LIMIT 1",@[])) {
             if ([action isEqual:@"disk"]) {
                 [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[NSBundle.mainBundle.bundleURL]];
