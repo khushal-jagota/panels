@@ -345,7 +345,7 @@ test('a note has only the words of the User, and work that failed is done later'
   });
   const { database, pages, originals, asked, work_after, state, answer_next } = learning_with(
     ({ size, text }) => {
-      if (size === 'middle') return agent_works ? 'DONE' : 'I could not write a file.';
+      if (size !== 'small') return agent_works ? 'DONE' : 'I could not write a file.';
       const item = (words?: string) => ({ what: 'They agree', words, cause: 'worker' });
       const liked = [
         ...[item('I do not agree.'), item('Always add tables.'), item('Say what to do.')],

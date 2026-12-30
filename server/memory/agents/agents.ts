@@ -38,9 +38,9 @@ export interface MemoryAgentsOptions {
   readonly question_folder: string;
   readonly tools: MemoryTools;
 }
-/** One piece of work for the small or the middle model. */
+/** One piece of work for a memory model. */
 export interface AgentWork {
-  readonly size: 'small' | 'middle';
+  readonly size: 'small' | 'middle' | 'large';
   readonly text: string;
   /** The agent then has the tools in `tools.ts`: the commands of GBrain and its skills. */
   readonly uses_memory: boolean;
@@ -184,9 +184,20 @@ export class MemoryAgents {
   }
   /** Starts one agent, waits for its last words and ends it. */
   async #run(choices: ModelChoices, work: AgentWork): Promise<AgentAnswer> {
-    const newest = work.size === 'small' ? 'newest_small_model' : 'newest_middle_model';
-    const found = await this.#find(choices[work.size], newest);
-    if (!found?.model_id) throw new AgentAnswerRefused('failed', 'The model is not there');
+    const large = work.size === 'large';
+    const chosen = large ? (choices.deep ?? choices.middle) : choices[work.size];
+    const newest =
+      work.size === 'small'
+        ? 'newest_small_model'
+        : large && choices.deep
+          ? 'newest_deep_model'
+          : 'newest_middle_model';
+    const found = await this.#find(chosen, newest);
+    const model =
+      large && !choices.deep
+        ? (found?.option.newest_deep_model ?? found?.model_id)
+        : found?.model_id;
+    if (!found || !model) throw new AgentAnswerRefused('failed', 'The model is not there');
     const { question_folder: folder } = this.#options;
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const host = await this.#options.machine();
@@ -195,7 +206,7 @@ export class MemoryAgents {
       work.media && skills
         ? (await readFile(join(skills, 'media-ingest/SKILL.md'), 'utf8')) + '\n\n' + work.text
         : work.text;
-    const question = { model: found.model_id, text, folder, signal: work.signal };
+    const question = { model, text, folder, signal: work.signal };
     if (!work.uses_memory) return ask_agent(host, found.option.backend_key, question);
     const answers = await this.#open();
     const session = answers.session(

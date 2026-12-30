@@ -118,6 +118,17 @@ test('the newest model is found by its version, and each of two agents answers f
   ]);
 
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
+  for (const available of [true, false]) {
+    const route = agents(folder, {
+      first: { models: ['large-1', ...(available ? ['deep-1', 'deep-2'] : [])], answers: true },
+    });
+    await route.memory.run(
+      { small: null, middle: { backend_key: key('first'), model_id: 'large-1' } },
+      { size: 'large', uses_memory: false, text: 'Synthesize.', signal: AbortSignal.timeout(5000) },
+    );
+    expect(route.asked).toEqual([['first', available ? 'deep-2' : 'large-1']]);
+    await route.memory.stop();
+  }
   const { memory, asked } = agents(folder, {
     first: { models: ['shared-1', 'silent-1'], answers: ['shared-1'] },
     second: { models: ['shared-1'], signed_out: true },
@@ -163,6 +174,20 @@ test('the newest model is found by its version, and each of two agents answers f
       deep: { backend_key: key('fifth'), model_id: 'deep-4' },
       subagent: { backend_key: key('fourth'), model_id: 'tiny-4' },
     });
+    await memory.run(
+      {
+        small: null,
+        middle: { backend_key: key('fourth'), model_id: 'tiny-4' },
+        deep: { backend_key: key('fifth'), model_id: 'deep-4' },
+      },
+      {
+        size: 'large',
+        uses_memory: false,
+        text: 'Write the page.',
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    expect(asked.at(-1)).toEqual(['fifth', 'deep-4']);
     expect(custom.models).toMatchObject({ deep: { name: 'deep-4' }, subagent: { name: 'tiny-4' } });
     expect((await ask('tiny-5')).body.choices[0].message.content).toBe('from fifth');
     expect((await ask('tiny-4')).body.choices[0].message.content).toBe('from fourth');
@@ -282,7 +307,9 @@ test('an agent that works in the memory has only the commands and the skills', a
         },
       }),
     ).toEqual(ok('@fern fern@example.org https://example.org/@fern'));
-    expect(await call('read_skill', { path: 'skills/ingest/SKILL.md' })).toEqual(ok('How to file.'));
+    expect(await call('read_skill', { path: 'skills/ingest/SKILL.md' })).toEqual(
+      ok('How to file.'),
+    );
     expect(await call('read_skill', { path: 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' })).toMatchObject(
       ok(expect.stringContaining('Compiled Truth + Timeline')),
     );
@@ -312,7 +339,9 @@ test('an agent that works in the memory has only the commands and the skills', a
     cut.destroy();
     const [answer] = (await once(await send('words', 5), 'data')) as [Buffer];
     expect(answer.toString()).toContain(' 500 ');
-    expect(await call('read_skill', { path: 'skills/ingest/SKILL.md' })).toEqual(ok('How to file.'));
+    expect(await call('read_skill', { path: 'skills/ingest/SKILL.md' })).toEqual(
+      ok('How to file.'),
+    );
     finish.resolve();
     await Promise.all([running, ...batch]);
     expect(peak).toBe(4);
