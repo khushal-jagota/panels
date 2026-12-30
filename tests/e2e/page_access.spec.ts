@@ -202,7 +202,7 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
     const questions: string[] = [];
     page.on('request', (request) => { if (request.url().endsWith('/paper.pdf')) questions.push(request.method()); });
     await page.goto(`${server.base}/#/preview?source=manager&manager=${id}&path=artifacts%2Fpaper.pdf`);
-    await expect(page.getByRole('link', { name: 'Download paper.pdf' })).toBeVisible();
+    await expect(page.locator('.ticket-artifact-bar').getByRole('link', { name: 'Download paper.pdf' })).toBeVisible();
     // The app asks one time for each opening.
     await page.waitForTimeout(1000);
     expect(questions).toEqual(['HEAD']);
@@ -320,6 +320,21 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
       expect(await gap()).toBeCloseTo(0, 0);
       await field.evaluate(input => input.setAttribute('style', ''));
       expect(await gap()).toBeCloseTo(12, 0);
+      const choice = await field.evaluate(input => {
+        const label = document.createElement('label');
+        label.innerHTML = '<input type="radio"> <strong>Park</strong> · 12 seats<br><small>By the river</small>';
+        input.after(label);
+        const box = (selector: string) => label.querySelector(selector)!.getBoundingClientRect();
+        const radio = box('input'), name = box('strong'), detail = box('small');
+        const space = input.closest('form')!.querySelector('button')!.getBoundingClientRect().top - label.getBoundingClientRect().bottom;
+        label.remove();
+        return {
+          aligned: radio.right < name.left && Math.abs(radio.top + radio.height / 2 - name.top - name.height / 2) < 2,
+          column: name.left === detail.left && name.bottom <= detail.top,
+          space,
+        };
+      });
+      expect(choice).toEqual({ aligned: true, column: true, space: 12 });
       await button.click();
       await expect(tile).toHaveCount(0);
       await field.fill('Berlin');

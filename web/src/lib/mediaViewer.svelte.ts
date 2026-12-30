@@ -59,5 +59,5 @@ export function closeMediaViewer(): void {
   mediaViewer.viewed = null;
   const returnTo = opener;
   opener = null;
-  if (returnTo?.isConnected) returnTo.focus();
+  if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
 }

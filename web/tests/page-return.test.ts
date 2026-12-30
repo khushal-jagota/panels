@@ -48,7 +48,7 @@ it("waits for the Manager and its lower content before clamping a return", async
   const content = page.firstElementChild!.firstElementChild!;
   const uncover = vi.fn();
   const arrival = createArrival(page, uncover);
-  arrival.start({ scroll: 522, conversation: null });
+  arrival.start({ scroll: 522, conversation: { state: "rest", place: null } });
   await tick();
   expect(arrival.pending).toBe(true);
   content.innerHTML = '<div data-page-scroll><div class="skeleton-region" aria-busy="true"></div></div>';
@@ -58,8 +58,17 @@ it("waits for the Manager and its lower content before clamping a return", async
   await new Promise(requestAnimationFrame);
   await new Promise(requestAnimationFrame);
   expect(uncover).not.toHaveBeenCalled();
-  height = 522;
+  // The dock can shrink the page before it measures the last message.
+  content.insertAdjacentHTML("beforeend", '<div class="conversation-layer"><div data-conversation-state="rest"></div></div>');
+  height = 550;
   scroll.firstElementChild!.setAttribute("aria-busy", "false");
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  expect(uncover).not.toHaveBeenCalled();
+  expect(scroll.scrollTop).toBe(522);
+  scroll.scrollTop = 506; // The browser clamps the first placement.
+  height = 522;
+  page.querySelector("[data-conversation-state]")!.setAttribute("data-rest-measured", "");
   await vi.waitFor(() => expect(scroll.scrollTop).toBe(522));
   expect(uncover).toHaveBeenCalledTimes(1);
 });

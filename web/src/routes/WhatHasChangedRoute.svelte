@@ -4,7 +4,7 @@
   import ManagedHtmlDocument from "../components/ManagedHtmlDocument.svelte";
   import PageLine from "../components/pageHeader/PageLine.svelte";
   import { appearance } from "../lib/appearance.svelte";
-  import { hearFileLinks } from "../lib/artifactViewer.svelte";
+  import { hearFileLinks } from "../lib/pageMove/artifactViewer.svelte";
 
   const open = (hash: string) => { visit(hash); };
 </script>

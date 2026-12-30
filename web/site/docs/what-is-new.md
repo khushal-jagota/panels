@@ -5,6 +5,7 @@ What you can do now, with the newest first.
 
 ## 30 December 2026
 
+- **Give a task its own computer in the cloud.** Say "run this in the cloud". It costs a few cents for most tasks. See [[Cloud computers]].
 - **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See [[Claude's cloud and Codex Cloud]].
 - **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See [[Answer with a press]].
 - **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See [[Talk to an agent]].
@@ -16,7 +17,6 @@ What you can do now, with the newest first.
 
 - **Connect an account once, and every agent has it.** Your mail, your calendar, your shop, your code on GitHub: more than 1,700 services. You choose what asks you first. See [[Connections]].
 - **Choose how each agent program works.** Claude Code and Codex go ahead by themselves. You can also let them check themselves, or ask you first. See [[Permissions]].
-- **Give a task its own computer in the cloud.** Say "run this in the cloud". See [[Cloud computers]].
 - **Use two accounts of the same AI side by side,** such as two of Claude or two of Codex. You choose which one does the work. See [[Several accounts]].
 - **Put your staff on more kinds of Linux.** A current Ubuntu, Debian or Fedora works. See [[More machines]].
 - **Work goes on when your main computer is off.** The agents on your other machines can still use your connected accounts. See [[More machines]].

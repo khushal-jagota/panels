@@ -101,7 +101,7 @@ To compare two screens in a proposal or a message to the User, put these two lin
 
 Attach another file in the same way. It follows the words. To place it, write `[name.csv](name.csv)` alone on a line, with its words on the line above.
 
-Start with the question. Keep prose short. Give the design room.
+Start with the question. Keep prose short. Give the design room. Show items for review one at a time and let the User go back.
 
 Start a line with plain HTML. Fragments inherit styles. Doctypes opt out. One answer per page.
 

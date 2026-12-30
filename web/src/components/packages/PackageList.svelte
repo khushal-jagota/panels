@@ -1,11 +1,9 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import { onMount } from "svelte";
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import { adding } from "../../lib/packages/adding.svelte";
   import { packageList } from "../../lib/packages/listPlace.svelte";
   import { queries } from "../../lib/queryCatalogue";
-  import { scrollerOf } from "../../lib/scroller";
   import { settingsHref } from "../../lib/settings/address";
   import PageIcon from "../pageKit/PageIcon.svelte";
   import SettingsRead from "../settings/SettingsRead.svelte";
@@ -27,15 +25,6 @@
     return view ? navigation.presentationFor(view).managers.map(({ id, title }) => ({ id, title })) : [];
   });
 
-  let page: HTMLElement;
-  onMount(() => {
-    const scroller = scrollerOf(page);
-    if (!scroller) return;
-    scroller.scrollTop = packageList.scroll;
-    const keep = () => { packageList.scroll = scroller.scrollTop; };
-    scroller.addEventListener("scroll", keep, { passive: true });
-    return () => scroller.removeEventListener("scroll", keep);
-  });
 </script>
 
 {#snippet cards(entries: typeof others)}
@@ -48,7 +37,7 @@
   </div>
 {/snippet}
 
-<div bind:this={page}>
+<div>
   <SettingsRead error={read.error} hasData={read.data !== undefined} onRetry={() => read.refetch()} loadingText="Loading packages…">
     {#if official.length}
       <SettingsSection title="By Regular Staff" first rows={false}>{@render cards(official)}</SettingsSection>

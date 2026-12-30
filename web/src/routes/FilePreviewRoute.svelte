@@ -14,7 +14,7 @@
   import { queries } from "../lib/queryCatalogue";
   import type { ViewerFile, ViewerTarget } from "../lib/filePreview";
   import FileDocument from "../components/FileDocument.svelte";
-  import { hearFileLinks } from "../lib/artifactViewer.svelte";
+  import { hearFileLinks } from "../lib/pageMove/artifactViewer.svelte";
   import { resolvePreview, targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
