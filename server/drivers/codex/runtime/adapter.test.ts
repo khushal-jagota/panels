@@ -285,8 +285,6 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
       expect(args[args.indexOf('agents.enabled=false') - 1]).toBe('-c');
       expect(args[args.indexOf('multi_agent') - 1]).toBe('--disable');
       expect(args[args.indexOf('skills.include_instructions=false') - 1]).toBe('-c');
-      if (tools) expect(args).not.toContain('tool_search');
-      else expect(args[args.indexOf('tool_search') - 1]).toBe('--disable');
       const binary = process.env.CODEX_TEST_BINARY;
       if (binary) {
         expect(question_request(binary, args)).toEqual({

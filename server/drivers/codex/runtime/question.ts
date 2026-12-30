@@ -59,9 +59,10 @@ export async function answer_codex_question(
       '--json',
       '-m',
       question.model,
-      ...[...OTHER_TOOLS, ...SHELL_TOOLS, ...(tools ? [] : [TOOL_HOST, 'tool_search'])].flatMap(
-        (name) => ['--disable', name],
-      ),
+      ...[...OTHER_TOOLS, ...SHELL_TOOLS, ...(tools ? [] : [TOOL_HOST])].flatMap((name) => [
+        '--disable',
+        name,
+      ]),
       ...(tools
         ? [
             '-c',
