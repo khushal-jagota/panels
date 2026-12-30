@@ -225,9 +225,11 @@ export class MachineRemoteChild implements BackendChild {
       const saved = this.skill_snapshot_supplier(start);
       snapshot = {
         ...saved,
-        sources: saved.sources.map(({ skill_name, source_text }) => ({
-          skill_name,
-          source_text: skill_text(skill_name, source_text, staff),
+        sources: saved.sources.map((source) => ({
+          ...source,
+          source_text: source.personal
+            ? source.source_text
+            : skill_text(source.skill_name, source.source_text, staff),
         })),
       };
       validate_skill_snapshot(snapshot);

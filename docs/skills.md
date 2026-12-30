@@ -2,7 +2,15 @@
 
 A skill is the standing instruction for a kind of agent: the shared Worker skill, a specialist skill for each Worker type, the Manager skill, the Chief skill and an orientation to Regular Staff. Every backend gets the same words.
 
-## What it is made of
+## Personal skills
+
+Setup and Settings → Skills and connections ask the machines for names, descriptions and file lists. The machine looks only under `~/.claude/skills`, `~/.codex/skills` and `~/.agents/skills`. It counts a linked folder only once and stays inside the home. It skips hidden entries, settings, logins, MCP files, synced folders, internal links and copies that Regular Staff installed.
+
+A preview shows the instructions and file list. Copy or Bring checks that they still match, reads the supporting files and refuses known key formats. A skill can contain up to 512 KiB. The home keeps the copy in `personal_skills`. Edits and removal affect this copy only. The original does not track it.
+
+Machines that support personal skills receive their files and executable bits with the next start. A matching local folder stays in place. On the source machine, Codex disables the original shared path for the run while the home has the copy. A second computer with its own shared copy can still show both.
+
+## Regular Staff skills
 
 - Skill rows in the database. Structured preset guidance generates the specialist skill rows.
 - Published copies. Regular Staff writes each row to a skill folder, and machine code puts links to its own copies in the account folder of each agent. fx follows no links, so it gets real copies.

@@ -17,6 +17,7 @@
   import RowSkeletons from "../connections/RowSkeletons.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
   import ServiceRow from "../connections/ServiceRow.svelte";
+  import PersonalSkills from "../skills/PersonalSkills.svelte";
   import SettingsPage from "./SettingsPage.svelte";
 
   /* Every service that agents can use, and the full list of services to add. */
@@ -59,8 +60,9 @@
   });
 </script>
 
-<SettingsPage title="Connections">
+<SettingsPage title="Skills and connections">
   <div class="connections" bind:this={page}>
+    <PersonalSkills />
     <section>
       <h2>Connected</h2>
       <p class="about">Sign in once, and agents on every machine can use it. Disconnect signs them all out.</p>

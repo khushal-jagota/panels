@@ -112,6 +112,7 @@ export interface NativePublicationDirectory {
   list(): { name: string; target: string | null }[];
   read(name: string): string | null | undefined;
   assert_current(): void;
+  is_directory(name: string): boolean;
   is_current(name: string): boolean;
   remove(name: string): void;
   create(name: string, target: string): void;
@@ -195,7 +196,7 @@ export function prepare_native_skill_publication(
   };
   const owned = (target: string) =>
     path_is_within(
-      state,
+      join(state, 'skills'),
       resolve_native_skill_path(
         isAbsolute(target) ? target : home + '/' + policy.skills_directory + '/' + target,
       ),
@@ -206,14 +207,18 @@ export function prepare_native_skill_publication(
       .list()
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const remove: { name: string; target: string }[] = [];
+    const personal = new Set<string>();
     for (const entry of entries) {
       const name = reserved.get(entry.name.toLowerCase());
       const ours = entry.target !== null && owned(entry.target); // Resolve every link, including unrelated loops, before mutation.
-      if (name !== undefined && (entry.name !== name || !ours)) conflict(entry.name);
+      if (name !== undefined && !ours) {
+        if (entry.target === null && !directory.is_directory(entry.name)) conflict(entry.name);
+        personal.add(name);
+      } else if (name !== undefined && entry.name !== name) conflict(entry.name);
       if (ours && (!wanted.has(entry.name) || TEMPORARY_SKILL.test(entry.name)))
         remove.push({ name: entry.name, target: entry.target! });
     }
-    return { entries, remove };
+    return { entries, remove, personal };
   };
   const initial = scan(),
     original = JSON.stringify(initial.entries);
@@ -231,6 +236,7 @@ export function prepare_native_skill_publication(
         directory.remove(entry.name);
       }
       for (const name of wanted) {
+        if (initial.personal.has(name)) continue;
         const expected = initial.entries.find((entry) => entry.name === name)?.target;
         const target = join(source, name);
         if (!owned(target)) conflict(name);

@@ -8,6 +8,7 @@ import { cloud_is_on } from '../cloud/switch.ts';
 import type { CloudComputers } from '../cloud/index.ts';
 import { bind_cloud_setup } from '../cloud_setup/bound.ts';
 import { CloudSetup } from '../cloud_setup/index.ts';
+import { personal_skill_routes } from '../skills/personal_routes.ts';
 import { create_cloud_setup_routes } from '../cloud_setup/routes.ts';
 import { Subagents } from '../subagents/index.ts';
 import { create_subagent_routes } from '../subagents/routes.ts';
@@ -630,6 +631,7 @@ export class ServerServices {
       uploads,
       areas: [
         ...areas.areas,
+        { prefix: '/api', routes: personal_skill_routes(executor) },
         {
           prefix: '/api/conversation',
           routes: createConversationSearchRoutes(this.lifetime.one_shot_children),

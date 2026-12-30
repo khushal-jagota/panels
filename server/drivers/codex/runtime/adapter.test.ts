@@ -48,6 +48,7 @@ async function setup(
     before_thread?: (methods: string[]) => Promise<void>;
     asks_first_in?: string;
     older_codex?: boolean;
+    shared_skill_originals?: string[];
   } = {},
 ) {
   let handler!: CodexServerMessageHandler;
@@ -99,6 +100,7 @@ async function setup(
   };
   const start = new ResolvedConversationStart({
     conversation_id: 'conversation',
+    shared_skill_originals: started.shared_skill_originals,
     backend_key: parse_backend_instance_id('codex'),
     model: started.model ?? 'test-model',
     reasoning_effort: started.reasoning_effort === undefined ? 'low' : started.reasoning_effort,
@@ -240,7 +242,11 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
   // The sandbox of a stopped command left the first one. The second one is of a person.
   await writeFile(join(folder, '.claude'), '', { mode: 0o444 });
   await writeFile(join(folder, 'opencode.json'), '');
-  const state = await setup(undefined, undefined, { asks_first_in: folder });
+  const original = join(folder, '.agents', 'skills', 'weekly-summary', 'SKILL.md');
+  const state = await setup(undefined, undefined, {
+    asks_first_in: folder,
+    shared_skill_originals: [original],
+  });
   try {
     expect(state.client.start).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -249,6 +255,8 @@ test('Codex starts in its sandbox and asks in plain words, or does not start if 
           'app-server',
           '-c',
           `projects={${JSON.stringify(folder)}={trust_level="trusted"}}`,
+          '-c',
+          `skills.config=[{path=${JSON.stringify(original)}, enabled=false}]`,
           ...profile_arguments(),
         ],
       }),

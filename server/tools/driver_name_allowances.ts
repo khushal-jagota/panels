@@ -2,6 +2,12 @@
 import type { DriverImportAllowance, DriverNameAllowance } from './check_driver_names.ts';
 
 export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
+  ...['claude', 'codex'].map((driver_kind) => ({
+    path: 'server/executor/machine/skills/discovery.ts',
+    driver_kind,
+    reason: 'Setup looks in these skill folders even when the program is absent.',
+    until: 'Permanent' as const,
+  })),
   ...[
     'claude',
     'cline',

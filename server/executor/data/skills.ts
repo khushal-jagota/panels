@@ -12,6 +12,7 @@ import type { ChildOwner } from './runs.ts';
 export function read_canonical_skill_snapshot(
   sql: ReadSql,
   owner: ChildOwner,
+  personal_skill_machine: string | null,
 ): CanonicalSkillSnapshot {
   try {
     const sources = read_all_skill_sources(sql);
@@ -45,6 +46,25 @@ export function read_canonical_skill_snapshot(
         .map(([skill_name, source_text]) => ({ skill_name, source_text })),
       required_skill_names,
     };
+    if (personal_skill_machine) {
+      for (const row of sql.all<{
+        name: string;
+        source_text: string;
+        files: string;
+        shared_folder: string | null;
+      }>(
+        'SELECT name,source_text,files,CASE WHEN source_machine=? THEN shared_folder END AS shared_folder FROM personal_skills ORDER BY name',
+        [personal_skill_machine],
+      )) {
+        snapshot.sources.push({
+          skill_name: row.name,
+          source_text: row.source_text,
+          personal: true,
+          files: JSON.parse(row.files),
+          ...(row.shared_folder ? { shared_folder: row.shared_folder } : {}),
+        });
+      }
+    }
     validate_skill_snapshot(snapshot, owner.kind);
     return snapshot;
   } catch (error) {
