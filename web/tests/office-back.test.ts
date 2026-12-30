@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
 
+import DesktopSetup from "../src/desktop/DesktopSetup.svelte";
 import OfficeSteps from "./fixtures/OfficeSteps.svelte";
 
 // Risk: the old step ends its motion after the new one stands there. When both use the same way
@@ -34,4 +35,37 @@ it("keeps Back for the new step after the old one has left", async () => {
   expect(names()).toEqual(["second"]);
   expect(back()).toBe(1);
   void unmount(component);
+});
+
+// Installation finishes before the app knows whether it can open the home.
+it("announces opening only between installation and a failed connection", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {} }));
+  HTMLImageElement.prototype.decode = async () => {};
+  let finish!: (view: { phase: string; problem: string }) => void;
+  let report!: (view: { phase: string }) => void;
+  vi.stubGlobal("panels", {
+    storedServerAddress: () => null,
+    thisMacSetup: () => ({ phase: "running", step: "install" }),
+    homeSharingStart: () => null,
+    serverSetup: () => ({ phase: "idle" }),
+    thisMacQuestion: () => null,
+    onThisMacSetup: (notify: typeof report) => { report = notify; },
+    setUpThisMac: () => new Promise(resolve => { finish = resolve; }),
+  });
+  const component = mount(DesktopSetup, { target: document.body });
+  const opening = "Opening Regular Staff.";
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(document.body.textContent).toContain("Still at work.");
+  expect(document.body.textContent).not.toContain(opening);
+  report({ phase: "done" });
+  flushSync();
+  expect(document.body.textContent).toContain(opening);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(document.body.textContent).toContain(opening);
+  finish({ phase: "failed", problem: "Cannot connect." });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(document.body.textContent).toContain("Setup stopped.");
+  expect(document.body.textContent).not.toContain(opening);
+  await unmount(component);
 });
