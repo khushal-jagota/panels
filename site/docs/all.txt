@@ -3625,7 +3625,7 @@ The setup prints a new address. Put it in Regular Staff while it is still stoppe
 
 ## Take over machines
 
-A restore brings back your files. A takeover brings back no files. It tells your machines that this server is their home from now on, so they refuse each older copy. You need it when this server replaces another one. You do not need it to go back to a copy on the same server. Then only do the last step.
+A restore brings back your files. A takeover brings back no files. It tells your machines that this server is their home from now on, so they refuse each older copy. You need it when this server replaces another one. On the same server, if the whole folder comes from before the last move or takeover, follow all four steps. If it comes from after the last move or takeover, or the home has never moved or changed hands, go straight to step 4.
 
 1. Stop every other copy of this home, also on another computer. A copy that still runs loses each machine that changes over.
 2. Keep Regular Staff stopped on this server. In the same window as before, run this command. It changes nothing, and says what a takeover does:
@@ -3640,7 +3640,7 @@ A restore brings back your files. A takeover brings back no files. It tells your
    sudo -H -u $NAME env -C / $FOLDER/app/bin/panels-launcher environment take-over-machines --database $FOLDER/data/planner.db --live-stopped --yes
    ```
 
-4. If it says **This is the home now**, start Regular Staff:
+4. If no takeover is needed, or if the command says **This is the home now**, start Regular Staff:
 
    ```sh
    sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer
@@ -3666,6 +3666,12 @@ sudo mv -T "$old" "$FOLDER"
 units start $SERVICE.service $SERVICE.machine.service $SERVICE.backup.timer $SERVICE.maintenance.timer $SERVICE.stall-watchdog.timer
 echo "The folder from before is back."
 )
+```
+
+If you did a takeover with the restored folder, your joined machines do not accept this older one yet. Stop Regular Staff again with this command, and then follow all four steps of [Take over machines](#take-over-machines):
+
+```sh
+sudo systemctl --user -M $NAME@ stop "$SERVICE.*.timer" "$SERVICE.*.service" $SERVICE.service
 ```
 
 When all is well, delete the folders beside it that have `.before-`, `.new-` or `.failed-` in their names. They hold your keys and sign-ins too.
