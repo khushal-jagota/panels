@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { createDatabase, createReadAccess } from '../../../core/database/index.ts';
+import { event_json } from '../../../conversation/record/data/tool_results.ts';
+import { COMMAND_COMPACTION_START_DELAY_MS } from '../../../conversation/runtime/configuration.ts';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
 import { chromium, type Request } from 'playwright';
 import {
@@ -46,13 +50,90 @@ interface Options {
   verify_rollback?(): Promise<void>;
 }
 
-async function wait_for(read: () => Promise<boolean>, description: string, poll_ms = 500) {
-  const until = performance.now() + 600_000;
+async function wait_for(
+  read: () => Promise<boolean>,
+  description: string,
+  poll_ms = 500,
+  timeout_ms = 600_000,
+) {
+  const until = performance.now() + timeout_ms;
   while (performance.now() < until) {
     if (await read()) return;
     await delay(poll_ms);
   }
   throw new Error('Timed out ' + description);
+}
+
+const result_key = { conversation_id: 'qualification-result', sequence: 2 };
+const tool_call_id = 'qualification-read';
+const original_result = Buffer.from(
+  JSON.stringify({
+    tool_call_id,
+    tool_call_status: 'completed',
+    detail: 'Line "one" 🌱\r\nLine two\0'.repeat(512),
+  }),
+);
+
+function seed_tool_result(path: string, source: string) {
+  const db = createDatabase(path);
+  try {
+    db.write((tx) => {
+      const { conversation_id, sequence } = result_key;
+      tx.run(
+        `INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,latest_sequence,created_at,machine_id)
+         SELECT ?,backend_key,model,workspace_folder,access,?,created_at,machine_id FROM conversations WHERE conversation_id=?`,
+        [conversation_id, sequence, source],
+      );
+      const start = JSON.stringify({
+        tool_call_id,
+        title: 'Read',
+        tool_kind: 'execute',
+        detail: 'Read lines',
+      });
+      const now = Math.floor(Date.now() / 1000);
+      tx.run(
+        `INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at)
+         VALUES (?,1,'tool_call_started',?,?), (?,?,'tool_call_finished',?,?)`,
+        [conversation_id, start, now, conversation_id, sequence, original_result.toString(), now],
+      );
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function check_tool_result(path: string, stage: 'rollback' | 'retry') {
+  // Reopen the installed database after the installer replaces it.
+  const db = createReadAccess(path);
+  try {
+    return db.read((sql) => {
+      const key = [result_key.conversation_id, result_key.sequence];
+      const row = sql.get<{ payload: Buffer }>(
+        `SELECT CAST(payload AS BLOB) AS payload FROM conversation_events
+         WHERE conversation_id=? AND sequence=? AND kind='tool_call_finished'`,
+        key,
+      );
+      assert.ok(row, 'Missing finished tool result');
+      if (stage === 'rollback') {
+        assert.ok(row.payload.equals(original_result), 'Rollback changed the tool result bytes');
+        return row.payload.length;
+      }
+      const result = sql.get<{ bytes: number }>(
+        'SELECT length(compressed) AS bytes FROM conversation_tool_results WHERE conversation_id=? AND sequence=?',
+        key,
+      );
+      if (!result) return;
+      assert.ok(result.bytes > 0 && result.bytes + row.payload.length < original_result.length);
+      const decoded = event_json(sql, result_key, 'tool_call_finished', row.payload.toString());
+      assert.ok(
+        Buffer.from(decoded).equals(original_result),
+        'Retry changed the tool result bytes',
+      );
+      return result.bytes;
+    });
+  } finally {
+    db.close();
+  }
 }
 
 async function machine_service_snapshot(label: string) {
@@ -169,6 +250,8 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
   const verify = (phase: string) =>
     o.verify_home(phase, prepared.ticket.id, before.conversation_id, before.file_url);
   await verify('before');
+  const database = join(o.root, 'data/planner.db');
+  seed_tool_result(database, before.conversation_id);
   await promisify(execFile)('python3', [
     'server/environments/release/testing/configure_feed.py',
     o.base,
@@ -361,6 +444,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     assert.deepEqual(await readFile(credential_path(o.joined_state)), credential);
     const preserved = { ...before, model: 'TEST' };
     await verify('rollback');
+    const restored_bytes = check_tool_result(database, 'rollback');
     await verify_smoke_history(url, preserved, await history_path());
     const recovered = await turn(true, missingMachine ? 'after-rollback' : undefined);
     const expectedBuild = JSON.parse(await readFile(join(o.base, 'feed/publication.json'), 'utf8'))
@@ -791,6 +875,23 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
     const large_conversations = [];
     for (const history of histories)
       large_conversations.push(await check_large_conversation(page, url, o.root, history));
+    let compressed_bytes: number | undefined;
+    // A manual replay can target two builds from before result compression.
+    if (
+      candidate === process.env.GITHUB_SHA ||
+      existsSync(join(o.root, 'app/server/conversation/record/data/tool_results.ts'))
+    ) {
+      phase = 'checking the inherited tool result after background compression';
+      await wait_for(
+        async () => {
+          compressed_bytes = check_tool_result(database, 'retry');
+          return compressed_bytes !== undefined;
+        },
+        phase,
+        1000,
+        COMMAND_COMPACTION_START_DELAY_MS + 600_000,
+      );
+    }
     await writeFile(
       join(o.base, 'evidence/upgrade.json'),
       JSON.stringify(
@@ -815,6 +916,7 @@ export async function qualify_installed_upgrade(o: Options): Promise<void> {
           first_views,
           archive_histories,
           large_conversations,
+          tool_result: { original_bytes: original_result.length, restored_bytes, compressed_bytes },
           publication: JSON.parse(await readFile(join(o.base, 'feed/publication.json'), 'utf8')),
         },
         null,
