@@ -48,6 +48,7 @@ import { createConversationSearchRoutes } from '../conversation/search/routes.ts
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { create_github_routes } from '../github/routes.ts';
 import { HomeGitHub } from '../github/compose.ts';
+import { facts_after_ticket_audit } from '../github/data.ts';
 import { CLOUD_ACCOUNT } from '../cloud/data.ts';
 import { fly_accounts } from '../fly/accounts.ts';
 import { fly_program } from '../fly/compose.ts';
@@ -231,7 +232,7 @@ export class ServerServices {
   attachment_cleanup_work: Promise<unknown> | undefined;
   recovery: Promise<void> | undefined;
   readonly write_admission: WriteAdmission;
-  private stop_facts_rebuild: (() => void) | undefined;
+  private stop_facts_rebuild: (() => Promise<void>) | undefined;
   private stop_home_labels: (() => void) | undefined;
   private normal_work_timer: ReturnType<typeof setInterval> | undefined;
   private normal_work_release: Promise<void> | undefined;
@@ -416,7 +417,7 @@ export class ServerServices {
               now: () => clock.nowUnix(),
             },
             {
-              github: github.program,
+              github: { ...github.program, facts_for_machine: facts_after_ticket_audit },
               [CLOUD_ACCOUNT]: fly_program({
                 task_count: tasks_on,
                 // An account that is connected can still have boxes, so it can always sign in again.
@@ -808,12 +809,12 @@ export class ServerServices {
     );
   }
 
-  stop_normal_work_release(): Promise<void> | undefined {
-    this.stop_facts_rebuild?.();
+  async stop_normal_work_release(): Promise<void> {
+    const facts = this.stop_facts_rebuild?.();
     this.stop_home_labels?.();
     clearInterval(this.normal_work_timer);
     this.normal_work_timer = undefined;
-    return this.normal_work_release;
+    await Promise.all([facts, this.normal_work_release]);
   }
 
   async setup(): Promise<string> {
@@ -942,7 +943,11 @@ export class ServerServices {
     this.normal_work_timer.unref();
     const address = await this.listen(app);
     if (!this.lifetime.isClosing()) {
-      this.stop_facts_rebuild = start_facts_rebuild(context.database, this.write_admission);
+      this.stop_facts_rebuild = start_facts_rebuild(
+        context.database,
+        this.write_admission,
+        this.config.db_path,
+      );
       this.stop_home_labels = start_home_labels(context.database, this.write_admission);
     }
     return address;
