@@ -172,8 +172,38 @@ test('an action reaches the service only as the permissions of its account say',
   check_request_words();
   const phone = invented_phone();
   const fixture = await home({}, phone.open);
-  await check_personal_replies(fixture, phone);
   const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = fixture;
+  {
+    // Search must not run a tool, request access or reveal a hidden service before sign-in.
+    const results = (await call('GET', '/search?query=what+is+on+my+calendar')).json();
+    expect(results[0]).toMatchObject({ service: 'googlecalendar', accounts: [] });
+    expect(results[0].tools[0].tool).toContain('list_events');
+    expect(results.length).toBeLessThanOrEqual(5);
+    for (const result of results) expect(result.tools.length).toBeLessThanOrEqual(3);
+    const common = (await call('GET', '/search?query=send+email+Monday')).json();
+    expect(common.map((hit: { service: string }) => hit.service)).toEqual(
+      expect.arrayContaining(['gmail', 'monday']),
+    );
+    const narrowed = (
+      await call('GET', '/search?query=list+events&service=Outlook+Calendar')
+    ).json();
+    expect(narrowed).toHaveLength(1);
+    expect(narrowed[0].tools[0].tool).toBe('list_events');
+    expect(
+      (await call('GET', '/accounts/outlook_calendar/tools?tool=list_events')).json(),
+    ).toMatchObject({
+      account: null,
+      tools: [{ tool: 'list_events', input_schema: expect.any(Object) }],
+    });
+    expect((await call('GET', '/search?query=contacts&service=googlecontacts')).statusCode).toBe(
+      404,
+    );
+    expect((await call('GET', '/accounts/googlecontacts/tools')).statusCode).toBe(404);
+    expect(operations.accounts.list()).toEqual([]);
+    expect(connector.calls).toEqual([]);
+    expect(connector.logins.size).toBe(0);
+  }
+  await check_personal_replies(fixture, phone);
   sent.mockClear();
   connector.accepts = false;
   expect((await connect()).json().error.message).toBe(
@@ -1563,10 +1593,60 @@ function setup_addresses_are_taken(): void {
   expect(copied('spotify')).toEqual(['https://home.example.com:8443' + PATH]);
   expect(copied('strava')).toEqual(['home.example.com']);
 }
+// Risk: the account check gets the same refusal as the action, even with a valid login.
+async function check_disabled_google_api(
+  { f, operations, connector, call, agent }: Awaited<ReturnType<typeof home>>,
+  account: string,
+) {
+  const address =
+    'https://console.developers.google.com/apis/api/searchconsole.googleapis.com/overview?project=123456';
+  const refused = (url: string) => ({
+    status: 403,
+    refused: 403,
+    errorCode: 'authorization_failed',
+    message: `Google Search Console API has not been used in project 123456 before or it is disabled. Enable it by visiting ${url} then retry.`,
+  });
+  const run = async () => (await agent('/run', { account, tool: 'list_notes', input: {} })).json();
+  connector.ends = refused(address);
+  f.database.write((tx) =>
+    tx.run('UPDATE connection_accounts SET checked_at=NULL WHERE account_id=?', [account]),
+  );
+  await operations.accounts.check();
+  expect(operations.accounts.read(account).state).toBe('active');
+  const error = await run();
+  expect(error).toMatchObject({ status: 403, message: expect.stringContaining(address) });
+  expect(error.message).toContain('Google Search Console API is off');
+  const listed = async () =>
+    (await call('GET', ''))
+      .json()
+      .accounts.find((row: { account_id: string }) => row.account_id === account);
+  expect((await listed()).google_api?.address).toBe(address);
+  expect((await agent(`/accounts/${account}/check`, {})).statusCode).toBe(400);
+  expect((await call('POST', `/accounts/${account}/check`, {})).json()).toEqual({ checked: true });
+  expect((await listed()).google_api?.address).toBe(address);
+  connector.ends = refused('https://console.cloud.google.com.example.org/off');
+  expect((await run()).message).not.toContain('example.org');
+  expect((await listed()).google_api?.address).toBeNull();
+  connector.ends = null;
+  expect((await call('POST', `/accounts/${account}/check`, {})).statusCode).toBe(200);
+  expect((await listed()).google_api).toBeUndefined();
+  connector.ends = {
+    ...refused(address),
+    message: 'Request had insufficient authentication scopes.',
+  };
+  await run();
+  expect((await listed()).state).toBe('active');
+  connector.ends = null;
+  connector.accepts = false;
+  await run();
+  expect((await listed()).state).toBe('signed_out');
+}
+
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
   setup_addresses_are_taken();
+  const fixture = await home();
   const { ticket_id, f, operations, connector, runtime, config, sent, call, agent, connect, card } =
-    await home();
+    fixture;
   const { account_id: account, service: name } = (await connect()).json();
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
   // Risk: a script that watches a service changes something on an account that allows everything.
@@ -1690,6 +1770,10 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
     state: 'active',
   });
   expect(connector.logins.has('of-nobody')).toBe(false);
+
+  const search = await sign_in('google_search_console', 'ada@invented.example', { setup_of: ada });
+  await check_disabled_google_api(fixture, search);
+  connector.accepts = true;
 
   // A tool that only reads never asks. An update of the connector can bring a wrong mark, so a
   // person looks at each doubtful one: see tools/doubtful_reads.ts.

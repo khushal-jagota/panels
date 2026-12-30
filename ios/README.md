@@ -822,7 +822,7 @@ in Review and on the page of its Ticket.
 The page of an agent that asks first is [closed](../docs/conversations.md#the-modes-of-an-agent-program). The home says so with
 the HTML, and `SealedPage` builds the page with the scripts of the home in `server/files/closed_page/`. No script of its writer
 runs. Only the exact picture and film addresses that the home gave this page can load. A line says when the app left something out. Its answers go only with a reply or a decision, and
-a link to another site shows its whole address first. A design with HTML parts gets the standard look. `PageAccess` holds what the
+each link shows its address first. Other cards open links as in chat. A design with HTML parts gets the standard look. `PageAccess` holds what the
 home last said about the modes. The phone uses kept HTML only for the same modes, and reads it again after a change. Without a
 connection, kept HTML from before other modes is closed. A kept copy of a file is closed while a program asks first.
 

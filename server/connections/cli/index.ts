@@ -1,3 +1,5 @@
+import { numeric_value } from '../../core/http/numeric_json.ts';
+import type { SearchResult } from '../search/index.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -99,11 +101,33 @@ export async function run_service_command(inv: Invocation): Promise<CommandResul
         listed.accounts.map(account_line).join('\n') || 'No service is connected.',
       );
     }
+    case 'search': {
+      const results = (await send(inv, 'GET', '/api/connections/search', {
+        params: { query: v.query, ...(v.service ? { service: v.service } : {}) },
+      })) as SearchResult[];
+      const reason = String(v.query).trim().replace(/'/g, "'\\''");
+      const lines = results.map(({ service, name, accounts, tools, more }) => {
+        const remaining = numeric_value(more);
+        const status = accounts.length
+          ? 'Connected as ' +
+            accounts
+              .map((a) => (a.name ? a.account_id + ' (' + a.name + ')' : a.account_id))
+              .join(', ')
+          : `Needs sign-in: staff service request ${service} --reason '${reason}'`;
+        return [
+          `${name} [${service}] · ${status}`,
+          ...tools.map((t) => `  ${t.tool} · ${t.description.replace(/\s+/g, ' ').slice(0, 90)}`),
+          `  ${remaining} more ${remaining === 1 ? 'tool' : 'tools'} · staff service search '${reason}' --service ${service}`,
+        ].join('\n');
+      });
+      return emit_text(results, v.as_json, lines.join('\n') || 'No tool matches. Try other words.');
+    }
     case 'tools': {
       const listed = (await send(inv, 'GET', account_path + '/tools', {
-        params: { tool: v.tool },
+        params: v.tool ? { tool: v.tool } : {},
       })) as {
-        account: ConnectionAccount;
+        account: ConnectionAccount | null;
+        service?: string;
         tools: ConnectionTool[];
       };
       const words = String(v.search ?? '')
@@ -114,11 +138,16 @@ export async function run_service_command(inv: Invocation): Promise<CommandResul
         words.every((word) => `${tool.tool} ${tool.description}`.toLowerCase().includes(word)),
       );
       return emit_text(
-        { account: listed.account, tools },
+        { ...listed, tools },
         v.as_json,
         tools
           .map((tool) =>
-            [tool.tool, EFFECT_WORDS[tool.effect], tool.choice, tool.description].join('\t'),
+            [
+              tool.tool,
+              EFFECT_WORDS[tool.effect],
+              listed.account ? tool.choice : 'preview',
+              tool.description,
+            ].join('\t'),
           )
           .join('\n') || 'No tool matches.',
       );

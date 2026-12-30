@@ -107,13 +107,24 @@ export class Accounts {
       account.unavailable = true;
     return account;
   }
+  async retry_google_api(account_id: string): Promise<{ checked: boolean }> {
+    const row = this.read(account_id);
+    if (!this.runtime.logins.google_api(row))
+      throw invalid('Refresh Connections and check this account again.');
+    const checked = await this.runtime.ways(row.service).works(row);
+    if (checked === false) await this.runtime.logins.stop(row);
+    return { checked: checked !== null };
+  }
   list(): ConnectionAccount[] {
     const { database } = this.runtime;
     return database.read((sql) =>
       data
         .list_accounts(sql)
         .filter((row) => !this.runtime.home_only(row.service))
-        .map((row) => this.describe(sql, row)),
+        .map((row) => ({
+          google_api: this.runtime.logins.google_api(row),
+          ...this.describe(sql, row),
+        })),
     );
   }
   /**
@@ -680,6 +691,7 @@ export class Accounts {
         still_stopped(tx);
         data.delete_account(tx, account_id);
       });
+      this.runtime.logins.forget_google_api(account_id);
       await this.runtime.cards.close_for_account(
         account_id,
         `The User disconnected ${row.service_name}, so this did not happen.`,

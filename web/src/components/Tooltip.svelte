@@ -4,7 +4,7 @@
    *  (lib/keyboard/shortcuts.ts). It shows after the pointer rests on the control, moves to the next
    *  control at once, and leaves on a press or a key. A screen without a mouse has none. */
   import { onMount, tick } from "svelte";
-  import { closePopover, openTooltip, settlePopover } from "../lib/motion/popover";
+  import { closePopover, openTooltip, moveRailPopover, settlePopover } from "../lib/motion/popover";
   import { linkHover } from "../lib/linkHover.svelte";
   import { TOOLTIP_DELAY_MS } from "../lib/stage/config";
   import { holdTitle, placeTooltip, TOOLTIP_CONTROL, tooltipWords, type TooltipWords } from "../lib/tooltip";
@@ -16,6 +16,7 @@
   let words = $state<TooltipWords | null>(null);
   let over: { control: HTMLElement; title: ReturnType<typeof holdTitle> } | null = null;
   let shown = false;
+  let lastRail: Element | null = null;
   let hiddenAt = -Infinity;
   let pointerX = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -48,6 +49,9 @@
     if (!next || control.closest("[data-has-preview]") || (linkHover.link && !control.closest("[data-link-hover]")) || (open && !panel)) return hide();
     const moves = !shown && performance.now() - hiddenAt >= SWITCH_GRACE_MS;
     clearTimeout(closing);
+    const rail = control.closest(".workspace-rail");
+    const previous = !moves && rail && rail === lastRail && tip.matches(":popover-open") ? tip.getBoundingClientRect() : null;
+    lastRail = rail;
     words = next;
     await tick();
     if (over?.control !== control) return;
@@ -70,6 +74,7 @@
     tip.style.top = `${place.top}px`;
     shown = true;
     if (moves) openTooltip(tip, place.side);
+    else if (previous) moveRailPopover(tip, previous, tip.getBoundingClientRect());
   }
 
   onMount(() => {

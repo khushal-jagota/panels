@@ -11,8 +11,6 @@ struct CardDesignSource {
     /// This design cannot run closed.
     struct StandardLook: Error {}
 
-    var files: Set<String> { Set(Self.links(card.structure, card.values)) }
-
     func read(_ design: String, theme: SealedPage.Theme, files: CardFiles) async throws -> FiledHTML {
         async let template = files.html(design)
         // A picture is large, so a short name stands for it while the text fills.
@@ -60,16 +58,6 @@ struct CardDesignSource {
     }
     fileprivate static func pages(_ card: ProposalCard) -> [String] {
         each(card.structure, card.values) { part, value in part.kind == .html ? [value["address"].text] : [] }
-    }
-    private static func links(_ parts: [ProposalPart], _ values: [String: PageJSON]) -> [String] {
-        each(parts, values) { part, value in
-            switch part.kind {
-            case .text: CardMarkdownHTML.links(value.text)
-            case .table: value.cardRows.joined().flatMap(CardMarkdownHTML.links)
-            case .file: [value["address"].text]
-            default: []
-            }
-        }
     }
 }
 

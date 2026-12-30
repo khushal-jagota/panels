@@ -166,6 +166,7 @@ struct ReviewView: View {
                 entry.endEditing()
                 session.markAllRead(messages, api: store.client)
             }
+            .disabled(!messages.allSatisfy { session.canMarkRead($0) })
         }
     }
 
@@ -280,6 +281,7 @@ private struct ReviewPageScreen<Bar: View>: View {
     @Environment(AppStore.self) private var store
     @State private var motion = ReviewCardMotion()
     @State private var visit = ReviewVisit()
+    @State private var visible = Set<String>()
 
     private var locked: Bool {
         busyAction != nil || motion.leaving || session.page.contains { card in
@@ -290,11 +292,22 @@ private struct ReviewPageScreen<Bar: View>: View {
 
     var body: some View {
         topBar(skipFromBar, locked)
-        ReviewPageFrame(title: item.title, recap: item.recap, recapTarget: item.recapTarget,
-                        motion: motion, locked: locked, onSkip: skip) {
-            ForEach(session.page) { part in
-                card(part)
-                    .environment(\.reviewEnded, session.ended(part) { _ in session.close(part) })
+        ScrollViewReader { reader in
+            ReviewPageFrame(title: item.title, recap: item.recap, recapTarget: item.recapTarget,
+                            motion: motion, locked: locked, onSkip: skip) {
+                ForEach(session.page) { part in
+                    card(part, reader: reader)
+                        .environment(\.reviewEnded, session.ended(part) { _ in session.close(part) })
+                        .id(part.id)
+                        .onScrollVisibilityChange(threshold: 0.01) { shown in
+                            if shown { visible.insert(part.id) } else { visible.remove(part.id) }
+                        }
+                }
+            }
+            .onChange(of: session.page.map(\.id)) { before, after in
+                guard before.contains(where: { !after.contains($0) }),
+                      let next = session.queue.revealAfterRemoval(visible: visible) else { return }
+                reader.scrollTo(next)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -332,7 +345,7 @@ private struct ReviewPageScreen<Bar: View>: View {
 
     private func skipFromBar() { skip(nil) }
 
-    @ViewBuilder private func card(_ item: ReviewItem) -> some View {
+    @ViewBuilder private func card(_ item: ReviewItem, reader: ScrollViewProxy) -> some View {
         switch item.reviewItemType {
         case "message":
             let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
@@ -341,6 +354,9 @@ private struct ReviewPageScreen<Bar: View>: View {
                               onResolve: { coverage, afterExit in resolve(item, afterExit, coverage: coverage) })
                 // A refused reply can return in the same update that completed its send.
                 .id(ObjectIdentifier(decision))
+                .onChange(of: decision.pages.revealAnswer) { _, target in
+                    if let target { reader.scrollTo(target) }
+                }
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
                           onResolve: { resolve(item, $0) })

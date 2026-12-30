@@ -21,9 +21,11 @@ const TOOLTIP_MOVE_PX = 2;
 const AWAY: Record<PopoverSide, [x: number, y: number]> = { top: [0, 1], bottom: [0, -1], left: [1, 0], right: [-1, 0] };
 
 const moves = new WeakMap<Element, Animation>();
-function play(node: Element, frames: Keyframe[], options: KeyframeAnimationOptions): void {
+function play(node: Element, frames: Keyframe[], options: KeyframeAnimationOptions): Animation {
   moves.get(node)?.cancel();
-  moves.set(node, node.animate(frames, { easing: EASE, ...options }));
+  const animation = node.animate(frames, { easing: EASE, ...options });
+  moves.set(node, animation);
+  return animation;
 }
 
 function open(node: Element, side: PopoverSide, distance: number): void {
@@ -38,6 +40,24 @@ export function openPopover(node: HTMLElement, side: PopoverSide): void {
 }
 export function openTooltip(node: HTMLElement, side: PopoverSide): void {
   open(node, side, TOOLTIP_MOVE_PX);
+}
+/** Start at the current frame. During a sweep the next row can arrive before another paint. */
+export function moveRailPopover(node: HTMLElement, previous: DOMRect, next: Pick<DOMRect, "top" | "left" | "height" | "width">): Animation | undefined {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const from: Keyframe = { translate: `${previous.left - next.left}px ${previous.top - next.top}px` };
+  const to: Keyframe = { translate: "0px 0px" };
+  if (previous.height !== next.height) {
+    from.height = `${previous.height}px`;
+    to.height = `${next.height}px`;
+  }
+  if (previous.width !== next.width) {
+    from.width = `${previous.width}px`;
+    to.width = `${next.width}px`;
+    from.whiteSpace = to.whiteSpace = "nowrap";
+  }
+  const animation = play(node, [from, to], { duration: POPOVER_EXIT_MS });
+  animation.startTime = document.timeline.currentTime;
+  return animation;
 }
 /** Fade it out from where it stands. Returns how long that takes. */
 export function closePopover(node: HTMLElement): number {

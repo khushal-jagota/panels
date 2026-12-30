@@ -72,7 +72,7 @@
       if (one.type !== "button") one.type = "button";
       if (!one.hasAttribute("aria-pressed")) one.setAttribute("aria-pressed", "false");
     }
-    if (state === "locked") return lock();
+    if (state === "locked") return lock(found);
     if (!found.length || state === "asked") return;
     if (state === "open") return say(false);
     state = "asked";
@@ -80,36 +80,46 @@
     form = formOf();
     say(true);
   };
-  const fill = (fields, changed = []) => {
+  const fill = (fields, changed = [], notify = true) => {
     const kept = new Map(fields);
     for (const one of controls()) {
       if (changed.includes(one.name)) continue;
       const values = kept.get(one.name);
       if (!values) continue;
       const before = JSON.stringify(valuesOf(one));
-      if (isButton(one)) one.setAttribute("aria-pressed", String(values.includes(one.value || one.textContent.trim())));
-      else if (isTick(one)) one.checked = values.includes(one.hasAttribute("value") ? one.value : "Yes");
-      else if (one.multiple && one.options) for (const option of one.options) option.selected = values.includes(option.value);
-      else if (values.length) {
-        one.value = values[0];
+      // Writing even the same attribute can make the page rebuild its fields.
+      if (isButton(one)) {
+        const pressed = String(values.includes(one.value || one.textContent.trim()));
+        if (one.getAttribute("aria-pressed") !== pressed) one.setAttribute("aria-pressed", pressed);
+      } else if (isTick(one)) {
+        const checked = values.includes(one.hasAttribute("value") ? one.value : "Yes");
+        if (one.checked !== checked) one.checked = checked;
+      } else if (one.multiple && one.options) {
+        for (const option of one.options) {
+          const selected = values.includes(option.value);
+          if (option.selected !== selected) option.selected = selected;
+        }
+      } else if (values.length) {
+        if (one.value !== values[0]) one.value = values[0];
         kept.set(one.name, values.slice(1));
       }
-      if (JSON.stringify(valuesOf(one)) === before) continue;
+      if (!notify || JSON.stringify(valuesOf(one)) === before) continue;
       for (const type of ["input", "change"]) one.dispatchEvent(new Event(type, { bubbles: true }));
     }
   };
 
   /** The page has its one answer: its forms show it and take no other. */
   let answer = [];
-  let shown = 0;
+  let shown = [];
   /** A control can stand outside its form. */
   const setInert = (inert) => { for (const one of [...document.querySelectorAll("form[data-answers]"), ...controls()]) if (one.inert !== inert) one.inert = inert; };
-  const lock = () => {
+  const lock = (found) => {
     setInert(true);
-    // The page can make its controls later.
-    if (controls().length === shown) return;
-    shown = controls().length;
-    fill(answer);
+    const sameCount = found.length === shown.length;
+    if (sameCount && found.every((one, index) => one === shown[index])) return;
+    // An input handler can replace the field on every fill. Restore replacements silently.
+    shown = found;
+    fill(answer, [], !sameCount);
   };
 
   let waiting = 0;
@@ -119,10 +129,11 @@
     if (data.lock) {
       state = "locked";
       answer = data.fields;
-      shown = 0;
+      shown = [];
       return look();
     }
     if (data.lock === false && state === "locked") {
+      shown = [];
       setInert(false);
       state = "asked";
     }

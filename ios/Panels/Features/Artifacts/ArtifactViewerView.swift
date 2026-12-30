@@ -100,7 +100,7 @@ struct ArtifactViewerView: View {
         )) {
             Button("OK", role: .cancel) { shareError = nil }
         } message: { Text(shareError ?? "").textSelection(.enabled) }
-        .asksToOpen($linkToOpen) { UIApplication.shared.open($0) }
+        .asksToOpen($linkToOpen) { follow($0, textEntry: textEntry) }
         .sheet(isPresented: $sharePresented) {
             if let shareDocument { ArtifactShareSheet(document: shareDocument).presentationDetents([.medium, .large]) }
             else if let shareURL { ArtifactURLShareSheet(url: shareURL).presentationDetents([.medium, .large]) }

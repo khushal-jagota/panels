@@ -17,6 +17,7 @@
   import SavedKeys from "../connections/SavedKeys.svelte";
   import RowSkeletons from "../connections/RowSkeletons.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
+  import GoogleApiNotice from "../connections/GoogleApiNotice.svelte";
   import ServiceRow from "../connections/ServiceRow.svelte";
   import SettingsPage from "./SettingsPage.svelte";
 
@@ -79,8 +80,13 @@
           {#if "signIn" in row}<AgentSignInRow signIn={row.signIn} name={row.name} icon={row.icon} account={row.account} />
           {:else if "cloudAccount" in row}<CloudSellerRow account={row.cloudAccount} />
           {:else}
-            {@const stopped = row.accounts.some(account => account.state === "signed_out")}
-            <div data-stopped={stopped ? "" : undefined}><ServiceRow accounts={row.accounts} flash={flash && stopped} /></div>
+            {@const stopped = row.accounts.some(account => account.state === "signed_out" || account.google_api)}
+            <div data-stopped={stopped ? "" : undefined}>
+              <ServiceRow accounts={row.accounts} flash={flash && stopped} />
+              {#each row.accounts as account (account.account_id)}
+                {#if account.google_api}<GoogleApiNotice {account} />{/if}
+              {/each}
+            </div>
           {/if}
         {/each}
       {/if}

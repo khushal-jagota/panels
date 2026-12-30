@@ -24,7 +24,7 @@
   import { answeredFromHere } from '../lib/sendAnswers';
   import type { EndedPart } from '../lib/review/endedPart';
 
-  let { item, late=false, sharesDraft, earlierWaits, onResolved, onBusy, onShown, kept=false, decisionActions, embedded=false, replyOnly=false, ended }: {
+  let { item, late=false, sharesDraft, earlierWaits, onResolved, onBusy, onDraft, onShown, kept=false, decisionActions, embedded=false, replyOnly=false, ended }: {
     ended?:EndedPart;
     decisionActions?:Snippet;
     embedded?:boolean;
@@ -37,6 +37,7 @@
     sharesDraft:boolean;
     /** The server moves its read mark over every earlier message, so a reply here holds it back. */
     earlierWaits:boolean;
+    onDraft?: (active: boolean) => void;
     /** The card shows the message. */
     onShown?:(partId:string)=>void;
     /** It was read on its own page. The unread list no longer has it. */
@@ -74,13 +75,18 @@
   const shownProblem = $derived([error, composer.error].find(problem => problem && !isPastUnreachable(problem, $shownConnection)) ?? null);
   let leaving = $state(false);
   let destroyed = false;
-  let voiceActive = $state(false);
   let root = $state<HTMLElement>();
   let reply = $state<ReviewReplyInput>();
+  const hasDraft = $derived(composer.work.waitsAfter([]));
+  $effect(() => {
+    if (replyOnly) return;
+    onDraft?.(hasDraft);
+    return () => onDraft?.(false);
+  });
   let busy = $derived(composer.submitting);
   let intakeBusy = $derived(composer.intakeBusy);
   $effect(() => {
-    const active = busy || intakeBusy || voiceActive;
+    const active = busy || intakeBusy || composer.recording;
     untrack(() => onBusy?.(active, partId));
   });
   $effect(() => {
@@ -88,8 +94,8 @@
     const { through, finished = [] } = composer.accepted ?? {};
     const finishedAtHome = finished.includes(sequence) || through !== undefined && through >= sequence;
     // The next message can share the box, and with it the receipt of the reply to an earlier one.
-    const accepted = finishedAtHome || through !== undefined && !shares;
-    if (!accepted && !finishedBefore || !composer.ready || busy || intakeBusy || voiceActive || answers.text || composer.hasDraft || composer.hasUnsettled) return;
+    const accepted = finishedAtHome || through !== undefined && through > 0 && !shares;
+    if (!accepted && !finishedBefore || !composer.ready || busy || answers.text || hasDraft || composer.hasUnsettled) return;
     resolve(finishedBefore || finishedAtHome);
   });
 
@@ -125,7 +131,7 @@
   }
 
   function markRead(): void {
-    if (busy || leaving || !loaded || voiceActive) return;
+    if (busy || leaving || !loaded || hasDraft) return;
     leaving = true;
     onResolved(false);
   }
@@ -147,17 +153,17 @@
     {#if loaded}
       <div class="review-message-card" class:page-card-inset={!replyOnly} class:review-message-card--reply-only={replyOnly}>
         {#if !replyOnly}{#if late}<h2 data-review-new-message>New message</h2>{/if}
-          {#if message}<div class="review-message-run" data-review-message-sequence={sequence}><MessagePieces content={messageContentOf(message)} {conversationId} pages={{ sequence, places: message.pages ?? [], answered: place => message?.answered_pages?.includes(place) ?? false }}/></div>{/if}
+          {#if message}<div class="review-message-run" data-review-message-sequence={sequence}><MessagePieces content={messageContentOf(message)} {conversationId} pages={{ sequence, review: composer.work, places: message.pages ?? [], answered: place => message?.answered_pages?.includes(place) ?? false }}/></div>{/if}
         {/if}
         <ReviewSentLine {composer} />
         <div style:visibility={replyStays ? undefined : 'hidden'}>
         <ReviewReplyInput {answers} bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:text={composer.text}
-          bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
+          bind:intakeBusy={composer.intakeBusy} bind:voiceActive={composer.recording} attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(earlierWaits ? 0 : sequence, [sequence], answers)} onError={problem => composer.error = problem}/></div>
         {#if ended}<ReviewEndedLine words={answeredHere ? "You answered this." : "You read this on another device."} {ended} />{:else}
-        <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || voiceActive} onclick={markRead}>Mark read</Button></div>{/if}
+        <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || hasDraft} onclick={markRead}>Mark read</Button></div>{/if}
         {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}

@@ -3,6 +3,7 @@ import { message_tools } from './messages/tools.ts';
 import { Messages } from './messages/index.ts';
 import type { OpenDevice } from './messages/index.ts';
 import { open_whatsapp } from './messages/thread.ts';
+import { ToolSearch } from './search/index.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -65,6 +66,7 @@ export class ConnectionOperations {
   /** The choices and answers of a person. Only `run` and `use` ask the question. */
   readonly permissions: Omit<Permissions, 'ask' | 'for_regular_staff' | 'made_for' | 'redeem'>;
   readonly accounts: Accounts;
+  readonly discovery = new ToolSearch();
   readonly cards: ConnectionCards;
   readonly files: ServiceFiles;
   readonly copies: ConnectionCopies;
@@ -417,6 +419,7 @@ export class ConnectionOperations {
       await this.cards.finish_operations(options);
     } finally {
       await this.messages.close();
+      await this.discovery.stop();
       await this.runtime.connector.stop();
     }
   }
