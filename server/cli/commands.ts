@@ -1,4 +1,3 @@
-import { self_improving_staff_is_shown } from '../memory/shown.ts';
 import { NO_FURTHER_REVIEW } from '../shared/identity.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 /** Runtime handlers load only after selection. */
@@ -1102,9 +1101,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
-  group('memory', 'Use the memory of this Regular Staff (GBrain), when it is on.', 'everyone', {
-    hidden: !self_improving_staff_is_shown(),
-  });
+  group('memory', 'Use the memory of this Regular Staff (GBrain), when it is on.', 'everyone');
   command('memory commands', 'List the commands of GBrain, or show one with its fields.', [
     argument('name', '[NAME]', text, {}),
     json_output(),

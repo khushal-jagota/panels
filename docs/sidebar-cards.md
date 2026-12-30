@@ -47,7 +47,7 @@ A connected service that signed out shows a problem card. One account: “Gmail 
 
 ## Self-improving staff
 
-This card offers [the memory](memory.md) and opens its page in Settings. It shows on the web and in the Mac app after the steps for this device and the iPhone, while nobody has set the memory up. The iPhone app does not show it. [It is hidden for now](memory.md), and so is this card.
+This card offers [the memory](memory.md) and opens its page in Settings. It shows on the web and in the Mac app after the steps for this device and the iPhone, while nobody has set the memory up. The iPhone app does not show it.
 
 ## On a phone
 

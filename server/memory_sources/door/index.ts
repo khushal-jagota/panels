@@ -35,6 +35,7 @@ export interface DoorAccount {
   readonly service: string;
   /** For Google the address. */
   readonly person: string;
+  readonly on_answer?: (answer: DoorAnswer) => void;
 }
 export interface DoorRequest {
   readonly method: string;
@@ -145,11 +146,13 @@ export class Door {
     // Connections takes each field of a query one time, so the other values would be lost.
     if (new Set(searchParams.keys()).size < searchParams.size)
       return refused(400, 'Regular Staff does not take a field two times.');
-    return await this.#ask(account, {
+    const answer = await this.#ask(account, {
       method: request.method ?? 'GET',
       endpoint: pathname.slice(known.path.length),
       query: Object.fromEntries(searchParams),
       ...(sent.length ? { body: JSON.parse(sent.toString()) } : {}),
     });
+    account.on_answer?.(answer);
+    return answer;
   }
 }
