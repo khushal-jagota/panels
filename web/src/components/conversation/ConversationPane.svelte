@@ -344,6 +344,7 @@
   const sendActions: TranscriptSendActions = {
     running: () => running,
     models: () => models,
+    accountName: id => backends.find(card => card.backend_key === backendKey)?.accounts?.find(account => account.account_id === id)?.name,
     canSteer: () => supportsSteer && ask === null && userInput === null,
     discard: heldPromptId => onDiscardHeldPrompt?.(heldPromptId),
     promote: (heldPromptId, mode) => onPromoteHeldPrompt?.(heldPromptId, mode),

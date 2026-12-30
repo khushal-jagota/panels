@@ -64,7 +64,7 @@
     onClose?: () => void;
     afterChoose?: () => void;
     onChooseBackend: (row: string) => void;
-    /** A running conversation keeps its account. The choice is for the next one. */
+    /** A program without in-chat switching saves the account for the next conversation. */
     onSaveAccount?: (accountId: string) => void;
     onChooseModel: (model: string, reasoningEffort: string | null) => void;
   } = $props();
@@ -157,6 +157,11 @@
     pendingModel = null;
     if (view.backendLocked && key !== activeBackendKey) {
       const next = view.backends.find(row => row.key === key);
+      if (view.canSwitchAccount && next?.program === view.program) {
+        onChooseBackend(key);
+        picker.close();
+        return;
+      }
       if (onSaveAccount && next?.account && next.program === view.program) {
         onSaveAccount(key);
         picker.close();

@@ -431,6 +431,7 @@ export type LeaseReply = {
   update: MacUpdateCheck;
 };
 export type LeaseRequest = {
+  account_switch?: boolean;
   admission_stopped: boolean;
   agent_access?: boolean;
   agent_accounts?: boolean;
@@ -631,6 +632,7 @@ export type ResolvedConversationStart = {
   dangerous_mode?: boolean;
   mode?: string;
   model: string;
+  previous_account_id?: string;
   reasoning_effort: string | null;
   role_materials: ConversationRoleMaterials | null;
   workspace_folder: string;

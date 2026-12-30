@@ -95,11 +95,39 @@ describe("one row for each account", () => {
     }
   });
 
+  it("switches only to a signed-in account of this agent and queues a busy switch with the same model", () => {
+    const current = { backendKey: "claude", accountId: "acc_work", model: "small", reasoningEffort: "medium" };
+    const available = { ...several, accounts: [
+      account("claude", "Personal", { readiness: readiness("signed_in") }), ...several.accounts!.slice(1),
+      account("acc_other", "Other")
+    ] };
+    const chat = input({ accountId: current.accountId, conversationExists: true, running: true, deliveryMode: "send_now", current,
+      drivers: [{ ...DRIVERS[1]!, offers_add_account: true }], backends: [available, { ...card, backend_key: "codex" }] });
+    const choose = (row: string, from = chat) => applyComposerRunSelectionIntent(from, { intent: "choose_backend", row });
+    expect(choose("codex")).toBeNull();
+    expect(choose("acc_studio")).toBeNull();
+    expect(choose("acc_other")).toBeNull();
+    expect(choose("claude", { ...chat, drivers: [] })).toBeNull();
+    const selection = choose("claude");
+    const view = resolveComposerRunControls({ ...chat, selection });
+    expect(view.picker.account).toBe("Personal");
+    expect(view.picker.backends.find(row => row.key === "acc_other")?.reason).toContain("Sign-in");
+    expect(view.showDeliveryMode).toBe(false);
+    const body = sendBodyFor({ message: { content: [], senderLabel: "owner", mode: view.deliveryMode, messageId: "m", sentAtUnixMilliseconds: 1 },
+      runsNow: current, selection: view.carriedRunSelection, conversationId: "existing" });
+    expect(body).toMatchObject({ conversation_id: "existing", backend_key: "claude", account_id: "claude", model: "small", reasoning_effort: "medium", mode: "queue" });
+    expect(resolveComposerRunControls({ ...chat, selection, running: false }).deliveryMode).toBe("steer");
+  });
+
   it("keeps the name of a removed account, also when one account is left", () => {
     const removed = input({ backends: [card], conversationExists: true, accountId: "acc_work",
       current: { backendKey: "claude", accountId: "acc_work", model: "large", reasoningEffort: "medium" },
       removedAccounts: [{ account_id: "acc_work", program: "claude", name: "Work" }] });
     expect(resolveComposerRunControls(removed).picker).toMatchObject({ account: "Work", backendKey: "acc_work", modelValue: "large" });
+    const recovery = { ...removed, drivers: [{ ...DRIVERS[1]!, offers_add_account: true as const }],
+      backends: [{ ...card, readiness: readiness("signed_in") }] };
+    const selection = applyComposerRunSelectionIntent(recovery, { intent: "choose_backend", row: "claude" });
+    expect(resolveComposerRunControls({ ...recovery, selection })).toMatchObject({ picker: { account: null }, carriedRunSelection: { accountId: "claude" } });
   });
 });
 

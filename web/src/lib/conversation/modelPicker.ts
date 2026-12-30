@@ -44,6 +44,7 @@ export type ModelPickerView = Readonly<{
   backends: readonly ModelPickerBackend[];
   models: readonly ModelPickerChoice[];
   backendLocked: boolean;
+  canSwitchAccount: boolean;
   emptyReason: string | null;
   /** A finished model read that lacks a part. */
   incompleteReason: string | null;
@@ -64,6 +65,7 @@ export type ModelPickerInput = Readonly<{
   reasoningEffort: string | null;
   backends: readonly BackendSnapshot[];
   backendLocked?: boolean;
+  conversationAccountId?: string | null;
   models?: readonly BackendModel[];
   backendEffortOptions?: readonly string[];
   defaultModel?: string | null;
@@ -82,8 +84,20 @@ function unavailableReason({ readiness }: BackendSnapshot): string | null {
   return readiness.selectable ? null : readiness.reason;
 }
 
-function pickerBackends(input: ModelPickerInput): ModelPickerBackend[] {
+export function canSwitchAccount(program: string | null, drivers: ModelPickerInput["drivers"]): boolean {
+  return program !== null && driverFor(program, drivers)?.offers_add_account === true;
+}
+
+function pickerBackends(input: ModelPickerInput, switchable: boolean): ModelPickerBackend[] {
   const cards = pickerCards(input);
+  if (switchable) {
+    for (const card of cards) {
+      if (card.backend_key !== input.backendKey || card.account_id === input.conversationAccountId || !card.readiness.selectable) continue;
+      if (card.readiness.login.state !== "signed_in") {
+        card.readiness = { ...card.readiness, selectable: false, reason: "Sign-in not confirmed on this machine" };
+      }
+    }
+  }
   const available = new Set(cards.map(card => card.backend_key));
   const order = new Set(input.drivers?.map(driver => driver.driver_kind));
   for (const key of available) order.add(key);
@@ -144,7 +158,8 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     input.defaultReasoningEffort ?? snapshot?.default_reasoning_effort ?? null;
   const reasoningEffort = unavailable || offersReasoning ? input.reasoningEffort ?? "" : "";
 
-  const backends = pickerBackends(input);
+  const switchable = !!input.backendLocked && input.conversationAccountId != null && canSwitchAccount(input.backendKey, input.drivers);
+  const backends = pickerBackends(input, switchable);
   const choice = (candidate: BackendModel): ModelPickerChoice => ({
     value: candidate.model_id,
     name: modelDisplayName(catalogModels, candidate.model_id)!
@@ -165,6 +180,7 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     backends,
     models: (unavailable ? catalogModels : models).map(choice),
     backendLocked: input.backendLocked ?? false,
+    canSwitchAccount: switchable,
     emptyReason: models.length ? null : input.backendKey === null
       ? (backends.length ? "Choose a backend." : "No backends available on this machine.")
       : unavailable ?? `${name} model list is unavailable.`,

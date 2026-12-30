@@ -173,6 +173,16 @@ Once a minute, the machine asks home which owners are deleted (`runner/deleted_c
 
 The folder also holds the identity of the conversation in `.regular-staff-identity.json`. A program can start a helper without the variables of the conversation. Then `panels` finds the folder through the home variable of the program, and reads the identity there (`server/agent_identity/kept_identity.ts`). A file that it cannot read gives the helper no rights.
 
+### Sessions after an account change
+
+A machine advertises `account_switch` in its lease. The home sends the account IDs and the existing session ID. Login files, settings, skills and session contents stay on the machine. An earlier machine cannot take an account change.
+
+A chat uses its original session until the first switch. For a removed account, the machine can recover the session from the retained transcript folder. On a switch, `login_folders/saved_session.ts` copies the selected chat into a private folder under `agent-sessions` on that machine. The driver leaves out private thinking and account-specific replay data. It keeps the conversation and tool results. The machine checks the session ID, verifies the written copy and checks that the source did not change. It keeps the original. If only the private thinking explained a decision, the next agent must work out the reason again.
+
+The program resumes the working copy. Codex also checks its native session list during resume. The machine restores the original entry before the prompt. After an interruption it completes the restoration on the next launch of that chat. Neither program needs the other account’s settings.
+
+The first switch costs space for one copy and any large tool results that Claude saved in separate files. Each later switch needs temporary room for another copy of the current session. A successful start selects the new copy. Restarting machine code reuses that copy. Older versions only know the native session locations. Before reverting, stop work on affected chats and preserve both the native sessions and the machine’s saved sessions. Restore the current verified transcript to the matching account’s native session location before using an older release. An older version can otherwise show stale history or fail to resume.
+
 ### Removed accounts
 
 About once a minute, each machine sends home the names of its folders of added accounts (`login_folders/removed_accounts.ts`). Home names the ones that must go. It compares the program and the account together, so an account that home does not know stays. An old home does not answer the question, and then nothing goes.

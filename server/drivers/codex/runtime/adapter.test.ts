@@ -405,6 +405,7 @@ async function thread_starts_with_its_effort(cursor: string | null, method: stri
     on_resume: (params: unknown) => Promise<unknown>,
     stderr = 'SENSITIVE_STDERR_MARKER excludeTurns',
     stop = async () => {},
+    prepare_session?: B.PrepareSession,
   ) => {
     const calls: [string, unknown][] = [];
     const report = vi.fn(async () => {});
@@ -439,6 +440,7 @@ async function thread_starts_with_its_effort(cursor: string | null, method: stri
       child_processes: new ChildProcesses(),
       launch: { argv: ['/never/run/codex', 'app-server'] },
       resolved_start: start_config,
+      prepare_session,
       event_sink: { report },
       message_files: {} as ConversationMessageFiles,
       client_factory: () => client,
@@ -451,6 +453,32 @@ async function thread_starts_with_its_effort(cursor: string | null, method: stri
     };
   };
 
+  // The old native file can still have the same ID. Only the verified path has the last turn.
+  for (const path of ['/machine/current', '/older/account']) {
+    const commit = vi.fn(async () => {});
+    const r = await run_resume(
+      'saved-thread',
+      async (params) => {
+        expect(params).toMatchObject({
+          threadId: 'saved-thread',
+          path: '/machine/current',
+          excludeTurns: true,
+        });
+        return { thread: { id: 'saved-thread', ephemeral: false, path } };
+      },
+      undefined,
+      undefined,
+      async () => ({ path: '/machine/current', commit }),
+    );
+    if (path === '/machine/current') {
+      await r.start();
+      expect(commit).toHaveBeenCalledOnce();
+      await r.child.stop();
+    } else {
+      await expect(r.start()).rejects.toBeInstanceOf(B.SessionContinuityFailed);
+      expect(commit).not.toHaveBeenCalled();
+    }
+  }
   // Blank saved ID fails before sending any thread request.
   {
     const r = await run_resume('   ', async () => ({}));

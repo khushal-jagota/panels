@@ -950,7 +950,13 @@ export async function promote_held_prompt(
     message = released(queue[index]);
     const still_queued = () =>
       new PromptDeliveryQueued({ queue_position: user_queue_position(queue, index) });
-    if (state.dispatch_blocked) return still_queued();
+    if (
+      state.dispatch_blocked ||
+      (state.running_turn &&
+        message.selection_change?.account_id &&
+        message.selection_change.account_id !== state.record.account_id)
+    )
+      return still_queued();
     // The choice of the person ends the wait of this one message, also when it must queue again.
     if (queue[index].moved_from !== undefined) host.hold_prompt(state, message);
     if (mode === 'steer') {

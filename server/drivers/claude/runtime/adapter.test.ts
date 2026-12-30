@@ -222,6 +222,7 @@ async function live_child(
   options: {
     model?: string;
     vendor_session_cursor?: string | null;
+    prepare_session?: import('../../../conversation/backends/contracts.ts').PrepareSession;
     client?: Partial<ClaudeSdkClient>;
     notice?: import('../../../conversation/backends/contracts.ts').SessionNotice;
     start_agent_turn?: import('../../../conversation/backends/contracts.ts').BackendEventSink['start_agent_turn'];
@@ -306,6 +307,7 @@ async function live_child(
         : { environment_overrides: [['PATH', options.asks_first_with_path]] }),
     },
     resolved_start: start,
+    prepare_session: options.prepare_session,
     client_factory: (value) => {
       sdk_options = value;
       return client;
@@ -461,9 +463,17 @@ it('applies a live effort change and refuses a change only a fresh child can car
 });
 
 it('ends the turn broken when Claude answers under a session other than the one resumed', async () => {
-  const { child, prompt, deliver, turn_endings } = await live_child('session-mismatch', {
-    vendor_session_cursor: 'retained-session',
-  });
+  const commit = vi.fn(async () => {});
+  const { child, prompt, deliver, turn_endings, sdk_options } = await live_child(
+    'session-mismatch',
+    {
+      vendor_session_cursor: 'retained-session',
+      prepare_session: async () => ({ path: '/machine/current.jsonl', commit }),
+    },
+  );
+  expect(sdk_options.resume).toBe('/machine/current.jsonl');
+  expect(sdk_options.extraArgs).toEqual({ 'allow-account-switch': null });
+  expect(commit).toHaveBeenCalledOnce();
   await prompt(1, 'low');
   deliver({
     value: {

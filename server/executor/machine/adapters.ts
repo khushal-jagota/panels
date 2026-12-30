@@ -30,6 +30,7 @@ import type { AccountSkillHome } from './skills/legacy_server_links.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
 import type { MachineSignIns } from '../../agent_sign_ins/machine/index.ts';
 import type { BackendLaunchGuard, LaunchLease } from './runner/backend_launch_guard.ts';
+import { prepare_session } from './login_folders/saved_session.ts';
 import { create_login_folders } from './login_folders/index.ts';
 import type { AddedAccount, LoginFolder, LoginFolders } from './login_folders/index.ts';
 import { chat_folders, make_chat_folder, type ChatAccount } from './login_folders/chat_folders.ts';
@@ -257,6 +258,8 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       const factory: BackendChildFactory = ({ event_sink, ...given }) =>
         child_factory({
           ...given,
+          prepare_session: (cursor, format) =>
+            prepare_session(options.executor_root, login_folders, start, cursor, format),
           event_sink: {
             ...event_sink,
             report: (turn, event) =>

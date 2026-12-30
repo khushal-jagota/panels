@@ -37,7 +37,7 @@ export type PromptQueueReason =
   | "command_needs_its_own_turn"
   | "stop_unconfirmed";
 
-export type SelectionChange = { model: string; reasoning_effort: string | null };
+export type SelectionChange = { account_id?: string; model: string; reasoning_effort: string | null };
 
 export type ConversationTurnEnding = "completed" | "failed" | "interrupted";
 export type AutomaticCompactionResult = "not_compacted";

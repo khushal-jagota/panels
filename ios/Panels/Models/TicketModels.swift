@@ -345,7 +345,7 @@ struct ModelChoice: Equatable, Sendable {
     /// Whether the sheet's button can write these picks.
     func usable(in card: TicketBackend?) -> Bool { card?.selectable == true && picked(in: card) != nil }
 
-    mutating func selectBackend(_ key: String, in cards: [TicketBackend]) {
+    mutating func selectBackend(_ key: String, in cards: [TicketBackend], keepingModel: Bool = false) {
         guard key != backend else { return }
         filled = true
         let card = cards.first { $0.id == key }
@@ -353,6 +353,13 @@ struct ModelChoice: Equatable, Sendable {
         backend = key
         // Another account of the same program keeps the model and the reasoning.
         if sameProgram, let kept = card?.choice(model) { model = kept.id; return }
+        // A second account can omit the open chat's model from its list.
+        if sameProgram, keepingModel, !model.isEmpty {
+            let start = ModelChoice(backend: key, model: model, effort: effort)
+            self = start
+            fill(from: start, in: cards)
+            return
+        }
         // Back on an agent that cannot be picked, the saved model is still the choice.
         if card?.selectable == false, key == savedBackend {
             model = savedRow; effort = savedEffort

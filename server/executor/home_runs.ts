@@ -144,7 +144,7 @@ export class MachineRuns {
       owner.kind === 'manager'
         ? this.database.read((sql) => previous_manager_id(sql, owner.id))
         : null;
-    const reference = this.assign_child(owner, options.resolved_start.conversation_id);
+    const reference = this.assign_child(owner, options.resolved_start);
     const child = this.make_child(reference, {
       event_sink: options.event_sink,
       initial_history_complete: true,
@@ -218,7 +218,8 @@ export class MachineRuns {
       );
     return request;
   };
-  private assign_child(owner: ChildOwner, conversation_id: string): ChildReference {
+  private assign_child(owner: ChildOwner, start: ResolvedConversationStart): ChildReference {
+    const { conversation_id } = start;
     this.admit();
     const record = this.presence.record(),
       identity = this.presence.current_identity();
@@ -240,7 +241,13 @@ export class MachineRuns {
       child_id: randomUUID(),
       conversation_id,
     };
-    this.store.register_child(child, owner.kind, owner.id, now_ms());
+    this.store.register_child(
+      child,
+      owner.kind,
+      owner.id,
+      now_ms(),
+      start.account_id ?? start.backend_key,
+    );
     return child;
   }
   private require_current_owner(start: ResolvedConversationStart): ChildOwner {

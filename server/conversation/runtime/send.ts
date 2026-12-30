@@ -156,7 +156,11 @@ async function send_owned(
   content: MessageContent,
   options: SendOptions,
 ): Promise<PromptDeliveryFate> {
-  const mode = options.mode ?? DEFAULT_DELIVERY_MODE;
+  const mode =
+    options.selection_change?.account_id &&
+    options.selection_change.account_id !== state.record.account_id
+      ? PromptDeliveryMode.queue
+      : (options.mode ?? DEFAULT_DELIVERY_MODE);
   const message_id = options.sender_message_id ?? `message_${randomUUID()}`;
   const accepted = await accept(host, state, message_id, () => {
     const through = options.owner_read_through_sequence;
@@ -322,17 +326,22 @@ function refused_model(
 ): string | null {
   const { conversation_id, backend_key } = state.record;
   const follows_queue = message.requested_mode === PromptDeliveryMode.queue || steer_waits;
-  const model =
-    message.selection_change?.model ??
-    (follows_queue
-      ? host.options.store.start_admission_database.read(
-          (sql) => read_next_run_choice(sql, conversation_id)?.model,
+  const choice = message.selection_change;
+  const waiting =
+    follows_queue && !choice?.account_id
+      ? host.options.store.start_admission_database.read((sql) =>
+          read_next_run_choice(sql, conversation_id),
         )
-      : null) ??
-    state.record.model;
+      : null;
+  const model = choice?.model ?? waiting?.model ?? state.record.model;
   return model === null
     ? null
-    : host.options.delivery_model_refusal(backend_key, model, conversation_id);
+    : host.options.delivery_model_refusal(
+        backend_key,
+        model,
+        conversation_id,
+        choice?.account_id ?? waiting?.account_id ?? undefined,
+      );
 }
 
 /** A message that home accepted before a restart, and never placed. */
