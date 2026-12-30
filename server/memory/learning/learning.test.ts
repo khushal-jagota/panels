@@ -973,11 +973,27 @@ test('a filing retries only unfinished points and checks every quotation', async
   });
   held.pages.set(slug, prior);
   held.heldPages.add(slug);
+  const use = held.memory.use_for_learning;
+  let failedRead = false;
+  held.memory.use_for_learning = async (name, input) => {
+    if (
+      !failedRead &&
+      name === 'get_page' &&
+      is_record(input) &&
+      input.slug === slug &&
+      held.pages.get(slug)?.includes('Keep blue.')
+    ) {
+      failedRead = true;
+      throw new Error('Read failed after the append.');
+    }
+    return use(name, input);
+  };
   const waiting = add_invented_ticket(
     held.database,
     ticket({ talk: [{ by: 'user', text: 'Keep blue.' }] }),
   );
   await held.work_after();
+  expect(failedRead).toBe(true);
   expect(held.state(waiting)).toEqual({ state: 'file', attempts: 1 });
   expect(held.pages.get(slug)).toContain('Keep this summary.');
   expect(held.pages.get(slug)).toContain('Keep blue.');

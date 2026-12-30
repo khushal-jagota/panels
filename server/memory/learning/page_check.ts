@@ -380,7 +380,11 @@ export function filing_tools(
   projects: ReadonlySet<string>,
 ) {
   const refused = new Set<string>();
-  const held = new Map<string, { words: string[]; saved: boolean }>();
+  const held = new Map<string, { words: string[]; needs_summary: boolean }>();
+  function unavailable(slug: string) {
+    if (!held.has(slug))
+      held.set(slug, { words: own_words(note).map((one) => one.text), needs_summary: false });
+  }
   const unsaved = new Map<string, Set<string>>();
   const unidentified = new Set<string | null>();
   function track_write(slug: string, items: ReturnType<typeof read_remark>[]) {
@@ -441,7 +445,7 @@ export function filing_tools(
         !links(input.slug)
       ) {
         refused.add(input.slug);
-        held.set(input.slug, { words: own_words(note).map((one) => one.text), saved: false });
+        unavailable(input.slug);
       }
       return result;
     }
@@ -492,7 +496,7 @@ export function filing_tools(
     if (addresses(content).some((url) => !known.has(url) && !supplied.has(url)))
       return fail('Use a link from the conversation.');
     if (!links(slug) && (old?.from_outside || old?.trust_tier === 'external_untrusted')) {
-      held.set(slug, { words: own_words(note).map((one) => one.text), saved: false });
+      unavailable(slug);
       return fail('This page is not available.');
     }
     if ((old?.revision ?? null) !== (input.expected_revision ?? null))
@@ -546,15 +550,15 @@ export function filing_tools(
     if (result.is_error) {
       if (old && !links(slug) && result.text.includes('trust_lowering_refused')) {
         const additions = lines.filter((line) => !existing.includes(line));
-        const status = {
-          words: lines.flatMap((line) => {
-            const one = read_remark(line);
-            return one?.note === note ? [one.words] : [];
-          }),
-          saved: false,
-        };
-        for (const quote of status.words) unsaved.get(slug)!.add(quote);
-        held.set(slug, status);
+        // A timeline append cannot repair the refused summary, even if it succeeds.
+        const prior = held.get(slug);
+        const words = new Set(prior?.needs_summary ? prior.words : []);
+        for (const line of lines) {
+          const one = read_remark(line);
+          if (one?.note === note) words.add(one.words);
+        }
+        held.set(slug, { words: [...words], needs_summary: true });
+        for (const quote of words) unsaved.get(slug)!.add(quote);
         for (const line of additions) {
           const match = /^- \*\*(\d{4}-\d\d-\d\d)\*\* \| (.+?) — (.+)$/.exec(line);
           if (!match) return fail('The dated remark was not filed.');
@@ -569,7 +573,6 @@ export function filing_tools(
           if (added.is_error || !remarks_of((await pages.current(slug))?.content).includes(line))
             return fail('The dated remark was not filed.');
         }
-        status.saved = true;
         return fail('The remarks are saved. The summary still needs an update.');
       }
       return fail(
