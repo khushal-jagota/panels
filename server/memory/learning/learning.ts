@@ -3,12 +3,12 @@ import { question_group } from '../agents/agents.ts';
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
+import { is_whole_ticket, type LeftOut } from './left_out.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import { AgentAnswerRefused } from '../../drivers/core/question.ts';
 import type { StageGuidanceText } from '../../shared/workflow.ts';
 import { apply } from '../../tickets/core/apply.ts';
 import { is_record } from '../../core/records.ts';
-import { cleaned, removed_places } from './private.ts';
 import { plain } from './exact_words.ts';
 import { extract } from './extract.ts';
 import { json_answer } from './json_question.ts';
@@ -358,7 +358,7 @@ export class Learning {
       case 'day':
         return this.save_note(await this.read_note(work, ready.time_zone));
       case 'version':
-        await this.#writer.write_stage_page(worker_type, stage_id, this.#ask.bind(this));
+        await this.#writer.write_stage_page(worker_type, stage_id);
         return this.#take_edit(work, worker_type, stage_id, ready);
       case 'guidance':
         if (
@@ -401,14 +401,18 @@ export class Learning {
       this.#queue.add({ kind: 'remove', subject_id: IDEAS, moment: date }, now);
   }
 
-  #inputs({ kind, subject_id, moment }: QueuedWork, time_zone: string) {
-    const media = new Media();
+  #inputs(
+    { kind, subject_id, moment }: QueuedWork,
+    time_zone: string,
+    left_out: readonly LeftOut[] = this.#queue.left_out(subject_id),
+  ) {
+    const media = new Media(left_out.length > 0);
     const source = this.#read((sql): Work | null => {
       const table = kind === 'ticket' ? 'tickets' : 'managers';
       if (!sql.get('SELECT 1 FROM ' + table + ' WHERE id=?', [subject_id])) return null;
       return kind === 'ticket'
-        ? read_ticket_work(sql, subject_id, time_zone, media.messages, media.inline)
-        : read_day_work(sql, subject_id, moment, time_zone, media.messages, media.inline);
+        ? read_ticket_work(sql, subject_id, time_zone, left_out, media)
+        : read_day_work(sql, subject_id, moment, time_zone, left_out, media);
     });
     if (!source) return null;
     const files = source.proposals.map((p) =>
@@ -429,39 +433,53 @@ export class Learning {
     if (work.state !== 'read' || (work.kind !== 'ticket' && work.kind !== 'day'))
       throw new Error('Expected unread work');
     const { kind, subject_id, moment } = work;
-    const input = this.#inputs(work, time_zone);
-    if (!input) return { work, points: [], note: null };
-    const { source, files: proposal_files, media } = input;
-    await this.#collect(work, time_zone, source, media);
-    const candidates = media.list();
     const ask = this.#ask.bind(this);
-    const original = clean_record({ found: source, files: proposal_files });
-    const reconsidered = new Set<string>();
-    const { found, files } = await cleaned(original, original.found.title, ask, reconsidered);
-    const count = ({ found, files }: typeof original) =>
-      removed_places({ ...found, said: undefined, files });
-    const restricted = count({ found, files }) - count(original) >= 5;
     // A Ticket that opened again has one note. New words of the User change it.
     const { read_until, note } =
       kind === 'ticket' ? this.#queue.ticket_before(work) : { read_until: null, note: null };
-    const is_new = found.said.some(({ at }) => read_until === null || at > read_until);
-    const results =
-      kind === 'ticket' &&
-      found.proposals.length > 0 &&
-      (read_until === null ||
-        this.#read((sql) =>
-          sql.get<{ done_at: number }>('SELECT done_at FROM tickets WHERE id=?', [subject_id]),
-        )?.done_at === Number(moment));
-    const pieces =
-      is_new || (results && found.said.length)
-        ? await who_wrote(found.said, (text) => ask('middle', text))
-        : [];
-    const result =
-      is_new || (candidates.length && (read_until === null || media.newest > read_until))
-        ? await extract(found, pieces, time_zone, ask, restricted, reconsidered, candidates)
-        : results
-          ? { pieces, remarks: [], points: [] }
-          : null;
+    const is_new = this.#inputs(work, time_zone, [])?.source.said.some(
+      ({ at }) => read_until === null || at > read_until,
+    );
+    const read_once = async (left_out: readonly LeftOut[]) => {
+      const input = this.#inputs(work, time_zone, left_out);
+      if (input === null) return null;
+      const { source, media } = input;
+      await this.#collect(work, time_zone, source, media);
+      const candidates = media.list();
+      const { found, files } = clean_record({ found: source, files: input.files });
+      const results =
+        kind === 'ticket' &&
+        found.proposals.length > 0 &&
+        (read_until === null ||
+          this.#read((sql) =>
+            sql.get<{ done_at: number }>('SELECT done_at FROM tickets WHERE id=?', [subject_id]),
+          )?.done_at === Number(moment));
+      const has_words = found.said.length > 0;
+      const pieces =
+        has_words && (is_new || results)
+          ? await who_wrote(found.said, (text) => ask('middle', text))
+          : [];
+      const result =
+        (is_new && has_words) ||
+        (candidates.length && (read_until === null || media.newest > read_until))
+          ? await extract(found, pieces, time_zone, ask, candidates)
+          : results || (is_new && note)
+            ? { pieces, remarks: [], points: [], left_out: [] }
+            : null;
+      return { found, files, results, pieces, result };
+    };
+    let left_out = this.#queue.left_out(subject_id);
+    let reading;
+    for (;;) {
+      if (left_out.some(is_whole_ticket)) return { work, note, points: [] };
+      reading = await read_once(left_out);
+      if (reading === null) return { work, points: [], note: null };
+      if (!reading.result?.left_out.length) break;
+      // The next reading never sees these words, so no summary can repeat them.
+      this.#queue.leave_out(subject_id, reading.result.left_out, this.#now);
+      left_out = this.#queue.left_out(subject_id);
+    }
+    const { found, files, results, pieces, result } = reading;
     let delays: string[] | undefined;
     if (kind === 'ticket') {
       try {
@@ -487,29 +505,19 @@ export class Learning {
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
     if (!result) return { work, note, delays, points: [] };
-    const existing = !is_new && note && !restricted ? await this.#pages.current(slug) : null;
+    const existing = !is_new && note ? await this.#pages.current(slug) : null;
     const { page, own_words } = existing
       ? { page: existing.content, own_words: this.#queue.own_words(slug) }
-      : note_page(found, result.remarks, result.pieces, time_zone, restricted);
-    const documents =
-      results && !restricted
-        ? document_items(
-            found,
-            files,
-            result.points,
-            existing ? this.#queue.queued_results(slug) : {},
-          )
-        : null;
-    const raw = restricted
-      ? {
-          proposals: [],
-          lines: own_words.map(({ at, text }) => ({
-            at,
-            by: 'user' as const,
-            text: text.replaceAll(' \u0000 ', ' […] '),
-          })),
-        }
-      : { lines: found.lines, proposals: found.proposals };
+      : note_page(found, result.remarks, result.pieces, time_zone);
+    const documents = results
+      ? document_items(
+          found,
+          files,
+          result.points,
+          existing ? this.#queue.queued_results(slug) : {},
+        )
+      : null;
+    const raw = { lines: found.lines, proposals: found.proposals };
     return {
       work,
       note,
@@ -521,8 +529,8 @@ export class Learning {
         page,
         own_words,
         raw,
-        files: restricted ? [] : files,
-        restricted,
+        files,
+        has_older_lines: left_out.length > 0 && !!note,
         results: documents?.results,
       },
     };
@@ -555,9 +563,9 @@ export class Learning {
       ...points,
       ...waiting.map((point) => point.replace(/^### Thing \d+/, () => '### Thing ' + ++n)),
     ];
-    const { slug, page, own_words, raw, files, restricted, results } = draft;
+    const { slug, page, own_words, raw, files, has_older_lines, results } = draft;
     if (!draft.preserve) await this.#pages.write(slug, page);
-    if (restricted) await this.#pages.clear_original(slug);
+    if (has_older_lines) await this.#pages.clear_original(slug);
     await this.#keep_original(slug, raw, files);
     this.#queue.file(work, this.#now, slug, own_words, with_files, results);
   }
@@ -602,11 +610,7 @@ export class Learning {
     const lines = (text: StageGuidanceText) => guidance_lines(text);
     if (!found || lines(found.before).join('\n') === lines(found.after).join('\n'))
       return this.#queue.done(work, this.#now);
-    const { definition, stage, before, after } = await cleaned(
-      found,
-      found.stage.label,
-      this.#ask.bind(this),
-    );
+    const { definition, stage, before, after } = found;
     const { date } = local_time(new Date(after.saved_at * 1000), time_zone);
     const slug = `sources/notes/${date}-guidance-${type_folder(worker_type)}-${stage_folder(stage_id)}-v${after.version}`;
     const { page, own_words } = edit_page({

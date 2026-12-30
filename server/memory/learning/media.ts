@@ -57,6 +57,11 @@ export class Media {
   readonly saved = new Set<string>();
   /** When the User last got or reviewed a file. */
   newest = 0;
+  readonly #is_private: boolean;
+  /** The User asked not to save a part of this work, so the name of a missing file can be private. */
+  constructor(is_private = false) {
+    this.#is_private = is_private;
+  }
   add(name: string, path: string, where: string, words: string) {
     if (media_file(name)) this.keep(path, { name, where, words, read: () => readFile(path) });
   }
@@ -216,7 +221,10 @@ export class Media {
           ...ref,
           gone,
           poppler,
-          line: ref.name.replace(/[\r\n[\]<>]/g, ' ') + ' ' + reason,
+          line:
+            (!item && this.#is_private ? 'A file' : ref.name.replace(/[\r\n[\]<>]/g, ' ')) +
+            ' ' +
+            reason,
         });
       }
     }

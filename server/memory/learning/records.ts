@@ -22,6 +22,7 @@ import { brief_field } from '../../tickets/logic/rules/rounds.ts';
 import type { StageDefinition } from '../../worker_types/contracts.ts';
 import { day_bounds, local_time } from '../night.ts';
 import { answered_proposal, answered_question, OpenWords, QUESTION } from './answered.ts';
+import { without, type LeftOut } from './left_out.ts';
 import type { Line, Said, Speaker, Work, WorkStage } from './contracts.ts';
 
 const LONG_WAIT_SECONDS = 600;
@@ -88,6 +89,24 @@ interface EventRow {
   readonly kind: string;
   readonly payload: string;
   readonly created_at: number;
+}
+type Inline = (text: string, at: number, where: string, field?: string) => void;
+interface SharedFiles {
+  readonly messages: Attachment[];
+  readonly inline: Inline;
+}
+/** Files wait here until it is clear which messages the User does not want saved. */
+function held_files() {
+  const messages: Attachment[] = [];
+  const texts: Parameters<Inline>[] = [];
+  return {
+    messages,
+    inline: (...text: Parameters<Inline>) => void texts.push(text),
+    pass(media: SharedFiles | undefined, silent: ReadonlySet<number>) {
+      media?.messages.push(...messages.filter(({ at }) => !silent.has(at)));
+      for (const text of texts) if (!silent.has(text[1])) media?.inline(...text);
+    },
+  };
 }
 /** The words of one conversation, without its tool steps. `own` is the agent that it belongs to. */
 function conversation_lines(
@@ -362,8 +381,8 @@ export function read_ticket_work(
   sql: ReadSql,
   ticket_id: string,
   time_zone: string,
-  attachments?: Attachment[],
-  inline?: (text: string, at: number, where: string, field?: string) => void,
+  left_out: readonly LeftOut[],
+  media?: SharedFiles,
 ): Work {
   const ticket = read_ticket(sql, ticket_id);
   const { workflow, worker_type, field_values } = ticket;
@@ -385,6 +404,7 @@ export function read_ticket_work(
     const id = stage_id ?? steps.findLast(({ opened_at }) => opened_at <= at)?.stage;
     return stages.find((stage) => stage.id === id) ?? null;
   };
+  const shared = held_files();
   const filed = filed_lines(sql, ticket);
   const decisions = decision_lines(sql, ticket);
   for (const decision of decisions) {
@@ -394,24 +414,35 @@ export function read_ticket_work(
     );
     const text = previous?.text || decision.proposal;
     if (text)
-      inline?.(
+      shared.inline(
         text,
         decision.at,
         decision.about!,
         text === decision.proposal ? decision.reviewed_field : undefined,
       );
   }
-  const lines: TalkLine[] = [
+  const all_lines: TalkLine[] = [
     ...clean_record(
       filed.map((line) => {
         return { ...line, text: proposal_text(line.text) };
       }),
     ),
     ...conversations.flatMap(({ conversation_id }) =>
-      conversation_lines(sql, conversation_id, 'worker', 0, undefined, attachments, inline),
+      conversation_lines(
+        sql,
+        conversation_id,
+        'worker',
+        0,
+        undefined,
+        shared.messages,
+        shared.inline,
+      ),
     ),
     ...clean_record(decisions),
   ].sort((a, b) => a.at - b.at);
+  const silent = new Set<number>();
+  const lines = without(all_lines, left_out, silent);
+  shared.pass(media, silent);
   const proposals = workflow.stages.flatMap(({ gating_field: field, label, id, version }) => {
     const text = field === null ? undefined : field_values[field];
     return text
@@ -553,14 +584,15 @@ export function read_day_work(
   manager_id: string,
   date: string,
   time_zone: string,
-  attachments?: Attachment[],
-  inline?: (text: string, at: number, where: string, field?: string) => void,
+  left_out: readonly LeftOut[],
+  media?: SharedFiles,
 ): Work {
   const { from, until } = day_bounds(date, time_zone);
   const own: Speaker = manager_id === CHIEF_ID ? 'boss' : 'manager';
   const conversations = supervisor_conversations(sql, manager_id);
   // A message in the morning can answer a text of the day before.
-  const talk = conversations
+  const shared = held_files();
+  const all_lines = conversations
     .flatMap((conversation_id) =>
       conversation_lines(
         sql,
@@ -568,13 +600,16 @@ export function read_day_work(
         own,
         from - EARLIER_SECONDS,
         until,
-        attachments,
+        shared.messages,
         (text, at, where) => {
-          if (at >= from) inline?.(text, at, where);
+          if (at >= from) shared.inline(text, at, where);
         },
       ),
     )
     .sort((a, b) => a.at - b.at);
+  const silent = new Set<number>();
+  const talk = without(all_lines, left_out, silent);
+  shared.pass(media, silent);
   const is_today = ({ at }: { readonly at: number }) => at >= from;
   const name = clean_text(actor_name(sql, supervisor(manager_id)));
   const launch = sql.get<{ model: string; backend: string }>(
@@ -591,7 +626,7 @@ export function read_day_work(
     stages: [],
     proposals: [],
     said: said_in(talk, launch?.model || null, () => null).filter(is_today),
-    lines: talk.filter(is_today).map(plain_line),
+    lines: talk.filter((line) => is_today(line) && (line.text || line.about)).map(plain_line),
     facts: [
       `The User talked with ${name}. No stage and no guidance of a Worker is part of this.`,
       ...(launch

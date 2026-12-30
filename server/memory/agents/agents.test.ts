@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { AgentAnswerRefused, type AgentQuestion } from '../../drivers/core/question.ts';
-import { cleaned } from '../learning/private.ts';
 import { MemoryAgents, question_group, type MemoryAgentsOptions } from './agents.ts';
 
 const key = parse_backend_instance_id;
@@ -241,23 +240,20 @@ test('an agent that works in the memory has only the commands and the skills', a
       },
     );
     await started.promise;
-    const workers = Array.from({ length: 8 }, (_, id) => ({
-      id,
-      state: 'done',
-      text: Array.from({ length: 12 }, (_, part) => part + ' Garden notes. '.repeat(1900)).join(
-        '\n',
-      ),
-    }));
+    const workers = Array.from({ length: 8 }, (_, id) => ({ id }));
     const batch = workers.map((worker) =>
-      question_group.run(worker, () =>
-        cleaned(worker, 'Garden', async (size, text) => {
+      question_group.run(worker, async () => {
+        for (let part = 0; part < 14; part++)
           await memory.run(
             { small: { backend_key: key('first'), model_id: 'large-1' }, middle: null },
-            { size, text, uses_memory: false, signal: AbortSignal.timeout(5000) },
+            {
+              size: 'small',
+              text: part + ' Garden notes. '.repeat(1900),
+              uses_memory: false,
+              signal: AbortSignal.timeout(5000),
+            },
           );
-          return JSON.stringify({ private: [] });
-        }),
-      ),
+      }),
     );
     const call = async (name: string, input: object, pass = given!.pass) => {
       const response = await fetch(given!.address, {
