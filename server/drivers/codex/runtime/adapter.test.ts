@@ -1,9 +1,21 @@
+import { session_machine, lines, read } from '../../testing/saved_session.ts';
+import { codex_manifest } from '../manifest.ts';
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  readlinkSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { ALLOWED_STAFF_COMMANDS } from '../../../agent_access/allowed_commands.ts';
 import { profile_arguments, write_allowed_command_rules } from './access.ts';
@@ -27,7 +39,11 @@ import {
   OUTPUT_LINE_LIMIT_REASON,
   RESUME_OPTION_UNSUPPORTED_REASON,
 } from '../../../conversation/backends/safe_failures.ts';
-import { codex_app_server_child_launch, CodexAppServerBackendChild } from './adapter.ts';
+import {
+  session_format,
+  codex_app_server_child_launch,
+  CodexAppServerBackendChild,
+} from './adapter.ts';
 import { codex_selection_transition } from '../models.ts';
 import { codex_driver } from '../driver.ts';
 import type { CodexClient } from './adapter.ts';
@@ -347,6 +363,137 @@ test('the question for a command shows what the agent wrote', () => {
     expect(plain_command(given), given).toBe(shown);
 });
 
+async function resume_switched_thread(
+  run_resume: (
+    id: string,
+    on_resume: (params: unknown) => Promise<unknown>,
+    stderr?: string,
+    stop?: () => Promise<void>,
+    session?: B.PrepareSession,
+  ) => Promise<{ start: () => Promise<unknown>; child: { stop: () => Promise<unknown> } }>,
+) {
+  const { root, first, added, cursor, for_account, restart } = session_machine(
+    'codex',
+    codex_manifest,
+  );
+  const prepare = (account: string, previous?: string) =>
+    for_account(account, previous)(cursor, session_format(cursor));
+  const source = join(first, 'sessions/2026/12/01', `rollout-2026-12-01T10-00-00-${cursor}.jsonl`);
+  mkdirSync(dirname(source), { recursive: true });
+  const fact = { type: 'response_item', payload: { type: 'message', content: 'the key is fern' } };
+  const meta = { type: 'session_meta', payload: { id: cursor, account_scoped: true } };
+  const locked = {
+    type: 'response_item',
+    payload: { type: 'reasoning', encrypted_content: 'invented' },
+  };
+  const usage = { type: 'event_msg', payload: { type: 'token_count' } };
+  const tool = {
+    type: 'response_item',
+    payload: { type: 'function_call_output', output: 'twelve' },
+  };
+  const original = lines(meta, fact, locked, usage);
+  writeFileSync(source, original);
+  expect(await prepare('codex')).toBeUndefined();
+  const lookup = join(added, source.slice(first.length));
+  const rejected = (await prepare('acc_work', 'codex'))!;
+  expect(read(rejected.path)).toBe(lines(meta, fact));
+
+  await expect(
+    rejected.lookup!(async () => {
+      expect(readlinkSync(lookup)).toBe(rejected.path);
+      throw new Error('Rejected by agent');
+    }),
+  ).rejects.toThrow('Rejected by agent');
+  expect(existsSync(lookup)).toBe(false);
+  appendFileSync(rejected.path, lines({ value: 'failed attempt' }));
+  expect(await prepare('codex')).toBeUndefined();
+
+  // The same ID can point to an older copy. Refuse it and retry with the verified one.
+  for (const stale of [true, false]) {
+    const run = await run_resume(
+      cursor,
+      async (params) => {
+        const path = readlinkSync(lookup);
+        expect(params).toMatchObject({ threadId: cursor, path, excludeTurns: true });
+        expect(read(path)).toBe(lines(meta, fact));
+        return { thread: { id: cursor, ephemeral: false, path: stale ? source : path } };
+      },
+      undefined,
+      undefined,
+      for_account('acc_work', 'codex'),
+    );
+    if (stale) {
+      await expect(run.start()).rejects.toBeInstanceOf(B.SessionContinuityFailed);
+      expect(await prepare('codex')).toBeUndefined();
+    } else {
+      await run.start();
+      await run.child.stop();
+    }
+    expect(existsSync(lookup)).toBe(false);
+  }
+  const switched = (await prepare('acc_work'))!;
+  expect(read(switched.path)).toBe(lines(meta, fact));
+  expect(switched.path.startsWith(join(root, 'agent-sessions'))).toBe(true);
+  expect(
+    restart()
+      .usage_folders()
+      .some(({ folder }) => switched.path.startsWith(folder + '/')),
+  ).toBe(true);
+  appendFileSync(switched.path, lines(tool, locked, usage));
+  const resumed = (await prepare('acc_work'))!;
+  expect(read(resumed.path)).toBe(lines(meta, fact, tool, locked, usage));
+  const interrupted = (await prepare('codex', 'acc_work'))!;
+  expect((await prepare('acc_work'))!.path).toBe(resumed.path);
+  expect(existsSync(interrupted.path)).toBe(false);
+  const back = (await prepare('codex', 'acc_work'))!;
+  expect(read(back.path)).toBe(lines(meta, fact, tool, usage));
+
+  // An interruption during lookup restores the displaced native file on restart.
+  await back.lookup!(async () => {
+    expect(readlinkSync(source)).toBe(back.path);
+    expect((await prepare('acc_work'))!.path).toBe(switched.path);
+    expect(read(source)).toBe(original);
+  });
+  const retry = (await prepare('codex', 'acc_work'))!;
+  const inode = lstatSync(source).ino;
+  await retry.lookup!(async () => {
+    expect(readlinkSync(source)).toBe(retry.path);
+  });
+  expect(lstatSync(source).ino).toBe(inode);
+  await retry.commit!();
+  expect((await prepare('codex'))!.path).toBe(retry.path);
+  expect(existsSync(resumed.path)).toBe(false);
+  expect(read(source)).toBe(original);
+  expect(readdirSync(dirname(lookup))).toEqual([]);
+
+  // A compaction can repeat the provider's private fields alongside visible tool calls.
+  const call = { type: 'function_call', arguments: '{"value":"fir"}', call_id: 'test' };
+  const compact = (...items: unknown[]) => ({
+    type: 'compacted',
+    payload: { replacement_history: items },
+  });
+  appendFileSync(
+    retry.path,
+    lines(
+      compact(locked.payload, { ...call, encrypted_function_args: 'private' }, tool.payload),
+      compact({ type: 'compaction', encrypted_content: 'private' }),
+    ),
+  );
+  const again = (await prepare('acc_work', 'codex'))!;
+  expect(read(again.path)).toBe(lines(meta, fact, tool, usage, compact(call, tool.payload)));
+  await again.commit!();
+  // Recovery must leave another writer's replacement alone.
+  const final = (await prepare('codex', 'acc_work'))!;
+  await expect(
+    final.lookup!(async () => {
+      rmSync(source);
+      writeFileSync(source, 'another session');
+    }),
+  ).rejects.toThrow();
+  expect(read(source)).toBe('another session');
+  expect(read(source + '.regular-staff-original')).toBe(original);
+}
+
 async function thread_starts_with_its_effort(cursor: string | null, method: string) {
   for (const reasoning_effort of ['low', null]) {
     const use_default = !cursor && reasoning_effort === null;
@@ -453,32 +600,7 @@ async function thread_starts_with_its_effort(cursor: string | null, method: stri
     };
   };
 
-  // The old native file can still have the same ID. Only the verified path has the last turn.
-  for (const path of ['/machine/current', '/older/account']) {
-    const commit = vi.fn(async () => {});
-    const r = await run_resume(
-      'saved-thread',
-      async (params) => {
-        expect(params).toMatchObject({
-          threadId: 'saved-thread',
-          path: '/machine/current',
-          excludeTurns: true,
-        });
-        return { thread: { id: 'saved-thread', ephemeral: false, path } };
-      },
-      undefined,
-      undefined,
-      async () => ({ path: '/machine/current', commit }),
-    );
-    if (path === '/machine/current') {
-      await r.start();
-      expect(commit).toHaveBeenCalledOnce();
-      await r.child.stop();
-    } else {
-      await expect(r.start()).rejects.toBeInstanceOf(B.SessionContinuityFailed);
-      expect(commit).not.toHaveBeenCalled();
-    }
-  }
+  await resume_switched_thread(run_resume);
   // Blank saved ID fails before sending any thread request.
   {
     const r = await run_resume('   ', async () => ({}));
@@ -552,7 +674,7 @@ async function thread_starts_with_its_effort(cursor: string | null, method: stri
 }
 // Codex pins a thread's starting effort, so an effort not set at thread start reaches the model
 // only as a later "Juice" note.
-test('a new and a resumed thread start with their chosen reasoning effort, and none when none is chosen', async () => {
+test('Codex starts with the chosen effort or default and resumes the verified thread across accounts', async () => {
   for (const [name, cursor, method] of [
     ['a new thread', null, 'thread/start'],
     ['a resumed thread', 'thread', 'thread/resume'],
