@@ -167,3 +167,12 @@ describe("the motion module", () => {
     expect(found).toEqual([]);
   });
 });
+
+it("keeps window moves and page entrances in pageMove", () => {
+  const outside = Object.entries(sources).filter(([path]) => !path.includes("/lib/pageMove/"));
+  const writes = /\blocation\s*\.\s*hash\s*=(?!=)|\bhistory!?\.(?:pushState|back|forward|go|traverseTo)\s*\(|\bwindow\.location\.(?:replace|assign)\s*\(/;
+  const entrance = /\.(?:destination-pane|settings-page|review-screen|board-workspace-right)\s*\{[^{}]*\banimation(?:-name)?\s*:\s*(?!none)/;
+  for (const pattern of [writes, entrance]) {
+    expect(outside.filter(([, text]) => pattern.test(text)).map(([path]) => path)).toEqual([]);
+  }
+});

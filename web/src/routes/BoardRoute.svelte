@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../lib/compactLayout";
   import { startPhoneFrame } from "../lib/phone/frame";
-  import { chooseInSidebar, closeSidebar, goOut, knowTicketManagers, phonePageLevel, phonePlace, replaceAddress } from "../lib/phone/travel.svelte";
+  import { chooseInSidebar, closeSidebar, goOut, knowTicketManagers, phonePageLevel, phonePlace, replaceAddress } from "../lib/pageMove/travel.svelte";
   import { phoneTopButton } from "../lib/phone/topButton.svelte";
   import PhoneTopButton from "../components/phone/PhoneTopButton.svelte";
   import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
@@ -58,7 +59,7 @@
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
   import { userGroupsSinceLeft } from "../lib/groupsLeft";
-  import { startPageReturns } from "../lib/pageSwipe/pageSwipe";
+  import { startPageReturns } from "../lib/pageMove/pageSwipe";
   import { takeFromReview } from "../lib/review/ownActs";
   import { reviewCopyStands } from "../lib/review/returnPlace";
   import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
@@ -287,7 +288,7 @@
   }
   function openHash(hash: string): void {
     if (phoneSidebarOpen) chooseInSidebar(hash);
-    else window.location.hash = hash;
+    else visit(hash);
   }
   let railHiddenBefore: boolean | null = null;
   $effect.pre(() => {
@@ -458,7 +459,7 @@
   function openFileOnTicket(file: ViewerTarget | null): void {
     // On a phone the file has its own entry, so to close it is to go back.
     if (!file && phonePlace.on && !phonePlace.layer) goOut();
-    else window.location.hash = workspaceAddress(address.selection, file, address.selectedConversationId);
+    else visit(workspaceAddress(address.selection, file, address.selectedConversationId));
   }
   const chiefHref = workspaceAddress({ kind: "chief" });
   function ticketHref(id: string, insideItemId: string | null): string {

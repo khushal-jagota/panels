@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "./lib/pageMove/visit";
   import { leavingManagers } from "./lib/managers/archive.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "./lib/queryCatalogue";
@@ -63,9 +64,9 @@
   import { mutateJson } from "./lib/mutate";
   import { savedSessionOnScreen } from "./lib/savedSession";
 
-  import { parseShellDestination, type ShellDestination } from "./lib/shellDestination";
+  import { currentPage, followPages } from "./lib/pageMove/window";
   import { cycleRailFocus } from "./lib/railFocus.svelte";
-  import { rememberPlace, returnPlace, reviewReturnPlace } from "./lib/settings/returnPlace";
+  import { returnPlace, reviewReturnPlace } from "./lib/pageMove/returnPlace";
   import { settingsHref, type SettingsSection } from "./lib/settings/address";
   import { installKeyboardLayer, keyboardOverlay, registerShortcut } from "./lib/keyboard/layer.svelte";
   import { pageBox } from "./lib/keyboard/pageBox";
@@ -74,7 +75,7 @@
   import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
   import Tooltip from "./components/Tooltip.svelte";
   import SettingsSectionList from "./components/settings/SettingsSectionList.svelte";
-  import { closeSidebar, lookAtPhoneHistory, phonePlace, replaceAddress, startPhoneTravel } from "./lib/phone/travel.svelte";
+  import { closeSidebar, phonePlace, startPhoneTravel } from "./lib/pageMove/travel.svelte";
   import { linuxDesktop } from "./desktop/computer";
   import { desktopBridge } from "./desktop/bridge";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
@@ -304,7 +305,7 @@
   const wrapped = createQuery(() => ({ ...queries.wrapped(), enabled: iPhoneOffered && !!presented }));
   $effect(() => offerWrapped(wrapped.data));
   onDestroy(startPhoneTravel());
-  let route = $state<ShellDestination>(parseRoute());
+  let route = $state(currentPage());
   let reviewTicket = $state<string | null>(null);
   /** The setup of the memory has the whole pane. */
   const memorySetupOpen = $derived(route.hash === SETUP_HREF);
@@ -317,7 +318,7 @@
     const { ticketId } = decision;
     if (!inReview && await returnedTicket(decision) === "deleted") return;
     if (inReview) reviewRequest = { ticketId, at: Date.now() };
-    window.location.hash = inReview ? "#/review" : workspaceAddress({ kind: "ticket", id: ticketId });
+    visit(inReview ? "#/review" : workspaceAddress({ kind: "ticket", id: ticketId }));
   }, () => { signDraws += 1; });
   /** The sidebar view leaves out Tickets past its row limit, blocked ones and those of settled Managers. */
   function waitsForDecision(ticketId: string): boolean | "not_shown" | null {
@@ -363,14 +364,6 @@
   });
   let routeShape = $derived(route.name === "review" ? "block" as const : "document" as const);
 
-  function parseRoute(): ShellDestination {
-    let destination = parseShellDestination(window.location.hash);
-    // A phone has no page for "nothing selected", and an old icon on the Home Screen starts there.
-    if (untrack(() => phonePlace.on) && destination.workspace?.selection.kind === "none") destination = parseShellDestination("#/review");
-    replaceAddress(destination.hash);
-    rememberPlace(destination.hash);
-    return destination;
-  }
   function selectReview(event: MouseEvent): void {
     if (route.name !== "review" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -405,8 +398,8 @@
       registerShortcut({ id: "commands", run: () => toggleOverlay("commands") }),
       registerShortcut({ id: "sheet", run: () => toggleOverlay("sheet") }),
       // Review, and pressed on Review, back to where the owner was.
-      registerShortcut({ id: "review", run: () => { window.location.hash = route.name === "review" ? reviewReturnPlace() : "#/review"; } }),
-      registerShortcut({ id: "settings", run: () => { window.location.hash = settingsSection !== null ? returnPlace() : settingsHref(null); } }),
+      registerShortcut({ id: "review", run: () => { visit(route.name === "review" ? reviewReturnPlace() : "#/review"); } }),
+      registerShortcut({ id: "settings", run: () => { visit(settingsSection !== null ? returnPlace() : settingsHref(null)); } }),
       registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),
       registerShortcut({ id: "focus", run: cycleRailFocus }),
       registerShortcut({ id: "box", available: () => pageBox() !== null, run: () => pageBox()?.focus() }),
@@ -435,16 +428,14 @@
       });
     };
     media.addEventListener("change", syncCompact);
-    const onHash = () => {
-      lookAtPhoneHistory();
+    const stopPages = followPages((next) => {
       setupMachine = joinedMachine(window.location.hash) ?? setupMachine;
-      route = parseRoute();
+      route = next;
       // "Open it" is for one visit. The next one opens where the owner left Review.
       if (route.name !== "review") reviewRequest = null;
-    };
+    });
     const updateFailed = () => { if (!linuxDesktop) updateError = "Regular Staff could not open the Mac update. Try again."; };
     window.addEventListener("panels-update-open-failed", updateFailed);
-    window.addEventListener("hashchange", onHash);
     startChangeStream();
     startReleaseMonitor();
     return () => {
@@ -453,7 +444,7 @@
       for (const stop of stopOutbox) stop();
       media.removeEventListener("change", syncCompact);
       window.removeEventListener("panels-update-open-failed", updateFailed);
-      window.removeEventListener("hashchange", onHash);
+      stopPages();
       stopChangeStream();
       stopReleaseMonitor();
     };

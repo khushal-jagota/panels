@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import Button from "../Button.svelte";
   import { closeDialog, openDialog } from "../../lib/motion/presence";
-  import { closesWithBack } from "../../lib/phone/travel.svelte";
+  import { closesWithBack } from "../../lib/pageMove/travel.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
   const AWAY = { y: 320 };

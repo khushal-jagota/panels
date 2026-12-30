@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { untrack } from "svelte";
@@ -65,7 +66,7 @@
 
   function close(): void {
     if (onClose) onClose();
-    else window.location.hash = "#/workspace";
+    else visit("#/workspace");
   }
   function changeFile(file: ViewerTarget | null): void {
     if (!file) close();
@@ -79,7 +80,7 @@
 
 <section class="file-preview-route" data-file-preview-route>
   {#if target?.kind === "conversation-file"}
-    <FileDocument {target} registerArtifactFrame={(frame) => hearFileLinks(frame, (hash) => { window.location.hash = hash; }, (preview) => { window.location.hash = preview; })} />
+    <FileDocument {target} registerArtifactFrame={(frame) => hearFileLinks(frame, (hash) => { visit(hash); }, (preview) => { visit(preview); })} />
   {:else if target}
     <ManagerFrame owner={owner ? { kind: owner.kind, id: owner.id } : undefined} openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
       <p>{linkLabels(owner?.title ?? "Artifact")}</p>

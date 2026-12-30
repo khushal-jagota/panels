@@ -200,7 +200,7 @@ Some pages have no copy: a Review card that was finished on its own page, a page
 
 A swipe is only a swipe when nothing else wants it. A wide table, code or chart scrolls first, and a new swipe from its end changes the page. An open file uses the viewer's Back and Forward, and the swipe closes the file from its first page. A file that handles the swipe itself keeps it. An app preview or a page of another site does not pass swipes to the app. Nothing happens while any menu, sheet or dialog is open, or with a mouse wheel that moves in steps. A tooltip does not stop a swipe. A mouse that scrolls smoothly sideways looks like a trackpad to the page, so it can swipe.
 
-The native side does two small jobs over the bridge. It reads the macOS setting "Swipe between pages", and with that setting off there is no swipe. It also tells the page when a scroll ends, because a page cannot see resting fingers lift. A browser has no bridge, so the website has no swipe. `web/src/lib/pageSwipe/` holds the code. [Review](review.md#how-it-moves) moves its cards in the same way, on the web too.
+The native side does two small jobs over the bridge. It reads the macOS setting "Swipe between pages", and with that setting off there is no swipe. It also tells the page when a scroll ends, because a page cannot see resting fingers lift. A browser has no bridge, so the website has no swipe. `web/src/lib/pageMove/` handles navigation. `web/src/lib/pageSwipe/` holds the gesture and copy helpers. [Review](review.md#how-it-moves) moves its cards in the same way, on the web too.
 
 ## Links and the artifact viewer
 

@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   /* The device page names what it removed, and the list says so once after it returns there. */
   let removedName = $state<string | null>(null);
 </script>
@@ -51,7 +52,7 @@
     try {
       await mutateJsonAndWaitForScreen(`/api/devices/${encodeURIComponent(device.kind)}/${encodeURIComponent(device.device_id)}`, { method: "DELETE" });
       removedName = title;
-      location.hash = settingsHref("devices");
+      visit(settingsHref("devices"));
     } catch (cause) { error = cause; }
     finally { removing = false; }
   }

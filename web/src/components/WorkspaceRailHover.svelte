@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { FIRST_COPY } from "../lib/conversation/dockPresentation";
   import { linkLabels } from "../lib/markdownLinks";
   import FeltAvatar from "./avatars/FeltAvatar.svelte";
@@ -49,7 +50,7 @@
     onHeadlineOpen?.();
     const chief = headline.holder_kind === "chief";
     requestBlockScroll(`holder:${headline.holder_kind}:${chief ? "chief" : headline.holder_id}`, headline.block.id);
-    window.location.hash = workspaceAddress(chief || !headline.holder_id ? {kind:"chief"} : {kind:"manager",id:headline.holder_id});
+    visit(workspaceAddress(chief || !headline.holder_id ? {kind:"chief"} : {kind:"manager",id:headline.holder_id}));
   }
   const preview = conversationPreview(() => ({ visible, target: recapTarget,
     conversationId: currentWorker?.conversation_id ?? conversationId,

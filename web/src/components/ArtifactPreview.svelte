@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import { previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
@@ -134,7 +135,7 @@
     if (file && history) history.follow(file);
     // A link to the page under the viewer moves nothing, so the viewer only goes away.
     else if (parseShellDestination(hash).hash === window.location.hash) onClose();
-    else window.location.hash = hash;
+    else visit(hash);
   }
 
   function registerFrame(element: HTMLIFrameElement): () => void {
