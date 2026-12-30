@@ -2,6 +2,7 @@
   /** While ⌘ (Ctrl on Windows and Linux) is held alone, each control shows its own key. */
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
+  import { POPOVER_EXIT_MS } from "../../lib/motion/timings";
   import { isMacPlatform, SHORTCUTS, shortcutCaps, type ShortcutId } from "../../lib/keyboard/shortcuts";
   import { shortcutAction } from "../../lib/keyboard/layer.svelte";
 
@@ -63,7 +64,7 @@
 </script>
 
 {#if marks}
-  <div class="held-keys" aria-hidden="true" data-held-keys transition:fade={{ duration: 90 }}>
+  <div class="held-keys" aria-hidden="true" data-held-keys transition:fade={{ duration: POPOVER_EXIT_MS }}>
     {#each marks as mark (mark.id)}<kbd data-held={mark.id} style:left={`${mark.left}px`} style:top={`${mark.top}px`}>{mark.caps}</kbd>{/each}
     <p><kbd>{shortcutCaps("commands")[0]}</kbd> Find anything</p>
   </div>

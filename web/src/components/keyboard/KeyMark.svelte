@@ -6,7 +6,7 @@
 </script>
 {#if wideLayout.current}<kbd class="key-mark" class:gone={!shown} aria-hidden="true">{keyCap(glyph)}</kbd>{/if}
 <style>
-  .key-mark { margin-left:7px; color:inherit; opacity:.5; font:500 12px/1 var(--font-ui); transition:opacity 120ms; }
+  .key-mark { margin-left:7px; color:inherit; opacity:.5; font:500 12px/1 var(--font-ui); transition:opacity var(--motion-base) var(--motion-ease); }
   .gone { opacity:0; }
   @media (hover:none) { .key-mark { display:none; } }
 </style>

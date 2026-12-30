@@ -149,6 +149,7 @@ export function installKeyboardLayer(): () => void {
   }
 
   function early(event: KeyboardEvent): void {
+    if (event.key === "Tab") pointerAt = -Infinity;
     const writes = !keyboardOverlay.open && !isTextBox(event.target) && !inPageLayer(event.target);
     if (event.isComposing || event.keyCode === 229) {
       if (writes) runShortcut("box");

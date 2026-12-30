@@ -22,6 +22,6 @@
   kbd { min-width:20px; height:20px; box-sizing:border-box; padding:0 6px; border-radius:var(--radius-sm); color:var(--tone-tertiary); font:500 12px/20px var(--font-ui); text-align:center; }
   .on kbd { background:var(--tone-strong); color:var(--surface-1); }
   :global(:root[data-sidebar-keys] :is(.workspace-rail, [data-stage-bottom-card])) { --focus-ring:var(--tone-strong); --focus-width:2px; }
-  :global([data-page-frame]) { transition:opacity 160ms; }
+  :global([data-page-frame]) { transition:opacity var(--motion-base) var(--motion-ease); }
   :global(:root[data-sidebar-keys] [data-page-frame]) { opacity:.78; }
 </style>
