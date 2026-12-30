@@ -44,7 +44,7 @@ export const message_tools = [
   tool('list_contacts', 'Find contacts including people without a chat.', { query, offset }),
   tool(
     'read_chat',
-    'Read both sides, newest first. Links are in the text. Use open_media for attachments.',
+    'Read both sides, newest first. Links are in the text. Use open_media for attachments. The last local page can still be waiting for older messages from the phone.',
     { chat, offset },
     ['chat'],
   ),

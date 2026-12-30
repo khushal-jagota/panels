@@ -1,3 +1,5 @@
+import { OlderMessages } from '../connections/messages/older.ts';
+import type { Entry } from '../connections/messages/history.ts';
 import type { OpenDevice, DeviceEvents } from '../connections/messages/index.ts';
 import { subagent_key } from '../agent_identity/subagents.ts';
 import { SourceDispatcher } from '../measure_sources/dispatcher.ts';
@@ -1921,7 +1923,33 @@ async function check_personal_replies(
   expect((await run('list_contacts', { query: 'PAT' })).json().result.chats).toMatchObject([
     contact,
   ]);
-  expect((await read()).result.messages).toMatchObject([{ fromMe: true }, question]);
+  // A phone can sleep through the first history request. A delayed result must still count.
+  const fetch = vi.fn(async () => {});
+  let first = question;
+  const older = new OlderMessages(() => first, fetch);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    phone.older.mockImplementation(async (item) => older.request(item));
+    const page = (await read()).result;
+    expect(page.messages).toMatchObject([{ fromMe: true }, question]);
+    expect(page.older).toContain('have not arrived yet');
+    vi.advanceTimersByTime(4 * 60 * 60 * 1000);
+    const before = fetch.mock.calls.length;
+    expect(before).toBeGreaterThan(1);
+    older.available();
+    expect(fetch).toHaveBeenCalledTimes(before + 1);
+    first = { ...question, message: 'older', original: 'Before', at: 0 };
+    phone.events().save({ messages: [first] });
+    older.available();
+    vi.advanceTimersByTime(12 * 60 * 60 * 1000);
+    expect(fetch).toHaveBeenCalledTimes(before + 1);
+  } finally {
+    phone.older.mockReset();
+    older.close();
+    vi.useRealTimers();
+  }
+  expect((await read()).result.messages.at(-1)).toMatchObject(first);
+  expect(send).not.toHaveBeenCalled();
   expect((await run('search_messages', { query: 'morning' })).json().result.messages).toMatchObject(
     [{ chat: group.chat }, question],
   );
@@ -2052,13 +2080,13 @@ function invented_phone() {
     async (_chat: string, _text: string, _recipient: string): Promise<'sent' | 'unknown'> => 'sent',
   );
   const close = vi.fn(async () => true);
-
+  const older = vi.fn(async (_item: Entry) => 'unavailable');
   const open: OpenDevice = async (_saved, sink) => {
     events = sink;
     sink.qr('invented');
     const linked = phone.number;
-    return { account: () => linked, save: () => 'fictional', send, close };
+    return { account: () => linked, save: () => 'fictional', send, close, older };
   };
-  const phone = { number: '+12025550144', events: () => events, open, send, close };
+  const phone = { number: '+12025550144', events: () => events, open, send, close, older };
   return phone;
 }
