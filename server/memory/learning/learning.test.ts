@@ -1728,24 +1728,43 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 // Risk: a message photo disappears with the work or an Office password survives in the original.
 async function media_after_cleanup() {
   let batches = 0;
-  const { database, work_after, pages, origins, learning } = learning_with(
+  const { database, work_after, pages, origins, learning, memory, state } = learning_with(
     async ({ text, pictures, media, use }) => {
+      if (text.startsWith('You pull out') && text.includes('## Possible context files')) {
+        const candidates = text
+          .split('\n')
+          .filter((line) => line.startsWith('{"id":'))
+          .map((line) => JSON.parse(line));
+        expect(candidates).toHaveLength(6);
+        expect(candidates.some((file) => file.name.includes('manager-only.png'))).toBe(false);
+        const picks = candidates
+          .filter((file) => !file.name.includes('evidence.png'))
+          .map((file) => file.id);
+        return {
+          things: [
+            { words: ['Keep the rain.'], files: picks.slice(0, 2), reason: 'Examples' },
+            { words: [], files: picks.slice(2), reason: 'Reviewed' },
+          ],
+        };
+      }
       if (!media) return READING;
+      expect(text).toContain('Keep the rain.');
+      expect(text).toContain('Why these files: Examples');
       batches++;
       const { items, note } = JSON.parse(
-        text.split('\n').find((line) => line.startsWith('{"work":'))!,
+        text.split('\n').find((line) => line.startsWith('{"note":'))!,
       ) as {
-        items: { thing: number; marker: string; document: string; pictures: number[] }[];
+        items: { file: number; marker: string; document: string; pictures: number[] }[];
         note: string;
       };
-      const things = [];
+      const files: { slug: string; [field: string]: unknown }[] = [];
       for (const item of items) {
-        const slug = 'projects/weather-' + item.thing;
+        const slug = 'projects/weather-' + item.file;
         const words = item.pictures
           .map((n) => Buffer.from(pictures![n - 1]!.data, 'base64').toString())
           .join(' ');
         const description = 'Rain forecast ' + words;
-        const entities = ['people/lee-' + item.thing];
+        const entities = ['people/lee-' + item.file];
         await use!('put_page', { slug: entities[0], content: '[[' + slug + ']]' });
         await use!('put_page', {
           slug,
@@ -1758,9 +1777,14 @@ async function media_after_cleanup() {
             item.marker,
           ].join('\n'),
         });
-        things.push({ thing: item.thing, slug, description, words, entities, secret: false });
+        files.push({ file: item.file, slug, description, words, entities, secret: false });
       }
-      return { things };
+      const things = [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
+        thing: Number(n),
+        did: 'write',
+        pages: files.map((file) => file.slug),
+      }));
+      return { things, files };
     },
   );
   const db = fixture_path(database),
@@ -1774,11 +1798,16 @@ async function media_after_cleanup() {
         { to: OWNER, text: 'Here is the second picture.', image: 'f_sent' },
         { by: 'agent', text: 'Internal', image: 'f_internal' },
       ],
+      reviews: [
+        { field: 'brief', decision: 'approve', message: '', by: INVENTED_MANAGER },
+        { field: 'what_changes', decision: 'approve', message: '' },
+      ],
       proposals: {
+        brief: '[Internal](artifacts/manager-only.png)',
         what_changes:
           '<img src="data:image/png;base64,' +
           Buffer.from('yellow sun').toString('base64') +
-          '">\n\n[notes](artifacts/notes.docx) [forecast](artifacts/forecast.pdf)',
+          '">\n\n[notes](artifacts/notes.docx) [forecast](artifacts/forecast.pdf) [test](artifacts/evidence.png)',
       },
     }),
   );
@@ -1793,10 +1822,27 @@ async function media_after_cleanup() {
   writeFileSync(join(photos, 'f_sent'), 'white cloud');
   writeFileSync(join(photos, 'f_internal'), 'unshared');
   writeFileSync(join(artifacts, 'unshared.png'), 'ignore');
+  writeFileSync(join(artifacts, 'evidence.png'), 'unpicked');
   writeFileSync(join(artifacts, 'notes.docx'), 'password: Garden1234');
   writeFileSync(join(artifacts, 'forecast.pdf'), 'The weather on Tuesday');
-  await work_after();
+  writeFileSync(join(artifacts, 'manager-only.png'), 'internal');
+  const read = memory.read_media.bind(memory);
+  const missing = vi.spyOn(memory, 'read_media').mockImplementation(async (path, callback) => {
+    if (path.endsWith('.pdf')) throw new Error('pdftotext did not start');
+    return read(path, callback);
+  });
+  for (const wait of [0, 60, 600, 3600, 14400]) {
+    await work_after(wait);
+    await learning.drain();
+  }
+  expect(state(id)).toMatchObject({ state: 'set_aside' });
+  expect(learning.view().missing_poppler).toBe(true);
+  expect([...pages.values()].some((p) => p.includes('Keep the rain.'))).toBe(true);
+  missing.mockRestore();
+  learning.try_again();
   await learning.drain();
+  expect(state(id)).toMatchObject({ state: 'done' });
+  expect(learning.view().missing_poppler).toBeUndefined();
   expect(batches).toBe(1);
   const entries = [...pages].filter(([slug]) => slug.startsWith('projects/weather-'));
   expect(entries).toHaveLength(5);
