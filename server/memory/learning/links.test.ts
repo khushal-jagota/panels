@@ -45,7 +45,7 @@ async function cleanup_servers(): Promise<void> {
 afterEach(cleanup_servers);
 
 const link_cases: Array<{ readonly name: string; readonly run: () => void | Promise<void> }> = [];
-function link_case(name: string, run: () => void | Promise<void>, _timeout?: number): void {
+function link_case(name: string, run: () => void | Promise<void>): void {
   link_cases.push({ name, run });
 }
 
@@ -891,154 +891,150 @@ link_case(
   },
 );
 
-link_case(
-  'parses a 10 MB page with unclosed tags quickly',
-  async () => {
-    const ten_mb_svg = '<svg>'.repeat(2_000_000);
-    const start = performance.now();
-    const doc = parse_html_document(ten_mb_svg);
-    const elapsed_ms = performance.now() - start;
-    expect(doc.all_text).toBe('');
-    expect(elapsed_ms).toBeLessThan(2000);
+link_case('parses a 10 MB page with unclosed tags quickly', async () => {
+  const ten_mb_svg = '<svg>'.repeat(2_000_000);
+  const start = performance.now();
+  const doc = parse_html_document(ten_mb_svg);
+  const elapsed_ms = performance.now() - start;
+  expect(doc.all_text).toBe('');
+  expect(elapsed_ms).toBeLessThan(2000);
 
-    const unclosed_mixed =
-      '<!--'.repeat(100_000) +
-      '<script type="application/ld+json">'.repeat(50_000) +
-      '<meta name="author" '.repeat(50_000);
-    const start_mixed = performance.now();
-    expect(html_to_plain_text(unclosed_mixed)).toBe('');
-    expect(performance.now() - start_mixed).toBeLessThan(2000);
+  const unclosed_mixed =
+    '<!--'.repeat(100_000) +
+    '<script type="application/ld+json">'.repeat(50_000) +
+    '<meta name="author" '.repeat(50_000);
+  const start_mixed = performance.now();
+  expect(html_to_plain_text(unclosed_mixed)).toBe('');
+  expect(performance.now() - start_mixed).toBeLessThan(2000);
 
-    const unclosed_captions = '<text>'.repeat(200_000);
-    const start_cap = performance.now();
-    expect(parse_caption_text(unclosed_captions)).toBe('');
-    expect(performance.now() - start_cap).toBeLessThan(2000);
+  const unclosed_captions = '<text>'.repeat(200_000);
+  const start_cap = performance.now();
+  expect(parse_caption_text(unclosed_captions)).toBe('');
+  expect(performance.now() - start_cap).toBeLessThan(2000);
 
-    // Turkish capital I with dot (İ) expands to two code units under toLowerCase(); offsets must stay exact.
-    const turkish_html =
-      '<html><body>' +
-      `<p>${'İ'.repeat(40)} İstanbul</p>` +
-      '<script>var hidden = "ignore me";</script>' +
-      '<article><p>Text after script stays intact for İstanbul readers.</p></article>' +
-      '</body></html>';
-    const turkish = parse_html_document(turkish_html);
-    expect(turkish.article_text).toBe('Text after script stays intact for İstanbul readers.');
-    expect(turkish.body_text).toContain('Text after script stays intact');
-    expect(turkish.body_text).not.toContain('ignore me');
+  // Turkish capital I with dot (İ) expands to two code units under toLowerCase(); offsets must stay exact.
+  const turkish_html =
+    '<html><body>' +
+    `<p>${'İ'.repeat(40)} İstanbul</p>` +
+    '<script>var hidden = "ignore me";</script>' +
+    '<article><p>Text after script stays intact for İstanbul readers.</p></article>' +
+    '</body></html>';
+  const turkish = parse_html_document(turkish_html);
+  expect(turkish.article_text).toBe('Text after script stays intact for İstanbul readers.');
+  expect(turkish.body_text).toContain('Text after script stays intact');
+  expect(turkish.body_text).not.toContain('ignore me');
 
-    // clean_text must stay linear on multi-MB hostile inputs while still redacting real PEM keys.
-    const real_pem =
-      'before -----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEF\n-----END PRIVATE KEY----- after';
-    expect(clean_text(real_pem)).toBe('before [secret removed] after');
-    const repeated_begin = '-----BEGIN PRIVATE KEY-----\n'.repeat(80_000);
-    const t_clean = performance.now();
-    expect(clean_text(repeated_begin)).toBe(repeated_begin);
-    expect(performance.now() - t_clean).toBeLessThan(2000);
+  // clean_text must stay linear on multi-MB hostile inputs while still redacting real PEM keys.
+  const real_pem =
+    'before -----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEF\n-----END PRIVATE KEY----- after';
+  expect(clean_text(real_pem)).toBe('before [secret removed] after');
+  const repeated_begin = '-----BEGIN PRIVATE KEY-----\n'.repeat(80_000);
+  const t_clean = performance.now();
+  expect(clean_text(repeated_begin)).toBe(repeated_begin);
+  expect(performance.now() - t_clean).toBeLessThan(2000);
 
-    // Point 1: long keys, long spaces, underscore hosts, and deep domains match the whole value
-    // exactly like staging with no part of the key left behind.
-    const long_access = 'TokA9x'.repeat(250); // 1,500 chars
-    const long_quoted_pw = 'My Secret! #42 + '.repeat(42); // > 700 chars with spaces and signs
-    const long_bearer = 'Br7zK9pQ'.repeat(375); // 3,000 chars
-    const jwt_header = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9';
-    const jwt_middle = 'Ab3dEf6hIj9kLmNo'.repeat(94); // 1,504 chars
-    const jwt_sig = 'SigPart9xYz234567890';
-    const long_jwt = `${jwt_header}.${jwt_middle}.${jwt_sig}`;
-    const long_bare = 'Mx9Qa2Zb7'.repeat(78); // 702 mixed chars
-    const pw_val = 'K9#blue-fox!42';
+  // Point 1: long keys, long spaces, underscore hosts, and deep domains match the whole value
+  // exactly like staging with no part of the key left behind.
+  const long_access = 'TokA9x'.repeat(250); // 1,500 chars
+  const long_quoted_pw = 'My Secret! #42 + '.repeat(42); // > 700 chars with spaces and signs
+  const long_bearer = 'Br7zK9pQ'.repeat(375); // 3,000 chars
+  const jwt_header = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9';
+  const jwt_middle = 'Ab3dEf6hIj9kLmNo'.repeat(94); // 1,504 chars
+  const jwt_sig = 'SigPart9xYz234567890';
+  const long_jwt = `${jwt_header}.${jwt_middle}.${jwt_sig}`;
+  const long_bare = 'Mx9Qa2Zb7'.repeat(78); // 702 mixed chars
+  const pw_val = 'K9#blue-fox!42';
 
-    const long_cases: readonly [string, string, readonly string[]][] = [
-      [
-        'json access_token 1500',
-        `{"access_token":"${long_access}"}`,
-        [long_access.slice(0, 24), long_access.slice(-24)],
-      ],
-      ['quoted password 700+', `password: "${long_quoted_pw}"`, ['My Secret!', '#42 +']],
-      [
-        'Bearer 3000',
-        `Authorization: Bearer ${long_bearer}`,
-        [long_bearer.slice(0, 24), long_bearer.slice(-24)],
-      ],
-      [
-        '3-part token 1500 middle',
-        `token ${long_jwt} end`,
-        [jwt_header, jwt_middle.slice(0, 24), jwt_middle.slice(-24), jwt_sig],
-      ],
-      ['bare key 700', `before ${long_bare} after`, [long_bare.slice(0, 24), long_bare.slice(-24)]],
-      ['password with 40 spaces', `password:${' '.repeat(40)}${pw_val}`, [pw_val]],
-      ['underscore host email + pass', `joe@my_host.example.com : ${pw_val}`, [pw_val]],
-      ['>8 domain parts email + pass', `joe@a.b.c.d.e.f.g.h.i.example.com ${pw_val}`, [pw_val]],
-    ];
-    for (const [label, sample, forbidden] of long_cases) {
-      const cleaned_sync = clean_text(sample);
-      const cleaned_async = await clean_text_async(sample);
-      expect(cleaned_async, label).toBe(cleaned_sync);
-      expect(cleaned_sync, label).toContain('[secret removed]');
-      for (const part of forbidden) {
-        expect(cleaned_sync, `${label} leaked ${part}`).not.toContain(part);
-      }
+  const long_cases: readonly [string, string, readonly string[]][] = [
+    [
+      'json access_token 1500',
+      `{"access_token":"${long_access}"}`,
+      [long_access.slice(0, 24), long_access.slice(-24)],
+    ],
+    ['quoted password 700+', `password: "${long_quoted_pw}"`, ['My Secret!', '#42 +']],
+    [
+      'Bearer 3000',
+      `Authorization: Bearer ${long_bearer}`,
+      [long_bearer.slice(0, 24), long_bearer.slice(-24)],
+    ],
+    [
+      '3-part token 1500 middle',
+      `token ${long_jwt} end`,
+      [jwt_header, jwt_middle.slice(0, 24), jwt_middle.slice(-24), jwt_sig],
+    ],
+    ['bare key 700', `before ${long_bare} after`, [long_bare.slice(0, 24), long_bare.slice(-24)]],
+    ['password with 40 spaces', `password:${' '.repeat(40)}${pw_val}`, [pw_val]],
+    ['underscore host email + pass', `joe@my_host.example.com : ${pw_val}`, [pw_val]],
+    ['>8 domain parts email + pass', `joe@a.b.c.d.e.f.g.h.i.example.com ${pw_val}`, [pw_val]],
+  ];
+  for (const [label, sample, forbidden] of long_cases) {
+    const cleaned_sync = clean_text(sample);
+    const cleaned_async = await clean_text_async(sample);
+    expect(cleaned_async, label).toBe(cleaned_sync);
+    expect(cleaned_sync, label).toContain('[secret removed]');
+    for (const part of forbidden) {
+      expect(cleaned_sync, `${label} leaked ${part}`).not.toContain(part);
     }
+  }
 
-    // Point 2: clean_text_async(text) equals clean_text(text) at every boundary position across the
-    // 16 KB worker threshold and 64 KB boundary, both with spaces and with line breaks.
-    const boundary_secret = 'V8_mango-77Qx';
-    const boundary_patterns = [
-      `my password is ${boundary_secret}`,
-      `password: ${boundary_secret}`,
-      `Authorization: Bearer ${boundary_secret}`,
-      `alex@example.org ${boundary_secret}`,
-      `use ${boundary_secret} as the password`,
-    ];
-    for (const sep of [' ', '\n']) {
-      for (const cut of [16 * 1024, 64 * 1024]) {
-        for (const secret_line of boundary_patterns) {
-          const cases: string[] = [];
-          for (let offset = -secret_line.length - 4; offset <= 12; offset += 2) {
-            const pad_len = Math.max(0, cut + offset);
-            cases.push('x'.repeat(pad_len) + sep + secret_line + sep + 'tail');
-          }
-          const cleaned_list = await Promise.all(cases.map((text) => clean_text_async(text)));
-          for (let i = 0; i < cases.length; i++) {
-            const expected = clean_text(cases[i]!);
-            const actual = cleaned_list[i]!;
-            expect(actual).toBe(expected);
-            expect(actual).not.toContain(boundary_secret);
-          }
+  // Point 2: clean_text_async(text) equals clean_text(text) at every boundary position across the
+  // 16 KB worker threshold and 64 KB boundary, both with spaces and with line breaks.
+  const boundary_secret = 'V8_mango-77Qx';
+  const boundary_patterns = [
+    `my password is ${boundary_secret}`,
+    `password: ${boundary_secret}`,
+    `Authorization: Bearer ${boundary_secret}`,
+    `alex@example.org ${boundary_secret}`,
+    `use ${boundary_secret} as the password`,
+  ];
+  for (const sep of [' ', '\n']) {
+    for (const cut of [16 * 1024, 64 * 1024]) {
+      for (const secret_line of boundary_patterns) {
+        const cases: string[] = [];
+        for (let offset = -secret_line.length - 4; offset <= 12; offset += 2) {
+          const pad_len = Math.max(0, cut + offset);
+          cases.push('x'.repeat(pad_len) + sep + secret_line + sep + 'tail');
+        }
+        const cleaned_list = await Promise.all(cases.map((text) => clean_text_async(text)));
+        for (let i = 0; i < cases.length; i++) {
+          const expected = clean_text(cases[i]!);
+          const actual = cleaned_list[i]!;
+          expect(actual).toBe(expected);
+          expect(actual).not.toContain(boundary_secret);
         }
       }
     }
+  }
 
-    // Point 3: fetch_link on a text file with a 1,500-char access_token removes the token from text
-    // AND marks raw.safe = false so the original with the key is never uploaded.
-    const { port: token_port, options: token_opts } = await stand_in_server((_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end(`{"access_token":"${long_access}"}\nNotes about the API response.`);
-    });
-    const token_res = await fetch_link(
-      `http://docs.example.test:${token_port}/token.txt`,
-      token_opts,
-    );
-    expect(token_res.status).toBe('fetched');
-    if (token_res.status === 'fetched') {
-      expect(token_res.text).toContain('[secret removed]');
-      expect(token_res.text).not.toContain(long_access.slice(0, 24));
-      expect(token_res.text).not.toContain(long_access.slice(-24));
-      expect(token_res.raw?.safe).toBe(false);
-    }
-    // Point 4: if the worker thread stops while a new request arrives, the new request still gets
-    // its answer on a fresh thread (old thread exit never rejects the new thread's waiter).
-    const restart_sample = `${'z'.repeat(20 * 1024)} password: ${pw_val} end`;
-    const restart_expected = clean_text(restart_sample);
-    for (let i = 0; i < 10; i++) {
-      expect(await clean_text_async(restart_sample)).toBe(restart_expected);
-      const stopping = stop_secret_worker();
-      const answer = await clean_text_async(restart_sample);
-      await stopping;
-      expect(answer).toBe(restart_expected);
-    }
-  },
-  20_000,
-);
+  // Point 3: fetch_link on a text file with a 1,500-char access_token removes the token from text
+  // AND marks raw.safe = false so the original with the key is never uploaded.
+  const { port: token_port, options: token_opts } = await stand_in_server((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(`{"access_token":"${long_access}"}\nNotes about the API response.`);
+  });
+  const token_res = await fetch_link(
+    `http://docs.example.test:${token_port}/token.txt`,
+    token_opts,
+  );
+  expect(token_res.status).toBe('fetched');
+  if (token_res.status === 'fetched') {
+    expect(token_res.text).toContain('[secret removed]');
+    expect(token_res.text).not.toContain(long_access.slice(0, 24));
+    expect(token_res.text).not.toContain(long_access.slice(-24));
+    expect(token_res.raw?.safe).toBe(false);
+  }
+  // Point 4: if the worker thread stops while a new request arrives, the new request still gets
+  // its answer on a fresh thread (old thread exit never rejects the new thread's waiter).
+  const restart_sample = `${'z'.repeat(20 * 1024)} password: ${pw_val} end`;
+  const restart_expected = clean_text(restart_sample);
+  for (let i = 0; i < 10; i++) {
+    expect(await clean_text_async(restart_sample)).toBe(restart_expected);
+    const stopping = stop_secret_worker();
+    const answer = await clean_text_async(restart_sample);
+    await stopping;
+    expect(answer).toBe(restart_expected);
+  }
+});
 
 link_case('blocks action links via clean_text and is_action_url without opening them', async () => {
   const hits: string[] = [];
@@ -1360,13 +1356,15 @@ link_case(
       await new Promise<void>((resolve) => direct_udp.close(() => resolve()));
     }
   },
-  25_000,
 );
 
 test('reads User-sent links safely across articles, PDFs, X, video, JS pages, and secret cleaning', async () => {
   for (const one of link_cases) {
     try {
       await one.run();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`[link_case: ${one.name}] ${detail}`, { cause: error });
     } finally {
       await cleanup_servers();
     }
