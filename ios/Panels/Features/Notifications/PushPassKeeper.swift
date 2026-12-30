@@ -10,7 +10,10 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     private let storage: PushPassStorage
     private let service: PushService
     private var sending: Task<Void, Never>?
-    private var waitUntil = Date.distantPast
+    private let now: @MainActor () -> Date
+    /// Faults since the last good answer, and the earliest time at which the app tries by itself.
+    private var faults = 0
+    private var aloneAfter = Date.distantPast
     /// A wait of one delete holds back no other one, and neither does a wait of a pass.
     private var deleteAfter: [String: Date] = [:]
     /// The service refused the form of this request, so the same one would fail again. It is only in
@@ -20,8 +23,9 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     private static let afterRefusal: Double = 86_400
     private var putting: [String] = []
 
-    init(storage: PushPassStorage = .shared, session: URLSession = .shared) {
+    init(storage: PushPassStorage = .shared, session: URLSession = .shared, now: @escaping @MainActor () -> Date = { .now }) {
         self.storage = storage
+        self.now = now
         service = PushService(session: session)
     }
 
@@ -44,7 +48,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     /// a screen must not ask for a proof. `sent` is false when the last renewal still counts.
     func renew(for connection: UUID, appleToken: String, canAsk: Bool) async throws -> (pass: PushPass, sent: Bool) {
         if let pass = try storage.read().passes.first(where: { $0.connection == connection }), pass.saved, pass.alert?.token == appleToken,
-           let renewedAt = pass.renewedAt, renewedAt <= .now, renewedAt.addingTimeInterval(Self.renewalPause) > .now { return (pass, false) }
+           let renewedAt = pass.renewedAt, renewedAt <= now(), renewedAt.addingTimeInterval(Self.renewalPause) > now() { return (pass, false) }
         return (try await send(connection, canAsk: canAsk) { $0.alert = try Self.address($0.alert, for: appleToken) }, true)
     }
 
@@ -74,8 +78,9 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     }
 
     private func send(_ connection: UUID, canAsk: Bool, _ change: (inout PushPass) throws -> Void) async throws -> PushPass {
-        guard Date.now >= waitUntil else { throw PushService.Unavailable() }
-        var pass = try storage.read().passes.first { $0.connection == connection } ?? Self.make(for: connection)
+        let all = try storage.read()
+        if let wait = all.passWait, wait.left(at: now()) > 0 { throw PushService.Unavailable() }
+        var pass = try all.passes.first { $0.connection == connection } ?? Self.make(for: connection)
         try change(&pass)
         var known = 0
         // An address that the service refuses as old or closed gets a new number or a new pass.
@@ -85,7 +90,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
             if pass.takenToken != token, proof == nil {
                 throw WaitsForProof(asked: canAsk ? try await askForProof(token) : false)
             }
-            if let refusedPass, refusedPass.until > .now, refusedPass.proof == proof, Self.sameContent(refusedPass.pass, pass) {
+            if let refusedPass, refusedPass.until > now(), refusedPass.proof == proof, Self.sameContent(refusedPass.pass, pass) {
                 throw Refused()
             }
             // The service refuses a pass that it does not know if the revision is above 1.
@@ -109,7 +114,8 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
                 guard current == sent else { return sent }
                 pass.saved = true
                 pass.takenToken = token
-                pass.renewedAt = .now
+                pass.renewedAt = now()
+                forgetFaults()
                 try save(pass)
                 return pass
             case .oldRevision(let revision):
@@ -125,14 +131,22 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
                 try dropProof(proof)
                 throw WaitsForProof(asked: canAsk ? try await askForProof(token) : false)
             case .unavailable(let seconds):
-                wait(seconds)
+                countFault(seconds)
+                if let seconds {
+                    var all = try storage.read()
+                    if seconds > all.passWait?.left(at: now()) ?? 0 {
+                        all.passWait = PushWait(since: now(), seconds: seconds)
+                        try storage.write(all)
+                    }
+                }
                 throw PushService.Unavailable()
             case .refused, .deleted, .asked:
                 pushLog.error("The push service refused a pass.")
-                refusedPass = (sent, proof, .now.addingTimeInterval(Self.afterRefusal))
+                refusedPass = (sent, proof, now().addingTimeInterval(Self.afterRefusal))
                 throw Refused()
             }
         }
+        countFault()
         throw PushService.Unavailable()
     }
 
@@ -147,8 +161,31 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
         try storage.write(all)
     }
 
-    private func wait(_ seconds: Double?) {
-        if let seconds { waitUntil = max(waitUntil, .now.addingTimeInterval(seconds)) }
+    // MARK: Wait
+
+    /// The service can state a wait. Without one the app waits a minute, and each further fault
+    /// doubles the wait up to an hour.
+    func countFault(_ stated: Double? = nil) {
+        faults += 1
+        let doubles = stated == nil ? faults - 1 : faults - 2
+        let own = doubles < 0 ? 0 : min(60 * pow(2, Double(doubles)), 3_600)
+        aloneAfter = now().addingTimeInterval(max(own, stated ?? 0))
+    }
+
+    private func forgetFaults() {
+        faults = 0
+        aloneAfter = .distantPast
+    }
+
+    /// Seconds until the app can try again by itself with this Apple token.
+    func waitLeft(for token: String) -> Double {
+        let all = (try? storage.read()) ?? PushPasses(), now = now()
+        var waits = [aloneAfter.timeIntervalSince(now), all.passWait?.left(at: now) ?? 0]
+        if let proof = all.proof, proof.token == token, proof.value == nil {
+            waits.append(proof.left(at: now))
+            if let refusedProof, refusedProof.token == token { waits.append(refusedProof.until.timeIntervalSince(now)) }
+        }
+        return max(0, waits.max() ?? 0)
     }
 
     // MARK: Proof
@@ -172,14 +209,17 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     /// True when Apple can bring the proof soon.
     private func askForProof(_ token: String?) async throws -> Bool {
         guard let token else { return false }
-        if let refusedProof, refusedProof.token == token, refusedProof.until > .now { return false }
+        if let refusedProof, refusedProof.token == token, refusedProof.until > now() { return false }
         var all = try storage.read()
-        if let last = all.proof, last.token == token, !last.canAskAgain { return last.asked.addingTimeInterval(60) > .now && last.wait == PushProof.usualWait }
-        all.proof = PushProof(token: token)
+        if let last = all.proof, last.token == token, last.left(at: now()) > 0 { return last.asked.addingTimeInterval(60) > now() && last.wait == PushProof.usualWait }
+        all.proof = PushProof(token: token, asked: now())
         try storage.write(all)
         switch await service.askForProof(token: token) {
-        case .asked: return true
+        case .asked:
+            forgetFaults()
+            return true
         case .unavailable(let seconds):
+            countFault(seconds)
             all = try storage.read()
             if all.proof?.token == token {
                 all.proof?.wait = seconds ?? 0
@@ -188,7 +228,7 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
             if seconds == nil { throw PushService.Unavailable() }
         default:
             pushLog.error("The push service refused the question for a proof.")
-            refusedProof = (token, .now.addingTimeInterval(Self.afterRefusal))
+            refusedProof = (token, now().addingTimeInterval(Self.afterRefusal))
         }
         return false
     }
@@ -220,7 +260,8 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
     /// Each entry stays until the service answers.
     func sendDeletes() async {
         while let sending { await sending.value }
-        guard let deletes = try? storage.read().deletes.filter({ (deleteAfter[$0.id] ?? .distantPast) <= .now }), !deletes.isEmpty else { return }
+        let time = now()
+        guard let deletes = try? storage.read().deletes.filter({ (deleteAfter[$0.id] ?? .distantPast) <= time }), !deletes.isEmpty else { return }
         let task = Task {
             defer { sending = nil }
             for entry in deletes {
@@ -233,10 +274,10 @@ private let pushLog = Logger(subsystem: "com.khushaljagota.panels", category: "P
                     all.deletes.removeAll { $0 == entry }
                     try? storage.write(all)
                 case .unavailable(let seconds):
-                    if let seconds { deleteAfter[entry.id] = .now.addingTimeInterval(seconds) }
+                    if let seconds { deleteAfter[entry.id] = now().addingTimeInterval(seconds) }
                 default:
                     pushLog.error("The push service refused the delete of a pass.")
-                    deleteAfter[entry.id] = .now.addingTimeInterval(Self.afterRefusal)
+                    deleteAfter[entry.id] = now().addingTimeInterval(Self.afterRefusal)
                 }
             }
         }

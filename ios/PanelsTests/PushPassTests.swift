@@ -30,6 +30,8 @@ private final class PushStandIn: Sendable {
         var busy = Set<String>()
         /// The service answers these methods with a limit, or with "bad_request".
         var limits = Set<String>()
+        /// The service answers these methods with a fault that states no wait.
+        var faults = Set<String>()
         var refuses = Set<String>()
         /// A registration at this host gets its answer only at `release`. The service also takes a
         /// pass only then, so a later delete can overtake it.
@@ -80,6 +82,7 @@ private final class PushStandIn: Sendable {
                 return method == "PUT" && url.path == Self.devices && state.held == host ? .held(answer) : .json(answer)
             }
             if state.limits.contains(method) { return .location(429, #"{"code":"limit","retry_after":3600}"#, nil) }
+            if state.faults.contains(method) { return .location(503, #"{"code":"unavailable"}"#, nil) }
             if state.refuses.contains(method) { return .location(400, #"{"code":"bad_request"}"#, nil) }
             if url.path == "/v1/proofs" {
                 let token = call.fields["token"] as? String
@@ -141,7 +144,43 @@ private final class PushStandIn: Sendable {
     }
 }
 
+/// Time stands still until the test moves it.
+private final class TestClock: Sendable {
+    private struct State {
+        var now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        var sleepers: [UUID: (end: Date, continuation: CheckedContinuation<Void, any Error>)] = [:]
+    }
+    private let state = OSAllocatedUnfairLock(uncheckedState: State())
+    var now: Date { state.withLockUnchecked { $0.now } }
+    /// Seconds that are left of each sleep.
+    var waits: [Double] { state.withLockUnchecked { state in state.sleepers.values.map { $0.end.timeIntervalSince(state.now) }.sorted() } }
+
+    func sleep(_ seconds: Double) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                state.withLockUnchecked { $0.sleepers[id] = ($0.now.addingTimeInterval(seconds), continuation) }
+                if Task.isCancelled { end(id) }
+            }
+        } onCancel: { end(id) }
+    }
+    func advance(_ seconds: Double) {
+        let done = state.withLockUnchecked { state in
+            state.now += seconds
+            let done = state.sleepers.filter { $0.value.end <= state.now }
+            for id in done.keys { state.sleepers[id] = nil }
+            return done.values.map(\.continuation)
+        }
+        done.forEach { $0.resume() }
+    }
+    func stop() { state.withLockUnchecked { Array($0.sleepers.keys) }.forEach(end) }
+    private func end(_ id: UUID) {
+        state.withLockUnchecked { $0.sleepers.removeValue(forKey: id) }?.continuation.resume(throwing: CancellationError())
+    }
+}
+
 @MainActor final class PushPassTests: XCTestCase {
+    private var clock: TestClock!
     private var push: PushStandIn!
     private var storage: PushPassStorage!
     private var defaults: UserDefaults!
@@ -158,6 +197,7 @@ private final class PushStandIn: Sendable {
         storage = .memory()
         // This iPhone has its proof.
         try storage.write(PushPasses(proof: PushProof(token: appleToken(0xA1), value: PushStandIn.proof(of: appleToken(0xA1)))))
+        clock = TestClock()
         session = HomesStub.session()
         permission = OSAllocatedUnfairLock(initialState: .authorized)
         push = PushStandIn()
@@ -165,6 +205,7 @@ private final class PushStandIn: Sendable {
         push.set { $0.ways = ["fern-pass.invalid": "service", "oak-pass.invalid": "service"] }
     }
     override func tearDown() async throws {
+        clock.stop()
         HomesStub.reset()
         UserDefaults().removePersistentDomain(forName: suite)
     }
@@ -173,7 +214,7 @@ private final class PushStandIn: Sendable {
         let permission = permission
         let controller = NotificationController(registrationEnabled: true, defaults: defaults, passStorage: storage, pushServiceSession: session,
             notificationAuthorization: { permission.withLock { $0 } }, bundleIdentifier: { "app.panels.test" }, selectedServer: { server },
-            takeDeliveredProof: { deliveredProof })
+            takeDeliveredProof: { deliveredProof }, now: { [clock] in clock!.now }, sleep: { [clock] in try await clock!.sleep($0) })
         if let token { controller.receivedDeviceToken(Data(repeating: token, count: 32)) }
         return controller
     }
@@ -210,7 +251,7 @@ private final class PushStandIn: Sendable {
         for index in all.passes.indices { all.passes[index].renewedAt = date }
         try storage.write(all)
     }
-    private var aDayAgo: Date { .now.addingTimeInterval(-86_401) }
+    private var aDayAgo: Date { clock.now.addingTimeInterval(-86_401) }
     private func settle() async throws { try await Task.sleep(for: .milliseconds(30)) }
 
     /// Risk: a home that uses the service learns the Apple token, or gets an address that the
@@ -471,11 +512,11 @@ private final class PushStandIn: Sendable {
         XCTAssertEqual(renewals(), 1)
         XCTAssertEqual(push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).count, 4, "The home still hears of each return")
 
-        try lastRenewal(.now.addingTimeInterval(-86_000))
+        try lastRenewal(clock.now.addingTimeInterval(-86_000))
         try await open(controller, at: fern)
         XCTAssertEqual(renewals(), 1)
         // A clock that went back must not stop the renewals.
-        for (index, date) in [aDayAgo, .now.addingTimeInterval(3_600)].enumerated() {
+        for (index, date) in [aDayAgo, clock.now.addingTimeInterval(3_600)].enumerated() {
             try lastRenewal(date)
             for _ in 0..<2 { try await open(controller, at: fern) }
             XCTAssertEqual(renewals(), 2 + index)
@@ -554,7 +595,7 @@ private final class PushStandIn: Sendable {
 
     /// Risk: a wrong proof stays, or a failed first try leaves a number that the service refuses.
     func testAWrongProofIsReplacedAndTheNewPassKeepsItsFirstRevision() async throws {
-        try seedProof(String(repeating: "0d", count: 32), asked: .now.addingTimeInterval(-700))
+        try seedProof(String(repeating: "0d", count: 32), asked: clock.now.addingTimeInterval(-700))
         let controller = start()
         try await open(controller, at: fern)
         XCTAssertEqual(questions.count, 1)
@@ -565,8 +606,8 @@ private final class PushStandIn: Sendable {
     }
 
     func testAStartWithoutAScreenNeverAsksAndAFutureQuestionCountsAsNone() async throws {
-        try seedProof(nil, asked: .now.addingTimeInterval(86_400))
-        let keeper = PushPassKeeper(storage: storage, session: session)
+        try seedProof(nil, asked: clock.now.addingTimeInterval(86_400))
+        let keeper = PushPassKeeper(storage: storage, session: session, now: { [clock] in clock!.now })
         for canAsk in [false, true] {
             do {
                 _ = try await keeper.renew(for: UUID(), appleToken: appleToken(0xA1), canAsk: canAsk)
@@ -610,7 +651,7 @@ private final class PushStandIn: Sendable {
             XCTAssertEqual(questions.count, 1)
             XCTAssertEqual(try storage.read().proof?.wait, limited ? 3600 : PushProof.usualWait, "Only a limit is saved")
 
-            try seedProof(PushStandIn.proof(of: appleToken(0xA1)), asked: .now)
+            try seedProof(PushStandIn.proof(of: appleToken(0xA1)), asked: clock.now)
             refuse("PUT")
             controller = start()
             for _ in 0..<2 { try await open(controller, at: fern) }
@@ -646,6 +687,126 @@ private final class PushStandIn: Sendable {
         tokens.pushToStart = appleToken(0xC1)
         controller.liveActivityTokensChanged(tokens)
         try await waitFor("the new card token") { push.passes.values.contains { $0.addresses["card_start"]?["token"] == appleToken(0xC1) } }
+    }
+
+    // MARK: Retry
+
+    private var renewals: Int { push.calls("PUT", PushStandIn.service).count }
+    private func waitForRetry(in seconds: Double, line: UInt = #line) async throws {
+        try await waitFor("one retry in \(seconds) seconds, not \(clock.waits)", { clock.waits == [seconds] }, line: line)
+    }
+    /// Risk: a new iPhone never registers while the app stays open, or it asks before the service
+    /// permits it.
+    func testAnOpenAppAsksAgainForItsProofAfterTheStatedWait() async throws {
+        try storage.write(PushPasses())
+        push.set { $0.limits = ["POST"] }
+        let controller = start()
+        for _ in 0..<2 { try await open(controller, at: fern) }
+        try await waitForRetry(in: 3_600)
+        push.set { $0.limits = [] }
+        clock.advance(3_599)
+        try await open(controller, at: fern)
+        try await waitForRetry(in: 1)
+        XCTAssertEqual(questions.count, 1)
+
+        clock.advance(1)
+        try await waitFor("the second question") { questions.count == 2 }
+        // Apple brought no proof.
+        try await waitForRetry(in: 600)
+        clock.advance(600)
+        try await waitFor("the third question") { questions.count == 3 }
+        try await waitForRetry(in: 600)
+        await controller.receivedProof(PushStandIn.proof(of: appleToken(0xA1)))
+        XCTAssertEqual(controller.registrationMessage, registered)
+        try await waitFor("the end of the wait") { clock.waits.isEmpty }
+    }
+
+    /// Risk: a pass that the service did not take counts as renewed, or a restart forgets the wait.
+    func testAnOpenAppSavesItsPassAfterTheStatedWaitAlsoAfterARestart() async throws {
+        let first = start()
+        try await open(first, at: fern)
+        first.receivedDeviceToken(Data(repeating: 0xB2, count: 32))
+        try await waitFor("the question for a proof") { questions.count == 1 }
+        try await waitForRetry(in: 600)
+        push.set { $0.limits = ["PUT"] }
+        await first.receivedProof(PushStandIn.proof(of: appleToken(0xB2)))
+        try await waitForRetry(in: 3_600)
+        first.leftScreen()
+
+        push.set { $0.limits = [] }
+        clock.advance(3_000)
+        let controller = start(token: 0xB2)
+        try await open(controller, at: fern)
+        try await waitForRetry(in: 600)
+        XCTAssertEqual(renewals, 2)
+        clock.advance(600)
+        try await waitFor("the registration") { controller.registrationMessage == registered }
+        XCTAssertEqual(renewals, 3)
+        let address = try XCTUnwrap(push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).last?.fields["device_token"] as? String)
+        XCTAssertEqual(push.passes.values.first?.addresses["alert"], ["address": address, "token": appleToken(0xB2)])
+    }
+
+    /// Risk: a fault without a stated wait repeats each second, or a home that is off ends the retries.
+    func testEachFurtherFaultMakesTheWaitLonger() async throws {
+        push.set { $0.faults = ["PUT"] }
+        let controller = start()
+        try await open(controller, at: fern)
+        for (index, seconds) in [60.0, 120, 240].enumerated() {
+            try await waitForRetry(in: seconds)
+            XCTAssertEqual(renewals, index + 1)
+            clock.advance(seconds)
+        }
+        try await waitForRetry(in: 480)
+        push.set { $0.faults = []; $0.down = ["fern-pass.invalid"] }
+        clock.advance(480)
+        try await waitForRetry(in: 960)
+        XCTAssertEqual(renewals, 4)
+        push.set { $0.down = [] }
+        clock.advance(960)
+        try await waitFor("the registration") { controller.registrationMessage == registered }
+        XCTAssertTrue(clock.waits.isEmpty)
+    }
+
+    /// Risk: a card that the service did not take waits until the person opens the app again.
+    func testAnOpenAppSavesACardAfterTheWait() async throws {
+        let controller = start()
+        try await open(controller, at: fern)
+        push.set { $0.faults = ["PUT"] }
+        controller.liveActivityTokensChanged(LiveActivityTokens(pushToStart: appleToken(0xC0)))
+        try await waitForRetry(in: 60)
+        push.set { $0.faults = [] }
+        clock.advance(60)
+        try await waitFor("the report of the card address") {
+            push.calls("PUT", "fern-pass.invalid", PushStandIn.cards).contains { $0.fields["push_to_start_token"] is String }
+        }
+        XCTAssertEqual(push.passes.values.first?.addresses["card_start"]?["token"], appleToken(0xC0))
+    }
+
+    /// Risk: the app asks in the background, or for a home that the person turned off or removed.
+    func testTheWaitEndsWithTheScreenAtTurnOffAndAtRemove() async throws {
+        let ends: [(NotificationController) async throws -> Void] = [
+            { $0.leftScreen() }, { await $0.turnOff() }, { $0.forgetHomes(); try $0.forgetPasses() },
+            { [self] in permission.withLock { $0 = .denied }; try await open($0, at: fern) },
+        ]
+        for (index, end) in ends.enumerated() {
+            try storage.write(PushPasses())
+            defaults.removePersistentDomain(forName: suite)
+            permission.withLock { $0 = .authorized }
+            push.set { $0.calls = []; $0.limits = ["POST"] }
+            let controller = start()
+            try await open(controller, at: fern)
+            try await waitForRetry(in: 3_600)
+            push.set { $0.limits = [] }
+            try await end(controller)
+            try await waitFor("the end of the wait") { clock.waits.isEmpty }
+            clock.advance(3_600)
+            try await settle()
+            XCTAssertEqual(questions.count, 1)
+            guard index == 0 else { continue }
+            try await open(controller, at: fern)
+            XCTAssertEqual(questions.count, 2, "The next opening asks")
+            controller.leftScreen()
+        }
     }
 
     /// Risk: a home puts a proof into its own alert.

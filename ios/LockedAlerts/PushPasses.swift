@@ -31,6 +31,15 @@ struct PushPassDelete: Codable, Equatable, Sendable {
     let phoneKey: String
 }
 
+/// It is saved, so a restart also keeps it.
+struct PushWait: Codable, Equatable, Sendable {
+    let since: Date
+    let seconds: Double
+
+    /// A clock that went back ends the wait.
+    func left(at now: Date) -> Double { since > now ? 0 : max(0, seconds - now.timeIntervalSince(since)) }
+}
+
 /// The push service sends this secret to an Apple token, so only the iPhone with that token has it.
 /// It names no home, so it can survive Remove. A home never gets it.
 struct PushProof: Codable, Equatable, Sendable {
@@ -41,7 +50,7 @@ struct PushProof: Codable, Equatable, Sendable {
     var wait: Double = PushProof.usualWait
     static let usualWait: Double = 600
 
-    var canAskAgain: Bool { asked > .now || asked.addingTimeInterval(wait) <= .now }
+    func left(at now: Date) -> Double { PushWait(since: asked, seconds: wait).left(at: now) }
 
     /// A home can lock any field into an alert, so only an alert that is not locked can bring a proof.
     static func value(in userInfo: [AnyHashable: Any]) -> String? {
@@ -57,6 +66,8 @@ struct PushPasses: Codable, Equatable, Sendable {
     var passes: [PushPass] = []
     var deletes: [PushPassDelete] = []
     var proof: PushProof?
+    /// The service takes no pass before this wait ends.
+    var passWait: PushWait?
 }
 
 struct PushPassStorage: Sendable {

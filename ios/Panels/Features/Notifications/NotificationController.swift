@@ -32,6 +32,11 @@ import UserNotifications
     private var registeringConnection: UUID?
     /// Only a person who opened the app can wait for the proof.
     private var opened = false
+    /// The one wait after which the app registers again by itself. It runs only while the app is open.
+    private var retry: Task<Void, Never>?
+    /// The push service still owes an answer, so a fault of the home does not end the retries.
+    private var retryDue = false
+    private let sleep: @Sendable (Double) async throws -> Void
     private static let waitsForApple = "Waiting for Apple to confirm this iPhone. Keep the app open for a moment."
     private static let notConfirmed = "Apple did not confirm this iPhone yet. Open the app again later."
     private(set) var homeStillNotifies = false
@@ -77,6 +82,8 @@ import UserNotifications
          bundleIdentifier: @escaping () -> String? = { Bundle.main.bundleIdentifier },
          selectedServer: @escaping () -> URL? = { AppStore.configuredBaseURL },
          takeDeliveredProof: @escaping () async -> String? = { await NotificationController.deliveredProof() },
+         now: @escaping @MainActor () -> Date = { .now },
+         sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
          removeLocalNotifications: @escaping ([String]) -> Void = { ids in
              let center = UNUserNotificationCenter.current()
              center.removePendingNotificationRequests(withIdentifiers: ids)
@@ -91,7 +98,8 @@ import UserNotifications
         self.environment = environment
         self.replyOutbox = replyOutbox ?? .shared
         self.defaults = defaults
-        passes = PushPassKeeper(storage: passStorage, session: pushServiceSession)
+        passes = PushPassKeeper(storage: passStorage, session: pushServiceSession, now: now)
+        self.sleep = sleep
         session = pushServiceSession
         turnedOff = defaults.bool(forKey: Self.turnedOffKey)
         self.selectedServer = selectedServer
@@ -116,6 +124,7 @@ import UserNotifications
         defer { changing = false }
         turnedOff = true
         defaults.set(true, forKey: Self.turnedOffKey)
+        endRetries()
         dropRegistration()
         // The app can close during the wait below.
         retireLeftPasses()
@@ -190,12 +199,13 @@ import UserNotifications
             UIApplication.shared.registerForRemoteNotifications()
 #endif
             opened = true
-            if passes.waitsForProof, let proof = await takeDeliveredProof() { passes.take(proof: proof) }
+            await lookForDeliveredProof()
             // The home can have lost the registration meanwhile.
             await registerTokenIfPossible(renewing: registeredPassID != nil)
             await reportLiveActivityIfPossible()
             return
         }
+        endRetries()
         retirePasses { _ in true }
         if registrationEnabled, !registering, let registeredDevice, let registeredServer {
             // Remove the last successful registration when permission is revoked.
@@ -239,6 +249,41 @@ import UserNotifications
 #else
         opened
 #endif
+    }
+
+    private func lookForDeliveredProof() async {
+        if passes.waitsForProof, let proof = await takeDeliveredProof() { passes.take(proof: proof) }
+    }
+
+    // MARK: Retry
+
+    /// The next opening registers again, so nothing waits in the background.
+    func leftScreen() {
+        opened = false
+        retry?.cancel()
+        retry = nil
+    }
+
+    private func endRetries() {
+        retry?.cancel()
+        retry = nil
+        retryDue = false
+    }
+
+    private func scheduleRetry() {
+        guard canAskForProof, wantsDelivery, client != nil, let deviceToken else { return }
+        retryDue = true
+        retry?.cancel()
+        let left = passes.waitLeft(for: deviceToken), sleep = sleep
+        retry = Task {
+            try? await sleep(left > 0 ? left : 60)
+            guard !Task.isCancelled else { return }
+            // The registration below cancels a wait that is still there, and this one is over.
+            retry = nil
+            guard canAskForProof else { return }
+            await lookForDeliveredProof()
+            await registerTokenIfPossible(renewing: true)
+        }
     }
 
     private func showWaitForProof() {
@@ -440,6 +485,7 @@ import UserNotifications
             } catch {
                 guard scope == reportScope else { continue }
                 reports.finish(success: false)
+                if error is PushService.Unavailable { scheduleRetry() }
                 break // Explicit refresh retries. No concurrent request can overtake this one.
             }
         }
@@ -468,6 +514,7 @@ import UserNotifications
     /// Each other home that has the token gets one request to stop, from memory, and the erase
     /// does not wait for it.
     func forgetHomes() {
+        endRetries()
         let others = registrations.filter { !inUse($0) }
         let session = client?.session ?? .shared
         for registration in others {
@@ -676,6 +723,8 @@ import UserNotifications
         }
         guard renewing || deviceToken != registeredToken || client.baseURL != registeredServer || registrationVersion == nil else { return }
         registering = true
+        retry?.cancel()
+        retry = nil
         registerAgain = false
         registeringConnection = nil
         registrationMessage = "Connecting this device…"
@@ -714,6 +763,7 @@ import UserNotifications
                 guard current() else { return await startAgain() }
             }
             guard way != .off else {
+                endRetries()
                 dropRegistration()
                 registering = false
                 registrationMessage = "This home sends no iPhone notifications."
@@ -742,12 +792,20 @@ import UserNotifications
             registeredConnection = connection
             registrationMessage = "This device is registered for notifications."
             registering = false
+            endRetries()
             await reportLiveActivityIfPossible()
         } catch let wait as PushPassKeeper.WaitsForProof {
             registering = false
             if wait.asked { showWaitForProof() } else { registrationMessage = Self.notConfirmed }
+            scheduleRetry()
         } catch {
             registering = false
+            if error is PushPassKeeper.Refused { retryDue = false }
+            else if error is PushService.Unavailable { scheduleRetry() }
+            else if retryDue {
+                passes.countFault()
+                scheduleRetry()
+            }
             let words = ServerActionFailure.message(error)
             registrationMessage = words == error.localizedDescription ? "Could not register this device: " + words : words
         }
