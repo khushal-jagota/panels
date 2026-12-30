@@ -1,0 +1,42 @@
+name: Isolated Mac capture
+on:
+  push:
+    branches: ['ticket/**']
+    paths: ['.github/workflows/capture-mac-check.yml', 'desktop/capture-smoke/**']
+permissions:
+  contents: read
+concurrency:
+  group: isolated-mac-capture
+  cancel-in-progress: false
+jobs:
+  capture:
+    if: github.event.head_commit.message == 'Check capture on macOS'
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - name: Build plain app files
+        run: |
+          nice -n 15 npm ci --prefix desktop
+          nice -n 15 npm ci --prefix web
+          nice -n 15 npm ci --prefix server --ignore-scripts
+          (cd web && nice -n 15 node node_modules/vite/bin/vite.js build)
+          nice -n 15 npm --prefix desktop run build
+      - name: Check stock Electron and independent windows
+        working-directory: desktop
+        run: |
+          fixture="$RUNNER_TEMP/capture"
+          mkdir -p "$fixture/Helpers" "$fixture/Resources" "$fixture/data"
+          nice -n 15 xcrun clang -fobjc-arc -framework AppKit -framework CoreGraphics -Wno-deprecated-declarations mac/front_window.m -o "$fixture/Helpers/front-window"
+          nice -n 15 xcrun clang -fobjc-arc -framework AppKit -framework Carbon -Wno-deprecated-declarations capture-smoke/windows.m -o "$fixture/windows"
+          nice -n 15 node -e "require('electron')"
+          binary=$(nice -n 15 node -p "require('electron')")
+          test -x "$binary"
+          test "$(node -p "require('electron/package.json').version")" = "$(node -p "require('./package.json').devDependencies.electron")"
+          if xattr -lr "${binary%/Contents/MacOS/Electron}" | grep -q com.apple.quarantine; then exit 1; fi
+          nice -n 15 "$binary" --user-data-dir="$fixture/data" "$PWD/capture-smoke/check.cjs" "$fixture"
