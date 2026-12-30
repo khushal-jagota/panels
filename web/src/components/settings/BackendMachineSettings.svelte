@@ -27,7 +27,7 @@
   import { cardFailureSentence, readWarning } from "../../lib/conversation/backendCardLine";
   import { queries } from "../../lib/queryCatalogue";
   import { accountCards, leftText, type AccountCard } from "../../lib/conversation/accountCards";
-  import { closeRemovalNotice, makeDefaultAccount, renameAccount, sameName, SAME_NAME, type AgentAccount } from "../../lib/agentAccounts";
+  import { accountEmail, closeRemovalNotice, makeDefaultAccount, renameAccount, sameName, SAME_NAME, type AgentAccount } from "../../lib/agentAccounts";
   import { addAccountIsShown } from "../../lib/settings/addAccountIsShown";
   import { errorMessage } from "../../lib/ui";
   import {
@@ -156,10 +156,10 @@
     noticeError = null;
     try { await closeRemovalNotice(noticeId); } catch (error) { noticeError = errorMessage(error); }
   }
-  function loginLine(row: Row): string | null {
+  function loginLine(row: Row, shownLogin?: string): string | null {
     return loginSummary(machineCards.map(({ machine, cards }) => ({
       name: machine.name, available: machine.available, snapshot: cardOf(cards, row)
-    })));
+    })), shownLogin);
   }
   const MENU_LABELS = { switch: "Sign in with another account", sign_out: "Sign out", sign_in_again: "Sign in again", sign_in_elsewhere: "Sign in on another machine" } as const;
   function rowActions(row: Row): { signIn: Set<string>; nowhere: boolean; menu: PageMenuEntry[][] } {
@@ -353,7 +353,10 @@
           error={failed ? `${backend.label} ${snapshot?.installed === false ? "install" : "update"} failed on ${machineName}. ${result?.detail}` : accountErrors[backend.id] ?? null}>
           {#snippet lead()}{#if icon}<img class="backend-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}{/snippet}
           {#snippet description()}
-            {@const logins = loginLine(backend)}
+            {@const login = backend.account && snapshot?.readiness.login.state === "signed_in" ? snapshot.identity?.account_label : null}
+            {@const email = backend.account && accountEmail(login, [backend.account.name])}
+            {@const logins = loginLine(backend, login?.includes("@") ? login : undefined)}
+            {#if email}<div class="account-email" title={email}>{email}</div>{/if}
             {#if backend.first}<div><LinkedText text={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} standalone /></div>{/if}
             {#if backend.first && snapshot?.installed === false && !snapshot.readiness.models.loading && !updating[backend.key]}
               {@const note = snapshot.install_note ?? (backendCanBeInstalled(snapshot) ? null : snapshot.diagnoses[0])}
@@ -414,6 +417,7 @@
 <RemoveAccountSheet bind:this={removeSheet} onRemoved={() => void readCards()} />
 
 <style>
+  .account-email { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .backend-refresh-error { margin-bottom:var(--page-block-gap); }
   .backend-mark { display:block; width:18px; height:18px; }
   .backend-note code { font-family:var(--font-mono); overflow-wrap:anywhere; color:var(--tone-secondary); }

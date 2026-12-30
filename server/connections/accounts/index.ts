@@ -96,6 +96,17 @@ export class Accounts {
     this.runtime = runtime;
   }
 
+  private describe(sql: ReadSql, row: AccountRow) {
+    const { permissions, ways } = this.runtime;
+    const account = data.public_account(
+      row,
+      permissions.permission(sql, row.account_id),
+      permissions.scripts(sql, row.account_id),
+    );
+    if (row.state === 'active' && ways(row.service).unavailable?.(row.account_id))
+      account.unavailable = true;
+    return account;
+  }
   async retry_google_api(account_id: string): Promise<{ checked: boolean }> {
     const row = this.read(account_id);
     if (!this.runtime.logins.google_api(row))
@@ -105,18 +116,14 @@ export class Accounts {
     return { checked: checked !== null };
   }
   list(): ConnectionAccount[] {
-    const { database, permissions } = this.runtime;
+    const { database } = this.runtime;
     return database.read((sql) =>
       data
         .list_accounts(sql)
         .filter((row) => !this.runtime.home_only(row.service))
         .map((row) => ({
           google_api: this.runtime.logins.google_api(row),
-          ...data.public_account(
-            row,
-            permissions.permission(sql, row.account_id),
-            permissions.scripts(sql, row.account_id),
-          ),
+          ...this.describe(sql, row),
         })),
     );
   }
@@ -143,13 +150,8 @@ export class Accounts {
     );
   }
   show(account_id: string): ConnectionAccount {
-    const { database, permissions } = this.runtime;
-    return database.read((sql) =>
-      data.public_account(
-        data.read_account(sql, account_id),
-        permissions.permission(sql, account_id),
-        permissions.scripts(sql, account_id),
-      ),
+    return this.runtime.database.read((sql) =>
+      this.describe(sql, data.read_account(sql, account_id)),
     );
   }
   /** An agent names an account by its ID, its address or its service. */

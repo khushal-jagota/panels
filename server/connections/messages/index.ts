@@ -28,12 +28,14 @@ export interface Device {
   close(unlink: boolean): Promise<boolean>;
 }
 interface LinkedDevice extends Device {
+  check?(): void;
   search(...args: Parameters<History['read']>): Promise<ReturnType<History['read']>>;
 }
 export interface DeviceEvents {
   qr(code: string): void;
   changed(): void;
   phoneAvailable?(): void;
+  availabilityChanged?(): void;
   lost(): void;
   save(batch: Batch): void;
   clear(chat: string, id?: string): void;
@@ -51,6 +53,7 @@ export type OpenDevice = (
 
 type Runtime = Pick<AccountsRuntime, 'now' | 'database' | 'seal' | 'unseal'> & {
   directory: string;
+  availabilityChanged?(): void;
 };
 
 class Link {
@@ -125,6 +128,7 @@ export class Messages implements WaysToSignIn {
         {
           qr,
           changed: () => this.persist(link),
+          availabilityChanged: this.runtime.availabilityChanged,
           lost: () => {
             link.lost = true;
             link.drafts.clear();
@@ -192,16 +196,23 @@ export class Messages implements WaysToSignIn {
       this.persist(link);
     }
   }
+  unavailable(account: string) {
+    for (const link of this.links.values())
+      if (link.row?.account_id === account) return !link.device.account();
+    return true;
+  }
   async works(row: AccountRow) {
     const saved = row.sealed_login && this.runtime.unseal(row.sealed_login);
     if (!saved) return false;
     const { id, keys, key } = decode(saved);
-    const existing = this.links.get(id);
-    if (existing) return !existing.lost;
-    const link = await this.create(id, keys, () => {}, key);
-    link.row = row;
-    this.persist(link);
-    return !link.lost;
+    let link = this.links.get(id);
+    if (!link) {
+      link = await this.create(id, keys, () => {}, key);
+      link.row = row;
+      this.persist(link);
+    } else if (!link.lost) link.device.check?.();
+    if (link.lost) return false;
+    return link.device.account() ? true : null;
   }
   private async remove(link: Link, unlink: boolean) {
     this.links.delete(link.id);

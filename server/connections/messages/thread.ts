@@ -37,9 +37,14 @@ export const open_whatsapp: OpenDevice = async (saved, events, store) => {
       worker.postMessage({ id, request });
     });
   }
+  function setAccount(next: string | null) {
+    if (account === next) return;
+    account = next;
+    if (!closing) events.availabilityChanged?.();
+  }
   function stopped() {
     worker = undefined;
-    account = null;
+    setAccount(null);
     clearTimeout(stable);
     // Never replay a request. A send can have reached WhatsApp before the failure.
     for (const finish of pending.values()) finish(undefined);
@@ -48,6 +53,7 @@ export const open_whatsapp: OpenDevice = async (saved, events, store) => {
     if (!closing && saved && wait !== undefined) retry = setTimeout(start, wait);
   }
   function start() {
+    retry = undefined;
     try {
       worker = new Worker(new URL('./device_worker.ts', import.meta.url), {
         execArgv: [],
@@ -58,9 +64,7 @@ export const open_whatsapp: OpenDevice = async (saved, events, store) => {
       return;
     }
     // An uncaught error always precedes exit. Wait for exit before reopening the same store.
-    worker.once('error', () => {
-      account = null;
-    });
+    worker.once('error', () => setAccount(null));
     worker.once('exit', stopped);
     worker.on('message', (event: Response) => {
       if (closing && event.kind !== 'answer') return;
@@ -69,7 +73,7 @@ export const open_whatsapp: OpenDevice = async (saved, events, store) => {
           events.qr(event.code);
           break;
         case 'account':
-          account = event.number;
+          setAccount(event.number);
           clearTimeout(stable);
           if (account) {
             saved = 'stored';
@@ -96,6 +100,11 @@ export const open_whatsapp: OpenDevice = async (saved, events, store) => {
   start();
   return {
     account: () => account,
+    check() {
+      if (closing || worker || retry || !saved) return;
+      failures = 0;
+      start();
+    },
     save: () => saved ?? 'stored',
     send: (...args) => call<'sent' | 'unknown' | 'changed'>({ kind: 'send', args }),
     search: (...args) => call<ReturnType<History['read']>>({ kind: 'search', args }),

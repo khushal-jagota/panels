@@ -1,3 +1,4 @@
+import { waitingPart } from "./work";
 import type { NavigationReviewProposalItem, ReviewAskItem, ReviewMessageItem, ReviewPart } from "../navigation/contracts";
 import { serverSecondAt } from "../serverClock";
 import type { WebReviewCard } from "./queue";
@@ -84,7 +85,7 @@ export function withNews(
   if (waitingAtOpen.length) (groups[0] ??= []).push(...waitingAtOpen);
   const arrivals = added.filter(part => part.late);
   if (arrivals.length) groups.push(arrivals);
-  if (groups.flat().every(({ ended }) => ended) && (gone.size > 0 || !groups.length)) return null;
+  if (!waitingPart(groups.flat()) && (gone.size > 0 || !groups.length)) return null;
   const first = Object.fromEntries(groups.flat().flatMap(({ id, message }) => message ? [[message.conversation_id, id]] : []).reverse());
   const sharesDraft = { ...first, ...before?.sharesDraft };
   return { visibleSince, card, inQueue, groups, finished, sharesDraft };

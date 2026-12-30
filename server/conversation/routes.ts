@@ -1,3 +1,4 @@
+import { offline_page, wants_offline_page } from '../files/offline_page.ts';
 import { account_for_start } from '../agent_accounts/index.ts';
 import { DEFAULT_BACKEND_INSTANCE_ID } from '../drivers/built_in.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
@@ -548,6 +549,16 @@ export function createConversationRoutes(
             );
           }
           // A sent file has no media type of its own, so the address says that this is a page.
+          if (
+            SEALED_PAGE_QUERY in (request.query as object) &&
+            wants_offline_page(services, request)
+          )
+            return offline_page(
+              request,
+              reply,
+              await readFile(path, 'utf8'),
+              page ? kept_films(path + '.films') : undefined,
+            );
           if (page && SEALED_PAGE_QUERY in (request.query as object)) {
             const films = kept_films(path + '.films');
             if (films.size) {

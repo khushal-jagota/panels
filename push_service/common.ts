@@ -12,6 +12,8 @@ export const bad_request = () => answer(400, 'bad_request');
 export const unavailable = (retry_after?: number) =>
   answer(503, 'unavailable', retry_after === undefined ? {} : { retry_after });
 
+export const too_many = () => answer(429, 'limit', { retry_after: 60 });
+
 /** The log says what kind of fault it was, and never which phone. */
 export const log_fault = (fault: string, status: number | string) =>
   console.warn(JSON.stringify({ fault, status }));

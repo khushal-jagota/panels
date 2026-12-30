@@ -178,9 +178,39 @@ test('an action reaches the service only as the permissions of its account say',
   const mac = await invented_mac();
   cleanups.push(async () => mac.close());
   const fixture = await home({}, phone.open, mac.macs);
+  const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = fixture;
+  {
+    // Search must not run a tool, request access or reveal a hidden service before sign-in.
+    const results = (await call('GET', '/search?query=what+is+on+my+calendar')).json();
+    expect(results[0]).toMatchObject({ service: 'googlecalendar', accounts: [] });
+    expect(results[0].tools[0].tool).toContain('list_events');
+    expect(results.length).toBeLessThanOrEqual(5);
+    for (const result of results) expect(result.tools.length).toBeLessThanOrEqual(3);
+    const common = (await call('GET', '/search?query=send+email+Monday')).json();
+    expect(common.map((hit: { service: string }) => hit.service)).toEqual(
+      expect.arrayContaining(['gmail', 'monday']),
+    );
+    const narrowed = (
+      await call('GET', '/search?query=list+events&service=Outlook+Calendar')
+    ).json();
+    expect(narrowed).toHaveLength(1);
+    expect(narrowed[0].tools[0].tool).toBe('list_events');
+    expect(
+      (await call('GET', '/accounts/outlook_calendar/tools?tool=list_events')).json(),
+    ).toMatchObject({
+      account: null,
+      tools: [{ tool: 'list_events', input_schema: expect.any(Object) }],
+    });
+    expect((await call('GET', '/search?query=contacts&service=googlecontacts')).statusCode).toBe(
+      404,
+    );
+    expect((await call('GET', '/accounts/googlecontacts/tools')).statusCode).toBe(404);
+    expect(operations.accounts.list()).toEqual([]);
+    expect(connector.calls).toEqual([]);
+    expect(connector.logins.size).toBe(0);
+  }
   await check_imessage(fixture, mac);
   await check_personal_replies(fixture, phone);
-  const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = fixture;
   sent.mockClear();
   connector.accepts = false;
   expect((await connect()).json().error.message).toBe(
@@ -1949,7 +1979,25 @@ async function check_personal_replies(
     expect(connected.json().state).toBe('connected');
     return connected.json().account_id as string;
   };
+  const discover = async (query: string) => {
+    const matches = (await call('GET', '/search?query=' + encodeURIComponent(query))).json();
+    return matches.find((hit: { service: string }) => hit.service === 'whatsapp_personal');
+  };
+  const preview = await discover('whatsapp');
+  expect(preview.accounts).toEqual([]);
+  expect(preview.tools).toContainEqual(
+    expect.objectContaining({ tool: 'read_chat', effect: 'read' }),
+  );
+  expect(
+    (await call('GET', '/accounts/whatsapp_personal/tools?tool=write_answer')).json(),
+  ).toMatchObject({
+    account: null,
+    tools: [{ tool: 'write_answer', effect: 'change', input_schema: expect.any(Object) }],
+  });
   const account = await link();
+  const after = await discover('read my chats');
+  expect(after.accounts).toMatchObject([{ account_id: account }]);
+  expect(after.tools).toContainEqual(expect.objectContaining({ tool: 'read_chat' }));
   const peer = { chat: 'chat-a', recipient: '+12025550111', name: 'Alex', unread: 2 };
   const question = {
     chat: peer.chat,
@@ -2087,7 +2135,9 @@ async function check_personal_replies(
   phone.running = false;
   expect((await read()).message).toContain('link and chat history are saved');
   expect(operations.accounts.show(account).state).toBe('active');
-  phone.running = true;
+  expect(operations.accounts.show(account).unavailable).toBe(true);
+  await operations.accounts.check();
+  expect(operations.accounts.show(account).unavailable).toBeFalsy();
   expect((await read()).result.messages.at(-1)).toMatchObject(first);
   expect(send).toHaveBeenCalledTimes(3);
   // Restore exactly the row left by a crash after the approval commit, before dispatch.
@@ -2156,6 +2206,9 @@ function invented_phone() {
     const history = new History(store.directory, store.id, store.key);
     return {
       account: () => (phone.running ? linked : null),
+      check: () => {
+        phone.running = true;
+      },
       save: () => 'fictional',
       send,
       older,

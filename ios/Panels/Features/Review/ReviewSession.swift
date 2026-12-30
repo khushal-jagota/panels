@@ -117,6 +117,19 @@ struct ReviewVisit {
 /// off and a notice says what happened. A proposal that the live view still shows with the owner
 /// keeps its decision until that view answers.
 struct ReviewQueue: Equatable, Sendable {
+    struct MessageWork {
+        var draft = false
+        /// Each unanswered form and whether it has unsent input.
+        var forms: [Int: Bool] = [:]
+
+        func waitsAfter(_ submitted: Set<Int>, typedReply: Bool = false) -> Bool {
+            if draft && !typedReply { return true }
+            return forms.contains { place, edited in
+                !submitted.contains(place) && (edited || (!submitted.isEmpty && !typedReply))
+            }
+        }
+    }
+
     private(set) var summary = true
     private(set) var page: [ReviewItem] = []
     private(set) var notices: [String: ReviewNotice] = [:]
@@ -303,16 +316,19 @@ struct ReviewQueue: Equatable, Sendable {
         }
     }
 
-    // Only an action here ends the page. A skip on another device cannot move it.
-    mutating func advancePastSkippedCards() {
-        guard pass == .new, !page.isEmpty, page.allSatisfy(isSkipped) else { return }
-        for card in page { dismiss(card) }
+    /// Skips select pages for a pass. On an open page every unfinished card counts.
+    func waitingOnPage(except id: String? = nil) -> ReviewItem? {
+        page.first { $0.id != id && notices[$0.id] == nil }
+    }
+
+    func revealAfterRemoval(visible: Set<String>) -> String? {
+        guard let next = waitingOnPage(), !visible.contains(next.id) else { return nil }
+        return next.id
     }
 
     mutating func finishExit(_ item: ReviewItem) {
         guard leaving?.id == item.id else { return }
         dismiss(item)
-        advancePastSkippedCards()
         leaving = nil
     }
 
@@ -564,10 +580,15 @@ private extension ReviewItem {
         sendSkips(store: store)
     }
 
+    func canMarkRead(_ item: ReviewItem) -> Bool {
+        guard let decision = messageDecisions.loaded(item.id) else { return false }
+        return !decision.busy && !decision.holdsDraft
+    }
+
     func markAllRead(_ messages: [ReviewItem], api: APIClient) {
         for item in messages {
             guard presented.contains(item.id), let decision = messageDecisions.loaded(item.id),
-                  !decision.composer.sending, let sequence = item.messageSequence else { continue }
+                  canMarkRead(item), let sequence = item.messageSequence else { continue }
             do {
                 try decision.finishMessage(item, sequence: sequence, api: api)
                 queue.resolve(item)
@@ -582,7 +603,6 @@ private extension ReviewItem {
         keepWords(notice)
         if notice.newVersion != nil { queue.openNewVersion(item) }
         else { queue.dismiss(item) }
-        queue.advancePastSkippedCards()
         reconcile()
     }
 

@@ -39,7 +39,7 @@ export const answeredFromHere = (owner: SendOwner, { conversationId, sequence }:
     request?.conversation_id === conversationId && request.owner_finished_sequences?.includes(sequence) && fate.kind !== "refused");
 
 /** Send the answers of a page as a message of the User. Hands back why they could not go, or null. */
-export async function sendAnswers(owner: SendOwner, text: string, from?: AnsweredMessage & { page?: OwnerSendBody["answers_page"] }): Promise<string | null> {
+export async function sendAnswers(owner: SendOwner, text: string, from?: AnsweredMessage & { partial?: boolean; page?: OwnerSendBody["answers_page"] }): Promise<string | null> {
   let conversationId: string | null;
   try { conversationId = from?.conversationId ?? await conversationOf(owner); } catch { return "Regular Staff can’t be reached. Your answers are still here."; }
   const sentAt = Date.now();
@@ -47,7 +47,7 @@ export async function sendAnswers(owner: SendOwner, text: string, from?: Answere
   return sentMessageLedgerFor(owner).add({
     messageId, restored: false, conversationId, content: [{ piece: "text", text }], senderLabel: "owner", mode: "steer",
     sentAtUnixMilliseconds: sentAt, queueWhilePending: false,
-    request: { conversation_id: conversationId, sender_label: "owner", mode: "steer", sender_message_id: messageId, sent_at_unix_milliseconds: sentAt, ...endsOnly(from?.sequence), ...(from?.page && { answers_page: from.page }) },
+    request: { conversation_id: conversationId, sender_label: "owner", mode: "steer", sender_message_id: messageId, sent_at_unix_milliseconds: sentAt, ...endsOnly(from?.partial ? undefined : from?.sequence), ...(from?.page && { answers_page: from.page }) },
     fate: { kind: "waiting" },
   });
 }

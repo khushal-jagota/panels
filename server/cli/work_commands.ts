@@ -12,7 +12,7 @@ import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
-import { upload_message_files } from './message_attachments.ts';
+import { comparison_files, upload_message_files } from './message_attachments.ts';
 import { send_proposal_files } from './proposal_files.ts';
 import { is_of_another } from '../files/cli/links.ts';
 import { read_design_files, write_design_files } from './stage_designs.ts';
@@ -1076,16 +1076,15 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             : { kind: 'manager', id: v.manager_id };
       // One ID names the message: the machine's request ID, or the body's message_id over HTTP.
       const message_id = kept_write_id(inv) ?? randomUUID();
-      const attachment_upload_ids = await upload_message_files(
-        inv,
-        target,
-        message_id,
-        v.files ?? [],
-      );
+      const { message, paths } =
+        v.owner && text
+          ? comparison_files(inv, text, v.files ?? [])
+          : { message: text, paths: v.files ?? [] };
+      const attachment_upload_ids = await upload_message_files(inv, target, message_id, paths);
       data = await send(inv, 'POST', '/api/messages/send', {
         json_body: {
           target,
-          message: text,
+          message,
           mode: v.mode,
           ...(v.urgent ? { urgent: true } : {}),
           ...(attachment_upload_ids.length ? { attachment_upload_ids } : {}),

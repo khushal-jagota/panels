@@ -18,6 +18,7 @@ export function create_connections(
     macs?: ConnectionRuntime['macs'];
     child_processes: OwnedChildProcesses;
     saved_keys: SavedKeys;
+    availabilityChanged?(): void;
   },
   programs: ConnectionRuntime['programs'] = {},
   start: (settings: () => ConnectorSettings) => Connector = (settings) =>

@@ -412,6 +412,7 @@ export class ServerServices {
               ...{ database, core, config, child_processes },
               macs: joined_macs(database, () => this.executor.value),
               saved_keys: context.saved_keys,
+              availabilityChanged: () => context.changes.emit(),
               writes: conversationWrites,
               now: () => clock.nowUnix(),
             },
