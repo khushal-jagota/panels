@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   cpSync,
   lstatSync,
   mkdirSync,
@@ -6,13 +7,18 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
+import { prepare_native_skill_publication } from '../../../skills/native_publication.ts';
+import { validate_skill_files, validate_skill_snapshot } from '../../skills.ts';
+import { check_start_with_personal_folder } from '../testing/skill_start.ts';
 import { MachineSkillsPublisher } from './index.ts';
 
 const skill = (name: string) => ({
@@ -27,7 +33,7 @@ afterEach(() => {
 // fx skips a linked skill, so its copies must be real files that follow the text and spare what a
 // person made.
 test('publication links or copies into the home skills folder the driver names', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'mac-skills-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'mac-skills-')));
   roots.push(root);
   const home = join(root, 'provider'),
     skills = join(home, 'agent', 'skills');
@@ -64,8 +70,19 @@ test('publication links or copies into the home skills folder the driver names',
   try {
     publisher.start();
     expect(readlinkSync(link)).toBe(join(server, 'skills', 'panels'));
-    await publish('links');
-    expect(readlinkSync(link)).toContain(join(root, 'state', 'skills'));
+    reject_unsafe_files();
+    preserve_new_folder(root);
+    const original = await publish('links');
+    // A start with the live text-only snapshot keeps its existing directory and links.
+    expect(original).toBe(
+      join(
+        root,
+        'state',
+        'skills',
+        'e0120667aeb82616ea6acf86845e957a903490c0437ec3613acb0dfc9b43f29c',
+      ),
+    );
+    expect(readlinkSync(link)).toBe(join(original, 'skills', 'panels'));
     expect(readdirSync(skills).sort()).toEqual(['own-skill', 'panels', 'panels-worker']);
 
     await publish('copies');
@@ -84,12 +101,158 @@ test('publication links or copies into the home skills folder the driver names',
       'panels-worker',
     ]);
 
+    for (const form of ['links', 'copies'] as const) {
+      await check_script_updates(publisher, root, form);
+      await check_start_with_personal_folder(form);
+    }
     rmSync(link, { recursive: true });
-    mkdirSync(link);
-    writeFileSync(copy, 'the person made it');
+    writeFileSync(link, 'a file blocking a skill');
     await expect(publish('copies')).rejects.toThrow('refuses entry: panels');
-    expect(readFileSync(copy, 'utf8')).toBe('the person made it');
+    expect(readFileSync(link, 'utf8')).toBe('a file blocking a skill');
   } finally {
     await publisher.stop({ deadline: performance.now() / 1000 + 5 });
   }
 });
+
+function preserve_new_folder(root: string) {
+  const entries = new Map<string, string | null>();
+  const publication = prepare_native_skill_publication(
+    root,
+    join(root, 'state/skills/set/skills'),
+    {
+      policy: {
+        kind: 'mac-owned',
+        state_root: join(root, 'state'),
+        skills_directory: 'skills',
+        source_names: ['panels'],
+        directory: {
+          assert_current() {},
+          is_current: () => false,
+          is_directory: () => true,
+          list: () => [...entries].map(([name, target]) => ({ name, target })),
+          read: (name) => entries.get(name),
+          remove: (name) => entries.delete(name),
+          create(name, target) {
+            entries.set(name, target);
+            entries.set('panels', null);
+          },
+          replace() {
+            throw new Error('Replaced a folder that belongs to a person');
+          },
+        },
+      },
+    },
+  );
+  expect(() => publication.publish()).toThrow('refuses entry: panels');
+  expect([...entries]).toEqual([['panels', null]]);
+}
+
+function reject_unsafe_files() {
+  const file = (path: string) => ({ path, content: '', executable: false });
+  for (const paths of [
+    ['/outside'],
+    ['a/../outside'],
+    ['a//b'],
+    ['a\\b'],
+    ['.env'],
+    ['nested/.secret'],
+    ['SKILL.md'],
+    ['skill.md/another'],
+    ['a', 'a/b'],
+    ['a/b', 'a'],
+    ['a', 'A'],
+    ['a/b', 'a/b'],
+  ])
+    expect(() => validate_skill_files(paths.map(file))).toThrow();
+  expect(() => validate_skill_files([{ ...file('a'), content: '?' }])).toThrow('encoding');
+  const required_skill_names = ['panels', 'panels-worker'];
+  expect(() =>
+    validate_skill_snapshot({ required_skill_names, sources: [skill('panels')] }, 'ticket'),
+  ).toThrow('required canonical skill is absent');
+  expect(() =>
+    validate_skill_snapshot(
+      {
+        required_skill_names,
+        sources: [skill('panels'), { ...skill('panels-worker'), personal: true }],
+      },
+      'ticket',
+    ),
+  ).toThrow('reserved skill name');
+}
+
+async function check_script_updates(
+  publisher: MachineSkillsPublisher,
+  root: string,
+  skill_form: 'copies' | 'links',
+) {
+  const binary = Buffer.from([0, 255, 1]);
+  const publish = (text: string, executable = true) =>
+    publisher.install_native_skill_snapshot(
+      {
+        required_skill_names: ['panels'],
+        sources: [
+          skill('panels'),
+          {
+            ...skill('garden'),
+            personal: true,
+            files: [
+              {
+                path: 'tools/bin/run',
+                content: Buffer.from(text).toString('base64'),
+                executable,
+              },
+              { path: 'tools/data', content: binary.toString('base64'), executable: false },
+            ],
+          },
+        ],
+      },
+      {
+        root: join(root, 'state'),
+        native_home: root,
+        native_skills_directory: 'skills',
+        skill_form,
+        owner_kind: 'conversation',
+      },
+    );
+  const garden = join(root, 'skills', 'garden');
+  const run = join(garden, 'tools/bin/run');
+  const first = await publish('echo first');
+  expect(lstatSync(garden).isSymbolicLink()).toBe(skill_form === 'links');
+  expect(readFileSync(join(garden, 'tools/data'))).toEqual(binary);
+  expect(statSync(run).mode & 0o100).toBeTruthy();
+  expect(readFileSync(run, 'utf8')).toBe('echo first');
+  const second = await publish('echo second');
+  expect(second).not.toBe(first);
+  expect(readFileSync(run, 'utf8')).toBe('echo second');
+  chmodSync(run, 0o600);
+  expect(await publish('echo second')).toBe(second);
+  expect(statSync(run).mode & 0o100).toBeTruthy();
+  expect(await publish('echo second', false)).not.toBe(second);
+  expect(statSync(run).mode & 0o111).toBe(0);
+  rmSync(join(garden, 'tools/bin'), { recursive: true });
+  symlinkSync(root, join(garden, 'tools/bin'));
+  writeFileSync(join(root, 'run'), 'private');
+  await publish('echo second', false);
+  expect(readFileSync(run, 'utf8')).toBe('echo second');
+  expect(readFileSync(join(root, 'run'), 'utf8')).toBe('private');
+  // The old published folder can have different casing from the new standard name.
+  writeFileSync(join(root, 'skills', 'notes'), 'personal file');
+  await publisher.install_native_skill_snapshot(
+    {
+      required_skill_names: ['panels'],
+      sources: [skill('panels'), skill('Garden'), { ...skill('notes'), personal: true }],
+    },
+    {
+      root: join(root, 'state'),
+      native_home: root,
+      native_skills_directory: 'skills',
+      skill_form,
+      owner_kind: 'conversation',
+    },
+  );
+  expect(readFileSync(join(root, 'skills/Garden/SKILL.md'), 'utf8')).toBe(
+    skill('Garden').source_text,
+  );
+  expect(readFileSync(join(root, 'skills/notes'), 'utf8')).toBe('personal file');
+  rmSync(join(root, 'skills/notes'));
+}
