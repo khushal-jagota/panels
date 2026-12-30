@@ -10,6 +10,7 @@ export interface FoundSkill extends DiscoveredSkill {
   computer: string;
 }
 export interface SavedSkill {
+  inactive?: 'standard' | 'invalid';
   name: string;
   description: string;
   body: string;

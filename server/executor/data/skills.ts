@@ -3,6 +3,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { is_sqlite_error } from '../../core/database/index.ts';
 import { ExecutorValidationError } from '../../executor/protocol_errors.ts';
+import { personal_source } from '../../skills/personal.ts';
 import { read_all_skill_sources } from '../../skills/data.ts';
 import { WORKER_ONLY_SKILL_NAMES } from '../../skills/native_publication.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
@@ -46,7 +47,10 @@ export function read_canonical_skill_snapshot(
         .map(([skill_name, source_text]) => ({ skill_name, source_text })),
       required_skill_names,
     };
+    // Required skills must stand on their own. Even a hidden standard name stays reserved.
+    validate_skill_snapshot(snapshot, owner.kind);
     if (personal_skill_machine) {
+      const names = new Set(Object.keys(sources).map((name) => name.toLowerCase()));
       for (const row of sql.all<{
         name: string;
         source_text: string;
@@ -56,16 +60,16 @@ export function read_canonical_skill_snapshot(
         'SELECT name,source_text,files,CASE WHEN source_machine=? THEN shared_folder END AS shared_folder FROM personal_skills ORDER BY name',
         [personal_skill_machine],
       )) {
-        snapshot.sources.push({
-          skill_name: row.name,
-          source_text: row.source_text,
-          personal: true,
-          files: JSON.parse(row.files),
-          ...(row.shared_folder ? { shared_folder: row.shared_folder } : {}),
-        });
+        if (typeof row.name !== 'string' || names.has(row.name.toLowerCase())) continue;
+        try {
+          snapshot.sources.push(personal_source(row));
+          names.add(row.name.toLowerCase());
+        } catch {
+          // A damaged personal copy stays in Settings and cannot veto a start.
+          continue;
+        }
       }
     }
-    validate_skill_snapshot(snapshot, owner.kind);
     return snapshot;
   } catch (error) {
     if (

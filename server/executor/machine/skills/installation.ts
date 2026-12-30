@@ -345,6 +345,9 @@ export async function install_native_skill_snapshot(
         state_root: root,
         skills_directory: native_skills_directory,
         source_names: snapshot.sources.map((value) => value.skill_name),
+        personal_names: new Set(
+          snapshot.sources.filter((value) => value.personal).map((value) => value.skill_name),
+        ),
         directory: {
           assert_current,
           is_directory: (name) => stat(join(folder, name))?.isDirectory() === true,

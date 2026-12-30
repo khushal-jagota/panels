@@ -29,12 +29,40 @@ import type { StopOptions } from '../lifecycle/contracts.ts';
 import { is_shutdown_business_cancellation, observe_shutdown } from '../conversation/shutdown.ts';
 import { stored_file_ids } from './input_files.ts';
 import { now_ms } from './clock.ts';
-import { ProtocolRefused, ExecutorValidationError } from './protocol.ts';
+import { MAX_ENVELOPE_BYTES } from './configuration.ts';
+import { ProtocolRefused, ExecutorValidationError, encode_value } from './protocol.ts';
 import { inspect } from 'node:util';
 import { skill_text } from '../skills/agent_text.ts';
 import { role_text, prompt_text } from './agent_instructions.ts';
 import { validate_skill_snapshot } from './skills.ts';
 import type { WireTypes, ChildCommandArguments, ChildOperation } from './wire.generated.ts';
+
+// Measure the complete start with the wire defaults and room for the largest sequence.
+// A copy that does not fit must not displace a required skill or a later, smaller copy.
+function fit_personal_skills(command: WireTypes['ChildCommand']) {
+  if (command.arguments.kind !== 'start') return;
+  const snapshot = command.arguments.canonical_skill_snapshot;
+  const copies = snapshot.sources.filter((source) => source.personal);
+  if (!copies.length) return;
+  snapshot.sources = snapshot.sources.filter((source) => !source.personal);
+  const base = encode_value(
+    {
+      command_id: command.command_id,
+      command_sequence: Number.MAX_SAFE_INTEGER,
+      created_at_vps_ms: Number.MAX_SAFE_INTEGER,
+      child_command: command,
+      model_list_request: null,
+    },
+    'MailboxCommand',
+  );
+  let remaining = MAX_ENVELOPE_BYTES - Buffer.byteLength(JSON.stringify(base));
+  for (const copy of copies) {
+    const bytes = 1 + Buffer.byteLength(JSON.stringify(copy));
+    if (bytes > remaining) continue;
+    snapshot.sources.push(copy);
+    remaining -= bytes;
+  }
+}
 
 export type SkillSnapshotSupplier = (
   start: ResolvedConversationStart,
@@ -283,6 +311,7 @@ export class MachineRemoteChild implements BackendChild {
     });
     let placed: boolean;
     try {
+      fit_personal_skills(command);
       placed = await this.put_initial(command);
     } catch (error) {
       if (error instanceof ProtocolRefused) throw new backend.BackendSpawnFailed(error.message);

@@ -8,7 +8,9 @@ Setup and Settings → Skills and connections ask the machines for names, descri
 
 A preview shows the instructions and file list. Copy or Bring checks that they still match, reads the supporting files and refuses known key formats. A skill can contain up to 512 KiB. The home keeps the copy in `personal_skills`. Edits and removal affect this copy only. The original does not track it.
 
-Machines that support personal skills receive their files and executable bits with the next start. A matching local folder stays in place. On the source machine, Codex disables the original shared path for the run while the home has the copy. A second computer with its own shared copy can still show both.
+At each start the home checks the standard skills first. If a standard skill has the same name, even with different capitalization, agents get the standard skill. Settings marks the personal copy and keeps it available for reading, editing and removal. A damaged copy stays removable. The home skips it and continues with the other skills. If a copy does not fit in the 1 MiB start message, the home skips it for that start and tries the next copy in name order.
+
+Machines that support personal skills receive their files and executable bits with the next start. A matching local folder stays in place. On the source machine, Codex disables the original shared path for the run while the start includes the copy. A second computer with its own shared copy can still show both.
 
 ## Regular Staff skills
 

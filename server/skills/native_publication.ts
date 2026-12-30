@@ -125,6 +125,7 @@ export type NativePublicationPolicy =
       state_root: string;
       skills_directory: string;
       source_names: readonly string[];
+      personal_names?: ReadonlySet<string>;
       directory: NativePublicationDirectory;
     };
 export interface NativePublicationOptions {
@@ -212,9 +213,15 @@ export function prepare_native_skill_publication(
       const name = reserved.get(entry.name.toLowerCase());
       const ours = entry.target !== null && owned(entry.target); // Resolve every link, including unrelated loops, before mutation.
       if (name !== undefined && !ours) {
-        if (entry.target === null && !directory.is_directory(entry.name)) conflict(entry.name);
+        if (
+          entry.target === null &&
+          !policy.personal_names?.has(name) &&
+          !directory.is_directory(entry.name)
+        )
+          conflict(entry.name);
         personal.add(name);
-      } else if (name !== undefined && entry.name !== name) conflict(entry.name);
+      }
+      // A new standard skill can replace our own previous copy with different casing.
       if (ours && (!wanted.has(entry.name) || TEMPORARY_SKILL.test(entry.name)))
         remove.push({ name: entry.name, target: entry.target! });
     }

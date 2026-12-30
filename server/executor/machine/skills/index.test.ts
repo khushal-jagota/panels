@@ -235,4 +235,24 @@ async function check_script_updates(
   await publish('echo second', false);
   expect(readFileSync(run, 'utf8')).toBe('echo second');
   expect(readFileSync(join(root, 'run'), 'utf8')).toBe('private');
+  // The old published folder can have different casing from the new standard name.
+  writeFileSync(join(root, 'skills', 'notes'), 'personal file');
+  await publisher.install_native_skill_snapshot(
+    {
+      required_skill_names: ['panels'],
+      sources: [skill('panels'), skill('Garden'), { ...skill('notes'), personal: true }],
+    },
+    {
+      root: join(root, 'state'),
+      native_home: root,
+      native_skills_directory: 'skills',
+      skill_form,
+      owner_kind: 'conversation',
+    },
+  );
+  expect(readFileSync(join(root, 'skills/Garden/SKILL.md'), 'utf8')).toBe(
+    skill('Garden').source_text,
+  );
+  expect(readFileSync(join(root, 'skills/notes'), 'utf8')).toBe('personal file');
+  rmSync(join(root, 'skills/notes'));
 }

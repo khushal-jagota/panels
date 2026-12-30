@@ -10,6 +10,7 @@
 
   let { item, onchange }: { item: SavedSkill; onchange: (saved: SavedSkill | null) => void } = $props();
   let draft = $state<Pick<SavedSkill, "description" | "body" | "revision"> | null>(null);
+  const meta = $derived(item.inactive === "standard" ? "Standard skill in use" : item.inactive === "invalid" ? "Invalid copy · Not in use" : item.computer);
   let busy = $state(false);
   let problem = $state<string | null>(null);
 
@@ -31,8 +32,11 @@
   }
 </script>
 
-<ExpandingRow rowId={`saved-skill:${item.name}`} name={item.name} meta={item.computer}>
+<ExpandingRow rowId={`saved-skill:${item.name}`} name={item.name} {meta}>
   {#snippet icon()}<SkillIcon />{/snippet}
+  {#if item.inactive === "standard"}
+    <p class="note">Agents use the standard skill with this name. Your copy from {item.computer} stays here.</p>
+  {/if}
   {#if draft}
     <form class="settings-form" onsubmit={event => { event.preventDefault(); void change(); }}>
       <label class="settings-field">When to use it<textarea class="settings-input" rows="2" disabled={busy} bind:value={draft.description}></textarea></label>
@@ -43,10 +47,10 @@
       </div>
     </form>
   {:else}
-    <SkillText text={item.text} files={item.files} />
+    {#if item.inactive !== "invalid"}<SkillText text={item.text} files={item.files} />{/if}
     <div class="settings-actions">
-      <Button disabled={busy} onclick={() => { draft = { description: item.description, body: item.body, revision: item.revision }; problem = null; }}>Edit</Button>
-      <DangerButton label="Remove" question="Remove for every agent?" busy={busy ? "Removing…" : null} onconfirm={() => void change()} />
+      {#if item.inactive !== "invalid"}<Button disabled={busy} onclick={() => { draft = { description: item.description, body: item.body, revision: item.revision }; problem = null; }}>Edit</Button>{/if}
+      <DangerButton label="Remove" question={item.inactive ? "Remove your copy?" : "Remove for every agent?"} busy={busy ? "Removing…" : null} onconfirm={() => void change()} />
     </div>
   {/if}
   {#if problem}<p role="alert">{problem}</p>{/if}
@@ -57,5 +61,6 @@
   form .settings-actions { justify-content:start; margin:0; }
   .settings-input { background:var(--surface-recessed); }
   .settings-input--code { min-height:220px; }
+  .note { color:var(--tone-secondary); margin:0 0 var(--space-2); }
   p { color:var(--accent-error); font-size:var(--type-small); }
 </style>

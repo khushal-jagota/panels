@@ -3,7 +3,9 @@ import { without_known_keys } from '../conversation/backends/known_keys.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { fail_stale_save } from '../core/stale_save.ts';
-import { validate_skill_files } from '../executor/skills.ts';
+import { MAX_ENVELOPE_BYTES } from '../executor/configuration.ts';
+import { decode_value } from '../executor/protocol_values.ts';
+import { validate_skill_source } from '../executor/skills.ts';
 import { frontmatter_bounds } from './frontmatter.ts';
 import { parse_skill, render_skill_from_existing_frontmatter } from './logic.ts';
 import { is_new_skill_name } from './new_name.ts';
@@ -20,28 +22,82 @@ interface Copy {
   source_text: string;
   computer: string;
   files: string;
+  shared_folder?: string | null;
 }
 
+// A saved copy can predate today's file and name rules. Validate one row at a time.
+export function personal_source(row: Omit<Copy, 'computer'>) {
+  const { name, source_text, shared_folder } = row;
+  if (
+    shared_folder != null &&
+    (!shared_folder ||
+      shared_folder.startsWith('.') ||
+      /[\\/\p{Cc}\p{Cs}]/u.test(shared_folder) ||
+      Buffer.byteLength(shared_folder) > 255)
+  )
+    throw new PlannerError('validation', 'Invalid shared skill folder.');
+  const files: SkillFile[] = JSON.parse(row.files);
+  const source = decode_value(
+    {
+      skill_name: name,
+      source_text,
+      personal: true,
+      files: files.map(({ path, content, executable }) => ({ path, content, executable })),
+      ...(shared_folder ? { shared_folder } : {}),
+    },
+    'CanonicalSkillSource',
+  );
+  const bytes = files.reduce(
+    (size, file) => size + Buffer.byteLength(file.content, 'base64'),
+    Buffer.byteLength(source_text),
+  );
+  if (bytes > MAX_ENVELOPE_BYTES / 2)
+    throw new PlannerError('validation', 'This skill is too large to copy.');
+  validate_skill_source(source);
+  return source;
+}
 function view(row: Copy): SavedSkill {
   const { name, source_text: text, computer } = row;
+  const source = personal_source(row);
   const { description, markdown_body: body } = parse_skill(text, name);
-  const files = (JSON.parse(row.files) as SkillFile[]).map((file) => file.path);
+  const files = source.files!.map((file) => file.path);
   return { name, description, body, text, computer, files, revision: skill_revision(text, files) };
+}
+function stored_view(row: Copy): SavedSkill {
+  try {
+    return view(row);
+  } catch {
+    // Keep a damaged copy removable without sending its contents to the browser.
+    return {
+      name: row.name,
+      computer: row.computer,
+      inactive: 'invalid',
+      description: '',
+      body: '',
+      text: '',
+      files: [],
+      revision: skill_revision(row.source_text, [row.files]),
+    };
+  }
 }
 export function personal_skills(
   sql: ReadSql,
   machines: { machine_id: string; computer: string; skills?: DiscoveredSkill[] }[],
 ): PersonalSkills {
-  const response: PersonalSkills = {
-    mine: sql.all<Copy>('SELECT * FROM personal_skills ORDER BY rowid DESC').map(view),
-    found: [],
-    away: [],
-  };
   const reserved = new Set(
     sql
       .all<{ name: string }>('SELECT lower(skill_name) AS name FROM managed_skills')
       .map((row) => row.name),
   );
+  const response: PersonalSkills = {
+    mine: sql.all<Copy>('SELECT * FROM personal_skills ORDER BY rowid DESC').map((row) => {
+      const saved = stored_view(row);
+      if (!saved.inactive && reserved.has(row.name.toLowerCase())) saved.inactive = 'standard';
+      return saved;
+    }),
+    found: [],
+    away: [],
+  };
   for (const { computer, machine_id, skills } of machines) {
     if (!skills) {
       response.away.push(computer);
@@ -55,7 +111,7 @@ export function personal_skills(
 }
 function current(sql: ReadSql, name: string, revision: unknown): Copy {
   const row = sql.get<Copy>('SELECT * FROM personal_skills WHERE name=?', [name]);
-  if (!row || view(row).revision !== revision) fail_stale_save('skill');
+  if (!row || stored_view(row).revision !== revision) fail_stale_save('skill');
   return row;
 }
 function require_clean(text: string) {
@@ -76,11 +132,6 @@ export function copy_skill(
   replace_revision: unknown,
 ): SavedSkill {
   const { computer, machine_id, shared_folder } = source;
-  if (
-    shared_folder !== undefined &&
-    (!shared_folder || shared_folder.startsWith('.') || /[\\/\p{Cc}]/u.test(shared_folder))
-  )
-    throw new PlannerError('validation', 'Invalid shared skill folder.');
   require_clean(text);
   if (
     skill_revision(
@@ -103,17 +154,18 @@ export function copy_skill(
     );
   if (replace_revision !== undefined) current(tx, name, replace_revision);
   else if (tx.get('SELECT 1 FROM personal_skills WHERE name=?', [name])) fail_stale_save('skill');
-  try {
-    validate_skill_files(files);
-  } catch {
-    throw new PlannerError('validation', 'This skill has an invalid file name or file.');
-  }
   for (const file of files) {
     require_clean(file.path);
     require_clean(Buffer.from(file.content, 'base64').toString('utf8'));
   }
   const row = { name, source_text: text, files: JSON.stringify(files), computer };
-  const saved = view(row);
+  let saved: SavedSkill;
+  try {
+    saved = view({ ...row, shared_folder });
+  } catch (error) {
+    if (error instanceof PlannerError) throw error;
+    throw new PlannerError('validation', 'This skill has an invalid file name or file.');
+  }
   tx.run(
     'INSERT OR REPLACE INTO personal_skills(name,source_text,files,computer,source_machine,shared_folder) VALUES(?,?,?,?,?,?)',
     [name, text, row.files, computer, machine_id, shared_folder ?? null],
@@ -137,6 +189,8 @@ export function edit_personal_skill(
   });
   require_clean(text);
   const saved = view({ ...row, source_text: text });
+  if (tx.get('SELECT 1 FROM managed_skills WHERE skill_name=? COLLATE NOCASE', [name]))
+    saved.inactive = 'standard';
   tx.run('UPDATE personal_skills SET source_text=? WHERE name=?', [text, name]);
   return saved;
 }
