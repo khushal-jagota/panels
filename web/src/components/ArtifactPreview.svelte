@@ -12,9 +12,7 @@
   import { untrack } from "svelte";
   import {
     viewerFades,
-    watchFileReady,
-    VIEWER_OPEN_WAIT_MS,
-    VIEWER_SWITCH_WAIT_MS,
+    showFileBody,
     frameBack,
     frameForward,
     hearFileLinks,
@@ -24,7 +22,7 @@
     watchArtifactFrame,
     EMPTY_FRAME_STATE,
     type FrameState
-  } from "../lib/artifactViewer.svelte";
+  } from "../lib/pageMove/artifactViewer.svelte";
   import ManagedHtmlDocument from "./ManagedHtmlDocument.svelte";
   import FileDocument from "./FileDocument.svelte";
   import { openPage, type OpenPage } from "../lib/proposalCard/openPages.svelte";
@@ -230,33 +228,9 @@
   });
 
   function fileBody(element: HTMLElement, body: FileBody) {
-    const content = element.firstElementChild as HTMLElement;
-    const fades = viewerFades();
-    let arrived = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const token = (name: string) => getComputedStyle(element).getPropertyValue(name).trim();
-    const milliseconds = (value: string) => (parseFloat(value) || 0) * (value.endsWith("ms") ? 1 : 1000);
-    function replaceTheOthers(): void {
+    return showFileBody(element, body, () => onReveal?.(), () => {
       if (element.isConnected) bodies = bodies.filter((other) => other.id >= body.id);
-    }
-    function arrive(): void {
-      if (arrived) return;
-      arrived = true;
-      clearTimeout(timer);
-      element.removeAttribute("data-artifact-file-coming");
-      if (body.first) { onReveal?.(); return; }
-      element.style.removeProperty("opacity");
-      if (!fades) { replaceTheOthers(); return; }
-      element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: milliseconds(token("--motion-slow")), easing: token("--motion-ease") })
-        .finished.then(replaceTheOthers, () => undefined);
-    }
-    if (!body.first && fades) element.style.opacity = "0";
-    // From its arrival on, a file still on its way shows its own wait (FileWait).
-    element.setAttribute("data-artifact-file-coming", "");
-    const stopWatching = watchFileReady(content, body.kind, body.first, arrive);
-    if (!fades) arrive();
-    else if (!arrived) timer = setTimeout(arrive, body.first ? VIEWER_OPEN_WAIT_MS : VIEWER_SWITCH_WAIT_MS);
-    return { destroy: () => { clearTimeout(timer); stopWatching(); } };
+    });
   }
 
   function livePage(slot: HTMLElement, page: OpenPage) {

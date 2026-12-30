@@ -58,7 +58,7 @@
   import PageCardRow from "../components/pageKit/PageCardRow.svelte";
   import ArtifactsBand from "../components/ArtifactsBand.svelte";
   import WorkerProposalCard from "../components/WorkerProposalCard.svelte";
-  import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
+  import { createArtifactOnThePage } from "../lib/pageMove/artifactOnThePage.svelte";
   import { artifactForPressOnThePage } from "../lib/managedArtifactPress";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { proposalContentIdentity } from "../lib/review/proposalState";
@@ -67,7 +67,7 @@
   import ArchivedNotice from "../components/ArchivedNotice.svelte";
   import PageRecap from "../components/pageHeader/PageRecap.svelte";
   import { readPage } from "../lib/pageReads";
-  import { createPageBody } from "../lib/pageBody.svelte";
+  import { createPageBody } from "../lib/pageMove/pageBody.svelte";
   import PageBodyPlaceholder from "../components/PageBodyPlaceholder.svelte";
 
   let {
@@ -169,7 +169,6 @@
   // are done before the page draws, as usual after a pointer rests on the link, or with a short
   // fade when they come after it.
   const body = createPageBody(readPage({ markedTicketId: stableId, openManagerId: null, chiefMarked: false }, navigation), () => Boolean(section) && !oldCopy);
-  const bodyComesLate = $derived(body.comesLate);
   let whole = $derived(body.whole);
   let routeMounted = true;
   onDestroy(() => {
@@ -395,7 +394,7 @@
             </div>
             {#if whole && healthyTicket}
             {@const detail = healthyTicket}
-            <div class:page-arrives={bodyComesLate}>
+            <div>
             <PageRecap kind="ticket" id={stableId} recap={detail.recap ?? ""}
               times={{updatedAt: detail.recap_updated_at ?? null, requestedAt: detail.recap_requested_at ?? null}}
               stageChanged={Boolean(detail.recap_stage_changed)}
@@ -411,7 +410,7 @@
           {#if masthead.locale === EXTERNAL_LOCALE && !healthyTicket?.cloud}<MachineStatus savedName={ticket.data?.machine_name} machineId={masthead.machine_id} health={machineHealth.isError ? undefined : machineHealth.data} ticket={{group: sectionFacts?.group, locale: masthead.locale, conversation_signal: masthead.conversation_signal}} />{/if}
           {#if whole && healthyTicket}
           {@const detail = healthyTicket}
-          <div class:page-arrives={bodyComesLate}>
+          <div>
           {#if detail.blocker_summary?.blocked_by.length}
             <div class="ticket-blockers" data-blocker-summary>
               <span class="ticket-blocker-heading">Blocked by</span>
@@ -442,7 +441,7 @@
         {#if section && whole}
         {@const detail=section.detail}
         {@const lc=section.lifecycle}
-        <div bind:this={sectionElement} class="ticket-col" class:page-arrives={bodyComesLate} data-ticket-section={section.record.id} data-section-stage={section.record.value.stage}>
+        <div bind:this={sectionElement} class="ticket-col" data-ticket-section={section.record.id} data-section-stage={section.record.value.stage}>
           {#if returnedHere}<div class="returned"><ReturnedDecision decision={returnedHere} /></div>{/if}
           <div class="page-list ticket-steps">
             {#each lc.fieldIds as name (`${stableId}:${name}`)}

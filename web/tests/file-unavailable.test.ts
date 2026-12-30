@@ -9,7 +9,7 @@ import FileWait from "../src/components/FileWait.svelte";
 import { FILE_ANSWER_LIMIT_MS } from "../src/lib/fileWait";
 import { FileLoad } from "./fixtures/fileLoad.svelte";
 import { unavailableFrameFile } from "../src/lib/fileUnavailable";
-import { watchFileReady } from "../src/lib/artifactViewer.svelte";
+import { watchFileReady } from "../src/lib/pageMove/artifactViewer.svelte";
 import { watchFramePage, type FramePage } from "../src/lib/framePage";
 
 /** What the viewer hears of a frame whose document is `page`, before and after its load event. */

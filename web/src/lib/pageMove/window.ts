@@ -1,4 +1,7 @@
-import { untrack } from "svelte";
+import { leavePictures, forgetPictures } from "../packages/pictureFlight";
+import { leaveFilePage } from "./artifactViewer.svelte";
+import { pageAt } from "../pageSwipe/pageAddress";
+import { tick, untrack } from "svelte";
 import { parseShellDestination, type ShellDestination } from "../shellDestination";
 import { opensInPlace } from "../workspaceRailInteraction";
 import { leftPage, rememberPlace } from "./returnPlace";
@@ -46,11 +49,17 @@ export function followPages(show: (page: ShellDestination) => void): () => void 
     const type = (event as Event & { navigationType?: string }).navigationType;
     const back = type ? type === "traverse" : event.type === "popstate" && !!history.state?.pageMove;
     if (!entries && !phonePlace.on && !history.state?.pageMove) history.replaceState({ ...history.state, pageMove: true }, "");
+    const differentPage = pageAt(hash) !== pageAt(location.hash);
+    if (differentPage) {
+      leaveFilePage();
+      leavePictures();
+    }
     prepare?.(hash, location.hash, back, entries?.currentEntry?.key);
     hash = location.hash;
     const page = currentPage();
     hash = page.hash;
     show(page);
+    if (differentPage) void tick().then(forgetPictures);
   };
   if (!entries && !phonePlace.on) history.replaceState({ ...history.state, pageMove: true }, "");
   entries?.addEventListener("currententrychange", changed);

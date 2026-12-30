@@ -7,11 +7,8 @@ import { pageCover } from "../pageSwipe/pagePlace.svelte";
 
 type Kind = "card" | "page";
 type Left = { kind: Kind; box: DOMRect; copy: HTMLElement };
-/** A page that comes later than this has nothing to continue. */
-const KEPT_MS = 1000;
-let left = new Map<string, Left>();
-let forget: ReturnType<typeof setTimeout> | undefined;
-let watching = false;
+const left = new Map<string, Left>();
+let trip = 0;
 
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -53,47 +50,32 @@ export async function fly(node: HTMLElement, from: DOMRect, to: DOMRect): Promis
   copy.remove();
 }
 
-function remember(): void {
-  left = new Map();
-  clearTimeout(forget);
-  if (calm() || pageCover.up) return;
+export function leavePictures(): void {
+  trip++;
+  left.clear();
+  if (calm() || pageCover.up || document.querySelector("[data-page-swipe]")) return;
   for (const node of document.querySelectorAll<HTMLElement>("[data-package-picture]")) {
     const box = node.getBoundingClientRect();
     if (!box.width || box.bottom < 0 || box.top > window.innerHeight) continue;
     left.set(node.dataset.packagePicture!, { kind: node.dataset.pictureKind as Kind, box, copy: copyOf(node) });
   }
-  forget = setTimeout(() => { left = new Map(); }, KEPT_MS);
 }
 
-const nextFrame = () => new Promise((done) => requestAnimationFrame(done));
+export function forgetPictures(): void { left.clear(); }
 
-/** `drawn` ends when the character is on the picture. */
 export function travelingPicture(id: string, kind: Kind, drawn: Promise<void>): Attachment<HTMLElement> {
   return (node) => {
-    if (!watching) {
-      watching = true;
-      // The old page is gone when "hashchange" comes.
-      window.addEventListener("popstate", remember, { capture: true });
-    }
     const before = left.get(id);
     if (!before || before.kind === kind) return;
+    const mine = trip;
     left.delete(id);
-    node.style.visibility = "hidden";
-    place(before.copy, before.box);
-    let gone = false;
-    void (async () => {
-      // The file of the character can fail to load.
-      await Promise.race([drawn, new Promise((done) => setTimeout(done, KEPT_MS))]);
-      // The scene draws after its size is known, and the page scrolls to its place first.
-      await nextFrame();
-      await nextFrame();
-      if (!gone) {
-        const flight = fly(node, before.box, restingBox(node));
-        before.copy.remove();
-        await flight;
-      }
-      node.style.visibility = "";
-    })();
-    return () => { gone = true; before.copy.remove(); };
+    void drawn.then(async () => {
+      if (mine !== trip || !node.isConnected || pageCover.up || node.closest("[data-page-swipe]")) return;
+      const box = node.getBoundingClientRect();
+      if (!box.width) return;
+      node.style.visibility = "hidden";
+      try { await fly(before.copy, before.box, box); }
+      finally { node.style.visibility = ""; }
+    }, () => {});
   };
 }
