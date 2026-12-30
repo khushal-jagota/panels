@@ -140,11 +140,10 @@ const RETIRED_SECTIONS = [
 async function remove_retired_sections(path: string): Promise<void> {
   const file = await realpath(path);
   const text = await readFile(file, 'utf8');
-  const section = RETIRED_SECTIONS.find((one) => text.includes(one));
-  if (section === undefined) return;
-  const [before = '', after = ''] = text.split(section);
-  const kept = [before.trimEnd(), after.trim()].filter(Boolean).join('\n\n');
-  await writeFile(`${file}.new`, `${kept}\n`);
+  let kept = text;
+  for (const section of RETIRED_SECTIONS) kept = kept.replaceAll(section, '');
+  if (kept === text) return;
+  await writeFile(`${file}.new`, kept);
   await rename(`${file}.new`, file);
 }
 
