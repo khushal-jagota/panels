@@ -508,3 +508,91 @@ document.addEventListener('click',event=>{
   const option=event.target.closest('.segment-item')
   if(option?.textContent.trim()==='Dark')notice('Dark selected. The preview only draws the light theme.')
 })
+
+// DOMView modifiers share the content's rectangle, even for nested backgrounds.
+function actionTarget(host) {
+  return host.closest('.backdrop-layer') || host.parentElement
+}
+components.define('local-pan',()=>({
+  mount(host,root,emit){
+    const c=new AbortController(),opt={signal:c.signal}
+    requestAnimationFrame(()=>{
+      if(c.signal.aborted)return
+      const area=actionTarget(host)
+      area.dataset.localPan='true'
+      area.style.touchAction='pan-y'
+      let gesture=null
+      function deliver(kind,event){
+        const r=area.getBoundingClientRect()
+        const x=event.clientX-r.left,y=event.clientY-r.top
+        const elapsed=Math.max(1,event.timeStamp-gesture.time)/1000
+        emit([kind,x,y,(event.clientX-gesture.x)/elapsed,(event.clientY-gesture.y)/elapsed].join(' '))
+        Object.assign(gesture,{x:event.clientX,y:event.clientY,time:event.timeStamp})
+      }
+      area.addEventListener('pointerdown',e=>{
+        if(!e.isPrimary||e.button!==0)return
+        gesture={id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,started:false}
+        area.setPointerCapture(e.pointerId)
+      },opt)
+      area.addEventListener('dragstart',e=>e.preventDefault(),opt)
+      area.addEventListener('pointermove',e=>{
+        if(e.pointerId!==gesture?.id)return
+        if(!gesture.started&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<4)return
+        deliver(gesture.started?'change':'begin',e)
+        gesture.started=true
+      },opt)
+      for(const type of ['pointerup','pointercancel'])area.addEventListener(type,e=>{
+        if(e.pointerId!==gesture?.id)return
+        if(gesture.started){
+          deliver(type==='pointerup'?'end':'cancel',e)
+          area.dataset.panEnded=String(performance.now())
+        }
+        gesture=null
+      },opt)
+    })
+    return c
+  },
+  update(){},dispose(c){c.abort()}
+}))
+function updateLocalClip(v){
+  if(!v.area||!v.state.startsWith('clip '))return
+  const [,edge,width]=v.state.split(' ')
+  const cut='max(0px, calc(100% - '+Number(width)+'px))'
+  v.area.style.clipPath=edge==='leading'?'inset(0 '+cut+' 0 0)':'inset(0 0 0 '+cut+')'
+}
+components.define('local-action',()=>({
+  mount(host,root,emit,state){
+    const ctrl=new AbortController(),v={state,ctrl},opt={signal:ctrl.signal}
+    requestAnimationFrame(()=>{
+      if(ctrl.signal.aborted)return
+      const area=v.area=actionTarget(host)
+      if(state.startsWith('clip ')){updateLocalClip(v);return}
+      if(state==='tap')area.addEventListener('click',e=>{
+        if(performance.now()-Number(area.querySelector('[data-pan-ended]')?.dataset.panEnded)<200)return
+        const r=area.getBoundingClientRect()
+        emit((e.clientX-r.left)+' '+(e.clientY-r.top))
+      },opt)
+      if(state==='adjust'){
+        area.tabIndex=0
+        area.setAttribute('role','spinbutton')
+        area.addEventListener('keydown',e=>{
+          if(['ArrowUp','ArrowDown','ArrowRight','ArrowLeft'].includes(e.key)){
+            e.preventDefault()
+            emit(['ArrowUp','ArrowRight'].includes(e.key)?'up':'down')
+          }
+        },opt)
+      }
+      if(state.startsWith('action ')){
+        const button=document.createElement('button')
+        button.innerText=state.slice(7)
+        button.style.cssText='position:absolute;inset:0 auto auto 0;clip-path:inset(50%);width:1px;height:1px'
+        button.addEventListener('focus',()=>button.style.cssText='position:absolute;left:8px;top:8px;z-index:10')
+        button.addEventListener('blur',()=>button.style.clipPath='inset(50%)')
+        button.onclick=()=>emit('invoke')
+        root.append(button)
+      }
+    })
+    return v
+  },
+  update(v,state){v.state=state;updateLocalClip(v)},dispose(v){v.ctrl.abort()}
+}))

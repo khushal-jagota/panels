@@ -23,5 +23,4 @@ def prepare(support,choice):
         return try! APIClient.decoder().decode(Piece.self,from:data)
     }
     let pieces=[Piece(''')
-        replace('Media','let image=UIImage(local:"lake.svg"), size=','var image=UIImage(local:"lake.svg"), size=')
         replace('Media','key.hasSuffix("/lake") ? .init() : nil','key.hasSuffix("/lake") ? .init() : (key.hasSuffix("/dusk") ? .init(image:UIImage(local:"dusk.svg")) : nil)')

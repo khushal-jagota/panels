@@ -49,7 +49,7 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 .searchable:before{content:'';position:absolute;z-index:2;left:30px;top:14px;width:14px;height:14px;border:2px solid #222;border-radius:50%;pointer-events:none}
 .searchable:after{content:'';position:absolute;z-index:2;left:41px;top:27px;width:7px;height:2px;transform:rotate(45deg);background:#222;pointer-events:none}
 #embedded-app-root .list-view>.navigation-link{padding:10px 16px;background:var(--raised);border-radius:20px;min-height:58px}
-#embedded-app-root .sheet-panel{inset:63px 0 0!important;height:auto!important;max-height:none!important;border:0!important;border-radius:36px 36px 48px 48px!important;background:var(--surface)!important;padding:0!important;box-shadow:0 0 0 120vmax #c9c6c2!important}
+#embedded-app-root .sheet-panel:not([data-presentation-detents]){inset:63px 0 0!important;height:auto!important;max-height:none!important;border:0!important;border-radius:36px 36px 48px 48px!important;background:var(--surface)!important;padding:0!important;box-shadow:0 0 0 120vmax #c9c6c2!important}
 #embedded-app-root .sheet-panel:before{display:none!important}
 #embedded-app-root .sheet-panel main{display:block!important;background:var(--surface)!important;padding-top:69px!important}
 #embedded-app-root .sheet-panel .toolbar-item{position:absolute!important;top:15px!important;left:16px!important;right:auto!important;padding:0!important;z-index:4;width:auto!important}
@@ -501,3 +501,42 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
 #embedded-app-root .timeline-view .hstack>.frame-box+.hstack>span:only-child{color:transparent!important;position:relative;transform:none}
 #embedded-app-root .timeline-view .hstack>.frame-box+.hstack>span:only-child::after{content:"";position:absolute;top:4.5px;left:1px;width:9px;height:9px;box-sizing:border-box;transform:rotate(45deg);border-right:1.75px solid #6a6457;border-top:1.75px solid #6a6457}
 #embedded-app-root [data-testid=conversation-input-box] [data-frame-min-h="48.0"]{background:var(--raised);border-radius:24px}
+/* A detent belongs to the presented view. Leave the outer hit area full
+   width for SwiftUIWeb's drag recognizer. The visible sheet has its own inset. */
+#embedded-app-root .sheet-panel[data-presentation-detents]{
+  position:fixed!important;inset:auto 0 8px!important;height:calc(var(--presentation-detent-height) + 14px);
+  width:100%!important;max-height:calc(100dvh - 63px)!important;
+  border:0!important;padding:0 8px!important;background:transparent!important;
+  border-radius:0!important;overflow:visible!important;box-shadow:none!important
+}
+#embedded-app-root .sheet-panel[data-presentation-detent-selection=large]{bottom:0!important;padding:0!important}
+#embedded-app-root .sheet-panel[data-presentation-detents]>.sheet-content{
+  background:#e7e4df!important;border-radius:36px 36px 48px 48px;
+  overflow:auto;scrollbar-width:none;box-shadow:0 0 0 1px #0002,0 6px 32px #0002,0 0 0 120vmax #0003
+}
+#embedded-app-root .sheet-panel[data-presentation-detents] main{padding-top:101px!important;background:transparent!important;min-height:100%}
+#embedded-app-root .sheet-panel[data-presentation-detents]:before{
+  content:"";display:block!important;position:absolute;top:6px;left:50%;right:auto;transform:translateX(-50%);
+  width:56px;height:4px;left:calc(50% - 28px)!important;translate:none!important;transform:none!important;margin:0!important;border-radius:5px;background:#a9a7a5;z-index:5;pointer-events:none
+}
+#embedded-app-root .sheet-panel[data-presentation-detents] .section-card{background:#d9d6d2!important}
+#embedded-app-root .sheet-panel[data-presentation-detents] .toolbar-item button{height:42px!important;background:#f1eeea!important}
+#embedded-app-root .sheet-panel[data-presentation-detents] form.form-view{padding:0 15.33px!important;background:transparent!important}
+#embedded-app-root .sheet-panel[data-presentation-detents] .section-row{min-height:50px!important}
+#embedded-app-root .sheet-panel form .section-row>.padding-box:has(>span[data-layout-leaf=text]){
+  height:auto!important;padding-block:14px!important
+}
+#embedded-app-root .sheet-panel form .section-row>.padding-box>span[data-layout-leaf=text]{line-height:21px!important;white-space:normal!important;letter-spacing:-.28px}
+#embedded-app-root .sheet-panel[data-presentation-detents] .section-heading{height:39px!important}
+#embedded-app-root .sheet-panel[data-presentation-detents] .section-heading span{font-size:16px!important;line-height:20px!important}
+body:has(.sheet-panel[data-presentation-detent-selection=medium]) #phone-header.sheet-open :is(button,h1){display:block;pointer-events:none}
+body:has(.sheet-panel[data-presentation-detent-selection=medium]) #phone-header.sheet-open h2{top:calc(50dvh + 4px);white-space:nowrap;letter-spacing:-.55px}
+#embedded-app-root .sheet-panel[data-presentation-detents]{outline:none!important}
+#embedded-app-root .sheet-panel[data-presentation-detents] .form-content{gap:17px!important}
+#embedded-app-root .sheet-panel[data-presentation-detents] .section-heading span{color:#70685c!important}
+#embedded-app-root .sheet-panel[data-presentation-detents] .section-row>.padding-box:has(>input){padding-inline:15px!important}
+#embedded-app-root .sheet-panel[data-presentation-detents] .section-card,.sheet-panel[data-presentation-detents] .section-row{--separator:#c7c4c0}
+#phone-header.sheet-open button{background:#e8e4de!important}
+#embedded-app-root .sheet-panel[data-presentation-detents]{--surface:#e7e4df}
+#embedded-app-root .sheet-panel[data-presentation-detents] .form-content{background:#e7e4df!important}
+#embedded-app-root .sheet-panel[data-presentation-detents] .sheet-content{background:#e7e4df!important}

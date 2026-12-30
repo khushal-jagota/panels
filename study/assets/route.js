@@ -8,7 +8,10 @@
      const node=document.querySelector('[data-testid="'+CSS.escape(step.slice(1))+'"]')
      return node?.querySelector('summary')||node
    }
-   if(step.startsWith('!'))return [...document.querySelectorAll('textarea')].filter(visible).at(-1)
+   if(step.startsWith('!')){
+     const roots=[document,...Array.from(document.querySelectorAll('[data-dom-view]'),host=>host.shadowRoot).filter(Boolean)]
+     return roots.flatMap(root=>Array.from(root.querySelectorAll('textarea'))).filter(visible).at(-1)
+   }
    return [...document.querySelectorAll('span,button,a,summary,[role=menuitem]')].find(el=>visible(el)&&el.textContent.trim()===step)
  }
  for(const step of plan){
@@ -28,6 +31,9 @@
    }
    if(step.startsWith('!')){
      el.focus()
+     await sleep(100)
+     el=find(step)
+     if(!el){document.body.dataset.route='failed';return}
      el.value=step.slice(1)
      el.dispatchEvent(new Event('input',{bubbles:true}))
    }else{

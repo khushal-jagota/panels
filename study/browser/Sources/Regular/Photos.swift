@@ -5,14 +5,15 @@ import Foundation
 struct ConversationMediaFile { let url:URL }
 enum DownloadArrival {typealias Report = () -> Void}
 extension APIClient {
-    func pictureFile(_ picture:StripPicture,arriving:DownloadArrival.Report) async throws -> ConversationMediaFile {
-        guard picture.key.hasSuffix("/lake") else { throw APIError(status:404) }
+    func pictureFile(_ picture:StripPicture,arriving:DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
+        let image=picture.key.hasSuffix("/dusk") ? "dusk" : "lake"
+        guard picture.key.hasSuffix("/"+image) else { throw APIError(status:404) }
         arriving()
-        return .init(url:URL(string:"https://demo.example.org/lake.svg")!)
+        return .init(url:URL(string:"https://demo.example.org/"+image+".svg")!)
     }
 }
 extension UIImage {
-    init?(contentsOfFile path:String) { guard path=="/lake.svg" else{return nil}; self.init(local:"lake.svg") }
+    init?(contentsOfFile path:String) { guard path=="/lake.svg" || path=="/dusk.svg" else{return nil}; self.init(local:String(path.dropFirst())) }
     var size:CGSize { CGSize(width:820,height:616) }
 }
 @MainActor class UIViewController {

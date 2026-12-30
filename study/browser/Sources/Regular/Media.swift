@@ -8,7 +8,11 @@ extension URL {
     var pathComponents: [String] { ["/"]+path.split(separator:"/").map(String.init) }
 }
 struct SmallPicture {
-    let image=UIImage(local:"lake.svg"), size=CGSize(width:820,height:616)
+    var image=UIImage(local:"lake.svg"), size=CGSize(width:820,height:616)
+    static func read(_ url:URL,scale:CGFloat,comparisonWidth:CGFloat)->Self? {
+        guard let image=UIImage(contentsOfFile:url.path) else {return nil}
+        return .init(image:image)
+    }
     static func read<T>(_ source:T,scale:CGFloat) -> Self? { nil }
 }
 struct SmallPictures {
@@ -46,5 +50,13 @@ extension View {
 }
 extension RegularStaffTheme.Web { static let border = Color.gray.opacity(0.2) }
 struct LiveMessagePages { let pages: ChatPages, conversationID:String, sequence:Int, owner:ConversationOwner? }
-final class ChatPages { var recording=false }
+@Observable final class ChatPages {
+    var recording=false
+    private(set) var replyRequest = 0
+    func requestReply() { replyRequest += 1 }
+}
+
+// The row layout uses the frame only as an object identity. Live web views
+// are rejected visibly by the page adapters, as in the isolated cloud target.
+final class SealedFrame {}
 enum TextLink { static let ink=RegularStaffTheme.accent; static func styled(_ text:String) -> String { text } }

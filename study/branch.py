@@ -1,4 +1,5 @@
 """Build only complete, allowlisted iPhone sources from a local Git revision."""
+import isolate
 import argparse,fcntl,io,json,os,re,secrets,shutil,subprocess,sys,tarfile,time
 from pathlib import Path
 from html import escape
@@ -27,8 +28,9 @@ def extract(commit,paths,dest):
             f.write_bytes(tar.extractfile(entry).read())
             wanted.remove(entry.name)
     if wanted:raise ValueError('Missing source files • '+' '.join(sorted(wanted)))
-def build(commit,run,fixture):
-    paths=inputs()
+def build(commit,run,fixture,failures=frozenset()):
+    skipped,affected=isolate.plan(failures)
+    paths=[p for p in inputs() if Path(p).stem not in skipped]
     missing=set(paths)-set(git('ls-tree','-r','--name-only',commit,'ios').decode().splitlines())
     if missing:raise ValueError('Missing source files • '+' '.join(sorted(missing)))
     sources=work/'checkout'
@@ -46,6 +48,10 @@ def build(commit,run,fixture):
     # The shell inherits the caller's toolchain. No branch setting crosses this boundary.
     for name in ['PHONE_FILES','PHONE_EDITS','PHONE_PRIMARY','PHONE_TRACE']:os.environ.pop(name,None)
     os.environ.update(PHONE_BUILD=str(work),PHONE_APP=str(sources),PHONE_SUPPORT=str(support))
+    if failures:
+        manifest=work/'subset'
+        isolate.configure(failures,support,manifest)
+        os.environ['PHONE_FILES']=str(manifest)
     for mode in ('quick-link','quick-check'):
         start=time.monotonic()
         log=work/(mode+'.txt')
@@ -54,7 +60,7 @@ def build(commit,run,fixture):
         report[mode]=round(time.monotonic()-start,3)
         if result.returncode:
             issues=[re.sub(r'^.*/([^/]+\.swift:\d+:\d+:)',r'\1',line)[:220] for line in log.read_text(errors='replace').splitlines() if 'error:' in line]
-            report['errors']=list(dict.fromkeys(issues))[:15]
+            report['errors']=list(dict.fromkeys(issues))
             raise ValueError(report['errors'][0] if issues else 'Build failed at '+mode+'. See the local log.')
         if mode=='quick-link':
             for path in paths:
@@ -62,6 +68,27 @@ def build(commit,run,fixture):
                     raise ValueError('The staged file differs • '+path)
     shutil.move(product/'app.wasm',run/'app.wasm')
     report['bytes']=(run/'app.wasm').stat().st_size
+def build_available(rev,run,fixture):
+    try:
+        build(rev,run,fixture)
+        return
+    except ValueError as exc:
+        issues=report.get('errors',[str(exc)])
+        failures=isolate.failed(issues)
+        if not failures:raise
+    skipped,affected=isolate.plan(failures)
+    report.update(failedInputs=sorted(failures),unavailable=affected,
+        omitted=[f for f in inputs() if Path(f).stem in skipped],
+        firstErrors=report.pop('errors',[]))
+    for k in ('quick-link','quick-check'):
+        if k in report:report['first-'+k]=report.pop(k)
+    for f in report['omitted']:
+        if f in report['included']:
+            report['included'].remove(f)
+            report['excluded'].append(f)
+        print('UNAVAILABLE',f,flush=True)
+    print('Affected pages:',', '.join(affected),flush=True)
+    build(rev,run,fixture,failures)
 def publish(run):
     def group(title,names):
         if not names:return ''
@@ -72,12 +99,18 @@ def publish(run):
     if report['excluded']:message='⚠ '+str(len(report['excluded']))+' changed files outside this build. '+message
     intro=f'<h1>{label}</h1><p role="status">{message}</p>'
     intro+=group('Changed files outside the preview',report['excluded'])
-    intro+=group('Compiled changes. Check whether this page uses them.',report['included'])
+    if 'unavailable' in report:
+        intro+=group('⚠ Unavailable or incomplete pages',report['unavailable'])
+        intro+=group('Omitted from this build',report['omitted'])
+        intro+=group('Compiler diagnostics',report['firstErrors'][:6])
+    intro+=group('Selected files. Visibility unverified.',report['included'])
     if report['fixture']=='available':intro+='<p>The invented laptop is available.</p>'
     template=Path('study/assets/preview.html').read_text().replace('<h1>Browser preview</h1>',intro)
     template=template.replace('src="/"','src="index.html"').replace('Try Settings, send a reply in Review or open Design in Task types.','')
     if error:
         template=re.sub('<iframe.*?</iframe>','',template).replace('</style>','aside{display:block!important}body{overflow:auto!important}</style>')
+    elif 'unavailable' in report:
+        template=template.replace('>i</a>','>⚠ Partial preview · See omissions</a>')
     elif report['excluded']:
         template=template.replace('>i</a>','>⚠ '+str(len(report['excluded']))+' files outside preview</a>')
     (run/'preview.html').write_text(template)
@@ -113,11 +146,14 @@ def main():
     (run/'state-route.json').write_text(json.dumps(pages[args.page]))
     (run/'status.json').write_text(json.dumps(dict(phase='checked',build=key,error='')))
     try:
-        build(rev,run,args.fixture)
+        build_available(rev,run,args.fixture)
         subprocess.run(['node','study/branch.cjs','http://127.0.0.1:48474'+url,str(run)],check=True)
     except (ValueError,subprocess.CalledProcessError) as e:
-        report['error']=str(e)
-        print('NOT SHOWN',str(e),flush=True)
+        report['error']=str(e) if isinstance(e,ValueError) else 'The requested controls did not open. No picture was published.'
+        if (run/'state.json').is_file():
+            observed=json.loads((run/'state.json').read_text())
+            report['error']=next((line for line in observed['text'].splitlines() if '⚠' in line),report['error'])
+        print('NOT SHOWN',report['error'],flush=True)
         (run/'app.wasm').unlink(missing_ok=True)
     publish(run)
     print('Private link',report['url'])

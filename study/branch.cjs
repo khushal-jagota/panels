@@ -18,6 +18,14 @@ const [url,dir]=process.argv.slice(2)
      text:document.body.innerText,fields:[...document.querySelectorAll('input,textarea')].filter(e=>e.getBoundingClientRect().width).map(e=>[e.placeholder,e.value]),
      markReadDisabled:read?.matches(':disabled,[aria-disabled=true]'),warnings:[...document.querySelectorAll('.missing')].map(e=>e.title)}
   })
+  state.fields=await p.locator('input:visible,textarea:visible').evaluateAll(nodes=>nodes.map(e=>[e.placeholder,e.value]))
+  const plan=JSON.parse(fs.readFileSync(dir+'/state-route.json'))
+  const draft=plan.find(step=>step.startsWith('!'))
+  if(draft&&!state.fields.some(([,v])=>v===draft.slice(1)))state.route='draft missing'
+  const sheet=!!await p.locator('.sheet-panel:visible').count()
+  const inSheet=['Regular Staff server','Move the server here'].includes(plan.at(-1))
+  const depth=plan.filter(step=>!step.startsWith('@')&&!step.startsWith('!')&&!['Tokens','7 days','Custom'].includes(step)).length-Number(inSheet)
+  if(Number(state.depth)!==depth||sheet!==inSheet||state.text.includes('Unsupported in preview'))state.route='wrong destination'
   fs.writeFileSync(dir+'/state.json',JSON.stringify({...state,errors},null,2))
   if(state.text.includes('Build status unavailable')||state.route!=='ready'||errors.length||!state.text.trim()||Number(state.depth)<1)throw Error('Page unavailable. '+JSON.stringify(errors))
   await p.screenshot({path:dir+'/screen.png'})

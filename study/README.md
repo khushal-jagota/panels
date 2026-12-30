@@ -54,3 +54,16 @@ The command stages the 122 complete app files from the chosen revision. It uses 
 If a selected file is missing, Swift rejects the revision, or the page fails to open, the command exits unsuccessfully and gives a diagnostic link. It never labels a previous picture as the new build. Links depend on the private preview service, its current browser assets and the local build cache. Keep the study and its dependencies fixed for a comparison. Only invented data is available. The optional fixtures change sample data only.
 
 Run `python3 study/merged.py` from a clean study tree to capture the fixed five pairs once. It calls the limited wrapper for each build. It refuses to overwrite an existing comparison.
+
+## Build failures and change coverage
+
+The named command retries known failed screens in a smaller target. It omits the entire offending file, plus callers that cannot build without it. It reports omitted paths, affected pages and compiler errors. An unavailable boundary only draws an explicit warning. A shared type error outside the supported boundaries can still block the build. The watcher stays strict and checks the whole selection. Neither mode substitutes a previous revision. The bare PNG has no report. Share the page with it.
+
+For a compiler-only census, run the following command with a local revision, an ISO date and a new output directory. It takes the first 40 qualifying first-parent changes under ios/Panels with the current theme name. It always runs both Swift stages on a successful build, without the isolation retry or a browser.
+
+```sh
+bash study/limited.sh python3 -B study/audit.py origin/staging "$since" ../artifacts/survey
+bash study/limited.sh python3 -B study/survey-page.py ../artifacts/survey
+```
+
+The pan bridge supports one pointer and local coordinates. The fixture cache supplies two offline graphics. The app reads their declared sizes. The embedded web frame is an identity for list layout only. Live page rendering and answer events remain unavailable. A successful build does not verify a live answer or its scroll position.

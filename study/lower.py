@@ -43,6 +43,8 @@ if '--workspace' in args:
         result=re.sub(r'(Picker\([^{}\n]+\{ ForEach\([^{}]+id: \{ \$0 \}\) \{ Text\(\$0(?:\.rawValue)?\))(?= \} \})',r'\1.tag($0)',result)
         # Preserve the type of enumerated pairs across the chart builder.
         result=re.sub(r'Chart\(Array\((\w+(?:\.\w+)*)\.enumerated\(\)\), id: \\\.offset\) \{ (\w+), (\w+) in',r'Chart(Array(\1.enumerated()), id: \.offset) { pair in\n                        let (\2, \3) = pair',result)
+        # Web masks lose the alignment of a rectangular width clip.
+        result=re.sub(r'\.mask\(alignment: \.(leading|trailing)\) \{ Rectangle\(\)\.frame\(width: ([^{}]+?)\) \}',r'.previewClip("\1", width: \2)',result)
         # UIKit delegates are pure Swift in the browser, without optional ObjC methods.
         result=result.replace('delegate?.textView?(', 'delegate?.textView(')
         # Escaped Swift keywords are also stored properties.
