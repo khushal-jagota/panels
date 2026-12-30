@@ -133,17 +133,19 @@ static NSDictionary *handle(NSDictionary *request, NSData *bytes, NSData **outpu
     BOOL setup = [@[@"disk",@"contacts",@"automation",@"status"] containsObject:action];
     sqlite3 *db = NULL;
     @try {
-        if (sqlite3_open_v2(database.fileSystemRepresentation,&db,SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW,NULL) != SQLITE_OK ||
-            !rows(db,@"SELECT ROWID FROM chat LIMIT 1",@[])) {
+        BOOL readable = sqlite3_open_v2(database.fileSystemRepresentation,&db,SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW,NULL) == SQLITE_OK &&
+            rows(db,@"SELECT ROWID FROM chat LIMIT 1",@[]) != nil;
+        if ([action isEqual:@"cleanup"]) {
+            cleanOutbox(NSHomeDirectory().fileSystemRepresentation,NSBundle.mainBundle.bundleIdentifier.UTF8String,
+                        readable ? db : NULL,time(NULL));
+            return @{@"result":@{}};
+        }
+        if (!readable) {
             if ([action isEqual:@"disk"]) {
                 [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[NSBundle.mainBundle.bundleURL]];
                 [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"]];
             }
             return setup ? @{@"step":@"disk"} : @{@"error":@"Check Full Disk Access on the Mac."};
-        }
-        if ([action isEqual:@"cleanup"]) {
-            cleanOutbox(NSHomeDirectory().fileSystemRepresentation,NSBundle.mainBundle.bundleIdentifier.UTF8String,db,time(NULL));
-            return @{@"result":@{}};
         }
         CNContactStore *store = [CNContactStore new];
         if ([action isEqual:@"contacts"] && [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusNotDetermined) {

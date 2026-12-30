@@ -7,6 +7,8 @@
 #define SECOND "12345678-1234-1234-1234-1234567890AC"
 #define THIRD "12345678-1234-1234-1234-1234567890AD"
 #define FOURTH "12345678-1234-1234-1234-1234567890AE"
+#define FIFTH "12345678-1234-1234-1234-1234567890AF"
+#define RECORD(id) "Library/Application Support/" BUNDLE "/" id
 #define ROOT "Library/Messages/Attachments/" BUNDLE "/"
 #define FILE_NAME "photo 1.png"
 #define FILE_PATH(id) ROOT id "/" FILE_NAME
@@ -24,6 +26,8 @@ int main(int argc, char **argv) {
         assert(!stageFile(home,BUNDLE,FIRST,"../other","x",1));
         const char *ids[] = {FIRST,SECOND,THIRD,FOURTH};
         for (size_t i=0; i<4; ++i) assert(stageFile(home,BUNDLE,ids[i],FILE_NAME,"x",1));
+        assert(stageFile(home,BUNDLE,FIFTH,FILE_NAME,"x",1));
+        assert(!rename(ROOT FIFTH,"moved"));
         assert(!rename(FILE_PATH(THIRD),"original"));
         assert(!symlink(home,FILE_PATH(THIRD)));
         assert(!rename(FILE_PATH(FOURTH),"other"));
@@ -31,6 +35,10 @@ int main(int argc, char **argv) {
         assert(!mkdir(ROOT SECOND "/unrelated",0700));
         return 0;
     }
+    // A missing folder ends cleanup immediately, even without database access.
+    cleanOutbox(home,BUNDLE,NULL,time(NULL));
+    assert(access(RECORD(FIFTH),F_OK) && errno == ENOENT);
+    assert(!access("moved/" FILE_NAME,F_OK));
     sqlite3 *db;
     assert(sqlite3_open("chat.db",&db) == SQLITE_OK);
     time_t later = time(NULL) + 86401;
@@ -51,5 +59,22 @@ int main(int argc, char **argv) {
     assert(!lstat(FILE_PATH(THIRD),&s) && S_ISLNK(s.st_mode));
     assert(!access(FILE_PATH(FOURTH),F_OK));
     sqlite3_close(db);
+
+    // Loss of access is different from a missing folder.
+    assert(!chmod("Library/Messages",0000));
+    assert(!stat(RECORD(FOURTH),&s));
+    time_t limit = s.st_mtime + 7 * 86400;
+    cleanOutbox(home,BUNDLE,NULL,limit-1);
+    assert(!access(RECORD(FOURTH),F_OK));
+    cleanOutbox(home,BUNDLE,NULL,limit);
+    assert(access(RECORD(FOURTH),F_OK) && errno == ENOENT);
+    assert(!chmod("Library/Messages",0700));
+    assert(!access(FILE_PATH(FOURTH),F_OK));
+
+    assert(stageFile(home,BUNDLE,FIFTH,FILE_NAME,"x",1));
+    assert(!rename("Library/Messages/Attachments","moved-root"));
+    cleanOutbox(home,BUNDLE,NULL,time(NULL));
+    assert(access(RECORD(FIFTH),F_OK) && errno == ENOENT);
+    assert(!access("moved-root/" BUNDLE "/" FIFTH "/" FILE_NAME,F_OK));
     return 0;
 }

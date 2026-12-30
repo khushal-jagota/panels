@@ -32,12 +32,15 @@ static int privateFolder(const char *home, const char *bundle, bool attachments,
     int fd = open(home,O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     for (int i=0; fd >= 0 && components[i]; ++i) {
         int next = childDirectory(fd,components[i],create && i >= 2);
+        int error = errno;
         close(fd);
+        if (next < 0) { errno = error; return -1; }
         fd = next;
     }
     struct stat s;
     if (fd >= 0 && (fstat(fd,&s) || s.st_uid != geteuid() || (s.st_mode & 0077))) {
         close(fd);
+        errno = EACCES;
         return -1;
     }
     return fd;
@@ -114,24 +117,34 @@ static int attachmentStatus(sqlite3 *db, const char *bundle, const char *id, con
     return status;
 }
 
-static void checkFile(int records, int root, const char *bundle, const char *id, sqlite3 *db, time_t now) {
+static void checkFile(int records, int root, bool missing, const char *bundle, const char *id,
+                      sqlite3 *db, time_t now) {
     if (strlen(id) != 36 || strspn(id,"0123456789ABCDEF-") != 36) return;
-    int fd = openat(records,id,O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) return;
-    Receipt receipt;
     struct stat s;
-    bool due = !fstat(fd,&s) && S_ISREG(s.st_mode) && s.st_nlink == 1 && s.st_uid == geteuid() &&
-        now - s.st_mtime >= 86400 && s.st_size == sizeof(receipt) && read(fd,&receipt,sizeof(receipt)) == sizeof(receipt);
-    close(fd);
-    if (!due || receipt.name[NAME_MAX] || !component(receipt.name)) return;
-
-    int status = attachmentStatus(db,bundle,id,receipt.name);
-    if (status != SQLITE_ROW && status != SQLITE_DONE) return;
+    if (fstatat(records,id,&s,AT_SYMLINK_NOFOLLOW) || !S_ISREG(s.st_mode) ||
+        s.st_nlink != 1 || s.st_uid != geteuid()) return;
+    time_t age = now - s.st_mtime;
+    // The receipt can expire even if the helper has lost access to Messages.
+    if (missing || age >= 7 * 86400) {
+        unlinkat(records,id,0);
+        return;
+    }
+    if (root < 0) return;
     int directory = childDirectory(root,id,false);
     if (directory < 0) {
         if (errno == ENOENT) unlinkat(records,id,0);
         return;
     }
+    if (!db || age < 86400) { close(directory); return; }
+    int fd = openat(records,id,O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) { close(directory); return; }
+    Receipt receipt;
+    bool valid = s.st_size == sizeof(receipt) && read(fd,&receipt,sizeof(receipt)) == sizeof(receipt);
+    close(fd);
+    if (!valid || receipt.name[NAME_MAX] || !component(receipt.name)) { close(directory); return; }
+
+    int status = attachmentStatus(db,bundle,id,receipt.name);
+    if (status != SQLITE_ROW && status != SQLITE_DONE) { close(directory); return; }
     if (fstat(directory,&s) || s.st_ino != receipt.directory) { close(directory); return; }
     if (fstatat(directory,receipt.name,&s,AT_SYMLINK_NOFOLLOW)) {
         if (errno == ENOENT) unlinkat(records,id,0);
@@ -162,10 +175,9 @@ static void cleanOutbox(const char *home, const char *bundle, sqlite3 *db, time_
     DIR *list = fdopendir(records);
     if (!list) { close(records); return; }
     int root = privateFolder(home,bundle,true,false);
-    if (root >= 0) {
-        struct dirent *entry;
-        while ((entry = readdir(list))) checkFile(records,root,bundle,entry->d_name,db,now);
-        close(root);
-    }
+    bool missing = root < 0 && errno == ENOENT;
+    struct dirent *entry;
+    while ((entry = readdir(list))) checkFile(records,root,missing,bundle,entry->d_name,db,now);
+    if (root >= 0) close(root);
     closedir(list);
 }

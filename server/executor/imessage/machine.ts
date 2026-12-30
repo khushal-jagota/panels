@@ -92,8 +92,9 @@ export async function clean_message_files(app: string, children: OwnedOneShotChi
         if (!(await lstat(path)).isDirectory()) return;
       }
       for (const id of await readdir(path)) {
+        if (!/^[0-9A-F-]{36}$/.test(id)) continue;
         const receipt = await lstat(join(path, id));
-        if (receipt.isFile() && Date.now() - receipt.mtimeMs >= 86400000) {
+        if (receipt.isFile() && receipt.nlink === 1 && receipt.uid === process.getuid?.()) {
           await call_helper(app, children, { action: 'cleanup' }, Buffer.alloc(0));
           break;
         }
