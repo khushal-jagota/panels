@@ -32,6 +32,7 @@ import type { Ticket } from '../../tickets/contracts.ts';
 import { read_known_stages } from '../../tickets/data/index.ts';
 import { link_ticket_conversation } from '../../tickets/testing/conversation_link.ts';
 import { stage_change_note } from '../../runtime/logic/stage_change_note.ts';
+import { stageReviewer } from '../../shared/agentReviewer.ts';
 import {
   change_guidance_lock,
   go_back_to_version,
@@ -641,7 +642,60 @@ test('a note says what each remark is about, and who gave each answer', async ()
   expect(asked.find(({ text }) => text.includes('gray cloud'))!.text).toContain(
     '### The Worker (message to the User)\nA gray cloud',
   );
+  await no_other_sender_is_the_user();
 });
+
+/** Risk: an agent Reviewer or an unknown sender stops the reading, or its words become a remark. */
+async function no_other_sender_is_the_user() {
+  const said = ['Use blue.', 'Name the port.', 'Clear and short.', 'Use red.'];
+  const { database, work_after, state } = learning_with(({ size }) =>
+    size === 'small' ? { things: said.map(point) } : 'DONE',
+  );
+  const agent = { kind: 'agent', id: 'claude/claude-opus-5-6/medium' } as const;
+  const by = stageReviewer('t_demo', 'needs_what_changes', agent);
+  const reviews = [
+    { field: 'brief', decision: 'send_back', message: 'Name the port.', by },
+    { field: 'what_changes', decision: 'approve', message: 'Clear and short.', by },
+  ] as const;
+  const id = add_invented_ticket(
+    database,
+    ticket({ talk: [{ by: 'user', text: 'Use blue.' }], reviews }),
+  );
+  // The next step of the Worker opens with the decisions.
+  const step_decisions = reviews.map(({ decision, message }, index) => ({
+    ...{ decision, field_label: 'Plan', proposal_id: index, decided_by: by },
+    ...{ decided_by_label: 'Opus 5.6', note: message, attachment_count: 0, worker_text: message },
+  }));
+  const words = (text: string) => ({ content: [{ piece: 'text', text }], mode: 'queue' });
+  const prompts = [
+    {
+      ...words('Name the port.\n\nClear and short.\n\nGo on.'),
+      ...{ sender_label: 'loop', system_generated: true, step_decisions },
+    },
+    // A kind of sender that this version does not know, with the label of the User.
+    { ...words('Use red.'), sender_label: 'owner', sender: { kind: 'auditor', id: 'one' } },
+  ];
+  database.write((tx) => {
+    const { conversation_id } = tx.get<{ conversation_id: string }>(
+      'SELECT conversation_id FROM tickets WHERE id=?',
+      [id],
+    )!;
+    prompts.forEach((prompt, index) =>
+      tx.run(
+        `INSERT INTO conversation_events SELECT conversation_id,latest_sequence+?,'prompt',?,?
+         FROM conversations WHERE conversation_id=?`,
+        [index + 1, JSON.stringify(prompt), START - 3700, conversation_id],
+      ),
+    );
+  });
+  await work_after();
+  expect(state(id)).toMatchObject({ state: 'done' });
+  const notes = database.read((sql) =>
+    sql.all<{ note: string }>('SELECT note FROM learning_notes'),
+  );
+  const kept = notes.flatMap(({ note }) => new LearningQueue(database).own_words(note));
+  expect(kept.map(({ text }) => text)).toEqual(['Use blue.']);
+}
 
 const NOTE_LINK = /sources\/notes\/[\w-]+/;
 const lesson = (point: string, ...remarks: string[]) =>
