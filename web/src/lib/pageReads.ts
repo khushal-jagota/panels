@@ -16,6 +16,7 @@ import type { WorkItemTicketGroupKey } from "./workItemPresentation";
 import { whatTheAddressOpens, type WorkspaceAddress, type WorkspaceOpening } from "./workspaceAddress";
 
 export const ticketView = () => cachedImport("./TicketRoute.svelte", () => import("../routes/TicketRoute.svelte"));
+export const settingsView = () => cachedImport("./SettingsRoute.svelte", () => import("../routes/SettingsRoute.svelte"));
 export const reviewView = () => cachedImport("./ReviewRoute.svelte", () => import("../routes/ReviewRoute.svelte"));
 export const managerView = () => cachedImport("../components/ManagerWorkspace.svelte", () => import("../components/ManagerWorkspace.svelte"));
 

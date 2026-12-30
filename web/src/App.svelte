@@ -49,7 +49,7 @@
   import CloudSetupSheet from "./components/cloud/CloudSetupSheet.svelte";
   import ConnectSheet from "./components/connections/ConnectSheet.svelte";
   import { queryClient } from "./lib/queryClient";
-  import { reviewView } from "./lib/pageReads";
+  import { reviewView, settingsView } from "./lib/pageReads";
   import ReviewAhead from "./components/ReviewAhead.svelte";
   import SignInSheetHost from "./components/settings/SignInSheetHost.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
@@ -356,7 +356,7 @@
   const routeModule = $derived.by(() => {
     switch (route.name) {
       case "review": return reviewView();
-      case "settings": return cachedImport("./SettingsRoute.svelte", () => import("./routes/SettingsRoute.svelte"));
+      case "settings": return settingsView();
       case "what-has-changed": return cachedImport("./WhatHasChangedRoute.svelte", () => import("./routes/WhatHasChangedRoute.svelte"));
       case "preview": return cachedImport("./FilePreviewRoute.svelte", () => import("./routes/FilePreviewRoute.svelte"));
       default: return null;
@@ -499,7 +499,7 @@
         {:else if route.name === "settings" && !(route.params.section === "self-improving" && !$selfImprovingStaffIsShown)}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if !wideLayout.current && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
-          {:else}{#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
+          {:else}{#await settingsView() then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
         {:else if route.name === "what-has-changed"}
           {#await import("./routes/WhatHasChangedRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "preview"}

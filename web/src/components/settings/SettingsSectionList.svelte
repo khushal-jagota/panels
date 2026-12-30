@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsView } from "../../lib/pageReads";
   import { SETTINGS_GROUPS, settingsHref, settingsSectionLabel, type SettingsSection } from "../../lib/settings/address";
   import { openAddIPhone } from "../../lib/iphone/addIPhone.svelte";
   import { selfImprovingStaffIsShown } from "../../lib/memory/shown";
@@ -9,6 +10,7 @@
      wide layout they open in the sidebar's bottom card while Settings is on the page; on a
      phone they are Settings' first screen, and each group is one card. */
   let { section, page = false }: { section: SettingsSection | null; page?: boolean } = $props();
+  void settingsView();
 </script>
 
 <nav class="settings-sections" class:settings-sections--page={page} aria-label="Settings" data-settings-sections>
