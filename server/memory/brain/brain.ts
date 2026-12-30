@@ -22,6 +22,7 @@ import type {
   MemoryCommandDescription,
   MemoryTokens,
   OutsideSource,
+  SummaryFallback,
   SearchAccess,
   Talk,
 } from '../contracts.ts';
@@ -100,7 +101,9 @@ interface RunningBrain {
    */
   turn: Promise<unknown>;
   /** The sources outside that GBrain knows, asked one time. */
-  sources: Set<string> | null;
+  sources: Set<string>;
+  archived: Set<string>;
+  stopped_summaries: Set<string>;
   /** The pass for search that the programs have. */
   search_key: string | null;
   sending_pages: { readonly stop: AbortController; readonly ended: Promise<void> } | null;
@@ -241,6 +244,8 @@ export class Brain {
   /** Takes what is new on the Mac behind the address. The first time it takes 30 days of messages. */
   async read_mac(source: MacSource, address: MacAddress, time_zone: string): Promise<void> {
     const running = this.#ready();
+    if (running.archived.has(SOURCE_IDS[source]))
+      throw new Error('Restore the source before reading it.');
     return this.#until_stop(running, this.#read_mac(running.gbrain, source, address, time_zone));
   }
   async #read_mac(gbrain: GBrain, source: MacSource, address: MacAddress, time_zone: string) {
@@ -278,8 +283,31 @@ export class Brain {
     });
     return this.#until_stop(running, answer);
   }
+  is_archived(id: string) {
+    return this.#ready().archived.has(id);
+  }
+  async registered_sources() {
+    const running = this.#ready();
+    return this.#until_stop(running, running.gbrain.sources());
+  }
+  async archive(id: string, archive: boolean) {
+    const running = this.#ready();
+    const change = this.#in_turn(running, async () => {
+      const found = (await running.gbrain.sources()).find((source) => source.id === id);
+      if (!found || id === 'default')
+        throw new PlannerError('validation', 'No such account source.');
+      if (found.archived === archive) return;
+      const options = !archive && id === SOURCE_IDS.contacts ? ['--no-federate'] : [];
+      await running.gbrain.must(['sources', archive ? 'archive' : 'restore', id, ...options], {
+        signal: running.stopping.signal,
+      });
+      if (archive) running.archived.add(id);
+      else running.archived.delete(id);
+    });
+    await this.#until_stop(running, change);
+  }
   /** Brings what is new in one source outside into the memory. */
-  async read(source: OutsideSource): Promise<void> {
+  async read(source: OutsideSource): Promise<void | SummaryFallback> {
     const running = this.#ready();
     return this.#until_stop(running, this.#read(running, source));
   }
@@ -355,13 +383,19 @@ export class Brain {
       agents_client: undefined as unknown as GBrainClient,
       work: new Set(),
       turn: Promise.resolve(),
-      sources: null,
+      sources: new Set(),
+      archived: new Set(),
+      stopped_summaries: new Set(),
       search_key: null,
       sending_pages: null,
     };
     // A stop during the start must find the programs.
     this.#running = running;
     await this.#open_database(running, settings);
+    for (const { id, archived } of await running.gbrain.sources()) {
+      running.sources.add(id);
+      if (archived) running.archived.add(id);
+    }
   }
   async #ask_models({ gbrain, models }: RunningBrain): Promise<void> {
     const sizes = ['small', 'middle'] as const;
@@ -712,9 +746,10 @@ export class Brain {
     void ended.then(() => running.work.delete(ended));
     return work;
   }
-  async #read(running: RunningBrain, { id, from }: OutsideSource): Promise<void> {
+  async #read(running: RunningBrain, { id, from }: OutsideSource): Promise<void | SummaryFallback> {
     const { gbrain, stopping } = running;
     const { signal } = stopping;
+    if (running.archived.has(id)) throw new Error('Restore the source before reading it.');
     const own = 'pages' in from;
     const extra = own ? {} : from.environment;
     const folder = join(this.#options.folder.outside_pages, id);
@@ -730,31 +765,64 @@ export class Brain {
         await writeFile(path, ['---', ...head, '---', '', text, ''].join('\n'), { mode: 0o600 });
       }
     }
-    if (running.sources === null) {
-      const known = await gbrain.sources();
-      // Another reading that began at the same time can be first, and all must use one set.
-      running.sources ??= new Set(known.map((source) => source.id));
-    }
     const { sources } = running;
-    if (!sources.has(id)) {
-      const options = own ? ['--path', folder, '--force'] : from.options;
-      // Agents search only the shared sources.
-      await gbrain.must(['sources', 'add', id, ...options, '--federated'], { extra, signal });
-      sources.add(id);
+    const sync = async (target: string, options: readonly string[]) => {
+      if (!sources.has(target)) {
+        await gbrain.must(['sources', 'add', target, ...options, '--federated'], { extra, signal });
+        sources.add(target);
+      }
+      await gbrain.must(['sync', '--source', target], { extra, signal, limit_seconds: null });
+    };
+    if (own) return sync(id, ['--path', folder, '--force']);
+    const previous = from.summary_id;
+    if (!previous) return sync(id, from.options);
+    try {
+      await sync(id, from.options);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (
+        running.archived.has(previous) ||
+        /rate_limited|rate limited|connector_auth_required|connector_account_changed|connector_item_failures/i.test(
+          String(error),
+        )
+      )
+        throw error;
+      // set-sync off still permits an explicit sync. Never archive or delete the old pages.
+      await sync(
+        previous,
+        from.options.map((arg) => (arg === 'full' ? 'none' : arg)),
+      );
+      return /connector_access_denied|forbidden|permission|subscription|plan required/i.test(
+        String(error),
+      )
+        ? 'access_denied'
+        : 'unavailable';
     }
-    await gbrain.must(['sync', '--source', id], { extra, signal, limit_seconds: null });
+    if (
+      sources.has(previous) &&
+      !running.archived.has(previous) &&
+      !running.stopped_summaries.has(previous)
+    ) {
+      await gbrain.must(['sources', 'set-sync', previous, 'off'], { signal });
+      running.stopped_summaries.add(previous);
+    }
   }
   async #run_night({ gbrain, stopping: { signal } }: RunningBrain) {
     const { logs } = this.#options.folder;
-    const night = await gbrain.run(['dream', '--source', 'default', '--json'], {
-      limit_seconds: null,
-      signal,
-    });
-    signal.throwIfAborted();
-    const claims_failed = await this.#find_outside_claims(gbrain, signal);
-    writeFileSync(join(logs, 'last-night.json'), night.out + night.err + claims_failed, {
-      mode: 0o600,
-    });
+    const reports: string[] = [];
+    let completed = true;
+    for (const { id, archived } of await gbrain.sources()) {
+      if (archived) continue;
+      const phases = night_phases(id, this.#state!.applied_settings[CLAIMS_SWITCH] === 'true');
+      const result = await gbrain.run(
+        ['dream', '--source', id, ...phases.flatMap((phase) => ['--phase', phase]), '--json'],
+        { limit_seconds: null, signal },
+      );
+      signal.throwIfAborted();
+      if (result.code !== 0) completed = false;
+      reports.push(result.out + result.err);
+    }
+    writeFileSync(join(logs, 'last-night.json'), reports.join('\n'), { mode: 0o600 });
     const health = await gbrain.run(['doctor', '--alert', '--json'], { signal });
     signal.throwIfAborted();
     if (health.code !== 0)
@@ -763,25 +831,9 @@ export class Brain {
     const was_unknown = this.#state!.health_unknown;
     this.#update_state({ health_unknown: unknown });
     return {
-      completed: night.code === 0 && claims_failed === '',
+      completed,
       healthy: health.code !== HEALTH_ACT && !(unknown && was_unknown),
     };
-  }
-
-  /** The night reads claims only on the own pages of the memory. The answer is what failed. */
-  async #find_outside_claims(gbrain: GBrain, signal: AbortSignal): Promise<string> {
-    if (this.#state!.applied_settings[CLAIMS_SWITCH] !== 'true') return '';
-    let failed = '';
-    for (const { id } of await gbrain.sources()) {
-      if (id === 'default') continue;
-      const { code, out, err } = await gbrain.run(
-        ['dream', '--source', id, '--phase', 'propose_takes', '--json'],
-        { limit_seconds: null, signal },
-      );
-      signal.throwIfAborted();
-      if (code !== 0) failed += out + err;
-    }
-    return failed;
   }
 
   async #stop_programs(seconds: number): Promise<void> {
@@ -815,4 +867,24 @@ export class Brain {
       }),
     );
   }
+}
+
+// GBrain's cycle/phase-scope.ts reserves shared work for default. An implicit
+// non-default dream runs freshness only, so name the source phases explicitly.
+function night_phases(id: string, claims: boolean): string[] {
+  if (id === 'default') return [];
+  const folder = /^(twitter|quo|circleback)-/.test(id);
+  const phases = ['extract', 'extract_facts', 'recompute_emotional_weight'];
+  if (folder) {
+    phases.unshift('lint', 'backlinks', 'sync');
+    phases.push(
+      'extract_atoms',
+      'consolidate',
+      'conversation_facts_backfill',
+      'enrich_thin',
+      'schema-suggest',
+    );
+  }
+  if (claims) phases.push('propose_takes');
+  return phases;
 }
