@@ -112,6 +112,8 @@ function isForwarded(url: URL): boolean {
 function refuseWritesFromOtherSites(): void {
   session.defaultSession.webRequest.onBeforeRequest({ urls: [`panels://${SCREENS_HOST}/*`] }, (details, callback) => {
     const path = new URL(details.url).pathname;
+    if (path.startsWith('/files/page-pictures/'))
+      return callback({ cancel: details.method !== 'GET' || details.resourceType !== 'image' });
     if (path.startsWith('/files/page-films/'))
       return callback({ cancel: details.method !== 'GET' || details.resourceType !== 'media' });
     const write = details.method !== 'GET' && details.method !== 'HEAD';

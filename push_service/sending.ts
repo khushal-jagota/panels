@@ -11,7 +11,6 @@ import {
   is_whole,
   json_body,
   log_fault,
-  next_day_seconds,
   uncount_today,
   unavailable,
 } from './common.ts';
@@ -19,6 +18,8 @@ import type { AppleAnswer, AppleRequest, Database, Services } from './contracts.
 import type { AddressKind } from './passes.ts';
 import { APP_TOPIC, CARD_TOPIC } from './topics.ts';
 
+/** For all homes together. A send that Apple does not take counts here too. */
+const ALL_SENDS_PER_DAY = 30_000;
 /** For one phone, all its passes together. */
 const SENDS_PER_DAY = 500;
 const CARD_STARTS_PER_DAY = 50;
@@ -155,8 +156,9 @@ export async function send(request: Request, services: Services, now: number): P
   const most =
     row.kind === 'card_start' ? CARD_STARTS_PER_DAY : SENDS_PER_DAY + (push.ends ? EXTRA_ENDS : 0);
   const subject = `${row.phone}:${row.kind}`;
-  if (!(await count_today(database, subject, most, now)))
-    return answer(429, 'limit', { retry_after: next_day_seconds(now) });
+  const all = { subject: 'all sends', most: ALL_SENDS_PER_DAY };
+  const refused = await count_today(database, now, all, { subject, most });
+  if (refused) return refused;
   // After a long fault at Apple, a card must still be able to end.
   const failed = async () => {
     await uncount_today(database, subject, now);
