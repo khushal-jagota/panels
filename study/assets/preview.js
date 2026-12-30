@@ -65,7 +65,11 @@ const symbols={
 const header=document.createElement('header')
 header.id='phone-header'
 header.innerHTML='<div class="status" aria-hidden="true"><b>09:41</b><svg width="86" height="16" viewBox="0 0 86 16"><path d="M1 13h20" stroke="#bbb" stroke-width="3" stroke-dasharray="3"/><path d="M29 5q8-7 16 0M32 8q5-4 10 0M35 11q2-2 4 0" fill="none" stroke="currentColor" stroke-width="2.6"/><rect x="57" y="1" width="26" height="14" rx="4" fill="#33c55b"/><path d="M72 0l-7 9h4l-2 7 8-10h-5z" fill="white"/></svg></div><button aria-label="Back"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M14 3l-8 8 8 8" stroke="currentColor" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button><h1></h1>'
-header.querySelector('button').onclick=()=>history.back()
+header.querySelector('button').onclick=()=>{
+  const pop=document.querySelector('main.navigation-stack>.toolbar-item [data-testid=path-pop]')
+  if(pop)pop.click()
+  else history.back()
+}
 document.body.append(header)
 function refresh(){
   const nav=document.querySelector('#embedded-app-root>main')
@@ -107,6 +111,7 @@ components.define('text-editor',()=>({
   mount(host,root,emit,state){
     host.style.cssText='display:block;width:100%;min-height:20px;position:relative;z-index:3'
     const input=document.createElement('textarea')
+    input.addEventListener("keydown",event=>event.stopPropagation())
     input.style.cssText='font:15px/20px var(--phone-font);resize:none;outline:none;border:0;background:transparent;color:#302c24;display:block;padding:0;width:100%;height:20px'
     const send=kind=>emit([kind,input.selectionStart,input.selectionEnd-input.selectionStart,input.value].join('\n'))
     input.onfocus=()=>emit('focus')
@@ -198,3 +203,140 @@ document.addEventListener('click',event=>{
     notice('⚠ iOS Settings needs an iPhone. No permission changed.')
   }
 },true)
+
+// Let a native textarea own selection, focus, IME and the caret. Paint the
+// attributed runs behind it from the Swift editor's UTF-16 ranges.
+// An update can replace the web mount. Keep the active UTF-16 selection
+// through the replacement, but never move focus to a different page.
+let activeField
+components.define('styled-editor',()=>({
+  mount(host,root,emit,state){
+    host.style.cssText='display:block;width:100%;min-height:84px;position:relative'
+    const style=document.createElement('style')
+    style.textContent=`
+     section{position:relative;min-height:76px}
+     textarea,pre{font:16px/24px var(--phone-font);box-sizing:border-box;width:100%;padding:14px 26px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;border:none;outline:none}
+     pre{color:#5f594d;pointer-events:none;position:absolute;inset:0}
+     textarea{background:none;color:transparent;caret-color:#4761a0;resize:none;display:block;position:relative}
+     textarea::placeholder{color:#70685d}
+     textarea::selection{background:#618dfe50}
+     nav{display:none;align-items:center;padding:2px 8px;border-top:1px solid #e6e5e3;gap:4px}
+     :host(:focus-within) nav{display:flex}
+     button{font:15px var(--phone-font);border:none;background:none;border-radius:12px;padding:10px 8px;color:#302c24}
+     button[aria-pressed=true]{background:#e5eafd}
+     button:disabled{opacity:.42}
+     button:last-child{margin-left:auto;font-weight:600}
+     i{position:absolute;left:2px;width:18px;text-align:right;font-style:normal}`
+    const panel=document.createElement('section'),paint=document.createElement('pre'),input=document.createElement('textarea'),bar=document.createElement('nav')
+    paint.setAttribute('aria-hidden','true')
+    input.spellcheck=false
+    panel.append(paint,input)
+    root.append(style,panel,bar)
+    const remember=()=>{
+      activeField={label:input.getAttribute('aria-label'),start:input.selectionStart,end:input.selectionEnd,time:performance.now(),input}
+    }
+    const send=(kind)=>{if(model.pending)model.flush();remember();emit([kind,input.selectionStart,input.selectionEnd-input.selectionStart].join('\n'))}
+    for(const label of ['Bold','List','Undo','Redo','Done']){
+      const button=document.createElement('button')
+      button.textContent=label
+      button.onmousedown=e=>e.preventDefault()
+      button.onclick=()=>label==='Done'?input.blur():send(label.toLowerCase())
+      bar.append(button)
+    }
+    const model={paint,input,bar,value:'',composing:false}
+    input.onfocus=()=>{remember();if(!model.restoring)emit('focus')}
+    input.onblur=()=>{
+      if(model.pending)model.flush()
+      const was=activeField
+      queueMicrotask(()=>{
+        if(!input.isConnected&&activeField===was&&was?.input===input&&!document.querySelector('[data-dom-view]'))emit('blur')
+        if(input.isConnected&&was?.input===input&&activeField===was&&root.activeElement!==input){
+          activeField=null;emit('blur')
+        }
+      })
+    }
+    input.onselect=()=>{if(!model.restoring&&root.activeElement===input)send('select')}
+    input.onkeydown=e=>{
+      e.stopPropagation()
+      if(!e.ctrlKey&&!e.metaKey)return
+      const k=e.key.toLowerCase()
+      if(k==='b'||k==='z'){e.preventDefault();send(k==='b'?'bold':e.shiftKey?'redo':'undo')}
+    }
+    input.oncompositionstart=()=>{model.composing=true;paint.hidden=true;input.style.color='#302c24'}
+    input.oncompositionend=()=>{model.composing=false;paint.hidden=false;input.style.color='';input.oninput()}
+    input.oninput=()=>{
+      if(model.composing)return
+      clearTimeout(model.timer)
+      model.pending=true
+      paint.hidden=true
+      input.style.color='#302c24'
+      input.style.height='auto'
+      input.style.height=Math.max(input.scrollHeight,76)+'px'
+      model.timer=setTimeout(model.flush,180)
+    }
+    model.flush=()=>{
+      clearTimeout(model.timer)
+      model.pending=false
+      paint.hidden=false
+      input.style.color=''
+      const old=model.value,value=input.value
+      if(old===value)return
+      let start=0,tail=0
+      while(start<Math.min(old.length,value.length,input.selectionStart)&&old[start]===value[start])start++
+      while(tail<Math.min(old.length-start,value.length-start)&&old[old.length-tail-1]===value[value.length-tail-1])tail++
+      model.value=value
+      paint.textContent=value
+      remember()
+      emit(['replace',start,old.length-start-tail,value.slice(start,value.length-tail)].join('\n'))
+    }
+    renderText(model,state)
+    const previous=activeField
+    if(previous&&previous.label===input.getAttribute('aria-label')&&performance.now()-previous.time<600){
+      queueMicrotask(()=>{
+        if(!input.isConnected||previous.input.isConnected)return
+        model.restoring=true
+        input.focus({preventScroll:true})
+        input.setSelectionRange(previous.start,previous.end)
+        remember()
+        requestAnimationFrame(()=>model.restoring=false)
+      })
+    }
+    return model
+  },
+  update:renderText,dispose({input,timer}){clearTimeout(timer);input.closest('section')?.remove()}
+}))
+function renderText(model,state){
+  const {input,paint,bar}=model
+  if(!state||model.composing||model.pending)return
+  const [label,placeholder,flags,runs,markers,...lines]=state.split('\n')
+  const value=lines.join('\n')
+  input.setAttribute('aria-label',label)
+  input.placeholder=placeholder
+  model.value=value
+  if(input.value!==value)input.value=value
+  input.style.height='auto'
+  input.style.height=Math.max(input.scrollHeight,76)+'px'
+  paint.replaceChildren()
+  const signs=new Map(markers.split(';').filter(Boolean).map(s=>s.split(',')))
+  for(const run of runs.split(';').filter(Boolean)){
+    const [start,n,style]=run.split(',').map(Number)
+    const span=document.createElement('span')
+    if(style&1)span.style.webkitTextStroke='.65px currentColor'
+    if(style&2)span.style.fontStyle='italic'
+    if(style&4)span.style.textDecoration='line-through'
+    if(style&8)span.style.textDecoration='underline'
+    if(style&16)span.style.background='#f0ece4'
+    for(let i=start;i<start+n;){
+      const sign=signs.get(String(i))
+      if(sign){const marker=document.createElement('i');marker.textContent=sign;span.append(marker)}
+      const br=value.indexOf('\n',i),next=br<0?start+n:Math.min(start+n,br+1)
+      span.append(document.createTextNode(value.slice(i,next)))
+      i=next
+    }
+    paint.append(span)
+  }
+  for(const [i,b] of [...bar.children].entries()){
+    if(i<2)b.setAttribute('aria-pressed',String(flags[i]==='1'))
+    else if(i<4)b.disabled=flags[i]!=='1'
+  }
+}

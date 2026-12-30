@@ -37,11 +37,6 @@ func ChatPageView(page:MessagePageLink,owner:ConversationOwner?)->some View { Un
 extension TextLink {static func styled(_ text:AttributedString)->AttributedString{text}}
 extension UIFont {static func monospacedSystemFont(ofSize size:CGFloat,weight:Weight)->UIFont {.monospacedDigitSystemFont(ofSize:size,weight:weight)}}
 extension String {func character(at index:Int)->UInt16 {utf16[utf16.index(utf16.startIndex,offsetBy:index)]}}
-struct NSAttributedString {
-    let string:String,font:UIFont
-    func size()->CGSize {CGSize(width:Double(string.count)*font.pointSize*0.57,height:font.lineHeight)}
-    func attributedSubstring(from range:NSRange)->Self {.init(string:String(decoding:string.utf16.dropFirst(range.location).prefix(range.length),as:UTF16.self),font:font)}
-}
 extension RegularStaffSelectableText {
     static func nativeText(_ value:AttributedString,font:UIFont,color:UIColor)->NSAttributedString { .init(string:String(value.characters),font:font) }
 }

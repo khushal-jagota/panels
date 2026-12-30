@@ -14,7 +14,9 @@ enum WorkerGroup: String { case yours = "Paired", agent = "Worker owned"
     var title: String { rawValue }
 }
 extension SettingsResources {
+    static var saved=[String:WorkerTypeRecord]()
     static func workerType(_ name: String) -> WorkerTypeRecord {
+        if let saved=saved[name] {return saved}
         let names = SettingsWorker.samples.first { $0.label == name }?.stages ?? []
         let stages: [PageJSON] = names.map { label in
             .object(["id": .string("needs_" + label.lowercased()), "label": .string(label),
@@ -51,16 +53,4 @@ enum SectionSpacing { case compact }
 extension View {
     func menuOrder(_ order: MenuOrder) -> Self { self }
     func listSectionSpacing(_ spacing: SectionSpacing) -> some View { accessibilityIdentifier("compact-groups") }
-}
-struct FormattedTextEditor: View {
-    @Binding var source: String
-    let label: String, placeholder: String, changed: (Bool) -> Void
-    @FocusState private var active: Bool
-    var body: some View {
-        VStack {
-            Text("⚠ Plain text only").foregroundStyle(Color.orange)
-            TextEditor(text: $source).focused($active).accessibilityLabel(label)
-                .onChange(of: active) { _, flag in changed(flag) }.frame(minHeight: 128)
-        }
-    }
 }

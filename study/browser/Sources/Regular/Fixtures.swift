@@ -25,7 +25,7 @@ final class AppStore {
     let resources = Resources()
     @MainActor private lazy var editors = WorkerTypeEditors()
     @MainActor func workerTypeEditor(_ name: String) -> WorkerTypeEditor {
-        editors.editor(name) { .init(read: { SettingsResources.workerType(name) }, save: { record,_ in record }) }
+        editors.editor(name) { .init(read: { SettingsResources.workerType(name) }, save: { record,_ in SettingsResources.saved[name]=record;return record }) }
     }
     func backendLabel(_ backend: String) -> String { backend }
     func modelCatalog(machineID: String?) -> ResourceHandle<TicketBackendCatalog> { .init(value: .init()) }

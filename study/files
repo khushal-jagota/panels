@@ -38,3 +38,6 @@ More/Settings/NotificationSettingsView.swift
 Notifications/Views/NotificationDeviceSettings.swift
 More/Usage/UsageView.swift
 More/Usage/UsageModels.swift
+../Core/FormattedText/FormattedTextDocument.swift
+../Core/FormattedText/FormattedTextSource.swift
+../Core/FormattedText/FormattedTextEditor.swift

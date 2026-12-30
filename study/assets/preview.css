@@ -160,3 +160,14 @@ body:has([data-testid="picture-viewer"]) #phone-header{display:none}
 #embedded-app-root .section-block:has(>.backdrop-layer>[data-color="transparent"]+.section-card .segmented-picker),#embedded-app-root .section-block>.backdrop-layer:has(>[data-color="transparent"]+.section-card .segmented-picker){border-radius:0!important;overflow:visible!important}
 /* A one-line body row and the first line above a detail use the same text metrics. */
 #embedded-app-root .section-row .hstack>.frame-box>.vstack[data-layout-alignment="flex-start"]>span:only-child{line-height:21px!important}
+/* Inline navigation leaves the large editable title to the Swift content. */
+#embedded-app-root>main.navigation-stack[data-navigation-title-display-mode=inline]:has(>.toolbar-item[data-toolbar-placement=principal]){--bar:118px}
+body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]>.toolbar-item[data-toolbar-placement=principal]) #phone-header h1{display:none}
+#embedded-app-root>main.navigation-stack>.toolbar-item{position:fixed!important;top:62px!important;right:16px!important;min-height:44px!important;width:auto!important;display:flex;align-items:center;z-index:91;padding:0!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=principal]{left:70px!important;right:70px!important;justify-content:center;pointer-events:none}
+#embedded-app-root>main.navigation-stack>.toolbar-item :is(summary,.push-button){background:var(--surface)!important;border:1px solid #e8e4de!important;box-shadow:0 3px 10px #38281908!important;width:44px;min-height:44px;border-radius:22px!important;display:flex!important;align-items:center;justify-content:center}
+#embedded-app-root>main.navigation-stack>.toolbar-item summary:after{display:none!important}
+#embedded-app-root .scroll-view .text-area[data-axis=vertical]{font:inherit!important;padding:0!important;background:transparent!important;box-shadow:none!important;border:none!important;min-height:24px!important;height:auto!important;field-sizing:content;resize:none;outline:0}
+#embedded-app-root .scroll-view .menu-popup:not(.toolbar-item *)>summary{border:0!important;box-shadow:none!important;background:transparent!important;color:inherit;padding:0!important}
+#embedded-app-root .scroll-view .overlay-layer:has(>[data-layout-kind=background] [data-dom-view])>.shape-layer{pointer-events:none}
+#embedded-app-root>main.navigation-stack>.toolbar-item:has([data-testid=path-pop]){display:none!important}

@@ -40,3 +40,6 @@ if '--workspace' in args:
         # Preserve the type of enumerated pairs across the chart builder.
         result=re.sub(r'Chart\(Array\((\w+(?:\.\w+)*)\.enumerated\(\)\), id: \\\.offset\) \{ (\w+), (\w+) in',r'Chart(Array(\1.enumerated()), id: \.offset) { pair in\n                        let (\2, \3) = pair',result)
         if result!=code:f.write_text(result)
+        # UIKit delegates are pure Swift in the browser, without optional ObjC methods.
+        result=result.replace('delegate?.textView?(', 'delegate?.textView(')
+        if result!=code:f.write_text(result)

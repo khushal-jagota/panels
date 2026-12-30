@@ -1,0 +1,37 @@
+const {chromium}=require('../.study-tools/node_modules/playwright-core')
+;(async()=>{
+ const b=await chromium.launch({executablePath:'/home/vps/.cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell',args:['--disable-dev-shm-usage']})
+ try {
+ const p=await b.newPage({viewport:{width:402,height:874}})
+ p.on('pageerror',e=>console.log(e.message.slice(0,170)))
+ p.setDefaultTimeout(2800)
+ await p.goto('http://127.0.0.1:48474/')
+ const click=async title=>{await p.getByText(title,{exact:true}).first().click();await p.waitForTimeout(500)}
+ for(const title of ['Task types','Design','Sketch'])await click(title)
+ const field=p.locator('[data-dom-view] textarea').last()
+ const state=async name=>{
+   await p.waitForTimeout(480)
+   console.log(name,await field.evaluate(i=>[i.value,i.placeholder,i.getAttribute('aria-label'),i.previousElementSibling.innerHTML.slice(0,215),i.parentElement.nextElementSibling.innerText]))
+   await p.screenshot({path:'../build-cache/'+name+'.png'})
+ }
+ await state('initial')
+ await field.focus(); await p.waitForTimeout(300);await field.selectText();await p.keyboard.type('New guidance',{delay:80})
+ await state('typed')
+ await field.selectText()
+ await click('Bold')
+ await state('bold')
+ await field.focus()
+ await click('List')
+ await state('list')
+ await click('Undo');await state('undo');await click('Redo');await state('redo')
+ await field.focus()
+ await click('Done')
+ await p.waitForTimeout(600)
+ await p.locator('#phone-header button').click()
+ await p.waitForTimeout(660)
+ await p.getByText("Across the workflow",{exact:true}).waitFor()
+ await click('Sketch')
+ await state('return')
+ if(await field.inputValue()!=='New guidance'||!await field.evaluate(i=>i.previousElementSibling.querySelector('i')?.textContent==='•'))throw Error('Formatted edit was not saved intact')
+ }finally{await b.close()}
+})().catch(e=>{console.error(e.message.slice(0,390));process.exitCode=1})

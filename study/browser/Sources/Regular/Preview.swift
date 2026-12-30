@@ -30,6 +30,9 @@ struct RegularPreview: BrowserApp {
                         case .settingsPage(.workerTypes): WorkerTypesView()
                         case .settingsPage(.workerType(let name)): WorkerTypeView(workerType: name)
                         case .settingsPage(.workerTypeStage(let name, let id)): WorkerTypeStageView(workerType: name, stageID: id)
+                            .toolbar { ToolbarItem(placement:.topBarLeading) {
+                                Button("Back") {if routes.path.last == route {routes.path.removeLast()}}.accessibilityIdentifier("path-pop")
+                            } }
                         default: Unsupported(String(describing: route))
                         }
                     }

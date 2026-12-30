@@ -9,7 +9,7 @@ extension String {
     var pathExtension: String { contains(".") ? String(split(separator: ".").last ?? "") : "" }
     func substring(to offset: Int) -> String { String(decoding: utf16.prefix(max(0,offset)), as: UTF16.self) }
 }
-struct NSRange {
+struct NSRange: Equatable {
     var location: Int = 0
     var length: Int = 0
 }
@@ -59,6 +59,32 @@ final class UIPasteboard {
     func receive(_ data: String) {}
 }
 @MainActor class UITextView: UIView {
+    var isScrollEnabled=true
+    enum Correction {case no}
+    enum Priority {case defaultLow}
+    enum Axis {case horizontal}
+    var inputDelegate:InputDelegate?
+    var typingAttributes:[NSAttributedString.Key:Any]=[:]
+    var inputAccessoryView:UIToolbar?
+    var undoManager:UndoManager? {nil}
+    var textDragInteraction:TextDrag?
+    var smartDashesType:Correction?,smartQuotesType:Correction?
+    let textStorage=NSTextStorage()
+    init(frame:CGRect = .zero,textContainer:Container?=nil){super.init(frame:frame)}
+    func setContentCompressionResistancePriority(_ value:Priority,for axis:Axis){}
+    func addSubview(_ view:UIView){}
+    func setNeedsLayout(){}
+    func copy(_ sender:Any?){}
+    func cut(_ sender:Any?){}
+    func insertText(_ value:String){
+        textStorage.replace(selectedRange,with:value)
+        selectedRange = .init(location:selectedRange.location+value.utf16.count,length:0)
+        delegate?.textViewDidChange(self)
+    }
+    func deleteBackward(){insertText("")}
+    let beginningOfDocument=0
+    func position(from:Int,offset:Int)->Int? {from+offset}
+    func caretRect(for position:Int)->CGRect {.zero}
     final class Container { var lineFragmentPadding: CGFloat = 0 }
     let textContainer = Container()
     var textContainerInset = EdgeInsets()
@@ -75,9 +101,10 @@ final class UIPasteboard {
     func sizeThatFits(_ size: CGSize) -> CGSize {
         .init(width:size.width,height:(font?.lineHeight ?? 18)*CGFloat(text.split(separator:"\n",omittingEmptySubsequences:false).count))
     }
-    override var component: String { "text-editor" }
-    override var payload: String { accessibilityLabel + "\n" + (text ?? "") }
+    override var component:String {self is FormattedTextView ? "styled-editor" : "text-editor"}
+    override var payload: String { if let styled=self as? FormattedTextView {return styled.browserText};return accessibilityLabel + "\n" + (text ?? "") }
     override func receive(_ data: String) {
+        if let styled=self as? FormattedTextView {styled.accept(data);return}
         if data=="focus" { becomeFirstResponder(); delegate?.textViewDidBeginEditing(self);return }
         if data=="blur" { resignFirstResponder(); delegate?.textViewDidEndEditing(self);return }
         let parts=data.split(separator:"\n",maxSplits:3,omittingEmptySubsequences:false)
@@ -109,6 +136,11 @@ extension UIViewRepresentable {
     static func dismantleUIView(_ view: UIViewType, coordinator: Coordinator) {}
     var body: some View { NativeHost(value:self) }
 }
+// A redraw can give a focused field a new DOM host. Reuse its native pair
+// while editing, including the app's undo stack and uncommitted whitespace.
+@MainActor private enum ActiveEditor {
+    static var pair:AnyObject?
+}
 private struct NativeHost<V:UIViewRepresentable>: DOMViewRepresentable {
     let value: V
     @MainActor final class Pair {
@@ -117,13 +149,28 @@ private struct NativeHost<V:UIViewRepresentable>: DOMViewRepresentable {
         init(_ value: V){
             context = .init(coordinator:value.makeCoordinator())
             view = value.makeUIView(context:context)
+            value.updateUIView(view,context:context)
         }
     }
-    func makeCoordinator() -> Pair { Pair(value) }
+    func makeCoordinator() -> Pair {
+        if let pair=ActiveEditor.pair as? Pair, let editor=value as? FormattedTextEditor,
+           pair.view.accessibilityLabel == editor.label {
+            value.updateUIView(pair.view,context:pair.context)
+            return pair
+        }
+        return Pair(value)
+    }
     func makeDOMView(context: Context) -> DOMView {
         let native=context.coordinator.view
         let dom=DOMView(component:native.component,state:native.payload)
-        dom.onMessage = { value in native.receive(value) }
+        let pair=context.coordinator
+        dom.onMessage = { message in
+            if native is FormattedTextView {
+                if message=="focus" {ActiveEditor.pair=pair}
+                if message=="blur" {ActiveEditor.pair=nil}
+            }
+            native.receive(message)
+        }
         return dom
     }
     func updateDOMView(_ view: DOMView,context: Context) {
@@ -132,6 +179,7 @@ private struct NativeHost<V:UIViewRepresentable>: DOMViewRepresentable {
         view.state=pair.view.payload
     }
     static func dismantleDOMView(_ view: DOMView,coordinator: Pair) {
+        if ActiveEditor.pair === coordinator {return}
         V.dismantleUIView(coordinator.view,coordinator:coordinator.context.coordinator)
     }
 }
