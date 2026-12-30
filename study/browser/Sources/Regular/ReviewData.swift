@@ -47,7 +47,7 @@ struct UnsentAttempt { enum Status {case failed}; var state:Status }
 
 @MainActor extension ResourceOwner {
     func handle(_ key:ResourceRegistration<ReviewQueueResponse>)->ResourceHandle<ReviewQueueResponse> {
-        let wire=#"{"available":true,"counts":{"new_entries":1,"skipped_entries":0,"new_cards":1,"skipped_cards":0},"entries":[{"kind":"message","owner_kind":"chief","owner_id":"chief","recap":"","cards":[{"kind":"message","waiting_since":1,"conversation_id":"demo","skipped":false,"identity":"lake","skip_mark":{"messages":{"demo":1}},"sequence":1}]}]}"#
+        let wire=#"{"available":true,"counts":{"new_entries":1,"skipped_entries":0,"new_cards":1,"skipped_cards":0},"entries":[{"kind":"message","owner_kind":"manager","owner_id":"poster","title":"Lake poster","recap":"","cards":[{"kind":"message","waiting_since":1,"conversation_id":"demo","skipped":false,"identity":"lake","skip_mark":{"messages":{"demo":1}},"sequence":1}]}]}"#
         return .init(value:try? ReviewQueueResponse.decode(Data(wire.utf8)),resourceKey:key.key)
     }
     func handle(_ key:ResourceRegistration<DriverCatalog>)->ResourceHandle<DriverCatalog> {
@@ -55,9 +55,6 @@ struct UnsentAttempt { enum Status {case failed}; var state:Status }
             DriverPresentation(workerOnly:false,driverKind:$0,label:$0,accentColor:"#4761a0")
         },defaultBackendInstanceId:"Birch")
         return .init(value:list,resourceKey:key.key)
-    }
-    func handle(_ key:ResourceRegistration<RegularStaffUpdateStatus>)->ResourceHandle<RegularStaffUpdateStatus> {
-        .init(value:.init(state:"up_to_date",allowedActions:[],available:nil,attempt:nil,appSha:"",deadlineAt:nil,writesAdmitted:true,writePauseReason:nil,interruption:nil,machines:[],card:nil),resourceKey:key.key)
     }
     func handle(_ key:ResourceRegistration<ChiefDetail>)->ResourceHandle<ChiefDetail> {
         let data=StaffData.shared

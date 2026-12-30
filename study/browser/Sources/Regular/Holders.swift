@@ -86,3 +86,24 @@ extension ResourceOwner {
         .init(value:DemoTickets.page(.chief,filter:.active,offset:0))
     }
 }
+
+// These are the offline readings for the same empty documents and the same
+// staff portraits used for the phone captures. The app builds the rows.
+extension ResourceOwner {
+    func handle(_ registration: ResourceRegistration<AvatarsResponse>) -> ResourceHandle<AvatarsResponse> {
+        let wizard = Avatar(character: "wizard", eyes: "deadpan")
+        let sample = AvatarEntry(id: "lake", avatar: wizard, avatarDefault: wizard,
+                                 colour: "colour-gold", colourDefault: "colour-gold")
+        return .init(value: .init(chief: sample, managers: [sample]), resourceKey: registration.key)
+    }
+
+    func handle(_ registration: ResourceRegistration<HolderPage>) -> ResourceHandle<HolderPage> {
+        .init(value: .init(page: nil, pageRevision: 0), resourceKey: registration.key)
+    }
+
+    func handle(_ registration: ResourceRegistration<PageReadings>) -> ResourceHandle<PageReadings> {
+        .init(value: .init(pageId: "lake", revision: 0, status: "ready", statusDate: "2026-12-30",
+                           nextRefreshAt: 0, values: [], sources: [], charts: [:]),
+              resourceKey: registration.key)
+    }
+}

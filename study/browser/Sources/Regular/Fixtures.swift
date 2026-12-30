@@ -6,7 +6,7 @@ extension TicketBackendCatalog {
         self.init(backends:["Birch","Cedar","Ember"].map {
             TicketBackend(backendKey:$0,identity:nil,installed:true,
                           availableModels:[.init(modelId:$0,displayName:nil,enabled:true,reasoningEffortOptions:nil)],
-                          reasoningEffortOptions:[],defaultModelId:$0,defaultReasoningEffort:nil)
+                          reasoningEffortOptions:$0=="Ember" ? ["high"] : [],defaultModelId:$0,defaultReasoningEffort:nil)
         })
     }
 }

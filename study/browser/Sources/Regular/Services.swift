@@ -18,7 +18,32 @@ extension APIClient {
     func offlineResponse(for request:URLRequest) async throws->(Data,URLResponse) {
         guard let url=request.url else{throw URLError(.badURL)}
         var payload=Data()
-        if url.lastPathComponent=="Lake poster.md" {
+        if url.path=="/api/navigation/view/snapshot" {
+            var query=(url.query ?? "").split(separator:"=",maxSplits:1).last?.removingPercentEncoding ?? "{}"
+            // The browser Foundation adapter can escape the encoded query twice.
+            if query.hasPrefix("%7B") { query = query.removingPercentEncoding ?? query }
+            let data=try JSONSerialization.jsonObject(with:Data(query.utf8)) as? [String:Any]
+            let generation=data?["scope_generation"] as? Int ?? 0
+            let sample=ViewSnapshot(wireVersion:NavigationViewVersion.wire,projectionVersion:NavigationViewVersion.projection,viewId:"local",scopeGeneration:generation,orderingGeneration:"1",
+                coverage:.init(scope:"local",schemaVersion:1,semantics:"sample",epoch:"1",revision:"1"),contentVersion:"1",mode:"current",
+                authority:.init(deliverySessionId:"sample",availability:.init(state:"available",generation:"1",reason:nil),permit:.init(scope:"local",runtimeEpoch:"1",installationId:"sample",generation:"1")),
+                content:.init(records:[],windows:[],counts:.init(runningConversations:0,outClaims:0,review:1,unread:1,settled:0),
+                workingTickets:[]))
+            let encoder=JSONEncoder()
+            encoder.keyEncodingStrategy = .convertToSnakeCase
+            // The browser encoder cannot round-trip a tagged enum. Feed
+            // the same wire records that the app reads from the home.
+            var response=try JSONSerialization.jsonObject(with:encoder.encode(sample)) as! [String:Any]
+            var content=response["content"] as! [String:Any]
+            let records:[[String:Any]]=[
+                ["kind":"chief","id":"chief","value":["label":"The Boss","conversation_id":"demo"]],
+                ["kind":"manager","id":"lake","value":["title":"Lake studio","created_at":1,"updated_at":1,"settled":false,"conversation_id":"lake"] as [String:Any]]
+            ]
+            content["records"]=records
+            response["content"]=content
+            response["event"]="snapshot"
+            payload=try JSONSerialization.data(withJSONObject:response)
+        } else if url.lastPathComponent=="Lake poster.md" {
             payload=Data("# Lake poster\n\nDraw a **white boat** on the lake.\n\n- Add a red stripe.\n- Keep the sky clear.".utf8)
         } else if url.path.hasPrefix("/api/worker-types/") {
             payload=try JSONEncoder().encode(SettingsResources.sampleWorkerType(url.lastPathComponent))
@@ -35,10 +60,13 @@ extension APIClient {
             payload=try JSONSerialization.data(withJSONObject:["base64":bytes.base64EncodedString(),"size":bytes.count,"closed":true] as [String:Any])
         } else if let image=LocalPicture.bytes(url) {
             return (image,HTTPURLResponse(url:url,statusCode:200,httpVersion:"HTTP/1.1",headerFields:["Content-Type":"image/svg+xml","X-Panels-Chat-Preview":"ready"])!)
-        } else if url.path.hasPrefix("/api/conversation/conversations/"),["demo","lake"].contains(url.lastPathComponent) {
+        } else if (url.path.hasPrefix("/api/conversation/conversations/") && ["demo","lake"].contains(url.lastPathComponent))
+                    || url.lastPathComponent=="start-values" {
             payload=Data(#"{"machine_id":"studio","backend_key":"Birch","model":"Birch","supports_steer":true,"latest_sequence":18,"owner_read_through_sequence":18,"held_prompts":[],"pending_messages":[]}"#.utf8)
         } else if url.path=="/api/managers/chief/conversation" {
             payload=Data(#"{"conversation_id":"demo"}"#.utf8)
+        } else if url.path=="/api/updates" {
+            payload=Data(#"{"state":"up_to_date","allowed_actions":[],"app_sha":"","writes_admitted":true,"machines":[]}"#.utf8)
         } else if url.path=="/api/meta" {
             payload=Data(#"{"ios_home_compatibility_level":2}"#.utf8)
         } else if url.path=="/api/conversation/conversations/demo/unread-messages" {

@@ -80,6 +80,7 @@ struct RegularPreview: BrowserApp {
                 connection.begin()
                 let trial=await connection.nextTry(server:store.baseURL)
                 connection.connected(trial)
+                await store.previewConnected()
             }
         }
     }

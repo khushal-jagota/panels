@@ -29,7 +29,7 @@ module.exports=async function(p,screen) {
        Attachments:field?.querySelector('summary'), 'Lake poster':card?.querySelector('.padding>.vstack>.frame-box>span'),
        'The lake poster is ready. Does the sky need more color?':msg?.querySelector('span[data-layout-leaf=text]'),
        'Picture strip':msg?.querySelector('.backdrop-layer:has([data-testid=picture])'),'Lake picture':by('picture'),
-       'Reply…':field?.querySelector('textarea')||by('conversation-input'),'Composer border':field,'Mark read':by('review.markRead'),
+       'Reply…':field?.querySelector('textarea')||by('conversation-input')||Array.from(field?.querySelectorAll('[data-dom-view]')||[],e=>e.shadowRoot?.querySelector('textarea')).find(Boolean),'Composer border':field,'Mark read':by('review.markRead'),
        'Message card':msg?.closest('.backdrop-layer')
      })
    }

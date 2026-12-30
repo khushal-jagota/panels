@@ -26,21 +26,8 @@ def prepare(support,choice):
     if choice=='pair':
         replace('ReviewData','let pictures=[["piece":"image","fileName":"Lake poster","storedFileId":"lake","mediaType":"image/svg+xml"]]', 'let pictures=[["piece":"image","fileName":"Lake","storedFileId":"lake","mediaType":"image/svg+xml","caption":"Compare before"],["piece":"image","fileName":"Lake","storedFileId":"dusk","mediaType":"image/svg+xml","caption":"Compare after"]]')
     if choice=='busy':
-        replace('Preview','connection.connected(trial)','connection.connected(trial)\n                await store.refresh(afterWrite:false)')
-        replace('Services','if url.lastPathComponent=="Lake poster.md" {',r'''if url.path=="/api/navigation/view/snapshot" {
-            let query=(url.query ?? "").split(separator:"=",maxSplits:1).last?.removingPercentEncoding ?? "{}"
-            let data=try JSONSerialization.jsonObject(with:Data(query.utf8)) as? [String:Any]
-            let generation=data?["scope_generation"] as? Int ?? 0
-            let sample=ViewSnapshot(wireVersion:NavigationViewVersion.wire,projectionVersion:NavigationViewVersion.projection,viewId:"local",scopeGeneration:generation,orderingGeneration:"1",
-                coverage:.init(scope:"local",schemaVersion:1,semantics:"sample",epoch:"1",revision:"1"),contentVersion:"1",mode:"current",
-                authority:.init(deliverySessionId:"sample",availability:.init(state:"available",generation:"1",reason:nil),permit:.init(scope:"local",runtimeEpoch:"1",installationId:"sample",generation:"1")),
-                content:.init(records:[],windows:[],counts:.init(runningConversations:1,outClaims:0,review:1,unread:1,settled:0),
-                workingTickets:[.init(group:"agent",id:"poster",parentKind:"chief",parentId:"chief",machineId:"studio",locale:"vps")]))
-            let encoder=JSONEncoder()
-            encoder.keyEncodingStrategy = .convertToSnakeCase
-            payload=Data("{\"event\":\"snapshot\",".utf8)
-            payload.append(contentsOf:(try encoder.encode(sample)).dropFirst())
-        } else if url.lastPathComponent=="Lake poster.md" {''')
+        replace('Services','workingTickets:[]','workingTickets:[.init(group:"agent",id:"poster",parentKind:"chief",parentId:"chief",machineId:"studio",locale:"vps")]')
+        replace('Services','runningConversations:0','runningConversations:1')
         replace('Holders','ticketStatus:"assigned",group:"assigned"','ticketStatus:"agent",group:"agent"')
         replace('Holders','assigned:true,agentState:"idle",conversationSignal:nil','assigned:false,agentState:"working",conversationSignal:.init(activity:.working,messageForOwner:false)')
         replace('Holders','pages=[.yours:.init(total:1,tickets:[task],next:nil)]', 'pages=[.agent:.init(total:1,tickets:[task],next:nil)]')

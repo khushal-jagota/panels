@@ -328,7 +328,7 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
 #embedded-app-root .section-row .toggle-switch>.vstack>span:first-child{line-height:18px!important}
 #embedded-app-root .section-row .toggle-switch>.vstack:has(>.overlay-layer){gap:4px!important}
 #embedded-app-root .list-view .section-row .hstack.toggle-switch>.flex-spacer{flex:0 0 8px!important}
-#embedded-app-root .section-row>.padding-box:has(>.backdrop-layer>.navigation-link){padding-block:15px!important}
+#embedded-app-root .section-row>.padding-box:has(>.backdrop-layer>.navigation-link:not(:has(>.padding))){padding-block:15px!important}
 #embedded-app-root .section-row:has(.navigation-link .picture-view){min-height:66px!important}
 #embedded-app-root .section-row:has(.navigation-link .picture-view):after{left:52px}
 #embedded-app-root .section-row .navigation-link .padding:has(>.frame-box>.picture-view){margin-inline:-2px}
@@ -561,3 +561,17 @@ body:has(.sheet-panel[data-presentation-detent-selection=medium]) #phone-header.
   padding:4px 8px;color:#821a08;background:#fff0cd;border-radius:7px
 }
 .copy-offer{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:50010;background:#28251f;color:white;font:inherit;padding:12px 20px;border-radius:12px;border:none}
+/* A background gesture layer passes the proposed row width to its control.
+   Icon buttons and trailing actions inside a stack keep their own width. */
+#embedded-app-root .section-row>.padding-box>:is(.presentation-host,.context-menu-host)>.backdrop-layer:has(>.push-button,>.navigation-link),
+#embedded-app-root .section-row>.padding-box>.backdrop-layer:has(>.navigation-link,>.push-button){
+    width:100%!important;
+    min-width:0;
+    justify-items:stretch!important;
+}
+/* A Swift custom Layout asks for the resting editor's intrinsic height.
+   Its nested geometry reader cannot take the whole viewport on that pass. */
+#embedded-app-root [data-testid=conversation-input-box] [data-frame-min-h="48.0"]{
+    height:48px!important;
+    grid-template-rows:minmax(0,1fr);
+}

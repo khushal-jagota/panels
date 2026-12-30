@@ -237,6 +237,8 @@ if '--workspace' in args:
         # WebFoundation lacks the Foundation regex compare option. Use Swift Regex.
         result=re.sub(r'html\.prefix\(20_000\)\.range\(of: #"(.*?)"#, options: \[\.regularExpression, \.caseInsensitive\]\) != nil',r'html.prefix(20_000).firstMatch(of: #\x2f(?i)\1\x2f#) != nil'.replace(r'\x2f','/'),result)
         if 'struct SealedHTMLView<' in result:
+            # Older WebKit hosts report only the beginning of a touch.
+            result=result.replace('touched: frame.touchBegan)', 'touched: { if $0 { frame.touchBegan() } })')
             # UIKit's reading offset and WKWebView hosting belong to the browser bridge.
             i=result.index('class ReadingPlaceView: UIView')
             j=result.index('extension SealedPage {',i)
@@ -290,6 +292,10 @@ if '--workspace' in args:
         # WebAssembly cannot register an iOS application delegate. Its app
         # entry point is the browser. The notification controller still runs.
         result=result.replace("#if canImport(UIKit)\nfinal class RegularStaffNotificationDelegate", "#if os(iOS) && canImport(UIKit)\nfinal class RegularStaffNotificationDelegate")
+        # Set the test connection state in the same file as its private
+        # setter. There is no navigation socket in this offline fixture.
+        if 'final class AppStore {' in result and 'var viewState = ViewState.opening' in result:
+            result += "\nextension AppStore { func previewConnected() async { viewState = .current; await readView(from: client) } }\n"
         # DOMViewRepresentable is the framework's bridge for bitmap drawing.
         result=result.replace('Image(decorative: ', 'BrowserBitmap(decorative: ')
         result=result.replace('import PhotosUI','import SwiftUIWebPhotosUI')

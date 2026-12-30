@@ -26,6 +26,7 @@ const fs=require('node:fs');
  else await p.getByText(label,{exact:true}).filter({visible:true}).first().click()
  await p.waitForTimeout(1200)
  if(label.includes("conversation-line")||label==="Chat")await p.waitForTimeout(3000)
+ if(label==="Review")await p.locator('[data-testid="picture"] img').first().waitFor({state:"visible",timeout:8500})
  if(label==="Lake poster")await p.waitForTimeout(3300)
  await capture(name)
  if(name==='sealed')console.log(await p.locator('iframe').evaluate(f=>[f.sandbox.value,f.contentDocument===null,f.srcdoc.slice(0,100)]),await p.frameLocator('iframe').locator('body').innerText())

@@ -1,6 +1,6 @@
 """Choose complete Swift inputs in the context of the browser support module."""
 from pathlib import Path
-import collections,hashlib,os,re,subprocess,time
+import json,hashlib,os,re,subprocess,time
 decl=re.compile(r'^(?:(?:@\w+(?:\([^\n]*?\))?|public|internal|final|indirect|open|nonisolated)\s+)*(?:enum|typealias|class|struct|protocol|actor) +(\w+)',re.M)
 imports=re.compile(r'^(?:@\w+(?:\(.*?\))?\s+)?import +(\w+)',re.M)
 def stage(out,paths):
@@ -50,28 +50,27 @@ def select(out,paths):
     # after removing duplicate fixture types to avoid rejecting their callers.
     lower([p for f,p in names.items() if f not in rejected])
     tree=out/'quick/Sources/Regular'
-    # Cache diagnostics by lowered source and the declarations it references.
-    # A changed or moved file is always a new candidate. Recheck all survivors
-    # together after linking, including files that had no errors last time.
+    # A missing type can be a consequence of an error in the body of
+    # another file. Never reuse that exclusion across distinct builds.
+    # Warm saves still use the driver's per-file incremental object cache.
     cache=out/'discovery-cache'
     cache.mkdir(exist_ok=True)
-    code={f:(tree/f).read_text() for f in support|(names.keys()-rejected.keys())}
-    def digest(value):return hashlib.sha256(value.encode()).hexdigest()
-    api=collections.defaultdict(list)
-    for f,body in sorted(code.items()):
-        for match in re.finditer(r'(?m)^.*?\b(?:func|var|let|struct|class|typealias|enum|case|extension|protocol|actor) +(\w+).*$',body):
-            api[match[1]].append(match[0].strip())
-    fingerprints={k:digest('\n'.join(v)) for k,v in api.items()}
-    policy=digest('swift-target-v2'+Path('study/quick.sh').read_text())
-    def key(f):
-        used=sorted(set(re.findall(r'\w+',code[f])) & api.keys())
-        return cache/digest(policy+names[f]+code[f]+''.join(fingerprints[k] for k in used))
     active=names.keys()-rejected.keys()
-    keys={f:key(f) for f in active}
-    primary=set()
-    for f,path in keys.items():
-        if not path.exists():primary.add(f)
-        elif path.read_text():rejected[f]=path.read_text()
+    key=hashlib.sha256(b'swift-target-v3')
+    key.update(Path('study/quick.sh').read_bytes())
+    for name in sorted(support|names.keys()):
+        key.update(names.get(name,name).encode()+b'\0')
+        if name in rejected:
+            key.update(rejected[name].encode())
+        else:
+            key.update(hashlib.sha256((tree/name).read_bytes()).digest())
+    record=cache/(key.hexdigest()+'.json')
+    primary=set(active)
+    if record.is_file():
+        saved=json.loads(record.read_text())
+        if saved.keys()==active:
+            rejected.update({f:reason for f,reason in saved.items() if reason})
+            primary.clear()
     attempt=0
     headers=True
     while primary:
@@ -89,9 +88,11 @@ def select(out,paths):
         if not failed:break
         for f in failed:
             rejected[f]=errors[f]
-            keys[f].write_text(errors[f])
+
         primary-=failed
-    for f,path in keys.items():path.write_text(rejected.get(f,''))
+    pending=record.with_suffix('.next')
+    pending.write_text(json.dumps({f:rejected.get(f,'') for f in sorted(active)}))
+    pending.replace(record)
     kept=[p for f,p in names.items() if f not in rejected]
     stage(out,kept)
     return kept,{names[f]:msg for f,msg in sorted(rejected.items())},round(time.monotonic()-start,3)
