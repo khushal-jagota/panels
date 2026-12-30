@@ -72,6 +72,10 @@ export class MemorySources {
   private readonly running = new Map<string, Promise<void>>();
   /** How often each place failed since its last good reading. */
   private readonly failures = new Map<string, number>();
+  private readonly calendar_failures = new Map<
+    string,
+    Map<string, { at: number; count: number }>
+  >();
   /** What was read and not saved yet, so that a service does not get, or charge, the same again. */
   private readonly unsaved = new Map<string, ReadPart>();
   /** A service said "slow down" for this account until then. */
@@ -260,7 +264,12 @@ export class MemorySources {
           const ids = channels.length
             ? channels
             : (await list_calendars(this.ask(account_id, login), channels)).map((c) => c.id);
-          let failed = false;
+          const failures =
+            this.calendar_failures.get(id) ?? new Map<string, { at: number; count: number }>();
+          this.calendar_failures.set(id, failures);
+          const current = new Set(ids);
+          for (const previous of failures.keys())
+            if (!current.has(previous)) failures.delete(previous);
           for (const calendar of ids) {
             const active = database.read((sql) => {
               const source = data.read_source(sql, account_id);
@@ -271,21 +280,44 @@ export class MemorySources {
               );
             });
             if (!active || (this.quiet_until.get(account_id) ?? 0) > this.runtime.now()) break;
-            const source =
-              calendar === 'primary'
-                ? by_gbrain(id, options)
-                : by_gbrain(source_id(service, person, calendar), [
-                    ...options,
-                    '--calendar-id',
-                    calendar,
-                  ]);
+            const last = failures.get(calendar);
+            if (last && !is_due(service, last.at, this.runtime.now(), time_zone, last.count))
+              continue;
+            // GBrain can report a successful sync even when Google refused this calendar.
+            let refused = false;
+            let account_refused = false;
+            const environment = await this.door.settings({
+              login,
+              service,
+              person,
+              on_answer: ({ status, body }) => {
+                refused ||= status === 403 || status === 404;
+                account_refused ||=
+                  status === 401 ||
+                  status === 429 ||
+                  (status === 403 && /rateLimitExceeded|quotaExceeded/i.test(JSON.stringify(body)));
+              },
+            });
             try {
-              await source.read(reading);
-            } catch {
-              failed = true;
+              await reading.read({
+                id: calendar === 'primary' ? id : source_id(service, person, calendar),
+                from: {
+                  environment,
+                  options:
+                    calendar === 'primary' ? options : [...options, '--calendar-id', calendar],
+                },
+              });
+            } catch (error) {
+              if (error instanceof ServiceRefused && (error.status === 401 || error.status === 429))
+                throw error;
+              refused = true;
             }
+            if (account_refused || (this.quiet_until.get(account_id) ?? 0) > this.runtime.now())
+              throw new Error('Google refused this account.');
+            if (refused)
+              failures.set(calendar, { at: this.runtime.now(), count: (last?.count ?? 0) + 1 });
+            else failures.delete(calendar);
           }
-          if (failed) throw new Error('Some calendars could not be read.');
         }),
       ];
     }
@@ -401,7 +433,9 @@ export class MemorySources {
     return {
       ...{ account_id, service, service_name, name, state, learns },
       needs_sign_in: needs_sign_in(account),
-      unreadable: learns && places.some((id) => this.failures.has(id)),
+      unreadable:
+        learns &&
+        places.some((id) => this.failures.has(id) || this.calendar_failures.get(id)?.size),
       failed_items: learns ? failed_items(last_read) : null,
       channels: has_channels(service) ? channels.length : null,
       calendars: service === 'googlecalendar' ? channels.length || 'all' : null,

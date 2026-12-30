@@ -223,11 +223,15 @@ async function check_calendars() {
   const account = await connect('googlecalendar', person);
   const { account_id } = account;
   await sources.change({ account_id, learns: true });
+  let failure: number | null = null;
   const read: string[][] = [];
   sources.start(() => ({
     time_zone: 'UTC',
     read: async ({ id, from }) => {
-      if ('options' in from) read.push([id, ...from.options]);
+      if ('options' in from) {
+        read.push([id, ...from.options]);
+        if (failure && from.options.includes(holiday)) throw new ServiceRefused('refused', failure);
+      }
     },
   }));
   await wait(1);
@@ -263,9 +267,22 @@ async function check_calendars() {
   await app.close();
   await wait(5);
   expect(read.slice(6)).toEqual(read.slice(2, 5));
+  failure = 404;
+  await wait(5);
+  expect(sources.view().accounts[0]!.unreadable).toBe(true);
+  await wait(5);
+  expect(read.slice(12)).toEqual([read[0], read[4]]);
+  failure = null;
+  await wait(5);
+  expect(read.slice(14)).toEqual(read.slice(2, 5));
+  expect(sources.view().accounts[0]!.unreadable).toBe(false);
+  failure = 401;
+  await wait(5);
+  await wait(5);
+  expect(read.slice(17)).toEqual([read[0], read[1]]);
   await sources.change({ account_id, learns: false });
   await wait(5);
-  expect(read).toHaveLength(9);
+  expect(read).toHaveLength(19);
   await sources.close();
 }
 

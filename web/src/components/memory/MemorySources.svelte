@@ -45,7 +45,7 @@
 {#snippet nowChoose(accountId: string)}<NowLearns {accountId} {setup} slack />{/snippet}
 
 {#snippet offered(service: typeof OFFERED[number])}
-  <SettingsRow label={nameOf(service)} description={costOf(service) ?? undefined} rowId={`memory:connect:${service}`}>
+  <SettingsRow label={nameOf(service)} description={service === "googlecalendar" ? "Reads all calendars of the account. You can choose after you connect." : costOf(service) ?? undefined} rowId={`memory:connect:${service}`}>
     {#snippet lead()}<ServiceIcon {service} name={nameOf(service)} size={20} />{/snippet}
     {#snippet control()}<Button variant="ghost" aria-label={`Connect ${nameOf(service)}`} onclick={() => connectSource(service, nameOf(service), service === "slack" ? nowChoose : service === "googlecalendar" ? nowCalendars : nowLearns)}>Connect</Button>{/snippet}
   </SettingsRow>
