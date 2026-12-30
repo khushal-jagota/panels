@@ -237,7 +237,7 @@
     <LearnedText note={`${versionLabel(older)}. ${versionReason(older)}${older.problem ? ` It had to fix: ${older.problem}` : ""}${known?.guidance_locked ? " The text above is locked, so it stays if you go back." : ""}`} text={older.learned} facts={older.instructions} questions={older.review_questions} action={backAction} />
   {/if}
   {#if waiting}
-    <LearnedText text={waiting.learned || "No text. The lessons of this stage have nothing left to say here."} facts={waiting.hard_facts} reworded={waiting.in_paragraph} leftOut={waiting.left_out} {questionsLeftOut} questions={waiting.review_questions} action={waitingStages.length ? useAction : undefined} note={waitingNote} />
+    <LearnedText text={waiting.learned || "No text. The lessons of this stage have nothing left to say here."} facts={waiting.hard_facts} shorter={waiting.shorter} reworded={waiting.in_paragraph} leftOut={waiting.left_out} {questionsLeftOut} questions={waiting.review_questions} action={waitingStages.length ? useAction : undefined} note={waitingNote} />
   {/if}
   {#if !stage && learning?.advice}<LearnedText note="Which model and effort fit, from what you said. It changes no setting." text={learning.advice} questions={[]} />{/if}
 {/snippet}

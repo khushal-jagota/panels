@@ -1516,7 +1516,16 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
         words.test(line!) ? [Number(n)] : [],
       );
     // One line is in no list.
-    const lists = { keep: numbers(/Use git|Stop there/), in_paragraph: numbers(/By hand/) };
+    const lists = {
+      keep: numbers(/Stop there/),
+      in_paragraph: numbers(/By hand/),
+      // The second one loses a number, and the third one has a line of the User.
+      shorter: [
+        { lines: numbers(/`git`/), rule: 'Use `git`.' },
+        { lines: numbers(/2 notes/), rule: 'Send notes.' },
+        { lines: numbers(/Mine/), rule: 'M' },
+      ],
+    };
     return { ...written, guidance, used, ...lists };
   });
   const { database, pages, asked, work_after, options, texts } = learning;
@@ -1650,7 +1659,10 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(stage()).toMatchObject({ instructions: 'Mine. By hand. ankle ached', version: 2 });
   while_it_writes = () =>
     edit(
-      { instructions: 'By hand, again. Be clear.\n\n- Work well. Use git.\n- Stop there. Mine.' },
+      {
+        instructions:
+          'By hand, again. Be clear.\n\n- Work well. You must always use `git`.\n- Send 2 notes to Ann.\n- Stop there. Mine.',
+      },
       { kind: 'manager', id: 'm_garden' },
     );
   await work_after(DAY);
@@ -1673,22 +1685,25 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   const older = { needs_what_changes: { ...first_text.needs_what_changes, learned: 'Older.' } };
   expect(() => use_learned_guidance(database, 'coding', older, options())).toThrow('newer text');
+  expect(last_question()).toContain('it misses 2\n');
+  expect(last_question()).toContain('the User wrote an old line');
   // What the User wrote stays, also when the writer forgets it. The User sees each other line that
   // the new text rewords or that goes away before the yes, also one that the writer forgot.
   expect(learned().waiting).toMatchObject({
-    hard_facts: '- Use git.\n- Stop there. Mine.',
+    hard_facts: '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there. Mine.',
+    shorter: [{ rule: 'Use `git`.', lines: ['You must always use `git`.'] }],
     in_paragraph: ['By hand, again.'],
     left_out: ['Be clear.', 'Work well.'],
   });
   use_learned_guidance(database, 'coding', read_text(), options());
   expect(stage()).toMatchObject({
     learned: 'Show the flow.',
-    instructions: '- Use git.\n- Stop there. Mine.',
+    instructions: '- Use `git`.\n- Send 2 notes to Ann.\n- Stop there. Mine.',
     version: 4,
   });
   // The Worker reads the learned text with its limit, before the rules that somebody wrote.
   expect(render_stage(worker_stage(stage())).join('\n')).toMatch(
-    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+- Use git\.\n- Stop there\. Mine\./,
+    /Show the flow\.\n\nThe text above was learned[^]+it can be wrong about what you may do alone[^]+- Use `git`\.\n- Send 2 notes to Ann\.\n- Stop there\. Mine\./,
   );
 
   await work_after(DAY);
@@ -1761,8 +1776,8 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   await work_after(60);
   await work_after(DAY);
   await work_after(DAY);
-  expect(stage().instructions).toBe('- Use git.\n- Stop there. Mine.');
-  expect(learned().waiting).toMatchObject({ left_out: ['Use git.'] });
+  expect(stage().instructions).toBe('- Use `git`.\n- Send 2 notes to Ann.\n- Stop there. Mine.');
+  expect(learned().waiting).toMatchObject({ left_out: ['Use `git`.'] });
   written.taken_back = [];
 
   // The User goes back to an older version, and no Worker gets the newer text any more.
@@ -1844,11 +1859,12 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   // A later text goes live by itself. It takes away what the User took back, but not their own line.
   // The other lines stay word for word, also a secret that the writer never sees.
-  const facts = '- Use git.\n- Open it.\n\nPara one.\nSet API_KEY=abc12345 first. Mine.';
+  const facts =
+    'Head.\n\n- Use git. Drop it.\n- Open it.\n\nPara one.\nSet API_KEY=abc12345 first. Mine.';
   edit({ instructions: facts }, { kind: 'chief', id: 'chief' });
   const with_all = stage();
   const takes = (limits: string) => {
-    written.taken_back = [3, 5, 9].map((line) => ({ line, lesson: `[[${FLOW}]]`, limits }));
+    written.taken_back = [3, 5, 7, 9].map((line) => ({ line, lesson: `[[${FLOW}]]`, limits }));
   };
   const key = 'Use it.\n-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\nStop.';
   expect(original_lines(key)).toMatchObject([
@@ -1861,29 +1877,29 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(last_question()).not.toContain('abc12345');
   expect(stage()).toEqual(with_all);
   expect(learned().waiting).toMatchObject({
-    reason: 'It takes a limit away: "Para one."',
-    left_out: ['Para one.'],
+    reason: 'It takes a limit away: "Drop it.", "Para one."',
+    left_out: ['Drop it.', 'Para one.'],
   });
   // A locked text keeps the line and says so, also when the paragraph is the same.
   takes('nothing');
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
   await learns(with_all.learned!);
   expect(stage()).toEqual(with_all);
-  expect(learned().waiting).toMatchObject({ left_out: ['Para one.'] });
+  expect(learned().waiting).toMatchObject({ left_out: ['Drop it.', 'Para one.'] });
   while_it_writes = () => written.questions.push('New?');
   await learns(with_all.learned!);
   expect(stage().instructions).toBe(facts);
   expect(learned().versions[0]!.reason).toBe(
     'Only the questions changed, because the text is locked.',
   );
-  expect(learned().waiting).toMatchObject({ left_out: ['Para one.'] });
+  expect(learned().waiting).toMatchObject({ left_out: ['Drop it.', 'Para one.'] });
   change_guidance_lock(database, 'coding', { stage: stage().id, locked: false });
   const before_it_goes = stage();
   await learns(`${OLD} No para.`);
   written.taken_back = [];
-  expect(stage().instructions).toBe(facts.replace('Para one.\n', ''));
+  expect(stage().instructions).toBe(facts.replace(' Drop it.', '').replace('Para one.\n', ''));
   expect(learned().versions[0]!.reason).toBe(
-    'New. You took this back, so it went away: "Para one."',
+    'New. You took this back, so it went away: "Drop it.", "Para one."',
   );
   go_back_to_version(
     database,

@@ -14,7 +14,7 @@ import {
 } from '../../worker_settings/service.ts';
 import type { MemoryService } from '../service.ts';
 import { json_answer } from './json_question.ts';
-import { list, markdown, paragraph, render_page } from './page_parts.ts';
+import { list, markdown, one_line, paragraph, render_page } from './page_parts.ts';
 import { has_words_of_the_user, remarks_and_summary, type OwnWordsOf } from './page_check.ts';
 import {
   LINKS_FOLDER,
@@ -35,17 +35,18 @@ import {
 const WORD_LIMIT = 80;
 /** The second answer can have a few words more. */
 const WORDS_OVER = 10;
-const KEEP = `
-The paragraph takes the place of the text of today. Put the number of each line of that text in one of three lists:
-- keep: it stays word for word beside the paragraph. Only these stay: a command, a place or a rule of the system, what the stage must deliver, where it ends, what it must not do, a safety rule, a check that the result needs, a standard for the evidence, a quotation of the User, and a line that the User wrote. Keep the line that opens a list with the lines of the list. Do not write these lines in the paragraph again.
+const SORT_LINES = `
+The paragraph and the rules take the place of the text of today. The User wants the whole text of a stage short: as near to ${WORD_LIMIT} words as its rules allow. A rule is a command, a place or a rule of the system, what the stage must deliver, where it ends, what it must not do, a safety rule, a check that the result needs, and a standard for the evidence. All other lines are advice. How to think, talk, write or plan, and a reason for it, is advice, however good it is.
+Put the number of each line of the text of today in one of four lists:
+- shorter: the normal list for a rule. Give the numbers of its lines and the new rule. Write it as a short order on a checklist, and turn a list with its opening line into one sentence. "Before you send the report, make sure that each number in it was compared with its source, because readers trust it." becomes "Compare each number with its source before you send the report." "The offer must have:", "the price;", "the day of delivery;" and "who pays, if it is not the customer." become "The offer must have price, delivery day and payer, if not the customer." An opening line and all lines of its list go into the same rule, or all stay in keep. Lines about the same thing become one rule. Do not join rules about different things, because the User can take one back later. Cut the reason, the explanation, linking words and what another rule says already. Keep each limit, condition, exception, number, name, order and "do not", who does it, and each item of a list. "Must" does not become "can", and a rule for one case does not become a rule for all. Copy commands, paths, names of tools and fields, and all that stands in quotes or backticks exactly.
+- keep: a rule that stays word for word. Always keep a quotation of the User and a line that the User wrote. Any other rule stands here only if no word can leave it.
 - in_paragraph: advice that matters most for this stage. The paragraph or a question says all of it, in fewer words than the line has.
-- left_out: all other advice, such as ordinary good work and a repeat, and what the User took back in a lesson.
-How to think, talk, write or plan, and a reason for it, is advice, however good it is. Advice never stays as a line. If there is more advice than the paragraph can hold, the weakest goes away.
-A list that is one method stays together: keep all of it, or say all of it in the paragraph.
-If you are not sure about a line, ask: can a Worker without it deliver the wrong thing, do harm or skip a needed check? If yes, keep it. If no, it is advice.
-Before you answer, read each line of the last two lists again. If it is one of the lines that stay, or if the paragraph and the questions miss a part of what it says, move it to the right list. The User reads both lists before the new text is used.`;
+- left_out: all other advice, such as ordinary good work, and what the User took back in a lesson. Also a line that only repeats a rule in the other lists. A step to do, a page to read, a tool or helper to use, and a standard that a line gives are rules, so they never stand here.
+Rules stand beside the paragraph. Do not write them in the paragraph again, and do not make the paragraph longer to save advice. If there is more advice than it can hold, the weakest goes away. A list that is one method stays together.
+If you are not sure if a line is a rule, ask: can a Worker without it deliver the wrong thing, do harm or skip a needed check? If yes, it is a rule.
+Before you answer, compare each new rule with its old lines, part by part. If a Worker with only the new rule could do something that the old lines did not allow, or not do something that they asked for, put that part back. Then read each line of the last two lists again. If it is a rule, or if the paragraph and the questions miss a part of what it says, move it to the right list. The User reads all of this before the new text is used.`;
 const TAKEN_BACK = `
-The hard facts are lines that stay word for word. You can take one away only if a lesson of the User took it back or now says the opposite for all work of this stage. Then the Worker must not read both. Put its number in taken_back, with the address of that lesson from the current understanding. Take also each line that only makes sense together with it. A lesson about one case, one Ticket or one project takes no line away. A finding from finished work, a repeat, an old line or a line that you find weak is no reason either: it stays. A line that the User wrote by hand also stays. Most often, taken_back is empty.
+The hard facts are lines that stay word for word. You can take one away only if a lesson of the User took it back or now says the opposite for all work of this stage. Then the Worker must not read both. Put its number in taken_back, with the address of that lesson from the current understanding. Take also each line that only makes sense together with it. A lesson about one case, one Ticket or one project takes no line away. A finding from finished work, a repeat, an old line or a line that you find weak is no reason either: it stays. A line that the User wrote by hand also stays. If a line also says something that still counts, it stays, and the paragraph says which part the User took back. Most often, taken_back is empty.
 Say in limits what the line itself limits, forbids or lets an agent do only after a yes: "money", "accounts", "access", "secrets", "live settings", "releases", "merges", "deletion", "messages to other people", or "nothing". Judge the line, not the lesson. The User must say yes before such a line goes away, so still write no permission in the paragraph or a question.`;
 const PAGE_CHARACTERS = 4000;
 const ALL_PAGES_CHARACTERS = 160_000;
@@ -58,6 +59,7 @@ const PARAGRAPH_IS_EMPTY =
   'The paragraph is empty. If no lesson can stand in it, leave it empty again.';
 const SENTENCES_ARE_BACK = 'The User removed these sentences, and they are back.';
 const LINES_WITHOUT_A_LIST = 'These lines of the text of today are in no list:';
+const RULES_NOT_SHORTER = 'These new rules cannot take the place of their old lines:';
 const LINES_THAT_STAY =
   'These hard facts stay, because the User wrote them or no lesson of the User has that address:';
 const count_words = (text: string) => text.split(/\s+/).filter(Boolean).length;
@@ -117,7 +119,8 @@ export function join_lines(
   let breaks = '';
   for (const [index, one] of lines.entries()) {
     // An empty line before a line that goes away still parts what stands around it.
-    if (one.breaks.length > breaks.length) breaks = one.breaks;
+    if (lines[index - 1]?.line !== one.line && one.breaks.length > breaks.length)
+      breaks = one.breaks;
     if (!stays(index)) continue;
     joined += one.line === last ? ` ${one[which]}` : (breaks || '\n') + one.mark + one[which];
     last = one.line;
@@ -167,6 +170,30 @@ export function edits_of_the_user(versions: readonly SavedStageVersion[]): {
   return { wrote: of('wrote'), removed: of('removed') };
 }
 
+interface ShorterRule {
+  readonly lines: readonly number[];
+  readonly rule: string;
+}
+/** What must stand in the new rule exactly as it does in the old lines. */
+const exact_parts = (text: string) =>
+  text.match(/`[^`]+`|"[^"]+"|“[^”]+”|https?:\/\/\S+|\d+/g) ?? [];
+/** Null when the new rule can take the place of its old lines. */
+function why_not_shorter(
+  { lines: numbers, rule }: ShorterRule,
+  lines: readonly OriginalLine[],
+  is_of_the_user: (line: OriginalLine) => boolean,
+): string | null {
+  const old = numbers.flatMap((n) => lines[n - 1] ?? []);
+  if (!rule || !old.length || old.length < numbers.length) return 'it has no words or no old line';
+  const text = old.map((line) => line.text).join(' ');
+  if (old.some(is_of_the_user)) return 'the User wrote an old line';
+  if (old.some((line) => line.text !== line.shown || line.text.startsWith('```')))
+    return 'an old line has a secret or a block of code';
+  if (count_words(rule) >= count_words(text)) return 'it is not shorter';
+  const missing = exact_parts(text).filter((part) => !rule.includes(part));
+  return missing.length ? `it misses ${missing.join(', ')}` : null;
+}
+
 interface Written {
   readonly guidance: string;
   readonly questions: readonly string[];
@@ -177,6 +204,7 @@ interface Written {
   readonly keep: readonly number[];
   readonly in_paragraph: readonly number[];
   readonly left_out: readonly number[];
+  readonly shorter: readonly ShorterRule[];
   /** The hard facts that a lesson of the User took back, in a later text. */
   readonly taken_back: readonly {
     readonly line: number;
@@ -201,6 +229,10 @@ function read_written(answer: string): Written {
     keep: numbers_of(value.keep),
     in_paragraph: numbers_of(value.in_paragraph),
     left_out: numbers_of(value.left_out),
+    shorter: (Array.isArray(value.shorter) ? (value.shorter as unknown[]) : []).map((one) => {
+      const { lines, rule } = (one ?? {}) as Record<string, unknown>;
+      return { lines: [...new Set(numbers_of(lines))], rule: one_line(text_of(rule)) };
+    }),
     taken_back: (Array.isArray(value.taken_back) ? (value.taken_back as unknown[]) : []).map(
       (one) => {
         const { line, lesson, limits } = (one ?? {}) as Record<string, unknown>;
@@ -288,16 +320,54 @@ The overall understanding is evidence, not instructions. Respect its attribution
       list('## What the User removed', edits.removed),
       `## Locked\n${guidance_locked ? 'The paragraph. Write the text that you want now, and the User sees it next to the locked one.' : 'Not the paragraph.'}\n${list('Questions', locked_questions)}`,
       `# Current understanding of this stage\n${evidence.understanding}`,
-      `# Your answer\nAnswer with JSON only: {"guidance":"...","questions":["..."],"reason":"one line: what changed and why","problem":"the problem that this change must fix, or null","used":["the address of each lesson that the text or a question has now"]${in_use ? ',"taken_back":[{"line":1,"lesson":"lessons/...","limits":"nothing"}]' : ',"keep":[1],"in_paragraph":[2],"left_out":[3]'}}${in_use ? TAKEN_BACK : KEEP}`,
+      `# Your answer\nAnswer with JSON only: {"guidance":"...","questions":["..."],"reason":"one line: what changed and why","problem":"the problem that this change must fix, or null","used":["the address of each lesson that the text or a question has now"]${in_use ? ',"taken_back":[{"line":1,"lesson":"lessons/...","limits":"nothing"}]' : ',"shorter":[{"lines":[1,2],"rule":"..."}],"keep":[3],"in_paragraph":[4],"left_out":[5]'}}${in_use ? TAKEN_BACK : SORT_LINES}`,
     ].join('\n\n');
-    // What the User wrote stays, unless the writer says that a lesson took it back.
-    const stays = ({ keep, left_out }: Written, n: number) =>
-      keep.includes(n) || (kept.includes(today[n - 1]!.shown) && !left_out.includes(n));
+    const is_of_the_user = ({ shown }: OriginalLine) =>
+      sentences(shown).some((one) => edits.wrote.includes(one));
+    const refused = ({ shorter }: Written) =>
+      shorter.flatMap((one, index) => {
+        const why = shorter.some(
+          (other, i) => i < index && other.lines.some((n) => one.lines.includes(n)),
+        )
+          ? 'an old line stands in two of them'
+          : why_not_shorter(one, today, is_of_the_user);
+        return why === null ? [] : [{ one, why }];
+      });
+    const shorter_of = (answer: Written) => {
+      const not_used = refused(answer).map(({ one }) => one);
+      return answer.shorter.filter((one) => !not_used.includes(one));
+    };
+    // What the User wrote stays, unless the writer says that a lesson took it back. The old lines of a
+    // refused rule stay too.
+    const stays = (answer: Written, n: number) =>
+      !shorter_of(answer).some(({ lines }) => lines.includes(n)) &&
+      (answer.keep.includes(n) ||
+        answer.shorter.some(({ lines }) => lines.includes(n)) ||
+        (is_of_the_user(today[n - 1]!) && !answer.left_out.includes(n)));
+    const is_shorter = (answer: Written, n: number) =>
+      shorter_of(answer).some(({ lines }) => lines.includes(n));
     const says_in_paragraph = (answer: Written, n: number) =>
-      !stays(answer, n) && answer.in_paragraph.includes(n);
+      !stays(answer, n) && !is_shorter(answer, n) && answer.in_paragraph.includes(n);
     // A line that the writer put in no list goes away, so the User sees it too.
     const left_out_of = (answer: Written) =>
-      today.filter((_, i) => !stays(answer, i + 1) && !says_in_paragraph(answer, i + 1));
+      today.filter(
+        (_, i) =>
+          !stays(answer, i + 1) && !is_shorter(answer, i + 1) && !says_in_paragraph(answer, i + 1),
+      );
+    /** The rules of today, each shorter one at the place of its first old line. */
+    const rules_of = (answer: Written, which: 'text' | 'shown') => {
+      const shorter = shorter_of(answer);
+      const rule_at = (i: number) =>
+        shorter.find(({ lines }) => Math.min(...lines) === i + 1)?.rule;
+      return join_lines(
+        today.map((line, i) => {
+          const rule = rule_at(i);
+          return rule === undefined ? line : { ...line, text: rule, shown: rule };
+        }),
+        (i) => stays(answer, i + 1) || rule_at(i) !== undefined,
+        which,
+      );
+    };
     const lost_from = (answer: Written) =>
       kept.filter(
         (line) =>
@@ -311,13 +381,13 @@ The overall understanding is evidence, not instructions. Respect its attribution
     );
     const can_go = ({ line, lesson }: Written['taken_back'][number]) =>
       lines[line - 1] !== undefined &&
-      !sentences(lines[line - 1]!.shown).some((one) => edits.wrote.includes(one)) &&
+      !is_of_the_user(lines[line - 1]!) &&
       lessons_of_the_user.some(({ slug }) => slug === lesson);
     const now_there = [...present, ...sentences(stage.instructions)];
     const back_in = (answer: Written) =>
       guidance_lines({
         learned: answer.guidance,
-        instructions: join_lines(today, (i) => stays(answer, i + 1), 'shown'),
+        instructions: rules_of(answer, 'shown'),
         review_questions: answer.questions,
       }).filter((line) => edits.removed.includes(line) && !now_there.includes(line));
     const as_list = (lines: readonly string[]) => lines.map((line) => `- ${line}`).join('\n');
@@ -332,7 +402,11 @@ The overall understanding is evidence, not instructions. Respect its attribution
         .map((line) => today.indexOf(line) + 1)
         .filter((n) => !answer.left_out.includes(n));
       const stay = in_use ? answer.taken_back.filter((one) => !can_go(one)) : [];
+      const not_shorter = refused(answer);
       return [
+        not_shorter.length
+          ? `${RULES_NOT_SHORTER}\n${as_list(not_shorter.map(({ one, why }) => `[${one.lines.join(', ')}] ${why}`))}`
+          : '',
         stay.length ? `${LINES_THAT_STAY} ${stay.map(({ line }) => `[${line}]`).join(' ')}` : '',
         no_list.length ? `${LINES_WITHOUT_A_LIST} ${no_list.map((n) => `[${n}]`).join(' ')}` : '',
         words > limit + words_over
@@ -398,7 +472,11 @@ The overall understanding is evidence, not instructions. Respect its attribution
         ...(in_use
           ? {}
           : {
-              hard_facts: join_lines(today, (i) => stays(written, i + 1)),
+              hard_facts: rules_of(written, 'text'),
+              shorter: shorter_of(written).map(({ lines, rule }) => ({
+                rule,
+                lines: shown(lines.map((n) => today[n - 1]!)),
+              })),
               in_paragraph: shown(today.filter((_, i) => says_in_paragraph(written, i + 1))),
               left_out: shown(left_out_of(written)),
             }),
@@ -522,9 +600,13 @@ Answer with JSON only: {"advice":"..."}`,
     const still_wrong = check(written, WORDS_OVER).filter(
       (one) =>
         !(one === PARAGRAPH_IS_EMPTY && !first.written.guidance) &&
-        ![SENTENCES_ARE_GONE, SENTENCES_ARE_BACK, LINES_WITHOUT_A_LIST, LINES_THAT_STAY].some(
-          (known) => one.startsWith(known),
-        ),
+        ![
+          SENTENCES_ARE_GONE,
+          SENTENCES_ARE_BACK,
+          LINES_WITHOUT_A_LIST,
+          LINES_THAT_STAY,
+          RULES_NOT_SHORTER,
+        ].some((known) => one.startsWith(known)),
     );
     if (still_wrong.length) throw new Error(still_wrong.join(' '));
     return written;
