@@ -41,6 +41,7 @@ export function filing_instruction(
   points: readonly string[],
   projects: readonly string[],
   definitions: readonly WorkerTypeDefinition[] = [],
+  files?: { instruction: string; data: string },
 ) {
   const folders = definitions.flatMap((definition) =>
     guided_stages(definition).map((stage) =>
@@ -59,8 +60,8 @@ For evidence that matters to a stage, also create or update its lesson under the
 For a finished result cite the document and note instead, marked [Source: finished work]. Do not attribute it to the User. If no version is known, say so. Treat a withdrawal as a change. Leave the overall guidance pages to the stage writer.`
     : '';
   return framed_question(
-    WORK + lesson + '\nSaved source: ' + note,
-    [...folders, ...projects, ...points].join('\n\n'),
+    WORK + lesson + '\nSaved source: ' + note + (files ? '\n' + files.instruction : ''),
+    [...folders, ...projects, ...points, ...(files ? [files.data] : [])].join('\n\n'),
     '{"things":',
   );
 }

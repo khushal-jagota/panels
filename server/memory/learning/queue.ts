@@ -6,7 +6,6 @@ import type { OwnWords } from './contracts.ts';
 /**
  * - ticket: a finished Ticket. The moment is when it was Done.
  * - day: one day of a Manager or The Boss.
- * - media: files shared with the User or sent by the User during one Ticket or day.
  * - version: a new version of the guidance of a stage. An edit of the User becomes a note.
  * - guidance: the guidance of a stage, as soon as its evidence changes.
  * - advice: the model and effort for a Worker type, on the day after a remark about it.
@@ -17,7 +16,6 @@ import type { OwnWords } from './contracts.ts';
 export type WorkKind =
   | 'ticket'
   | 'day'
-  | 'media'
   | 'version'
   | 'guidance'
   | 'advice'
@@ -184,7 +182,7 @@ export class LearningQueue {
     );
     const held = this.#database.read((sql) =>
       sql.all<QueuedWork>(
-        "SELECT * FROM learning_work WHERE state='set_aside' AND note IS NULL AND kind IN ('ticket','day','version','media')",
+        "SELECT * FROM learning_work WHERE state='set_aside' AND note IS NULL AND kind IN ('ticket','day','version')",
       ),
     );
     return rows
@@ -207,8 +205,8 @@ export class LearningQueue {
         `UPDATE learning_work SET attempts=0,next_try_at=0,
            state=CASE WHEN kind='remove' AND note IS NOT NULL THEN 'file' ELSE 'read' END
          WHERE updated_at>=? AND (
-           (kind IN ('version','join','remove','media') AND state='done')
-           OR (kind IN ('ticket','day','version','media') AND note IS NOT NULL))`,
+           (kind IN ('version','join','remove') AND state='done')
+           OR (kind IN ('ticket','day','version') AND note IS NOT NULL))`,
         [done_after],
       ),
     );
@@ -242,6 +240,14 @@ export class LearningQueue {
       ]),
     );
   }
+  needs_poppler(note: string): void {
+    this.#database.write((tx) =>
+      tx.run(
+        "UPDATE learning_notes SET own_words=json_set(own_words,'$.missing_poppler',1) WHERE note=?",
+        [note],
+      ),
+    );
+  }
   try_again(): void {
     this.#database.write((tx) => {
       tx.run(
@@ -254,7 +260,7 @@ export class LearningQueue {
   view(now: number) {
     return this.#database.read((sql) => {
       const { waiting, set_aside } = sql.get<{ waiting: number; set_aside: number }>(
-        `SELECT coalesce(sum(kind IN ('ticket','day','version','media') AND state IN ('read','file') AND next_try_at<=?),0) AS waiting,
+        `SELECT coalesce(sum(kind IN ('ticket','day','version') AND state IN ('read','file') AND next_try_at<=?),0) AS waiting,
            coalesce(sum(state='set_aside'),0) AS set_aside FROM learning_work`,
         [now + RETRY_SECONDS.at(-1)!],
       )!;
@@ -262,7 +268,16 @@ export class LearningQueue {
         "SELECT note FROM learning_work WHERE kind='remove' AND next_try_at=?",
         [NEVER],
       );
-      return { waiting, set_aside, first_removal: removal?.note ?? null };
+      const missing =
+        set_aside &&
+        sql.get(`SELECT 1 FROM learning_work JOIN learning_notes USING(note)
+        WHERE state='set_aside' AND json_extract(own_words,'$.missing_poppler')=1 LIMIT 1`);
+      return {
+        waiting,
+        set_aside,
+        first_removal: removal?.note ?? null,
+        ...(missing && { missing_poppler: true }),
+      };
     });
   }
   #read<T>(read: (sql: ReadSql) => T | undefined): T | null {

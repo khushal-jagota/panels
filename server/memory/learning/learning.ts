@@ -280,6 +280,8 @@ export class Learning {
           const note = work.note!;
           const waiting = new Set(this.#queue.pending(note).points?.flatMap(quotations));
           const missing = this.#not_filed(note);
+          if (error instanceof Error && /^(pdftotext|pdftoppm) did not start$/.test(error.message))
+            this.#queue.needs_poppler(note);
           this.#queue.add_not_used(note, {
             ...missing,
             said: missing.said.filter((item) =>
@@ -343,9 +345,6 @@ export class Learning {
     const [worker_type = '', stage_id = ''] = subject_id.split('/');
     if (work.state === 'file' && work.kind !== 'remove') return this.#file(work, ready);
     switch (work.kind) {
-      case 'media':
-        await this.#media(work, ready.time_zone);
-        break;
       case 'ticket':
       case 'day':
         return this.save_note(await this.read_note(work, ready.time_zone));
@@ -405,26 +404,13 @@ export class Learning {
     );
     return { source, files, media };
   }
-  /** A failed document conversion retries separately from the words of the User. */
-  async #media(work: QueuedWork, time_zone: string) {
-    const owner = this.#read((sql) =>
-      sql.get<QueuedWork>(
-        "SELECT * FROM learning_work WHERE kind IN ('ticket','day') AND subject_id=? AND moment=?",
-        [work.subject_id, work.moment],
-      ),
-    );
-    if (!owner) return;
-    const input = this.#inputs(owner, time_zone);
-    if (!input) return;
-    const { source, media } = input;
-    const { db_path, memory } = this.#options;
+  async #collect(work: QueuedWork, time_zone: string, source: Work, media: Media) {
     await media.collect(
       this.#options.database,
-      db_path,
+      this.#options.db_path,
       source,
-      owner.kind === 'day' ? day_bounds(owner.moment, time_zone).from : 0,
+      work.kind === 'day' ? day_bounds(work.moment, time_zone).from : 0,
     );
-    await media.file(db_path, memory, source, owner.note);
   }
   /** A finished document is a source even when the User said nothing. */
   async read_note(work: QueuedWork, time_zone: string) {
@@ -434,6 +420,8 @@ export class Learning {
     const input = this.#inputs(work, time_zone);
     if (!input) return { work, points: [], note: null };
     const { source, files: proposal_files, media } = input;
+    await this.#collect(work, time_zone, source, media);
+    const candidates = media.list();
     const ask = this.#ask.bind(this);
     const original = clean_record({ found: source, files: proposal_files });
     const reconsidered = new Set<string>();
@@ -456,11 +444,12 @@ export class Learning {
       is_new || (results && found.said.length)
         ? await who_wrote(found.said, (text) => ask('middle', text))
         : [];
-    const result = is_new
-      ? await extract(found, pieces, time_zone, ask, restricted, reconsidered)
-      : results
-        ? { pieces, remarks: [], points: [] }
-        : null;
+    const result =
+      is_new || candidates.length
+        ? await extract(found, pieces, time_zone, ask, restricted, reconsidered, candidates)
+        : results
+          ? { pieces, remarks: [], points: [] }
+          : null;
     let delays: string[] | undefined;
     if (kind === 'ticket') {
       try {
@@ -485,8 +474,6 @@ export class Learning {
 
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    if (media.items.length || media.messages.length || media.links.size)
-      this.#queue.add({ kind: 'media', subject_id, moment: work.moment }, this.#now);
     if (!result) return { work, note, delays, points: [] };
     const { page, own_words } = note_page(
       found,
@@ -679,15 +666,28 @@ export class Learning {
         size += point.length;
         start++;
       }
+      const input = batch.some((p) => /^### Thing \d+\nContext files: /.test(p))
+        ? this.#inputs(work, ready.time_zone)
+        : null;
+      if (input) await this.#collect(work, ready.time_zone, input.source, input.media);
+      const files = await input?.media.prepare(
+        this.#options.db_path,
+        this.#options.memory,
+        input.source,
+        note,
+        batch,
+      );
       const saved = new Set<string>();
       const answer = await this.#options.memory.run_agent({
-        size: 'middle',
+        size: 'large',
         uses_memory: true,
+        ...(files && { media: true, pictures: files.pictures }),
         text: filing_instruction(
           note,
           batch,
           projects,
           ready.only_my_taste ? [] : this.#read(read_definitions),
+          files,
         ),
         use: async (name, input) => {
           const result = await this.#options.memory.use_for_learning(name, input);
@@ -706,8 +706,10 @@ export class Learning {
           return result;
         },
       });
-      const decisions = json_answer(answer.text).things;
+      const response = json_answer(answer.text);
+      const decisions = response.things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
+      await files?.finish(response.files, saved, decisions);
       for (const point of batch) {
         const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
         const matches = decisions.filter((one) => is_record(one) && one.thing === n);

@@ -35,7 +35,7 @@ export async function stage_evidence(
   let content = previous?.content ?? '';
   if (content.split('\n---\n')[0]?.match(/^evidence_hash: ['"]?([a-f0-9]+)/m)?.[1] !== digest) {
     const response = await memory.run_agent({
-      size: 'middle',
+      size: 'large',
       uses_memory: false,
       text: framed_question(
         SYNTHESIS,
