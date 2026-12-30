@@ -752,6 +752,7 @@ export type ToolCallStarted = {
 };
 export type ToolCallStatus = 'completed' | 'failed';
 export type TurnEnded = {
+  account_history_refused?: boolean;
   account_limit?: AccountLimit | null;
   ending: ConversationTurnEnding;
   error_summary?: string | null;

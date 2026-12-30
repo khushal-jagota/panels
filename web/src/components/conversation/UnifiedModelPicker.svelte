@@ -156,7 +156,7 @@
     feedback = null;
     showing = "models";
     pendingModel = null;
-    if (view.backendLocked && key !== activeBackendKey) {
+    if (view.backendLocked && key !== activeBackendKey && view.backends.find(row => row.key === key)?.program === view.program) {
       const next = view.backends.find(row => row.key === key);
       if (view.canSwitchAccount && next?.program === view.program) {
         onChooseBackend(key);

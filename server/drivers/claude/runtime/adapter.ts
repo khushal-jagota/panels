@@ -90,7 +90,6 @@ import {
   display_text,
   error_text,
   normalized_failure_summary,
-  account_history_refusal,
 } from '../../../conversation/backends/failure_summary.ts';
 
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
@@ -814,6 +813,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
         new B.TurnEnded({
           ending,
           error_summary,
+          account_history_refused: turn.history_refused,
           standard_error_tail:
             ending === ConversationTurnEnding.failed ? this.standard_error_tail() : null,
           child_disposition: this.wire_broken ? 'broken' : 'reusable',
@@ -1085,7 +1085,23 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       await this.end_turn(turn, ConversationTurnEnding.interrupted, null);
     } else if (message.is_error) {
       turn.sign_in_refused = message.api_error_status === 401;
-      await this.end_turn(turn, ConversationTurnEnding.failed, this.result_error_summary(message));
+      turn.history_refused =
+        !!this.resolved_start.previous_account_id &&
+        this.last_ended_turn === null &&
+        !turn.rate_limited &&
+        !turn.model_not_found &&
+        !turn.sign_in_refused &&
+        (message.api_error_status === 403 ||
+          /(?:another|different) organi[sz]ation|invalid .?signature.? in .?thinking/i.test(
+            display_text(message.result ?? message.errors ?? ''),
+          ));
+      await this.end_turn(
+        turn,
+        ConversationTurnEnding.failed,
+        turn.history_refused
+          ? 'The chosen account refused the saved history.'
+          : this.result_error_summary(message),
+      );
     } else {
       await this.events.flush_replies(turn);
       await this.end_turn(turn, ConversationTurnEnding.completed, null);
@@ -1102,14 +1118,6 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   }
   private result_error_summary(message: Record<string, unknown>): string {
     const status = typeof message.api_error_status === 'number' ? message.api_error_status : null;
-    if (
-      this.resolved_start.previous_account_id &&
-      (status === 403 ||
-        /(?:another|different) organi[sz]ation|invalid .?signature.? in .?thinking/i.test(
-          display_text(message.result ?? message.errors ?? ''),
-        ))
-    )
-      return account_history_refusal();
     if (status === 401)
       return this.launch.home_sign_in === undefined
         ? normalized_failure_summary(null, status)

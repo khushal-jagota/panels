@@ -19,7 +19,11 @@ import type { DriverRegistry } from '../../drivers/core/registry.ts';
 import type { ConversationLiveTailFrame, StepDecision } from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
 import type { ConversationMessageFiles } from '../message_files.ts';
-import type { ConversationRecordStore, StoredConversationEvent } from '../record/contracts.ts';
+import type {
+  ConversationRecordStore,
+  StoredConversationEvent,
+  DeliveredPromptOptions,
+} from '../record/contracts.ts';
 import type { Deferred } from '../../core/deferred.ts';
 import type { SelectionChange } from '../logic/run_choice.ts';
 import type { BroughtPages, Talk } from '../../memory/contracts.ts';
@@ -62,6 +66,9 @@ export interface Message {
   readonly step_decisions?: readonly StepDecision[];
 }
 export interface ReservedTurn {
+  handover?: string;
+  // A new program can report its session before its start succeeds.
+  new_session?: DeliveredPromptOptions['new_session'];
   readonly token: TurnToken;
   readonly resolved: Deferred<void>;
   readonly automatic_compaction: boolean;

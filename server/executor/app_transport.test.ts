@@ -1,3 +1,4 @@
+import { createConversationRoutes } from '../conversation/routes.ts';
 import { add_account } from '../agent_accounts/index.ts';
 import { machine_event_routes } from '../environments/vps_metrics/routes.ts';
 import { failure_sources } from '../environments/vps_metrics/data/failure_sources.ts';
@@ -783,6 +784,13 @@ test('machine code on the home account reaches executor routes, and only those, 
     areas: [
       { prefix: '', routes: previews.routes },
       { prefix: '/api', routes: messages },
+      {
+        prefix: '/api/conversation',
+        routes: createConversationRoutes({
+          record: { store: attachment_core.options.store, database },
+          core: attachment_core,
+        } as never),
+      },
       { prefix: '', routes: files },
     ],
   });
