@@ -12,7 +12,8 @@ import type { UpdateProjectBody } from '../projects/contracts.ts';
 import { updateProject } from '../projects/data/index.ts';
 import { insert_cloud_computer } from '../cloud/data.ts';
 import { supervisor_agent_key } from '../managers/supervisors.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { record_ticket_integrity } from '../tickets/core/integrity.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { delete_account } from '../connections/accounts/data.ts';
 import { HomeGitHubAccess } from './access.ts';
 import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
@@ -388,3 +389,35 @@ async function two_accounts_in_one_ticket(): Promise<void> {
   db.write((tx) => tx.run("UPDATE connection_accounts SET state='active'"));
   expect(blocker()).toBeNull();
 }
+
+test('the GitHub copy preserves the workflow decision for Workers with integrity errors', () => {
+  const db = fixture();
+  const open = create_ticket(db).id;
+  const empty = create_ticket(db).id;
+  const retired = create_ticket(db).id;
+  const done = create_ticket(db).id;
+  db.write((tx) => {
+    tx.run("UPDATE tickets SET stage='done',workflow_json='{}' WHERE id=?", [empty]);
+    tx.run("UPDATE tickets SET stage='retired',workflow_json=? WHERE id=?", [
+      JSON.stringify({ stages: [{ id: 'retired', is_terminal: true }] }),
+      retired,
+    ]);
+    tx.run(
+      "UPDATE tickets SET stage='done',stage_reviewers='{}',ceiling='done',done_at=NULL WHERE id=?",
+      [done],
+    );
+  });
+  const original = () => db.read((sql) => data.facts_for_machine(sql, HOME_MACHINE_ID));
+  const audited = () => db.read((sql) => data.facts_after_ticket_audit(sql, HOME_MACHINE_ID));
+  const before = original();
+  expect(Object.keys(before.tickets)).toEqual([empty, open].sort());
+  const issues = db.write((tx) => record_ticket_integrity(tx, 1));
+  expect(issues.map((issue) => issue.detail.ticket_id).sort()).toEqual([empty, retired].sort());
+  expect(Object.keys(audited().tickets)).toEqual(Object.keys(before.tickets));
+  db.write((tx) => tx.run("UPDATE tickets SET workflow_json='{' WHERE id=?", [retired]));
+  expect(original).toThrow(/malformed JSON/);
+  expect(audited).toThrow(/malformed JSON/);
+  expect(
+    db.read((sql) => data.facts_after_ticket_audit(sql, ORIGINAL_MAC_MACHINE_ID)).tickets,
+  ).toEqual({});
+});

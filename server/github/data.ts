@@ -171,3 +171,23 @@ export const facts_for_machine = (sql: ReadSql, machine_id: string): ProjectFact
       owner.kind === 'ticket' ? [owner.id] : [],
     ),
   );
+
+/** The startup audit and subsequent validated writes guarantee that only done is terminal. */
+export function facts_after_ticket_audit(sql: ReadSql, machine_id: string): ProjectFacts {
+  // The list index can skip finished Workers before SQLite opens their long rows for the machine ID.
+  const tickets = sql.all<{ id: string }>(
+    `SELECT id FROM tickets INDEXED BY idx_tickets_list
+     WHERE (stage!='done' OR integrity_error_reason IS NOT NULL) AND machine_id=? AND
+       CASE WHEN integrity_error_reason IS NULL THEN 1
+       ELSE NOT EXISTS (
+         SELECT 1 FROM json_each(workflow_json,'$.stages') s
+         WHERE json_extract(s.value,'$.id')=stage AND json_extract(s.value,'$.is_terminal')
+       ) END
+     ORDER BY id`,
+    [machine_id],
+  );
+  return read_project_facts(
+    sql,
+    tickets.map(({ id }) => id),
+  );
+}
