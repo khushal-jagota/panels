@@ -9,7 +9,7 @@ export interface Picture {
 }
 /** All that an agent can do that works in the memory. It has no shell, no file and no network. */
 export interface MemoryTools {
-  readonly picture?: () => Picture;
+  readonly picture?: (number: number) => Picture | undefined;
   commands(): Promise<readonly MemoryCommandDescription[]>;
   use(name: string, input: unknown): Promise<MemoryCommandAnswer>;
   /** The skills of GBrain, word for word. Null in a package without them. */
@@ -99,16 +99,24 @@ export async function answer_tools(tools: MemoryTools, request: ToolRequest): Pr
             ...TOOLS,
             {
               name: 'view_picture',
-              description: 'Read the one picture attached to this question.',
-              inputSchema: { type: 'object', properties: {} },
+              description: 'Open a picture by number, starting at 1.',
+              inputSchema: {
+                type: 'object',
+                properties: { number: { type: 'integer', minimum: 1 } },
+                required: ['number'],
+              },
             },
           ]
         : TOOLS,
     });
   if (method !== 'tools/call')
     return { jsonrpc: '2.0', id, error: { code: -32601, message: 'There is no such method' } };
-  if (params?.name === 'view_picture' && tools.picture)
-    return result({ content: [{ type: 'image', ...tools.picture() }] });
+  if (params?.name === 'view_picture' && tools.picture) {
+    const picture = tools.picture(Number(params.arguments?.number));
+    return picture
+      ? result({ content: [{ type: 'image', ...picture }] })
+      : result({ isError: true, content: [{ type: 'text', text: 'Unknown picture number' }] });
+  }
   let answer: MemoryCommandAnswer;
   try {
     const input = JSON.stringify(params?.arguments ?? {}).replaceAll('@\u2060', '@');

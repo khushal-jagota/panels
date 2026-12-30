@@ -32,14 +32,15 @@ export class MemoryAnswers {
   readonly #ask: (question: Omit<AgentQuestion, 'folder'>) => Promise<AgentAnswer>;
   readonly #tools: MemoryTools;
   readonly #sessions = new Map<string, MemoryTools>();
-  session(use: MemoryTools['use'], allowed?: readonly string[], picture?: Picture) {
+  session(use: MemoryTools['use'], allowed?: readonly string[], pictures?: readonly Picture[]) {
     const pass = randomUUID();
-    let viewed = false;
+    const viewed = new Set<number>();
     this.#sessions.set(pass, {
       ...this.#tools,
-      ...(picture && {
-        picture: () => {
-          viewed = true;
+      ...(pictures?.length && {
+        picture: (number: number) => {
+          const picture = pictures[number - 1];
+          if (picture) viewed.add(number);
           return picture;
         },
       }),
@@ -49,7 +50,11 @@ export class MemoryAnswers {
         return allowed ? all.filter(({ name }) => allowed.includes(name)) : all;
       },
     });
-    return { pass, viewed: () => viewed, close: () => this.#sessions.delete(pass) };
+    return {
+      pass,
+      viewed: () => viewed.size === pictures?.length,
+      close: () => this.#sessions.delete(pass),
+    };
   }
   readonly #stopping = new AbortController();
   readonly #server: Server;

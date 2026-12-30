@@ -46,7 +46,7 @@ export interface AgentWork {
   readonly uses_memory: boolean;
   readonly use?: MemoryTools['use'];
   readonly commands?: readonly string[];
-  readonly picture?: Picture;
+  readonly pictures?: readonly Picture[];
   readonly media?: true;
   readonly signal: AbortSignal;
 }
@@ -183,14 +183,15 @@ export class MemoryAgents {
     const session = answers.session(
       work.use ?? this.#options.tools.use,
       work.commands,
-      work.picture,
+      work.pictures,
     );
     try {
       const answer = await ask_agent(host, found.option.backend_key, {
         ...question,
         tools: { address: answers.tools_address, pass: session.pass },
       });
-      if (work.picture && !session.viewed()) throw new Error('The model did not open the picture.');
+      if (work.pictures && !session.viewed())
+        throw new Error('The model did not open the picture.');
       return answer;
     } finally {
       session.close();

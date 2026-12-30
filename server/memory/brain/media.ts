@@ -56,6 +56,7 @@ export async function read_media(
       // A scan can have selectable page numbers or a footer.
       if (pages.at(-1) === '') pages.pop();
       for (const index of pages.keys()) {
+        if (pages[index]!.replace(/\s/g, '').length >= 40) continue;
         const n = String(index + 1);
         await run([
           'pdftoppm',

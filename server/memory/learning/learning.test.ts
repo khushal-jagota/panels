@@ -10,7 +10,7 @@ import {
 } from './testing/past.ts';
 import { hidden, visible } from './testing/remembered_text.ts';
 import { clean_text, clean_write } from '../secrets.ts';
-import { readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { basename, join, dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { OWNER, type Principal } from '../../core/contracts.ts';
@@ -167,6 +167,10 @@ function learning_with(
             input.summary +
             '\n',
         );
+      if (name === 'edit_page') {
+        const [edit] = input.edits as unknown as [{ old_text: string; new_text: string }];
+        pages.set(input.slug!, page(input.slug!)!.replace(edit.old_text, edit.new_text));
+      }
       if (name === 'put_page') origins.set(input.slug!, input.content_origin!);
       if (name === 'put_page') pages.set(input.slug!, input.content!);
       if (name === 'restore_page') pages.set(input.slug!, gone!);
@@ -1610,11 +1614,42 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
 // Risk: a message photo disappears with the work or an Office password survives in the original.
 async function media_after_cleanup() {
-  const { database, work_after, pages, origins, learning } = learning_with(({ text, picture }) => {
-    if (picture) return 'Slideshow ad with a ' + Buffer.from(picture.data, 'base64').toString();
-    if (text.includes('media-ingest')) return 'Rain forecast';
-    return READING;
-  });
+  let batches = 0;
+  const { database, work_after, pages, origins, learning } = learning_with(
+    async ({ text, pictures, media, use }) => {
+      if (!media) return READING;
+      batches++;
+      const { items, note } = JSON.parse(
+        text.split('\n').find((line) => line.startsWith('{"work":'))!,
+      ) as {
+        items: { thing: number; marker: string; document: string; pictures: number[] }[];
+        note: string;
+      };
+      const things = [];
+      for (const item of items) {
+        const slug = 'projects/weather-' + item.thing;
+        const words = item.pictures
+          .map((n) => Buffer.from(pictures![n - 1]!.data, 'base64').toString())
+          .join(' ');
+        const description = 'Rain forecast ' + words;
+        const entities = ['people/lee-' + item.thing];
+        await use!('put_page', { slug: entities[0], content: '[[' + slug + ']]' });
+        await use!('put_page', {
+          slug,
+          content_origin: 'tool_output',
+          content: [
+            description,
+            item.document,
+            '[[' + note + ']]',
+            '[[' + entities[0] + ']]',
+            item.marker,
+          ].join('\n'),
+        });
+        things.push({ thing: item.thing, slug, description, words, entities, secret: false });
+      }
+      return { things };
+    },
+  );
   const db = fixture_path(database),
     folder = new MemoryFolder(db);
   folder.make();
@@ -1624,7 +1659,9 @@ async function media_after_cleanup() {
       talk: [{ by: 'user', text: 'Keep the rain.', image: 'f_picture' }],
       proposals: {
         what_changes:
-          '<img src="data:image/png;base64,' + Buffer.from('yellow sun').toString('base64') + '">',
+          '<img src="data:image/png;base64,' +
+          Buffer.from('yellow sun').toString('base64') +
+          '">\n\n[notes](artifacts/notes.docx) [forecast](artifacts/forecast.pdf)',
       },
     }),
   );
@@ -1636,11 +1673,13 @@ async function media_after_cleanup() {
   mkdirSync(photos, { recursive: true });
   mkdirSync(artifacts, { recursive: true });
   writeFileSync(join(photos, 'f_picture'), 'blue umbrella');
+  writeFileSync(join(artifacts, 'unshared.png'), 'ignore');
   writeFileSync(join(artifacts, 'notes.docx'), 'password: Garden1234');
   writeFileSync(join(artifacts, 'forecast.pdf'), 'The weather on Tuesday');
   await work_after();
   await learning.drain();
-  const entries = [...pages].filter(([slug]) => slug.startsWith('media/'));
+  expect(batches).toBe(1);
+  const entries = [...pages].filter(([slug]) => slug.startsWith('projects/weather-'));
   expect(entries).toHaveLength(4);
   expect(entries.some(([, p]) => p.includes('yellow sun'))).toBe(true);
   const [slug, photo] = entries.find(([, page]) => page.includes('blue umbrella'))!;
@@ -1651,12 +1690,11 @@ async function media_after_cleanup() {
   expect(entries.some(([, p]) => p.includes('The weather on Tuesday'))).toBe(true);
   const [hidden_slug, hidden_page] = entries.find(([, p]) => p.includes('withheld'))!;
   expect(hidden_page).not.toContain('Garden1234');
-  expect(() =>
-    readFileSync(join(folder.files, hidden_slug, basename(hidden_slug) + '.docx')),
-  ).toThrow();
+  expect(hidden_page).not.toContain('/files/memory/');
+  expect(() => readdirSync(join(folder.files, hidden_slug))).toThrow();
   rmSync(photos, { recursive: true });
   rmSync(artifacts, { recursive: true });
-  expect(readFileSync(join(folder.files, slug, basename(slug) + '.png'), 'utf8')).toBe(
-    'blue umbrella',
-  );
+  expect(
+    readFileSync(join(folder.files, photo.split('/files/memory/')[1]!.split(')')[0]!), 'utf8'),
+  ).toBe('blue umbrella');
 }

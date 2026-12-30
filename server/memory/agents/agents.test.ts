@@ -224,7 +224,7 @@ test('an agent that works in the memory has only the commands and the skills', a
         text: 'File it.',
         uses_memory: true,
         commands: ['search'],
-        picture: { mimeType: 'image/png', data: 'YWJj' },
+        pictures: [{ mimeType: 'image/png', data: 'YWJj' }],
         signal: AbortSignal.timeout(5000),
       },
     );
@@ -260,7 +260,7 @@ test('an agent that works in the memory has only the commands and the skills', a
       return response.ok ? (await response.json()).result : response.status;
     };
     const ok = (text: string) => ({ isError: false, content: [{ type: 'text', text }] });
-    expect(await call('view_picture', {})).toEqual({
+    expect(await call('view_picture', { number: 1 })).toEqual({
       content: [{ type: 'image', mimeType: 'image/png', data: 'YWJj' }],
     });
     expect(await call('use_command', { name: 'search', input: {} })).toEqual(ok('search was used'));

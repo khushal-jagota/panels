@@ -209,14 +209,14 @@ export function create_memory_routes({
 
 export function memory_files(memory: MemoryService): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
-    app.get<{ Params: { name: string } }>('/files/memory/:name', async (request, reply) => {
-      const { name } = request.params;
+    app.get<{ Params: { '*': string } }>('/files/memory/*', async (request, reply) => {
+      const name = request.params['*'];
       const path = await memory.original(services.identity(request).principal, name);
       const part = requested_part(request);
       if (part !== undefined) return file_part(path, part);
       reply
         .header('cache-control', 'private, no-store')
-        .header('content-disposition', 'attachment; filename="' + name + '"');
+        .header('content-disposition', 'attachment; filename="' + name.split('/').at(-1) + '"');
       await sendFile(request, reply, path, { mime: 'application/octet-stream' });
       return reply;
     });

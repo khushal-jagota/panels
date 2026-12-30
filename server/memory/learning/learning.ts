@@ -396,7 +396,7 @@ export class Learning {
       if (!sql.get('SELECT 1 FROM ' + table + ' WHERE id=?', [subject_id])) return null;
       return kind === 'ticket'
         ? read_ticket_work(sql, subject_id, time_zone, media.messages, media.inline)
-        : read_day_work(sql, subject_id, moment, time_zone, media.messages);
+        : read_day_work(sql, subject_id, moment, time_zone, media.messages, media.inline);
     });
     if (!source) return null;
     const files = source.proposals.map((p) =>
@@ -418,17 +418,18 @@ export class Learning {
     const { source, media } = input;
     const { db_path, memory } = this.#options;
     await media.collect(
+      this.#options.database,
       db_path,
       source,
       owner.kind === 'day' ? day_bounds(owner.moment, time_zone).from : 0,
     );
     await media.file(db_path, memory, source, owner.note);
   }
-  /** The models read the work. Without a word of the User there is no note. */
+  /** A finished document is a source even when the User said nothing. */
   async read_note(work: QueuedWork, time_zone: string) {
     if (work.state !== 'read' || (work.kind !== 'ticket' && work.kind !== 'day'))
       throw new Error('Expected unread work');
-    const { kind, subject_id,moment } = work;
+    const { kind, subject_id, moment } = work;
     const input = this.#inputs(work, time_zone);
     if (!input) return { work, points: [], note: null };
     const { source, files: proposal_files, media } = input;
@@ -483,11 +484,7 @@ export class Learning {
 
     const slug =
       work.note ?? note ?? `sources/notes/${found.date}-${subject_id.replaceAll('_', '-')}`;
-    if (
-      media.items.length ||
-      media.messages.length ||
-      media.has_artifacts(this.#options.db_path, source)
-    )
+    if (media.items.length || media.messages.length || media.links.size)
       this.#queue.add({ kind: 'media', subject_id, moment: work.moment }, this.#now);
     if (!result) return { work, note, delays, points: [] };
     const { page, own_words } = note_page(

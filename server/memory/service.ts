@@ -418,12 +418,15 @@ export class MemoryService {
     return this.#options.brain.store_media(path, slug);
   }
   async original(caller: Principal, name: string) {
-    const id = /^([0-9a-f]{64})\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx)$/.exec(name)?.[1];
+    const id =
+      /^((?:[\p{L}\p{N}_-]+\/)*[\p{L}\p{N}_-]+)\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|pdf|docx|xlsx|pptx)$/u.exec(
+        name,
+      )?.[1];
     if (id) {
-      const slug = 'media/' + id;
+      const slug = id;
       const page = await this.use(caller, 'get_page', { source_id: 'default', slug });
       if (!page.is_error && JSON.parse(page.text).slug === slug) {
-        const path = join(this.#options.folder.files, slug, name);
+        const path = join(this.#options.folder.files, name);
         if (existsSync(path)) return path;
       }
     }

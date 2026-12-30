@@ -306,7 +306,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       mkdirSync(root, { recursive: true });
       writeFileSync(join(root, id + '.png'), 'red umbrella');
       const file = await app.inject({
-        url: '/files/memory/' + id + '.png?panels_file_part=0',
+        url: '/files/memory/media/' + id + '/' + id + '.png?panels_file_part=0',
         headers: workerHeaders,
       });
       if (letter === 'a') {

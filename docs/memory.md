@@ -8,7 +8,7 @@ It learns from finished work. The next Workers get better guidance from it, and 
 
 ## How it learns
 
-Panels replaces recognized secrets with `[secret removed]` in its copy of conversations, finished work, guidance edits and proposal text. It does this before a model reads the work. Pasted passages and quotations use the same copy. The original in memory also uses that copy. The memory keeps text from proposal files. It leaves out pictures and card previews because it cannot filter their contents.
+Panels replaces recognized secrets with `[secret removed]` in its copy of conversations, finished work, guidance edits and proposal text. It does this before a model reads the work. Pasted passages and quotations use the same copy. The original in memory also uses that copy. The memory keeps text from proposal files. It processes shared pictures separately.
 
 Agent and learning writes use the same local rules. GBrain also screens remote page writes with `secrets.on_write` set to `redact`. If an upload needs a change, the agent must remove the secret and start the upload again so that the checksums match.
 
@@ -210,9 +210,9 @@ GBrain Helper must carry our signature, because macOS ties the access to it. [Ta
 
 ## Pictures and documents
 
-After a Worker finishes or a Manager’s day ends, the memory reads attached PNG, JPEG, GIF, WebP, PDF, DOCX, PPTX and XLSX files. It also reads the Worker’s artifacts, saved proposal files and embedded pictures. A failed conversion retries separately from the work note. Identical bytes in the same work have one page.
+After a Worker finishes or a Manager’s day ends, the memory reads attached PNG, JPEG, GIF, WebP, PDF, DOCX, PPTX and XLSX files. It reads files sent by the User, attachments to messages to the User, and files shown or linked in proposals and messages to the User. It skips unshared artifacts. A failed conversion retries separately from the work note. Identical bytes in the same work have one page.
 
-The selected agent reads GBrain’s `media-ingest` skill and opens the supplied picture with `view_picture`. It has no write commands. GBrain converts Office documents with `capture --file` in a temporary offline brain. PDF reading needs Poppler’s `pdftotext` and `pdftoppm` on the home. The agent reads every PDF page and supported pictures inside Office files, even when the document also holds text.
+The selected agent reads GBrain’s `media-ingest` skill and opens the supplied picture with `view_picture`. It uses the same commands as the note filer. It groups pictures from one piece of work, files by subject and links people and companies in both directions. GBrain converts Office documents with `capture --file` in a temporary offline brain. PDF reading needs Poppler’s `pdftotext` and `pdftoppm` on the home. The agent reads the extracted text, PDF pages with fewer than 40 nonspace characters and supported pictures inside Office files.
 
 Search finds the description, visible words, document text and a link to the work note when one exists. GBrain treats the media page as outside material. If the secret check finds a key or password, the page says why the original is missing. A secret that the reader misses can remain visible. Anyone who can read the page can open its original with `panels file get` and the page’s link.
 

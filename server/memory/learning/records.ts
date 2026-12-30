@@ -84,6 +84,7 @@ function conversation_lines(
   from = 0,
   until = Number.MAX_SAFE_INTEGER,
   attachments?: Attachment[],
+  shared?: (text: string, at: number) => void,
 ): TalkLine[] {
   const rows = sql.all<EventRow>(
     `SELECT kind,payload,created_at FROM conversation_events
@@ -101,7 +102,8 @@ function conversation_lines(
       attachments &&
       'content' in event &&
       Array.isArray(event.content) &&
-      !(event.kind === 'prompt' && event.system_generated)
+      (event.kind === 'message_to_owner' ||
+        (event.kind === 'prompt' && !event.system_generated && speaker(event.sender) === 'user'))
     ) {
       for (const piece of event.content as MessageContent)
         if (!(piece instanceof MessageText))
@@ -112,6 +114,7 @@ function conversation_lines(
             at,
           });
     }
+    if (event.kind === 'message_to_owner') shared?.(message_content_text(event.content), at);
     switch (event.kind) {
       case 'prompt': {
         // A step text repeats a decision, and the record of the decision has it.
@@ -346,7 +349,7 @@ export function read_ticket_work(
       filed_lines(sql, ticket).map((line) => ({ ...line, text: proposal_text(line.text) })),
     ),
     ...conversations.flatMap(({ conversation_id }) =>
-      conversation_lines(sql, conversation_id, 'worker', 0, undefined, attachments),
+      conversation_lines(sql, conversation_id, 'worker', 0, undefined, attachments, inline),
     ),
     ...clean_record(decision_lines(sql, ticket)),
   ].sort((a, b) => a.at - b.at);
@@ -394,7 +397,7 @@ export function read_ticket_work(
     troubles: conversations.flatMap(({ conversation_id }) => troubles(sql, conversation_id)),
   };
 }
-const supervisor = (id: string) =>
+export const supervisor = (id: string) =>
   id === CHIEF_ID ? ({ kind: 'chief', id: 'chief' } as const) : ({ kind: 'manager', id } as const);
 /** The conversation of the supervisor shows each Ticket that it made. */
 function brief_writer(sql: ReadSql, ticket: Ticket): string {
@@ -474,7 +477,7 @@ const has_words_or_files = (
   const attachments: Attachment[] = [];
   return (
     conversation_lines(sql, conversation_id, own, from, until, attachments).some(
-      ({ by, text }) => by === 'user' && text.trim(),
+      ({ by, text, about }) => (by === 'user' || about === 'message to the User') && text.trim(),
     ) || attachments.length > 0
   );
 };
@@ -484,6 +487,7 @@ export function read_day_work(
   date: string,
   time_zone: string,
   attachments?: Attachment[],
+  inline?: (text: string) => void,
 ): Work {
   const { from, until } = day_bounds(date, time_zone);
   const own: Speaker = manager_id === CHIEF_ID ? 'boss' : 'manager';
@@ -491,7 +495,17 @@ export function read_day_work(
   // A message in the morning can answer a text of the day before.
   const talk = conversations
     .flatMap((conversation_id) =>
-      conversation_lines(sql, conversation_id, own, from - EARLIER_SECONDS, until, attachments),
+      conversation_lines(
+        sql,
+        conversation_id,
+        own,
+        from - EARLIER_SECONDS,
+        until,
+        attachments,
+        (text, at) => {
+          if (at >= from) inline?.(text);
+        },
+      ),
     )
     .sort((a, b) => a.at - b.at);
   const is_today = ({ at }: { readonly at: number }) => at >= from;
