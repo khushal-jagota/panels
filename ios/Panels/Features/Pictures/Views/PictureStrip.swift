@@ -191,9 +191,6 @@ private struct PictureComparison: View {
             .modifier(ReviewStrip(always: true))
             .gesture(ComparisonPan { position in move(position / w) })
             .onTapGesture { point in set.open(point.x < x ? before : after) }
-            .focusable()
-            .onKeyPress(.leftArrow) { move(fraction - 0.05); return .handled }
-            .onKeyPress(.rightArrow) { move(fraction + 0.05); return .handled }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Before and after")
             .accessibilityValue("\(Int((fraction * 100).rounded())) percent before")
