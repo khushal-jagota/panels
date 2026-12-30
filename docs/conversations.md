@@ -430,7 +430,7 @@ The collapsed phone dock requests status only. The full conversation acquires tr
 | Permission for a service or a command | Needs your permission, or the outcome | The request and the answers |
 | Changed permission of a service | What changed | The details and Undo |
 | Filed or decided proposal | Proposed, Approved or Sent back, the Ticket | The saved proposal. Without proposal text, open the Ticket directly. |
-| Created Manager | Manager created, or Manager deleted, and its title | One press opens the Manager. A rename updates the title. Deletion leaves the original title without a link. Older iPhone apps show only the original title. |
+| Created Manager | Manager created, or Manager deleted, and its title | One press opens the Manager. A rename updates the title. Deletion leaves the original title without a link. Web and Mac screens request the link with `manager_links=true` on history and live reads. Earlier screens get a plain message with the original title. Earlier iPhone apps show the original title from the same row as newer apps. |
 | Created Ticket | Task created, or Task deleted, its title | Open the Ticket directly. A deleted Ticket opens nothing. |
 | Package | Package, its title | The package card |
 | Model change, notice, compaction, start of a turn | What happened | The words whole |
