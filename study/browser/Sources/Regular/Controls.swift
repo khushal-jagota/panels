@@ -49,14 +49,15 @@ struct UIContentUnavailableConfiguration {
     let secondaryTextProperties = Properties(color: UIColor(.secondary), font: .systemFont(ofSize: 15, weight: .regular))
 }
 struct RegularStaffSelectableText: View {
-    init(_ text: AttributedString, font:UIFont,color:UIColor,lineSpacing:CGFloat=0,lineLimit:Int?=nil){self.text=text;self.font=font;self.color=color;self.lineLimit=lineLimit}
+    let lineSpacing:CGFloat
+    init(_ text: AttributedString, font:UIFont,color:UIColor,lineSpacing:CGFloat=0,lineLimit:Int?=nil){self.text=text;self.font=font;self.color=color;self.lineLimit=lineLimit;self.lineSpacing=lineSpacing}
     let text: AttributedString, font: UIFont, color: UIColor, lineLimit: Int?
     init(_ text: String, font: UIFont, color: UIColor, lineSpacing: CGFloat = 0, lineLimit: Int? = nil, tracking: CGFloat = 0) {
-        self.text = AttributedString(text); self.font = font; self.color = color; self.lineLimit = lineLimit
+        self.text = AttributedString(text); self.font = font; self.color = color; self.lineLimit = lineLimit; self.lineSpacing=lineSpacing
     }
     var body: some View {
         Text(text).font(.system(size: font.pointSize, weight: font.weight)).foregroundStyle(color.value)
-            .lineLimit(lineLimit).textSelection(.enabled)
+            .lineLimit(lineLimit).lineSpacing(lineSpacing).textSelection(.enabled)
     }
 }
 extension View {

@@ -45,6 +45,9 @@ function sealed(html){
 
 // Original 24-unit paths for symbol names absent from the bundled Lucide map.
 const symbols={
+ 'arrow.left.arrow.right':'M21 7H3m6-5L3 7l6 5M3 17h18m-6-5 6 5-6 5',
+ 'arrow.triangle.branch':'M5 22V3m-4 5 4-5 4 5M5 17Q18 17 18 5m-4 4 4-5 4 5',
+ 'checkmark.shield':'M12 2 3 6v6q0 7 9 10 9-3 9-10V6zM7 12l4 4 6-8',
  'circle.lefthalf.filled':'M12 2a10 10 0 1 1 0 20a10 10 0 0 1 0-20 M12 2v20a10 10 0 0 1 0-20',
  'square.3.layers.3d':'M2 7l10-6 10 6-10 6zM6 10l-4 3 10 6 10-6-4-3M5 16l-3 2 10 5 10-5-3-2',
  questionmark:'M6 8a6 6 0 1 1 9 5.2Q12 15 12 17M12 21v.2',nosign:'M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M5 5l14 14',
@@ -73,9 +76,29 @@ header.querySelector('button').onclick=()=>{
   else history.back()
 }
 document.body.append(header)
+// Apple HIG, standard Large. SwiftUIWeb flattens dynamic font styles
+// to point sizes. Use the leading for each size. UITextView's natural
+// line height is shorter. Its paragraph spacing goes between lines only.
+const leading={11:13,12:16,13:18,15:20,16:21,17:22,20:25,22:28,28:34,34:41}
+const natural={11:13,12:14,13:16,15:18,16:20,17:21,18:22,20:24,22:27,28:34,34:41}
+function typography(nav){
+ for(const el of nav.querySelectorAll('[data-layout-leaf=text]')){
+   const size=parseFloat(el.style.fontSize)
+   if(!size)continue
+   const gap=Number(/\+ ([0-9.]+)px/.exec(el.style.lineHeight)?.[1]||0)
+   const native=el.style.userSelect==='text'||!!el.closest('button,.icon-label')
+   const line=(native?natural[size]:leading[size])||Math.ceil(size*1.2)
+   const run=[size,gap,native].join('/')
+   if(el.dataset.metrics===run&&el.style.getPropertyValue('--text-leading'))continue
+   el.dataset.metrics=run
+   el.style.setProperty('--text-leading',(line+gap)+'px')
+   if(gap)el.style.setProperty('--text-trim',(-gap/2)+'px')
+ }
+}
 function refresh(){
   const nav=document.querySelector('#embedded-app-root>main')
   if(!nav)return
+  typography(nav)
   // Swift Charts uses a continuous domain for numeric x values. The
   // endpoints are the centers of the outer bars. Keep the Swift scale and
   // extend its plot from the leading label gutter to the trailing edge.
@@ -133,6 +156,8 @@ function refresh(){
     const rounded=item.querySelector("[data-shape-geometry=css-radius]")
     if(!rounded)continue
     item.style.setProperty("--rounded-corner",rounded.style.borderRadius)
+    const shape=item.querySelector(":scope>.backdrop-layer>.shape-layer")
+    if(shape)shape.style.borderRadius=rounded.style.borderRadius
     for(const shape of item.querySelectorAll("[data-shape-paint]"))shape.style.setProperty("--shape-ink",shape.dataset.shapePaint)
   }
   const sheet=nav.querySelector('.sheet-panel main')
@@ -259,8 +284,11 @@ if(resume){
   }
   requestAnimationFrame(go)
 }
+// Named revisions are immutable. They are published only after the Swift check.
+if(!document.querySelector('meta[name=route]')){
 syncBuild()
 setInterval(syncBuild,300)
+}
 document.addEventListener('click',event=>{
   if(event.target.closest('[aria-label="Open iOS Settings"]')){
     event.preventDefault()
@@ -432,7 +460,7 @@ components.define('ui-collection',()=>({
         if(!instance.live||!list.clientHeight)return
         const sizes=[list.clientWidth,list.clientHeight]
         for(const row of content.querySelectorAll('[data-testid^="collection-item-"]')){
-          sizes.push(+row.dataset.testid.slice(16),row.getBoundingClientRect().height)
+          sizes.push(+row.dataset.testid.slice(16),Math.ceil(row.getBoundingClientRect().height))
         }
         const msg='size,'+sizes.join(',')
         if(last!==msg){last=msg;emit(msg)}
@@ -476,3 +504,7 @@ components.define('ui-collection',()=>({
   update(instance,state){if(instance.state!==state){instance.state=state;instance.sync?.()}},
   dispose(instance){instance.live=false;instance.close?.()}
 }))
+document.addEventListener('click',event=>{
+  const option=event.target.closest('.segment-item')
+  if(option?.textContent.trim()==='Dark')notice('Dark selected. The preview only draws the light theme.')
+})

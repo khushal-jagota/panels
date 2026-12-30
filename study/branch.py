@@ -1,0 +1,129 @@
+"""Build only complete, allowlisted iPhone sources from a local Git revision."""
+import argparse,fcntl,io,json,os,re,secrets,shutil,subprocess,sys,tarfile,time
+from pathlib import Path
+from html import escape
+
+root=Path.cwd()
+site=(root.parent/'build-cache/browser').resolve()
+work=site.parent/'named'
+pages=json.loads(Path('study/pages.json').read_text())
+def git(*args):
+    return subprocess.check_output(['git',*args])
+def resolve(ref):
+    return git('rev-parse','--verify','--end-of-options',ref+'^{commit}').decode().strip()
+def inputs():
+    names=Path('study/files').read_text().splitlines()
+    paths=[os.path.normpath('ios/Panels/Features/'+n) for n in names]
+    return paths+sorted(str(p) for p in Path('ios/LiveActivity').glob('*.swift'))
+def extract(commit,paths,dest):
+    # Only ordinary file contents. Never execute a branch's build scripts or follow links.
+    archive=git('archive','--format=tar',commit,'--',*paths)
+    wanted=set(paths)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        for entry in tar:
+            if not entry.isfile() or entry.name not in wanted:continue
+            f=dest/entry.name
+            f.parent.mkdir(parents=True,exist_ok=True)
+            f.write_bytes(tar.extractfile(entry).read())
+            wanted.remove(entry.name)
+    if wanted:raise ValueError('Missing source files • '+' '.join(sorted(wanted)))
+def build(commit,run,fixture):
+    paths=inputs()
+    missing=set(paths)-set(git('ls-tree','-r','--name-only',commit,'ios').decode().splitlines())
+    if missing:raise ValueError('Missing source files • '+' '.join(sorted(missing)))
+    sources=work/'checkout'
+    extract(commit,paths,sources)
+    # Isolate all mutable outputs from the preview currently open for the User.
+    product=work/'build/browser/Regular'
+    product.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(site/'build/browser/Regular/swift-build.commands',product/'swift-build.commands')
+    if not (work/'dev').exists():(work/'dev').symlink_to(site/'dev',target_is_directory=True)
+    support=work/'fixture'
+    if support.exists():shutil.rmtree(support)
+    shutil.copytree('study/browser',support)
+    from fixtures import prepare
+    prepare(support,fixture)
+    # The shell inherits the caller's toolchain. No branch setting crosses this boundary.
+    for name in ['PHONE_FILES','PHONE_EDITS','PHONE_PRIMARY','PHONE_TRACE']:os.environ.pop(name,None)
+    os.environ.update(PHONE_BUILD=str(work),PHONE_APP=str(sources),PHONE_SUPPORT=str(support))
+    for mode in ('quick-link','quick-check'):
+        start=time.monotonic()
+        log=work/(mode+'.txt')
+        with log.open('wb') as out:
+            result=subprocess.run(['bash','study/build.sh',mode],stdout=out,stderr=subprocess.STDOUT)
+        report[mode]=round(time.monotonic()-start,3)
+        if result.returncode:
+            issues=[re.sub(r'^.*/([^/]+\.swift:\d+:\d+:)',r'\1',line)[:220] for line in log.read_text(errors='replace').splitlines() if 'error:' in line]
+            report['errors']=list(dict.fromkeys(issues))[:15]
+            raise ValueError(report['errors'][0] if issues else 'Build failed at '+mode+'. See the local log.')
+        if mode=='quick-link':
+            for path in paths:
+                if (sources/path).read_bytes()!=(work/'consumer/Sources/Regular'/Path(path).name).read_bytes():
+                    raise ValueError('The staged file differs • '+path)
+    shutil.move(product/'app.wasm',run/'app.wasm')
+    report['bytes']=(run/'app.wasm').stat().st_size
+def publish(run):
+    def group(title,names):
+        if not names:return ''
+        return '<details open><summary>'+title+'</summary><ul>'+''.join('<li>'+escape(x)+'</li>' for x in names)+'</ul></details>'
+    error=report.get('error')
+    label=escape(report['page'])+' · '+report['revision'][:10]
+    message='⚠ Cannot show this revision. '+escape(error) if error else 'The selected sources compiled. A picture does not prove that the changed code ran.'
+    if report['excluded']:message='⚠ '+str(len(report['excluded']))+' changed files outside this build. '+message
+    intro=f'<h1>{label}</h1><p role="status">{message}</p>'
+    intro+=group('Changed files outside the preview',report['excluded'])
+    intro+=group('Compiled changes. Check whether this page uses them.',report['included'])
+    if report['fixture']=='available':intro+='<p>The invented laptop is available.</p>'
+    template=Path('study/assets/preview.html').read_text().replace('<h1>Browser preview</h1>',intro)
+    template=template.replace('src="/"','src="index.html"').replace('Try Settings, send a reply in Review or open Design in Task types.','')
+    if error:
+        template=re.sub('<iframe.*?</iframe>','',template).replace('</style>','aside{display:block!important}body{overflow:auto!important}</style>')
+    elif report['excluded']:
+        template=template.replace('>i</a>','>⚠ '+str(len(report['excluded']))+' files outside preview</a>')
+    (run/'preview.html').write_text(template)
+    (run/'result.json').write_text(json.dumps(report,indent=2))
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('branch')
+    parser.add_argument('page',choices=list(pages))
+    parser.add_argument('--base',help='Compare with this exact revision')
+    parser.add_argument('--fixture',choices=['default','available','accounts','pair'],default='default')
+    args=parser.parse_args()
+    rev=resolve(args.branch)
+    if args.base:ref=resolve(args.base)
+    else:
+        ref=git('merge-base','origin/staging',rev).decode().strip()
+        if ref==rev:ref=resolve(rev+'^1')
+    changed=sorted(filter(None,git('diff','--no-renames','--name-only','-z',ref,rev).decode(errors='replace').split('\0')))
+    wanted=set(inputs())
+    skipped=[f for f in changed if f not in wanted]
+    report.update(revision=rev,base=ref,page=args.page,fixture=args.fixture,excluded=skipped,included=[f for f in changed if f in wanted])
+    print('Revision',rev,'compared with',ref,flush=True)
+    for f in changed:print('OUTSIDE PREVIEW' if f in skipped else 'Selected source. Visibility unverified.',f,flush=True)
+    host=(site/'private-host').read_text().strip()
+    if not re.fullmatch(r'https://[a-zA-Z0-9.-]+:8474',host):raise ValueError('Set the assigned private host first.')
+    work.mkdir(exist_ok=True)
+    lock=(site/'driver.lock').open('a')
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    key=secrets.token_hex(12)
+    run=site/'runs'/key
+    run.mkdir(parents=True)
+    url='/runs/'+key+'/'
+    report['url']=host+url
+    (run/'state-route.json').write_text(json.dumps(pages[args.page]))
+    (run/'status.json').write_text(json.dumps(dict(phase='checked',build=key,error='')))
+    try:
+        build(rev,run,args.fixture)
+        subprocess.run(['node','study/branch.cjs','http://127.0.0.1:48474'+url,str(run)],check=True)
+    except (ValueError,subprocess.CalledProcessError) as e:
+        report['error']=str(e)
+        print('NOT SHOWN',str(e),flush=True)
+        (run/'app.wasm').unlink(missing_ok=True)
+    publish(run)
+    print('Private link',report['url'])
+    if 'error' in report:return 1
+    print('Picture',report['url']+'screen.png')
+    print('Compiled inputs do not guarantee that the changed lines ran.')
+    return 0
+report={}
+if __name__=='__main__':sys.exit(main())

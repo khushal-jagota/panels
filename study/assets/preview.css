@@ -363,7 +363,7 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
 #embedded-app-root .section-row .padding>.presentation-host .lazy-cell>.fixed>span{line-height:21.33px!important;letter-spacing:.04px!important}
 #embedded-app-root .section-row .hstack>.fixed>.push-button>.padding>.backdrop-layer span{letter-spacing:.25px!important}
 #embedded-app-root .section-row .hstack>.flex-spacer+.button-custom>.backdrop-layer span{letter-spacing:.16px!important}
-#embedded-app-root .section-row .push-button>.frame-box>.hstack>.flex-spacer+.symbol-icon[data-symbol="checkmark"] svg{transform:scaleY(1.38);stroke-width:2.55}
+#embedded-app-root .section-row .push-button>.frame-box>.hstack>.flex-spacer+.symbol-icon[data-symbol="checkmark"]:not(.list-view *) svg{transform:scaleY(1.38);stroke-width:2.55}
 #embedded-app-root .section-row .toggle-switch>.vstack>.overlay-layer span{letter-spacing:.24px!important}
 #embedded-app-root .section-row .padding>.presentation-host .lazy-cell>.fixed>span:not(.rich-text-run){letter-spacing:.09px!important}
 @supports not (font: -apple-system-body) {
@@ -431,3 +431,73 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
    must not layer a following control over that content. */
 #embedded-app-root .vstack .presentation-host:has(>.presentation-host+.frame-box>.button-automatic){display:flex!important;flex-direction:column;align-items:flex-start;gap:12px}
 #embedded-app-root .vstack .presentation-host>.presentation-host+.frame-box>.button-automatic{background:none!important;color:var(--tint-color,#007aff)!important;box-shadow:none!important;border:none!important;padding:0!important}
+/* A desktop pointer is still looking at the phone. Keep SwiftUIWeb's
+   transition host and use the cloud preview's duration on both devices. */
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes swu-navigation-pop {from{transform:translateX(0)}to{transform:translateX(100%)}}
+  @keyframes swu-navigation-reveal {from{transform:translateX(-30%)}to{transform:translateX(0)}}
+  @keyframes swu-navigation-push {from{transform:translateX(100%)}to{transform:translateX(0)}}
+  @keyframes swu-navigation-cover {from{transform:translateX(0)}to{transform:translateX(-30%)}}
+  #embedded-app-root .navigation-destination[data-enter-animation=true]:not([data-navigation-inactive=true]) {animation:swu-navigation-push .35s cubic-bezier(.2,.8,.2,1) both}
+  #embedded-app-root .navigation-destination[data-exit-animation=true] {animation:swu-navigation-pop .35s cubic-bezier(.8,0,.8,.2) both}
+  #embedded-app-root [data-navigation-motion=covered] {animation:swu-navigation-cover .35s cubic-bezier(.2,.8,.2,1) both}
+  #embedded-app-root [data-navigation-motion=revealed] {animation:swu-navigation-reveal .35s cubic-bezier(.8,0,.8,.2) both}
+}
+/* Standard text style leading. Keep explicit metrics on existing controls. */
+:where([data-layout-leaf=text][data-metrics]){line-height:var(--text-leading)!important;}
+:where([data-layout-leaf=text][data-metrics^="26/"],[data-layout-leaf=text][data-metrics^="28/"]){letter-spacing:-.033em}
+:where([data-layout-leaf=text][data-metrics^="15/"]){letter-spacing:.014em}
+:where([data-layout-leaf=text][data-metrics^="13/"]){letter-spacing:.02em}
+#embedded-app-root .navigation-link[data-button-style=plain]:not(.list-view *)::after{display:none!important}
+#embedded-app-root .navigation-link[data-button-style=plain]>.frame-box{flex:1}
+#embedded-app-root .scroll-view:has(.picture-view[src^="data:image/png"]):has(.overlay-layer>.backdrop-layer>.geometry-reader){margin-top:-8px!important;padding-top:8px!important}
+#embedded-app-root .overlay-layer:has(>.frame-box>.zstack .picture-view)>.backdrop-layer .symbol-icon[data-symbol=pencil] svg{stroke-width:3px}
+#embedded-app-root .icon-label>.symbol-icon[data-symbol="server.rack"]{width:18px;height:18px;font-size:18px}
+#embedded-app-root .symbol-icon[data-symbol="checkmark"]:not(.list-view *) svg{scale:1.24;stroke-width:2.4}
+#embedded-app-root .symbol-icon[data-symbol="ellipsis"] svg{scale:1.2}
+#embedded-app-root .symbol-icon:is([data-symbol=plus],[data-symbol=mic]) svg{scale:1.18}
+#embedded-app-root .toolbar-item[data-toolbar-placement=top-bar-trailing]:has(.symbol-icon[data-symbol=ellipsis]){min-width:44px!important;justify-content:center}
+#embedded-app-root>main.navigation-stack>.toolbar-item[data-toolbar-placement=top-bar-trailing]:has([data-symbol=ellipsis]) :is(summary,.push-button:has(>.symbol-icon[data-symbol=ellipsis])){width:28px!important;min-width:28px!important;height:36px!important;min-height:36px!important;padding:0!important;margin:4px auto!important;background:none!important;box-shadow:none!important;border:none!important}
+#embedded-app-root .timeline-view .hstack>.frame-box+.hstack>span:only-child{font-size:23px!important;line-height:18px!important;width:12px;text-align:center}
+#embedded-app-root .icon-label:has(>.symbol-icon[data-symbol="server.rack"])>span:not(.symbol-icon){font-size:13px!important;line-height:18px!important;letter-spacing:.36px}
+/* A list behind a transparent bar keeps the full content viewport. */
+#embedded-app-root>main.navigation-stack:has(.navigation-destination:not([data-navigation-inactive=true]) .scroll-view>[data-testid=collection-content]){padding-top:0!important}
+#embedded-app-root .overlay-layer:has(.scroll-view>[data-testid=collection-content])>.backdrop-layer:has(.paint-gradient){display:none!important}
+#embedded-app-root .scroll-view:has(>[data-testid=collection-content]){mask-image:linear-gradient(to bottom,transparent 90px,black 134px)}
+#embedded-app-root .layout-item>.backdrop-layer>svg.shape-layer[data-shape=shape]{overflow:hidden!important;filter:none!important;box-shadow:0 1px 3px #302c241a,0 4px 14px #302c2414}
+#embedded-app-root .layout-item>.backdrop-layer:has([data-shape-geometry=css-radius])>.overlay-layer {border-radius:var(--rounded-corner,inherit)}
+/* Covered screens stay out of flow while the transition host owns them. */
+#embedded-app-root>main>[data-navigation-motion=covered]{position:absolute!important;top:var(--motion-top)!important;left:var(--motion-left)!important;height:var(--motion-height)!important}
+#embedded-app-root .navigation-destination:has(.scroll-view .picture-view[alt^="avatar.png"]){overflow:visible!important}
+#embedded-app-root .push-button:has(>.overlay-layer>.frame-box>.zstack .picture-view){padding:4px!important;margin:-4px!important}
+#embedded-app-root .push-button>.hstack>.frame-box:has(.picture-view)+span{letter-spacing:.31px}
+#embedded-app-root .symbol-icon[data-symbol="server.rack"] svg{transform:scale(.91,.73);stroke-width:2.4}
+#embedded-app-root .symbol-icon[data-symbol=checkmark] svg{transform:scale(.92,1.22)}
+#embedded-app-root [data-testid=conversation-input]>span{line-height:18px!important;transform:translateY(2px)}
+#embedded-app-root [data-testid=conversation-input]>div{top:2px}
+#embedded-app-root .vstack[data-layout-gap="3.0"]>.overlay-layer:empty{display:none!important}
+#embedded-app-root .vstack[data-layout-gap="3.0"]:has(>.overlay-layer:empty){gap:0!important}
+/* The text container carries interline spacing only between successive lines. */
+#embedded-app-root .scroll-view [data-metrics][style*="--text-trim"]:not(.list-view *,[data-testid^="review.message."] *)::before,
+#embedded-app-root .scroll-view [data-metrics][style*="--text-trim"]:not(.list-view *,[data-testid^="review.message."] *)::after{content:"";display:block;height:0;margin-top:var(--text-trim)}
+#embedded-app-root .scroll-view .fixed>[data-metrics="17/5/true"]:not(.rich-text-run){letter-spacing:.11px}
+#embedded-app-root .scroll-view .fixed>.rich-text-run[data-metrics="17/5/true"]{letter-spacing:-.08px}
+#embedded-app-root .scroll-view .vstack>[data-metrics="17/4/true"],#embedded-app-root .scroll-view .frame-box>[data-metrics="17/4/true"]{letter-spacing:.09px}
+/* A disclosure is an accessory and does not inherit the text baseline. */
+#embedded-app-root .timeline-view .hstack>.frame-box+.hstack>span:only-child{min-width:12px!important;font-size:31px!important;letter-spacing:0;transform:translateY(-2px)}
+#embedded-app-root .scroll-view [data-metrics="17/4/true"]{line-height:26px!important}
+#embedded-app-root .scroll-view .hstack>.push-button:has(.picture-view)+span[data-metrics]{line-height:16px!important}
+#embedded-app-root .scroll-view .lazy-cell>.padding>.fixed>[data-metrics="18/0/true"]{line-height:20px!important}
+#embedded-app-root .list-view .section-row>.padding-box>.padding>.vstack>.hstack:has(.overlay-layer)>span[data-metrics^="17/"]{line-height:20px!important}
+#embedded-app-root .list-view .section-row>.padding-box>.padding>.vstack>.hstack:has(.overlay-layer) [data-metrics^="15/"]{line-height:18px!important}
+#embedded-app-root>main.navigation-stack>.toolbar-item:has([data-testid=toolbar-reservation]){display:none!important}
+/* A paragraph fills each line before starting the next. */
+#embedded-app-root .layout-item [data-layout-leaf=text]{text-wrap:wrap!important}
+#embedded-app-root .scroll-view:has(>[data-testid=collection-content]){mask-image:linear-gradient(to bottom,transparent 100px,#0003 116px,black 140px)}
+/* A wrapped line can end with a space. The CSS range excludes it.
+   Reserve one space within the width that Swift proposed for content. */
+#embedded-app-root .layout-item [data-text-fit]{max-width:round(up,var(--sl-text-w) + .27em,1px)!important}
+/* A disclosure accessory uses an open stroke. The input sits on raised paper. */
+#embedded-app-root .timeline-view .hstack>.frame-box+.hstack>span:only-child{color:transparent!important;position:relative;transform:none}
+#embedded-app-root .timeline-view .hstack>.frame-box+.hstack>span:only-child::after{content:"";position:absolute;top:4.5px;left:1px;width:9px;height:9px;box-sizing:border-box;transform:rotate(45deg);border-right:1.75px solid #6a6457;border-top:1.75px solid #6a6457}
+#embedded-app-root [data-testid=conversation-input-box] [data-frame-min-h="48.0"]{background:var(--raised);border-radius:24px}

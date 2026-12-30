@@ -19,8 +19,9 @@ if [[ ${1:-} == quick-check ]]; then exec bash study/quick.sh "$out" "$1"; fi
 mkdir -p "$SWIFTUIWEB_PACKAGE_ROOT"
 rm -rf "$SWIFTUIWEB_PACKAGE_ROOT/Sources"
 cp -R "${PHONE_SUPPORT:-study/browser}"/. "$SWIFTUIWEB_PACKAGE_ROOT/"
-cp ios/LiveActivity/*.swift "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
-cd ios/Panels/Features
+app="${PHONE_APP:-$root}"
+cp "$app"/ios/LiveActivity/*.swift "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
+cd "$app"/ios/Panels/Features
 for src in $(cat "${PHONE_FILES:-$root/study/files}"); do
     if [[ -n "${PHONE_EDITS:-}" && -f "$PHONE_EDITS/${src##*/}" ]]; then src=$PHONE_EDITS/${src##*/}; fi
     cp "$src" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"

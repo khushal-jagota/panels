@@ -23,6 +23,9 @@ struct RegularPreview: BrowserApp {
                     NavigationLink("Sealed page test", value: AppRoute.sealed)
                 }.navigationTitle("Regular Staff")
                     .navigationDestination(for: AppRoute.self) { route in
+                        // A destination owns the lifecycle of its modifiers. A new
+                        // route at the same depth must get a new state scope.
+                        Group {
                         switch route {
                         case .conversation(let owner,let id,let linked): ConversationScreen(owner:owner,conversationID:id,linked:linked)
                         case .file(let file, let owner): ArtifactViewerView(owner:file.owner,path:file.path,title:file.title,dock:.conversation(owner))
@@ -57,6 +60,14 @@ struct RegularPreview: BrowserApp {
                                 Button("Back") {if routes.path.last == route {routes.path.removeLast()}}.accessibilityIdentifier("path-pop")
                             } }
                         default: Unsupported(String(describing: route))
+                        }
+                        }.id(route)
+                        // Reserve the toolbar position during asynchronous loads.
+                        // Adding a leading sibling later remounts the destination.
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Color.clear.frame(width: 0, height: 0).accessibilityIdentifier("toolbar-reservation")
+                            }
                         }
                     }
             }.environment(\.conversationModels, shelf).environment(RowActions()).environment(store).environment(\.openRoute, { route in routes.path.append(route) })

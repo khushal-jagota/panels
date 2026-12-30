@@ -1,18 +1,56 @@
-# SwiftUI study target
+# SwiftUI in a Linux browser
 
-This extracts the Settings list, a loaded Review message and the Task types list from the iPhone app. It uses local fixtures. Nothing connects to a server. It does not build the complete iPhone app.
+Run the commands from the checkout root. The [earlier cloud trial](cloud-trial.md) uses extracted views. The browser build copies every file in `study/files` and both LiveActivity sources in full. Only the generated compiler input changes. The executable starts at `browser/Sources/Regular/Preview.swift`. The app in `ios` does not depend on this study.
 
-Run both scripts at the checkout root. Give the first command an empty output directory outside the sources.
+## Prerequisites
+
+Use the following versions to reproduce this run. Keep dependencies outside version control.
+
+1. Use a private temporary directory in TMPDIR. Make a cache at `$HOME/.cache/phone-m01w7up0`. Use the verified Swift 6.4.3 release for Ubuntu 24.04 in its toolchain directory. Extract the corresponding WebAssembly SDK in its sdks directory. The SDK archive SHA-256 is `5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12`. The host needs libncurses.so.6. For a private install, extract the distribution package to the cache under lib and provide the library to the toolchain linker too.
+2. Check out [SwiftUIWeb](https://github.com/Vitorsilveira31/SwiftUIWeb/tree/bd9bd8287b2597637bb01768f12466cdc3634d6c) at that revision in `.study-tools/swiftuiweb`. Keep the upstream checkout intact. Install @oven/bun-linux-x64 1.5.0, shaka-player 5.3.5 and playwright-core 1.65.1 with npm under `.study-tools`, with install scripts disabled. Make bun available in the cache bin directory. The capture scripts use Playwright Chromium headless shell 1260. Adjust its executable path on a different host. Python 3 and Pillow run the comparisons.
+3. Create the cache bin directory. Run each build or test in sequence. The wrapper runs one limited user service for each command. Stop a watcher before running another build.
 
 ```sh
-python3 study/prepare.py "$output"
-python3 study/count.py "$output" > "$report"
+bash study/limited.sh bash study/lower-host.sh
+bash study/limited.sh bash study/build.sh
+bash study/limited.sh node study/avatars.cjs
+bash study/limited.sh node study/felt.cjs
+bash study/limited.sh python3 study/watch.py --once
 ```
 
-The output is one SwiftUI app target. Give the directory to the preview tool. The second command writes a CSV file. Its source positions apply only to this revision of the views. Check the spans again if the views change.
+The first build runs SwiftUIWeb's lowerer and SwiftPM. The watcher reruns lowering, then reuses SwiftPM's object files and its WebAssembly link command. It replaces the executable atomically. It checks all included Swift bodies against the same snapshot. A failed gate leaves a visible diagnostic. A save during a check waits for that check. The watcher tracks the selected application files and Regular support sources. Repeat the full build after a framework or manifest change.
 
-Each record corresponds to one generated line. Unchanged means that the entire line matches its original location, including indentation. Changed means that the line replaces a specific line of the view. Stand-ins include the menu, routes, fixture data, replacement controls and extra bindings. The count excludes imports, comments, blank lines and lines with only braces. It measures compiled source and does not measure branch coverage.
+## Local use
 
-“Both lists” covers the shared row, link and text helpers. “Shared” covers the shell, theme and routing. Count each group once for a total. To report Settings or Task types on its own, add “Both lists” to that screen and show “Shared” separately.
+The server serves an allowlist of browser assets from the checkout and its sibling build-cache. It listens only on loopback port 48474. Keep it private. Do not serve the checkout or the build directory.
 
-The addresses, tasks, models and messages are invented. The Apple app keeps its original source files.
+```sh
+systemd-run --user --unit=iphone-preview --collect -p MemoryMax=6G --working-directory="$PWD" nice -n 15 /usr/bin/python3 study/serve.py
+bash study/limited.sh python3 study/watch.py
+```
+
+Open the preview.html path on the assigned private host. Changes to the app data stay in the local fixture. No account or real service is required. The browser uses its own text selection and editing. The collection view uses the app's data source callbacks and layout plus a browser scroll area. Check the preview notes before judging native behavior. Stop only the service you started.
+
+## Checks
+
+With the server running and the watcher stopped, use the same wrapper for each command. Run `node study/flows.cjs` for the main routes, `node study/touch.cjs` for touch scrolling, and `node study/stage.cjs` for formatted editing. Run `node study/bench.cjs` in a private session. It changes disposable source copies ten times and restores the baseline. It replaces the measurements in the sibling artifacts directory. The screenshot comparisons require the separate private Simulator captures and JSON. Do not publish those files. Supply fixtures and captures at the same size, date, locale and text scale.
+
+## Open components
+
+SwiftUIWeb uses MPL 2.0. Its source, license and third-party notices are linked in the preview. It includes Lucide and Feather icons under ISC and MIT, and Tailwind under MIT. This study uses the open Swift compiler, Swift standard library and SwiftSyntax under Apache 2.0 with the Swift runtime exception where applicable. Shaka Player and Playwright use Apache 2.0. Bun uses MIT and its bundled components retain their own licenses. Pillow uses the MIT-CMU license. The preview uses system fonts and original paths for additional icons. The Felt artwork and renderer belong to the app. No proprietary preview files, Apple fonts or symbol files are in the study.
+
+## One command for a named page
+
+After the initial build, start the private server as above. Write the assigned private HTTPS origin, with its port and without a trailing slash, to `../build-cache/browser/private-host`. Use a trusted local branch or a fetched ref in this project. The command does not check it out. Stop the watcher while the command uses the shared compiler lock.
+
+```sh
+study/preview origin/staging Settings
+study/preview my-branch "Task types" --base origin/staging
+study/preview --help
+```
+
+The command stages the 122 complete app files from the chosen revision. It uses the study in this checkout and the existing framework build. It prints a private page link and a PNG link. The default comparison uses the common ancestor with origin/staging. For an ancestor of staging, it uses the first parent. For a different comparison, supply the exact base. The report lists each changed file outside the build. A compiled file can contain a branch that the named page does not exercise. Check the picture.
+
+If a selected file is missing, Swift rejects the revision, or the page fails to open, the command exits unsuccessfully and gives a diagnostic link. It never labels a previous picture as the new build. Links depend on the private preview service, its current browser assets and the local build cache. Keep the study and its dependencies fixed for a comparison. Only invented data is available. The optional fixtures change sample data only.
+
+Run `python3 study/merged.py` from a clean study tree to capture the fixed five pairs once. It calls the limited wrapper for each build. It refuses to overwrite an existing comparison.
