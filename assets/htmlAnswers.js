@@ -87,11 +87,20 @@
       const values = kept.get(one.name);
       if (!values) continue;
       const before = JSON.stringify(valuesOf(one));
-      if (isButton(one)) one.setAttribute("aria-pressed", String(values.includes(one.value || one.textContent.trim())));
-      else if (isTick(one)) one.checked = values.includes(one.hasAttribute("value") ? one.value : "Yes");
-      else if (one.multiple && one.options) for (const option of one.options) option.selected = values.includes(option.value);
-      else if (values.length) {
-        one.value = values[0];
+      // Writing even the same attribute can make the page rebuild its fields.
+      if (isButton(one)) {
+        const pressed = String(values.includes(one.value || one.textContent.trim()));
+        if (one.getAttribute("aria-pressed") !== pressed) one.setAttribute("aria-pressed", pressed);
+      } else if (isTick(one)) {
+        const checked = values.includes(one.hasAttribute("value") ? one.value : "Yes");
+        if (one.checked !== checked) one.checked = checked;
+      } else if (one.multiple && one.options) {
+        for (const option of one.options) {
+          const selected = values.includes(option.value);
+          if (option.selected !== selected) option.selected = selected;
+        }
+      } else if (values.length) {
+        if (one.value !== values[0]) one.value = values[0];
         kept.set(one.name, values.slice(1));
       }
       if (!notify || JSON.stringify(valuesOf(one)) === before) continue;
