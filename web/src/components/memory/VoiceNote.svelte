@@ -1,9 +1,9 @@
 <script module lang="ts">
   import type { VoiceRecording } from "../../lib/conversation/voiceCapture";
   let audio = $state.raw<{ words: string; recording: VoiceRecording }>();
-  let keep = $state(false);
+  let keep = $state(true);
   let link = $state("");
-  const draft = $state({ recorded(words: string, recording: VoiceRecording) { audio = { words, recording }; keep = false; }, text: "", id: crypto.randomUUID(), busy: false, preview: "", message: "" });
+  const draft = $state({ recorded(words: string, recording: VoiceRecording) { audio = { words, recording }; keep = true; }, text: "", id: crypto.randomUUID(), busy: false, preview: "", message: "" });
 </script>
 
 <script lang="ts">
@@ -26,7 +26,7 @@
   function clear() {
     draft.text = "";
     audio = undefined;
-    keep = false;
+    keep = true;
     changed();
   }
   async function send() {
