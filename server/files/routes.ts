@@ -1,3 +1,4 @@
+import { offline_page, wants_offline_page } from '../files/offline_page.ts';
 import { setImmediate } from 'node:timers/promises';
 import { film_links, film_part, film_route, frame_films, show_films } from './page_films.ts';
 import { film_folder, kept_films, type Films } from './film_copies.ts';
@@ -240,6 +241,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     closed: boolean,
     films: Films = new Map(),
   ) => {
+    if (wants_offline_page(services, request)) return offline_page(request, reply, html, films);
     const links = film_links(services, request, films, html);
     const text = show_films(html, links);
     return closed
@@ -403,6 +405,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
               : found;
           }
           if (!preview) {
+            if (file_type(file).mime === 'text/html' && wants_offline_page(services, request))
+              return offline_page(
+                request,
+                reply,
+                await readFile(file, 'utf8'),
+                filed ? filmsFor(owner, stored_id!) : path_of,
+              );
             if (filed && file_type(file).mime === 'text/html') {
               const films = filmsFor(owner, stored_id!);
               if (films.size)
@@ -503,6 +512,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
               )
             : found;
         }
+        if (
+          !preview &&
+          file_type(file).mime === 'text/html' &&
+          wants_offline_page(services, request)
+        )
+          return offline_page(request, reply, await readFile(file, 'utf8'), (needed) =>
+            resolveChiefFile(services.config.db_path, needed),
+          );
         if (!preview)
           return is_closed(() => [writer])
             ? send_closed_file(services, request, reply, file, (needed) =>

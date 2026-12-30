@@ -192,6 +192,9 @@ export async function one_text_keeps_its_own_sealed_copies_and_the_iphone_gets_a
   const part = (await app.inject(`${from_file}?panels_file_part=0`)).json();
   // The old reader still gets the same bytes across a part boundary. A new reader can seek.
   const legacy = large.replace(film_marker(movie), 'data:video/mp4;base64,MDEyMzQ1Njc4OQ==');
+  const saved = await app.inject({ url: from_file!, headers: { 'x-panels-offline': '1' } });
+  expect(saved.headers['x-panels-offline']).toBe('complete');
+  expect(saved.body.trim()).toBe(legacy);
   expect(part.size).toBe(legacy.length);
   const last = (await app.inject(from_file + '?panels_file_part=' + (legacy.length - 20))).json();
   expect(Buffer.from(last.base64, 'base64').toString()).toBe(legacy.slice(-20));

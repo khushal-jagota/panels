@@ -1,4 +1,5 @@
 /** The one way to a login, and the one judge of a login that a service refused. */
+import type { DisabledGoogleApi } from '../../shared/connections.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import type { ConnectionCards } from '../cards/index.ts';
@@ -101,8 +102,26 @@ export class Logins {
     return newer && newer_login !== null ? { row: newer, login: newer_login } : null;
   }
 
+  /** A notice belongs to one login. A later check can recreate it after a restart. */
+  private readonly disabled = new Map<string, { login: string; api: DisabledGoogleApi }>();
+  google_api(row: AccountRow): DisabledGoogleApi | undefined {
+    const saved = this.disabled.get(row.account_id);
+    return row.state === 'active' && saved?.login === row.connector_id ? saved?.api : undefined;
+  }
+  forget_google_api(account_id: string): void {
+    this.disabled.delete(account_id);
+  }
+  remember_check(row: AccountRow, outcome: ConnectorOutcome): void {
+    const api = !outcome.ok ? outcome.google_api : undefined;
+    if (!api && (!outcome.ok || !this.google_api(row))) return;
+    if (!row.connector_id || this.is_past(row)) return;
+    if (api) this.disabled.set(row.account_id, { login: row.connector_id, api });
+    else this.disabled.delete(row.account_id);
+    this.runtime.database.write((tx) => data.mark_checked(tx, row.account_id, this.runtime.now()));
+  }
   /** True when this answer came from a dead login. The account then shows "Signed out". */
   async heard(row: AccountRow, outcome: ConnectorOutcome): Promise<boolean> {
+    this.remember_check(row, outcome);
     const state = login_state(outcome);
     if (state === 'works' || outcome.ok) return false;
     if (state === 'unsure' && !(await this.is_dead(row, outcome.status))) return false;

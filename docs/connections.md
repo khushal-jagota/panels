@@ -105,9 +105,13 @@ The home can also renew a login early, when less than half of its time is left (
 
 One refusal does not stop an account. A service also refuses one calendar or one page that the person cannot open. So if the code can mean both, the home first does the small read, and stops the account only if the service refuses that too. A service without such a read stops its account only with a 401.
 
+A refusal that names missing permissions or a disabled Google API does not end a login. For a disabled API, the agent gets instructions and the web Connections screen shows the same problem. Only a Google Console API overview link can come from the refusal. The home keeps this notice in memory for that login until a successful call or check. After a restart, the next refusal brings it back. **Try again** runs the small read. It never repeats a change. If there is no such read, ask the agent to try the read again.
+
 The caller gets the refusal back: the status of the service, its message, `Retry-After`, and for a direct request also `Link`. A direct request of a service can need another way to connect than the account has. For example, Slack takes one only from a sign-in, not from a key. The answer then says so.
 
 Some services want an ID and a secret that the person makes there. Google calls this its setup for personal use. The home writes the steps for this in `server/connections/setup_steps.ts`, and the browser and the iPhone app show the same words. The steps for Google name the boxes and buttons of Google's page. "Open Google" first asks for the account, because only the account that makes the ID can sign in with it. All other services share one text. Strava has its own, because it takes only the domain of the return address. Google refuses a return address without https or with a plain IP address, so the sheet then asks the person to open the home at its https address. An iPhone app from before these steps shows its old words. If an older home sends no steps, the app asks the person to update the home.
+
+For Search Console, YouTube, Analytics, Ads, Photos, BigQuery, Forms and Meet, the steps include a link to check each API in the same project. The web sheet also shows these steps when the person uses a saved setup. Google enables BigQuery on new projects. Its personal setup guide does not list exactly which Workspace APIs it enables.
 
 The connector keeps one such setup for each service, so the home keeps its own encrypted copy on each account. A new account can use the setup of another account, or bring its own with "Use another ID and secret". A Google setup works only for the Google account that made it, so another Google account needs its own, and Calendar and Drive of the same account do not.
 

@@ -44,6 +44,8 @@ export type SentPiece =
 export type SentUploadPiece = {
   piece: 'attachment_upload';
   upload_id: string;
+  /** Set by the home when it places an agent’s picture. */
+  caption?: string;
   width?: number;
   height?: number;
 };
@@ -372,7 +374,12 @@ export function conversation_message_content(
   return sent.map((piece) => {
     if (piece.piece === 'text') return new MessageText({ text: piece.text });
     if (!admission) throw new HttpError(422, 'an upload requires send admission');
-    return admission.adopt(piece.upload_id, conversation_id, sent_upload_size(piece));
+    return admission.adopt(
+      piece.upload_id,
+      conversation_id,
+      sent_upload_size(piece),
+      piece.caption,
+    );
   });
 }
 export function delivery_fate_json(fate: unknown): Record<string, unknown> {

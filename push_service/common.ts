@@ -12,6 +12,8 @@ export const bad_request = () => answer(400, 'bad_request');
 export const unavailable = (retry_after?: number) =>
   answer(503, 'unavailable', retry_after === undefined ? {} : { retry_after });
 
+export const too_many = () => answer(429, 'limit', { retry_after: 60 });
+
 /** The log says what kind of fault it was, and never which phone. */
 export const log_fault = (fault: string, status: number | string) =>
   console.warn(JSON.stringify({ fault, status }));
@@ -81,13 +83,24 @@ export async function count_today(
     )
     .bind(day, counts, counts, day)
     .first();
-  if (counted) return null;
-  const service_is_full = await database
-    .prepare('SELECT 1 FROM counts WHERE day = ? AND subject = ? AND total >= ?')
-    .bind(day, service.subject, service.most)
-    .first();
+  return counted ? null : ((await refused_today(database, now, service, phone)) ?? unavailable(1));
+}
+/** The answer when one of these totals is reached. It counts nothing. */
+export async function refused_today(
+  database: Database,
+  now: number,
+  service: Count,
+  phone: Count,
+): Promise<Response | null> {
+  const total = 'SELECT 1 FROM counts WHERE day = ? AND subject = ? AND total >= ?';
+  const day = day_of(now);
+  const full = await database
+    .prepare(`SELECT EXISTS (${total}) AS service, EXISTS (${total}) AS phone`)
+    .bind(day, service.subject, service.most, day, phone.subject, phone.most)
+    .first<{ service: number; phone: number }>();
   const retry_after = next_day_seconds(now);
-  return service_is_full ? unavailable(retry_after) : answer(429, 'limit', { retry_after });
+  if (full!.service) return unavailable(retry_after);
+  return full!.phone ? answer(429, 'limit', { retry_after }) : null;
 }
 /** Takes back one count of this day. */
 export async function uncount_today(

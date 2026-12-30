@@ -18,7 +18,7 @@ import type { PendingSignIn } from '../cards/data.ts';
 import type { ConnectionCards } from '../cards/index.ts';
 import { CHECK_INTERVAL_SECONDS, CONNECT_ATTEMPT_SECONDS } from '../configuration.ts';
 import type { ConnectorAuth, ConnectorClient, ConnectorLogin } from '../connector/client.ts';
-import type { ForTheHomeOnly, SignInAsked } from '../contracts.ts';
+import type { ForTheHomeOnly, ServiceProgram, SignInAsked } from '../contracts.ts';
 import type { Permissions } from '../permissions/index.ts';
 import * as data from './data.ts';
 import type { AccountRow } from './data.ts';
@@ -65,6 +65,7 @@ export interface AccountsRuntime {
   readonly cards: ConnectionCards;
   readonly permissions: Permissions;
   readonly logins: Logins;
+  readonly programs: Readonly<Record<string, ServiceProgram>>;
   ways(service: string): WaysToSignIn;
   now(): number;
   /** What a service is called, and its MCP address when it signs in through one. */
@@ -82,6 +83,8 @@ export class Accounts {
   private readonly attempts = new Map<string, Attempt>();
   /** New logins that no account names yet. */
   private connecting = 0;
+  private readonly starting = new Map<number, string>();
+  private readonly revoking = new Map<Promise<void>, string>();
   /** Each sign-in and key gets its number when the User starts it, and not when it finishes. */
   private last_order = 0;
   /** By account, also after its end. A restart ends each open sign-in, so this can end with it. */
@@ -92,19 +95,28 @@ export class Accounts {
     this.runtime = runtime;
   }
 
+  async retry_google_api(account_id: string): Promise<{ checked: boolean }> {
+    const row = this.read(account_id);
+    if (!this.runtime.logins.google_api(row))
+      throw invalid('Refresh Connections and check this account again.');
+    const checked = await this.runtime.ways(row.service).works(row);
+    if (checked === false) await this.runtime.logins.stop(row);
+    return { checked: checked !== null };
+  }
   list(): ConnectionAccount[] {
     const { database, permissions } = this.runtime;
     return database.read((sql) =>
       data
         .list_accounts(sql)
         .filter((row) => !this.runtime.home_only(row.service))
-        .map((row) =>
-          data.public_account(
+        .map((row) => ({
+          google_api: this.runtime.logins.google_api(row),
+          ...data.public_account(
             row,
             permissions.permission(sql, row.account_id),
             permissions.scripts(sql, row.account_id),
           ),
-        ),
+        })),
     );
   }
   /**
@@ -244,6 +256,10 @@ export class Accounts {
   async ways(service: string): Promise<ConnectorAuth[]> {
     return this.runtime.ways(service).offered(await this.runtime.client.setup(service));
   }
+  // One Google grant can cover several services.
+  private provider(service: string): string {
+    return this.runtime.service(service).google ? 'google' : service;
+  }
   async start_sign_in(
     request: {
       service: string;
@@ -272,9 +288,17 @@ export class Accounts {
     const mcp_address = setup
       ? null
       : (request.mcp_address ?? this.saved_address(account_id) ?? known.mcp_address);
-    const sign_in = await this.runtime
-      .ways(service)
-      .start({ service, mcp_address, setup }, public_origin);
+    const provider = this.provider(service);
+    for (const [done, other] of this.revoking) if (other === provider) await done;
+    this.starting.set(order, provider);
+    let sign_in: StartedSignIn;
+    try {
+      sign_in = await this.runtime
+        .ways(service)
+        .start({ service, mcp_address, setup }, public_origin);
+    } finally {
+      this.starting.delete(order);
+    }
     const { started } = sign_in;
     this.attempts.set(started.attempt_id, {
       ...{ sign_in, service, from_iphone, order },
@@ -580,6 +604,28 @@ export class Accounts {
       console.warn('an old connection login could not be removed', String(error));
     }
   }
+  /** An outstanding code can become a login before the service answers a revocation. */
+  private async with_revocation<T>(
+    service: string,
+    run: (safe: boolean) => Promise<T>,
+  ): Promise<T> {
+    const provider = this.provider(service);
+    const pending = [...this.attempts.values()].some(
+      ({ service, result, finishing, sign_in }) =>
+        (finishing !== null ||
+          (result === null && sign_in.started.expires_at > this.runtime.now())) &&
+        this.provider(service) === provider,
+    );
+    if (pending || [...this.starting.values()].includes(provider)) return await run(false);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.revoking.set(promise, provider);
+    try {
+      return await run(true);
+    } finally {
+      this.revoking.delete(promise);
+      resolve();
+    }
+  }
   /** `ended` is false when the service did not confirm that the login ended there too. */
   async disconnect(account_id: string): Promise<{ ended: boolean | null }> {
     return await this.runtime.cards.shield_operation(async () => {
@@ -602,26 +648,59 @@ export class Accounts {
       /** The User can sign in again while the connector or the service answers. */
       const is_back = (): boolean =>
         this.later_change(order, { service, account_id, person })?.disconnected === false;
+      const { client, database, programs } = this.runtime;
+      const ways = this.runtime.ways(service);
+      const conflict = () =>
+        new PlannerError(
+          'revision_conflict',
+          'A new sign-in took over this account. Disconnect did not remove it. The service did not confirm that the old login ended.',
+        );
+      const still_stopped = (sql: ReadSql) => {
+        const current = data.read_account(sql, account_id);
+        if (current.state !== 'signed_out' || !is_same_login(current, row) || is_back())
+          throw conflict();
+      };
       if (row.connector_id) {
-        const logins = await this.runtime.client.logins();
+        const failed = (error: unknown): never => {
+          database.read(still_stopped);
+          throw error;
+        };
+        const logins = await client.logins().catch(failed);
+        database.read(still_stopped);
         const login = logins.find(({ id }) => id === row.connector_id);
         const person = login && own_account_id(login);
         const shared = logins.some(
           (other) => other !== login && person !== null && own_account_id(other) === person,
         );
-        if (login) await this.runtime.client.disconnect(login, !shared);
+        if (login) {
+          const remove = (revoke: boolean) => client.disconnect(login, revoke);
+          const others = database
+            .read(data.list_accounts)
+            .filter((other) => other.account_id !== account_id);
+          if (!shared && row.auth_type === 'oauth2' && ways.can_end(row, others))
+            await this.with_revocation(service, remove).catch(failed);
+          else await remove(false).catch(failed);
+        }
       }
-      if (!is_back()) {
-        this.runtime.database.write((tx) => data.delete_account(tx, account_id));
-        await this.runtime.cards.close_for_account(
-          account_id,
-          `The User disconnected ${row.service_name}, so this did not happen.`,
-        );
+      database.write((tx) => {
+        still_stopped(tx);
+        data.delete_account(tx, account_id);
+      });
+      this.runtime.logins.forget_google_api(account_id);
+      await this.runtime.cards.close_for_account(
+        account_id,
+        `The User disconnected ${row.service_name}, so this did not happen.`,
+      );
+      // A sign-in after removal created a separate row and did not clean up this login.
+      if (is_back()) {
+        await ways.end_replaced(row);
+        throw conflict();
       }
-      const ways = this.runtime.ways(service);
-      if (!is_back()) return { ended: await ways.end(row) };
-      await ways.end_replaced(row);
-      return { ended: null };
+      const ended =
+        programs[service]?.sign_in.end_can_end_others && ways.can_end(row, [])
+          ? await this.with_revocation(service, async (safe) => safe && (await ways.end(row)))
+          : await ways.end(row);
+      return { ended };
     });
   }
 

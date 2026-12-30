@@ -334,10 +334,13 @@
   let hoverHolder = $state.raw<PreviewHolder | null>(null);
   let restoringFocus = false;
   const hovered = holderPreview(() => ({ holder: hoverHolder, visible: hoverVisible, workspace }), crews);
-  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder; beside?: () => CardAnchor };
+  let moveFrom = $state.raw<DOMRect | null>(null);
+  type HoverIntent = { pointer?: boolean; target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder; beside?: () => CardAnchor };
   const hover = createRailHoverController<HoverIntent>((value, instant) => {
     if (!value.target.isConnected) return;
     hoverFocusTarget = value.focusTarget ?? null;
+    moveFrom = value.pointer && hoverVisible && hoverElement && hoverTarget !== value.target && !hoverBeside
+      ? hoverElement.getBoundingClientRect() : null;
     // Back from the card to its own row, the card stays where it is.
     if (!hoverVisible || hoverTarget !== value.target) hoverBeside = value.beside?.() ?? null;
     hoverTarget = value.target; hoverTitle = value.title; hoverHolder = value.holder;
@@ -348,7 +351,7 @@
   });
   function enterHover(value: HoverIntent, immediate = false): void {
     if (restoringFocus || reorder.active) return;
-    hover.enter(value, immediate);
+    hover.enter({ ...value, pointer: !immediate && !value.beside }, immediate);
   }
   setPageWorkerPreview((target, id) => {
     let beside: CardAnchor = { x: 0, words: false };
@@ -663,7 +666,7 @@
     </div>
 </section>
 
-<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} beside={hoverBeside} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onDismiss={dismissHover} onHeadlineOpen={dismissHover} />
+<WorkspaceRailHover {moveFrom} headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} beside={hoverBeside} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onDismiss={dismissHover} onHeadlineOpen={dismissHover} />
 <style>
   .phone-scrim { display:none; }
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }

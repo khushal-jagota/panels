@@ -21,16 +21,19 @@ export class MessageImage {
   readonly stored_file_id: string;
   readonly media_type: string;
   readonly file_name: string | null;
+  declare readonly caption?: string;
   declare readonly media_size?: MediaSize | null;
   constructor(values: {
     stored_file_id: string;
     media_type: string;
     file_name?: string | null;
+    caption?: string;
     media_size?: MediaSize | null;
   }) {
     this.stored_file_id = values.stored_file_id;
     this.media_type = values.media_type;
     this.file_name = values.file_name ?? null;
+    if (values.caption) this.caption = values.caption;
     keep_display_size(this, values.media_size ?? null);
   }
 }
@@ -39,18 +42,21 @@ export class MessageFile {
   readonly media_type: string;
   readonly file_name: string;
   readonly byte_count: number;
+  declare readonly caption?: string;
   declare readonly media_size?: MediaSize | null;
   constructor(values: {
     stored_file_id: string;
     media_type: string;
     file_name: string;
     byte_count: number;
+    caption?: string;
     media_size?: MediaSize | null;
   }) {
     this.stored_file_id = values.stored_file_id;
     this.media_type = values.media_type;
     this.file_name = values.file_name;
     this.byte_count = values.byte_count;
+    if (values.caption) this.caption = values.caption;
     keep_display_size(this, values.media_size ?? null);
   }
 }
@@ -179,6 +185,7 @@ export function message_content_json_entries(content: MessageContent): Record<st
           stored_file_id: piece.stored_file_id,
           media_type: piece.media_type,
           ...(piece.file_name === null ? {} : { file_name: piece.file_name }),
+          ...(piece.caption && { caption: piece.caption }),
           ...media_size_entries(piece.media_size),
         };
       return {
@@ -187,6 +194,7 @@ export function message_content_json_entries(content: MessageContent): Record<st
         media_type: piece.media_type,
         file_name: piece.file_name,
         byte_count: piece.byte_count,
+        ...(piece.caption && { caption: piece.caption }),
         ...media_size_entries(piece.media_size),
       };
     }),
@@ -232,6 +240,7 @@ export function message_content_from_stored(stored: Record<string, unknown>): Me
           stored_file_id: text(fields, 'stored_file_id'),
           media_type: text(fields, 'media_type'),
           file_name,
+          caption: typeof fields.caption === 'string' ? fields.caption : undefined,
           media_size: media_size_from(fields),
         });
       }
@@ -244,6 +253,7 @@ export function message_content_from_stored(stored: Record<string, unknown>): Me
           media_type: text(fields, 'media_type'),
           file_name: text(fields, 'file_name'),
           byte_count,
+          caption: typeof fields.caption === 'string' ? fields.caption : undefined,
           media_size: media_size_from(fields),
         });
       }

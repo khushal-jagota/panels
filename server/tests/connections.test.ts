@@ -52,6 +52,7 @@ import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { loadConfig } from '../core/config.ts';
 import { NotTaken } from '../core/http/not_taken.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
+import { find_account } from '../connections/accounts/data.ts';
 import { InventedConnector } from '../connections/testing/invented_connector.ts';
 import { monotonic_seconds } from '../lifecycle/configuration.ts';
 import { setup } from './conversation_core_fixture.ts';
@@ -778,6 +779,148 @@ test('a program signs in with a short code, and acts only through one allowed us
   expect(ended).toEqual([`${KEY}-rented-6`]);
   expect(accounts.cloud()).toEqual([]);
   stop_connector.mockRestore();
+
+  const disconnect = (id: string) => call('DELETE', '/accounts/' + id);
+  // A stale list can revoke the new login. A late deletion can remove its account and cards.
+  for (const wait of ['list', 'delete']) {
+    ended.length = 0;
+    login_number = '-old';
+    const id = await sign_in(wait);
+    const old = accounts.read(id).connector_id!;
+    let next = '';
+    let pending = '';
+    const replace = async () => {
+      login_number = '-new';
+      expect(await sign_in(wait)).toBe(id);
+      next = accounts.read(id).connector_id!;
+      expect(next).not.toBe(old);
+      await call('PATCH', '/accounts/' + id + '/permissions', { permission: 'changes' });
+      const action = await operations.use(
+        worker,
+        {
+          account_id: id,
+          tools: ['push'],
+          input: { wait },
+          after_allow: 'agent_repeats_it',
+          sign_in_reason: 'To push',
+        },
+        works,
+      );
+      if (action.state !== 'waiting') throw new Error('Expected a pending push');
+      pending = action.card_id;
+    };
+    if (wait === 'list') connector.after_list = replace;
+    const send = connector.call.bind(connector);
+    const calls = vi.spyOn(connector, 'call').mockImplementation(async (origin, request) => {
+      const reply = await send(origin, request);
+      if (request.method === 'DELETE' && wait === 'delete') await replace();
+      return reply;
+    });
+    const reply = await disconnect(id);
+    const deletes = calls.mock.calls.flatMap(([, request]) =>
+      request.method === 'DELETE' ? [JSON.parse(request.body!)] : [],
+    );
+    calls.mockRestore();
+    expect.soft(deletes, wait + ' connector').toEqual([{ connectionName: old, revoke: false }]);
+    expect.soft(ended, wait + ' service').toEqual([]);
+    expect.soft(connector.logins.has(next), wait + ' login').toBe(true);
+    expect
+      .soft(
+        f.database.read((sql) => find_account(sql, id)),
+        wait + ' account',
+      )
+      .toMatchObject({ connector_id: next, state: 'active' });
+    expect.soft((await card(pending)).state, wait + ' card').toBe('pending');
+    expect.soft(reply.statusCode, wait + ' response').toBe(409);
+    expect.soft(reply.json(), wait + ' explanation').toMatchObject({
+      error: {
+        code: 'revision_conflict',
+        message:
+          'A new sign-in took over this account. Disconnect did not remove it. The service did not confirm that the old login ended.',
+      },
+    });
+  }
+
+  // Only the request that removed the account can end the login.
+  ended.length = 0;
+  login_number = '';
+  const twice = await sign_in('twice');
+  connector.after_list = async () => {
+    expect((await disconnect(twice)).json()).toEqual({ disconnected: true, ended: true });
+  };
+  expect.soft((await disconnect(twice)).statusCode, 'already removed').toBe(404);
+  expect.soft(ended, 'one removal').toEqual([`${KEY}-of-twice`]);
+
+  // A short code already out can become a new login during revocation.
+  const offered = await sign_in('offered');
+  const attempt = (await call('POST', '/sign-ins', { service: 'github' })).json();
+  ended.length = 0;
+  expect
+    .soft((await disconnect(offered)).json(), 'unsafe')
+    .toEqual({ disconnected: true, ended: false });
+  expect.soft(ended, 'pending sign-in').toEqual([]);
+  expect((await call('GET', '/sign-ins/' + attempt.attempt_id)).json()).toMatchObject({
+    state: 'failed',
+    account_id: null,
+  });
+  const last = await sign_in('last');
+
+  // During a revocation only the affected sign-in waits, even if the service fails.
+  const revoking = Promise.withResolvers<void>();
+  const finish_revoke = Promise.withResolvers<void>();
+  pretend_github.mockImplementationOnce(async () => {
+    revoking.resolve();
+    await finish_revoke.promise;
+    throw new Error('unconfirmed');
+  });
+  const removing = disconnect(last);
+  await revoking.promise;
+  let started = false;
+  const next = call('POST', '/sign-ins', { service: 'github' }).then((reply) => {
+    started = true;
+    return reply;
+  });
+  expect(await rent()).toBeTruthy();
+  expect.soft(started, 'revocation in progress').toBe(false);
+  finish_revoke.resolve();
+  expect((await removing).json()).toEqual({ disconnected: true, ended: false });
+  expect((await next).statusCode).toBe(200);
+
+  // The connector can revoke a Google login shared by two different services.
+  connector.person = 'mail';
+  const send = connector.call.bind(connector);
+  const deleting = Promise.withResolvers<boolean>();
+  const fail = Promise.withResolvers<void>();
+  const google = vi.spyOn(connector, 'call').mockImplementation(async (origin, request) => {
+    if (request.method === 'DELETE') {
+      deleting.resolve(JSON.parse(request.body!).revoke);
+      await fail.promise;
+      return { status: 400, refusal: null, unanswered: false, body: '{}' };
+    }
+    const reply = await send(origin, request);
+    if (request.path.startsWith('/v1/connections/by-id/')) {
+      const body = JSON.parse(reply.body);
+      body.data.authType = 'oauth2';
+      return { ...reply, body: JSON.stringify(body) };
+    }
+    return reply;
+  });
+  const mail = (await call('POST', '/sign-ins', { service: 'gmail' })).json();
+  const saved_mail = (await call('GET', '/sign-ins/' + mail.attempt_id)).json();
+  const remove_mail = disconnect(saved_mail.account_id);
+  expect(await deleting.promise).toBe(true);
+  const drive = call('POST', '/sign-ins', { service: 'googledrive' });
+  await rent();
+  expect
+    .soft(
+      google.mock.calls.some(([, request]) => request.path.endsWith('/googledrive/connect')),
+      'Google revocation',
+    )
+    .toBe(false);
+  fail.resolve();
+  expect((await remove_mail).statusCode).toBe(400);
+  expect((await drive).statusCode).toBe(200);
+  google.mockRestore();
   await the_newest_sign_in_counts();
 }, 20_000);
 
@@ -932,7 +1075,9 @@ async function the_newest_sign_in_counts() {
   ended.length = 0;
   connector.person = 'mira';
   connector.after_list = async () => await finish(await start('github'));
-  expect(await accounts.disconnect(mira.account_id)).toEqual({ ended: null });
+  const conflict = await call('DELETE', '/accounts/' + mira.account_id);
+  expect.soft(conflict.statusCode, 'newest sign-in').toBe(409);
+  expect.soft(conflict.json().error?.code, 'newest sign-in').toBe('revision_conflict');
   expect(await login_of(mira.account_id)).toBe(`login-${made}`);
   expect(ended).toEqual([]);
 
@@ -1409,10 +1554,60 @@ function setup_addresses_are_taken(): void {
   expect(copied('spotify')).toEqual(['https://home.example.com:8443' + PATH]);
   expect(copied('strava')).toEqual(['home.example.com']);
 }
+// Risk: the account check gets the same refusal as the action, even with a valid login.
+async function check_disabled_google_api(
+  { f, operations, connector, call, agent }: Awaited<ReturnType<typeof home>>,
+  account: string,
+) {
+  const address =
+    'https://console.developers.google.com/apis/api/searchconsole.googleapis.com/overview?project=123456';
+  const refused = (url: string) => ({
+    status: 403,
+    refused: 403,
+    errorCode: 'authorization_failed',
+    message: `Google Search Console API has not been used in project 123456 before or it is disabled. Enable it by visiting ${url} then retry.`,
+  });
+  const run = async () => (await agent('/run', { account, tool: 'list_notes', input: {} })).json();
+  connector.ends = refused(address);
+  f.database.write((tx) =>
+    tx.run('UPDATE connection_accounts SET checked_at=NULL WHERE account_id=?', [account]),
+  );
+  await operations.accounts.check();
+  expect(operations.accounts.read(account).state).toBe('active');
+  const error = await run();
+  expect(error).toMatchObject({ status: 403, message: expect.stringContaining(address) });
+  expect(error.message).toContain('Google Search Console API is off');
+  const listed = async () =>
+    (await call('GET', ''))
+      .json()
+      .accounts.find((row: { account_id: string }) => row.account_id === account);
+  expect((await listed()).google_api?.address).toBe(address);
+  expect((await agent(`/accounts/${account}/check`, {})).statusCode).toBe(400);
+  expect((await call('POST', `/accounts/${account}/check`, {})).json()).toEqual({ checked: true });
+  expect((await listed()).google_api?.address).toBe(address);
+  connector.ends = refused('https://console.cloud.google.com.example.org/off');
+  expect((await run()).message).not.toContain('example.org');
+  expect((await listed()).google_api?.address).toBeNull();
+  connector.ends = null;
+  expect((await call('POST', `/accounts/${account}/check`, {})).statusCode).toBe(200);
+  expect((await listed()).google_api).toBeUndefined();
+  connector.ends = {
+    ...refused(address),
+    message: 'Request had insufficient authentication scopes.',
+  };
+  await run();
+  expect((await listed()).state).toBe('active');
+  connector.ends = null;
+  connector.accepts = false;
+  await run();
+  expect((await listed()).state).toBe('signed_out');
+}
+
 test('a refused login and a lost key show signed out, and a new sign-in continues the agent', async () => {
   setup_addresses_are_taken();
+  const fixture = await home();
   const { ticket_id, f, operations, connector, runtime, config, sent, call, agent, connect, card } =
-    await home();
+    fixture;
   const { account_id: account, service: name } = (await connect()).json();
   await call('PATCH', `/accounts/${account}/permissions`, { permission: 'none' });
   // Risk: a script that watches a service changes something on an account that allows everything.
@@ -1536,6 +1731,10 @@ test('a refused login and a lost key show signed out, and a new sign-in continue
     state: 'active',
   });
   expect(connector.logins.has('of-nobody')).toBe(false);
+
+  const search = await sign_in('google_search_console', 'ada@invented.example', { setup_of: ada });
+  await check_disabled_google_api(fixture, search);
+  connector.accepts = true;
 
   // A tool that only reads never asks. An update of the connector can bring a wrong mark, so a
   // person looks at each doubtful one: see tools/doubtful_reads.ts.

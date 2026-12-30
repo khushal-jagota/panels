@@ -418,6 +418,14 @@ final class ArtifactLogicTests: XCTestCase {
         func words(_ text: String) -> ConversationBody.Piece { .init(piece: "text", text: text, fileName: nil) }
         let place = "[Picture 1](</api/conversation/conversations/c/files/i1>)"
         XCTAssertEqual(read(.init(pieces: [words("Before."), photo, words("After.")], conversationID: "c", baseURL: base)), ["Before.\n\n\(place)", "After.", "photo.png"])
+        // A large second picture arrives as a file. A final unpaired picture must still show.
+        var before = photo
+        before.caption = "Compare before"
+        let after = ConversationBody.Piece(piece: "file", text: nil, fileName: "next.png", storedFileId: "i2", caption: "Compare after", mediaType: "image/png")
+        let pairs = MessagePictures(.init(pieces: [before, after, before, after, before], conversationID: "c", baseURL: base))
+        let groups = PictureGroup.groups(pairs.pictures)
+        XCTAssertEqual(groups.map(\.comparison), [true, true, false])
+        XCTAssertEqual(groups.map(\.range), [0..<2, 2..<4, 4..<5])
         let content = [words("Use these."), photo, csv]
         XCTAssertEqual(read(.init(pieces: content, conversationID: "c", baseURL: base)), ["Use these.\n\n\(place)", "file 2", "photo.png"])
         XCTAssertEqual(read(.init(pieces: content, own: true, conversationID: "c", baseURL: base)), ["file 2", "Use these.", "photo.png"])

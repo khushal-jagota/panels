@@ -9,7 +9,7 @@ import { active as active_schedule } from '../schedules/rows.ts';
 import type { SavedTicket } from '../schedules/contracts.ts';
 import { agentReviewerChoice, reviewedStage } from '../shared/agentReviewer.ts';
 import { CHIEF_LABEL } from '../shared/identity.ts';
-import type { WorkerTypeDefinition } from '../worker_types/contracts.ts';
+import type { StageDefinition, WorkflowDefinition } from '../worker_types/contracts.ts';
 import { change_account, find_account, list_accounts, type AgentAccount } from './index.ts';
 
 export interface AccountUse {
@@ -74,19 +74,26 @@ export function account_use(sql: ReadSql, account_id: string): AccountUse {
   const sign_out_warning = built_in_driver_of(account.program)?.manifest.removal_sign_out?.warning;
   const reviews_with = (reviewer: unknown) =>
     typeof reviewer === 'string' && agentReviewerChoice(reviewer)?.account_id === account_id;
-  const plan_reviews_with = (plan: Record<string, Principal | null>, stages: readonly string[]) =>
-    stages.some((stage) => plan[stage]?.kind === 'agent' && reviews_with(plan[stage].id));
+  const reviews_repair = ({ after_fail }: StageDefinition) =>
+    after_fail !== 'repair' && after_fail?.some(({ reviewer }) => reviews_with(reviewer));
+  const plan_reviews_with = (
+    plan: Record<string, Principal | null>,
+    stages: readonly StageDefinition[],
+  ) =>
+    stages.some((stage) => {
+      const reviewer = plan[stage.id];
+      return (reviewer?.kind === 'agent' && reviews_with(reviewer.id)) || reviews_repair(stage);
+    });
 
   const tickets = sql.all<{ stage: string; stage_reviewers: string; workflow_json: string }>(
-    "SELECT stage,stage_reviewers,workflow_json FROM tickets WHERE stage<>'done' AND instr(stage_reviewers,?)",
-    [account_id],
+    "SELECT stage,stage_reviewers,workflow_json FROM tickets WHERE stage<>'done' AND (instr(stage_reviewers,?) OR instr(workflow_json,?))",
+    [account_id, account_id],
   );
   const reviewed_tickets = tickets.filter((ticket) => {
-    const stages = (JSON.parse(ticket.workflow_json).stages as { id: string }[]).map(
-      ({ id }) => id,
-    );
+    const { stages } = JSON.parse(ticket.workflow_json) as WorkflowDefinition;
     // The review of a stage that passed is over.
-    const to_come = stages.slice(Math.max(0, stages.indexOf(ticket.stage)));
+    const current = stages.findIndex(({ id }) => id === ticket.stage);
+    const to_come = stages.slice(Math.max(0, current));
     return plan_reviews_with(JSON.parse(ticket.stage_reviewers), to_come);
   });
   const worker_types = sql
@@ -95,8 +102,8 @@ export function account_use(sql: ReadSql, account_id: string): AccountUse {
       [account_id],
     )
     .filter(({ definition_json }) =>
-      (JSON.parse(definition_json) as WorkerTypeDefinition).stages.some(({ reviewer }) =>
-        reviews_with(reviewer),
+      (JSON.parse(definition_json) as WorkflowDefinition).stages.some(
+        (stage) => reviews_with(stage.reviewer) || reviews_repair(stage),
       ),
     );
   const schedules = sql
@@ -108,9 +115,8 @@ export function account_use(sql: ReadSql, account_id: string): AccountUse {
     )
     .map((row) => JSON.parse(row.ticket) as SavedTicket)
     .filter(
-      ({ input, reviewers }) =>
-        input.employee_account_id === account_id ||
-        plan_reviews_with(reviewers, Object.keys(reviewers)),
+      ({ input, reviewers, workflow }) =>
+        input.employee_account_id === account_id || plan_reviews_with(reviewers, workflow.stages),
     );
   return {
     running_agents: running_titles(sql, account_id),

@@ -49,6 +49,7 @@ export interface ViewTextPiece {
 export interface ViewImagePiece {
   piece: 'image';
   stored_file_id: string;
+  caption?: string;
   media_type: string;
   file_name: string | null;
   width?: number;
@@ -58,6 +59,7 @@ export interface ViewImagePiece {
 export interface ViewFilePiece {
   piece: 'file';
   stored_file_id: string;
+  caption?: string;
   media_type: string;
   file_name: string;
   byte_count: number;

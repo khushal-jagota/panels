@@ -72,7 +72,7 @@ struct StripPicture: Equatable, Sendable {
     init?(_ piece: ConversationBody.Piece, conversationID: String?, sent: ConversationSend.Piece? = nil) {
         let opening = FileOpening.chat(piece.fileName ?? "", image: piece.isImage, video: piece.isVideo)
         guard opening == .image || opening == .video, let conversationID, let file = piece.storedFileId else { return nil }
-        self.init(source: .stored(conversation: conversationID, file: file, sent: sent), name: piece.fileName ?? "Picture", fileName: piece.fileName,
+        self.init(source: .stored(conversation: conversationID, file: file, sent: sent), name: piece.fileName ?? "Picture", caption: piece.caption ?? "", fileName: piece.fileName,
                   isFilm: opening == .video, size: Self.size(piece.width, piece.height))
     }
 
@@ -191,5 +191,24 @@ final class PictureMemo<Source: Equatable, Result> {
         guard let at = pictures.firstIndex(where: { $0.isAt(url, baseURL: baseURL) }) else { return false }
         opened = at
         return true
+    }
+}
+
+/// Keep runs of ordinary pictures together on either side of a comparison.
+struct PictureGroup: Identifiable {
+    let range: Range<Int>
+    let comparison: Bool
+    var id: Int { range.lowerBound }
+
+    static func groups(_ pictures: [StripPicture]) -> [Self] {
+        var groups: [Self] = [], start = 0
+        for index in pictures.indices.dropLast() where pictures[index].caption == "Compare before" &&
+            pictures[index + 1].caption == "Compare after" && !pictures[index].isFilm && !pictures[index + 1].isFilm {
+            if start < index { groups.append(Self(range: start..<index, comparison: false)) }
+            start = index + 2
+            groups.append(Self(range: index..<start, comparison: true))
+        }
+        if start < pictures.count { groups.append(Self(range: start..<pictures.count, comparison: false)) }
+        return groups
     }
 }
