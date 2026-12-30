@@ -19,6 +19,14 @@ export const kimi_code_driver: AgentDriver<null> = {
       isolated_directory_name: 'kimi-code',
       skills: { directory: 'skills', form: 'links' },
     },
+    mcp_config: {
+      program_name: 'Kimi Code',
+      files: ['mcp.json'],
+      format: 'json',
+      server_paths: ['mcpServers'],
+      bearer_env_field: 'bearerTokenEnvVar',
+      env_syntax: 'literal',
+    },
     // The login is in `credentials/`.
     accounts: 'several',
     launcher_environment_names: ['PLAN_KIMI_EXECUTABLE'],

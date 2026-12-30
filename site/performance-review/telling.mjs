@@ -137,7 +137,7 @@ Write ${here}/story.json, with ${least} to ${most} screens. ${own_least < own_mo
   An id of the code history, such as g12, works in each of these ways as well. A title in the code history is our note, not the words of the User: say what happened in your own words. Only if the title itself is the joke: {"note": "the exact words", "from": "g12"}` : ''}
 - No “first”, “only”, “never” or “always”, unless you looked and it is so.
 - No name of another person, a client or an employer, and not where somebody lives. If the work of the User is itself about a private subject, such as eulogies or water bills, say what they made, and nothing about the people in it. If the check stops a word that is only the subject of their work, put it in "fine": ["bills"].
-- The name of a thing that the User made can be the story. Put each name that you write, also of a tool or a shop, in "names", with the words that a shared video says instead: {"Swanly": "the app"}.
+- The name of a thing that the User made can be the story. Put each name that you write, also of a tool or a shop, in "names", with the words that a shared video says instead: {"Swanly": "the app"}. If a project has an everyday word as its name, such as “garden”, put that word in too, or do not use it. The other words cannot hold the name of a project.
 - The question to the User about what must stay out, "leave_out", comes after the check. Do not write it before.
 Then run: node "${here}/review.mjs" "${here}/story.json"   It checks the story, shows each line beside its messages, and says what comes next. Keep your best dropped candidates: the User can take one story out.
 
@@ -164,10 +164,10 @@ const list = (value) => (Array.isArray(value) ? value : []), words = (value) => 
 /** All values of the story by name, and what is wrong with them. */
 function read(story, facts) {
   const values = new Map(), wrong = [], proof = new Map();
-  for (const fact of facts.facts) for (const [key, text] of Object.entries(fact.values)) values.set(`${fact.id}.${key}`, { text });
+  for (const fact of facts.facts) for (const [key, text] of Object.entries(fact.values)) values.set(`${fact.id}.${key}`, { text, counted: fact.kind !== 'talk' || /^(?:about )?\d/.test(text) });
   for (const screen of list(story.screens)) { const seen = new Set(list(screen.proof)); for (const id of seen) if (!find(facts, id)) wrong.push(`${screen.fact}: proof names a message that does not exist: ${id}`);
-    for (const [key, rule] of Object.entries(screen.values ?? {})) { const value = value_of(rule, facts); if (typeof value === 'string') wrong.push(`${screen.fact}: the value ${key} ${value}`); else { values.set(`${screen.fact}.${key}`, value); for (const id of value.proof) seen.add(id); } } proof.set(screen.fact, [...seen]); }
-  return { values, wrong, proof, fill: (text, id) => words(text).replace(/\{([\w-]+(?:\.\w+)?)\}/g, (whole, name) => (values.get(name) ?? values.get(`${id}.${name}`))?.text ?? whole).replace(/^\p{Ll}/u, (first) => (/^\{/.test(words(text)) ? first.toUpperCase() : first)) };
+    for (const [key, rule] of Object.entries(screen.values ?? {})) { const value = value_of(rule, facts); if (typeof value === 'string') wrong.push(`${screen.fact}: the value ${key} ${value}`); else { values.set(`${screen.fact}.${key}`, { ...value, counted: !['quote', 'note', 'number'].some((one) => rule[one]) }); for (const id of value.proof) seen.add(id); } } proof.set(screen.fact, [...seen]); }
+  return { values, wrong, proof, fill: (text, id, marked = false) => without_marks(words(text)).replace(/\{([\w-]+(?:\.\w+)?)\}/g, (whole, name) => { const value = values.get(name) ?? values.get(`${id}.${name}`); return !value ? whole : marked && value.counted ? worked_out(value.text) : without_marks(value.text); }).replace(/^(\u{e000}?)(\p{Ll})/u, (all, mark, first) => (/^\{/.test(words(text)) ? mark + first.toUpperCase() : all)) };
 }
 
 /** Before the page is made, the User has seen which projects it shows. */
@@ -178,13 +178,16 @@ export function faults(story, facts) {
   const check = (place, text, limit, id, may_be_empty) => {
     const raw = words(text), say = (what) => wrong.push(`${place} ${what}`); if (!raw) return may_be_empty ? undefined : say('is empty.');
     const full = fill(raw, id); if (/[{}]/.test(full)) say(`names a value that does not exist: ${raw}`); if (full.length > limit) say(`has ${full.length} characters. The most is ${limit}: ${full}`);
+    const own_words = fill(raw, id, true).replace(/\u{e000}[^\u{e001}]*\u{e001}/gu, ' ');
     const rest = raw.replace(/\{[^}]*\}/g, ' '); if (/[“”"]/.test(rest)) say(`has quotation marks around words that are not a value. Make a quote value: ${raw}`);
     if (/\d/.test(rest) || NUMBER_WORD.test(rest)) say(`writes a number itself. Make a value for it: ${raw}`); if (/[!—–]|\p{Extended_Pictographic}/u.test(rest)) say(`has an exclamation mark, a dash or an emoji: ${raw}`);
     if (!/^\d/.test(facts.name) && /\byears?\b/i.test(rest)) say(`says “year”, but the records cover ${facts.span}: ${raw}`); const secret = private_word(rest), as_low = secret?.toLowerCase(), own = `${of(id)?.says ?? ''} ${of(id)?.good_words ?? ''}`.toLowerCase(); if (secret && !own.includes(as_low) && !fine.some((word) => as_low.startsWith(word.toLowerCase()) || word.toLowerCase().startsWith(as_low))) say(`has a word that can be private, “${secret}”: ${raw}  Take it out. Only if it is the subject of their work, put it in "fine".`);
     for (const word of rest.match(/(?<=[\p{L}\p{N},;:'’] +)\p{Lu}[\p{L}'’]+/gu) ?? []) if (!/^I(?:['’]\w+)?$/.test(word) && !KNOWN.has(word.toLowerCase().replace(/(?<=day)s$/, '')) && !names.includes(word.toLowerCase().replace(/['’]s$/, '')) && !(word === word.toUpperCase() && is_usual(word)) && place !== 'type.name') say(`has a name that is not in "names": ${word}`);
     for (const word of rest.toLowerCase().match(/\p{L}+/gu) ?? []) if (PEOPLE.has(word) && !names.includes(word)) say(`has the name of a person: ${word}`);
-    for (const name of [...facts.projects, ...facts.changes.map((one) => one.name)]) if (/[-_.\d]/.test(name) && full.toLowerCase().includes(name.toLowerCase()) && !allowed.includes(name)) say(`has the name of a folder. Say in plain words what it is: ${name}`);
+    for (const name of [...facts.projects, ...facts.changes.map((one) => one.name)]) if (/[-_.\d]/.test(name) && own_words.toLowerCase().includes(name.toLowerCase()) && !allowed.includes(name)) say(`has the name of a folder. Say in plain words what it is: ${name}`);
   };
+  const hidden = names_to_hide(story, facts), shows = (text) => hidden.find((name) => says_name(text.normalize('NFC'), name).length);
+  for (const name of allowed) { const other = words(story.names[name]), shown = shows(other); if (shown) wrong.push(`names: the other words for ${name} show the name ${shown}: ${other}  Write words without a name.`); }
   for (const name of allowed) if (!words(story.names[name]) || PEOPLE.has(name.toLowerCase())) wrong.push(`names: ${name} needs other words for a shared video, and it cannot be a person.`);
   check('opening', story.opening, LIMITS.opening, '', true); check('ending', story.ending, LIMITS.ending, '');
   if (screens.length < least || screens.length > most) wrong.push(`There are ${screens.length} screens. The page takes ${least} to ${most}.`);
@@ -202,27 +205,63 @@ export function faults(story, facts) {
     for (const value of Object.values(screen.values ?? {})) if (value?.quote || value?.note) { const said = value.quote ?? value.note, fault = quote_fault(said, allowed); if (fault) wrong.push(`${id}: the quote ${fault}. Take other words: “${said}”`); }
     const quotes = new Set(lines.flatMap((line) => [...words(line.text).matchAll(/\{([\w-]+)\}/g)].map(([, name]) => name)).filter((name) => screen.values?.[name]?.quote || screen.values?.[name]?.note)); if (quotes.size > 2) wrong.push(`${id} has ${quotes.size} quotes. Take one, or two if the second one answers the first. Tell the rest in plain words.`);
     check(`${id}, tile`, list(screen.tile)[1], LIMITS.tile, id); check(`${id}, tile value`, list(screen.tile)[0], 24, id); const drawn = SCENES[screen.scene] && drawing(screen, values, fill, story.things); if (typeof drawn === 'string') wrong.push(`${id}: ${drawn}`);
+    // The picture has room for 14 letters, and a name that is cut there is no longer found.
+    for (const one of ['labels', 'mark', 'then', 'now'].flatMap((key) => screen.draws?.[key] ?? [])) { const text = fill(one, id).replace(/[“”]/g, '').normalize('NFC'), cut = hidden.find((name) => says_name(text, name).some((found) => found.index < 14 && found.index + found[0].length > 14)); if (cut) wrong.push(`${id}: the picture cuts the name ${cut} in “${text}”. Use at most 14 characters.`); }
   }
   for (const [name, seen] of projects_of(story, facts, proof)) if (list(story.leave_out).includes(name)) wrong.push(`The User wants to leave out ${name}, but it is still in ${[...seen].join(', ')}.`);
   const type = story.type ?? {}; check('type.name', type.name, LIMITS.type, ''); check('type.turn', type.turn, LIMITS.turn, ''); if (list(type.because).length !== 3) wrong.push('type.because needs three lines.'); for (const line of list(type.because)) check('type.because', line, LIMITS.because, '');
+  // The page writes [[0]] for a name, so the words of a story cannot use double brackets.
+  const double = (text) => /\[\[|\]\]/.test(without_marks(text)), refuse = (place, text) => wrong.push(`${place} has double brackets, and the page uses them for a name. Write it without them: ${without_marks(text)}`);
+  for (const name of allowed) for (const text of [name, words(story.names[name])]) if (double(text)) refuse('names:', text);
+  if (!wrong.length) for (const [place, text] of drawn_texts(marked_page(story, facts))) if (double(text)) refuse(place, text);
+  if (!wrong.length) for (const [place, text] of shared_texts(marked_page(story, facts))) { const shown = shows(text); if (shown) wrong.push(`${place} shows the name ${shown} in a shared picture and video: ${without_marks(text)}  Put ${shown} in "names" with other words, or take it out.`); }
   return [...new Set(wrong)];
+}
+/** The first letters of a text. A mark is no letter, and it closes again. */
+function cut_at(text, most = Infinity) {
+  let seen = 0, open = false, made = ''; for (const unit of text.split('')) { if (unit === '\u{e000}' || unit === '\u{e001}') open = unit === '\u{e000}'; else if (++seen > most) break; made += unit; }
+  return open ? `${made}\u{e001}` : made;
 }
 /** What the picture needs, with the numbers of the values and the pieces of its thing. */
 function drawing({ fact, scene, draws = {}, lines }, values, fill, things = {}) {
-  const value = (name) => values.get(`${fact}.${String(name).replace(/[{}]/g, '')}`), n = (name) => value(name)?.n, bad = (key) => `draws.${key} must be the name of a value with a number.`, text = (one) => fill(one, fact), short = (one, most) => typeof one === 'string' && text(one).replace(/[“”]/g, '').slice(0, most);
+  const value = (name) => values.get(`${fact}.${String(name).replace(/[{}]/g, '')}`), n = (name) => value(name)?.n, bad = (key) => `draws.${key} must be the name of a value with a number.`, text = (one) => fill(one, fact), short = (one, most) => typeof one === 'string' && cut_at(text(one).replace(/[“”]/g, ''), most);
   const cut = {}; for (const key of ['thing', 'to']) if (draws[key] !== undefined) { if (!things?.[draws[key]]) return `draws.${key} is “${draws[key]}”, but "things" has no drawing with that name.`; cut[key] = pieces_of(things[draws[key]]); if (typeof cut[key] === 'string') return `the drawing ${draws[key]} ${cut[key]}`; }
   if (['thing', 'papers', 'calendar', 'clock', 'gone', 'stamp'].includes(scene) && !cut.thing) return `the scene ${scene} needs draws.thing, the name of a drawing in "things".`;
   if (scene === 'calendar' && !list(lines).some((line) => String(line?.text).includes(`{${String(draws.n).replace(/[{}]/g, '')}}`))) return 'the calendar shows draws.n, so a line must say it too. If not, nobody knows what the days count.';
-  if (draws.says !== undefined && !(short(draws.says) && text(draws.says).replace(/[“”]/g, '').length <= 12)) return 'draws.says has at most 12 characters.'; const says = draws.says && { says: short(draws.says, 12) };
+  if (draws.says !== undefined && !(short(draws.says) && without_marks(text(draws.says)).replace(/[“”]/g, '').length <= 12)) return 'draws.says has at most 12 characters.'; const says = draws.says && { says: short(draws.says, 12) };
   if (scene === 'thing') return !DOES[draws.does] ? `draws.does must be one of: ${Object.keys(DOES).join(', ')}.` : draws.does === 'turns' && !cut.to ? 'a thing that turns needs draws.to.' : { does: draws.does, ...cut };
   if (scene === 'papers' || scene === 'calendar') return n(draws.n) ? { n: n(draws.n), ...cut, ...says } : bad('n'); if (scene === 'pile') return !n(draws.n) ? bad('n') : cut.thing ? { n: n(draws.n), ...cut } : short(draws.mark) ? { n: n(draws.n), mark: short(draws.mark, 14) } : 'draws needs a thing or a mark.';
   if (scene === 'clock') return value(draws.hours)?.hours ? { hours: value(draws.hours).hours, ...cut } : 'draws.hours must be the name of a gap.';
   if (scene === 'towers') return n(draws.a) && n(draws.b) && list(draws.labels).length === 2 ? { a: n(draws.a), b: n(draws.b), labels: draws.labels.map((one) => short(one, 14)) } : 'draws needs a, b and two labels.';
   if (scene === 'crowd') return list(draws.counts).length === 2 && draws.counts.every(n) && list(draws.labels).length === 2 ? { counts: draws.counts.map(n), labels: draws.labels.map((one) => short(one, 14)) } : 'draws needs two counts and two labels.';
   if (scene === 'grid') return n(draws.all) && n(draws.some) && n(draws.some) <= n(draws.all) ? { all: n(draws.all), some: n(draws.some) } : 'draws needs all and some.';
-  if (scene === 'sign') return list(draws.titles).length > 1 && draws.titles.length < 7 && draws.titles.every((one) => short(one) && text(one).length < 40) ? { titles: draws.titles.map((one) => short(one, 40)) } : 'draws.titles needs two to six short texts.';
+  if (scene === 'sign') return list(draws.titles).length > 1 && draws.titles.length < 7 && draws.titles.every((one) => short(one) && without_marks(text(one)).length < 40) ? { titles: draws.titles.map((one) => short(one, 40)) } : 'draws.titles needs two to six short texts.';
   if (scene === 'gone') return ['then', 'now'].every((key) => short(draws[key])) ? { ...cut, then: short(draws.then, 14), now: short(draws.now, 14) } : 'draws needs a thing, then and now.';
   return { ...cut, ...says };
+}
+
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+/** Finds “Garden Club” also in “garden-club” and “GardenClub”. */
+function name_pattern(name, flags) {
+  const parts = name.normalize('NFC').replace(/(\p{Ll})(?=\p{Lu})/gu, '$1 ').match(/[\p{L}\p{N}\p{M}]+/gu), found = parts ? parts.join('[^\\p{L}\\p{N}]*') : name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(parts && !NO_SPACES.test(name) ? `(?<![\\p{L}\\p{N}])${found}(?![\\p{L}\\p{N}])` : found, flags);
+}
+/** Marks a text that the script worked out, such as “9 days”. Then a count stays, also if a project is called “9”. */
+const worked_out = (text) => `\u{e000}${text}\u{e001}`, without_marks = (text) => text.replace(/[\u{e000}-\u{e003}]/gu, '');
+/** The place of a name in the list of names. It becomes [[0]] at the very end, so a story that writes [[0]] itself cannot pass as one. */
+const place_of = (i) => `\u{e002}${i}\u{e003}`;
+/** Each place where a text says a name. A number of the script is no name, and neither is the place of a name or the article in “made a box”. */
+const says_name = (text, name) => [...text.matchAll(name_pattern(name, 'giu'))].filter(({ 0: found, index }) => !/[\u{e002}\u{e003}]/u.test(found) && text[index - 1] !== '\u{e002}' && !(!/[\u{e000}\u{e001}]/u.test(found) && text.lastIndexOf('\u{e000}', index) > text.lastIndexOf('\u{e001}', index)) && !(found === 'a' && /[\p{L}\p{N},] $/u.test(text.slice(0, index)) && /^ [\p{L}\p{N}“]/u.test(text.slice(index + 1))));
+/** Each name that a shared picture or video must not show: the projects of the records, and the names of the story. */
+const names_to_hide = (story, facts) => [...new Set([...facts.projects, ...facts.changes.map((one) => one.name), ...facts.moments.map((one) => one.project ?? '').filter(Boolean)])].concat(Object.keys(story.names ?? {}));
+/** The parts of a picture that are words. The others are numbers, shapes and rules. */
+const WRITTEN = ['labels', 'mark', 'now', 'phrase', 'says', 'then', 'titles', 'word'];
+/** Each text of a page that is drawn, with where it stands. */
+const drawn_texts = ({ opening, ending, screens, type, tiles }) => [['opening', opening], ['ending', ending], ...screens.flatMap((one) => [...one.lines.map((line) => line.text), ...WRITTEN.flatMap((key) => one.draws[key] ?? [])].map((text) => [one.fact, text])), ...[type.name, type.turn, ...type.because].map((text) => ['type', text]), ...tiles.flat().map((text) => ['tile', text])].filter(([, text]) => typeof text === 'string');
+/** The texts of a shared picture and video. The player puts in the other words by the same rule. */
+function shared_texts(page) {
+  const say = (text) => text.replace(/(^|[.?] )?(?:(?<![\p{L}\p{N}])(the|an?|your|my|our|his|her|their|its|this|that|every|each|no) )?\u{e002}(\d+)\u{e003}/giu, (_, start = '', article, i) => { const other = page.names[Number(i)][1], bare = /^(?:the|an?|one|your) /i; return !article || !bare.test(other) ? `${start}${article ? `${article} ` : ''}${other}` : /^(?:the|an?)$/i.test(article) ? start + other : `${start}${article} ${other.replace(bare, '')}`; });
+  return drawn_texts(page).map(([place, text]) => [place, say(text)]);
 }
 
 /** The projects behind the screens, by the messages and the saved changes that prove them. */
@@ -254,17 +293,19 @@ ${list(story.screens).map((screen) => `[${screen.fact}] ${screen.lines.map((line
 }
 
 /** Each line ends like a sentence. */
-const ended = (text) => (/[\p{L}\p{N}%\]]$/u.test(text) ? `${text}.` : text);
-export function finished_page(story, facts) {
-  const { values, fill } = read(story, facts), names = [], of = (id) => facts.facts.find((one) => one.id === id), jobs = facts.casting.jobs;
-  // A name becomes [[0]]. The page shows it, and a shared picture says the other words.
-  const known = Object.entries(story.names ?? {}).sort((a, b) => b[0].length - a[0].length), hide = (text) => known.reduce((left, [name, other]) => left.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'), (found) => { let i = names.findIndex(([one]) => one === found); if (i < 0) i = names.push([found, other]) - 1; return `[[${i}]]`; }), text), say = (text, id) => hide(fill(text ?? '', id)), deep = (value) => (typeof value === 'string' ? hide(value) : Array.isArray(value) ? value.map(deep) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, deep(one)])) : value);
-  const tiled = story.screens.filter((one) => one.fact !== 'character'), tile = (one) => (of(one.fact) ? of(one.fact).tile : one.tile.map((text) => fill(text, one.fact))); while (tiled.length > 6) { const at = ['talk', 'work'].map((kind) => tiled.findLastIndex((one) => of(one.fact)?.kind === kind && !of(one.fact).must)).find((i) => i >= 0) ?? tiled.length - 2; tiled.splice(at, 1); }
+const ended = (text) => (/[\p{L}\p{N}%\]]$/u.test(without_marks(text)) ? `${text}.` : text);
+export const finished_page = (story, facts) => JSON.parse(without_marks(JSON.stringify(marked_page(story, facts)).replace(/\u{e002}(\d+)\u{e003}/gu, '[[$1]]')));
+/** The same page, with a mark round each text that the script worked out. */
+function marked_page(story, facts) {
+  const { values, ...the } = read(story, facts), fill = (text, id) => the.fill(text, id, true), names = [], of = (id) => facts.facts.find((one) => one.id === id), jobs = facts.casting.jobs;
+  // A name becomes [[0]] in the finished page. The page shows it, and a shared picture says the other words.
+  const known = Object.entries(story.names ?? {}).sort((a, b) => b[0].length - a[0].length), hide = (text) => known.reduce((left, [name, other]) => says_name(left, name).reduceRight((all, { 0: marked, index }) => { const found = without_marks(marked); let i = names.findIndex(([one]) => one === found); if (i < 0) i = names.push([found, other]) - 1; return `${all.slice(0, index)}${place_of(i)}${all.slice(index + marked.length)}`; }, left), text.normalize('NFC')), say = (text, id) => hide(fill(text ?? '', id)), hide_all = (value) => (typeof value === 'string' ? hide(value) : Array.isArray(value) ? value.map(hide_all) : value), without_names = (draws) => Object.fromEntries(Object.entries(draws).map(([key, value]) => [key, WRITTEN.includes(key) ? hide_all(value) : value]));
+  const tiled = story.screens.filter((one) => one.fact !== 'character'), tile = (one) => (of(one.fact) ? of(one.fact).tile.map((text) => (of(one.fact).kind !== 'talk' || /^\d/.test(text) ? worked_out(text) : text)) : one.tile.map((text) => fill(text, one.fact))); while (tiled.length > 6) { const at = ['talk', 'work'].map((kind) => tiled.findLastIndex((one) => of(one.fact)?.kind === kind && !of(one.fact).must)).find((i) => i >= 0) ?? tiled.length - 2; tiled.splice(at, 1); }
   return {
     month: facts.month, name: facts.name, names, staff: [], casting: facts.casting, opening: say(story.opening), ending: say(story.ending),
     words: { kicker: `Your performance review, ${facts.span}.`, word: 'performance-review', credit: 'Reviewed by the {lead}', title: 'Your performance review', address: 'regularstaff.com/review', call: 'Get yours. You only need Claude Code or Codex.', how: 'Paste one text into Claude Code or Codex to find out.' }, last: '',
-    screens: story.screens.map((one, i) => ({ fact: one.fact, scene: one.scene, draws: of(one.fact)?.draws ?? deep(drawing(one, values, fill, story.things)), lead: { job: jobs[i && 1 + ((i - 1) % (jobs.length - 1))] },
-      lines: [...one.lines.map((line) => ({ size: line.size, text: ended(say(line.text, one.fact)) })), ...(of(one.fact)?.counted ? [{ size: 'note', text: of(one.fact).counted }] : []), ...(of(one.fact)?.since ? [{ size: 'note', text: `Since ${of(one.fact).since}${of(one.fact).kind === 'work' ? ', and at least that' : ''}.` }] : [])] })),
+    screens: story.screens.map((one, i) => ({ fact: one.fact, scene: one.scene, draws: without_names(of(one.fact)?.draws ?? drawing(one, values, fill, story.things)), lead: { job: jobs[i && 1 + ((i - 1) % (jobs.length - 1))] },
+      lines: [...one.lines.map((line) => ({ size: line.size, text: ended(say(line.text, one.fact)) })), ...(of(one.fact)?.counted ? [{ size: 'note', text: worked_out(of(one.fact).counted) }] : []), ...(of(one.fact)?.since ? [{ size: 'note', text: worked_out(`Since ${of(one.fact).since}${of(one.fact).kind === 'work' ? ', and at least that' : ''}.`) }] : [])] })),
     type: { name: say(story.type.name), because: story.type.because.map((line) => say(line)), turn: say(story.type.turn) }, tiles: tiled.map((one) => tile(one).map((text) => hide(text))),
   };
 }

@@ -14,6 +14,7 @@ import type {
   SetupField,
   ToolChoice,
 } from '../shared/connections.ts';
+import { compute_key_hash, url_needs_sealing } from './address_fingerprint.ts';
 import { with_words } from './cards/data.ts';
 import {
   describe_service,
@@ -29,6 +30,7 @@ import {
 } from './configuration.ts';
 import type { ConnectorField } from './connector/client.ts';
 import type { CardAnswer } from './contracts.ts';
+import type { FoundMarks } from './found_marks.ts';
 import { action_request, invalid, optional_text, text } from './request.ts';
 import type { ConnectionOperations } from './service.ts';
 import { setup_steps } from './setup_steps.ts';
@@ -67,6 +69,7 @@ const setup_field = (field: ConnectorField): SetupField => ({
 
 export function createConnectionRoutes(
   operations: ConnectionOperations | null,
+  found_marks?: FoundMarks,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
     if (operations && !services.config.test_mode) {
@@ -100,6 +103,13 @@ export function createConnectionRoutes(
         mcp_address,
         account_id: optional_text(body, 'account_id'),
       };
+    };
+
+    /** The row on "Found on your computers" that the person finishes by hand. */
+    const marks_of_row = async (body: Record<string, unknown>): Promise<string[] | undefined> => {
+      if (!is_record(body.found) || !found_marks) return undefined;
+      const mark = await found_marks.of(text(body.found, 'machine_id'), text(body.found, 'id'));
+      return mark ? [mark] : [];
     };
 
     app.get('/connections', async (request) => {
@@ -216,6 +226,7 @@ export function createConnectionRoutes(
           client: body.client == null ? null : fields(body.client),
           setup_of: optional_text(body, 'setup_of'),
           from_iphone: body.return_to === 'iphone_app',
+          found_marks: await marks_of_row(body),
         },
         public_origin(request),
       );
@@ -241,10 +252,39 @@ export function createConnectionRoutes(
       const target = wanted(body);
       if (target.service === IMESSAGE)
         require_owner(request, 'Only the User can connect iMessage.');
+      const entered = fields(body.fields);
+      const header_name = optional_text(body, 'header_name');
+      const mcp_headers =
+        target.mcp_address && header_name ? [{ name: header_name, prefix: '' }] : undefined;
+      const marks = await marks_of_row(body);
+      if (marks && target.mcp_address && !target.account_id) {
+        const { service, mcp_address } = target;
+        const [name, prefix] = header_name ? [header_name, ''] : ['Authorization', 'Bearer '];
+        // An address can hold the key itself, and then no header has one.
+        const headers = entered.apiKey ? [{ name, prefix, value: entered.apiKey }] : [];
+        const sealed = url_needs_sealing(new URL(mcp_address));
+        return await active().accounts.connect_copied({
+          service,
+          account_id: null,
+          mcp_address: sealed ? new URL(mcp_address).origin + '/' : mcp_address,
+          auth_type: 'custom_credential',
+          fields: Object.fromEntries(headers.map(({ name, value }) => [name, value])),
+          mcp_headers: headers.map(({ name, prefix }) => ({ name, prefix })),
+          ...(sealed ? { mcp_sealed_endpoint: mcp_address } : {}),
+          key_mark: compute_key_hash(mcp_address, headers),
+          found_marks: marks,
+        });
+      }
+      const mapped_fields =
+        mcp_headers && header_name && 'apiKey' in entered
+          ? { [header_name]: entered.apiKey! }
+          : entered;
       return await active().accounts.connect_with_fields({
         ...target,
         auth_type: one_of(['api_key', 'custom_credential'], body.auth_type, 'auth_type'),
-        fields: fields(body.fields),
+        fields: mapped_fields,
+        ...(mcp_headers ? { mcp_headers } : {}),
+        ...(marks ? { found_marks: marks } : {}),
       });
     });
     app.delete<{ Params: { account_id: string } }>(

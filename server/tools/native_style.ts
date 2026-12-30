@@ -22,6 +22,7 @@ const fake_python_error_name =
 const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'service.ts': null,
   'contracts.ts': null,
+  'found_contracts.ts': null,
   'connected.ts': null,
   'waiting.ts': null,
   'configuration.ts': null,
@@ -31,6 +32,15 @@ const connection_doors: Readonly<Record<string, RegExp | null>> = {
   'home_files.ts': /^server\/(?:environments\/(?:backup|server_state)|server_move)\//,
   'compose.ts': /^server\/core\/server_services\.ts$/,
   'routes.ts': /^server\/core\/server_services\.ts$/,
+  'found_routes.ts': /^server\/core\/server_services\.ts$/,
+  'found_marks.ts': /^server\/core\/server_services\.ts$/,
+  'address_fingerprint.ts':
+    /^server\/executor\/machine\/(?:connections\/discovery|testing\/connection_discovery)\.ts$/,
+  'reader.ts': /^server\/executor\/machine\//,
+  'read_main.ts': /^server\/(?:executor\/machine\/|environments\/release\/configuration\.ts$)/,
+  'copy_inbox.ts': /^server\/(?:app\.ts$|core\/server_services\.ts$|executor\/app_transport\.ts$)/,
+  'observed_tools.ts': /^server\/(?:drivers\/|executor\/machine\/)/,
+  'discovery.ts': /^server\/executor\/machine\//,
   'keys/requests/routes.ts': /^server\/core\/server_services\.ts$/,
   'keys/requests/service.ts': /^server\/core\/server_services\.ts$/,
   'keys/routes.ts': /^server\/areas\.ts$/,
@@ -53,7 +63,7 @@ const connection_table_owners =
   /^server\/(?:areas\.ts$|connections\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;
 const connector_import = /['"][^'"]*\bconnector\/(?:client|process|child)\.ts['"]/;
 const connector_owners =
-  /^server\/connections\/(?:connector\/|accounts\/|act\.ts$|replica\/machine\.ts$|service\.ts$|compose\.ts$|testing\/(?:connector_borders|plain_addresses)\.ts$)/;
+  /^server\/connections\/(?:connector\/|accounts\/|act\.ts$|replica\/machine\.ts$|service\.ts$|compose\.ts$|testing\/(?:connector_borders|found_connections|plain_addresses)\.ts$)/;
 const permission_tables = /\bconnection_(?:tool_choices|permission_changes|dangerous_mode)\b/;
 const permission_table_owners =
   /^server\/(?:connections\/permissions\/|core\/database\/schema_steps\/|environments\/updates\/installer\/testing\/|tools\/)|\.test\.ts$/;

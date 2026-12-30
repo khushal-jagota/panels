@@ -9,6 +9,58 @@ import type { ProbeRecipe } from './status.ts';
 /** What the home can keep for the agents of other machines. */
 export type HomeSignInKind = 'chatgpt' | HomeKey | OwnProgramSignIn;
 export type SkillForm = 'links' | 'copies';
+export type DriverMcpFormat = 'json' | 'jsonc' | 'toml' | 'yaml';
+export type DriverMcpEnvSyntax =
+  | 'dollar_brace'
+  | 'dollar_var'
+  | 'dollar_brace_strict'
+  | 'dollar_brace_upper'
+  | 'dollar_or_env_brace'
+  | 'env_brace'
+  | 'literal'
+  | 'unproven';
+export interface DriverMcpConfig {
+  readonly program_name: string;
+  /** File paths relative to the resolved driver home directory. */
+  readonly files: readonly string[];
+  /** File paths relative to the account home directory when the home env override is unset. */
+  readonly account_home_files?: readonly string[];
+  /** Extra file patterns under home or account_home (for example config.d/*.toml). */
+  readonly extra_file_globs?: readonly {
+    readonly base: 'home' | 'account_home';
+    readonly pattern: string;
+  }[];
+  readonly format: DriverMcpFormat;
+  /** Dot-separated paths to server maps or lists (e.g. ['mcpServers'] or ['mcp.servers', 'mcp']). */
+  readonly server_paths: readonly string[];
+  /** Project-scoped servers under a map keyed by project directory path. */
+  readonly project_servers?: { readonly root: string; readonly nested_key: string };
+  /** Project-local MCP files (such as .mcp.json) inside project folders listed by this program. */
+  readonly project_dir_files?: {
+    readonly dirs_root: string;
+    readonly files: readonly string[];
+    readonly format: DriverMcpFormat;
+    readonly server_paths: readonly string[];
+  };
+  /** Per-agent server lists (e.g. Letta agents[].mcpServers). */
+  readonly agent_list_servers?: {
+    readonly list_key: string;
+    readonly name_key: string;
+    readonly servers_key: string;
+  };
+  readonly url_fields?: readonly string[];
+  readonly headers_field?: string;
+  readonly bearer_env_field?: string;
+  readonly header_env_field?: string;
+  readonly headers_helper_field?: string;
+  readonly bang_command_values?: true;
+  readonly env_syntax: DriverMcpEnvSyntax;
+  /** Inline login/OAuth keys dropped immediately in machine code before anything sees them. */
+  readonly strip_login_keys?: readonly string[];
+  readonly managed_gateway_field?: string;
+  readonly nested_transport?: true;
+  readonly list_entries?: true;
+}
 export interface DriverManifest {
   readonly executable: {
     readonly name: string;
@@ -33,6 +85,8 @@ export interface DriverManifest {
     /** Each other folder setting that the login needs, with its folder below the home. */
     readonly account_folders?: Readonly<Record<string, string>>;
   };
+  /** Declarative MCP server config locations and syntax for computer discovery. */
+  readonly mcp_config?: DriverMcpConfig;
   /**
    * `several` needs proof that the whole login stays in the folder of `home` and
    * `account_folders`, on Linux and on a Mac. If it can be in a keychain entry or a fixed
