@@ -344,6 +344,7 @@ test('the two switches hold, and a memory that hangs holds no message', async ()
     choose({ brings_at_start: false, brings_with_messages: false, saves_during_chat: true });
     const chat = () => brings('message', [{ by: 'user', text: 'I prefer June.' }]);
     expect(await chat()).toContain('get_memory_settings');
+    expect(await chat()).toContain('also not as a private fact');
     expect(await chat()).toMatch(
       /correction-pipeline.*correct.*forget.*revert_version.*restore_page/,
     );
