@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { statSync, type BigIntStats } from 'node:fs';
+import { statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { declared_client } from '../client_versions/identity.ts';
@@ -7,7 +7,7 @@ import { admitCommand } from '../core/authority/intake.ts';
 import type { AreaServices } from '../core/authority/register.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { requestOrigin } from '../core/http/origin.ts';
-import { sendFile } from '../core/http/static.ts';
+import { file_version, sendFile } from '../core/http/static.ts';
 import { FILE_PART_BYTES, type FilePart, type FilmLinks } from './contracts.ts';
 import { file_type } from './mime.ts';
 import type { Films } from './film_copies.ts';
@@ -21,10 +21,6 @@ interface Page {
 }
 const pages = new WeakMap<Database, Map<string, Page>>();
 const prefix = '/files/page-films/';
-// Cleanup and refiling change the link count of a saved film without changing its bytes.
-function film_version(info: BigIntStats) {
-  return [info.dev, info.ino, info.size, info.mtimeNs].join(':');
-}
 const lifetime = 6 * 60 * 60 * 1000;
 const origin = (request: FastifyRequest) =>
   declared_client(request.headers['x-panels-client'])?.kind === 'desktop'
@@ -35,6 +31,7 @@ export function film_links(
   services: AreaServices,
   request: FastifyRequest,
   films: Films,
+  html?: string,
 ): FilmLinks | undefined {
   if (!films.size || services.identity(request).principal.kind !== 'owner') return;
   let active = pages.get(services.database);
@@ -52,9 +49,12 @@ export function film_links(
     urls: {},
     files: new Map(),
   };
+  const named =
+    html === undefined ? null : new Set(html.match(/panels-film:[a-f0-9-]{36}\.[a-z0-9]+/g));
   for (const [marker, file] of films) {
+    if (named && !named.has(marker)) continue;
     const path = prefix + id + '/' + randomUUID();
-    const version = film_version(statSync(file, { bigint: true }));
+    const version = file_version(statSync(file, { bigint: true }));
     page.files.set(path, { file, version, mime: file_type(marker).mime });
     page.urls[marker] = origin(request) + path;
   }
@@ -88,17 +88,23 @@ export function film_route(app: FastifyInstance, services: AreaServices) {
         (request.headers['sec-fetch-dest'] && request.headers['sec-fetch-dest'] !== 'video')
       )
         return reply.code(404).send();
-      const info = statSync(found.file, { bigint: true, throwIfNoEntry: false });
-      if (!info || film_version(info) !== found.version) return reply.code(404).send();
-      reply
-        .header('x-content-type-options', 'nosniff')
-        .header('content-security-policy', "sandbox; default-src 'none'");
-      await sendFile(request, reply, found.file, {
-        mime: found.mime,
-        cache: 'private, no-store',
-        precompressed: true,
-        singleRange: true,
-      });
+      const opened = await open(found.file, 'r').catch(() => null);
+      if (!opened) return reply.code(404).send();
+      try {
+        const info = await opened.stat({ bigint: true });
+        if (file_version(info) !== found.version) return reply.code(404).send();
+        reply
+          .header('x-content-type-options', 'nosniff')
+          .header('content-security-policy', "sandbox; default-src 'none'");
+        await sendFile(request, reply, found.file, {
+          mime: found.mime,
+          cache: 'private, no-store',
+          precompressed: true,
+          opened,
+        });
+      } finally {
+        await opened.close();
+      }
     },
   );
 }
@@ -118,15 +124,32 @@ export async function film_part(
   part: FilePart,
   films: Films,
   read: () => Promise<string>,
+  closed: boolean,
 ) {
   if (!films.size) return part;
   const query = request.query as Record<string, string>;
   const start = Number(query.panels_file_part);
-  if (query.page_films === '1' && services.identity(request).principal.kind === 'owner') {
-    if (!start) part.films = film_links(services, request, films);
+  const owner = services.identity(request).principal.kind === 'owner';
+  const no_frame = closed && !part.closed;
+  if (
+    no_frame &&
+    (!owner || declared_client(request.headers['x-panels-client'])?.kind !== 'desktop')
+  )
+    return part;
+  if (!no_frame && query.page_films === '1' && owner) {
+    if (!start) part.films = film_links(services, request, films, await read());
     return part;
   }
-  const html = await read();
+  let html = await read();
+  // The earlier Mac app does not declare a closed frame. Give it only our own player markup.
+  if (no_frame) {
+    const named = new Set(html.match(/panels-film:[a-f0-9-]{36}\.[a-z0-9]+/g));
+    html = [...named]
+      .filter((marker) => films.has(marker))
+      .map((marker) => '<video controls style="max-width:100%" src="' + marker + '"></video>')
+      .join('');
+    if (!html) return part;
+  }
   const pieces: Buffer[] = [];
   let size = 0;
   const add = (bytes: Buffer) => {

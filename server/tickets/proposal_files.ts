@@ -4,7 +4,7 @@
  * folder, so an approved card stays as it was when that folder is cleared.
  */
 import { createHash } from 'node:crypto';
-import { film_folder, keep_films, link_films } from '../files/film_copies.ts';
+import { film_folder, keep_films, copy_films } from '../files/film_copies.ts';
 import { linkSync, mkdirSync, readFileSync } from 'node:fs';
 import { readdir, rm, rmdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -118,7 +118,7 @@ function add_kept_files(
         const folder = proposal_file_folder(db_path, ticket_id, stored_file_id);
         mkdirSync(folder, { recursive: true });
         linkSync(source, join(folder, name));
-        link_films(
+        copy_films(
           film_folder(db_path, ticket_id, file.stored_file_id),
           film_folder(db_path, ticket_id, stored_file_id),
         );

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { linkSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
+import { constants, copyFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { mkdir, copyFile, stat } from 'node:fs/promises';
 import { join, extname, dirname } from 'node:path';
 import { file_type } from './mime.ts';
@@ -24,7 +24,7 @@ export function keep_films(folder: string, page: string, uploads: ReadonlyMap<st
     if (!valid(name)) continue;
     mkdirSync(folder, { recursive: true });
     const target = join(folder, name);
-    if (!existsSync(target)) linkSync(path, target);
+    if (!existsSync(target)) copyFileSync(path, target, constants.COPYFILE_FICLONE);
   }
 }
 
@@ -37,10 +37,10 @@ export function kept_films(folder: string): Films {
   return films;
 }
 
-export function link_films(from: string, to: string) {
+export function copy_films(from: string, to: string) {
   for (const path of kept_films(from).values()) {
     mkdirSync(to, { recursive: true });
-    linkSync(path, join(to, path.slice(from.length + 1)));
+    copyFileSync(path, join(to, path.slice(from.length + 1)), constants.COPYFILE_FICLONE);
   }
 }
 

@@ -313,7 +313,7 @@ final class ProposalCardTests: XCTestCase {
         async let early = files.html(address)
         let both = try await [shown, early], again = try await files.html(address)
         XCTAssertEqual(both + [again], Array(repeating: FiledHTML(text: "<p>é</p>", access: "1"), count: 3))
-        XCTAssertEqual(CardFileStub.asked.withLock { $0 }, ["0", "4", "8"].map { "\(address)?panels_file_part=\($0)" })
+        XCTAssertEqual(CardFileStub.asked.withLock { $0 }, ["0", "4", "8"].map { "\(address)?page_films=1&panels_file_part=\($0)" })
         do { _ = try await files.html("//example.com/files/a.html"); XCTFail("A card names only files of its home") } catch {}
         // The program of its agent asks first now. The kept HTML is closed, also before the home can say so.
         func modes(_ version: String, asks: Bool) async { await PageAccess.shared.hear(.init(asksFirst: asks, version: version), server: server) }
@@ -347,7 +347,7 @@ private final class CardFileStub: URLProtocol, @unchecked Sendable {
         var answer = url.path == AgentsAskFirst.resource.key ? #"{"asks_first":false,"version":"1"}"# : "{}"
         if url.path.hasPrefix("/files/") {
             Self.asked.withLock { $0.append(url.absoluteString.components(separatedBy: ".invalid")[1]) }
-            let all = Data("<p>é</p>".utf8), from = Int(url.query!.split(separator: "=")[1])!
+            let all = Data("<p>é</p>".utf8), from = Int(URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "panels_file_part" }!.value!)!
             // The first piece ends inside the letter.
             answer = #"{"base64":"\#(all[from..<min(from + 4, all.count)].base64EncodedString())","size":\#(all.count),"version":"1"\#(home == .closes ? #","closed":true"# : "")}"#
         }
