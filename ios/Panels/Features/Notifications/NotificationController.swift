@@ -276,7 +276,7 @@ import UserNotifications
         retry?.cancel()
         let left = passes.waitLeft(for: deviceToken), sleep = sleep
         retry = Task {
-            try? await sleep(left > 0 ? left : 60)
+            do { try await sleep(left > 0 ? left : 60) } catch { return }
             guard !Task.isCancelled else { return }
             // The registration below cancels a wait that is still there, and this one is over.
             retry = nil

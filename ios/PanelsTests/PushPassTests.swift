@@ -739,6 +739,7 @@ private final class TestClock: Sendable {
         try await open(controller, at: fern)
         try await waitForRetry(in: 600)
         XCTAssertEqual(renewals, 2)
+        XCTAssertEqual(push.calls("PUT", "fern-pass.invalid", PushStandIn.devices).count, 1, "The home hears of no address that the service did not take")
         clock.advance(600)
         try await waitFor("the registration") { controller.registrationMessage == registered }
         XCTAssertEqual(renewals, 3)
