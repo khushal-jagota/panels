@@ -186,7 +186,7 @@
           <ButtonsAboveTickets document={holderPage.data?.page} />
           {@render tickets()}
           {#if holderPage.data?.page?.blocks.some((block) => !standsAboveTickets(block))}<div class="manager-content"><HolderDocument holder={{kind:"manager",id:itemId}}/></div>{/if}
-          <div class="page-list manager-bands" class:page-waiting={holderPage.isPending}>
+          <div class="page-list manager-bands" data-page-body-waiting={holderPage.isPending ? "" : undefined}>
             <ArtifactsBand owner={{kind:"manager",id:itemId}} />
           </div>
           </div>
@@ -223,7 +223,7 @@
 </ManagerFrame>
 
 <style>
-  .manager-bands.page-waiting { visibility:hidden; }
+  .manager-bands[data-page-body-waiting] { visibility:hidden; }
   .manager-conversation { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; }
   .manager-workers, .manager-content { margin-top:var(--page-section-gap); }
   .manager-bands { margin-top:var(--page-section-gap); }
