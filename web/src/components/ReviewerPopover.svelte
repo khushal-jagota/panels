@@ -9,7 +9,7 @@
    *  Reviewer must check, so a choice goes with Change, not with the pick. */
   import { tick, untrack } from "svelte";
   import { holderFromValue, isAgentValue, reviewWaiting, type HolderOption } from "../lib/ceilingHolder";
-  import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
+  import { NOT_DONE_UNREACHABLE, reachRegularStaff } from "../lib/connectionSign";
   import { floatingPanel } from "../lib/floatingPanel";
   import { isMoving, move } from "../lib/motion/engine";
   import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
@@ -103,7 +103,7 @@
     saving = true;
     failed = false;
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       await save(to, takesNote ? note.trim() : "");
       if (draft !== undefined) unsavedNotes.delete(draft);
       saving = false;

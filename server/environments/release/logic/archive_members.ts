@@ -65,7 +65,7 @@ export class ArchiveMembers {
   readonly #linux_files = new Set<string>();
   readonly #linux_json = new Map<string, Buffer>();
   #inventory: string | undefined;
-  #panels = false;
+  #regularStaff = false;
   #linux_invalid: string | undefined;
   readonly purpose: 'extraction' | 'mac-inspection';
   readonly #parser: Parser;
@@ -226,7 +226,7 @@ export class ArchiveMembers {
         this.#inventory = hash.digest('hex');
       });
     } else if (member.path === 'bin/panels')
-      this.#panels = member.size > 0 && (member.mode & 0o111) !== 0;
+      this.#regularStaff = member.size > 0 && (member.mode & 0o111) !== 0;
   }
   #finish_linux(): void {
     if (this.#linux_invalid) throw new MacArchiveInspectionError('refusal', this.#linux_invalid);
@@ -239,7 +239,7 @@ export class ArchiveMembers {
       throw new MacArchiveInspectionError('refusal', 'The Linux runtime manifest is invalid.');
     const document = this.#linux_json.get('manifest.json'),
       payload = this.#linux_json.get('runtime/contract.json');
-    if (!document || !payload || !this.#inventory || !this.#panels || !this.entrypoint)
+    if (!document || !payload || !this.#inventory || !this.#regularStaff || !this.entrypoint)
       throw new MacArchiveInspectionError(
         'refusal',
         'The Linux runtime lacks its native Node metadata or executable.',
@@ -269,7 +269,7 @@ export class ArchiveMembers {
         version: 2,
         app_sha: identity.app_sha,
         inventory_sha256: contract.inventory_sha256,
-        panels: this.#panels,
+        panels: this.#regularStaff,
       };
     } catch (error) {
       if (!(error instanceof Error)) throw error;

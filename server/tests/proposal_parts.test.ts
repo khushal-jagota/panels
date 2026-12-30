@@ -181,7 +181,7 @@ test('a proposal in parts keeps its content and its own files, and later filings
   expect(database.read((sql) => has_current_filed_text(sql, data.read_ticket(sql, id)))).toBe(true);
   const [next_stored] = kept().filter((name) => name !== stored);
   const next_picture = picture.replace(stored!, next_stored!);
-  // A file that the Worker names again must come again. A link names the copy that Panels keeps.
+  // A file that the Worker names again must come again. A link names the copy that Regular Staff keeps.
   const again = '=== screens\n![Today](artifacts/a.png)\n=== demo\n@demo.html';
   expect(refusal(again)).toMatch(/artifacts\/a\.png was not found[^]*demo\.html was not/);
   const { parts } = file(
@@ -242,7 +242,7 @@ test('a proposal in parts keeps its content and its own files, and later filings
     for (const values of [oldest, reused, card_of(`${sent_back}_3`)])
       expect((await app.inject({ url: values.screens[0]!.address })).rawPayload).toEqual(PNG);
     expect((await app.inject({ url: picture.replace(id, other) })).statusCode).toBe(404);
-    // HTML of an agent never runs as a page of Panels.
+    // HTML of an agent never runs as a page of Regular Staff.
     const page = await app.inject({ url: html.demo });
     expect(page.headers['content-security-policy']).toBe('sandbox allow-scripts allow-forms');
     expect(page.body).toMatch(

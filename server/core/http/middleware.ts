@@ -62,7 +62,7 @@ function host_name(host: string): string | null {
   const url = `http://${host}`;
   return URL.canParse(url) ? new URL(url).hostname.replace(/\.$/, '') : null;
 }
-/** Panels answers only to its own names. An IP address and `localhost` need no setup. */
+/** Regular Staff answers only to its own names. An IP address and `localhost` need no setup. */
 function is_own_name(config: Config, name: string | null): boolean {
   if (config.answers_to_any_name) return true;
   if (name === null) return false;

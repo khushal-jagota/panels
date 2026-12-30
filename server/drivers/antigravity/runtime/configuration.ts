@@ -1,7 +1,7 @@
 export const ANTIGRAVITY_SKIP_PERMISSIONS = true;
 
 /**
- * This must stay agy's default app data directory, because Panels shares the CLI's own login
+ * This must stay agy's default app data directory, because Regular Staff shares the CLI's own login
  * there.
  */
 export const AGY_APP_DATA_DIRECTORY_NAME = 'antigravity-cli';

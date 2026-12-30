@@ -6,7 +6,7 @@ import { claude_key_settings } from './home_sign_in.ts';
 import { claude_manifest } from '../manifest.ts';
 import { stop_one_shot_child } from '../../../lifecycle/one_shot_children.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { load_claude_sdk, CLAUDE_AGENT_SDK_VERSION, PANELS_CLAUDE_CODE_ENTRYPOINT } from './sdk.ts';
+import { load_claude_sdk, CLAUDE_AGENT_SDK_VERSION, REGULAR_STAFF_CLAUDE_CODE_ENTRYPOINT } from './sdk.ts';
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { ensure_cli_compatible } from '../../../conversation/backends/cli_compatibility.ts';
 import { ModelCatalogCleanupFailed } from '../../../conversation/backends/catalog_cleanup.ts';
@@ -140,7 +140,7 @@ export async function run_claude_probe_session<T>(
       const child_environment: NodeJS.ProcessEnv = {
         ...environment,
         ...(session.message !== undefined ? plain_text_environment : {}),
-        CLAUDE_CODE_ENTRYPOINT: PANELS_CLAUDE_CODE_ENTRYPOINT,
+        CLAUDE_CODE_ENTRYPOINT: REGULAR_STAFF_CLAUDE_CODE_ENTRYPOINT,
         CLAUDE_AGENT_SDK_VERSION,
       };
       const { query } = await load_claude_sdk();

@@ -9,7 +9,7 @@ import { message_content_from_stored } from '../../conversation/message_content.
 import type { Message } from '../../conversation/runtime/contracts.ts';
 import { decode_message, message_target, NOT_FETCHED } from './messages.ts';
 
-/** Panels makes its own messages again for the new conversation. */
+/** Regular Staff makes its own messages again for the new conversation. */
 export const moves_with_its_recipient = (message: Message) => message.sender !== null;
 
 /**

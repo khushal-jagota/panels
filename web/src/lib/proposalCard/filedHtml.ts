@@ -90,7 +90,7 @@ export async function filedHtml(address: string): Promise<string> {
   }
 }
 
-/** A sealed page cannot load a picture of Panels, so the card gives it the bytes. */
+/** A sealed page cannot load a picture of Regular Staff, so the card gives it the bytes. */
 export async function pictureData(address: string, signal: AbortSignal): Promise<string> {
   if (address.startsWith("data:")) return address;
   const answer = await clientFetch(address, { signal });

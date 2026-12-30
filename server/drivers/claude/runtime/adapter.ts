@@ -346,7 +346,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       );
   }
   /**
-   * Panels did not admit a timer turn, so the run must not go on unrecorded. Stop that command
+   * Regular Staff did not admit a timer turn, so the run must not go on unrecorded. Stop that command
    * only; a prompt queued behind it stays queued and waits for the stop to settle.
    */
   private async refuse_timer_command(command_uuid: string): Promise<void> {

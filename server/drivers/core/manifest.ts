@@ -51,7 +51,7 @@ export interface DriverManifest {
   readonly shared_service_arguments?: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];
-  /** The oldest CLI that has a native feature Panels consumes. No floor: no check. */
+  /** The oldest CLI that has a native feature Regular Staff consumes. No floor: no check. */
   readonly cli_floor?: {
     readonly minimum_version: string;
     readonly feature: string;
@@ -75,7 +75,7 @@ export interface DriverManifest {
   };
   /** It says when it shortened a conversation. Without this, nobody knows what it still has. */
   readonly reports_compaction?: true;
-  /** What the memory of Panels knows about this agent. Absent: the person chooses the models. */
+  /** What the memory of Regular Staff knows about this agent. Absent: the person chooses the models. */
   readonly memory?: {
     /** Words in the names of the models. The newest model with the word is the default. */
     readonly small_model_family: string;

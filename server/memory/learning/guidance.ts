@@ -286,7 +286,7 @@ Answer with JSON only: {"advice":"..."}`,
     await this.write_type_page(worker_type);
   }
 
-  /** The page of a stage, with what each version changed. Panels owns the text, and GBrain finds it. */
+  /** The page of a stage, with what each version changed. Regular Staff owns the text, and GBrain finds it. */
   async write_stage_page(worker_type: string, stage_id: string, ask: Ask): Promise<void> {
     const { database, pages } = this.#context;
     const found = this.#find(worker_type, stage_id);
@@ -439,7 +439,7 @@ export function newest_pages_that_fit(
   if (omitted || shortened) console.warn('Memory guidance pages', { omitted, shortened });
   return included.join('\n\n');
 }
-/** Only Panels knows how many Tickets had each version, and which models do the work now. */
+/** Only Regular Staff knows how many Tickets had each version, and which models do the work now. */
 function stage_facts(
   sql: ReadSql,
   { worker_type, worker_profile }: WorkerTypeDefinition,

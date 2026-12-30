@@ -8,7 +8,7 @@ import { local_server_address } from '../../server_link/logic.ts';
 import { driver_environment } from '../../drivers/core/environment.ts';
 import type { ShellCommands } from '../../drivers/core/executor.ts';
 import { accessSync, constants } from 'node:fs';
-import { home_panels_selected, owns_staff } from '../../installation/commands.ts';
+import { home_legacy_command_selected, owns_staff } from '../../installation/commands.ts';
 import { OneShotChildren } from '../../lifecycle/one_shot_children.ts';
 
 /** Read the account profile once, before the first lease. Never invoke the selected command. */
@@ -66,7 +66,7 @@ export async function shell_commands(
     if (
       platform !== 'linux' ||
       panels === join(bin, 'panels') ||
-      home_panels_selected(home, local, panels)
+      home_legacy_command_selected(home, local, panels)
     )
       return { panels_command: true, staff_command: owns_staff(root, home, local, staff) };
 

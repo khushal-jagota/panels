@@ -68,7 +68,7 @@ export interface MemoryServiceOptions {
     conversation_id: string,
     still_has: readonly string[],
   ): string | null;
-  /** As the search of Panels decides it, for a Ticket, a Manager or The Boss with this ID. */
+  /** As the search of Regular Staff decides it, for a Ticket, a Manager or The Boss with this ID. */
   reads_conversations_of(caller: Principal, id: string): boolean;
   /** For the card in Review. */
   save_waiting_claims(claims: readonly FoundClaim[]): void;
@@ -368,7 +368,7 @@ export class MemoryService {
     return { time_zone: choices.time_zone, read: (source) => brain.read(source) };
   }
 
-  // For the learning, the only part of Panels that works in the memory by itself.
+  // For the learning, the only part of Regular Staff that works in the memory by itself.
 
   get enabled(): boolean {
     return this.#choices?.enabled === true;
@@ -449,7 +449,7 @@ export class MemoryService {
   #local_time(choices: MemoryChoices) {
     return local_time(this.#options.now(), choices.time_zone);
   }
-  /** The one place where Panels can refuse a command of GBrain. */
+  /** The one place where Regular Staff can refuse a command of GBrain. */
   #admit(caller: Principal): void {
     if (this.importing && !this.import_read_only)
       throw new PlannerError('memory_off', 'The memory is updating past work. Go on without it.');

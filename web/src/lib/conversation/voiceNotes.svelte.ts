@@ -151,7 +151,7 @@ export async function gatherLateVoiceNotes(key: string, kept: readonly string[])
   if (left.length) voiceNoteFor(key).recall(left);
 }
 
-/** Panels is about to reload the page: end each recording, and wait until its sound is saved. */
+/** Regular Staff is about to reload the page: end each recording, and wait until its sound is saved. */
 export async function keepVoiceNotesForReload(): Promise<void> {
   await Promise.all([...notes.values()].map(note => note.keepForReload()));
 }

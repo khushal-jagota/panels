@@ -4,7 +4,7 @@ import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
 import { TIMINGS, cssTiming } from "./motion/timings";
 import { isPlainLinkClick, type LinkClick } from "./linkClick";
-import { appPageHash, panelsOrigin } from "./appPreview";
+import { appPageHash, regularStaffOrigin } from "./appPreview";
 import { watchFrameDocuments } from "./framePage";
 import { managedFileTargetFromLinkHref } from "./artifactStrip";
 import { previewHashHref } from "./filePreview";
@@ -170,12 +170,12 @@ export type FrameLink = { url: URL; target: string; isDownload: boolean };
  * - `outside`: an outside web page asked to replace the artifact. Outside pages open
  *   outside for now: Chrome on desktop, a new tab on the web. On desktop an app link
  *   (`slack:`, `vscode:`) goes the same way, so the app opens it.
- * - `inside`: a Panels file asked to leave the frame, for the whole window or (on desktop)
+ * - `inside`: a Regular Staff file asked to leave the frame, for the whole window or (on desktop)
  *   for a new window. It loads in the frame instead, where Back returns from it.
  * - `app`: a link to a page of the app. The app opens it, as for a link in a conversation,
  *   so it never loads in the frame. A press for a new tab or window stays the browser's.
  *
- * A plain press on a Panels file is the browser's: it loads in the frame, as in a browser.
+ * A plain press on a Regular Staff file is the browser's: it loads in the frame, as in a browser.
  */
 export function frameLinkAction(
   link: FrameLink,
@@ -202,7 +202,7 @@ export function frameLinkAction(
 
 /** What a key does to the viewer, or null.
  *
- * `page` is a key that belongs to the Panels page under the viewer: Escape outside a text
+ * `page` is a key that belongs to the Regular Staff page under the viewer: Escape outside a text
  * field, which closes the viewer, and the app's ⌘ keys (lib/keyboard/shortcuts.ts), also in a
  * text field. A key pressed inside the frame never reaches that page by itself, and a key the
  * artifact answers itself (it calls preventDefault) stays with the artifact. On desktop,
@@ -216,7 +216,7 @@ export function viewerKeyAction(
 ): "page" | "back" | "forward" | null {
   if (key.defaultPrevented) return null;
   const others = key.ctrlKey || key.altKey || key.shiftKey;
-  // Escape in a text field belongs to the field, as it does on the Panels page.
+  // Escape in a text field belongs to the field, as it does on the Regular Staff page.
   if (key.key === "Escape" && !key.metaKey && !others) return editable ? null : "page";
   if (isChord(key, mac)) return "page";
   if (!desktop || editable || !key.metaKey || others) return null;
@@ -342,7 +342,7 @@ export function watchArtifactFrame(
       event,
       window.location,
       handlers.desktop,
-      panelsOrigin()
+      regularStaffOrigin()
     );
     if (!action) return;
     event.preventDefault();
@@ -402,7 +402,7 @@ export function watchArtifactFrame(
   };
 }
 
-/** Hear the presses on links to Panels in an HTML file that the server sealed (`sealed_page.ts`).
+/** Hear the presses on links to Regular Staff in an HTML file that the server sealed (`sealed_page.ts`).
  *  The file of an agent that asks first says each link, because its browser follows none.
  *  The page cannot leave its frame, and our own script in it speaks first. */
 export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => void, openFile: (preview: string) => void): () => void {
@@ -423,7 +423,7 @@ export function hearFileLinks(frame: HTMLIFrameElement, open: (hash: string) => 
     presses = ports[0];
     presses.onmessage = ({ data: press }: MessageEvent<FramePress>) => {
       if (press.href === undefined || !press.direct || navigator.userActivation?.isActive === false) return;
-      const link = frameLink(press.href, { origins: [location.origin, panelsOrigin()], files: new Set([press.href]) });
+      const link = frameLink(press.href, { origins: [location.origin, regularStaffOrigin()], files: new Set([press.href]) });
       if (link?.kind === "page") open(link.href);
       const file = link?.kind === "file" && managedFileTargetFromLinkHref(link.href);
       if (file) openFile(previewHashHref(file));

@@ -1,4 +1,4 @@
-/** The apps a person uses to reach their Panels, and the home they reach. */
+/** The apps a person uses to reach their Regular Staff, and the home they reach. */
 import type { MachineIcon } from '../machines/contracts.ts';
 
 /** Agent machines and the command line are not apps, so the list leaves them out. */
@@ -17,7 +17,7 @@ export interface DeviceView {
 }
 
 export interface DevicesView {
-  /** Where Panels lives. It is not removable. */
+  /** Where Regular Staff lives. It is not removable. */
   home: { name: string; icon: MachineIcon };
   devices: DeviceView[];
 }

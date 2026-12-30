@@ -11,7 +11,7 @@ import { FORCED_STOP_WAIT_SECONDS } from './configuration.ts';
  * it. Until the save, the agents take no message and start no work.
  *
  * `save` runs in one step. It takes the rights of every agent in the same write, so a process
- * that is left can do nothing in Panels, and the home repeats its stop until it is gone. It
+ * that is left can do nothing in Regular Staff, and the home repeats its stop until it is gone. It
  * returns the conversations that this closes. If it throws, all of them stay open. One that an
  * agent got after the first stops is stopped here.
  */

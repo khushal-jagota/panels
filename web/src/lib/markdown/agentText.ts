@@ -84,7 +84,7 @@ export function ticketAddress(id: string): string {
   return `#/workspace/${id}`;
 }
 
-/** The Panels address of a file that an agent named by its path on disk. */
+/** The Regular Staff address of a file that an agent named by its path on disk. */
 export function fileAddressOnDisk(address: string): string | null {
   const file = DISK_FILE.exec(address);
   return file ? `/files/${file[1]}` : null;
@@ -99,7 +99,7 @@ function bareFileHref(path: string): string | null {
   }
 }
 
-export function linksThroughPanels(source: string): string {
+export function linksThroughRegularStaff(source: string): string {
   const edits: Edit[] = [];
   walk(parse(source), (node, ancestors) => {
     const start = node.position?.start.offset, end = node.position?.end.offset;
@@ -175,7 +175,7 @@ export function lineBreaksKept(source: string): string {
 }
 
 export function prepareAgentText(source: string): string {
-  return lineBreaksKept(linksThroughPanels(listsAsWritten(source)));
+  return lineBreaksKept(linksThroughRegularStaff(listsAsWritten(source)));
 }
 
 const SHORT_CELL = 16;

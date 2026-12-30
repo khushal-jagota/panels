@@ -259,7 +259,7 @@ test('an agent request runs its route once as the child and keeps that one recei
   ).toEqual(move);
 });
 
-// Risk: A generic conversation's child, which has no Panels identity, makes the canonical writes
+// Risk: A generic conversation's child, which has no Regular Staff identity, makes the canonical writes
 // that the HTTP door refuses a local generic agent.
 test('a generic conversation child makes only the writes of an agent without an identity', async () => {
   const { envelope, send } = world({ kind: 'conversation', id: 'conversation-conversation' });
