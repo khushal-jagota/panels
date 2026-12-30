@@ -38,7 +38,7 @@ html,body,#embedded-app-root,#embedded-app-root>main,.searchable,.list-view,.nav
 #embedded-app-root .section-row .padding>.hstack,#embedded-app-root .section-row button>.hstack{display:flex!important;width:100%!important;align-items:center!important}
 #embedded-app-root .section-row .hstack>.frame-box[data-frame-max-w=inf]{flex:1 1 auto!important;justify-items:start!important}
 #embedded-app-root .section-row .hstack>.frame-box:has(>.symbol-icon){width:24px!important;flex:0 0 24px!important}
-#embedded-app-root .section-row .hstack>.hstack:last-child{flex:none!important;width:max-content!important}
+#embedded-app-root .section-row .hstack>.hstack:last-child:not(.toggle-switch){flex:none!important;width:max-content!important}
 #embedded-app-root .section-row .rich-text-run{white-space:nowrap!important;width:max-content!important;max-width:none!important}
 #embedded-app-root .section-row .vstack[data-layout-alignment="flex-start"]:has(>span+span)>span:first-child{font:17px/21px var(--phone-font)!important;letter-spacing:-.22px}
 #embedded-app-root .section-row .vstack[data-layout-alignment="flex-start"]>span+span{font:13px/16px var(--phone-font)!important}
@@ -274,3 +274,30 @@ body:has(#embedded-app-root>main>.toolbar-item[data-toolbar-placement=cancellati
 #embedded-app-root .sheet-panel .backdrop-layer[data-foreground-style=white] .push-button{color:white!important;background:transparent!important;width:100%!important}
 #embedded-app-root .picker-control[data-picker-style=inline]:has(option:only-child):after{content:"✓";clip-path:none;background:none;width:auto;color:#4761a0;height:auto}
 #embedded-app-root .picker-control[data-picker-style=inline]>.select-menu{color:var(--ink)!important}
+/* A row that ends in a fixed control gives all unused width to the text. */
+#embedded-app-root .list-view .section-row .hstack:has(>.flex-spacer,>.toggle-switch){width:100%!important;min-width:0!important;box-sizing:border-box}
+#embedded-app-root .section-row .hstack:has(>.flex-spacer) > :is(.frame-box:has(>.vstack),.vstack):has(+.flex-spacer),
+#embedded-app-root .section-row .hstack>.toggle-switch,
+#embedded-app-root .section-row .hstack>.toggle-switch>.vstack{flex:1 1 0%!important;min-width:0!important;width:100%!important}
+#embedded-app-root .section-row .hstack>.toggle-switch>.vstack *{min-width:0!important;max-width:100%!important;white-space:normal!important;overflow-wrap:break-word}
+#embedded-app-root .section-row .hstack>.toggle-switch>.vstack span{width:auto!important}
+#embedded-app-root .section-row>.padding-box:has(>.hstack>.toggle-switch){padding-block:15px!important}
+#embedded-app-root .section-row .hstack:not(.toggle-switch):has(>.flex-spacer)>.flex-spacer{flex:1 1 auto!important;min-width:0!important}
+#embedded-app-root .section-row .hstack>.push-button.button-custom{width:auto!important;flex:none!important}
+#embedded-app-root .section-row .hstack>.field-input[placeholder^=Search]{border:0!important;box-shadow:none!important;background:transparent!important;padding:0!important}
+#embedded-app-root .section-row>.padding-box>.frame-box:has(>.push-button>span:only-child){justify-items:center!important}
+#embedded-app-root .section-row>.padding-box>.frame-box>.push-button:has(>span:only-child){justify-content:center!important}
+#embedded-app-root .list-view .section-heading>.frame-box:has(>.vstack>.padding){width:100%!important;justify-items:center!important}
+#embedded-app-root .list-view .section-heading>.frame-box>.vstack>.padding+span{font-size:28px!important;line-height:34px!important}
+#embedded-app-root .list-view .section-heading>.frame-box>.vstack>.padding+span+span{font:15px/20px var(--phone-font)!important}
+/* ConnectionPermissionPicker.Parts proposes proportional widths to the three buttons. */
+#embedded-app-root .layout-box:has([data-testid^="connection-choice."]){display:grid!important;grid-template-columns:minmax(0,1fr) 136px!important;gap:10px!important;width:100%!important}
+#embedded-app-root .layout-box .hstack:has(>[data-testid^="connection-choice."]){display:flex!important;width:132px!important;gap:0!important}
+#embedded-app-root .layout-box .hstack>.push-button[data-testid^="connection-choice."]{flex:0 0 44px!important;width:44px!important;height:40px!important;padding:0!important}
+#embedded-app-root .list-view .section-row .hstack.toggle-switch>.flex-spacer{flex:0 0 12px!important}
+#embedded-app-root .section-row .hstack>.frame-box:has(+.button-custom){min-width:0!important;flex:1 1 0%!important}
+#embedded-app-root .section-row .hstack>.frame-box:has(+.button-custom)>.vstack{width:100%!important}
+#embedded-app-root .section-row .push-button>.frame-box:has(>.hstack>.flex-spacer){width:100%!important;justify-items:stretch!important}
+#embedded-app-root .section-row .padding-box:has(.layout-item>[data-testid^="connection-permission."]) :is(.vstack,.backdrop-layer,.padding){width:100%!important;box-sizing:border-box!important;justify-items:stretch!important}
+/* Preserve the positions and widths returned by Swift Layout.placeSubviews. */
+#embedded-app-root .layout-item>.push-button[data-testid^="connection-permission."]{width:100%!important;justify-content:center!important}

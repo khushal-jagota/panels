@@ -57,3 +57,16 @@ Orchestrator/Logic/ManagerRetirement.swift
 ../Core/Components/FormSheet.swift
 More/Settings/LaunchModelSheet.swift
 ../Core/Components/ModelChoiceSections.swift
+More/Connections/ConnectionsView.swift
+More/Connections/ConnectionServiceView.swift
+More/Connections/ConnectSheet.swift
+More/Connections/ConnectionKeysSection.swift
+More/Connections/ConnectionsModels.swift
+More/Connections/ConnectionKeys.swift
+More/Connections/ConnectRun.swift
+More/Memory/MemoryModels.swift
+More/Memory/MemoryRows.swift
+More/Memory/MemoryPage.swift
+More/Memory/MemoryMacSheet.swift
+More/Memory/MemorySourceRows.swift
+More/Memory/StaffMemory.swift

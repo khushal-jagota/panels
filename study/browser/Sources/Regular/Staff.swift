@@ -6,7 +6,7 @@ extension ServerReadFailure {var status:Int? {nil}}
 enum BrowserKeyboard {static func dismiss(){ /* Safari blurs on the toolbar pointer event. */ }}
 struct ManagedSkill {let name:String;var description:String, markdownBody:String}
 struct SettingsSkills {let skills:[ManagedSkill]}
-struct SettingsDangerousMode {let enabled:Bool}
+struct SettingsDangerousMode:Codable {let enabled:Bool}
 @Observable final class StaffData {
     static let shared=StaffData()
     var models=[LaunchModelOwner:EmployeeConfiguration]()

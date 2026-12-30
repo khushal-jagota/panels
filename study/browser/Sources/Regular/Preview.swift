@@ -14,11 +14,17 @@ struct RegularPreview: BrowserApp {
                     NavigationLink("Settings", value: AppRoute.settings)
                     NavigationLink("Review", value: AppRoute.review)
                     NavigationLink("Task types", value: AppRoute.settingsPage(.workerTypes))
+                    NavigationLink("Self-improving staff",value:AppRoute.settingsPage(.memory))
                     NavigationLink("Sealed page test", value: AppRoute.sealed)
                 }.navigationTitle("Regular Staff")
                     .navigationDestination(for: AppRoute.self) { route in
                         switch route {
                         case .settings: SettingsView()
+                        case .settingsPage(.memory): MemoryPage()
+                        case .settingsPage(.memoryChannels(let account)): MemoryChannelsPage(account:account)
+                        case .settingsPage(.connections): ConnectionsView()
+                        case .settingsPage(.connection(let service)): ConnectionServiceView(service:service,accountID:nil)
+                        case .settingsPage(.connectionAccount(let service,let id)): ConnectionServiceView(service:service,accountID:id)
                         case .settingsPage(.archived): ArchivedManagersView()
                         case .settingsPage(.staff): StaffView()
                         case .settingsPage(.staffMember(let member)): StaffMemberView(member:member)
@@ -56,6 +62,7 @@ struct Unsupported: View {
 enum StaffMember:Hashable {case boss, manager, workerSkill}
 enum SettingsPage: Hashable {
     case appearance, notifications, staff, workerTypes, archived, schedules, machines, backends, connections, memory
+    case memoryChannels(account:String),connection(service:String),connectionAccount(service:String,account:String)
     case staffMember(StaffMember), workerType(String), workerTypeStage(type: String, stage: String?), skill(String)
 }
 enum AppRoute: Hashable {

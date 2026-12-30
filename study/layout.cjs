@@ -12,7 +12,7 @@ module.exports=async(p,name)=>{
     output.push(" ".repeat(d)+(e.classList[0]||e.tagName)+' '+vals(e).join(' ')+' '+[style.display,style.position,style.padding,style.gap,style.flex,style.transform].join(' '))
     if(e.tagName==='SPAN'||e.tagName==='svg')return
     const children=[...e.children]
-    for(const c of children.slice(0,e.matches('.list-view')?1:e.matches('.section-rows')?2:6))walk(c,d+1)
+    for(const c of children.slice(0,20))walk(c,d+1)
  }
  walk(top)
  return output

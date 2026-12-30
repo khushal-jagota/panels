@@ -33,10 +33,4 @@ struct FeltPainter {
     func cached(_ look:Look,points:CGFloat,scale:CGFloat,role:Role)->CGImage? {CGImage(name:"avatar.png")}
     func image(_ look:Look,points:CGFloat,scale:CGFloat,role:Role)throws->CGImage {CGImage(name:"avatar.png")}
 }
-struct ConnectionServiceIndex {
-    struct Entry {var ways:[String]=[],icon:[Double]?=nil}
-    let byID=[String:Entry]()
-    init(_ list:[String]){}
-}
-extension APIClient {func connectionServices() async throws->[String] {[]}}
 extension ServerReadFailure {var message:String {note}}

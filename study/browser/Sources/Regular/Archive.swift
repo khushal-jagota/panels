@@ -13,7 +13,7 @@ struct ConfirmedAction {
     func run(recorded:()async throws->Bool,send:()async throws->Void)async throws {try await send()}
 }
 struct PaperSheet:ViewModifier {
-    let isOn:Bool
+    var isOn:Bool=true
     func body(content:Content)->some View {content.background(isOn ? RegularStaffTheme.surface : Color.clear)}
 }
 enum ContainerPlacement {case navigation}

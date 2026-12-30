@@ -10,8 +10,7 @@ final class AppStore {
         var state = "up_to_date"
         var settingsNeedsAttention = false
     }
-    struct Memory { let isShown = false }
-    let memory = Memory()
+    @MainActor lazy var memory=StaffMemory(resources:resources,client:{APIClient()})
     var deletedManager:DeletedManager?
     let viewState = Status.current
     @MainActor lazy var connectionCatalog=ConnectionCatalog()
@@ -90,7 +89,6 @@ struct SettingsWorker: Identifiable {
         SettingsWorker(label: "Design", stages: ["Brief", "Sketch", "Test", "Deliver"], words: SettingsModelWords(model: "Birch", effort: nil))
     ]
 }
-enum MemoryWords { static let name = "Memory" }
 enum RegularStaffAppearance: String, CaseIterable {
     case system, light, dark
     static let key = "panels.appearance"

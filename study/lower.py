@@ -94,3 +94,48 @@ if '--workspace' in args:
         # Bridge the app's section heading and explicitly unwrap optional rows.
         result=result.replace('Section(quiet: ', 'Section(').replace('Spacer(); detail?.lineLimit(1)', 'Spacer(); if let detail { detail.lineLimit(1) }').replace('{ name; detail }','{ name; if let detail { detail } }')
         if result!=code:f.write_text(result)
+        # Function-local types can have different schemas with the same name.
+        # Pair each one with the extension emitted in declaration order.
+        if 'extension APIClient {' in result and not structs:
+            for i,m in enumerate(list(re.finditer(r'^        struct (\w+): Embedded(?:Decodable|Encodable)(?:, Sendable)? \{(?:[^\n]*\}|.*?\n        \})',result,re.M|re.S))):
+                typ=m[1]
+                extension='extension APIClient.'+typ+' {'
+                if extension not in result:continue
+                key=f.stem+typ+str(i)
+                result=result.replace(m[0],'        typealias '+typ+' = APIClient.'+key,1)
+                result+='\nextension APIClient {\n'+m[0].replace('struct '+typ,'struct '+key)+'\n}\n'
+                result=result.replace(extension,'extension APIClient.'+key+' {',1)
+        # The generated memberwise decoder loses property-wrapped collections.
+        # Include them in declaration order and retain only decodable rows.
+        for m in re.finditer(r'struct (\w+): Embedded(?:Codable|Decodable)[^\n]*\{(.*?)(?:\n\}|\} *\n(?=\n|struct ))',code,re.S):
+            typ,fields=m.groups()
+            if '@ReadableRows' not in fields:continue
+            rule=r'(extension '+typ+r' \{.*?guard case .object)(?:\(let object\))?( = value else \{ throw EmbeddedCodableError.typeMismatch \}\s*return Self\()([^\n]*)(\)\n)'
+            def include(match):
+                args=match[3]
+                for field,item in re.findall(r'@ReadableRows var (\w+): \[(\w+)\]',fields):
+                    if field+':' in args:continue
+                    item=typ+'.'+item if 'struct '+item+':' in fields else item
+                    arg=field+': try _embeddedField(['+item+'].self, object, "'+field+'")'
+                    rest=fields.split('@ReadableRows var '+field+':')[1]
+                    after=next((x for x in re.findall(r'(?:let|var) (\w+):',re.sub(r'struct \w+[^{]*\{[^}]*\}', '',rest)) if x+': try _embeddedField' in args),None)
+                    if after:args=args.replace(after+': try _embeddedField',arg+', '+after+': try _embeddedField')
+                    else:args+=(', ' if args else '')+arg
+                return match[1]+'(let object)'+match[2]+args+match[4]
+            result=re.sub(rule,include,result,1,re.S)
+        if result!=code:f.write_text(result)
+        # Resolve local coding extensions declared inside types other than APIClient.
+        for m in re.finditer(r'^        struct (\w+): Embedded(?:Decodable|Encodable)(?:, Sendable)? \{[^\n]*\}$',result,re.M):
+            typ=m[1]
+            ext=re.search(r'extension (\w+)\.'+typ+r' \{',result)
+            if not ext or ext[1]=='APIClient':continue
+            key=f.stem+typ
+            result=result.replace(m[0],'        typealias '+typ+' = '+key).replace(ext[0],'extension '+key+' {')
+            result+='\n'+m[0].strip().replace('struct '+typ,'struct '+key)+'\n'
+        if 'var lead: AnyView?' in result:result=result.replace('            lead\n','            if let lead { lead }\n')
+        if 'struct Counts: EmbeddedDecodable' in result and 'let quarter' not in result:
+            args=', '.join(f'{name}: try _embeddedField(Double.self, object, "{name}")' for name in ['day','week','month','quarter'])
+            result=re.sub(r'(extension MemoryTokens.Counts \{[^}]*?case .object)( = value else \{ throw EmbeddedCodableError.typeMismatch \}\s*return Self\()\)',r'\1(let object)\2'+args+')',result)
+        if 'let `private`: Bool' in result:
+            result=result.replace('channelId: try _embeddedField(String.self, object, "channelId"), name: try _embeddedField(String.self, object, "name"), chosen:', 'channelId: try _embeddedField(String.self, object, "channelId"), name: try _embeddedField(String.self, object, "name"), private: try _embeddedField(Bool.self, object, "private"), chosen:')
+        if result!=code:f.write_text(result)

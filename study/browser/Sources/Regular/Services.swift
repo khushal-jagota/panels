@@ -5,7 +5,9 @@ enum RequestLimits {static let standard=12.0,extended=25.0}
 enum ResourceLimits {static let fallbackSeconds=30.0}
 struct ResourceRegistration<T> {
     let key:String
+    struct Read {let data:Data}
     var versioned=true,signalRefreshInterval:Double?=nil,decode:((Data)throws->T)?=nil
+    var read:((APIClient,Int)async throws->Read)?=nil
 }
 typealias ResourceOwner=Resources
 extension Resources {
@@ -41,7 +43,11 @@ extension APIClient {
     func data(for request:URLRequest) async throws->(Data,URLResponse) {
         guard let url=request.url else{throw URLError(.badURL)}
         var payload=Data()
-        if url.path=="/api/agent-access",let body=request.httpBody {
+        if url.path.hasPrefix("/api/connections/accounts/"),let key=url.path.split(separator:"/").dropFirst(3).first,["park","lake"].contains(String(key)) {
+            payload=try await accessResponse(String(key),method:request.httpMethod,body:request.httpBody)
+        } else if url.path=="/api/memory/sources/lake/channels" {
+            payload=Data(#"{"channels":[{"channelId":"drafts","name":"drafts","private":false,"chosen":true},{"channelId":"prints","name":"prints","private":false,"chosen":false}]}"#.utf8)
+        } else if url.path=="/api/agent-access",let body=request.httpBody {
             let modes=try Self.decoder().decode(LocalProgramChange.self,from:body)
             let saved=await MainActor.run {AgentPrograms(programs:StaffData.shared.programs.programs.map{$0.with(mode:modes.programs[$0.program])})}
             payload=try JSONEncoder().encode(saved)

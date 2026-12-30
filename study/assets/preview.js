@@ -47,6 +47,7 @@ function sealed(html){
 const symbols={
  'circle.lefthalf.filled':'M12 2a10 10 0 1 1 0 20a10 10 0 0 1 0-20 M12 2v20a10 10 0 0 1 0-20',
  'square.3.layers.3d':'M2 7l10-6 10 6-10 6zM6 10l-4 3 10 6 10-6-4-3M5 16l-3 2 10 5 10-5-3-2',
+ questionmark:'M6 8a6 6 0 1 1 9 5.2Q12 15 12 17M12 21v.2',nosign:'M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M5 5l14 14',
  archivebox:'M2 3h20v4H2zM4 7v14h16V7M9 11h6',
  powerplug:'M1 12h6l4-5h7v10h-7l-4-5M18 10h5m-5 4h5',
  desktopcomputer:'M1 3h22v14H1zM8 21h8m-4-4v4',

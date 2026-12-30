@@ -1,7 +1,7 @@
 import SwiftUI
 import Foundation
 
-struct ConversationBody {
+struct ConversationBody:Decodable {
     struct Piece: Equatable {
         var piece: String, text: String?, fileName: String?
         var storedFileId: String?, mediaType: String?
