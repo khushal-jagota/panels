@@ -28,7 +28,7 @@
     <div class="reply">
       <dl>
         <dt>From</dt><dd>{visible(reply.from ?? "")}</dd>
-        <dt>To</dt><dd>{#if reply.name}<bdi>{visible(reply.name)}</bdi> · {/if}{visible(reply.to ?? "")}</dd>
+        <dt>To</dt><dd>{#if reply.name}<bdi>{visible(reply.name)}</bdi>{/if}{visible(reply.to ?? "")}</dd>
       </dl>
       {#if reply.message}<div class="original"><span>In reply to{reply.author ? " " + visible(reply.author) : ""}</span><div dir="auto">{visible(reply.original ?? "")}</div></div>{/if}
       {#if reply.fileId}<a class="attachment" href={"/files/connections/" + reply.fileId} download>{reply.format === "photo" ? "Photo" : "File"} · {visible(reply.filename ?? "")} ({reply.size} bytes)</a>{/if}
@@ -64,6 +64,7 @@
   .reply { display:grid; gap:var(--cv-s3, 12px); min-width:0; overflow-wrap:anywhere; color:var(--cv-t1); }
   .reply dl { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:4px 14px; align-items:baseline; margin:0; }
   .reply dd { margin:0; font-variant-numeric:tabular-nums; }
+  .reply dd bdi { display:block; font-weight:600; }
   .reply dt, .reply span { color:var(--cv-system-ink); font-size:var(--cv-type-caption); }
   .reply [dir] { white-space:pre-wrap; margin-top:3px; }
   .original { border-left:2px solid var(--cv-system-ink); padding-left:12px; color:var(--cv-t2); }
