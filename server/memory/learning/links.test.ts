@@ -924,10 +924,38 @@ link_case('parses a 10 MB page with unclosed tags quickly', async () => {
   expect(turkish.body_text).toContain('Text after script stays intact');
   expect(turkish.body_text).not.toContain('ignore me');
 
-  // clean_text must stay linear on multi-MB hostile inputs while still redacting real PEM keys.
+  // clean_text must stay linear on multi-MB hostile inputs while still redacting real PEM keys,
+  // including single-line PEM blocks, lowercase hex bodies, and multiple blocks on one line.
   const real_pem =
     'before -----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEF\n-----END PRIVATE KEY----- after';
   expect(clean_text(real_pem)).toBe('before [secret removed] after');
+  const oneline_pem =
+    '-----BEGIN PRIVATE KEY----- MC4CAQAwBQYDK2Vw BCIEIJ7aQ2xLm9Zt Rk4uVbN8sWcYpH3d EoGf5iTj6hKqXzA1 -----END PRIVATE KEY-----';
+  expect(clean_text(oneline_pem)).toBe('[secret removed]');
+  expect(await clean_text_async(oneline_pem)).toBe('[secret removed]');
+  const hex64_body = 'a1b2c3d4e5f60718'.repeat(4);
+  const hex_pem = `-----BEGIN PRIVATE KEY----- ${hex64_body} -----END PRIVATE KEY-----`;
+  expect(clean_text(hex_pem)).toBe('[secret removed]');
+  expect(await clean_text_async(hex_pem)).toBe('[secret removed]');
+  const two_oneline = `first ${oneline_pem} middle ${hex_pem} tail`;
+  expect(clean_text(two_oneline)).toBe('first [secret removed] middle [secret removed] tail');
+  expect(await clean_text_async(two_oneline)).toBe(
+    'first [secret removed] middle [secret removed] tail',
+  );
+
+  const { port: pem_port, options: pem_opts } = await stand_in_server((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(`Key sample:\n${oneline_pem}\nEnd.`);
+  });
+  const pem_res = await fetch_link(`http://docs.example.test:${pem_port}/pem.txt`, pem_opts);
+  expect(pem_res.status).toBe('fetched');
+  if (pem_res.status === 'fetched') {
+    expect(pem_res.text).toContain('[secret removed]');
+    expect(pem_res.text).not.toContain('MC4CAQAwBQYDK2Vw');
+    expect(pem_res.text).not.toContain('EoGf5iTj6hKqXzA1');
+    expect(pem_res.raw?.safe).toBe(false);
+  }
+
   const repeated_begin = '-----BEGIN PRIVATE KEY-----\n'.repeat(80_000);
   const t_clean = performance.now();
   expect(clean_text(repeated_begin)).toBe(repeated_begin);
