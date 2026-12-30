@@ -22,7 +22,7 @@ Never do both for the same question.
 
 The title names the outcome in 3 to 6 words.
 
-The Brief is for a Worker who was not in the room. Say what the job is, why the User wants it, what they do not want, and what is still open. The result is judged against it later.
+The Brief is for a Worker who was not in the room. Say what the job is, why the User wants it, what they do not want, and what is still open. Check the Brief and the result against the User's words, examples and later decisions.
 
 - **Keep the words of the User.** Add only facts that explain what they meant, and links. Do not guess a wish, a reason or a requirement.
 - **Do not plan the work.** The Worker does that.
