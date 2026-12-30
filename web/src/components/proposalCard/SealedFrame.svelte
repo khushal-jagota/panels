@@ -462,8 +462,8 @@
   let slotSizes: ResizeObserver | undefined;
   $effect(() => {
     if (!full) return;
-    window.addEventListener("page-swipe-rest", cover);
-    return () => window.removeEventListener("page-swipe-rest", cover);
+    window.addEventListener("page-swipe-origin", cover);
+    return () => window.removeEventListener("page-swipe-origin", cover);
   });
   /** The page stays where it is in the document, because Safari loads a frame again when it moves.
    *  app.css hides what is around it. */
