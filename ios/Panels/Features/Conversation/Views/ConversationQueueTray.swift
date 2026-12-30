@@ -120,6 +120,7 @@ struct ConversationQueueTray: View {
     private func row(_ prompt: Prompt, open: Bool) -> some View {
         let steer = model.queueSteer(for: prompt)
         let switchLine = model.switchLine(for: prompt, in: backend)
+        let waitsToSwitch = prompt.selectionChange?.accountId != nil && switchLine != nil
         return HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
@@ -135,7 +136,10 @@ struct ConversationQueueTray: View {
                         .padding(.leading, 14)
                         .contentShape(Rectangle())
                 }
-                if let switchLine {
+                if let switchLine, waitsToSwitch {
+                    switchWords(switchLine).fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 14).padding(.bottom, 5)
+                } else if let switchLine {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) {
                             switchWords(switchLine).lineLimit(1)
@@ -172,7 +176,7 @@ struct ConversationQueueTray: View {
                 Button("Steer", systemImage: "arrow.turn.down.right") { change(prompt, .steer) }
                     .disabled(steer != .enabled)
             }
-            Button("Send now", systemImage: "arrow.up") { change(prompt, .sendNow) }
+            if !waitsToSwitch { Button("Send now", systemImage: "arrow.up") { change(prompt, .sendNow) } }
             Button("Edit", systemImage: "pencil") { edit(prompt) }
             if !prompt.text.isEmpty {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = prompt.text }
