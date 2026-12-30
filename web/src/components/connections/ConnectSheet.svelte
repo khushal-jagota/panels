@@ -19,7 +19,6 @@
   /* The one sheet that connects a service, or signs one account in again. It opens on CONNECT_EVENT. */
   const POLL_MS = 1500;
   const DOES: Record<string, string> = {
-    imessage: "Read and answer chats from your Mac.",
     whatsapp_personal: "Link your own account to read chats and send messages.",
     gmail: "Read, write and send email", googlecontacts: "Read and change contacts", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
     slack: "Read and send messages", github: "Read and change your code", posthog: "Read product numbers", resend: "Send email", stripe: "Read payments and customers",
@@ -57,8 +56,10 @@
   const other = $derived(phase === "done" && request?.account && connectedAccount && connectedAccount !== request.account.account_id ? connectedAccount : null);
   const accounts = createQuery(() => ({ ...queries.connections(), enabled: other !== null }));
   const title = $derived(other ? "A different account is connected" : phase === "done" ? (again ? `${name} works again` : `${name} is connected`)
+    : request?.service === IMESSAGE && (connectedAccount || again) ? "iMessage"
     : again ? `Sign in to ${name} again` : request?.service === null ? "Something else" : `Connect ${name}`);
   const line = $derived(other ? `${accounts.data?.accounts.find(item => item.account_id === other)?.name ?? "Another account"} is connected now. ${request?.account?.name ?? "The first one"} still needs a sign-in.`
+    : request?.service === IMESSAGE ? "Choose what agents can do on your Mac."
     : phase === "done" && message_service(request?.service ?? "") ? "Ask an agent to read a chat or write a reply. Your permissions in Connections control when agents ask before sending."
     : phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
     : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
@@ -264,7 +265,7 @@
         {#if connectedAccount && request.connected}{@render request.connected(connectedAccount)}{/if}
         <Button variant="primary" class="wide" onclick={close}>Done</Button>
       {:else if request.service === IMESSAGE}
-        {#key request}<MessagesSetup account={request.account?.account_id} {finish} />{/key}
+        {#key request}<MessagesSetup account={request.account} {close} connected={id => { connectedAccount = id; }} />{/key}
       {:else if phase === "reading"}
         <RowSkeletons rows={1} label="Loading…" />
       {:else if unread}

@@ -22,7 +22,7 @@ export type Request = {
 };
 export type Answer = {
   error?: string;
-  step?: string;
+  access?: { automation: boolean; disk: boolean; contacts: boolean };
   helper?: string;
   account?: string;
   result?: Record<string, unknown>;

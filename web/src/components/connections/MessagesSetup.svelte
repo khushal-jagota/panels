@@ -1,52 +1,64 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { fetchJson } from "../../lib/api";
-  import { connectWithKey } from "../../lib/connections/connect";
+  import { connectWithKey, type ConnectRequest } from "../../lib/connections/connect";
   import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
   import RowSkeletons from "./RowSkeletons.svelte";
 
-  let { finish, account }: { finish: (id: string) => void; account?: string } = $props();
-  type Mac = { machine_id: string; name: string; is_away: boolean };
-  type Step = "disk" | "contacts" | "automation" | "ready";
+  let { close, connected, account }: { close: () => void; connected: (id: string) => void; account?: ConnectRequest["account"] } = $props();
+  type Mac = { machine_id: string; name: string; is_away: boolean; sending?: boolean };
+  type Permission = "disk" | "contacts" | "automation";
+  type Access = Record<Permission, boolean>;
   const root = "/api/connections/imessage";
-  const steps = [
-    { id: "disk", title: "Full Disk Access", reason: "Read chats and files on this Mac. This permission also gives access to other files.", help: "Open Settings, then drag the helper from Finder into Full Disk Access and turn it on.", button: "Open Settings on Mac" },
-    { id: "contacts", title: "Contacts", reason: "Show names in chats and on the card before sending.", help: "Allow Contacts on the Mac. If there is no prompt, check Privacy & Security → Contacts.", button: "Allow Contacts on Mac" },
-    { id: "automation", title: "Automation", reason: "Check the signed-in account and send through Messages. This check sends nothing.", help: "Allow the helper to control Messages. If there is no prompt, check Privacy & Security → Automation.", button: "Allow Automation on Mac" },
+  const choices = [
+    { id: "automation", label: "Allow sending", title: "Sending", reason: "Allow control of Messages to send an iMessage to an exact number or email.", help: "Open Messages and sign in. Check Privacy & Security → Automation → Messages." },
+    { id: "disk", label: "Read chats", title: "Chat history", reason: "Read messages, check recipients in existing chats and send files. Full Disk Access also covers your other files.", help: "Drag the helper from Finder into Full Disk Access and turn it on." },
+    { id: "contacts", label: "Show names", title: "Contact names", reason: "Match numbers and email addresses to names in Contacts. You still see the exact recipients.", help: "Check Privacy & Security → Contacts on the Mac." },
   ] as const;
   let helper = $state("Regular Staff Messages Helper");
   let macs = $state<Mac[]>([]);
   let mac = $state<Mac>();
-  let step = $state<Step>();
-  let opened = $state(false);
+  let access = $state<Access>();
+  let linked = $state<string>();
+  let opened = $state<Permission>();
   let busy = $state(true);
   let error = $state("");
   let live = true;
   onMount(() => { void list(); return () => { live = false; }; });
-  async function list() {
+  async function list(auto = true) {
     busy = true;
     mac = undefined;
-    step = undefined;
+    access = undefined;
+    opened = undefined;
     error = "";
-    try { macs = await fetchJson(root + "/macs"); }
-    catch (e) { error = connectionProblem(e); }
+    try {
+      linked = account?.state === "active" ? account.account_id : undefined;
+      macs = await fetchJson(root + "/macs" + (linked ? "?account_id=" + encodeURIComponent(linked) : ""));
+      if (auto && macs.length === 1 && !macs[0]!.is_away) await check(macs[0]!);
+    } catch (e) { error = connectionProblem(e); }
     finally { busy = false; }
   }
-  async function check(machine: Mac, action: string) {
+  async function link(machine: Mac) {
+    const result = await connectWithKey({ service: "imessage", account_id: linked ?? account?.account_id, auth_type: "custom_credential", fields: { machine_id: machine.machine_id } });
+    if (!live) return;
+    linked = result.account_id;
+    machine.sending = access?.automation;
+    connected(linked);
+  }
+  async function check(machine: Mac, choice?: Permission | "connect") {
     mac = machine;
     error = "";
     busy = true;
     try {
-      if (action === "ready") {
-        const result = await connectWithKey({ service: "imessage", account_id: account, auth_type: "custom_credential", fields: { machine_id: machine.machine_id } });
-        if (live) finish(result.account_id);
-      } else {
-        const result = await fetchJson<{step: Step; helper: string}>(root + "/setup", { method:"POST", body:{machine_id: machine.machine_id, action}, limitMs:60000 });
-        opened = result.step === action;
-        helper = result.helper;
-        step = result.step;
-      }
+      if (choice === "connect") return await link(machine);
+      const action = choice && opened !== choice ? choice : "status";
+      const result = await fetchJson<{access: Access; helper: string}>(root + "/setup", { method:"POST", body:{machine_id: machine.machine_id, action}, limitMs:60000 });
+      if (!live) return;
+      helper = result.helper;
+      access = result.access;
+      opened = choice && !access[choice] ? choice : undefined;
+      if (choice && access[choice] && choice !== "contacts" && (!linked || choice === "automation")) await link(machine);
     } catch (e) { error = connectionProblem(e); }
     finally { busy = false; }
   }
@@ -54,42 +66,52 @@
 
 <div class="setup">
   {#if error}<p role="alert">{error}</p>{/if}
-  {#if !mac}
-    {#if busy}<RowSkeletons rows={1} label="Looking for Macs…" />
+  {#if !mac || !access}
+    {#if busy}<RowSkeletons rows={1} label="Checking Mac permissions…" />
     {:else}
-      <p>Choose an awake Mac with Messages open and signed in. Your agents will use the account on that Mac.</p>
+      <p>Choose an awake Mac. To send, keep Messages open and signed in.</p>
       {#each macs as item (item.machine_id)}
-        <Button class="wide" disabled={item.is_away} onclick={() => check(item, "status")}>{item.name}{item.is_away ? " · Away" : ""}</Button>
+        <Button class="wide" disabled={item.is_away} onclick={() => check(item)}>{item.name}{item.is_away ? " · Away" : ""}</Button>
       {:else}<p>Join a Mac or update Regular Staff on it first.</p>{/each}
-      {#if !macs.some(m => !m.is_away)}<Button class="wide" onclick={list}>Check again</Button>{/if}
+      {#if !macs.some(m => !m.is_away)}<Button class="wide" onclick={() => list()}>Check again</Button>{/if}
     {/if}
   {:else}
-    <p class="note">GBrain Helper reads for Memory. {helper} needs its own permissions on {mac.name} to read and send for Connections.</p>
-    {#each steps as item, i}
-      {#if step === item.id}
+    <p class="machine"><strong>{mac.name}</strong>{#if linked}<span>Connected</span>{/if}</p>
+    <p class="note">{helper} asks separately from GBrain Helper, which reads for Memory.</p>
+    <div class="choices">
+      {#each choices as item}
         <section>
-          <strong>{i + 1} of 3 · {item.title}</strong>
-          <p>{item.reason}</p><p>{item.help}</p>
-          <Button class="wide" variant="primary" disabled={busy} onclick={() => mac && check(mac, opened ? "status" : item.id)}>{busy ? "Checking…" : opened ? "Check again" : item.button}</Button>
+          <div class="row">
+            <strong>{item.title}</strong>
+            {#if access[item.id]}
+              <span class="allowed">✓ Allowed</span>
+            {:else}
+              <Button disabled={busy} onclick={() => mac && check(mac, item.id)}>{opened === item.id ? "Check again" : item.label}</Button>
+            {/if}
+          </div>
+          <p>{opened === item.id ? item.help : item.reason}</p>
         </section>
-      {:else if step && (step === "ready" || i < steps.findIndex(s => s.id === step))}
-        <span class="ok">✓ {item.title} works</span>
-      {/if}
-    {/each}
-    {#if step === "ready"}
-      <p>Replies use the chat’s current service, including SMS and RCS. Your Connections permissions decide when to ask.</p>
-      <Button variant="primary" class="wide" disabled={busy} onclick={() => mac && check(mac, "ready")}>Connect iMessage</Button>
-    {:else if !step}
-      <Button class="wide" disabled={busy} onclick={() => mac && check(mac, "status")}>{busy ? "Checking…" : "Check again"}</Button>
+      {/each}
+    </div>
+    {#if access.automation && access.disk}<p class="note">Replies use the chat’s service, including SMS and RCS. Your tool permissions decide when agents ask.</p>{/if}
+    {#if (!linked && (access.automation || access.disk)) || (linked && access.automation && !mac.sending)}
+      <Button class="wide" variant="primary" disabled={busy} onclick={() => mac && check(mac, "connect")}>Connect iMessage</Button>
+    {:else if linked}
+      <Button class="wide" variant="primary" disabled={busy} onclick={close}>Done</Button>
     {/if}
-    <Button class="wide" disabled={busy} onclick={list}>Choose another Mac</Button>
+    {#if !linked && macs.length > 1}<Button class="wide" disabled={busy} onclick={() => list(false)}>Choose another Mac</Button>{/if}
   {/if}
 </div>
 
 <style>
-  .setup, section { display:grid; gap:var(--space-3); line-height:1.45; }
-  section { border-radius:var(--radius-lg); padding:var(--space-4); background:var(--surface-recessed); }
+  .setup { display:grid; gap:var(--space-3); line-height:1.45; }
+  .machine, .row { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); }
   p { margin:0; }
-  .note, .ok { font-size:var(--type-small); color:var(--tone-secondary); }
+  .machine span, .note, section p, .allowed { font-size:var(--type-small); color:var(--tone-secondary); }
+  .choices { border-radius:var(--radius-lg); padding-inline:var(--space-4); background:var(--surface-recessed); }
+  section { padding-block:var(--space-3); }
+  section + section { border-top:1px solid var(--border-raised); }
+  section p { margin-top:var(--space-1); }
+  .allowed { color:var(--tone-primary); }
   [role="alert"] { color:var(--accent-error); }
 </style>

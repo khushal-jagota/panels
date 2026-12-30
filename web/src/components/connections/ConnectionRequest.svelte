@@ -28,7 +28,7 @@
     <div class="reply">
       <dl>
         <dt>From</dt><dd>{visible(reply.from ?? "")}</dd>
-        <dt>To</dt><dd>{#if reply.name}<bdi>{visible(reply.name)}</bdi>{/if}{visible(reply.to ?? "")}</dd>
+        <dt>To</dt><dd>{#if reply.name && reply.name !== reply.to}<bdi>{visible(reply.name)}</bdi>{/if}{visible(reply.to ?? "")}</dd>
       </dl>
       {#if reply.message}<div class="original"><span>In reply to{reply.author ? " " + visible(reply.author) : ""}</span><div dir="auto">{visible(reply.original ?? "")}</div></div>{/if}
       {#if reply.fileId}<a class="attachment" href={"/files/connections/" + reply.fileId} download>{reply.format === "photo" ? "Photo" : "File"} · {visible(reply.filename ?? "")} ({reply.size} bytes)</a>{/if}

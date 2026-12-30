@@ -8,7 +8,7 @@ on deliver(accountID, chatID, recipientHandle, routeName, wordsToSend, filePath,
         with timeout of 4 seconds
             set originAccount to first account whose service type is iMessage and enabled is true
             if (id of originAccount as text) is not accountID then return "changed"
-            if routeName is "iMessage" and chatID contains ";-;" then
+            if routeName is "iMessage" and (chatID is recipientHandle or chatID contains ";-;") then
                 set destination to participant recipientHandle of originAccount
             else
                 set destination to chat id chatID

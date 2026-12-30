@@ -8,6 +8,22 @@
   }
   const who = (address) => names.get(normalize(address)) || address;
   const includes = (value) => value && value.toLowerCase().includes(query.toLowerCase());
+  function answer(name, to, route) {
+    if (!route || !to)
+      return {error:'The service or recipient is unknown. Check the chat in Messages.'};
+    if (action === 'target') return {target:{chat,name,to,route}};
+    if (route !== request.route || to !== request.to)
+      return {error:'The service or recipients changed. Read the chat again.'};
+    if (!(Date.now() < request.expires))
+      return {error:'The request expired on the Mac. Nothing was sent.'};
+    return send(chat,route);
+  }
+  const writing = action === 'target' || action === 'send';
+  if (writing && !chat.includes(';')) {
+    if (chat.length > 254 || !/^(?:\+[1-9][0-9]{6,14}|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,63})$/.test(chat))
+      return {error:'Use an exact iMessage email, a number with + and country code, or a chat ID from list_chats.'};
+    return answer(who(chat),chat,'iMessage');
+  }
   const members = new Map();
   if (action === 'list_chats' || chat) {
     for (const { id, address } of sql(
@@ -60,23 +76,14 @@
   const rows = chat ? sql(chats + ' WHERE c.guid=?', [chat]) : [];
   if ((action !== 'search_messages' || chat) && rows.length !== 1)
     return {
-      error: 'Choose an existing chat from list_chats. Start a new chat in Messages first.',
+      error: 'Choose an existing chat from list_chats.',
     };
   const row = rows[0],
     peer = row && conversation(row);
-  if (action === 'target' || action === 'send') {
-    const { name, recipient: to, route } = peer;
-    if (!route || !to)
-      return {
-        error:
-          'The service or recipient is unknown. Open this chat in Messages and send there first.',
-      };
-    if (action === 'target') return { target: { chat, name, to, route } };
-    if (route !== request.route || to !== request.to)
-      return { error: 'The service or recipients changed. Read the chat again.' };
-    if (!(Date.now() < request.expires))
-      return { error: 'The request expired on the Mac. Nothing was sent.' };
-    return send(chat, route);
+  if (writing) {
+    if (!peer.group && peer.recipient.includes(', '))
+      return {error:'The direct chat has more than one recipient. Check it in Messages.'};
+    return answer(peer.name,peer.recipient,peer.route);
   }
   const files = `SELECT a.filename AS path,a.transfer_name AS name FROM message_attachment_join j
     JOIN attachment a ON a.ROWID=j.attachment_id WHERE j.message_id=? ORDER BY a.ROWID`;

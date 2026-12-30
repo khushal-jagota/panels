@@ -224,16 +224,17 @@ export function createConnectionRoutes(
       '/connections/sign-ins/:attempt_id',
       async (request) => await active().accounts.attempt(request.params.attempt_id),
     );
-    app.get('/connections/imessage/macs', (request) => {
+    app.get<{ Querystring: { account_id?: string } }>('/connections/imessage/macs', (request) => {
       require_owner(request, 'Only the User can choose a Mac.');
-      return active().imessage.list();
+      const id = request.query.account_id;
+      return active().imessage.list(id ? active().accounts.read(id) : undefined);
     });
     app.post('/connections/imessage/setup', async (request) => {
       require_owner(request, 'Only the User can set up iMessage.');
       const body = body_of(request);
       const action = one_of(['status', 'disk', 'contacts', 'automation'], body.action, 'action');
-      const { step, helper } = await active().imessage.setup(text(body, 'machine_id'), action);
-      return { step, helper };
+      const { access, helper } = await active().imessage.setup(text(body, 'machine_id'), action);
+      return { access, helper };
     });
     app.post('/connections/keys', async (request) => {
       const body = body_of(request);

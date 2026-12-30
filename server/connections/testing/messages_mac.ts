@@ -50,11 +50,22 @@ export async function invented_mac() {
   const sent: string[] = [];
   let away = false;
   let expire = false;
+  const access = { automation: false, disk: false, contacts: false };
+  let sender = 'mac@example.test';
   server.on('connection', (socket) => {
     new MachineRelay(socket, async (stream) => {
       void answer_messages(stream, async (request, bytes) => {
-        if (request.action === 'status')
-          return { body: { step: 'ready', account: 'mac@example.test' } };
+        for (const key of ['automation', 'disk', 'contacts'] as const)
+          if (request.action === key) access[key] = true;
+        if (['status', 'automation', 'disk', 'contacts'].includes(request.action))
+          return {
+            body: { access, helper: 'Test helper', account: access.automation ? sender : '' },
+          };
+        if (
+          ['target', 'send'].includes(request.action) &&
+          (!access.automation || request.account !== sender)
+        )
+          return { body: { error: 'Check the sending account.' } };
         if (request.action === 'send' && expire) {
           request.expires = Date.now() - 1;
           expire = false;
@@ -62,8 +73,11 @@ export async function invented_mac() {
         let file: Buffer | undefined;
         const body: Answer = main(
           request,
-          (sql: string, args: unknown[]) => db.prepare(sql).all(...args),
-          () => [['+1 (202) 555-0101', 'Alex']],
+          (sql: string, args: unknown[]) => {
+            if (!access.disk) throw Error();
+            return db.prepare(sql).all(...args);
+          },
+          () => (access.contacts ? [['+1 (202) 555-0101', 'Alex']] : []),
           (path: string) => {
             file = Buffer.from(path);
             return true;
@@ -94,6 +108,10 @@ export async function invented_mac() {
     sent,
     token,
     db,
+    access,
+    switchAccount(value: string) {
+      sender = value;
+    },
     expireNext() {
       expire = true;
     },

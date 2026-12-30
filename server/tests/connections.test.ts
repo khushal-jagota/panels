@@ -2255,8 +2255,15 @@ async function check_imessage(
     fields: { machine_id: 'mac' },
   };
   expect((await agent('/keys', fields)).statusCode).toBeGreaterThanOrEqual(400);
+  const permit = async (action: string) =>
+    (await call('POST', '/imessage/setup', { machine_id: 'mac', action })).json().access;
+  expect(
+    (await agent('/imessage/setup', { machine_id: 'mac', action: 'automation' })).statusCode,
+  ).toBeGreaterThanOrEqual(400);
+  expect((await call('POST', '/keys', fields)).statusCode).toBeGreaterThanOrEqual(400);
+  expect(await permit('automation')).toEqual({ automation: true, disk: false, contacts: false });
   const linked = (await call('POST', '/keys', fields)).json();
-  const account = linked.account_id;
+  let account = linked.account_id;
   expect(account, linked.error?.message).toBeTruthy();
   const run = async (tool: string, input: object) =>
     (await agent('/run', { account, tool, input })).json();
@@ -2266,6 +2273,34 @@ async function check_imessage(
     await call('POST', '/cards/' + id + '/answer', { answer: 'once' });
     await operations.cards.settled();
   };
+  const directText = (address: string) =>
+    run('write_answer', { chat: address, text: crypto.randomUUID() });
+  const number = '+12025550199';
+  const email = 'new@example.test';
+  const firstContact = await directText(number);
+  const review = await card(firstContact.card_id);
+  expect(JSON.parse(review.card.input)).toMatchObject({ to: number, route: 'iMessage' });
+  expect(card_words(review).line).toContain('Goes out as iMessage');
+  mac.switchAccount('different@example.test');
+  await allow(firstContact.card_id);
+  expect(mac.sent).toEqual([]);
+  mac.switchAccount('mac@example.test');
+  expect((await directText('Alex')).error).toBeTruthy();
+  expect((await directText(number + ', ' + email)).error).toBeTruthy();
+  const fresh = await directText(email);
+  expect(JSON.parse((await card(fresh.card_id)).card.input).to).toBe(email);
+  await allow(fresh.card_id);
+  await allow(fresh.card_id);
+  expect(mac.sent.splice(0)).toEqual(['iMessage']);
+  expect((await run('list_chats', {})).state).toBe('failed');
+  expect(await permit('disk')).toEqual({ automation: true, disk: true, contacts: false });
+  mac.access.automation = false;
+  expect((await run('list_chats', {})).result.chats).toContainEqual(
+    expect.objectContaining({ name: '+12025550101' }),
+  );
+  expect((await directText(email)).error).toBeTruthy();
+  expect(await permit('contacts')).toEqual({ automation: false, disk: true, contacts: true });
+  await permit('automation');
   const chats = await run('list_chats', { query: 'alex' });
   expect(chats.result.chats).toMatchObject([
     { group: true, name: 'School', unread: 1 },
@@ -2296,6 +2331,11 @@ async function check_imessage(
   mac.db.exec("UPDATE chat SET service_name='RCS' WHERE ROWID=2");
   await allow(firstAsk.card_id);
   expect(mac.sent).toEqual([]);
+  const changed = await write();
+  mac.db.exec("UPDATE handle SET id='+12025550103' WHERE ROWID=1");
+  await allow(changed.card_id);
+  expect(mac.sent).toEqual([]);
+  mac.db.exec("UPDATE handle SET id='+12025550101' WHERE ROWID=1");
   const rcs = await write();
   await allow(rcs.card_id);
   await allow(rcs.card_id);
@@ -2326,6 +2366,17 @@ async function check_imessage(
   await allow(expired.card_id);
   expect((await card(expired.card_id)).card.failure).toContain('expired');
   expect(mac.sent).toHaveLength(3);
+  await call('DELETE', '/accounts/' + account);
+  mac.access.automation = mac.access.contacts = false;
+  const reading = (await call('POST', '/keys', fields)).json();
+  account = reading.account_id;
+  const machines = async () => (await call('GET', '/imessage/macs?account_id=' + account)).json();
+  expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: false }]);
+  expect((await run('read_chat', { chat })).result.next).toBe(50);
+  await permit('automation');
+  const upgraded = (await call('POST', '/keys', { ...fields, account_id: account })).json();
+  expect(upgraded.account_id, upgraded.error?.message).toBe(account);
+  expect(await machines()).toMatchObject([{ machine_id: 'mac', sending: true }]);
   mac.sleep();
   expect((await run('read_chat', { chat })).message).toContain('away');
   await call('DELETE', '/accounts/' + account);

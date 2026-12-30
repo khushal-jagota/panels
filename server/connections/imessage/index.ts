@@ -10,8 +10,10 @@ import { AWAY, SEND_MS, type Macs, type Request } from '../../executor/imessage/
 
 const no_quote =
   'iMessage cannot reply to a particular message. Include the context in your own words.';
-const choose =
-  'Choose an existing chat from list_chats. For a new address, start the chat in Messages first.';
+const choose = 'Use the exact chat ID from list_chats.';
+const destination =
+  choose +
+  ' Or use the exact iMessage email or international number (+ and country code) supplied by the User. Never guess an address.';
 export const mac_tools = message_tools
   .filter((t) => t.tool !== 'list_contacts')
   .map((t) => {
@@ -23,9 +25,10 @@ export const mac_tools = message_tools
         'Read both sides, newest first. Use next for older messages on the Mac and open_media for attachments.';
     if (t.tool === WRITE_ANSWER) {
       delete fields.message;
+      fields.chat = { type: 'string', description: destination };
       fields.text = { type: 'string', description: 'Exact text. Omit when sending a file.' };
       description =
-        'Send text or one file using the chat’s current service (iMessage, SMS or RCS). ' +
+        'An exact address uses iMessage only, even without a prior chat. A chat ID uses its current service (iMessage, SMS or RCS). Files and chat IDs need Read chats. ' +
         'File acceptance does not confirm delivery. Never retry automatically. Check the chat if the result is unknown. ' +
         no_quote;
     }
@@ -73,49 +76,60 @@ export class IMessages implements WaysToSignIn {
     return true;
   }
   async end_replaced() {}
-  list() {
-    return this.macs?.list() ?? [];
+  list(row?: AccountRow) {
+    const macs = this.macs?.list() ?? [];
+    if (!row) return macs;
+    if (row.service !== IMESSAGE) throw invalid('Choose an iMessage account.');
+    const { machine, account } = this.login(row);
+    return macs.filter((m) => m.machine_id === machine).map((m) => ({ ...m, sending: !!account }));
   }
   async setup(id: string, action: string) {
     const machine = this.list().find((m) => m.machine_id === id);
     if (!this.macs || !machine || machine.is_away) throw invalid(AWAY);
     const { body } = await this.macs.ask(id, { action });
     if (body.error) throw invalid(body.error);
+    if (!body.access) throw invalid('Update Regular Staff on the Mac and try again.');
     return body;
   }
   async connect({ fields }: FieldsEntered) {
     const machine = fields.machine_id!;
-    const { account, step } = await this.setup(machine, 'status');
-    if (step !== 'ready' || !account) throw invalid('Finish the permission steps on the Mac.');
+    const { account, access } = await this.setup(machine, 'status');
+    if (!account && !access?.disk) throw invalid('Allow sending or reading on the Mac first.');
     return {
       connector_service: IMESSAGE,
       login_id: null,
       setup: null,
       mcp_address: null,
       auth_type: 'custom_credential',
-      person: account,
+      person: account || undefined,
       own_login: JSON.stringify({ machine, account }),
     };
   }
-  private async ask(row: AccountRow, request: Request, bytes?: Buffer) {
+  private login(row: AccountRow) {
     const login = row.sealed_login && this.unseal(row.sealed_login);
     if (!login || !this.macs || row.state !== 'active') throw invalid('Connect iMessage again.');
-    const { machine, account } = JSON.parse(login);
+    return JSON.parse(login) as { machine: string; account?: string };
+  }
+  private async ask(row: AccountRow, request: Request, bytes?: Buffer) {
+    const { machine, account } = this.login(row);
+    if (!this.macs) throw invalid(AWAY);
     return this.macs.ask(machine, { ...request, account }, bytes);
   }
   async draft(row: AccountRow, input: Input, owner?: Owner) {
     if (input.message !== undefined) throw invalid(no_quote);
     if (Object.keys(input).some((k) => !['chat', 'fileId', 'format', 'text'].includes(k)))
       throw invalid('Use the listed message fields.');
-    if (typeof input.chat !== 'string' || !input.chat) throw invalid(choose);
+    if (typeof input.chat !== 'string' || !input.chat) throw invalid(destination);
     const file = attachment(this.files, owner, input);
     const reply = input.text ?? '';
     if (typeof reply !== 'string' || !reply.isWellFormed() || (file ? !!reply : !reply.trim()))
       throw invalid('Send text or one file in a single answer.');
     const {
       body: { target, error },
-    } = await this.ask(row, { action: 'target', chat: input.chat });
-    if (!target) throw invalid(error || choose);
+    } = await this.ask(row, { action: 'target', chat: input.chat, filename: file?.info.filename });
+    if (!target || target.chat !== input.chat || !target.to) throw invalid(error || destination);
+    if (!input.chat.includes(';') && (target.to !== input.chat || target.route !== 'iMessage'))
+      throw invalid('The address or service changed. Check the recipient.');
     const body = { from: row.name, ...target, reply, ...file?.info };
     const key = row.account_id + ':' + target.chat;
     const prior = this.drafts.get(key);
