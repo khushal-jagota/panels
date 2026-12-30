@@ -217,6 +217,17 @@ import WebKit
         webView?.callAsyncJavaScript("panelsHold(held)", arguments: ["held": isHeld], in: nil, in: Self.world)
     }
 
+    #if os(iOS)
+    @ObservationIgnored private var hasPictures = false
+
+    func showPictures(at y: CGFloat) {
+        guard hasPictures, let webView, let window = webView.window else { return }
+        webView.callAsyncJavaScript(
+            "document.querySelector('iframe')?.contentWindow.postMessage({panelsWindow:[start,end]}, '*')",
+            arguments: ["start": -y, "end": window.bounds.height - y], in: nil, in: Self.world)
+    }
+    #endif
+
     func touchBegan() { takesDrag = nil; touched = .now }
 
     private func makeView(isClosed: Bool, films: [String]) async throws -> WKWebView {
@@ -234,6 +245,10 @@ import WebKit
         content.addUserScript(WKUserScript(source: SealedPage.relay(home: home), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
         content.addUserScript(WKUserScript(source: SealedPage.touches, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
         #if os(iOS)
+        hasPictures = isPart && films.contains { $0.contains("/page-pictures/") }
+        if hasPictures {
+            content.addUserScript(WKUserScript(source: SealedPage.picturesInWindow, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: Self.world))
+        }
         configuration.allowsInlineMediaPlayback = true
         #endif
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 340, height: 120), configuration: configuration)
