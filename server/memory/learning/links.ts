@@ -25,6 +25,7 @@ import {
   parse_html_document,
   parse_xml_captions,
 } from './html_parser.ts';
+import { render_js_page, type JsRenderer, type JsRenderOptions } from './link_browser.ts';
 import {
   extract_urls,
   fetch_public,
@@ -95,6 +96,10 @@ export interface LinkFetchOptions extends PublicFetchOptions {
   readonly read_with_connection?: ConnectionLinkReader;
   /** Test hook: override public embed endpoint origins while still using `fetch_public`. */
   readonly service_bases?: ServiceBases;
+  /** Override or disable headless Chromium JS fallback (defaults to sandboxed `render_js_page`). */
+  readonly render_js?: JsRenderer | false;
+  /** Test hook forwarded to `render_js_page` (e.g. `null` to simulate a home without Chromium). */
+  readonly chromium_executable?: JsRenderOptions['chromium_executable'];
 }
 
 function decode_text_buffer(body: Buffer, content_type: string): string {
@@ -177,7 +182,7 @@ function extract_html_article(
       readonly site: string | null;
       readonly text: string;
     }
-  | { readonly ok: false; readonly reason: string } {
+  | { readonly ok: false; readonly reason: string; readonly needs_js?: boolean } {
   try {
     if (LOGIN_PATH_RE.test(new URL(final_url).pathname)) {
       return { ok: false, reason: 'login wall' };
@@ -217,7 +222,8 @@ function extract_html_article(
     ) {
       text = description;
     } else {
-      return { ok: false, reason: 'no text' };
+      const needs_js = doc.has_script || JS_SHELL_RE.test(text);
+      return { ok: false, reason: 'no text', ...(needs_js ? { needs_js: true } : {}) };
     }
   }
 
@@ -1173,9 +1179,57 @@ export async function fetch_link(
   const html = decode_text_buffer(fetched.body, fetched.content_type);
   const article = extract_html_article(html, fetched.final_url);
   if (!article.ok) {
-    if (article.reason === 'login wall' && options.read_with_connection) {
-      const via_connection = await options.read_with_connection(parsed).catch(() => null);
-      if (via_connection) return sanitize_outcome(via_connection);
+    if (article.reason === 'login wall') {
+      if (options.read_with_connection) {
+        const via_connection = await options.read_with_connection(parsed).catch(() => null);
+        if (via_connection) return sanitize_outcome(via_connection);
+      }
+      return { status: 'fetch_failed', url: raw_url, reason: 'login wall' };
+    }
+    if (article.needs_js && options.render_js !== false) {
+      const renderer = options.render_js ?? render_js_page;
+      const rendered = await renderer(fetched.final_url, {
+        own_origin: options.own_origin,
+        timeout_ms: options.timeout_ms,
+        max_redirects: options.max_redirects,
+        signal: options.signal,
+        lookup: options.lookup,
+        connect_override: options.connect_override,
+        temp_root: options.temp_root,
+        path_env: options.path_env,
+        chromium_executable: options.chromium_executable,
+      });
+      if (!rendered.ok) {
+        return { status: 'fetch_failed', url: raw_url, reason: rendered.reason };
+      }
+      if (rendered.status >= 400) {
+        return {
+          status: 'fetch_failed',
+          url: raw_url,
+          reason: status_failure_reason(rendered.status),
+        };
+      }
+      const parsed_js = extract_html_article(rendered.html, rendered.final_url);
+      if (!parsed_js.ok) {
+        return { status: 'fetch_failed', url: raw_url, reason: parsed_js.reason };
+      }
+      return sanitize_outcome({
+        status: 'fetched',
+        url: raw_url,
+        final_url: rendered.final_url,
+        kind: 'article',
+        title: parsed_js.title,
+        author: parsed_js.author,
+        published: parsed_js.published,
+        site: parsed_js.site,
+        notice: null,
+        text: parsed_js.text,
+        raw: {
+          ext: '.html',
+          bytes: Buffer.from(rendered.html, 'utf8'),
+          safe: is_secret_clean(rendered.html) && is_secret_clean(parsed_js.text),
+        },
+      });
     }
     return { status: 'fetch_failed', url: raw_url, reason: article.reason };
   }

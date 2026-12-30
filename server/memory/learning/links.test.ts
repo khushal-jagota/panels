@@ -1,8 +1,13 @@
+import { createSocket } from 'node:dgram';
+import { existsSync, readdirSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { userInfo } from 'node:os';
+import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, expect, test } from 'vitest';
 import { clean_text } from '../secrets.ts';
+import { ISOLATED_BROWSER_ARGS, NO_BROWSER_REASON } from './link_browser.ts';
 import {
   extract_urls,
   fetch_public,
@@ -230,11 +235,24 @@ test('fetches HTML article with generic headers, extracts metadata/text, and det
   expect(seen_headers[0]!['cookie']).toBeUndefined();
   expect(seen_headers[0]!['referer']).toBeUndefined();
 
-  const shell = await fetch_link(`http://app.example.test:${port}/spa-shell`, options);
+  const shell = await fetch_link(`http://app.example.test:${port}/spa-shell`, {
+    ...options,
+    render_js: false,
+  });
   expect(shell).toEqual({
     status: 'fetch_failed',
     url: `http://app.example.test:${port}/spa-shell`,
     reason: 'no text',
+  });
+
+  const no_browser = await fetch_link(`http://app.example.test:${port}/spa-shell`, {
+    ...options,
+    chromium_executable: null,
+  });
+  expect(no_browser).toEqual({
+    status: 'fetch_failed',
+    url: `http://app.example.test:${port}/spa-shell`,
+    reason: NO_BROWSER_REASON,
   });
 
   const secret = await fetch_link(`http://blog.example.test:${port}/secret-page`, options);
@@ -848,3 +866,172 @@ test('keeps full text of long links without cutting so filing receives all parts
     expect(res.text).toContain('FINAL_SENTENCE_AT_END.');
   }
 });
+
+function find_installed_chromium(): string | null {
+  const roots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    join(userInfo().homedir, '.cache', 'ms-playwright'),
+    join(userInfo().homedir, 'Library', 'Caches', 'ms-playwright'),
+  ].filter((p): p is string => Boolean(p && existsSync(p)));
+  for (const root of roots) {
+    const entries = readdirSync(root).sort().reverse();
+    for (const dir of entries) {
+      if (!dir.startsWith('chromium_headless_shell-')) continue;
+      for (const rel of [
+        'chrome-headless-shell-linux64/chrome-headless-shell',
+        'chrome-headless-shell-mac-arm64/chrome-headless-shell',
+        'chrome-headless-shell-mac-x64/chrome-headless-shell',
+        'chrome-linux/headless_shell',
+      ]) {
+        const candidate = join(root, dir, rel);
+        if (existsSync(candidate)) return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+test('renders JS pages in sandboxed Chromium with 0 direct connections, GET-only, and no login-wall launch', async () => {
+  expect(ISOLATED_BROWSER_ARGS).not.toContain('--no-sandbox');
+  expect(ISOLATED_BROWSER_ARGS).toContain('--host-resolver-rules=MAP * ~NOTFOUND');
+  expect(ISOLATED_BROWSER_ARGS).toContain('--proxy-server=http://127.0.0.1:1');
+  expect(ISOLATED_BROWSER_ARGS).toContain('--proxy-bypass-list=<-loopback>');
+
+  // Independent local TCP and UDP listeners NOT routed through fetch_public; count every direct hit.
+  let direct_tcp_connections = 0;
+  const direct_server = createServer((_req, res) => {
+    res.writeHead(200);
+    res.end('should never be reached');
+  });
+  direct_server.on('connection', () => {
+    direct_tcp_connections++;
+  });
+  await new Promise<void>((resolve) => direct_server.listen(0, '127.0.0.1', resolve));
+  const direct_port = (direct_server.address() as AddressInfo).port;
+
+  let direct_udp_packets = 0;
+  const direct_udp = createSocket('udp4');
+  direct_udp.on('message', () => {
+    direct_udp_packets++;
+  });
+  await new Promise<void>((resolve) => direct_udp.bind(0, '127.0.0.1', resolve));
+  const direct_udp_port = direct_udp.address().port;
+
+  let post_requests_seen = 0;
+  let browser_invocations_on_login = 0;
+  try {
+    const { port, options } = await stand_in_server((req, res) => {
+      if (req.method !== 'GET') {
+        post_requests_seen++;
+        res.writeHead(200);
+        res.end('mutated');
+        return;
+      }
+      if (req.url === '/spa') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html><html><head><title>JS Slideshow App</title></head><body>
+          <div id="root"></div>
+          <noscript>You need to enable JavaScript to run this app.</noscript>
+          <img src="http://169.254.169.254/latest/meta-data/" />
+          <img src="http://127.0.0.1:${direct_port}/img.png" />
+          <script src="/app.js"></script>
+        </body></html>`);
+        return;
+      }
+      if (req.url === '/app.js') {
+        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+        res.end(`
+          (async () => {
+            try { await fetch('http://127.0.0.1:${direct_port}/direct-fetch'); } catch {}
+            try { await fetch('/redirect-local'); } catch {}
+            try { await fetch('/mutate', { method: 'POST', body: 'x' }); } catch {}
+            try { const ws = new WebSocket('ws://127.0.0.1:${direct_port}/ws'); ws.onopen = () => ws.send('hi'); } catch {}
+            try {
+              const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${direct_udp_port}' }] });
+              pc.createDataChannel('leak');
+              const offer = await pc.createOffer();
+              await pc.setLocalDescription(offer);
+            } catch {}
+            const data = await fetch('/content.json').then((r) => r.json());
+            document.getElementById('root').innerHTML =
+              '<article><h1>' + data.title + '</h1><p>' + data.body + '</p></article>';
+          })();
+        `);
+        return;
+      }
+      if (req.url === '/redirect-local') {
+        res.writeHead(302, { Location: `http://127.0.0.1:${direct_port}/via-redirect` });
+        res.end();
+        return;
+      }
+      if (req.url === '/content.json') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            title: 'Rendered Slideshow Ad Playbook',
+            body: 'Open with a crisp contrast card in the first three seconds and measure hold rate on slide two.',
+          }),
+        );
+        return;
+      }
+      if (req.url === '/login-wall') {
+        res.writeHead(401);
+        res.end('sign in');
+        return;
+      }
+      res.writeHead(404);
+      res.end('missing');
+    });
+
+    const chromium_exe = find_installed_chromium();
+    if (chromium_exe) {
+      const rendered = await fetch_link(`http://spa.example.test:${port}/spa`, {
+        ...options,
+        chromium_executable: chromium_exe,
+      });
+      expect(rendered).toMatchObject({
+        status: 'fetched',
+        kind: 'article',
+        title: 'JS Slideshow App',
+      });
+      if (rendered.status === 'fetched') {
+        expect(rendered.text).toContain('Rendered Slideshow Ad Playbook');
+        expect(rendered.text).toContain('measure hold rate on slide two');
+        expect(rendered.raw?.ext).toBe('.html');
+        expect(rendered.raw?.safe).toBe(true);
+      }
+      expect(direct_tcp_connections).toBe(0);
+      expect(direct_udp_packets).toBe(0);
+      expect(post_requests_seen).toBe(0);
+    }
+
+    // Missing browser reports the true reason so a later try can fill it
+    const missing_browser = await fetch_link(`http://spa.example.test:${port}/spa`, {
+      ...options,
+      chromium_executable: null,
+    });
+    expect(missing_browser).toEqual({
+      status: 'fetch_failed',
+      url: `http://spa.example.test:${port}/spa`,
+      reason: NO_BROWSER_REASON,
+    });
+
+    // Login wall must NEVER launch Chromium
+    const login = await fetch_link(`http://spa.example.test:${port}/login-wall`, {
+      ...options,
+      render_js: async () => {
+        browser_invocations_on_login++;
+        return { ok: false, reason: 'unexpected' };
+      },
+    });
+    expect(login).toEqual({
+      status: 'fetch_failed',
+      url: `http://spa.example.test:${port}/login-wall`,
+      reason: 'login wall',
+    });
+    expect(browser_invocations_on_login).toBe(0);
+  } finally {
+    await new Promise<void>((resolve) => direct_server.close(() => resolve()));
+    await new Promise<void>((resolve) => direct_udp.close(() => resolve()));
+  }
+}, 25_000);

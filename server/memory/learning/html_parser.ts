@@ -235,6 +235,7 @@ export interface ParsedHtmlDocument {
   readonly meta: ReadonlyMap<string, string>;
   readonly time_datetime: string | null;
   readonly json_ld_blocks: readonly string[];
+  readonly has_script: boolean;
   readonly article_text: string;
   readonly main_text: string;
   readonly body_text: string;
@@ -256,6 +257,7 @@ export function parse_html_document(html: string): ParsedHtmlDocument {
   const all_chunks: string[] = [];
 
   let time_datetime: string | null = null;
+  let has_script = false;
   let in_title = false;
   let in_article = 0;
   let in_main = 0;
@@ -318,12 +320,18 @@ export function parse_html_document(html: string): ParsedHtmlDocument {
     if (!tag.closing && !tag.self_closing && (tag.name === 'script' || tag.name === 'style')) {
       const raw = read_raw_element(html, i, tag.name);
       i = raw.next;
-      if (tag.name === 'script' && skip_depth === 0) {
+      if (tag.name === 'script') {
         const type = (tag.attrs.get('type') ?? '').trim().toLowerCase();
-        if (type === 'application/ld+json' && raw.content.trim()) {
-          json_ld_blocks.push(raw.content);
+        if (type === 'application/ld+json') {
+          if (skip_depth === 0 && raw.content.trim()) json_ld_blocks.push(raw.content);
+        } else {
+          has_script = true;
         }
       }
+      continue;
+    }
+    if (!tag.closing && tag.self_closing && tag.name === 'script') {
+      has_script = true;
       continue;
     }
 
@@ -386,6 +394,7 @@ export function parse_html_document(html: string): ParsedHtmlDocument {
     meta,
     time_datetime,
     json_ld_blocks,
+    has_script,
     article_text: normalize_plain(article_chunks),
     main_text: normalize_plain(main_chunks),
     body_text: normalize_plain(body_chunks),
