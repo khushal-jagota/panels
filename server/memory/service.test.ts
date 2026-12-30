@@ -575,15 +575,18 @@ test('a Mac is read only while the memory and its source are on, and one that sl
     logged.mockRestore();
   }));
 
-// A changed recording must not inherit the previous draft's approval.
+// A late transcript and a changed recording must each file once, without guessing who attended.
 async function check_meetings(memory: MemoryService, folder: MemoryFolder, synced: Mock) {
   const source = 'circleback-invented';
   const slug = 'circleback/quartz';
   const meeting = 'meetings/2026-03-04-quartz';
   const entities = ['people/mira', 'companies/quartz'];
   const sidecar = 'sources/' + meeting + '-transcript';
-  const transcript = '## Transcript\nMira: We chose blue. Who sends the sample?';
-  let revision = 'first';
+  const notice = 'Sam could not be matched to one person.';
+  let transcript = '## Summary\nWaiting for the transcript';
+  let revision = 'waiting';
+  const dir = join(folder.root, 'meeting-ingestion');
+  const draft = () => readdirSync(dir).find((n) => n.endsWith('.draft.json'));
 
   const pages = new Map<string, string>();
   const writes: string[] = [];
@@ -629,12 +632,15 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       if (!use) {
         expect(commands).not.toContain('put_page');
         return answer({
-          plan: 'Blue. Who sends the sample?',
-          meetings: [{ slug: meeting, transcript: true, entities }],
+          verified: true,
+          plan: transcript,
+          meetings: [{ slug: meeting, unresolved: [notice], entities }],
         });
       }
       await expect(use('put_page', { slug: 'people/other' })).rejects.toThrow('Outside');
-      if (pages.has(meeting)) {
+      expect(draft()).toBeDefined();
+      await expect(use('put_page', { slug: 'people/sam' })).rejects.toThrow('Outside');
+      if (pages.has(meeting) && !pages.get(meeting)!.includes(sidecar)) {
         // Resume after the first read-back caught a missing transcript link.
         await use('put_page', {
           slug: meeting,
@@ -647,10 +653,10 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
       await use('get_write_request', { request_id: JSON.parse(pending.text).request_id });
       await use('put_page', {
         slug: meeting,
-        content: 'Blue. Who sends the sample? ' + entities.map((s) => '[[' + s + ']]').join(' '),
+        content: notice + ' ' + transcript + ' ' + entities.map((s) => '[[' + s + ']]').join(' '),
       });
       for (const entity of entities) {
-        await use('put_page', { slug: entity, content: 'Chose blue at [[' + meeting + ']]' });
+        await use('put_page', { slug: entity, content: transcript + ' at [[' + meeting + ']]' });
         await use('add_timeline_entry', {
           slug: entity,
           summary: 'Chose blue',
@@ -672,31 +678,30 @@ async function check_meetings(memory: MemoryService, folder: MemoryFolder, synce
     });
   };
   await sync();
-  await sync();
-  expect(agent).toHaveBeenCalledTimes(1);
-  const dir = join(folder.root, 'meeting-ingestion');
-  const draft = readdirSync(dir).find((n) => n.endsWith('.draft.json'))!;
-  const id = draft.split('.')[0]!;
-  expect(readFileSync(join(dir, draft), 'utf8')).toContain('Who sends the sample?');
-  revision = 'second';
-  await sync();
-  expect(agent).toHaveBeenCalledTimes(2);
-  await expect(memory.meetings.file(id, 'first', 'entities')).rejects.toThrow('current draft');
+  expect(agent).not.toHaveBeenCalled();
   expect(writes).toEqual([]);
-  await expect(memory.meetings.file(id, 'second', 'entities')).rejects.toThrow(
-    'Missing transcript link',
-  );
-  expect(readdirSync(dir)).toContain(draft);
-  const filing = memory.meetings.file(id, 'second', 'entities');
-  const repeated = memory.meetings.file(id, 'second', 'entities');
-  await filing;
-  await expect(repeated).rejects.toThrow('current draft');
+  revision = 'first';
+  transcript = '## Transcript\nMira: We chose blue. Who sends the sample?\nSam: Tomorrow.';
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  expect(readFileSync(join(dir, draft()!), 'utf8')).toContain('Who sends the sample?');
+  await sync();
+  await sync();
+  expect(agent).toHaveBeenCalledTimes(3);
   expect(pages.get(sidecar)).toBe(transcript);
   expect(pages.get(meeting)).toContain(sidecar);
-  expect(pages.get(meeting)).toContain('Who sends the sample?');
+  expect(pages.get(meeting)).toContain(notice);
+  expect(pages.has('people/sam')).toBe(false);
   for (const entity of entities) expect(pages.get(entity)).toContain(meeting);
   expect(writes.filter((w) => w === 'add_link')).toHaveLength(4);
-  expect(readdirSync(dir)).not.toContain(draft);
+  expect(draft()).toBeUndefined();
+  revision = 'second';
+  transcript = transcript.replace('blue', 'green');
+  await expect(sync()).rejects.toThrow('Missing transcript link');
+  await sync();
+  expect(pages.get(meeting)).toContain('green');
+  expect(pages.get(sidecar)).toBe(transcript);
+  for (const entity of entities) expect(pages.get(entity)).toContain('green');
+  expect(draft()).toBeUndefined();
   asked.mockRestore();
   agent.mockRestore();
 }
