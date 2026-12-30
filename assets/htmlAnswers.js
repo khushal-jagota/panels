@@ -72,7 +72,7 @@
       if (one.type !== "button") one.type = "button";
       if (!one.hasAttribute("aria-pressed")) one.setAttribute("aria-pressed", "false");
     }
-    if (state === "locked") return lock();
+    if (state === "locked") return lock(found);
     if (!found.length || state === "asked") return;
     if (state === "open") return say(false);
     state = "asked";
@@ -80,7 +80,7 @@
     form = formOf();
     say(true);
   };
-  const fill = (fields, changed = []) => {
+  const fill = (fields, changed = [], notify = true) => {
     const kept = new Map(fields);
     for (const one of controls()) {
       if (changed.includes(one.name)) continue;
@@ -94,22 +94,23 @@
         one.value = values[0];
         kept.set(one.name, values.slice(1));
       }
-      if (JSON.stringify(valuesOf(one)) === before) continue;
+      if (!notify || JSON.stringify(valuesOf(one)) === before) continue;
       for (const type of ["input", "change"]) one.dispatchEvent(new Event(type, { bubbles: true }));
     }
   };
 
   /** The page has its one answer: its forms show it and take no other. */
   let answer = [];
-  let shown = 0;
+  let shown = [];
   /** A control can stand outside its form. */
   const setInert = (inert) => { for (const one of [...document.querySelectorAll("form[data-answers]"), ...controls()]) if (one.inert !== inert) one.inert = inert; };
-  const lock = () => {
+  const lock = (found) => {
     setInert(true);
-    // The page can make its controls later.
-    if (controls().length === shown) return;
-    shown = controls().length;
-    fill(answer);
+    const sameCount = found.length === shown.length;
+    if (sameCount && found.every((one, index) => one === shown[index])) return;
+    // An input handler can replace the field on every fill. Restore replacements silently.
+    shown = found;
+    fill(answer, [], !sameCount);
   };
 
   let waiting = 0;
@@ -119,10 +120,11 @@
     if (data.lock) {
       state = "locked";
       answer = data.fields;
-      shown = 0;
+      shown = [];
       return look();
     }
     if (data.lock === false && state === "locked") {
+      shown = [];
       setInert(false);
       state = "asked";
     }
