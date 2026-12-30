@@ -214,7 +214,7 @@ GBrain Helper must carry our signature, because macOS ties the access to it. [Ta
 
 After a Worker finishes or a Manager’s day ends, the memory reads attached PNG, JPEG, GIF, WebP, PDF, DOCX, PPTX and XLSX files. It also reads the Worker’s artifacts, saved proposal files and embedded pictures. A failed conversion retries separately from the work note. Identical bytes in the same work have one page.
 
-The selected agent reads GBrain’s `media-ingest` skill and opens the supplied picture with `view_picture`. It has no write commands. GBrain converts Office documents with `capture --file` in a temporary offline brain. PDF reading needs Poppler’s `pdftotext` and `pdftoppm` on the home. The agent reads scanned pages as pictures.
+The selected agent reads GBrain’s `media-ingest` skill and opens the supplied picture with `view_picture`. It has no write commands. GBrain converts Office documents with `capture --file` in a temporary offline brain. PDF reading needs Poppler’s `pdftotext` and `pdftoppm` on the home. The agent reads every PDF page and supported pictures inside Office files, even when the document also holds text.
 
 Search finds the description, visible words, document text and a link to the work note when one exists. GBrain treats the media page as outside material. If the secret check finds a key or password, the page says why the original is missing. A secret that the reader misses can remain visible. Anyone who can read the page can open its original with `panels file get` and the page’s link.
 

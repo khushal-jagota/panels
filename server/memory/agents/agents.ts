@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import type { BackendHttpRuntime, BackendSnapshot } from '../../conversation/snapshot/contracts.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
@@ -45,6 +47,7 @@ export interface AgentWork {
   readonly use?: MemoryTools['use'];
   readonly commands?: readonly string[];
   readonly picture?: Picture;
+  readonly media?: true;
   readonly signal: AbortSignal;
 }
 interface FoundModel {
@@ -169,7 +172,12 @@ export class MemoryAgents {
     const { question_folder: folder } = this.#options;
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const host = await this.#options.machine();
-    const question = { model: found.model_id, text: work.text, folder, signal: work.signal };
+    const skills = this.#options.tools.skills_folder;
+    const text =
+      work.media && skills
+        ? (await readFile(join(skills, 'media-ingest/SKILL.md'), 'utf8')) + '\n\n' + work.text
+        : work.text;
+    const question = { model: found.model_id, text, folder, signal: work.signal };
     if (!work.uses_memory) return ask_agent(host, found.option.backend_key, question);
     const answers = await this.#open();
     const session = answers.session(

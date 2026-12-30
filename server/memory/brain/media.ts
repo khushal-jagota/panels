@@ -1,13 +1,12 @@
+import yauzl from 'yauzl';
+import { buffer } from 'node:stream/consumers';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, extname, basename } from 'node:path';
 import type { GBrainAccess } from './gbrain.ts';
 import { run_command } from '../command.ts';
 
 import type { Picture } from '../agents/tools.ts';
-export interface MediaReading {
-  text: string;
-  pictures: Picture[];
-}
+export type ReadPicture = (picture: Picture) => Promise<void>;
 export const pictures: Record<string, string> = {
   '.png': 'image/png',
   '.jpeg': 'image/jpeg',
@@ -24,13 +23,13 @@ export const media_file = (name: string) => {
 export async function read_media(
   { children, program, signal, folder, home_environment }: GBrainAccess,
   path: string,
-): Promise<MediaReading> {
+  read_picture: ReadPicture,
+): Promise<string> {
   const ext = extname(path);
-  if (pictures[ext])
-    return {
-      text: '',
-      pictures: [{ mimeType: pictures[ext], data: await readFile(path, 'base64') }],
-    };
+  if (pictures[ext]) {
+    await read_picture({ mimeType: pictures[ext], data: await readFile(path, 'base64') });
+    return '';
+  }
   const home = await mkdtemp(join(folder.temporary, 'document-'));
   try {
     const run = async (args: string[]) => {
@@ -52,10 +51,11 @@ export async function read_media(
     };
     if (ext === '.pdf') {
       const text = await run(['pdftotext', '-layout', path, '-']);
-      const images = [];
+
       const pages = text.split('\f');
-      for (const [index, page] of pages.entries()) {
-        if (page.trim() || index === pages.length - 1) continue;
+      // A scan can have selectable page numbers or a footer.
+      if (pages.at(-1) === '') pages.pop();
+      for (const index of pages.keys()) {
         const n = String(index + 1);
         await run([
           'pdftoppm',
@@ -70,12 +70,12 @@ export async function read_media(
           path,
           join(home, 'scan'),
         ]);
-        images.push({
+        await read_picture({
           mimeType: 'image/png',
           data: await readFile(join(home, 'scan.png'), 'base64'),
         });
       }
-      return { text, pictures: images };
+      return text;
     }
     // capture writes its conversion. Use a disposable offline brain to read it before filing.
     const root = join(home, 'pages');
@@ -90,7 +90,22 @@ export async function read_media(
     ]);
     await run([program, 'capture', '--file', path, '--slug', 'inbox/document']);
     const converted = await readFile(join(root, 'inbox/document.md'), 'utf8');
-    return { text: converted.replace(/^---\n[\s\S]*?\n---\n/, ''), pictures: [] };
+    // The converter reads the words. Office keeps pictures separately inside the document.
+    const zip = await yauzl.openPromise(path, { lazyEntries: true });
+    try {
+      for await (const entry of zip.eachEntry()) {
+        if (!/^(?:word|ppt|xl)\/media\//.test(entry.fileName)) continue;
+        const mimeType = pictures[extname(entry.fileName).toLowerCase()];
+        if (mimeType)
+          await read_picture({
+            mimeType,
+            data: (await buffer(await zip.openReadStreamPromise(entry))).toString('base64'),
+          });
+      }
+    } finally {
+      zip.close();
+    }
+    return converted.replace(/^---\n[\s\S]*?\n---\n/, '');
   } finally {
     await rm(home, { recursive: true, force: true });
   }

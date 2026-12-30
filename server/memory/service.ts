@@ -1,3 +1,4 @@
+import type { ReadPicture } from './brain/media.ts';
 import { LEARNED_GIVES_NO_RIGHT } from '../worker_types/guidance.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -415,8 +416,8 @@ export class MemoryService {
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
   }
-  read_media(path: string) {
-    return this.#options.brain.read_media(path);
+  read_media(path: string, read_picture: ReadPicture) {
+    return this.#options.brain.read_media(path, read_picture);
   }
   store_media(path: string, slug: string) {
     return this.#options.brain.store_media(path, slug);

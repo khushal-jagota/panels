@@ -1,3 +1,4 @@
+import type { ReadPicture } from './media.ts';
 import { read_media, pictures } from './media.ts';
 import { extname } from 'node:path';
 import { mkdir } from 'node:fs/promises';
@@ -86,8 +87,8 @@ export class GBrain {
     }
     this.#environment = environment;
   }
-  read_media(path: string) {
-    return read_media(this.#access, path);
+  read_media(path: string, read_picture: ReadPicture) {
+    return read_media(this.#access, path, read_picture);
   }
   async store_media(path: string, slug: string) {
     const picture = pictures[extname(path)];

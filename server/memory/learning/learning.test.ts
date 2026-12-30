@@ -11,7 +11,7 @@ import {
 import { hidden, visible } from './testing/remembered_text.ts';
 import { clean_text, clean_write } from '../secrets.ts';
 import { readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { basename, join, dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { OWNER, type Principal } from '../../core/contracts.ts';
 import type { Database } from '../../core/database/index.ts';
@@ -99,14 +99,15 @@ function learning_with(
   const missing_links: string[] = [];
   let only_my_taste = false;
   const memory = {
-    read_media: async (path: string) =>
-      path.endsWith('.png')
-        ? { text: '', pictures: [{ mimeType: 'image/png', data: readFileSync(path, 'base64') }] }
-        : { text: readFileSync(path, 'utf8'), pictures: [] },
+    read_media: async (path: string, read: import('../brain/media.ts').ReadPicture) => {
+      if (!path.endsWith('.png')) return readFileSync(path, 'utf8');
+      await read({ mimeType: 'image/png', data: readFileSync(path, 'base64') });
+      return '';
+    },
     store_media: async (path: string, slug: string) => {
       const folder = join(new MemoryFolder(fixture_path(database)).files, slug);
       mkdirSync(folder, { recursive: true });
-      writeFileSync(join(folder, 'kept'), readFileSync(path));
+      writeFileSync(join(folder, basename(path)), readFileSync(path));
     },
     import_limit: START - DAY,
     settled: async () => {},
@@ -2414,8 +2415,12 @@ async function media_after_cleanup() {
   expect(entries.some(([, p]) => p.includes('The weather on Tuesday'))).toBe(true);
   const [hidden_slug, hidden_page] = entries.find(([, p]) => p.includes('withheld'))!;
   expect(hidden_page).not.toContain('Garden1234');
-  expect(() => readFileSync(join(folder.files, hidden_slug, 'kept'))).toThrow();
+  expect(() =>
+    readFileSync(join(folder.files, hidden_slug, basename(hidden_slug) + '.docx')),
+  ).toThrow();
   rmSync(photos, { recursive: true });
   rmSync(artifacts, { recursive: true });
-  expect(readFileSync(join(folder.files, slug, 'kept'), 'utf8')).toBe('blue umbrella');
+  expect(readFileSync(join(folder.files, slug, basename(slug) + '.png'), 'utf8')).toBe(
+    'blue umbrella',
+  );
 }
