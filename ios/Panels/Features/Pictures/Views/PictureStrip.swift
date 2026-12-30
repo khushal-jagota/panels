@@ -65,6 +65,8 @@ struct PictureStrip: View {
                         }
                     }
                 }
+                // Measure the proposed width even when the previous column was wider.
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             } else if place.wraps {
                 PictureRows { ForEach(shown.indices, id: \.self) { figure(shown[$0], boxes[$0], loads: isNear) } }
             } else if shown.count == 1 { figure(shown[0], boxes[0], loads: isNear) }
