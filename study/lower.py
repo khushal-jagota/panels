@@ -212,6 +212,23 @@ if '--workspace' in args:
             result=re.sub(r'\b((?:move_)?number: (?:try _embeddedField\()?)Int\b',r'\1Int64',result)
         result=result.replace('Swift.EmbeddedEncodable','Swift.Encodable')
         result=result.replace('let config = URLSessionConfiguration.ephemeral', 'var config = URLSessionConfiguration.ephemeral')
+        # SwiftUIWeb erases ViewModifier.Content. For a plain chain on content,
+        # keep the concrete child type across the call. Otherwise nested views
+        # can lose onAppear and state changes, e.g. photos and the reply draft.
+        # Keep the protocol entry point and the app's original expression.
+        chain = re.compile(
+            r'struct (\w+): ViewModifier \{\n(?:    @Environment\([^\n]+\n)*'
+            r'    func body\(content: Content\) -> some View \{\n'
+            r'        content\.[^{}\n]+(?:\n +\.[^{}\n]+)*\n    \}\n\}')
+        for match in list(chain.finditer(result)):
+            name = match[1]
+            call = '{ modifier(' + name + '()) }'
+            if call not in result: continue
+            signature = 'func body(content: Content) -> some View {'
+            method = signature + ' _typedBody(content: content) }\n' + \
+                     '    func _typedBody<V: View>(content: V) -> some View {'
+            result = result.replace(match[0], match[0].replace(signature, method))
+            result = result.replace(call, '{ ' + name + '()._typedBody(content: self) }')
         if result!=code:f.write_text(result)
         tmp=memo.with_suffix('.next')
         tmp.write_text(result)

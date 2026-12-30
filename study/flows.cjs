@@ -112,6 +112,11 @@ fs.mkdirSync(dir,{recursive:true})
  for(const [name,id,expected] of [['read','review.markRead','Marked read'],['skip','review.skip','Skipped'],['open','review.openConversation','conversation-thread'],['photo','picture','full-screen-cover']]){
     await test(name,async()=>{
       await start('Review')
+      if(name==='photo'){
+        const image=by(id).locator('img').first()
+        await image.waitFor({state:'visible'})
+        assert.ok(await image.evaluate(i=>i.complete&&i.naturalWidth>0&&i.naturalHeight>0))
+      }
       await click(by(id))
       if(name==='open')await by(expected).waitFor()
       else if(name==='photo')await p.locator('.full-screen-cover:visible').first().waitFor()
