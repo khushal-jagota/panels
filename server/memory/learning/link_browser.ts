@@ -79,6 +79,7 @@ export interface BrowserLaunchInfo {
 
 export interface BrowserAcquirer {
   acquire_browser(): Promise<BrowserAcquireResult>;
+  view?(): { readonly state: string };
 }
 
 export interface JsRenderOptions extends PublicFetchOptions {

@@ -153,10 +153,16 @@
             rowId="memory:browser"
             danger={browser.state === "unavailable"}
             description={browser.state === "downloading" && browser.download
-              ? `Downloading headless Chromium, ${Math.floor((browser.download.downloaded_bytes / Math.max(1, browser.download.total_bytes)) * 100)}%`
-              : browser.state === "unavailable"
-                ? [browser.downloaded && sizeText ? `Added for web links (${sizeText}).` : null, browser.reason].filter(Boolean).join(" ")
-                : `Added for web links${sizeText ? ` (${sizeText})` : ""}. Removed if you delete the memory.`}
+              ? `Downloading a browser for web links, ${Math.floor((browser.download.downloaded_bytes / Math.max(1, browser.download.total_bytes)) * 100)}%.`
+              : browser.state === "downloading"
+                ? "Downloading a browser for web links."
+                : browser.state === "unavailable" && browser.install_command
+                  ? "Some web pages cannot be read yet. Run this command on the machine:"
+                  : browser.state === "unavailable"
+                    ? (browser.reason ?? "Some web pages cannot be read yet.")
+                    : sizeText
+                      ? `Reads pages that need a browser. ${sizeText}, removed with the memory.`
+                      : "Reads pages that need a browser. Removed with the memory."}
           >
             {#snippet control()}{#if browser.state === "downloading"}<StageMark state="current-running" aria-hidden="true" />{/if}{/snippet}
             {#snippet after()}{#if browser.state === "unavailable" && browser.install_command}<pre class="memory-browser-cmd">{browser.install_command}</pre>{/if}{/snippet}

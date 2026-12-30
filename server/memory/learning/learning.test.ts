@@ -2047,15 +2047,18 @@ test('sends long link text in sequential parts across questions without cutting 
   }
 });
 
-test('defers JS link while browser downloads, files other points immediately, and reads waiting link when ready', async () => {
+test('files User remark at once when no browser runs, never blocks later Ticket work or wakes unrelated rows, and reads link when ready', async () => {
   const filing_prompts: string[] = [];
   let browser_ready = false;
   const { database, learning, pages, work_after } = learning_with(
     async (asked) => {
       if (asked.text.includes('You pull out the things')) {
+        if (asked.text.includes('Follow-up remark after waiting link')) {
+          return { things: [point('Follow-up remark after waiting link')] };
+        }
         return {
           things: [
-            point('Read https://spa.example.test/js-app'),
+            point('Read https://spa.example.test/js-app — great slideshow ad'),
             point('Read https://plain.example.test/static-article'),
           ],
         };
@@ -2063,35 +2066,41 @@ test('defers JS link while browser downloads, files other points immediately, an
       if (!asked.use) return 'DONE';
       filing_prompts.push(asked.text);
       const thing_ids = [...asked.text.matchAll(/^### Thing (\d+)/gm)].map((m) => Number(m[1]));
-      if (asked.text.includes('https://plain.example.test/static-article')) {
-        await asked.use('put_page', {
-          slug: 'concepts/static-article',
-          content: '---\ntype: concept\n---\nStatic article filed right away.\n',
-        });
-        return {
-          things: thing_ids.map((thing) => ({
-            thing,
-            did: 'write',
-            pages: ['concepts/static-article'],
-          })),
-        };
+      const results: { thing: number; did: 'write' | 'skip'; pages: string[]; reason?: string }[] =
+        [];
+      for (const thing of thing_ids) {
+        const section = asked.text.split(`### Thing ${thing}\n`)[1]?.split('\n### Thing ')[0] ?? '';
+        if (section.includes('Follow-up remark after waiting link')) {
+          await asked.use('put_page', {
+            slug: 'concepts/later-remark',
+            content: '---\ntype: concept\n---\nFollow-up remark filed without waiting.\n',
+          });
+          results.push({ thing, did: 'write', pages: ['concepts/later-remark'] });
+        } else if (section.includes('https://plain.example.test/static-article')) {
+          await asked.use('put_page', {
+            slug: 'concepts/static-article',
+            content: '---\ntype: concept\n---\nStatic article filed right away.\n',
+          });
+          results.push({ thing, did: 'write', pages: ['concepts/static-article'] });
+        } else if (section.includes('Rendered JS guide content')) {
+          const prev = pages.get('concepts/js-app-guide') ?? '';
+          await asked.use('put_page', {
+            slug: 'concepts/js-app-guide',
+            content: `${prev}\nRendered JS guide content.\n`,
+          });
+          results.push({ thing, did: 'write', pages: ['concepts/js-app-guide'] });
+        } else if (section.includes('https://spa.example.test/js-app')) {
+          await asked.use('put_page', {
+            slug: 'concepts/js-app-guide',
+            content:
+              '---\ntype: concept\n---\nUser remark: great slideshow ad.\nAddress: https://spa.example.test/js-app\nThe page could not be read yet.\n',
+          });
+          results.push({ thing, did: 'write', pages: ['concepts/js-app-guide'] });
+        } else {
+          results.push({ thing, did: 'skip', pages: [], reason: 'other' });
+        }
       }
-      if (asked.text.includes('Rendered JS guide content')) {
-        await asked.use('put_page', {
-          slug: 'concepts/js-app-guide',
-          content: '---\ntype: concept\n---\nRendered JS guide content.\n',
-        });
-        return {
-          things: thing_ids.map((thing) => ({
-            thing,
-            did: 'write',
-            pages: ['concepts/js-app-guide'],
-          })),
-        };
-      }
-      return {
-        things: thing_ids.map((thing) => ({ thing, did: 'skip', pages: [], reason: 'other' })),
-      };
+      return { things: results };
     },
     () => 'person',
     () => ({ private: [] }),
@@ -2102,7 +2111,8 @@ test('defers JS link while browser downloads, files other points immediately, an
             return {
               status: 'fetch_failed',
               url,
-              reason: 'downloading browser',
+              reason:
+                'Some web pages cannot be read yet. No usable browser is available on this machine.',
               retry_after_browser: true,
             };
           }
@@ -2116,7 +2126,7 @@ test('defers JS link while browser downloads, files other points immediately, an
             published: null,
             site: null,
             notice: null,
-            text: 'Rendered JS guide content from the downloaded browser.',
+            text: 'Rendered JS guide content from the browser.',
           };
         }
         return {
@@ -2135,30 +2145,103 @@ test('defers JS link while browser downloads, files other points immediately, an
     },
   );
 
-  add_invented_ticket(
+  const ticket_id = add_invented_ticket(
     database,
     ticket({
       talk: [
-        { by: 'user', text: 'Read https://spa.example.test/js-app' },
+        { by: 'user', text: 'Read https://spa.example.test/js-app — great slideshow ad' },
         { by: 'user', text: 'Read https://plain.example.test/static-article' },
       ],
     }),
   );
 
-  // Pass 1: plain article files right away; JS link defers without blocking or writing a fetch_failed stub.
+  // Pass 1 (no browser at all): BOTH the static article AND the User remark with the JS link
+  // are filed AT ONCE with the address and a line that the page could not be read yet.
   await work_after();
   await learning.drain();
   expect(pages.has('concepts/static-article')).toBe(true);
-  expect(pages.has('concepts/js-app-guide')).toBe(false);
-  expect(filing_prompts).toHaveLength(1);
-  expect(filing_prompts[0]).not.toContain('js-app');
+  expect(pages.get('concepts/js-app-guide')).toContain('great slideshow ad');
+  expect(pages.get('concepts/js-app-guide')).toContain('https://spa.example.test/js-app');
+  expect(pages.get('concepts/js-app-guide')).toContain('The page could not be read yet.');
   expect(learning.view().set_aside).toBe(0);
+  expect(learning.not_used()).toEqual([]);
 
-  // Browser download finishes -> wake_for_browser() reads the waiting link automatically!
+  // Plant (a) a first-removal list waiting for the User's yes (ask_first -> next_try_at=NEVER),
+  // and (b) an unrelated failed day row in normal backoff (attempts=1, next_try_at in future).
+  database.write((tx) => tx.run("DELETE FROM learning_work WHERE kind='remove'"));
+  const queue = new LearningQueue(database);
+  const now_sec = START + 10;
+  queue.add({ kind: 'remove', subject_id: 'ideas', moment: '2026-03-08' }, now_sec);
+  queue.ask_first(
+    { kind: 'remove', subject_id: 'ideas', moment: '2026-03-08' },
+    'Remove: concepts/old-idea',
+  );
+  queue.add({ kind: 'day', subject_id: 'mgr_backoff', moment: '2026-03-02' }, now_sec);
+  queue.file(
+    { kind: 'day', subject_id: 'mgr_backoff', moment: '2026-03-02' },
+    now_sec,
+    'sources/notes/2026-03-02-mgr-backoff',
+    [],
+    ['### Thing 1\nWhat the User wants: Keep this note.'],
+  );
+  const failed_row = database.read((sql) =>
+    sql.get<{
+      kind: 'day';
+      subject_id: string;
+      moment: string;
+      state: 'file';
+      attempts: number;
+      note: string;
+      updated_at: number;
+    }>("SELECT * FROM learning_work WHERE kind='day' AND subject_id='mgr_backoff'"),
+  )!;
+  queue.failed(failed_row, now_sec);
+  const backoff_before = database.read((sql) =>
+    sql.get<{ next_try_at: number; attempts: number }>(
+      "SELECT next_try_at, attempts FROM learning_work WHERE kind='day' AND subject_id='mgr_backoff'",
+    ),
+  )!;
+  expect(backoff_before.next_try_at).toBeGreaterThan(now_sec);
+  expect(learning.view().first_removal).toBe('Remove: concepts/old-idea');
+
+  // Pass 2 (browser STILL unavailable): a later reading of the SAME Ticket is NOT held back by
+  // the waiting link; it runs at once, files its remark, and carries the waiting link forward.
+  const later_at = START + 30;
+  add_later_words(database, ticket_id, 'Follow-up remark after waiting link', later_at);
+  database.write((tx) => tx.run('UPDATE tickets SET done_at=? WHERE id=?', [later_at, ticket_id]));
+  await work_after(35);
+  await learning.drain();
+  expect(pages.has('concepts/later-remark')).toBe(true);
+
+  // Pass 3 (browser arrives later): wake_for_browser() reads ONLY the waiting link and updates
+  // the existing page (no second page). Neither the removal approval nor the failed backoff wakes.
   browser_ready = true;
   learning.wake_for_browser();
   await learning.drain();
-  expect(pages.has('concepts/js-app-guide')).toBe(true);
-  expect(filing_prompts).toHaveLength(2);
-  expect(filing_prompts[1]).toContain('Rendered JS guide content');
+
+  expect(pages.get('concepts/js-app-guide')).toContain('great slideshow ad');
+  expect(pages.get('concepts/js-app-guide')).toContain('Rendered JS guide content.');
+  expect([...pages.keys()].filter((k) => k.startsWith('concepts/js-app'))).toEqual([
+    'concepts/js-app-guide',
+  ]);
+  expect(filing_prompts.at(-1)).toContain('Link only: https://spa.example.test/js-app');
+  expect(filing_prompts.at(-1)).toContain('Target page: concepts/js-app-guide');
+
+  // Serious guard check: removal list STILL waits for User approval and backoff row STILL waits.
+  const removal_after = database.read((sql) =>
+    sql.get<{ state: string; next_try_at: number; note: string }>(
+      "SELECT state, next_try_at, note FROM learning_work WHERE kind='remove' AND subject_id='ideas'",
+    ),
+  )!;
+  expect(removal_after.state).toBe('file');
+  expect(removal_after.next_try_at).toBe(Number.MAX_SAFE_INTEGER);
+  expect(learning.view().first_removal).toBe('Remove: concepts/old-idea');
+
+  const backoff_after = database.read((sql) =>
+    sql.get<{ next_try_at: number; attempts: number }>(
+      "SELECT next_try_at, attempts FROM learning_work WHERE kind='day' AND subject_id='mgr_backoff'",
+    ),
+  )!;
+  expect(backoff_after.next_try_at).toBe(backoff_before.next_try_at);
+  expect(backoff_after.attempts).toBe(1);
 });

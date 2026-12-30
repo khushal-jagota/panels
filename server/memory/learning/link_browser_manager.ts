@@ -39,7 +39,6 @@ import type { MemoryFolder } from '../folder.ts';
 import {
   classify_browser_launch_error,
   ISOLATED_BROWSER_ARGS,
-  NO_BROWSER_REASON,
   read_process_cmdline,
   type BrowserLaunchInfo,
 } from './link_browser.ts';
@@ -87,7 +86,9 @@ export const HEADLESS_SHELL_ARCHIVES: Readonly<Record<string, BrowserArchiveSpec
 };
 
 export const APPARMOR_SANDBOX_REASON =
-  'Chromium sandbox is blocked by Ubuntu AppArmor (kernel.apparmor_restrict_unprivileged_userns=1). Regular Staff never runs Chromium without its sandbox.';
+  'Some web pages cannot be read yet. Ubuntu blocks the browser sandbox on this machine (kernel.apparmor_restrict_unprivileged_userns=1). Regular Staff never runs a browser without its sandbox.';
+const NO_USABLE_BROWSER_REASON =
+  'Some web pages cannot be read yet. No usable browser is available on this machine.';
 
 const INSTALLED_DIR_NAME = `chromium-headless-shell-${HEADLESS_SHELL_REVISION}`;
 const INSTALLED_META_NAME = 'installed.json';
@@ -925,12 +926,14 @@ export class MemoryBrowserManager {
         cmdline: result.cmdline,
       });
       if (result.ok) {
+        const was_unavailable = this.#state === 'unavailable';
         this.#last_trials = trials;
         this.#state = candidate.source === 'downloaded' ? 'ready' : 'existing';
         this.#last_reason = null;
         this.#last_install_command = null;
         this.#log_trials(trials);
         this.#options.announce?.();
+        if (was_unavailable) this.#options.on_ready?.();
         return {
           status: 'ready',
           executable_path: candidate.resolved_path,
@@ -946,27 +949,28 @@ export class MemoryBrowserManager {
 
     // If our own download is already present on disk, do not download again; report its true failure reason.
     if (this.#read_installed_meta() !== null) {
-      const reason = last_failure?.reason ?? 'browser failed to start';
+      const reason =
+        last_failure?.reason ?? 'Some web pages cannot be read yet. The browser could not start.';
       const install_command = last_failure?.install_command ?? null;
       this.#set_unavailable(reason, install_command);
       return {
         status: 'unavailable',
         reason,
         install_command,
-        retryable: Boolean(last_failure?.retryable_after_fix),
+        retryable: true,
       };
     }
 
     // No working browser found and none downloaded yet: start ONE background download if supported.
     const spec = this.#archive_spec();
     if (!spec) {
-      const reason = last_failure?.reason ?? NO_BROWSER_REASON;
+      const reason = last_failure?.reason ?? NO_USABLE_BROWSER_REASON;
       this.#set_unavailable(reason, last_failure?.install_command ?? null);
       return {
         status: 'unavailable',
         reason,
         install_command: last_failure?.install_command ?? null,
-        retryable: Boolean(last_failure?.retryable_after_fix),
+        retryable: true,
       };
     }
 
@@ -1078,7 +1082,10 @@ export class MemoryBrowserManager {
       .catch((error: unknown) => {
         if (this.#stopping.signal.aborted) return;
         const msg = error instanceof Error ? error.message : String(error);
-        this.#set_unavailable(`Browser download failed: ${msg}`, null);
+        this.#set_unavailable(
+          `Some web pages cannot be read yet. The browser download failed: ${msg}`,
+          null,
+        );
         const log = this.#options.log ?? ((line: string) => console.warn(line));
         log(`[memory-browser] download failed: ${msg}`);
       })

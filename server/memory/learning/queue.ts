@@ -43,10 +43,25 @@ interface SavedNote {
   /** Null when nothing waits for a page. */
   readonly points: string[] | null;
   readonly results?: QueuedResults;
+  readonly waiting_browser?: 1;
 }
 
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
 const NEVER = Number.MAX_SAFE_INTEGER;
+/** The remarks of this older reading have their pages, and only deferred links or files still wait. */
+const ONLY_DEFERRED_WAIT = `older.state IN ('file','set_aside') AND EXISTS (
+  SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
+  AND json_type(own_words)='object' AND json_array_length(own_words,'$.points')>0
+  AND NOT EXISTS (SELECT 1 FROM json_each(own_words,'$.points')
+    WHERE instr(value,char(10)||'Link only: ')=0 AND instr(value,char(10)||'File only: ')=0))`;
+/** Only browser-waiting link items remain on this note. */
+const ONLY_BROWSER_LINKS_WAIT = `EXISTS (
+  SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
+  AND json_type(own_words)='object'
+  AND json_extract(own_words,'$.waiting_browser')=1
+  AND json_array_length(own_words,'$.points')>0
+  AND NOT EXISTS (SELECT 1 FROM json_each(own_words,'$.points')
+    WHERE instr(value,char(10)||'Link only: ')=0))`;
 
 /** Each step is saved before the next one, so a restart or a failure loses nothing. */
 export class LearningQueue {
@@ -79,7 +94,8 @@ export class LearningQueue {
         `SELECT * FROM learning_work AS w WHERE state IN ('read','file') AND next_try_at<=?
            AND (kind<>'ticket' OR NOT EXISTS (
              SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
-             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid))
+             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid
+             AND NOT (${ONLY_DEFERRED_WAIT})))
          ORDER BY (kind='guidance'),created_at,rowid LIMIT 4`,
         [now],
       ),
@@ -120,6 +136,19 @@ export class LearningQueue {
       note ?? null,
       now,
     ]);
+  }
+  /** Waiting links of an older reading go on with this one, so they never hold back later work. */
+  take_over_links(work: WorkName, now: number): void {
+    this.#database.write((tx) =>
+      tx.run(
+        `UPDATE learning_work AS older SET state='done',attempts=0,next_try_at=0,updated_at=?
+         WHERE kind='ticket' AND subject_id=? AND moment<>? AND ${ONLY_DEFERRED_WAIT}`,
+        [now, work.subject_id, work.moment],
+      ),
+    );
+  }
+  waiting_links(note: string): string[] {
+    return this.pending(note).points?.filter((point) => point.includes('\nLink only: ')) ?? [];
   }
   reread(work: QueuedWork): void {
     this.#change(work, "state='read', attempts=0,next_try_at=0", []);
@@ -232,7 +261,7 @@ export class LearningQueue {
     this.#database.write((tx) => {
       // Their pages are gone too, so no result of these notes counts as queued.
       tx.run(
-        `UPDATE learning_notes SET own_words=json_remove(own_words,'$.results')
+        `UPDATE learning_notes SET own_words=json_set(json_remove(own_words,'$.results','$.waiting_browser'),'$.points',json('null'))
          WHERE json_type(own_words)='object' AND note IN (
            SELECT note FROM learning_work WHERE updated_at>=? AND kind='ticket' AND note IS NOT NULL)`,
         [done_after],
@@ -254,17 +283,35 @@ export class LearningQueue {
     else this.#change(work, 'attempts=attempts+1,next_try_at=?', [now + wait]);
     return wait === undefined;
   }
-  /** Defers filing without consuming failure attempts (used while a browser downloads or waits for libraries). */
-  defer(work: QueuedWork, next_try_at: number): void {
-    this.#change(work, 'next_try_at=?', [next_try_at]);
+  /** Defers browser-only link items without consuming failure attempts. */
+  defer_browser(work: QueuedWork, next_try_at: number): void {
+    this.#database.write((tx) => {
+      if (work.note) {
+        tx.run(
+          "UPDATE learning_notes SET own_words=json_set(own_words,'$.waiting_browser',1) WHERE note=? AND json_type(own_words)='object'",
+          [work.note],
+        );
+      }
+      tx.run('UPDATE learning_work SET next_try_at=? WHERE kind=? AND subject_id=? AND moment=?', [
+        next_try_at,
+        work.kind,
+        work.subject_id,
+        work.moment,
+      ]);
+    });
   }
-  /** Immediately wakes filing items that are waiting to retry after a browser becomes ready. */
+  /** Wakes ONLY work that is waiting for a browser, never removal approvals or normal failure backoffs. */
   wake_browser_waiting(now: number): void {
     this.#database.write((tx) => {
-      tx.run("UPDATE learning_work SET next_try_at=? WHERE state='file' AND next_try_at>?", [
-        now,
-        now,
-      ]);
+      tx.run(
+        `UPDATE learning_work AS older
+         SET state='file', attempts=0, next_try_at=?
+         WHERE older.kind IN ('ticket','day','version')
+           AND older.state IN ('file','set_aside')
+           AND (older.state='set_aside' OR older.next_try_at>?)
+           AND ${ONLY_BROWSER_LINKS_WAIT}`,
+        [now, now],
+      );
     });
   }
   /** The memory shows this list and waits for a yes. */
