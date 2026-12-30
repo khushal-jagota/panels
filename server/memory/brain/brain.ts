@@ -1,3 +1,4 @@
+import { clean_text } from '../secrets.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -450,10 +451,21 @@ export class Brain {
       }
       await gbrain.must(['apply-migrations', '--yes']);
     }
-    if (!this.#state!.personal_pages_created || restored || goes_back || version === null)
-      await gbrain.personal_pages();
+    let personal_pages_created = this.#state!.personal_pages_created === true;
+    if (!personal_pages_created || restored || goes_back || version === null) {
+      try {
+        await gbrain.personal_pages();
+        personal_pages_created = true;
+      } catch (error) {
+        personal_pages_created = false;
+        console.error(
+          'Personal pages will be tried again at the next start',
+          clean_text(String(error)),
+        );
+      }
+    }
     this.#update_state({
-      personal_pages_created: true,
+      personal_pages_created,
       gbrain_version: shipped,
       database_is_changing: false,
       ...(version === null ? { applied_settings: {} } : {}),
