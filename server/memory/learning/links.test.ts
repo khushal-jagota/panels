@@ -14,9 +14,11 @@ import {
   enrich_batch_with_links,
   fetch_link,
   html_to_plain_text,
+  parse_caption_text,
   user_urls_in_point,
   type LinkFetchOptions,
 } from './links.ts';
+import { parse_html_document } from './html_parser.ts';
 
 const PUBLIC_IP = '93.184.216.34';
 
@@ -708,4 +710,26 @@ test('reads TikTok caption and author from public embed and marks Instagram as l
     url: 'https://www.instagram.com/reel/Cx123456789/',
     reason: 'login wall',
   });
+});
+
+test('parses a 10 MB page with unclosed tags quickly', () => {
+  const ten_mb_svg = '<svg>'.repeat(2_000_000);
+  const start = performance.now();
+  const doc = parse_html_document(ten_mb_svg);
+  const elapsed_ms = performance.now() - start;
+  expect(doc.all_text).toBe('');
+  expect(elapsed_ms).toBeLessThan(2000);
+
+  const unclosed_mixed =
+    '<!--'.repeat(100_000) +
+    '<script type="application/ld+json">'.repeat(50_000) +
+    '<meta name="author" '.repeat(50_000);
+  const start_mixed = performance.now();
+  expect(html_to_plain_text(unclosed_mixed)).toBe('');
+  expect(performance.now() - start_mixed).toBeLessThan(2000);
+
+  const unclosed_captions = '<text>'.repeat(200_000);
+  const start_cap = performance.now();
+  expect(parse_caption_text(unclosed_captions)).toBe('');
+  expect(performance.now() - start_cap).toBeLessThan(2000);
 });

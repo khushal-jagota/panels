@@ -20,11 +20,18 @@ import { written_after } from './answered.ts';
 import type { Piece, Work } from './contracts.ts';
 import { cut } from './json_question.ts';
 import {
+  decode_html_entities,
+  html_to_plain_text,
+  parse_html_document,
+  parse_xml_captions,
+} from './html_parser.ts';
+import {
   extract_urls,
   fetch_public,
   is_internal_url,
   type PublicFetchOptions,
 } from './link_safety.ts';
+export { decode_html_entities, html_to_plain_text };
 import { own_words_of, stage_name } from './note.ts';
 
 const exec_file_async = promisify(execFile);
@@ -87,48 +94,10 @@ export interface LinkFetchOptions extends PublicFetchOptions {
   readonly service_bases?: ServiceBases;
 }
 
-const NAMED_ENTITIES: Readonly<Record<string, string>> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-  mdash: '—',
-  ndash: '–',
-  hellip: '…',
-  rsquo: '’',
-  lsquo: '‘',
-  rdquo: '”',
-  ldquo: '“',
-  copy: '©',
-};
-
-export function decode_html_entities(text: string): string {
-  return text.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (match, dec, hex, name) => {
-    if (dec) {
-      const code = Number(dec);
-      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : match;
-    }
-    if (hex) {
-      const code = parseInt(hex, 16);
-      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : match;
-    }
-    const lower = String(name).toLowerCase();
-    return Object.hasOwn(NAMED_ENTITIES, lower) ? NAMED_ENTITIES[lower]! : match;
-  });
-}
-
 function decode_text_buffer(body: Buffer, content_type: string): string {
   const header_charset = /charset\s*=\s*["']?([^;\s"']+)/i.exec(content_type)?.[1];
   const probe = body.subarray(0, 2048).toString('latin1');
-  const meta_charset =
-    /<meta[^>]+charset\s*=\s*["']?([^"'\s/>;]+)/i.exec(probe)?.[1] ??
-    /<meta[^>]+content\s*=\s*["'][^"']*charset=([^"'\s;]+)/i.exec(probe)?.[1];
+  const meta_charset = /<meta\s[^>]{0,200}charset\s*=\s*["']?([^"'\s/>;]{1,40})/i.exec(probe)?.[1];
   const encoding = (header_charset ?? meta_charset ?? 'utf-8').trim().toLowerCase();
   try {
     return new TextDecoder(encoding).decode(body);
@@ -137,16 +106,10 @@ function decode_text_buffer(body: Buffer, content_type: string): string {
   }
 }
 
-function meta_content(html: string, names: readonly string[]): string | null {
-  const wanted = new Set(names.map((n) => n.toLowerCase()));
-  for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
-    const raw = tag[0];
-    const key = /\b(?:name|property)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(raw);
-    const attr = (key?.[1] ?? key?.[2] ?? key?.[3] ?? '').trim().toLowerCase();
-    if (!wanted.has(attr)) continue;
-    const val = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(raw);
-    const content = decode_html_entities((val?.[1] ?? val?.[2] ?? val?.[3] ?? '').trim());
-    if (content) return content;
+function first_meta(meta: ReadonlyMap<string, string>, names: readonly string[]): string | null {
+  for (const name of names) {
+    const val = meta.get(name.toLowerCase());
+    if (val) return val;
   }
   return null;
 }
@@ -159,7 +122,7 @@ interface JsonLdMeta {
   article_body: string | null;
 }
 
-function read_json_ld(html: string): JsonLdMeta {
+function read_json_ld(blocks: readonly string[]): JsonLdMeta {
   const found: JsonLdMeta = {
     title: null,
     author: null,
@@ -189,34 +152,14 @@ function read_json_ld(html: string): JsonLdMeta {
       found.site = decode_html_entities(node.publisher.name.trim()) || null;
     if (Array.isArray(node['@graph'])) visit(node['@graph']);
   };
-  for (const match of html.matchAll(
-    /<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
-  )) {
+  for (const raw of blocks) {
     try {
-      visit(JSON.parse(match[1]!));
+      visit(JSON.parse(raw));
     } catch {
       // Ignore invalid JSON-LD blocks.
     }
   }
   return found;
-}
-
-export function html_to_plain_text(html: string): string {
-  const cleaned = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|template|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<(?:br|hr)\b[^>]*\/?>/gi, '\n')
-    .replace(
-      /<\/(?:p|div|h[1-6]|li|tr|blockquote|pre|section|article|header|footer|dt|dd)>/gi,
-      '\n',
-    )
-    .replace(/<[^>]+>/g, ' ');
-  return decode_html_entities(cleaned)
-    .replace(/\r\n?/g, '\n')
-    .replace(/[ \t\f\v]+/g, ' ')
-    .replace(/ *\n */g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }
 
 function extract_html_article(
@@ -240,32 +183,24 @@ function extract_html_article(
     // Continue parsing HTML.
   }
 
-  const ld = read_json_ld(html);
-  const title_tag = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
-  const title =
-    meta_content(html, ['og:title', 'twitter:title']) ??
-    ld.title ??
-    (title_tag ? decode_html_entities(title_tag.replace(/\s+/g, ' ').trim()) || null : null);
-  const author = meta_content(html, ['author', 'article:author', 'twitter:creator']) ?? ld.author;
-  const time_attr = /<time\b[^>]*datetime\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(html);
+  const doc = parse_html_document(html);
+  const ld = read_json_ld(doc.json_ld_blocks);
+  const title = first_meta(doc.meta, ['og:title', 'twitter:title']) ?? ld.title ?? doc.title_tag;
+  const author = first_meta(doc.meta, ['author', 'article:author', 'twitter:creator']) ?? ld.author;
   const published =
-    meta_content(html, ['article:published_time', 'og:published_time', 'date', 'pubdate']) ??
+    first_meta(doc.meta, ['article:published_time', 'og:published_time', 'date', 'pubdate']) ??
     ld.published ??
-    time_attr?.[1] ??
-    time_attr?.[2] ??
-    null;
-  const site = meta_content(html, ['og:site_name']) ?? ld.site;
-  const description = meta_content(html, ['og:description', 'description', 'twitter:description']);
+    doc.time_datetime;
+  const site = first_meta(doc.meta, ['og:site_name']) ?? ld.site;
+  const description = first_meta(doc.meta, [
+    'og:description',
+    'description',
+    'twitter:description',
+  ]);
 
-  const article_html =
-    /<article\b[^>]*>([\s\S]*?)<\/article>/i.exec(html)?.[1] ??
-    /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(html)?.[1] ??
-    null;
-  const body_html = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html)?.[1] ?? html;
-
-  const article_text = article_html ? html_to_plain_text(article_html) : '';
-  const body_text = html_to_plain_text(body_html);
-  let text = article_text.length >= 120 ? article_text : body_text;
+  const section_text = doc.article_text.length >= 120 ? doc.article_text : doc.main_text;
+  const fallback_text = doc.body_text || doc.all_text;
+  let text = section_text.length >= 120 ? section_text : fallback_text;
 
   const compact = text.replace(/\s+/g, '');
   const looks_like_js_shell = compact.length < 40 || (text.length < 250 && JS_SHELL_RE.test(text));
@@ -805,19 +740,12 @@ export function parse_caption_text(raw: string): string {
           !/^\d+$/.test(line.trim()) &&
           !line.includes('-->'),
       )
-      .map((line) => decode_html_entities(line.replace(/<[^>]+>/g, '')).trim())
+      .map((line) => html_to_plain_text(line))
       .filter(Boolean);
     return lines.join('\n').trim();
   }
   // XML timedtext (<text> or <p>/<s>)
-  const segments: string[] = [];
-  for (const match of trimmed.matchAll(/<(?:text|p)\b[^>]*>([\s\S]*?)<\/(?:text|p)>/gi)) {
-    const stripped = match[1]!.replace(/<[^>]+>/g, ' ');
-    // YouTube XML often double-encodes entities like &amp;#39;.
-    const text = decode_html_entities(decode_html_entities(stripped)).replace(/\s+/g, ' ').trim();
-    if (text) segments.push(text);
-  }
-  return segments.join('\n').trim();
+  return parse_xml_captions(trimmed);
 }
 
 async function fetch_youtube_video(
