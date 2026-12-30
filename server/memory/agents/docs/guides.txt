@@ -2,7 +2,9 @@ docs/GBRAIN_SKILLPACK.md
 docs/TOOL_CATALOG.md
 docs/architecture/RETRIEVAL.md
 docs/architecture/brains-and-sources.md
+docs/architecture/schema-packs.md
 docs/architecture/system-of-record.md
+docs/architecture/type-taxonomy.md
 docs/contradictions.md
 docs/evidence-delivery.md
 docs/guides/access-designations.md
@@ -93,8 +95,10 @@ docs/guides/sub-agent-routing.md
 docs/guides/system-one.md
 docs/guides/temporal-edges.md
 docs/guides/time-aware-recall.md
+docs/guides/where-your-memory-lives.md
 docs/guides/windowed-reads.md
 docs/guides/write-refusals.md
+docs/integrations/README.md
 docs/mcp/TOOL_REFERENCE.md
 docs/memorable-agents.md
 docs/protocol/AGENT_OPERATOR_v1.md
