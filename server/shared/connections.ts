@@ -33,7 +33,12 @@ export interface ApprovedScript {
   /** A script of Regular Staff itself. It never asks, so a person can only turn it off. */
   built_in: boolean;
 }
+export interface DisabledGoogleApi {
+  name: string;
+  address: string | null;
+}
 export interface ConnectionAccount {
+  google_api?: DisabledGoogleApi;
   account_id: string;
   service: string;
   service_name: string;
@@ -88,6 +93,7 @@ export interface SetupStep {
   after_copy: string | null;
   /** The boxes of `client_fields` stand here. */
   fields: boolean;
+  for_saved_setup?: boolean;
   help: string | null;
 }
 export interface ServiceSetup {

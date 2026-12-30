@@ -146,6 +146,15 @@ export function createConnectionRoutes(
       '/connections/accounts/:account/tools',
       async (request) => await active().tools(request.params.account, request.query.tool),
     );
+    app.post<{ Params: { account: string } }>(
+      '/connections/accounts/:account/check',
+      async (request) => {
+        require_owner(request, 'Only the User can check an account.');
+        return await active().cards.shield_operation(() =>
+          active().accounts.retry_google_api(request.params.account),
+        );
+      },
+    );
     app.post('/connections/run', async (request) => {
       return await active().run(services.identity(request), action_request(body_of(request)));
     });

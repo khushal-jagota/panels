@@ -162,6 +162,51 @@ async function home(programs: Record<string, ServiceProgram> = {}) {
   };
 }
 
+// Risk: the account check gets the same refusal as the action, even with a valid login.
+test('a disabled Google service keeps its login and can be checked again', async () => {
+  const { f, operations, connector, call, agent, connect } = await home();
+  const { account_id: account } = (
+    await connect({ service: 'google_search_console', mcp_address: null })
+  ).json();
+  const address =
+    'https://console.developers.google.com/apis/api/searchconsole.googleapis.com/overview?project=123456';
+  const refused = (url: string) => ({
+    status: 403,
+    refused: 403,
+    errorCode: 'authorization_failed',
+    message: `Google Search Console API has not been used in project 123456 before or it is disabled. Enable it by visiting ${url} then retry.`,
+  });
+  const run = async () => (await agent('/run', { account, tool: 'list_notes', input: {} })).json();
+  connector.ends = refused(address);
+  f.database.write((tx) => tx.run('UPDATE connection_accounts SET checked_at=NULL'));
+  await operations.accounts.check();
+  expect(operations.accounts.list()[0]?.state).toBe('active');
+  const error = await run();
+  expect(error).toMatchObject({ status: 403, message: expect.stringContaining(address) });
+  expect(error.message).toContain('Google Search Console API is off');
+  const listed = async () => (await call('GET', '')).json().accounts[0];
+  expect((await listed()).google_api?.address).toBe(address);
+  expect((await agent(`/accounts/${account}/check`, {})).statusCode).toBe(400);
+  expect((await call('POST', `/accounts/${account}/check`, {})).json()).toEqual({ checked: true });
+  expect((await listed()).google_api?.address).toBe(address);
+  connector.ends = refused('https://console.cloud.google.com.example.org/off');
+  expect((await run()).message).not.toContain('example.org');
+  expect((await listed()).google_api?.address).toBeNull();
+  connector.ends = null;
+  expect((await call('POST', `/accounts/${account}/check`, {})).statusCode).toBe(200);
+  expect((await listed()).google_api).toBeUndefined();
+  connector.ends = {
+    ...refused(address),
+    message: 'Request had insufficient authentication scopes.',
+  };
+  await run();
+  expect((await listed()).state).toBe('active');
+  connector.ends = null;
+  connector.accepts = false;
+  await run();
+  expect((await listed()).state).toBe('signed_out');
+});
+
 test('an action reaches the service only as the permissions of its account say', async () => {
   check_request_words();
   const { f, ticket_id, operations, connector, sent, call, agent, connect, card } = await home();
