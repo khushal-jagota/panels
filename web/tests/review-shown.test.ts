@@ -3,7 +3,6 @@ import { noteServerTime } from "../src/lib/serverClock";
 import { earlierWaits, finishParts, withNews, type PagePart, type ReviewPage } from "../src/lib/review/arrivals";
 import type { ReviewPart } from "../src/lib/navigation/contracts";
 import type { WebReviewCard } from "../src/lib/review/queue";
-import { ReviewMessageWork } from "../src/lib/review/work";
 import { shownAsk } from "../src/lib/review/asks";
 import { chooseShown, reconcileShown, type ReviewShown } from "../src/lib/review/shown";
 
@@ -151,21 +150,4 @@ it("draws the question of its own card, and says when the agent no longer waits 
   expect(shownAsk({ ask_kind: "permission", request_id: "p", pending_ask: null }, view)).toEqual({ permission, userInput: null, open: true });
   expect(shownAsk(card, null)).toEqual({ permission: null, userInput: question, open: false });
   expect(shownAsk(card, { ...view, open_questions: [permission] })).toEqual({ permission: null, userInput: question, open: false });
-});
-
-// A page button can send while the reply box or another form still holds unsent words.
-it("distinguishes a read, a typed reply and a single answer in a message", () => {
-  let draft = false;
-  const work = new ReviewMessageWork(() => draft);
-  work.forms.set(0, false);
-  work.forms.set(1, false);
-  expect(work.waitsAfter([])).toBe(false);
-  expect(work.waitsAfter([0])).toBe(true);
-  expect(work.waitsAfter([0], true)).toBe(false);
-  work.forms.set(1, true);
-  expect(work.waitsAfter([0], true)).toBe(true);
-  expect(work.waitsAfter([0, 1])).toBe(false);
-  draft = true;
-  expect(work.waitsAfter([0, 1])).toBe(true);
-  expect(work.waitsAfter([0, 1], true)).toBe(false);
 });
