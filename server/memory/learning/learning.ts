@@ -473,7 +473,10 @@ export class Learning {
       work,
       note,
       delays,
-      points: [...result.points, ...(results ? document_items(found, files, result.points) : [])],
+      points: [
+        ...result.points,
+        ...(results && !restricted ? document_items(found, files, result.points) : []),
+      ],
       draft: { slug, page, own_words, raw, files: restricted ? [] : files, restricted },
     };
   }
@@ -640,23 +643,48 @@ export class Learning {
         size += point.length;
         start++;
       }
+      const saved = new Set<string>();
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
         uses_memory: true,
         text: filing_instruction(note, batch, projects),
-        use: (name, input) => this.#options.memory.use_for_learning(name, input),
+        use: async (name, input) => {
+          const result = await this.#options.memory.use_for_learning(name, input);
+          if (
+            !result.is_error &&
+            ['put_page', 'edit_page', 'append_page', 'add_timeline_entry'].includes(name)
+          ) {
+            const receipt = json_answer(result.text);
+            if (
+              receipt.state === 'committed' &&
+              (receipt.status === 'created_or_updated' || receipt.status === 'ok') &&
+              typeof receipt.slug === 'string'
+            )
+              saved.add(receipt.slug);
+          }
+          return result;
+        },
       });
       const decisions = json_answer(answer.text).things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
       for (const point of batch) {
         const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
-        const decision = decisions.find((one) => is_record(one) && one.thing === n);
+        const matches = decisions.filter((one) => is_record(one) && one.thing === n);
+        const decision = matches.length === 1 ? matches[0] : null;
         if (
-          !decision ||
-          !decision.did ||
-          ['waiting', 'failed', 'unresolved'].includes(decision.did)
+          decision?.did === 'skip' &&
+          typeof decision.reason === 'string' &&
+          decision.reason.trim()
         )
-          remaining.push(point);
+          continue;
+        if (
+          (decision?.did === 'write' || decision?.did === 'update') &&
+          Array.isArray(decision.pages) &&
+          decision.pages.length &&
+          decision.pages.every((page: unknown) => typeof page === 'string' && saved.has(page))
+        )
+          continue;
+        remaining.push(point);
       }
       if (start < points.length)
         this.#queue.filed(work, this.#now, words, [...remaining, ...points.slice(start)]);
