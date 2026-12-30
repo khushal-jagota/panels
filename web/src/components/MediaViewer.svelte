@@ -58,11 +58,11 @@
       else moveMediaViewer(move);
     };
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("hashchange", closeMediaViewer);
+    window.addEventListener("page-leave", closeMediaViewer);
     return () => {
       root.classList.remove("media-viewer-open");
       window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("hashchange", closeMediaViewer);
+      window.removeEventListener("page-leave", closeMediaViewer);
     };
   });
 

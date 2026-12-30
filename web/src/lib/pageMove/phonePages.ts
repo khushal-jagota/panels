@@ -6,7 +6,7 @@ import { FADE_MS } from "../phone/config";
 import type { Moved } from "../phone/drag";
 import { lessMotion } from "../phone/sidebar";
 import { blockScroll } from "../pageKit/blockScroll.svelte";
-import { createArrival, keptPages } from "./arrival";
+import { createArrival, keptPages, originChanged } from "./arrival";
 import type { PhoneMove, PhonePlace } from "./phoneHistory";
 
 type Entry = Pick<PhonePlace, "n" | "hash">;
@@ -34,10 +34,6 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
     release(node);
     node.style.removeProperty("transform");
     node.style.removeProperty("opacity");
-  }
-
-  function originChanged(): void {
-    window.dispatchEvent(new Event("page-swipe-origin"));
   }
 
   function rest(): void {

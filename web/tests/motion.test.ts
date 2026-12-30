@@ -159,12 +159,16 @@ describe("the motion module", () => {
 
   it("keeps timings and page moves inside their modules", () => {
     const found: string[] = [];
-    const writes = /\blocation\s*\.\s*hash\s*=(?!=)|\bhistory!?\.(?:pushState|back|forward|go|traverseTo)\s*\(|\bwindow\.location\.(?:replace|assign)\s*\(/;
-    const entrance = /\.(?:destination-pane|settings-page|review-screen|board-workspace-right)\s*\{[^{}]*\banimation(?:-name)?\s*:\s*(?!none)/;
-    const pageRules = [writes, entrance];
+    const writes = /\blocation\s*\.\s*hash\s*=(?!=)|\bhistory!?\.(?:pushState|replaceState|back|forward|go|traverseTo)\s*\(|\bwindow\.location\.(?:replace|assign)\s*\(/;
+    const entrance = /\bstartViewTransition\s*\(|\b(?:screen-enter|settings-page-in|page-arrives)\b|\.(?:destination-pane|settings-page|review-screen|board-workspace-right)\s*\{[^{}]*\banimation(?:-name)?\s*:\s*(?!none)/;
+    const listens = /\baddEventListener\s*\(\s*["'](?:hashchange|popstate|currententrychange)["']|\bon(?:hashchange|popstate)\s*=/;
+    const directive = /<[^>]*\b(?:destination-pane|settings-page|review-screen|board-workspace-right)\b[^>]*\s(?:in|out|transition):/;
+    const bypass = /\.scrollTop\s*=(?!=)|\.scrollIntoView\(/;
+    const pageRules = [writes, entrance, listens, directive];
     for (const [path, text] of Object.entries(sources)) {
       const where = path.replace(/^(\.\.\/)+/, "");
       if (!path.includes("/lib/pageMove/") && pageRules.some((rule) => rule.test(text))) found.push(`${where} moves a page`);
+      if (path.includes("/routes/") && bypass.test(text)) found.push(`${where} scrolls a page`);
       const at = (index: number) => `${where}:${text.slice(0, index).split("\n").length}`;
       for (const match of text.matchAll(/cubic-bezier\(|from ["']svelte\/easing["']/g)) found.push(`${at(match.index)} writes a curve`);
       for (const match of text.matchAll(/(transition|animation)(-duration|-delay|-timing-function)?\s*:[^;"}]*/g)) {

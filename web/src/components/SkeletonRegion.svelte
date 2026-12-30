@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount, untrack, type Snippet } from "svelte";
+  import { loadingRegion } from "../lib/pageMove/pageBody.svelte";
+  import { onMount, type Snippet } from "svelte";
   import type { SkeletonShape, SkeletonLayout } from "../lib/skeleton/contracts";
   import { rowWidths, rowHeight, documentBlockHeight, documentBlockStep, documentHeadHeight,
-    conversationPattern, conversationGap, reservation, announcementDelayRatio } from "../lib/skeleton/config";
+    conversationPattern, conversationGap, reservation } from "../lib/skeleton/config";
 
   let { shape, loading = true, loadingText, layout = "flow", children }: {
     shape: SkeletonShape;
@@ -12,13 +13,7 @@
     children?: Snippet;
   } = $props();
   let region: HTMLElement;
-  let mounted = $state(false);
-  let visible = $state(false);
-  let announced = $state(false);
-  let holding = $state(false);
-  let shownAt = 0;
-  let wait = $state(0);
-  let timers: ReturnType<typeof setTimeout>[] = [];
+  const progress = loadingRegion(() => loading, () => region);
   let height = $state(0);
   const reserved = $derived(reservation[shape]);
   const regionHeight = $derived(height || reserved);
@@ -35,53 +30,10 @@
     return result.reverse();
   });
 
-  function cancelTimers() {
-    timers.forEach(clearTimeout);
-    timers = [];
-  }
-
-  function duration(name: string): number {
-    const token = getComputedStyle(region).getPropertyValue(name).trim();
-    return Math.max(0, parseFloat(token) || 0) * (token.endsWith("ms") ? 1 : 1000);
-  }
-
-  $effect.pre(() => {
-    const pending = loading;
-    if (!mounted) return;
-    untrack(() => {
-      cancelTimers();
-      announced = false;
-      if (pending) {
-        if (holding) { holding = false; announced = true; return; }
-        visible = false;
-        const currentWait = ++wait;
-        const delay = duration("--skeleton-delay");
-        timers = [
-          setTimeout(() => { if (wait === currentWait && loading) announced = true; }, delay * announcementDelayRatio),
-          setTimeout(() => { if (wait === currentWait && loading) { visible = true; shownAt = performance.now(); } }, delay)
-        ];
-      } else if (visible && performance.now() - shownAt < duration("--skeleton-hold")) {
-        holding = true;
-        const currentWait = wait;
-        timers = [setTimeout(() => {
-          if (wait !== currentWait || loading) return;
-          holding = false;
-          visible = false;
-        }, duration("--skeleton-hold") - (performance.now() - shownAt))];
-      } else {
-        visible = false;
-        holding = false;
-      }
-    });
-  });
-
   onMount(() => {
-    mounted = true;
     const observer = new ResizeObserver(([entry]) => { height = entry.contentRect.height; });
     observer.observe(region);
     return () => {
-      cancelTimers();
-      ++wait;
       observer.disconnect();
     };
   });
@@ -89,12 +41,12 @@
 
 <!-- Keep the live announcement outside the busy subtree; its stable node also announces later
      waits after an idle interval. -->
-<span class="skeleton-status" role="status">{(loading || holding) && announced ? loadingText : ""}</span>
+<span class="skeleton-status" role="status">{(loading || progress.holding) && progress.announced ? loadingText : ""}</span>
 <svelte:element this={shape === "inline" ? "span" : "div"} bind:this={region} class="resource skeleton-region" class:skeleton-region--fill={layout === "fill"}
-  class:skeleton-region--inline={shape === "inline"} data-active={loading || holding || undefined}
-  data-shape={shape} aria-busy={loading || holding} style:--skeleton-reservation={`${reserved}px`}>
-  {#key wait}
-  {#if (loading || holding) && visible}
+  class:skeleton-region--inline={shape === "inline"} data-active={loading || progress.holding || undefined}
+  data-shape={shape} aria-busy={loading || progress.holding} style:--skeleton-reservation={`${reserved}px`}>
+  {#key progress.wait}
+  {#if (loading || progress.holding) && progress.visible}
     <svelte:element this={shape === "inline" ? "span" : "div"} class="resource-state skeleton" class:skeleton--up={shape === "conversation"}
       class:skeleton--inline={shape === "inline"} aria-hidden="true">
       {#if shape === "rows"}
@@ -123,7 +75,7 @@
       {/if}
     </svelte:element>
   {/if}
-  {#if !loading && !holding}
+  {#if !loading && !progress.holding}
     <svelte:element this={shape === "inline" ? "span" : "div"} class="skeleton-content" class:skeleton-content--inline={shape === "inline"} class:resource-state={layout === "fill"}>
       {@render children?.()}
     </svelte:element>

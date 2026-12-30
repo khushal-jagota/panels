@@ -8,7 +8,7 @@
   import type { TransitionConfig } from "svelte/transition";
   import { FILE_ANSWER_LIMIT_MS } from "../lib/fileWait";
   import { leave } from "../lib/motion/presence";
-  import { token } from "../lib/pageBody.svelte";
+  import { token } from "../lib/pageMove/pageBody.svelte";
 
   let { name, load, waiting, failed = false, reason, onAgain, cover = true, fades = true, around = false, inButton = false, row = false, shape, children }: {
     name: string;

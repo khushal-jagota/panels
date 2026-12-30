@@ -6,6 +6,11 @@ import { pageScroll, placeOf, setReturningPlace, type PagePlace } from "../pageS
 import { pageLoads } from "../pageSwipe/pageState";
 import { listenForUserScroll } from "../workspaceRailInteraction";
 
+// A transform changes the origin of fixed HTML without resizing its slot.
+export function originChanged(): void {
+  window.dispatchEvent(new Event("page-swipe-origin"));
+}
+
 type Saved = { hash: string; place: PagePlace; copy: PageCopy | null };
 const stores = new WeakMap<HTMLElement, Map<string | number, Saved>>();
 
@@ -34,7 +39,7 @@ export function keptPages(page: HTMLElement, stands: (hash: string) => boolean) 
 
 /** A mounted target can replace a pending page position, never race it. */
 let stopPlacement: (() => void) | null = null;
-function place(root: HTMLElement, apply: () => boolean, finish: () => void) {
+function place(root: HTMLElement, apply: (last: boolean) => boolean, finish: () => void) {
   stopPlacement?.();
   let frame = 0;
   const stop = () => {
@@ -50,11 +55,11 @@ function place(root: HTMLElement, apply: () => boolean, finish: () => void) {
   stopPlacement = stop;
   const check = () => {
     frame = 0;
-    if (stopPlacement === stop && apply()) stop();
+    if (stopPlacement === stop && apply(false)) stop();
   };
   const observer = new MutationObserver(() => { frame ||= requestAnimationFrame(check); });
   observer.observe(root, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ["aria-busy", "data-page-body-waiting", "data-review-loaded", "data-conversation-dock-state"] });
+    attributeFilter: ["aria-busy", "data-page-body-waiting", "data-review-loaded", "data-conversation-dock-state", "data-rest-measured"] });
   const unlisten = listenForUserScroll(window, event => {
     if (event.type === "wheel") {
       const wheel = event as WheelEvent & { momentum?: boolean };
@@ -63,7 +68,11 @@ function place(root: HTMLElement, apply: () => boolean, finish: () => void) {
     stop();
   });
   root.addEventListener("pointerdown", stop);
-  const deadline = setTimeout(stop, PLACE_WAIT_MS);
+  const deadline = setTimeout(() => {
+    if (stopPlacement !== stop) return;
+    apply(true);
+    stop();
+  }, PLACE_WAIT_MS);
   void tick().then(check);
   return stop;
 }
@@ -77,9 +86,9 @@ function restore(scroll: Element | null, top: number, loading: boolean): boolean
 
 export function placeReview(root: HTMLElement, top: number) {
   const active = () => root.querySelector("[data-deck-place]:not(:has([data-deck-leaving])) [data-deck-scroll]");
-  const stop = top ? place(root, () => {
+  const stop = top ? place(root, last => {
     const card = active();
-    return restore(card, top, !card || !!card.querySelector("[aria-busy='true'], [data-review-loaded='false']"));
+    return restore(card, top, !last && (!card || !!card.querySelector("[aria-busy='true'], [data-review-loaded='false']")));
   }, () => {}) : null;
   // Leaving a short card again must not replace the target with a clamped position.
   return { stop, read: () => stop && stopPlacement === stop ? top : active()?.scrollTop ?? 0 };
@@ -107,7 +116,14 @@ export function createArrival(page: HTMLElement, uncover: () => void) {
     const mine = revision;
     setReturningPlace(target);
     const limit = setTimeout(uncover, ARRIVAL_WAIT_MS);
-    stop = place(page, () => target ? restore(pageScroll(page), target.scroll, pageLoads(page, target.conversation?.state === "opened")) : !pageLoads(page), () => {
+    stop = place(page, last => {
+      if (!target) return !pageLoads(page);
+      // Place what fits now. The preview can still change the bottom of the document.
+      const loading = !last && pageLoads(page, target.conversation?.state === "opened");
+      if (!restore(pageScroll(page), target.scroll, loading)) return false;
+      return last || !target.scroll || target.conversation?.state !== "rest" ||
+        !page.querySelector(".conversation-layer [data-conversation-state='rest']:not([data-rest-measured])");
+    }, () => {
       clearTimeout(limit);
       if (revision !== mine) return;
       stop = null;
@@ -116,4 +132,15 @@ export function createArrival(page: HTMLElement, uncover: () => void) {
     });
   }
   return { start, cancel, get pending() { return !!stop; } };
+}
+
+export async function showReviewPart(screen: HTMLElement, id: string): Promise<void> {
+  stopPlacement?.();
+  await tick();
+  if (!screen.isConnected) return;
+  const scroll = screen.querySelector("[data-deck-item]:not([data-deck-leaving]) [data-deck-scroll], [data-deck-scroll]:has([data-deck-item]:not([data-deck-leaving]))");
+  const parts = "[data-deck-part]:not([data-deck-leaving])";
+  const part = [...screen.querySelectorAll<HTMLElement>(parts)].find(each => each.dataset.deckPart === id);
+  if (scroll && part) scroll.scrollTop = part === part.parentElement?.querySelector(parts) ? 0
+    : scroll.scrollTop + part.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 16;
 }
