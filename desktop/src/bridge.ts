@@ -140,7 +140,19 @@ export interface LiveConnection {
   identity: DesktopClientIdentity;
 }
 
+export type CaptureWorker = { id: string; conversation: string | null; title: string; manager: string; current?: boolean };
+export type CaptureSend = { worker: CaptureWorker; note: string; png: string };
+export type CaptureReceipt = { status: 'sent' | 'queued' | 'check' } | { status: 'error'; reason: string };
+export type CaptureRequest = { kind: 'point' } | { kind: 'workers' } | { kind: 'send'; send: CaptureSend };
+export type CaptureAnswer = CaptureWorker[] | CaptureReceipt | null;
+export interface CapturePanel {
+  read(): Promise<{ png: string; workers: CaptureWorker[] }>;
+  send(send: CaptureSend): Promise<CaptureReceipt>;
+}
+
 export interface RegularStaffBridge {
+  capturePreview?(bounds: { x: number; y: number; width: number; height: number }): Promise<string>;
+  onCapture?(listener: (request: CaptureRequest) => Promise<CaptureAnswer>): () => void;
   /** The sidebar can show an offer, including when the server has no update. */
   macUpdateAvailable(): Promise<boolean>;
   /** The shell supports a fresh Mac release check when Update opens. */
