@@ -42,14 +42,17 @@ async function stage() {
   writeFileSync(config, JSON.stringify({
     directories: { output: join(work, 'dist') },
     files: [{ from: compiled, to: 'build' }, 'package.json'],
-    extraMetadata: { version, desktopName, name, description: title },
+    extraMetadata: { version, desktopName, name, description: title, main: 'build/updates/linux_entry.js' },
     linux: { executableName: name, syncDesktopName: true },
   }));
   await build({ targets: Platform.LINUX.createTarget('dir', Arch.x64), config, publish: 'never' });
   mkdirSync(join(root, 'opt'), { recursive: true });
   renameSync(join(work, 'dist/linux-unpacked'), join(root, folder));
+  const { DESKTOP_BRIDGE_VERSION: bridge } = await import(join(compiled, 'bridge_version.js'));
+  file(`${folder}/${INSTALLED_NAMES.linux_app_release.newest}`, JSON.stringify({ version, bridge }));
   file(`${folder}/${launcher}`, `#!/bin/sh
-exec "${executable}" "$@"
+unset NODE_OPTIONS
+ELECTRON_RUN_AS_NODE=1 exec "${executable}" "${folder}/resources/app.asar/build/updates/linux_launcher.js"
 `, 0o755);
   file(`usr/share/applications/${desktopName}`, `[Desktop Entry]
 Type=Application
@@ -102,7 +105,7 @@ Release: 1
 Summary: ${title}
 License: Proprietary
 URL: ${homepage}
-Requires: git, unzip, tar, xdg-utils, libnotify
+Requires: git, unzip, tar, xdg-utils, libnotify, util-linux-core
 %description
 ${title}
 %install
@@ -124,7 +127,7 @@ Version: ${version}-1
 Architecture: amd64
 Maintainer: ${title} <noreply@regularstaff.com>
 Homepage: ${homepage}
-Depends: git, unzip, tar, xdg-utils, libnotify4, libc6 (>= 2.39), libgtk-3-0t64, libnss3, libasound2t64, libgbm1, libxss1, libxtst6, libx11-xcb1
+Depends: git, unzip, tar, xdg-utils, util-linux, libnotify4, libc6 (>= 2.39), libgtk-3-0t64, libnss3, libasound2t64, libgbm1, libxss1, libxtst6, libx11-xcb1
 Description: ${title}
 `);
   // Ubuntu restricts unprivileged user namespaces. Allow only the packaged executable.
