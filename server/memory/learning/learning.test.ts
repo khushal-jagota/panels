@@ -43,6 +43,7 @@ import {
 import { render_stage, worker_stage } from '../../worker_types/guidance.ts';
 import { read_definition } from '../../worker_types/store.ts';
 import type { AgentWork } from '../agents/agents.ts';
+import { PdfNeedsPassword } from '../pdf/pdf.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
 import { WorkingTextStore } from '../working_text/store.ts';
@@ -2113,7 +2114,7 @@ async function media_after_cleanup() {
           .split('\n')
           .filter((line) => line.startsWith('{"id":'))
           .map((line) => JSON.parse(line));
-        expect(candidates).toHaveLength(37);
+        expect(candidates).toHaveLength(38);
         expect(candidates.some((file) => file.name.includes('manager-only.png'))).toBe(false);
         rmSync(join(artifacts, 'gone.png'));
         const select = (pattern: RegExp) =>
@@ -2180,7 +2181,7 @@ async function media_after_cleanup() {
           else await use!('put_page', { slug: entities[0], content: '[[' + slug + ']]' });
           lines[0] = lines[0]!.replace(item.marker, '');
           if (item.document.includes('Tuesday'))
-            lines[0] = lines[0]!.replace(/^.*waits for Poppler\.$/gm, '');
+            lines[0] = lines[0]!.replace(/^.*could not be read yet\.$/gm, '');
           lines.push(description, item.document, '[[' + entities[0] + ']]', item.marker);
           files.push({ file: item.file, slug, description, words, entities, secret: false });
         }
@@ -2210,7 +2211,7 @@ async function media_after_cleanup() {
         what_changes:
           '<img src="data:image/png;base64,' +
           Buffer.from('yellow sun').toString('base64') +
-          '">\n\n[notes](artifacts/notes.docx) [forecast](artifacts/forecast.pdf) [test](artifacts/evidence.png) [expired](artifacts/gone.png) ' +
+          '">\n\n[notes](artifacts/notes.docx) [forecast](artifacts/forecast.pdf) [test](artifacts/evidence.png) [expired](artifacts/gone.png) [locked](artifacts/locked.pdf) ' +
           slides.map((name) => '[slide](artifacts/' + name + ')').join(' '),
       },
     }),
@@ -2230,12 +2231,16 @@ async function media_after_cleanup() {
   writeFileSync(join(artifacts, 'evidence.png'), 'unpicked');
   writeFileSync(join(artifacts, 'notes.docx'), 'password: Garden1234');
   writeFileSync(join(artifacts, 'forecast.pdf'), 'The weather on Tuesday');
+  writeFileSync(join(artifacts, 'locked.pdf'), 'locked');
   writeFileSync(join(artifacts, 'manager-only.png'), 'internal');
   const read = memory.read_media.bind(memory);
   const missing = vi
     .spyOn(memory, 'read_media')
     .mockImplementation(async (path, callback, from) => {
-      if (path.endsWith('.pdf')) throw new Error('pdftotext did not start');
+      if (path.endsWith('.pdf')) {
+        const is_locked = readFileSync(path, 'utf8') === 'locked';
+        throw is_locked ? new PdfNeedsPassword() : new Error('Not now');
+      }
       return read(path, callback, from);
     });
   for (const wait of [0, 60, 600, 3600, 14400]) {
@@ -2244,7 +2249,8 @@ async function media_after_cleanup() {
     const weather = pages.get('projects/weather-1')!;
     expect(weather.match(/Keep the rain\./g)).toHaveLength(1);
     expect(weather).toContain('gone.png is no longer available.');
-    expect(weather).toContain('forecast.pdf waits for Poppler.');
+    expect(weather).toContain('forecast.pdf could not be read yet.');
+    expect(weather).toContain('locked.pdf needs a password, so it was not read.');
     expect(weather.match(/\/files\/memory/g)).toHaveLength(wait === 0 ? 2 : 3);
     const deck = pages.get('projects/weather-3')!;
     expect(deck.match(/Show all slides\./g)).toHaveLength(1);
@@ -2252,17 +2258,15 @@ async function media_after_cleanup() {
     expect(remarks).toBe(1);
   }
   expect(state(id)).toMatchObject({ state: 'set_aside' });
-  expect(learning.view().missing_poppler).toBe(true);
   expect([...pages.values()].some((p) => p.includes('Keep the rain.'))).toBe(true);
   missing.mockRestore();
   learning.try_again();
   await learning.drain();
   expect(state(id)).toMatchObject({ state: 'done' });
-  expect(learning.view().missing_poppler).toBeUndefined();
   expect(remarks).toBe(1);
   expect(Math.max(...batches)).toBeLessThanOrEqual(16);
   expect(batches.reduce((a, b) => a + b, 0)).toBe(34);
-  expect(pages.get('projects/weather-1')).not.toContain('waits for Poppler');
+  expect(pages.get('projects/weather-1')).not.toContain('could not be read yet');
   const entries = [...pages].filter(([slug]) => slug.startsWith('projects/weather-'));
   expect(entries).toHaveLength(3);
   expect(entries.some(([, p]) => p.includes('white cloud'))).toBe(true);
