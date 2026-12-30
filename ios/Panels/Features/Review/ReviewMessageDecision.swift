@@ -14,6 +14,7 @@ struct ReviewUnreadMessage: Decodable, Identifiable, Sendable {
         let piece: String
         var text: String? = nil
         var storedFileId: String? = nil
+        var caption: String? = nil
         var mediaType: String? = nil
         var fileName: String? = nil
     }
