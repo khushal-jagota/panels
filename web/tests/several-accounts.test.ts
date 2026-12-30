@@ -64,6 +64,17 @@ describe("one row for each account", () => {
     expect(render(UsageRings, { props: { windows: unused, compact: true, lowest: true } }).body).not.toContain("resets");
   });
 
+  // Risk: a named row borrows the program login or repeats an email that is already the name.
+  it("uses each account's own address and lets a sign-in warning take its place", () => {
+    const accounts = several.accounts!.map((row, i) => ({
+      ...row, name: i === 1 ? "new@example.org" : row.name,
+      identity: { status: "authenticated" as const, account_label: i ? "NEW@example.org" : "og@example.org", detail: null }
+    }));
+    const { picker } = resolveComposerRunControls(input({ backends: [{ ...several, accounts }] }));
+    expect(picker.backends.map(row => row.email)).toEqual(["og@example.org", undefined, undefined]);
+    expect(picker.backends[2]?.detail).toBe("Not signed in");
+  });
+
   // Risk: a person with one account sees a name, or a send names an account that nobody chose.
   it("changes nothing for a program with one account", () => {
     const { picker } = resolveComposerRunControls(input({ backends: [card] }));

@@ -44,6 +44,19 @@ describe("Usage card limit rows", () => {
     expect(body).not.toContain("% left</b>");
   });
 
+  // A shared login belongs below all its names, once in each view.
+  it("keeps the login with the names in both the ledger and the card", () => {
+    const shared = { ...current, account_names: ["OG", "Work"], account_label: "og@example.org" };
+    const same = { ...current, account_key: "b", account_names: ["new@example.org"], account_label: "new@example.org" };
+    const accounts = [shared, same];
+    for (const html of [draw(...accounts), render(UsageLedger, { props: { drivers: undefined, now: NOW, accounts } }).body]) {
+      const text = html.replace(/<[^>]*>/g, " ");
+      expect(text).toMatch(/OG and Work\s+og@example[.]org/);
+      expect(text.match(/new@example[.]org/g)).toHaveLength(1);
+      expect(html).toContain('title="og@example.org"');
+    }
+  });
+
   // Risk: a limit past its reset time shows its old percent, in red, as if it were current.
   it("shows no old figure after the reset time, and a faint dash when the reading has no reset", () => {
     const past = { ...window("w", 4, "2026-12-11T12:00:00Z") };
