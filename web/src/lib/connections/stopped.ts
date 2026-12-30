@@ -1,3 +1,4 @@
+import { visit } from "../pageMove/visit";
 import { writable } from "svelte/store";
 import type { ConnectionAccount } from "../../../../server/shared/connections";
 import { settingsHref } from "../settings/address";
@@ -34,11 +35,11 @@ function card(accounts: readonly ConnectionAccount[], close: () => void): Sideba
     ...base, picture: "connections-stopped",
     title: accounts.length === 1 ? `${first!.service_name} needs setup` : `${accounts.length} accounts need attention`,
     line: accounts.length === 1 ? "Still connected. Turn on the API at Google." : names.join(", "),
-    action: "Open Connections", press: () => { showStopped.set(true); window.location.hash = settingsHref("connections"); },
+    action: "Open Connections", press: () => { showStopped.set(true); visit(settingsHref("connections")); },
   };
   if (accounts.length === 1) return { ...base, picture: "connection-stopped", title: `${first!.service_name} stopped`, line: "Your agents cannot use it",
     action: "Sign in again", press: () => signInAgain(first!) };
   return { ...base, picture: "connections-stopped", title: names.length === 1 ? `${accounts.length} ${names[0]} accounts stopped` : `${names.length} services stopped`,
     line: names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`,
-    action: "See them", press: () => { showStopped.set(true); window.location.hash = settingsHref("connections"); } };
+    action: "See them", press: () => { showStopped.set(true); visit(settingsHref("connections")); } };
 }

@@ -12,7 +12,7 @@
   import SettingsSectionList from "../settings/SettingsSectionList.svelte";
   import type { SettingsSection } from "../../lib/settings/address";
   import { stageSidebar, toggleStageSidebar, type StageDrawer } from "../../lib/stage/frame.svelte";
-  import { chooseInSidebar, phonePlace } from "../../lib/phone/travel.svelte";
+  import { chooseInSidebar, phonePlace } from "../../lib/pageMove/travel.svelte";
   import { registerEscapeCloser, registerShortcut } from "../../lib/keyboard/layer.svelte";
   import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
 

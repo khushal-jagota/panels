@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { onDestroy, tick, untrack, setContext } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { is_brief_field } from "../../../server/shared/workflow";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
   import { offerLeftDrag } from "../lib/phone/leftDrag";
-  import { keepLayer } from "../lib/phone/travel.svelte";
+  import { keepLayer } from "../lib/pageMove/travel.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
@@ -522,7 +523,7 @@
   function openTicket(item: ReviewItem): void {
     if (messageBusy) return;
     const href = reviewItemHref(item);
-    if (href) window.location.hash = href;
+    if (href) visit(href);
   }
 
   const lastToAct = (...partIds: string[]) => !waitingPart(cardParts, partIds);
@@ -658,7 +659,7 @@
     const card = cardsByKey.get(`ticket:${ticketId}`);
     requested = at;
     untrack(() => {
-      if (!card) { window.location.hash = workspaceAddress({ kind: 'ticket', id: ticketId }); return; }
+      if (!card) { visit(workspaceAddress({ kind: 'ticket', id: ticketId })); return; }
       showCard(card);
     });
   });

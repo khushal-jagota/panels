@@ -20,7 +20,7 @@
   import "./focus.css";
   import ConversationDockRow from "./ConversationDockRow.svelte";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
-  import { keepLayer } from "../../lib/phone/travel.svelte";
+  import { keepLayer } from "../../lib/pageMove/travel.svelte";
   import PhoneTopButton from "../phone/PhoneTopButton.svelte";
   import { stageConversation, wideLayout } from "../../lib/stage/frame.svelte";
   import { conversationMenuRows, newConversationConfirm } from "../../lib/pageHeader/logic/conversationMenu";
