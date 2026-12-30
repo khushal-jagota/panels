@@ -48,7 +48,7 @@ struct ChatPageView: View {
             if case .reviewMessage = dock { page.inReview = true }
             page.answersTo = owner.map { ($0, store.client) }
         }
-        .onChange(of: owner != nil && frame.answersKind == .form, initial: true) { _, active in page.offerForm(active) }
+        .onChange(of: owner != nil && frame.offersForm, initial: true) { _, active in page.offerForm(active) }
         .onAppear {
             page.views.removeAll { $0 == me }
             page.views.append(me)
