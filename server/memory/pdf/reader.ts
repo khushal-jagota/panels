@@ -8,7 +8,7 @@ const MEMORY_BYTES = 1024 ** 3;
 const PICTURE_PIXELS = 1600;
 /** A page with fewer characters can hold its words in a form that is no text. */
 const FEW_CHARACTERS = 40;
-/** In points. White areas and lines under words or around a table are no drawing. */
+/** In points. White areas and thinner shapes are no drawing. */
 const LINE_WIDTH = 3;
 const PATH = 2;
 const TEXT = 1;
@@ -54,13 +54,21 @@ function is_seen(object: number, color: 'Fill' | 'Stroke'): boolean {
   const [red, green, blue, alpha] = [0, 4, 8, 12].map((at) => numbers().getUint32(at, true));
   return alpha !== 0 && !(red === 255 && green === 255 && blue === 255);
 }
-function is_drawing(object: number): boolean {
+/** The level lines by their left and right end, each with its heights, and whether one line is upright. */
+interface Lines {
+  readonly level: Map<string, Set<number>>;
+  has_upright: boolean;
+}
+/** Text loses the empty cells of a table. Lines under words start and end at different places. */
+const has_table = ({ level, has_upright }: Lines) =>
+  (has_upright && level.size > 0) || [...level.values()].some(({ size }) => size >= 3);
+function is_drawing(object: number, lines: Lines): boolean {
   const type = pdfium._FPDFPageObj_GetType(object);
   if (type === TEXT) return false;
   if (type === FORM) {
     const count = pdfium._FPDFFormObj_CountObjects(object);
     return Array.from({ length: count }, (_, n) => n).some((n) =>
-      is_drawing(pdfium._FPDFFormObj_GetObject(object, n)),
+      is_drawing(pdfium._FPDFFormObj_GetObject(object, n), lines),
     );
   }
   if (type !== PATH) return true;
@@ -71,13 +79,21 @@ function is_drawing(object: number): boolean {
     return false;
   if (!pdfium._FPDFPageObj_GetBounds(object, room, room + 4, room + 8, room + 12)) return false;
   const [left, bottom, right, top] = [0, 4, 8, 12].map((at) => numbers().getFloat32(at, true));
-  return Math.min(right! - left!, top! - bottom!) > LINE_WIDTH;
+  const is_wide = right! - left! > LINE_WIDTH;
+  const is_high = top! - bottom! > LINE_WIDTH;
+  if (is_wide && !is_high) {
+    const ends = `${Math.round(left!)} ${Math.round(right!)}`;
+    lines.level.set(ends, (lines.level.get(ends) ?? new Set()).add(Math.round(bottom!)));
+  }
+  if (is_high && !is_wide) lines.has_upright = true;
+  return is_wide && is_high;
 }
-function has_drawing(page: PDFiumPage): boolean {
+function has_drawing_or_table(page: PDFiumPage): boolean {
   const count = pdfium._FPDFPage_CountObjects(page['pageIdx']);
+  const lines: Lines = { level: new Map(), has_upright: false };
   for (let n = 0; n < count; n++)
-    if (is_drawing(pdfium._FPDFPage_GetObject(page['pageIdx'], n))) return true;
-  return false;
+    if (is_drawing(pdfium._FPDFPage_GetObject(page['pageIdx'], n), lines)) return true;
+  return has_table(lines);
 }
 /** Characters without a known letter, for example of a font that the file does not explain. */
 function has_unknown_letters(page: PDFiumPage): boolean {
@@ -137,7 +153,11 @@ async function read() {
     const is_unclear = has_unknown_letters(page);
     if (is_unclear) text += '\n[Some words on this page could not be read as text.]';
     texts.push(text);
-    if (is_unclear || text.replace(/\s/g, '').length < FEW_CHARACTERS || has_drawing(page)) {
+    if (
+      is_unclear ||
+      text.replace(/\s/g, '').length < FEW_CHARACTERS ||
+      has_drawing_or_table(page)
+    ) {
       if (pictures >= Number(from) && shown < Number(most)) {
         const { originalWidth, originalHeight } = page.getOriginalSize();
         const picture = await page.render({
