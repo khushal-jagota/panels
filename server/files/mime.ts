@@ -211,3 +211,6 @@ export function file_type(filename: string): { mime: string; precompressed: bool
 /** A player loads each address of a playlist by itself. */
 export const is_playlist = (filename: string): boolean =>
   /mpegurl/i.test(file_type(filename).mime) || /\.m3u8?$/i.test(filename);
+
+/** What a page shows or runs. A page can send what it holds, so it gets no other file. */
+export const PART_OF_A_PAGE = /^(?:image|font|audio|video)\/|^text\/(?:css|html|javascript|vtt)\b/;
