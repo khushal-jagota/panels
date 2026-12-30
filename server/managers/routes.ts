@@ -252,19 +252,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const create = (tx: TransactionSql) => {
       if (configuration !== null) validate_launch_configuration(tx, configuration);
       const resolved = resolveProject(tx, project_id, project);
-      const created = data.create_manager(tx, {
+      return data.create_manager(tx, {
+        configuration,
         title,
         frame,
         project_id: resolved?.id ?? null,
         clock,
       });
-      return configuration === null
-        ? created
-        : data.update_manager_launch_configuration(tx, created.id, configuration, {
-            principal: services.identity(request).principal,
-            clock,
-            explicit_choice: true,
-          });
     };
     const item = await write_with_chat_rows(
       services.conversationSystem,

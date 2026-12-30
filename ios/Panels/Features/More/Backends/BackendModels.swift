@@ -163,9 +163,12 @@ struct BackendRow: Identifiable {
 extension TicketBackendCatalog {
     /// The saved agent always shows. Settings is where an agent gets installed. A program with
     /// several accounts gives one card for each of them. A Worker type has no account of its own.
-    func pickerChoices(saved: String? = nil, byAccount: Bool = true) -> [TicketBackend] {
+    func pickerChoices(saved: String? = nil, byAccount: Bool = true, worker: Bool = true, drivers: DriverCatalog? = nil) -> [TicketBackend] {
         let programs = backends.filter { card in
-            card.readiness != nil ? card.installed || card.readiness?.models.loading == true || card.id == saved.map(PickerRow.program)
+            if !worker {
+                guard let drivers, drivers.driver(card.backendKey)?.workerOnly != true else { return false }
+            }
+            return card.readiness != nil ? card.installed || card.readiness?.models.loading == true || card.id == saved.map(PickerRow.program)
                 : card.installed
                     && card.identity?.status != "unauthenticated"
                     && card.availableModels.contains(where: \.enabled)

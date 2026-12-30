@@ -28,6 +28,9 @@ export interface OpenMessage {
   /** Absent in a record of an earlier version. */
   readonly sent_ms?: number;
   readonly stopped: boolean;
+  /** A filed proposal can still take one recap from this reply. */
+  readonly recap_due?: boolean;
+  readonly stage_ended?: boolean;
   /** Saved before its first request runs. A second, different answer runs nothing. */
   readonly answer?: string;
   /** By the place of the request in the answer, from 1. */

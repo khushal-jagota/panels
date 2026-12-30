@@ -19,6 +19,11 @@ import XCTest
 
     func testTheSheetSendsWhatThePersonSawAndPicked() throws {
         let card = try card()
+        let drivers = try APIClient.decoder().decode(DriverCatalog.self, from: Data(#"{"drivers":[{"driver_kind":"claude","label":"Example","worker_only":true}]}"#.utf8))
+        let list = TicketBackendCatalog(backends: [card])
+        XCTAssertTrue(list.pickerChoices(saved: card.backendKey, worker: false).isEmpty)
+        XCTAssertTrue(list.pickerChoices(saved: card.backendKey, worker: false, drivers: drivers).isEmpty)
+        XCTAssertEqual(list.pickerChoices().count, 1)
         let unlisted = setup("family-9")
         XCTAssertEqual(LaunchModelSave(.boss, opened: unlisted).next(picks(unlisted, card), on: card), unlisted)
         let long = setup("opus-long", "low")

@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
+  import { queries } from "../lib/queryCatalogue";
+  import { queryClient } from "../lib/queryClient";
+  import { driverFor } from "../lib/drivers/presentation";
   import { linkLabels } from "../lib/markdownLinks";
   import { tick } from "svelte";
   import ListboxPicker, {
@@ -9,7 +13,7 @@
   import PickerRail from "./conversation/PickerRail.svelte";
   import PickerRailRow from "./conversation/PickerRailRow.svelte";
   import { ceilingPickerChoices, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
-  import { holderOptionsFor, reviewWaiting, holderValue, holderFromValue, holderLabelFor } from "../lib/ceilingHolder";
+  import { agentReviewerChoice, holderOptionsFor, reviewWaiting, holderValue, holderFromValue, holderLabelFor } from "../lib/ceilingHolder";
   import { pendingCeilingApproves, type PendingCeilingIntent } from "../lib/pendingCeiling";
   import { ceilingLabelFor } from "../lib/ceilingPresentation";
   import type { Principal } from "../lib/types";
@@ -76,7 +80,11 @@
   // The agent that the plan has for the stage, or else the one that the Ticket itself runs with.
   let planned = $derived(draftCeiling ? reviewers?.[draftCeiling] : null);
   let offered = $derived(planned?.kind === "agent" ? planned.id : agent);
-  let holders = $derived(holderOptionsFor(manager, holder, offered).map((option) => ({
+  const drivers = createQuery(() => queries.drivers(), () => queryClient);
+  let holders = $derived(holderOptionsFor(manager, holder, offered).filter(option => {
+    const run = agentReviewerChoice(option.value);
+    return !run || (drivers.data && !driverFor(run.backend_key, drivers.data.drivers)?.worker_only);
+  }).map((option) => ({
     value: option.value, name: pendingStage ? (holderLabel ? holderLabel(holderFromValue(option.value)) : option.label) : `${option.label}${option.detail ? `, ${option.detail}` : ""}`, detail:pendingStage ? undefined : option.detail
   })));
   let rows = $derived((showing === "ceiling" ? ceilingOptions : holders) as readonly ListboxPickerItem[]);

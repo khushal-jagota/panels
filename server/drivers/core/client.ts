@@ -9,6 +9,7 @@ export interface DriverClientDefinition {
   readonly account_name?: string;
   /** The setup of a new home shows this agent first. The others stand behind one line. */
   readonly first_in_setup?: true;
+  readonly worker_only?: true;
   /** A person sees "Add account" for this agent. It counts only if the manifest says `accounts: 'several'`. */
   readonly offers_add_account?: true;
   /** Regular Staff cannot install this agent. `{machine}` stands for the machine that needs it. */
