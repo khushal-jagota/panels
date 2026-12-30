@@ -9,18 +9,18 @@
  *
  *  The window's history is the one list of visited pages. Nothing here keeps its own. */
 import { desktopBridge } from "../../desktop/bridge";
-import { pageAt, viewAt } from "./pageAddress";
+import { pageAt, viewAt } from "../pageSwipe/pageAddress";
 import { blockScroll } from "../pageKit/blockScroll.svelte";
-import { phonePlace } from "../phone/travel.svelte";
+import { phonePlace } from "./travel.svelte";
 import { move, release } from "../motion/engine";
 import { wideLayout } from "../stage/frame.svelte";
 import { listenForUserScroll } from "../workspaceRailInteraction";
-import { ARRIVAL_WAIT_MS, GIVE_PX, GIVE_SOFTNESS_PX, PAGES_KEPT, PLACE_WAIT_MS, PRESS_SLACK_PX, SHORT_REACH_PX, SHORT_SHIFT_PX } from "./config";
-import { depth } from "./logic/depth";
-import { createSwipeGesture, swipeGoes, type SwipeDirection } from "./logic/gesture";
-import { copyPage, type PageCopy } from "./pageCopies";
-import { layerIsOpen, pageEnters, pageLoads, sidewaysRoom } from "./pageState";
-import { pageCover, pageScroll, placeOf, setReturningPlace, type PagePlace } from "./pagePlace.svelte";
+import { ARRIVAL_WAIT_MS, GIVE_PX, GIVE_SOFTNESS_PX, PAGES_KEPT, PLACE_WAIT_MS, PRESS_SLACK_PX, SHORT_REACH_PX, SHORT_SHIFT_PX } from "../pageSwipe/config";
+import { depth } from "../pageSwipe/logic/depth";
+import { createSwipeGesture, swipeGoes, type SwipeDirection } from "../pageSwipe/logic/gesture";
+import { copyPage, type PageCopy } from "../pageSwipe/pageCopies";
+import { layerIsOpen, pageEnters, pageLoads, sidewaysRoom } from "../pageSwipe/pageState";
+import { pageCover, pageScroll, placeOf, setReturningPlace, type PagePlace } from "../pageSwipe/pagePlace.svelte";
 
 /** The part of the Navigation API that the swipe reads. TypeScript's DOM types lack it. */
 type HistoryPlace = { key: string; index: number; url: string | null };
@@ -113,6 +113,11 @@ export function startPageReturns(parts: {
     node.style.removeProperty("opacity");
   }
 
+  // Adding or removing the transform changes the origin of fixed HTML without resizing its slot.
+  function originChanged(): void {
+    window.dispatchEvent(new Event("page-swipe-origin"));
+  }
+
   /** Back to the page alone, or to the page with the copy that stands over it. */
   function rest(): void {
     settle = null;
@@ -121,8 +126,7 @@ export function startPageReturns(parts: {
     else frame.removeAttribute("data-page-swipe");
     frame.removeAttribute("data-page-swipe-plain");
     still(page);
-    // Removing the transform changes the origin of fixed HTML without resizing its slot.
-    window.dispatchEvent(new Event("page-swipe-rest"));
+    originChanged();
   }
 
   function setCover(copy: PageCopy | null): void {
@@ -356,7 +360,12 @@ export function startPageReturns(parts: {
       const room = sidewaysRoom(swipeTarget);
       return { back: !room.back, forward: !room.forward };
     },
-    begin(direction) { swipe = start(direction); part = 0; swipe.draw(0); },
+    begin(direction) {
+      swipe = start(direction);
+      part = 0;
+      swipe.draw(0);
+      originChanged();
+    },
     travel(px) {
       if (!swipe) return;
       part = Math.min(1, px / swipe.reach);

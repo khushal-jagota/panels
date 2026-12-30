@@ -5,7 +5,7 @@ import { leftDrag } from "./leftDrag";
 import { installed } from "./isInstalled";
 import { createPhonePages } from "./pages";
 import { createPhoneSidebar } from "./sidebar";
-import { closeSidebar, goOut, onPhoneMove, openSidebar, phonePageLevel, phonePlace, phoneWayOut } from "./travel.svelte";
+import { closeSidebar, goOut, onPhoneMove, openSidebar, phonePageLevel, phonePlace, phoneWayOut } from "../pageMove/travel.svelte";
 
 function keepsItsFinger(target: Element, frame: HTMLElement, way: "back" | "forward" = "back"): boolean {
   if (target.closest("input[type='range']") || sidewaysRoom(target)[way]) return true;

@@ -7,7 +7,7 @@
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import type { ViewerTarget } from "../lib/filePreview";
   import type { SendOwner } from "../lib/conversation/ownerSend";
-  import { keepLayer } from "../lib/phone/travel.svelte";
+  import { keepLayer } from "../lib/pageMove/travel.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
 
   let {

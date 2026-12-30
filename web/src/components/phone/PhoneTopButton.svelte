@@ -1,7 +1,7 @@
 <script lang="ts">
   /* The first button of a page's top line on a phone. A root page opens the sidebar, and any other
      page and the open conversation go one level out. */
-  import { goOut, phonePageLevel, phonePlace } from "../../lib/phone/travel.svelte";
+  import { goOut, phonePageLevel, phonePlace } from "../../lib/pageMove/travel.svelte";
   import { phoneTopButton, showTopButton } from "../../lib/phone/topButton.svelte";
 
   let { back = false, standIn = false, ...attributes }: { back?: boolean; standIn?: boolean; [attribute: string]: unknown } = $props();

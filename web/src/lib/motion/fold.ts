@@ -31,7 +31,8 @@ export function fold(node: HTMLElement, options: FoldOptions) {
     const before = seen;
     seen = now;
     if (!open || !before || now.height === before.height) return;
-    if (!isMoving(node) && now.width !== before.width) return;
+    // A live page already moves the rows below it. A second animation here trails it.
+    if (!isMoving(node) && (now.width !== before.width || node.querySelector("[data-fitting-frame]"))) return;
     move(node, { height: now.height }, "move", isMoving(node) ? {} : { from: { height: before.height } });
   }
   function watch(): void {

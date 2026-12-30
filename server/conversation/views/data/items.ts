@@ -102,7 +102,8 @@ export function read_items(
     `SELECT ordinal,sequence,kind FROM conversation_fact_items
     WHERE conversation_id=? AND sequence BETWEEN ? AND ? AND
     (kind!='tool_call_started' OR title IN (SELECT value FROM json_each(?))
-      OR (tool_kind='execute' AND instr(coalesce(command,title),'panels')>0)
+      OR (tool_kind='execute' AND (instr(coalesce(command,title),'panels')>0
+        OR instr(coalesce(command,title),'staff')>0))
       OR sequence=? OR sequence>? OR result_sequence>?) ORDER BY sequence`,
     [
       ...range,

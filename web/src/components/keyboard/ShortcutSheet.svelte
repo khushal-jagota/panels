@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
   import KeyCaps from "./KeyCaps.svelte";
-  import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../../lib/review/return";
   import { keyboardOverlay } from "../../lib/keyboard/layer.svelte";
   import { keyCap, type ShortcutId } from "../../lib/keyboard/shortcuts";
   import { closeDialog, openDialog } from "../../lib/motion/presence";
@@ -31,18 +30,13 @@
   });
 
   type Row = { name: string; id?: ShortcutId; caps?: string[] };
-  const EVERYWHERE: Row[] = [
-    { name: "Commands and search", id: "commands" }, { name: "Review, and back", id: "review" }, { name: "Usage", id: "usage" },
-    { name: "Settings, and back", id: "settings" }, { name: "Show or hide the sidebar", id: "sidebar" }, { name: "Change Focus", id: "focus" },
-    { name: "Type in the page's box", id: "box" }, { name: "Leave a box, or close", caps: ["esc"] }, { name: "Keyboard shortcuts", id: "sheet" },
+  const HANDS: Row[] = [
+    { name: "Write", caps: ["just type"] }, { name: "Decide, send, open", caps: ["↩"] }, { name: "The next card, the one before", caps: ["→", "←"] },
+    { name: "Into the sidebar, into the page", caps: ["←", "→"] }, { name: "Move on the side where you are", caps: ["↑", "↓"] }, { name: "Read on", caps: ["space"] }, { name: "Back, and then the sidebar", caps: ["esc"] },
   ];
-  const CONVERSATION: Row[] = [
-    { name: "Open or close", id: "conversation" }, { name: "Focus or Full", id: "lens" }, { name: "Send", caps: ["↩"] }, { name: "New line", caps: ["⇧↩"] },
-  ];
-  const REVIEW: Row[] = [
-    { name: "Approve", id: "approve" }, { name: "Send back", id: "sendBack" }, { name: "Choose stage, then reviewer", caps: ["↑↓", "↩"] },
-    { name: "Skip", id: "skip" }, { name: "Open task", id: "openTicket" },
-    { name: NEW_RETURN_LABEL, id: "reviewNew" }, { name: SKIPPED_RETURN_LABEL, id: "reviewSkipped" },
+  const JUMPS: Row[] = [
+    { name: "Find anything", id: "commands" }, { name: "Approve, send or mark read", id: "approve" }, { name: "Send back", id: "sendBack" }, { name: "Open the task of a card", id: "openTicket" },
+    { name: "Review, and back", id: "review" }, { name: "Usage", id: "usage" }, { name: "Settings, and back", id: "settings" }, { name: "Hide the sidebar", id: "sidebar" },
   ];
 
   function onKeydown(event: KeyboardEvent): void {
@@ -69,8 +63,8 @@
   {#if open || closing}
     <h2>Keyboard shortcuts</h2>
     <div class="sheet-columns">
-      <div>{@render group("Everywhere", EVERYWHERE)}</div>
-      <div>{@render group("Conversation", CONVERSATION)}{@render group("Review", REVIEW)}</div>
+      <div>{@render group("Your hands know these", HANDS)}</div>
+      <div>{@render group(`Hold ${keyCap("⌘").replace("+", "")} to see these`, JUMPS)}</div>
     </div>
   {/if}
 </dialog>
@@ -85,7 +79,7 @@
   .sheet-group { margin:14px 0 4px; font-size:11px; font-weight:500; letter-spacing:.06em; text-transform:uppercase; color:var(--tone-tertiary); }
   .sheet-columns > div > .sheet-group:first-child { margin-top:0; }
   .sheet-row { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); height:30px; border-bottom:var(--border-hairline) solid var(--border-color); font-size:var(--type-row); color:var(--tone-primary); }
-  .sheet-row:has(+ .sheet-group), .sheet-row:last-child { border-bottom:0; }
+  .sheet-row:last-child { border-bottom:0; }
   .sheet-caps { display:inline-flex; gap:var(--space-1); }
   .sheet-caps kbd { display:inline-block; min-width:20px; padding:0 5px; border-radius:var(--radius-sm); background:var(--surface-selected); color:var(--tone-secondary);
     font:var(--weight-small) var(--type-small)/18px var(--font-ui); text-align:center; }
