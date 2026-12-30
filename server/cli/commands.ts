@@ -1329,7 +1329,29 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       audience: 'host',
     },
   );
-  group('message', 'Check the delivery of a message you sent.');
+  group('message', 'Preview a message or check its delivery.');
+  command(
+    'message preview',
+    'Draw a local HTML page as a message in chat and Review on desktop and phone. No delivery or network access. Use --inline to preview the text of a message instead.',
+    [
+      argument('path', '<FILE>', readable_file, {}),
+      option('inline', '--inline', boolean, {
+        default: false,
+        description: 'Read message text with inline HTML.',
+      }),
+      option('press', '--press <LABEL>', text, {
+        repeat: true,
+        description: 'Press a visible label or button in order. Repeat for each step.',
+      }),
+      option('fill', '--fill <NAME=VALUE>', text, {
+        repeat: true,
+        description: 'Fill a named field before pressing. Repeat for each field.',
+      }),
+      out_folder(),
+      json_output(),
+    ],
+    { audience: 'everyone' },
+  );
   command(
     'message status',
     'Show delivery status for a message ID from send-message.',

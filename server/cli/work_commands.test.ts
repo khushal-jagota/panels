@@ -1130,3 +1130,22 @@ test('ticket history --previous shows a refused message once in the old conversa
     request.mockRestore();
   }
 });
+
+test('a local message preview validates inputs without delivering anything', async () => {
+  const request = vi.spyOn(http, 'send');
+  try {
+    const preview = (args: string[], source: string) =>
+      run(['message', 'preview', '-', ...args], SERVER, async () => Buffer.from(source));
+    const bad = await preview(['--inline'], 'No live HTML here.');
+    expect(bad.exit_code).not.toBe(0);
+    expect(bad.stderr).toContain('one inline page');
+    const invalid = await preview(
+      ['--fill', 'City', '--press', 'Review'],
+      '<form data-answers></form>',
+    );
+    expect(invalid.stderr).toContain('NAME=VALUE');
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+  }
+});

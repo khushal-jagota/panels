@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { expect, it, vi } from "vitest";
+import { answersKind } from "../src/lib/chatPages/chatPage";
 import script from "../../assets/htmlAnswers.js?raw";
 import AnswersTile from "../src/components/AnswersTile.svelte";
 import { noteWithAnswers, pressedText, type GoingAnswers } from "../src/lib/htmlAnswers";
@@ -225,4 +226,18 @@ it("reads a marked form, keeps the answers for the next opening, writes them und
   expect(mediaViewer.viewed).toBeNull();
   expect(document.activeElement).toBe(button);
   void unmount(tile);
+});
+
+it("keeps dynamic final answers and distinguishes a submit from a named choice", async () => {
+  const form = '<form data-answers><button>Review</button></form>';
+  expect(answersKind(form)).toBe("review");
+  expect(answersKind('<form data-answers><button name="Day">Friday</button></form>')).toBe("press");
+  expect(answersKind('<form data-answers><input name="Day"></form>')).toBe("form");
+  expect(answersKind('<form data-answers><input type="submit"></form>')).toBe("review");
+  const stop = await open("final", form);
+  try {
+    document.querySelector("form")!.insertAdjacentHTML("beforeend", '<input type="hidden" name="Day" value="Friday">');
+    await settle();
+    expect(answersIn("final").text).toContain("Day: Friday");
+  } finally { stop(); forgetAnswers("final"); }
 });
