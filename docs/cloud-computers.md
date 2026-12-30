@@ -4,10 +4,10 @@ A cloud computer is one [box](cloud-boxes.md) that runs the work of one Ticket o
 
 ## The switch
 
-Cloud computers are off in a home until the User or The Boss turns them on. While they are off, the home makes no cloud computer, gives none new work and offers no agent for them, and the screens do not offer "Cloud". Boxes that exist finish their turn, sleep and keep their work. A person still sees them. A box whose Ticket is Done or deleted costs money, so the home still checks it and deletes it.
+Cloud computers are on in each home. Nothing runs and nothing costs money before a person connects Fly.io. The User or The Boss can turn them off. While they are off, the home makes no cloud computer, gives none new work and offers no agent for them, and the screens do not offer "Cloud". Boxes that exist finish their turn, sleep and keep their work. A person still sees them. A box whose Ticket is Done or deleted costs money, so the home still checks it and deletes it.
 
 ```sh
-echo '{"on":true}' | panels api PUT /api/cloud-computers/switch --input-json -
+echo '{"on":false}' | panels api PUT /api/cloud-computers/switch --input-json -
 ```
 
 ## Naming it
@@ -36,7 +36,7 @@ A caller that needs the machine now, for example a preview or a move, calls `awa
 
 A problem is on the Ticket or the Manager, in the field `cloud`. The kinds are in `server/shared/cloud.ts`.
 
-- **Work that is not pushed** keeps the box. The home looks again after the agent worked. A person can also delete the box with its work, after they saw the list. The home checks again directly before that, and refuses if the list changed.
+- **Work that is not pushed** keeps the box, and so does a loose file beside the checkout. The button on the page asks the agent to push, to move needed files into `artifacts/` and to delete its own files that nobody needs. The home looks again after the agent worked. A person can also delete the box with its work, after they saw the list. The home checks again directly before that, and refuses if the list changed.
 - **A lost box** is one that the seller says does not exist. The home makes no new one by itself. A person decides, and the work then starts again from what is pushed.
 - **The pushed work of a Ticket.** The home asks GitHub for the branches of the Ticket when the Ticket gets a new computer. So a reopened Ticket starts from its last branch. `server/github/branches.ts` answers this for every part of the home.
 - **The account is gone.** A person can disconnect an account that is signed out, also while it has boxes, because they can lose it for ever. Its boxes stay at the seller, so Machines goes on naming the logins that a removed one had. A Ticket that had one shows a lost box, and a finished Ticket lets go of it. An active account cannot be disconnected before its boxes are deleted.

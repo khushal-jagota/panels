@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { expect, test } from 'vitest';
@@ -10,6 +10,7 @@ import { AttachmentUploadService } from '../conversation/attachment_uploads/serv
 import { loadConfig } from '../core/config.ts';
 import { CHIEF, OWNER } from '../core/contracts.ts';
 import { FILE_PART_QUERY, type FilePart } from '../files/contracts.ts';
+import { film_folder, film_marker, film_name } from '../files/film_copies.ts';
 import { routes as file_routes } from '../files/routes.ts';
 import { create_manager } from '../managers/data.ts';
 import { routes as manager_routes } from '../managers/routes.ts';
@@ -177,12 +178,68 @@ test('each address of a page follows the access of the agents that wrote it', as
       expect(String(headers['content-security-policy']).includes('sandbox'), name).toBe(sandboxed);
       expect(headers['content-type'], name).toContain(type);
     }
+    // A standalone page can outlive the version of the film that it named.
+    write('tickets/' + ticket, 'sample.mp4', 'one');
+    const sample = join(dirname(db_path), 'files', 'tickets', ticket, 'artifacts', 'sample.mp4');
+    const time = new Date(1700000000000);
+    utimesSync(sample, time, time);
+    const samplePage = write(
+      'tickets/' + ticket,
+      'sample.html',
+      '<video src="sample.mp4"></video>',
+    );
+    const video = await get(samplePage);
+    const url = new URL(
+      String(video.headers['content-security-policy']).match(/media-src data: blob: ([^; ]+)/)![1],
+    ).pathname;
+    expect((await get(url)).body).toBe('one');
+    const relay = { ...says({ kind: 'desktop', closed_pages: 1 }), 'sec-fetch-dest': 'empty' };
+    expect((await get(url, relay)).statusCode).toBe(404);
+    const desktopPage = await get(samplePage, relay);
+    const desktopURL = new URL(
+      String(desktopPage.headers['content-security-policy']).match(
+        /media-src data: blob: ([^; ]+)/,
+      )![1],
+    );
+    expect(desktopURL.protocol).toBe('panels:');
+    expect((await get(desktopURL.pathname, relay)).body).toBe('one');
+    writeFileSync(sample, 'two');
+    utimesSync(sample, time, time);
+    expect((await get(url)).statusCode).toBe(404);
+
     const list = write(`tickets/${ticket}`, 'film.m3u8', '#EXTM3U');
     expect((await get(list)).statusCode).toBe(404);
     const as_text = await get(list, { ...CHROME, 'sec-fetch-dest': 'document' });
     expect(as_text.headers['content-type']).toContain('text/plain');
     const png = await get(write(`tickets/${ticket}`, 'fern.png', 'x'));
     expect(png.headers['connection-allowlist']).toBeUndefined();
+
+    // The player and picture have different permissions. The layout must work before either arrives.
+    const picture = 'GIF89a' + String.fromCharCode(64, 0, 36, 0) + 'x'.repeat(520);
+    write('tickets/' + ticket, 'frame.gif', picture);
+    write('tickets/' + ticket, 'clip.mp4', 'a short film');
+    const gallery = await get(
+      write(
+        'tickets/' + ticket,
+        'gallery.html',
+        '<img width="272" src="frame.gif"><video poster="frame.gif" src="clip.mp4#t=4"></video>',
+      ),
+    );
+    const policy = String(gallery.headers['content-security-policy']);
+    const imageURL = policy.match(/img-src data: blob: ([^; ]+)/)![1];
+    const movieURL = policy.match(/media-src data: blob: ([^; ]+)/)![1];
+    expect(gallery.body).toContain('loading=&quot;lazy&quot; height=&quot;153&quot;');
+    expect(gallery.body).toContain('poster=&quot;' + imageURL);
+    expect(gallery.body).toContain(movieURL + '#t=4');
+    expect((await get(new URL(imageURL).pathname, { 'sec-fetch-dest': 'image' })).body).toBe(
+      picture,
+    );
+    expect((await get(new URL(imageURL).pathname, { 'sec-fetch-dest': 'video' })).statusCode).toBe(
+      404,
+    );
+    expect((await get(new URL(movieURL).pathname, { 'sec-fetch-dest': 'image' })).statusCode).toBe(
+      404,
+    );
 
     // The app reads HTML in parts. An app without the frame gets one sentence.
     const card = async (html: string) => {
@@ -211,6 +268,18 @@ test('each address of a page follows the access of the agents that wrote it', as
         expect([answer.closed, text(answer)], url).toEqual([undefined, old]);
       }
     }
+    const name = film_name('film.mp4');
+    const source = '<script>example()</script><video src="' + film_marker(name) + '"></video>';
+    const [address] = await card(source);
+    const folder = film_folder(db_path, 'chief', createHash('sha256').update(source).digest('hex'));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), 'abc');
+    const mac = text(await part(address!, says({ kind: 'desktop' })));
+    expect(mac).toContain('data:video/mp4;base64,YWJj');
+    expect(mac).not.toContain('example()');
+    expect(text(await part(address!, NEW[1]!))).toBe(
+      source.replace(film_marker(name), 'data:video/mp4;base64,YWJj'),
+    );
     for (const headers of [...NEW, ...OLD]) {
       const answer = await part(pages.manager, headers);
       expect(answer).not.toHaveProperty('closed');

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { getContext, type Snippet } from "svelte";
   import Button from "./Button.svelte";
   import ErrorLine from "./ErrorLine.svelte";
@@ -55,7 +56,7 @@
     if (action && foldPass) rows.push({ id: "pass", ...action });
     if (card?.href && foldOpen) {
       const { href } = card;
-      rows.push({ id: "open", label: openLabel, disabled: card.openDisabled, run: () => { location.hash = href; } });
+      rows.push({ id: "open", label: openLabel, disabled: card.openDisabled, run: () => { visit(href); } });
     }
     rows.push(...card?.menu ?? []);
     return rows;

@@ -42,7 +42,7 @@ If a stage has no structure and no design, its Worker gets guidance on when to d
 An author works with commands, so a new card needs no release:
 
 1. `panels structure schema` prints how to write both, what makes a card good, and how to design one from the last approved results.
-2. `panels structure preview` checks the file, draws the card on web and on a phone, reports its height in phone screens, and prints the text that the Worker will read.
+2. `panels structure preview` checks the file, draws the card on web and on a phone, reports its height in phone screens, and prints the text that the Worker will read. In plain text, the preview shows live HTML between the words and counts its full height.
 3. `panels structure save` puts the file on one stage of a saved Worker type. A file without a design removes the design that the stage had, and the answer says so.
 
 On the Worker type page, each stage shows this card in its part "Proposal". It is the card that Review shows, with the words of the last approved result of that stage. A part that this result cannot fill shows the sample of `panels structure preview`. A person presses a part for its settings, drags it to another place, or adds a new one from the row of shapes. On a stage that takes anything, the shape Text makes it Text only, and any other shape comes under a Summary. When the last part goes, the stage takes anything again. A card with its own HTML has no shapes, and only The Boss or a command can change it. Each change goes into the same line of saves as the rest of the page. It holds only what changed: some fields of one part, a new part, a removal or the order. So Undo takes back that one change and leaves a later change by somebody else.

@@ -6,7 +6,7 @@ import { ensureDebug } from "./lib/debug";
 import { mount, tick, unmount } from "svelte";
 import { queries } from "./lib/queryCatalogue";
 import { queryClient } from "./lib/queryClient";
-import { managerView, reviewView, ticketView } from "./lib/pageReads";
+import { changesView, managerView, previewView, reviewView, ticketView } from "./lib/pageReads";
 import type { DriversResponse } from "./lib/drivers/contracts";
 import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
@@ -32,7 +32,9 @@ const whenIdle = (work: () => void) => {
 };
 whenIdle(() => { for (const face of document.fonts) void face.load().catch(() => undefined); });
 whenIdle(() => { void keepPushSubscription().catch(() => undefined); });
-whenIdle(() => { void ticketView().catch(() => undefined); void managerView().catch(() => undefined); void reviewView().catch(() => undefined); });
+whenIdle(() => {
+  for (const load of [ticketView, managerView, reviewView, previewView, changesView]) void load().catch(() => undefined);
+});
 void drivers.then(() => whenIdle(() => {
   for (const driver of queryClient.getQueryData<DriversResponse>(queries.drivers().queryKey)?.drivers ?? []) new Image().src = driver.icon.url;
 }));

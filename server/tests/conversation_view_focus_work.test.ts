@@ -415,7 +415,7 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
   });
 });
 
-test('a send-message call stands behind its record, and a subagent stands alone', () => {
+test('both send commands pair with their records, but a quoted mention stays visible', () => {
   const bash = (id: string, command: string) =>
     [
       'tool_call_started',
@@ -453,11 +453,12 @@ test('a send-message call stands behind its record, and a subagent stands alone'
       ['message_to_agent', sent],
       finished('s1'),
       ['message_to_agent', { ...sent, delivery_failure: 'backend_did_not_start' }],
-      bash('s2', 'echo hi | panels send-message --chief'),
+      bash('s2', 'echo hi | staff send-message --chief'),
       finished('s2', 'failed'),
       bash('s3', 'panels send-message --bogus'),
       finished('s3', 'failed'),
-      bash('g1', 'grep -rn "panels send-message" docs'),
+      bash('g1', 'grep -rn -e "panels send-message" -e "staff send-message" docs'),
+      ['message_to_agent', sent],
       [
         'tool_call_started',
         { tool_call_id: 'a1', title: 'Agent', tool_kind: 'other', detail: null },
@@ -477,8 +478,8 @@ test('a send-message call stands behind its record, and a subagent stands alone'
       { sequence: 2, work_group_key: 'work:e2' },
       { sequence: 9, work_group_key: 'work:e9' },
       { sequence: 11, work_group_key: 'work:e9' },
-      { sequence: 12, work_group_key: null },
-      { sequence: 13, work_group_key: 'work:e13' },
+      { sequence: 13, work_group_key: null },
+      { sequence: 14, work_group_key: 'work:e14' },
     ]);
     const rows = (lens: 'focus' | 'full') =>
       read_page(sql, 'c', lens).items.flatMap((item) =>
@@ -486,7 +487,7 @@ test('a send-message call stands behind its record, and a subagent stands alone'
       );
     // Focus: the owner's message and the subagent. Messages between agents and the steps
     // stay in Full.
-    expect(rows('focus')).toEqual(['prompt', 'turn:e1', 'e12']);
+    expect(rows('focus')).toEqual(['prompt', 'turn:e1', 'e13']);
     expect(rows('full')).toContain('message_to_agent');
   });
 });

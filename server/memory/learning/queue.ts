@@ -162,17 +162,17 @@ export class LearningQueue {
       tx.run('UPDATE learning_notes SET not_used=? WHERE note=?', [JSON.stringify(lessons), note]),
     );
   }
-  #unused(note: string): LessonNotUsed[] {
+  unused(note: string): LessonNotUsed[] {
     const row = this.#read((sql) =>
       sql.get<{ not_used: string }>('SELECT not_used FROM learning_notes WHERE note=?', [note]),
     );
     return JSON.parse(row?.not_used ?? '[]');
   }
   without_project(note: string) {
-    return this.#unused(note).filter((item) => item.title === 'No project');
+    return this.unused(note).filter((item) => item.title === 'No project');
   }
   add_not_used(note: string, missing: LessonNotUsed) {
-    const before = this.#unused(note);
+    const before = this.unused(note);
     const said = missing.said.filter(
       (one) => !before.some((item) => item.said.some((existing) => one.words === existing.words)),
     );

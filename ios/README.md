@@ -221,7 +221,7 @@ message prose remain regular. Notification labels and configuration headings use
 artifact filenames remain regular. Section headings follow their web surface:
 regular for navigation and VPS, medium for configuration and Usage.
 
-`panelsNavigationTitle` sets the weight on each native navigation item. Usage
+`regularStaffNavigationTitle` sets the weight on each native navigation item. Usage
 keeps its semibold heading; other utility pages use medium. This retains native
 navigation geometry and restores the destination's style on back navigation.
 The Sidebar, proposals, Ticket and all Markdown use web base sizes with Dynamic Type
@@ -255,20 +255,20 @@ Run `xcrun simctl list devices available` to find your assigned simulator's name
 Run these commands from the repository root:
 
 ```sh
-PANELS_DEVICE=YOUR_SIMULATOR_UDID
-PANELS_PROOF=/path/to/proof-directory
-PANELS_DERIVED_DATA=$(mktemp -d "${TMPDIR%/}/PanelsDerivedData.XXXXXX")
-xcrun simctl bootstatus "$PANELS_DEVICE" -b
+REGULAR_STAFF_DEVICE=YOUR_SIMULATOR_UDID
+REGULAR_STAFF_PROOF=/path/to/proof-directory
+REGULAR_STAFF_DERIVED_DATA=$(mktemp -d "${TMPDIR%/}/PanelsDerivedData.XXXXXX")
+xcrun simctl bootstatus "$REGULAR_STAFF_DEVICE" -b
 xcodebuild -project ios/Panels.xcodeproj -scheme Panels \
   -configuration Debug -sdk iphonesimulator \
-  -destination "platform=iOS Simulator,id=$PANELS_DEVICE" \
-  -derivedDataPath "$PANELS_DERIVED_DATA" clean build
-xcrun simctl install "$PANELS_DEVICE" "$PANELS_DERIVED_DATA/Build/Products/Debug-iphonesimulator/Panels.app"
-xcrun simctl launch "$PANELS_DEVICE" com.khushaljagota.panels
-xcrun simctl io "$PANELS_DEVICE" screenshot "$PANELS_PROOF/review.png"
-xcrun simctl io "$PANELS_DEVICE" recordVideo "$PANELS_PROOF/walkthrough.mp4"
+  -destination "platform=iOS Simulator,id=$REGULAR_STAFF_DEVICE" \
+  -derivedDataPath "$REGULAR_STAFF_DERIVED_DATA" clean build
+xcrun simctl install "$REGULAR_STAFF_DEVICE" "$REGULAR_STAFF_DERIVED_DATA/Build/Products/Debug-iphonesimulator/Panels.app"
+xcrun simctl launch "$REGULAR_STAFF_DEVICE" com.khushaljagota.panels
+xcrun simctl io "$REGULAR_STAFF_DEVICE" screenshot "$REGULAR_STAFF_PROOF/review.png"
+xcrun simctl io "$REGULAR_STAFF_DEVICE" recordVideo "$REGULAR_STAFF_PROOF/walkthrough.mp4"
 # Stop recordVideo with Ctrl-C, which finalizes the video.
-xcrun simctl terminate "$PANELS_DEVICE" com.khushaljagota.panels
+xcrun simctl terminate "$REGULAR_STAFF_DEVICE" com.khushaljagota.panels
 ```
 
 Do not open Simulator.app or take over the user's screen.
@@ -279,7 +279,7 @@ A start runs all of iOS. It costs minutes of processor time and slows other work
 Mac. Give your job one start, and run all its test groups inside it:
 
 ```sh
-ios/scripts/with-simulator.sh "$PANELS_DEVICE" ./all-my-test-groups.sh
+ios/scripts/with-simulator.sh "$REGULAR_STAFF_DEVICE" ./all-my-test-groups.sh
 ```
 
 The script starts the simulator and shuts it down at the end, also after a failure. If the
@@ -290,18 +290,18 @@ Between test groups, remove the app and clear the keychain. The keychain stays a
 app is gone. Use the exact UDID for every operation:
 
 ```sh
-xcrun simctl uninstall "$PANELS_DEVICE" "$BUNDLE_ID"
-xcrun simctl keychain "$PANELS_DEVICE" reset
+xcrun simctl uninstall "$REGULAR_STAFF_DEVICE" "$BUNDLE_ID"
+xcrun simctl keychain "$REGULAR_STAFF_DEVICE" reset
 ```
 
 If a group changed one of these settings, put it back:
 
 ```sh
-xcrun simctl ui "$PANELS_DEVICE" appearance light
-xcrun simctl ui "$PANELS_DEVICE" content_size large
-xcrun simctl ui "$PANELS_DEVICE" increase_contrast disabled
-xcrun simctl spawn "$PANELS_DEVICE" defaults write com.apple.Accessibility ReduceMotionEnabled -bool false
-xcrun simctl status_bar "$PANELS_DEVICE" clear
+xcrun simctl ui "$REGULAR_STAFF_DEVICE" appearance light
+xcrun simctl ui "$REGULAR_STAFF_DEVICE" content_size large
+xcrun simctl ui "$REGULAR_STAFF_DEVICE" increase_contrast disabled
+xcrun simctl spawn "$REGULAR_STAFF_DEVICE" defaults write com.apple.Accessibility ReduceMotionEnabled -bool false
+xcrun simctl status_bar "$REGULAR_STAFF_DEVICE" clear
 ```
 
 Keep your simulator and use it again. Do not make a new one or erase it for each job. The
@@ -319,15 +319,15 @@ its notification service minutes after the simulator starts, and until then it d
 answer. Check it first with a push to Reminders, which shows nothing:
 
 ```sh
-echo '{"aps":{"alert":"Ready?"}}' | xcrun simctl push "$PANELS_DEVICE" com.apple.reminders -
+echo '{"aps":{"alert":"Ready?"}}' | xcrun simctl push "$REGULAR_STAFF_DEVICE" com.apple.reminders -
 ```
 
 If the command does not return in 15 seconds, iOS is not ready. Stop it and try again.
 
 For the conversation and offline proof scripts, set the matching
-`PANELS_CONVERSATION_DEVICE` or `PANELS_OFFLINE_DEVICE` to your simulator's UDID.
-Set `PANELS_CONVERSATION_LANE` or `PANELS_OFFLINE_LANE` to its assigned lane name.
-The notification proof uses `PANELS_PUSH_LANE` to select an already booted simulator by name.
+`REGULAR_STAFF_CONVERSATION_DEVICE` or `REGULAR_STAFF_OFFLINE_DEVICE` to your simulator's UDID.
+Set `REGULAR_STAFF_CONVERSATION_LANE` or `REGULAR_STAFF_OFFLINE_LANE` to its assigned lane name.
+The notification proof uses `REGULAR_STAFF_PUSH_LANE` to select an already booted simulator by name.
 Use the same lane name across scripts so they share its lock.
 
 ## Official TestFlight signing
@@ -376,8 +376,8 @@ server's iPhone version floor and the required TestFlight evidence. See
 
 ```sh
 xcodebuild -project ios/Panels.xcodeproj -scheme Panels \
-  -destination "platform=iOS Simulator,id=$PANELS_DEVICE" \
-  -derivedDataPath "$PANELS_PROOF/DerivedData" \
+  -destination "platform=iOS Simulator,id=$REGULAR_STAFF_DEVICE" \
+  -derivedDataPath "$REGULAR_STAFF_PROOF/DerivedData" \
   -parallel-testing-enabled NO test
 ```
 
@@ -414,22 +414,22 @@ keeps the five permanent methods above.
 
 The offline simulator server (`ios/scripts/test-offline-simulator.py`) serves fictional
 data on loopback. Start a fresh server for each method. Set the mode below to `1`
-and select the method with `PANELS_OFFLINE_TEST`. Selecting `testSplitCardsSkipAndReturn`
+and select the method with `REGULAR_STAFF_OFFLINE_TEST`. Selecting `testSplitCardsSkipAndReturn`
 also sets its mode automatically.
 
 | Mode | Screen test |
 | --- | --- |
 | No mode set | `testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses` |
-| `PANELS_REACHABILITY_SMOKE` | `testConnectionReasonsCoverBannerAndRecover` |
-| `PANELS_REPLACEMENT_SMOKE` | `testOwnerReplacementAgainstLocalStub` |
-| `PANELS_ARTIFACT_LINKS_PROOF` | `testArtifactLinksOpenOnlyAfterTap` |
-| `PANELS_REVIEW_MESSAGES` | `testUnreadReplyRefusalQueueAndHistoricalNavigation`, `testFirstTapReplyWhileUnreadRefreshWaits` |
-| `PANELS_REVIEW_SPLIT` | `testSplitCardsSkipAndReturn`, `testReviewSelectionClearsRetainedArtifactPath` |
-| `PANELS_REVIEW_QUEUE` | `testCardsNeverReadActOffline` |
-| `PANELS_ARTIFACT_DOCK_SMOKE` | `testDocksOnABadConnection`, `testCopyTextWithoutLosingNavigation` |
-| `PANELS_APPROVAL_FEEDBACK` | `testFirstTapApprovalFeedback` |
-| `PANELS_DESIGN_REVIEW` | `testDestinationsBackSwipeAndOneComposer`, `testPinnedDecisionsStayReachableAtLargestText` |
-| `PANELS_UPDATES_SMOKE` | `testUpdateCardAndTargetedRetry` |
+| `REGULAR_STAFF_REACHABILITY_SMOKE` | `testConnectionReasonsCoverBannerAndRecover` |
+| `REGULAR_STAFF_REPLACEMENT_SMOKE` | `testOwnerReplacementAgainstLocalStub` |
+| `REGULAR_STAFF_ARTIFACT_LINKS_PROOF` | `testArtifactLinksOpenOnlyAfterTap` |
+| `REGULAR_STAFF_REVIEW_MESSAGES` | `testUnreadReplyRefusalQueueAndHistoricalNavigation`, `testFirstTapReplyWhileUnreadRefreshWaits` |
+| `REGULAR_STAFF_REVIEW_SPLIT` | `testSplitCardsSkipAndReturn`, `testReviewSelectionClearsRetainedArtifactPath` |
+| `REGULAR_STAFF_REVIEW_QUEUE` | `testCardsNeverReadActOffline` |
+| `REGULAR_STAFF_ARTIFACT_DOCK_SMOKE` | `testDocksOnABadConnection`, `testCopyTextWithoutLosingNavigation` |
+| `REGULAR_STAFF_APPROVAL_FEEDBACK` | `testFirstTapApprovalFeedback` |
+| `REGULAR_STAFF_DESIGN_REVIEW` | `testDestinationsBackSwipeAndOneComposer`, `testPinnedDecisionsStayReachableAtLargestText` |
+| `REGULAR_STAFF_UPDATES_SMOKE` | `testUpdateCardAndTargetedRetry` |
 
 Every screen method needs a native reason in [the test inventory](../scripts/test-inventory.json).
 This applies to opt-in methods and any standalone screen harness as well.
@@ -821,8 +821,8 @@ in Review and on the page of its Ticket.
 
 The page of an agent that asks first is [closed](../docs/conversations.md#the-modes-of-an-agent-program). The home says so with
 the HTML, and `SealedPage` builds the page with the scripts of the home in `server/files/closed_page/`. No script of its writer
-runs, nothing loads, and one line says that some parts are left out. Its answers go only with a reply or a decision, and
-a link to another site shows its whole address first. A design with HTML parts gets the standard look. `PageAccess` holds what the
+runs. Only the exact picture and film addresses that the home gave this page can load. A line says when the app left something out. Its answers go only with a reply or a decision, and
+each link shows its address first. Other cards open links as in chat. A design with HTML parts gets the standard look. `PageAccess` holds what the
 home last said about the modes. The phone uses kept HTML only for the same modes, and reads it again after a change. Without a
 connection, kept HTML from before other modes is closed. A kept copy of a file is closed while a program asks first.
 
@@ -868,7 +868,7 @@ A tap opens the existing native viewer. Conversation text resolves relative link
 against the configured server and uses the same managed-file route. Artifact
 catalogs and viewers keep their existing presentation.
 
-One renderer, `PanelsMarkdown`, shows Markdown on the artifact page, in proposals,
+One renderer, `RegularStaffMarkdown`, shows Markdown on the artifact page, in proposals,
 messages, Ticket fields, page prose and conversation rows. The caller picks the text
 size: the artifact page reads at the system body size. Manager and Chief page prose reads
 at 15 points in the recap's tone, with its headings one point larger, so it sits under
@@ -1055,7 +1055,7 @@ item that opens onto the form.
 Typed values live only in the memory of the open conversation or Review card. They clear
 on save, on decline, when the request settles elsewhere, and when the owner leaves it. They survive
 a visit to another app, so a key can be copied from Safari. `--review` with
-`PANELS_CONVERSATION_TEST=ConversationOperationTests/testCredentialRequestCardsSaveAndDecline`
+`REGULAR_STAFF_CONVERSATION_TEST=ConversationOperationTests/testCredentialRequestCardsSaveAndDecline`
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
 
@@ -1130,10 +1130,10 @@ or browser host.
 
 It locks PanelsLaneA, uses the
 separate task bundle, and does not boot, shut down or erase a simulator. Set
-`PANELS_CONVERSATION_OUTPUT` to an external evidence directory. The optional
-`PANELS_CONVERSATION_LANE`, `PANELS_CONVERSATION_DEVICE`, and
-`PANELS_CONVERSATION_BUNDLE` select another assigned, already-booted lane, or a
-task's own booted simulator named as the lane, and a separate task bundle. `PANELS_CONVERSATION_TEST=ConversationLatestTests` selects
+`REGULAR_STAFF_CONVERSATION_OUTPUT` to an external evidence directory. The optional
+`REGULAR_STAFF_CONVERSATION_LANE`, `REGULAR_STAFF_CONVERSATION_DEVICE`, and
+`REGULAR_STAFF_CONVERSATION_BUNDLE` select another assigned, already-booted lane, or a
+task's own booted simulator named as the lane, and a separate task bundle. `REGULAR_STAFF_CONVERSATION_TEST=ConversationLatestTests` selects
 the focused Latest scenario in the same host. Debug smoke mode
 is restricted to loopback; without a valid stub URL it uses a closed loopback port.
 The voice scenario injects recognition output: it does not prove microphone capture
@@ -1423,14 +1423,14 @@ The one-off update review uses the offline loopback fixture and the `PanelsRevie
 Run it with the assigned device, separate bundle, lane lock, and worktree output directory:
 
 ```sh
-PANELS_UPDATES_SMOKE=1 \
-PANELS_OFFLINE_TEST=UpdateFlowTests/testUpdateCardAndTargetedRetry \
-PANELS_OFFLINE_DEVICE=<booted simulator UDID> PANELS_OFFLINE_BUNDLE=<task bundle ID> \
-PANELS_OFFLINE_LANE=<lane lock name> PANELS_OFFLINE_OUTPUT=<worktree output directory> \
+REGULAR_STAFF_UPDATES_SMOKE=1 \
+REGULAR_STAFF_OFFLINE_TEST=UpdateFlowTests/testUpdateCardAndTargetedRetry \
+REGULAR_STAFF_OFFLINE_DEVICE=<booted simulator UDID> REGULAR_STAFF_OFFLINE_BUNDLE=<task bundle ID> \
+REGULAR_STAFF_OFFLINE_LANE=<lane lock name> REGULAR_STAFF_OFFLINE_OUTPUT=<worktree output directory> \
 ios/scripts/test-offline-simulator.py --review
 ```
 
-`PANELS_UPDATES_SMOKE=1` serves the update fixture and also starts the connection
+`REGULAR_STAFF_UPDATES_SMOKE=1` serves the update fixture and also starts the connection
 control that the expected-restart part needs. No other setting is necessary. The review
 captures the Settings row, TestFlight priority, confirmation, failure, and a restart
 that starts from another device. Its update writes go only to the loopback fixture.
@@ -1570,7 +1570,7 @@ and covers the Try again rule, the updates of a letter and the single read of ea
 `ShareNoteTests` runs in the Simulator and covers the height of the note box. `ShareMemoryTests` in `ShareRetryTests.swift` proves that memory does not
 grow with the size of a file. The one-off `ShareTargetTests` walk in `PanelsReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
-the Chief against a test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
+the Chief against a test server. It needs `REGULAR_STAFF_SHARE_SERVER_URL`, a photo and a
 video in the Simulator library, and an ad hoc signed build (`CODE_SIGNING_ALLOWED=YES
 CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=`), because the keychain
 group needs entitlements.
@@ -1588,7 +1588,7 @@ edit or decision. Review pauses its card swipe while native text is selected, so
 selection handles cannot skip a card. Text sizes remain unchanged.
 
 The one-off `TextSelectionTests/testCopyTextWithoutLosingNavigation` walk reuses the
-`PanelsReview` scheme and `PANELS_ARTIFACT_DOCK_SMOKE=1` fixture. It copies and pastes
+`PanelsReview` scheme and `REGULAR_STAFF_ARTIFACT_DOCK_SMOKE=1` fixture. It copies and pastes
 real titles, recaps and a Review message through system menus, copies a chat message with a
 long press, then verifies row taps, Review swipes and list text.
 A stationary long press on a line chart offers native Copy

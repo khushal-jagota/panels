@@ -1,10 +1,10 @@
-/** The switch of the home for cloud computers. It is off until The Boss or the User turns it on. */
+/** The switch of the home for cloud computers. It is on until The Boss or the User turns it off. */
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 
 /** While it is off, the home makes no box and starts no work. It still deletes a box that is finished. */
 export function cloud_is_on(sql: ReadSql): boolean {
-  return sql.get<{ enabled: number }>('SELECT enabled FROM cloud_switch')?.enabled === 1;
+  return sql.get<{ enabled: number }>('SELECT enabled FROM cloud_switch')?.enabled !== 0;
 }
 export function require_cloud_on(sql: ReadSql): void {
   if (!cloud_is_on(sql))

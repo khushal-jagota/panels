@@ -11,10 +11,10 @@
   import type { ManagerDeletionPreview } from "../../../server/managers/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
-  import { leaveDeletedManager, leaveDeletedTicket } from "../lib/settings/returnPlace";
+  import { leaveDeletedManager, leaveDeletedTicket } from "../lib/pageMove/returnPlace";
   import { managerDeleteWarning } from "../lib/settings/statusText";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
-  import { closesWithBack } from "../lib/phone/travel.svelte";
+  import { closesWithBack } from "../lib/pageMove/travel.svelte";
   import type { ManagersResponse, ManagerSummary } from "../lib/types";
   import Button from "./Button.svelte";
 

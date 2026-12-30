@@ -20,7 +20,7 @@ struct SidebarWorkers: View {
         VStack(spacing: 0) {
             ForEach(rows) { ticket in row(ticket, decided: decided.contains(ticket.id)) }
         }
-        .padding(rows.isEmpty ? 0 : PanelsTheme.Web.Rail.padding)
+        .padding(rows.isEmpty ? 0 : RegularStaffTheme.Web.Rail.padding)
         .resourceDemand(resource)
     }
 
@@ -30,15 +30,15 @@ struct SidebarWorkers: View {
         let title = InlineMarkdown.label(ticket.title), on = ticket.id == selected
         return Button { open(ticket.id) } label: {
             HStack(spacing: 8) {
-                Text(title).panelsScaledFont(size: 14).multilineTextAlignment(.leading)
+                Text(title).regularStaffScaledFont(size: 14).multilineTextAlignment(.leading)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TicketActivityMark(mark: mark)
             }
-            .foregroundStyle(on ? PanelsTheme.Web.strong : PanelsTheme.Web.railRow)
+            .foregroundStyle(on ? RegularStaffTheme.Web.strong : RegularStaffTheme.Web.railRow)
             .padding(.leading, 10).padding(.trailing, 8).padding(.vertical, 4)
             .frame(minHeight: 36)
-            .background(on ? PanelsTheme.Web.selected : .clear, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+            .background(on ? RegularStaffTheme.Web.selected : .clear, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.md))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -65,7 +65,7 @@ struct SidebarBesideStyle: ButtonStyle {
     @Environment(\.layoutDirection) private var direction
     @Environment(\.accessibilityReduceMotion) private var still
     private var colours: ColourSteps {
-        PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
+        RegularStaffTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
     }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -78,7 +78,7 @@ struct SidebarBesideStyle: ButtonStyle {
     private var face: some View {
         portrait(64)
             .frame(maxWidth: .infinity, minHeight: 68)
-            .background(selected ? PanelsTheme.Web.selected : PanelsTheme.Web.rail)
+            .background(selected ? RegularStaffTheme.Web.selected : RegularStaffTheme.Web.rail)
             .overlay(alignment: .topTrailing) { mark(halo: false).padding(.top, 5).padding(.trailing, 4) }
     }
 
@@ -91,13 +91,13 @@ struct SidebarBesideStyle: ButtonStyle {
             (String($0) as NSString).size(withAttributes: [.font: font]).width > width - leading - trailing
         }
         let name = label.font(.system(size: titleSize, weight: .semibold)).tracking(-0.014 * titleSize)
-            .foregroundStyle(PanelsTheme.Web.strong).multilineTextAlignment(.leading)
+            .foregroundStyle(RegularStaffTheme.Web.strong).multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .background { GeometryReader { Color.clear.preference(key: SidebarTitleSize.self, value: $0.size) } }
             .frame(maxWidth: .infinity, alignment: .leading)
         return Group {
             if stacked {
-                VStack(alignment: .leading, spacing: PanelsTheme.Web.Rail.gap) { portrait(68); name }.padding(12)
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Web.Rail.gap) { portrait(68); name }.padding(12)
             } else {
                 name.padding(.leading, leading).padding(.trailing, trailing).padding(.vertical, 12)
                     .frame(minHeight: 76)
@@ -112,12 +112,12 @@ struct SidebarBesideStyle: ButtonStyle {
                 let ground = day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64 * SceneCalm.strength)
                 // A Manager that is not open rests in gray, as on the web.
                 ZStack {
-                    PanelsTheme.Web.rail
+                    RegularStaffTheme.Web.rail
                     SidebarScene(place: ScenePlace(card: cardId + Self.picture, light: scheme == .light),
                                  ground: look == nil ? .clear : ground, print: print)
                         .saturation(selected ? SceneCalm.saturation : 0).opacity(selected ? 1 : 0.55)
                 }
-                .animation(still ? nil : PanelsTiming.move.animation, value: selected)
+                .animation(still ? nil : RegularStaffTiming.move.animation, value: selected)
             }
         }
         .overlay(alignment: .trailing) { mark(halo: true).padding(.trailing, 12) }
@@ -126,8 +126,8 @@ struct SidebarBesideStyle: ButtonStyle {
 
     @ViewBuilder private func mark(halo: Bool) -> some View {
         if signal?.messageForOwner == true {
-            Circle().fill(PanelsTheme.Web.accent).frame(width: 8, height: 8)
-                .padding(halo ? 4 : 0).background(halo ? PanelsTheme.Web.rail : .clear, in: Circle())
+            Circle().fill(RegularStaffTheme.Web.accent).frame(width: 8, height: 8)
+                .padding(halo ? 4 : 0).background(halo ? RegularStaffTheme.Web.rail : .clear, in: Circle())
                 .frame(width: 14, height: 14)
         }
     }
@@ -151,11 +151,11 @@ struct SidebarOpenManager<Workers: View>: ViewModifier {
     func body(content: Content) -> some View {
         if shows {
             VStack(spacing: 0) { content; workers() }
-                .background(PanelsTheme.Web.rail)
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: first ? 47 : PanelsTheme.Web.cardRadius,
-                                                  bottomLeadingRadius: PanelsTheme.Web.cardRadius,
-                                                  bottomTrailingRadius: PanelsTheme.Web.cardRadius,
-                                                  topTrailingRadius: PanelsTheme.Web.cardRadius, style: .continuous))
+                .background(RegularStaffTheme.Web.rail)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: first ? 47 : RegularStaffTheme.Web.cardRadius,
+                                                  bottomLeadingRadius: RegularStaffTheme.Web.cardRadius,
+                                                  bottomTrailingRadius: RegularStaffTheme.Web.cardRadius,
+                                                  topTrailingRadius: RegularStaffTheme.Web.cardRadius, style: .continuous))
         } else {
             content
         }
@@ -172,7 +172,7 @@ struct SidebarGrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Capsule().fill(Color(dark: .white.opacity(0.4), light: PanelsTheme.lift.opacity(0.4)))
+        Capsule().fill(Color(dark: .white.opacity(0.4), light: RegularStaffTheme.lift.opacity(0.4)))
             .frame(width: 4, height: start == nil ? 44 : 72)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: start == nil)
             .frame(width: 24).frame(maxHeight: .infinity)

@@ -9,6 +9,7 @@ const GUIDE = 'https://github.com/regularstaff/regular-staff/blob/main/docs/make
 export const claude_cloud_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('claude_cloud'),
   client: {
+    worker_only: true,
     label: "Claude's cloud",
     account_name: 'Claude',
     installed_by_person: {

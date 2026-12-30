@@ -187,8 +187,12 @@ struct UsageAccounts: Decodable, Sendable {
         let checking: Bool
         let failure: Failure?
 
-        /// While the program has several accounts, their names replace the login. Two accounts
-        /// with one login are one entry.
+        /// Two accounts with one login share one entry and one email.
+        func email(below label: String?) -> String? {
+            guard label != accountLabel else { return nil }
+            return AgentAccounts.email(accountLabel, under: accountNames ?? [])
+        }
+
         func shownLabel(_ accounts: AgentAccounts?) -> String? {
             guard accounts?.several(backendKey) == true, let accountNames, !accountNames.isEmpty else { return accountLabel }
             return SavedSchedule.list(accountNames)
@@ -229,7 +233,11 @@ extension TicketBackend.Account.Usage {
 }
 extension TicketBackend {
     /// Below the name of an account: why it cannot be chosen, or how much it has left.
-    func accountDetail(machine: String) -> String? { accountRefusal(machine: machine) ?? account?.cachedUsage?.leftText() }
+    func accountDetail(machine: String) -> String? {
+        if let reason = accountRefusal(machine: machine) { return reason }
+        let details = [signInEmail, account?.cachedUsage?.leftText()].compactMap { $0 }
+        return details.isEmpty ? nil : details.joined(separator: ", ")
+    }
 }
 
 extension APIClient {

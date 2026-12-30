@@ -19,7 +19,7 @@ struct StageReviewerSheet: View {
             Section {
                 CheckRow(label: ReviewWords.waiting(nil), selected: selected == nil, face: ReviewerAvatar.none) { choose(nil) }
                     .accessibilityIdentifier("decision.reviewer.none")
-                ForEach(ticket.holders(chosen: selected), id: \.self) { person in
+                ForEach(ticket.holders(chosen: selected, drivers: store.pickerDrivers), id: \.self) { person in
                     CheckRow(label: ticket.reviewerRole(person), selected: selected == person, face: .forReviewer(person)) { choose(person) }
                         .accessibilityIdentifier("decision.reviewer.\(person.kind)")
                 }
@@ -31,7 +31,7 @@ struct StageReviewerSheet: View {
         }
         .presentationDetents([.medium])
         .sheet(isPresented: $choosingAgent) {
-            if let start = ticket.holders(chosen: selected).last { ReviewerAgentSheet(ticket: ticket, start: start) { choose($0) } }
+            if let start = ticket.holders(chosen: selected, drivers: store.pickerDrivers).last { ReviewerAgentSheet(ticket: ticket, start: start) { choose($0) } }
         }
     }
 
@@ -65,7 +65,7 @@ struct ReviewMoveSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var choice: Principal { picked ?? ticket.manager }
-    private var people: [Principal] { ticket.holders(chosen: choice.agentRun == nil ? ticket.currentReviewer : choice) }
+    private var people: [Principal] { ticket.holders(chosen: choice.agentRun == nil ? ticket.currentReviewer : choice, drivers: store.pickerDrivers) }
     private var moves: Bool { choice != ticket.currentReviewer }
     private var name: String { choice.agentName ?? (choice.kind == "chief" ? RoleName.boss : "the Manager") }
     private var server: String { LocalStore.server(store.baseURL) }
@@ -83,13 +83,16 @@ struct ReviewMoveSheet: View {
         SheetForm(title: "Reviewer", confirmTitle: "Change", canConfirm: moves && !changed, action: action, confirm: submit) {
             if changed, action.error != DecisionScopeChange.changedMessage {
                 Section {
-                    Text(DecisionScopeChange.changedMessage).textSelection(.enabled).foregroundStyle(PanelsTheme.error)
+                    Text(DecisionScopeChange.changedMessage).textSelection(.enabled).foregroundStyle(RegularStaffTheme.error)
                         .accessibilityIdentifier("review-move.changed")
                 }
             }
             Section {
                 ReviewerChoice(people: people, choice: choice) { picked = $0 }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                if ticket.takesAgentReviewer && !people.contains(where: { $0.kind == "agent" }) {
+                    Button("Choose an agent…") { choosingAgent = true }
+                }
             }
             // The check after a lost answer looks for the same move, so it cannot change now.
             .disabled(action.unconfirmed)
@@ -98,9 +101,9 @@ struct ReviewMoveSheet: View {
                     Button { choosingAgent = true } label: {
                         HStack {
                             Text(name)
-                            if !run.effort.isEmpty { Text(run.effort.capitalized).foregroundStyle(PanelsTheme.muted) }
+                            if !run.effort.isEmpty { Text(run.effort.capitalized).foregroundStyle(RegularStaffTheme.muted) }
                             Spacer()
-                            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(PanelsTheme.faint)
+                            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(RegularStaffTheme.faint)
                         }.contentShape(Rectangle())
                     }
                     .foregroundStyle(.primary)
@@ -166,11 +169,11 @@ private struct ReviewerChoice: View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         layout { ForEach(people, id: \.kind) { part($0) } }
             .background {
-                RoundedRectangle(cornerRadius: Self.corner - 3).fill(PanelsTheme.Web.choiceFill).shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+                RoundedRectangle(cornerRadius: Self.corner - 3).fill(RegularStaffTheme.Web.choiceFill).shadow(color: .black.opacity(0.12), radius: 1, y: 1)
                     .matchedGeometryEffect(id: choice.kind, in: parts, isSource: false)
             }
             .padding(3)
-            .background(PanelsTheme.Item.well, in: RoundedRectangle(cornerRadius: Self.corner))
+            .background(RegularStaffTheme.Item.well, in: RoundedRectangle(cornerRadius: Self.corner))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Reviewer").accessibilityValue(label(choice))
             .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
@@ -185,13 +188,13 @@ private struct ReviewerChoice: View {
     private func part(_ person: Principal) -> some View {
         let chosen = person.kind == choice.kind
         return Button { pick(person) } label: {
-            HStack(spacing: PanelsTheme.Space.sm) {
+            HStack(spacing: RegularStaffTheme.Space.sm) {
                 if !size.isAccessibilitySize {
                     ReviewerFaceView(avatar: .forReviewer(person), size: StageHeaderFit.sheetFaceSize).opacity(chosen ? 1 : 0.6)
                 }
                 Text(label(person)).font(.subheadline).lineLimit(1)
             }
-            .foregroundStyle(chosen ? PanelsTheme.strong : PanelsTheme.muted)
+            .foregroundStyle(chosen ? RegularStaffTheme.strong : RegularStaffTheme.muted)
             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -207,7 +210,7 @@ private struct ReviewerChoice: View {
     private func pick(_ next: Principal) {
         guard next.kind != choice.kind else { return }
         Haptics.play(.selection)
-        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { choose(next) }
+        withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { choose(next) }
     }
 }
 
@@ -236,7 +239,7 @@ private struct ReviewerAgentSheet: View {
                     dismiss()
                 }
             }
-            .panelsScreen().modifier(ServerConnectionBannerInset())
+            .regularStaffScreen().modifier(ServerConnectionBannerInset())
             .navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, saved: saved.backend) { _ in saved })

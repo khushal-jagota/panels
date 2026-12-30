@@ -48,6 +48,11 @@ it("keeps the confirmation and sends one delete until the server says why it fai
   };
   for (const kind of ["plan_full", "payment", "lost"] as const) await pressTwice({ kind });
   expect(deletes()).toBe(0);
-  expect(await pressTwice({ kind: "work_not_pushed", kept: [], count: 1 })).toContain("Delete");
+  const words = await pressTwice({ kind: "work_not_pushed", kept: [], count: 1 });
+  expect(words).toContain("Delete");
+  // Loose files keep the computer too, and no push can save them.
+  expect(words).toContain("unsaved work");
+  const asked = request.mock.calls.map(([, init]) => String(init?.body)).find(body => body.includes("Push everything"));
+  expect(asked).toMatch(/artifacts\/.*Delete your own files/);
   expect(deletes()).toBe(1);
 });

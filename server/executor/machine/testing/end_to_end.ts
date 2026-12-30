@@ -431,6 +431,20 @@ const bindings: MachineHostBindings = {
   },
 };
 const service = await MachineHostService.open(configuration, bindings, options());
+const lease_attempts: { start_ms: number; accepted: boolean; contact_ms: number }[] = [];
+if (input.observe_leases) {
+  const lease_once = service.lease.lease_once.bind(service.lease);
+  service.lease.lease_once = async () => {
+    const start_ms = performance.now();
+    const result = await lease_once();
+    lease_attempts.push({
+      start_ms,
+      accepted: service.presence.leased(),
+      contact_ms: service.presence.contact_ms,
+    });
+    return result;
+  };
+}
 const download = service.transfer.download_command_file.bind(service.transfer);
 service.transfer.download_command_file = async (command_id, stored_file_id, target, signal) => {
   calls.downloads.push(stored_file_id);
@@ -470,6 +484,7 @@ async function state() {
   return {
     identity: service.identity,
     leased: service.presence.leased(),
+    ...(input.observe_leases && { lease_attempts }),
     admission_stopped: service.runner.admission_stopped,
     planned_update_replay: service.runner.planned_update_replay,
     claude: claude_cleanup?.state(),

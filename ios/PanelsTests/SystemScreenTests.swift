@@ -164,7 +164,7 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(other.rows(in: cards[1]).map(\.id), [], "Its page opens with no model")
         XCTAssertNil(other.picked(in: cards[1]))
 
-        let read = try XCTUnwrap(PanelsUpdateStatus.timestamp("2026-12-20T09:05:00.000Z"))
+        let read = try XCTUnwrap(RegularStaffUpdateStatus.timestamp("2026-12-20T09:05:00.000Z"))
         XCTAssertEqual(cards[0].modelNote(drivers: nil, now: read), "Slow. Showing the reading from \(AgeText.moment(read, now: read)).")
         XCTAssertNil(cards[1].modelNote(drivers: nil))
         XCTAssertEqual(cards.prefix(2).map { $0.menuTitle(drivers: nil) }, ["Claude", "Codex, not signed in"])

@@ -16,7 +16,12 @@ import { GitHubAtMachine } from './at_machine.ts';
 import type { GitHubAtMachineOptions } from './at_machine.ts';
 import { graphql_facts, judge } from '../logic/request.ts';
 import { GIT_TOOLS, tools_of } from '../logic/tools.ts';
-import { git_environment, git_settings, write_gh_settings } from './agent_settings.ts';
+import {
+  git_environment,
+  git_settings,
+  write_commit_author,
+  write_gh_settings,
+} from './agent_settings.ts';
 import {
   from_header,
   GITHUB_ANSWER_HEADER,
@@ -24,7 +29,7 @@ import {
   read_request,
   to_header,
 } from './contracts.ts';
-import type { RelayAnswer, RelayRequest } from './contracts.ts';
+import type { CommitAuthor, RelayAnswer, RelayRequest } from './contracts.ts';
 import { HomeGitHubRelay, reply_over_http } from './home.ts';
 import type { RelayHandler } from './home.ts';
 import { MachineGitHubRelay } from './machine.ts';
@@ -244,6 +249,42 @@ it('passes Git with the login of the home, stops what may not run, and gives a s
   const hosts = await readFile(join(folder, 'gh/hosts.yml'), 'utf8');
   expect(hosts).not.toContain('gho_dead');
   expect(hosts).toContain('other');
+  // On a cloud computer, the account goes before the name of the image, and the repository before both.
+  const from = async () => {
+    await git(
+      '-C',
+      'work',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '--amend',
+      '--reset-author',
+      '-m',
+      'one',
+    );
+    return (await git('-C', 'work', 'log', '-1', '--format=%an <%ae> %cn <%ce>')).text.trim();
+  };
+  const own_environment = environment;
+  const as = async (author: CommitAuthor | null) => {
+    const settings = await write_commit_author(
+      join(folder, 'author'),
+      author,
+      join(folder, 'home'),
+    );
+    environment = { ...own_environment, ...settings };
+    return await from();
+  };
+  const plain = 'Regular Staff <noreply@regular-staff.invalid>';
+  expect(await as(null)).toBe(`${plain} ${plain}`);
+  expect(await as({ name: 'mira', email: '7+mira@x.test' })).toBe(
+    'mira <7+mira@x.test> mira <7+mira@x.test>',
+  );
+  expect((await git('config', 'init.defaultBranch')).text.trim()).toBe('main');
+  await git('-C', 'work', 'config', 'user.name', 'sam');
+  await git('-C', 'work', 'config', 'user.email', 'sam@x.test');
+  expect(await from()).toBe('sam <sam@x.test> sam <sam@x.test>');
+  environment = own_environment;
+  await git('-C', 'work', 'reset', '-q', '--hard', 'origin/main');
 
   // The home stops in the middle. GitHub has the push, and the agent must not think that it failed.
   for (const place of ['before the answer', 'in the answer'] as const) {

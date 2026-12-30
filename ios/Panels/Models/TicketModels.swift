@@ -376,7 +376,10 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         var name: String { ModelName.format(id, label: resolvedDisplayName ?? displayName) }
     }
     let backendKey: String
-    struct Identity: Decodable, Sendable { let status: String }
+    struct Identity: Decodable, Sendable {
+        let status: String
+        var accountLabel: String? = nil
+    }
     let identity: Identity?
     let installed: Bool
     let availableModels: [Model]
@@ -436,6 +439,7 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
         let monochrome: Bool
     }
     var machineNamed: Bool? = nil
+    var workerOnly: Bool? = nil
     let driverKind: String
     let label: String
     /// Optional, so one driver without an icon does not cost the whole list.

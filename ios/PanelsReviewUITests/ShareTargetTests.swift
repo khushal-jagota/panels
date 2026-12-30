@@ -3,7 +3,7 @@ import XCTest
 final class ShareTargetTests: XCTestCase {
     @MainActor func testShareAPhotoAVideoAndALink() throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_SHARE_SERVER_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_SHARE_SERVER_URL"])
         let panels = XCUIApplication()
         panels.launchArguments = ["--conversation-stub", base]
         panels.launch()
@@ -40,7 +40,7 @@ final class ShareTargetTests: XCTestCase {
         if !share.waitForExistence(timeout: 3) { safari.buttons.matching(NSPredicate(format: "label == 'Tab Actions'")).firstMatch.tap() }
         XCTAssertTrue(share.waitForExistence(timeout: 10), safari.debugDescription)
         share.tap()
-        openPanels(in: safari)
+        openRegularStaff(in: safari)
         let link = safari.staticTexts.matching(NSPredicate(format: "label CONTAINS '127.0.0.1'")).firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 15), safari.debugDescription)
         capture(safari, "share-sheet-link-to-chief")
@@ -59,7 +59,7 @@ final class ShareTargetTests: XCTestCase {
         let share = photos.buttons["Share"]
         XCTAssertTrue(share.waitForExistence(timeout: 10), photos.debugDescription)
         share.tap()
-        openPanels(in: photos)
+        openRegularStaff(in: photos)
     }
 
     @MainActor private func type(_ text: String, in host: XCUIApplication) {
@@ -78,7 +78,7 @@ final class ShareTargetTests: XCTestCase {
     }
 
     /// The Regular Staff icon can sit past the first few apps in the share sheet.
-    @MainActor private func openPanels(in host: XCUIApplication) {
+    @MainActor private func openRegularStaff(in host: XCUIApplication) {
         let target = host.cells.matching(NSPredicate(format: "label == 'Regular Staff'")).firstMatch
         let row = host.collectionViews.firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), host.debugDescription)

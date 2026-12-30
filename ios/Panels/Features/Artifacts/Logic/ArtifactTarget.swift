@@ -92,7 +92,7 @@ enum ArtifactLink {
 
     static func isWeb(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
 
-    /// The app screen that a link to a Panels page names, such as `/#/workspace/<ticket>`.
+    /// The app screen that a link to a Regular Staff page names, such as `/#/workspace/<ticket>`.
     /// A link written `#/workspace/<ticket>` resolves against the artifact's own address,
     /// so only the fragment counts.
     static func screen(_ url: URL, baseURL: URL) -> NotificationDestination? {

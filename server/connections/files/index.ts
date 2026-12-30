@@ -84,19 +84,24 @@ export class ServiceFiles {
    * Makes a result ready for its agent. A link of the connector opens nowhere, so it becomes a link
    * of the home. A machine cannot carry a very large answer, so that becomes a file.
    */
-  async hand_over(owner: Owner, answer: ActionResult): Promise<ActionResult> {
+  async hand_over(
+    owner: Owner,
+    answer: ActionResult,
+    connectorLinks = true,
+  ): Promise<ActionResult> {
     if (answer.state !== 'done') return answer;
     let text = JSON.stringify(answer.result) ?? 'null';
-    for (const file_id of new Set(
-      [...text.matchAll(CONNECTOR_FILE_LINK)].map((link) => link[1]!),
-    )) {
-      const about = await readFile(this.stored(file_id) + '.meta.json', 'utf8').catch(() => null);
-      if (about === null) continue;
-      this.own(owner, file_id, String((JSON.parse(about) as { name: unknown }).name));
-      text = text.replace(CONNECTOR_FILE_LINK, (link, id: string) =>
-        id === file_id ? FILE_LINK + id : link,
-      );
-    }
+    if (connectorLinks)
+      for (const file_id of new Set(
+        [...text.matchAll(CONNECTOR_FILE_LINK)].map((link) => link[1]!),
+      )) {
+        const about = await readFile(this.stored(file_id) + '.meta.json', 'utf8').catch(() => null);
+        if (about === null) continue;
+        this.own(owner, file_id, String((JSON.parse(about) as { name: unknown }).name));
+        text = text.replace(CONNECTOR_FILE_LINK, (link, id: string) =>
+          id === file_id ? FILE_LINK + id : link,
+        );
+      }
     if (Buffer.byteLength(text) <= MAXIMUM_ANSWER_BYTES)
       return { state: 'done', result: JSON.parse(text) as unknown };
     // The action is done, so a fault here must not say that it failed.
@@ -117,7 +122,15 @@ export class ServiceFiles {
       };
     }
   }
-  private async save(owner: Owner, name: string, text: string) {
+  forget(file: string) {
+    if (!FILE_ID.test(file)) return;
+    this.runtime.database.write((tx) =>
+      tx.run('DELETE FROM connection_files WHERE file_id=?', [file]),
+    );
+    rmSync(this.stored(file), { force: true });
+    rmSync(this.stored(file) + '.meta.json', { force: true });
+  }
+  async save(owner: Owner, name: string, text: string | Buffer) {
     const path = await this.waiting_path();
     try {
       await writeFile(path, text, { mode: 0o600 });

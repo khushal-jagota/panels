@@ -1,7 +1,7 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { fetchJson, PlannerFetchError } from "../api";
 import { mutateJsonAndWaitForScreen } from "../mutate";
-import { replaceAddress } from "../phone/phoneHistory";
+import { replaceAddress } from "../pageMove/phoneHistory";
 import { parseWorkspaceAddress, workspaceAddress } from "../workspaceAddress";
 
 /** Managers that left the screen at the press, until the sidebar's own data shows them archived. */

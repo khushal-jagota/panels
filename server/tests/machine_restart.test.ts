@@ -25,6 +25,12 @@ import {
 } from '../executor/machine/testing/native_server.ts';
 import { executor_link_socket_path } from '../core/http/executor_link.ts';
 import { credential_path, write_credential } from '../executor/credential_file.ts';
+import type { PresenceRecord } from '../executor/contracts.ts';
+import {
+  LEASE_CONTINUITY_SECONDS,
+  LEASE_INTERVAL_SECONDS,
+  RECONNECT_WINDOW_SECONDS,
+} from '../executor/machine/configuration.ts';
 import type { JsonObject, ItemBatch, ItemBatchReply } from '../executor/wire.generated.ts';
 
 async function until<T>(read: () => Promise<T>, accepts: (value: T) => boolean): Promise<T> {
@@ -46,6 +52,7 @@ test.each(['socket', 'https'] as const)(
     const root = await mkdtemp(join(tmpdir(), 'restart-'));
     const owner = new ChildProcesses();
     const database = join(root, 'home.db');
+    const home_leases: PresenceRecord[] = [];
     let target = '';
     let drop_next_write_reply = false;
     let lost_replies = 0;
@@ -97,6 +104,8 @@ test.each(['socket', 'https'] as const)(
               headers: { ...incoming.headers, 'tailscale-user-login': 'restart@example.invalid' },
             },
             (response) => {
+              if (incoming.url === '/api/executor/lease' && response.statusCode === 200)
+                home_leases.push(server!.endpoint.presence.record()!);
               if (drop) {
                 expect(response.statusCode).toBe(200);
                 const chunks: Buffer[] = [];
@@ -188,6 +197,7 @@ test.each(['socket', 'https'] as const)(
           fixture_database_path: database,
           root: state_root,
           revision: 'restart-proof',
+          observe_leases: transport === 'https',
           catalog_model: NATIVE_CODEX_MODEL,
           environment,
         }),
@@ -257,6 +267,8 @@ test.each(['socket', 'https'] as const)(
       server = undefined;
       target = '';
       const stopped_at = performance.now();
+      const previous_lease = home_leases.at(-1);
+      const resumed_index = home_leases.length;
       let read_finished = false,
         write_finished = false;
       const read = command('ipc', {
@@ -266,6 +278,9 @@ test.each(['socket', 'https'] as const)(
         read_finished = true;
         return value;
       });
+      void read.catch(() => {});
+      // Queue at 10 s so the retry at 41 s can reach the home before backoff adds another 32 s.
+      if (transport === 'https') await pause(10_000);
       const write = command('ipc', {
         kind: 'write',
         payload: {
@@ -280,7 +295,6 @@ test.each(['socket', 'https'] as const)(
         write_finished = true;
         return value;
       });
-      void read.catch(() => {});
       void write.catch(() => {});
       await command('emit', { kind: 'tool', native_id: 'offline-tool' });
       await command('emit', {
@@ -289,10 +303,15 @@ test.each(['socket', 'https'] as const)(
         detail: 'offline progress',
       });
       await command('emit', { kind: 'completed', text: 'plain answer' });
-      // Exercise a gap longer than the lease continuity window on one transport.
-      // On the local socket, observe the first failed replay attempt before reopening.
-      if (transport === 'https') await pause(35_000);
-      else await vi.waitFor(() => expect(peer_error).toContain('Outbox delivery failed'));
+      let failed_deliveries = 0;
+      if (transport === 'https') {
+        expect(LEASE_CONTINUITY_SECONDS).toBe(25);
+        expect(RECONNECT_WINDOW_SECONDS).toBe(30);
+        expect(LEASE_INTERVAL_SECONDS).toBe(10);
+        await pause(Math.max(0, stopped_at + 32_000 - performance.now()));
+        failed_deliveries = peer_error.match(/Outbox delivery failed/g)?.length ?? 0;
+        expect(failed_deliveries).toBeGreaterThanOrEqual(2);
+      } else await vi.waitFor(() => expect(peer_error).toContain('Outbox delivery failed'));
       // Risk: a service action that waits like another write runs again after a broken link.
       const service_call = (account = 'nobody') =>
         command('ipc', {
@@ -339,6 +358,42 @@ test.each(['socket', 'https'] as const)(
       server = await start_native_server(credential);
       target = server.address;
       const [read_result, write_result] = await Promise.all([read, write]);
+      if (transport === 'https') {
+        // Delivery and lease recovery run independently. Observe the first renewed lease on each side.
+        const attempts = (state: JsonObject) =>
+          state.lease_attempts as {
+            start_ms: number;
+            accepted: boolean;
+            contact_ms: number;
+          }[];
+        const offline_count = attempts(offline).length;
+        const history = await until(
+          async () => attempts(await command('state')),
+          (rows) => rows.slice(offline_count).some((row) => row.accepted),
+        );
+        const index = history.findIndex((row, i) => i >= offline_count && row.accepted);
+        const failed = history[index - 1]!;
+        const resumed = history[index]!;
+        expect(failed.accepted).toBe(false);
+        const failures = history.slice(0, index).filter((row) => !row.accepted);
+        expect(
+          failures.some((row, i) => i > 0 && row.start_ms - failures[i - 1]!.start_ms < 1000),
+        ).toBe(true);
+        const retry_ms = resumed.start_ms - failed.start_ms;
+        expect(retry_ms).toBeGreaterThanOrEqual(LEASE_INTERVAL_SECONDS * 1000 - 100);
+        expect(resumed.contact_ms).toBe(failed.contact_ms);
+        const first = home_leases[resumed_index]!;
+        expect(first.executor_incarnation).toBe(previous_lease!.executor_incarnation);
+        expect(first.last_lease_at_ms! - previous_lease!.last_lease_at_ms!).toBeGreaterThan(
+          LEASE_CONTINUITY_SECONDS * 1000,
+        );
+        expect(first.continuous_since_ms).toBe(first.last_lease_at_ms);
+        console.log({
+          retry_ms,
+          failed_deliveries,
+          failed_leases: failures.length,
+        });
+      }
       expect(read_result.error).toBeNull();
       expect((read_result.result as JsonObject).id).toBe(turn.ticket_id);
       expect(write_result.error).toBeNull();

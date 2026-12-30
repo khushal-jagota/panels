@@ -472,9 +472,33 @@ test('initial checks require success for no update and confirmation for a recove
   await run.loadOffer();
   assert.match(run.view().detail, /reach.*server/i);
 
-  server = null;
-  await run.loadOffer();
-  assert.equal(run.view().phase, 'unavailable');
+  // The signature tests use temporary keys. Check the real shipping file here.
+  const Module = require('node:module');
+  const load = Module._load;
+  const path = join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/linux_package.js');
+  let feedChecks = 0;
+  try {
+    Module._load = function(request, parent, ...args) {
+      if (parent?.filename === path) {
+        if (request === './linux_public_keys.json') return require('./linux_public_keys.json');
+        if (request === './feed') return { updateFeed() { feedChecks++; throw Error('Unexpected feed request'); } };
+        if (request === 'electron') return {};
+      }
+      return load.call(this, request, parent, ...args);
+    };
+    const source = require(path).linuxPackage().source();
+    checkMac = async () => (await source.latest()) !== null;
+    server = null;
+    await run.loadOffer();
+    assert.equal(run.view().phase, 'unavailable');
+    assert.equal(feedChecks, 0);
+    await assert.rejects(source.prepare(), /no verified update/);
+  } finally {
+    Module._load = load;
+    delete require.cache[path];
+    delete require.cache[join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'updates/linux_versions.js')];
+  }
+  checkMac = async () => false;
   server = { status: async () => ({ state: 'up_to_date', available: null }) };
   await run.loadOffer();
   assert.equal(run.view().phase, 'unavailable');

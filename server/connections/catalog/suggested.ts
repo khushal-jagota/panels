@@ -1,11 +1,14 @@
 import type { ServiceCatalog } from '../../shared/connections.ts';
 
 export const SUGGESTED =
-  'googlecalendar slack googledrive stripe resend airtable sentry hubspot asana mailchimp shopify typeform xero dropbox discord zoom'.split(
+  'whatsapp_personal googlecalendar slack googledrive stripe resend airtable sentry hubspot asana mailchimp shopify typeform xero dropbox discord zoom'.split(
     ' ',
   );
 export const GROUPS: ServiceCatalog['groups'] = [
-  { name: 'Communication', first: ['gmail', 'slack', 'discord', 'resend', 'zoom', 'outlook'] },
+  {
+    name: 'Communication',
+    first: ['whatsapp_personal', 'gmail', 'slack', 'discord', 'resend', 'zoom', 'outlook'],
+  },
   {
     name: 'Productivity',
     first: ['googlecalendar', 'notion', 'googledrive', 'airtable', 'asana', 'dropbox'],

@@ -85,3 +85,12 @@ test('the app page gets the microphone and Copy, and an artifact gets only Copy 
   for (const url of ['https://example.com/', 'about:srcdoc', undefined])
     assert.equal(pageMayUse({ ...app, url, permission: 'fullscreen' }), false);
 });
+
+test('a zoomed preview rounds inward and cannot include a neighboring surface', () => {
+  const { previewBounds } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'capture_bounds.js'));
+  const size = { x: 200, y: 120, width: 1000, height: 800 };
+  const rect = { x: 1.5, y: 31, width: 600, height: 490 };
+  assert.deepEqual(previewBounds(rect, 1.25, size), { x: 2, y: 39, width: 749, height: 612 });
+  for (const change of [{ width: 1000 }, { height: 0 }, { x: -10 }, { y: NaN }, { width: Infinity }])
+    assert.throws(() => previewBounds({ ...rect, ...change }, 1.25, size));
+});

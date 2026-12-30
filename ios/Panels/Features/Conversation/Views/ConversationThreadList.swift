@@ -33,19 +33,26 @@ import WebKit
     var visible: CGRect? { didSet { if let visible { watchers.values.forEach { $0(visible) } } } }
     /// The live pages of the row. A cell off screen gets no update from SwiftUI, and its pages must stop.
     @ObservationIgnored var watchers: [String: (CGRect) -> Void] = [:]
-    @ObservationIgnored private var strips: [ObjectIdentifier: (top: CGFloat, placed: CGFloat, next: CGFloat)] = [:]
+    @ObservationIgnored private(set) var resizingPage = false
+    @ObservationIgnored private var sizes: [ObjectIdentifier: (edge: CGFloat, placed: CGFloat, next: CGFloat)] = [:]
 
-    /// A picture that gets its size changes the height of its strip. The strip says so before the
-    /// list measures the row.
-    func strip(_ set: PictureSet, takes height: CGFloat) { strips[ObjectIdentifier(set), default: (.infinity, height, height)].next = height }
-    func strip(_ set: PictureSet, startsAt top: CGFloat) { strips[ObjectIdentifier(set)]?.top = top }
+    /// Pictures and HTML report their height before the list measures the row.
+    func size(_ item: AnyObject, takes height: CGFloat) { sizes[ObjectIdentifier(item), default: (.infinity, height, height)].next = height }
+    func size(_ item: AnyObject, anchorAt edge: CGFloat) { sizes[ObjectIdentifier(item)]?.edge = edge }
 
-    /// How much the strips that start above this place grew since the list last measured the row.
-    func takePictureGrowth(above place: CGFloat) -> CGFloat {
+    func page(_ frame: SealedFrame, takes height: CGFloat) {
+        if let old = sizes[ObjectIdentifier(frame)], old.next != height {
+            resizingPage = true
+        }
+        size(frame, takes: height)
+    }
+
+    func takeGrowth(above place: CGFloat) -> CGFloat {
+        resizingPage = false
         var growth: CGFloat = 0
-        for (id, strip) in strips where strip.next != strip.placed {
-            if strip.top < place { growth += strip.next - strip.placed }
-            strips[id]?.placed = strip.next
+        for (id, size) in sizes where size.next != size.placed {
+            if size.edge < place { growth += size.next - size.placed }
+            sizes[id]?.placed = size.next
         }
         return growth
     }
@@ -180,7 +187,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             // A layout pass that waits runs before the data source takes the new rows, and must
             // not place rows that the list does not have yet.
             layout.ids = { [weak self] in self?.dataSource.snapshot().itemIdentifiers ?? [] }
-            layout.pictureGrowth = { [weak self] id, place in self?.viewports[id]?.takePictureGrowth(above: place) ?? 0 }
+            view.resizingPage = { [weak self] in self?.viewports.values.contains { $0.resizingPage } == true }
+            layout.inlineGrowth = { [weak self] id, place in self?.viewports[id]?.takeGrowth(above: place) ?? 0 }
             layout.followsBottom = { [weak self] in
                 guard let self, placeBeforeField == nil else { return false }
                 return scroll?.policy.shouldFollowContent ?? true
@@ -340,9 +348,9 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             owns += 1
             defer { owns -= 1 }
             if animated && structural && !history && view.window != nil && layout.followsBottom() {
-                arrivalEnds = CACurrentMediaTime() + PanelsTiming.move.duration
+                arrivalEnds = CACurrentMediaTime() + RegularStaffTiming.move.duration
                 var covers: [(UICollectionViewCell, UIView)] = []
-                UIView.animate(withDuration: PanelsTiming.move.duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                UIView.animate(withDuration: RegularStaffTiming.move.duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
                     self.dataSource.apply(snapshot, animatingDifferences: true)
                     place()
                     covers = self.uncover(inserted)
@@ -507,7 +515,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         private var returnProgress: Double = 0
 
         @objc private func stepReturn(_ link: CADisplayLink) {
-            let progress = PanelsTiming.move.progress(at: link.targetTimestamp - returnStarted)
+            let progress = RegularStaffTiming.move.progress(at: link.targetTimestamp - returnStarted)
             let left = layout.offset(for: .bottom) - view.contentOffset.y
             guard progress < 1, scroll?.policy.returningToLatest == true else {
                 stopReturn()
@@ -648,6 +656,7 @@ private extension UIView {
 }
 
 final class ConversationThreadCollectionView: UICollectionView {
+    var resizingPage: () -> Bool = { false }
     var boundsChanged: () -> Void = {}
     var laidOut: () -> Void = {}
     private var visibleHeight: CGFloat = 0
@@ -663,7 +672,12 @@ final class ConversationThreadCollectionView: UICollectionView {
             visibleHeight = height
             if previous > 0 { boundsChanged() }
         }
-        super.layoutSubviews()
+        // UIKit animates a self-sizing row even when SwiftUI skips the animation.
+        if UIAccessibility.isReduceMotionEnabled, resizingPage() {
+            UIView.performWithoutAnimation { super.layoutSubviews() }
+        } else {
+            super.layoutSubviews()
+        }
         laidOut()
     }
 }
@@ -706,8 +720,8 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     var appearsAtOnce: (String) -> Bool = { _ in false }
     var holdsPlace: (String) -> Bool = { _ in true }
     var gap: (String) -> CGFloat = { _ in 0 }
-    /// How much the pictures of a row that start above a place in it grew since the last measure.
-    var pictureGrowth: (String, CGFloat) -> CGFloat = { _, _ in 0 }
+    /// The change in height above the reader within a single row.
+    var inlineGrowth: (String, CGFloat) -> CGFloat = { _, _ in 0 }
     var held: (() -> Bool)?
     private var isHeld: Bool { held?() ?? collectionView?.isTracking ?? false }
     private(set) var heights: [String: CGFloat] = [:]
@@ -798,8 +812,8 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
         let id = order[preferred.indexPath.item]
         var anchor = pending ?? currentAnchor(resizing: [id])
         let before = view.contentOffset.y
-        // Pictures that start above the visible top grow upward, so the words under them stay.
-        let growth = pictureGrowth(id, visibleTop - (frame(of: id)?.minY ?? 0))
+        // Keep the text below an offscreen page or picture in the same row still.
+        let growth = inlineGrowth(id, visibleTop - (frame(of: id)?.minY ?? 0))
         if pending == nil, case .row(id, let top) = anchor { anchor = .row(id, top - growth) }
         heights[id] = preferred.frame.height
         build()
@@ -810,7 +824,7 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     // MARK: The anchor
 
     /// A row that the reader scrolls into view from above grows upward, off screen. A row already
-    /// on screen that grows across the visible top keeps its own top, unless its pictures grow.
+    /// on screen that grows across the visible top keeps its own top, unless content above the reader changes size.
     func currentAnchor(keeping: Set<String>? = nil, resizing: Set<String> = []) -> Anchor {
         if followsBottom() { return .bottom }
         let top = visibleTop

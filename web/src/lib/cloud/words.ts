@@ -1,6 +1,7 @@
 import type { CloudComputerRow, CloudProblem, CloudView } from "../../../../server/shared/cloud";
 import type { KeptWorkView } from "../../../../server/machines/contracts";
 import type { DriverPresentation } from "../drivers/contracts";
+import type { MachineStatus } from "../ticketMachines";
 import type { AgentSignIn } from "./setupSteps";
 import { backendLabel, driverFor } from "../drivers/presentation";
 
@@ -41,6 +42,23 @@ export function cloudStatusLine(cloud: CloudView | null | undefined): CloudStatu
   }
 }
 
+/** The health of the machine arrives in a read of its own, which can be older than the cloud view. */
+export function healthIsBehind(cloud: CloudView | null | undefined, health: Pick<MachineStatus, "presence" | "last_contact_at_ms"> | undefined): boolean {
+  if (cloud?.state !== "working" || health?.presence === "present") return false;
+  // These two can also be newer than the view, and then the page must say so.
+  return (health?.presence !== "not_heard_from" && health?.presence !== "refused") || (health.last_contact_at_ms ?? 0) < cloud.since_ms;
+}
+/** Goes on with "Starting" or "Waking" until the health of the same machine is as new as the cloud view. */
+export function cloudLineReader(): (machineId: string | undefined, cloud: CloudView | null | undefined, behind: boolean) => CloudStatusLine | null {
+  let running: { machineId: string | undefined; line: CloudStatusLine } | null = null;
+  return (machineId, cloud, behind) => {
+    if (behind) return running?.machineId === machineId ? running!.line : null;
+    const line = cloudStatusLine(cloud);
+    running = line?.since_ms == null ? null : { machineId, line };
+    return line;
+  };
+}
+
 /** Who has the computer, as a person calls it in a sentence. */
 export type CloudOwnerKind = "ticket" | "manager";
 /** A step that only opens a page. */
@@ -72,7 +90,7 @@ export function cloudProblemWords(problem: CloudProblem, owner: CloudOwnerKind, 
       steps: [{ step: "start_new", label: "Start on a new computer", variant: "primary" }] };
     case "setup_failed": return { tone: "red", line: `This ${noun} couldn’t start.`, body: problem.reason, work: null,
       steps: [...(isDone ? [DELETE_WITH_WORK] : []), { step: "try_again", label: "Restart and retry", variant: "secondary" }] };
-    case "work_not_pushed": return { tone: "neutral", line: "The cloud computer stays. It holds work that is not pushed.", body: "This work is only there:", work: problem,
+    case "work_not_pushed": return { tone: "neutral", line: "The cloud computer stays. It holds unsaved work.", body: "This work is only there:", work: problem,
       steps: [DELETE_WITH_WORK, { step: "ask_to_push", label: `Ask the ${owner === "ticket" ? "Worker" : "Manager"} to push it`, variant: "primary" }] };
   }
 }
@@ -83,7 +101,7 @@ export function cloudComputerState({ state, problem }: Pick<CloudComputerRow, "s
     case "starting": return "Starting";
     case "working": return "Working";
     case "waking": return "Waking";
-    case "asleep": return problem?.kind === "work_not_pushed" ? "Asleep, holds work that is not pushed" : waitsForReview ? "Asleep, waits for your review" : "Asleep";
+    case "asleep": return problem?.kind === "work_not_pushed" ? "Asleep, holds unsaved work" : waitsForReview ? "Asleep, waits for your review" : "Asleep";
     default: return cloudStatusLine({ state, since_ms: 0, problem })?.words ?? "Stopped";
   }
 }

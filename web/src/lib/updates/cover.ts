@@ -1,4 +1,5 @@
 import { updateApp } from "../../desktop/computer";
+import { replaceWindowURL } from "../pageMove/visit";
 import { onDeviceClock } from "../serverClock";
 import type { ConnectionStatus } from "../../lib/liveSocket";
 import type { ServerUpdateStep } from "../../../../server/environments/updates/view_contracts";
@@ -67,7 +68,7 @@ export function takeDesktopUpdateDone(now: number): void {
   const version = url.searchParams.get("updated");
   if (version === null) return;
   url.searchParams.delete("updated");
-  history.replaceState(history.state, "", url);
+  replaceWindowURL(url);
   const words = updateWords(undefined);
   const view: UpdateCoverView = { phase: "done", desktopDone: true, ...words.done!, detail: version ? `Version ${version}` : null };
   saveUpdateSession({ ...readUpdateSession(), progress: { deadlineAt: null, view, doneAt: now } });

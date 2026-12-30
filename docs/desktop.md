@@ -180,6 +180,16 @@ When the person changes to a different server, no draft, message or decision for
 
 ## Mac behavior
 
+### Show a Worker
+
+Bridge 9 adds optional Preview capture and the capture shortcut. Older shells can still use the screens. In Regular Staff, the Add menu and Option + Shift + S take the visible Preview with Electron. The preload requires a trusted press or a native shortcut. The main process checks the focused window, frame and rectangle. This path needs no Screen Recording permission.
+
+Outside Regular Staff, Option + Shift + S uses the front window on macOS. The first use can prompt for Screen Recording. In the Regular Staff menu, turn off **Use ⌥⇧S in Other Apps** to return the shortcut to Google Sheets or another app. A shortcut already taken by another app leaves the switch off.
+
+The packaged helper reads the front process and the first visible layer-zero window for that process. Electron lists window thumbnails. Only the matching window ID can enter the panel. If the front window changes during capture, the app discards the result. A separate local page at `panels://capture/` has only two calls, for the selection source and the send. It cannot change the server. Closing or navigating the main window closes the panel. The panel sends only on request, to a Worker and conversation still present in the same home. An uncertain result tells the User to check the conversation before sending again.
+
+### App and installation
+
 The app uses the same Regular Staff app icon as the iPhone and the web. `scripts/app-icons/make_app_icons.py` makes every icon file from one master picture in that folder. For the Mac it compiles the square picture as an Icon Composer file with Apple's actool, so macOS 26 and later cut the rounded shape themselves at every size. An icon that came only as a pre-shaped icns got a grey plate at 16 and 32 px. The compiled catalog also holds flat images for earlier macOS, and actool writes a fallback icns. The signed bundle supplies the icon and the Regular Staff name to macOS.
 
 The release publishes identical copies as `Regular-Staff.dmg` and `Panels-mac-arm64.dmg`. The signed, notarized DMG offers `Regular Staff.app` for the usual drag to Applications. An app outside Applications offers to move there before normal startup. The desktop app is separate from the machine launcher, Panels TypeScript.app.
@@ -188,7 +198,7 @@ The signed app and its Electron helpers include the Audio Input entitlement. Wit
 
 The app has the standard Mac menus. The window opens where it was last left, at the same size. The app stays open after its window closes. A Dock click or a second launch brings the window back.
 
-The window is never narrower than 900px, so the phone layout never appears in it. It shows the same [Stage](design.md#the-stage) as a browser. On macOS, the window uses a custom top row. macOS draws the traffic lights in the sidebar's top card (`trafficLightPosition` in `src/main.ts`). The sidebar button moves right to make room for them. A single strip across the top of the workspace is the window's only drag area. It covers the page's top line, and controls opt out with `no-drag`. The sidebar button also answers ⌃⌘S; its choice is not kept across a restart. The preload marks the page `data-desktop-window`, and marks whether the window is inactive or in full screen; in full screen macOS hides the lights, and the sidebar button returns to the card's left edge. Other systems keep their own title bar, and the preload does not mark the page there.
+The window is never narrower than 900px, so the phone layout never appears in it. It shows the same [Stage](design.md#the-stage) as a browser. On macOS, the window uses a custom top row. macOS draws the traffic lights in the sidebar's top card (`trafficLightPosition` in `src/main.ts`). The sidebar button moves right to make room for them. A single strip across the top of the workspace is the window's only drag area. It covers the page's top line, and controls opt out with `no-drag`. The sidebar button also answers ⌘B; its choice is not kept across a restart. The preload marks the page `data-desktop-window`, and marks whether the window is inactive or in full screen; in full screen macOS hides the lights, and the sidebar button returns to the card's left edge. Other systems keep their own title bar, and the preload does not mark the page there.
 
 ## The page swipe
 
@@ -196,15 +206,17 @@ Two fingers on the trackpad go back and forward through the visited pages, as in
 
 The page slides off under the fingers, and the other page moves beneath it more slowly. The page beneath is a still copy. The app copies each page as the reader leaves it, only the part on screen, and keeps the last ten. The same copies serve [every other way back](design.md), in a browser too. After the lift, the live page loads behind the copy and then takes its place. It opens where the reader left it, and an open conversation opens at the same line. A slow page goes to its place when it has drawn. If the reader scrolls first, it stays where they are. Nothing counts as read while a copy covers the page. A press works if the live page already has the same control at that place, and the copy then leaves. Any other press is ignored. A page past half of the way changes at the lift, and so does a quick flick. Any other lift brings the page back. With no page to go to, the page gives a little and returns.
 
+When the page starts or stops moving, live HTML measures its place in the viewer again. Its size can stay the same while its position changes. The same frame keeps the answers.
+
 Some pages have no copy: a Review card that was finished on its own page, a page with a file open, a page that shows or takes a secret, and every page after a reload. `web/src/lib/privatePlaces.ts` lists where secrets are. There the page moves a little and fades into the next one.
 
 A swipe is only a swipe when nothing else wants it. A wide table, code or chart scrolls first, and a new swipe from its end changes the page. An open file uses the viewer's Back and Forward, and the swipe closes the file from its first page. A file that handles the swipe itself keeps it. An app preview or a page of another site does not pass swipes to the app. Nothing happens while any menu, sheet or dialog is open, or with a mouse wheel that moves in steps. A tooltip does not stop a swipe. A mouse that scrolls smoothly sideways looks like a trackpad to the page, so it can swipe.
 
-The native side does two small jobs over the bridge. It reads the macOS setting "Swipe between pages", and with that setting off there is no swipe. It also tells the page when a scroll ends, because a page cannot see resting fingers lift. A browser has no bridge, so the website has no swipe. `web/src/lib/pageSwipe/` holds the code. [Review](review.md#how-it-moves) moves its cards in the same way, on the web too.
+The native side does two small jobs over the bridge. It reads the macOS setting "Swipe between pages", and with that setting off there is no swipe. It also tells the page when a scroll ends, because a page cannot see resting fingers lift. A browser has no bridge, so the website has no swipe. `web/src/lib/pageMove/` handles navigation. `web/src/lib/pageSwipe/` holds the gesture and copy helpers. [Review](review.md#how-it-moves) moves its cards in the same way, on the web too.
 
 ## Links and the artifact viewer
 
-On wide screens, files and [published app previews](previews.md) open in the right pane on the web and desktop. The sidebar stays as the reader left it. The viewer takes the top row. Back and Forward move through the viewer. Refresh reloads the original page. Close or Escape returns to the page underneath. An HTML page shows from its first words or picture on, and the rest fills in below. The viewer fades in while the page loads.
+On wide screens, files and [published app previews](previews.md) open in the right pane on the web and desktop. The sidebar stays as the reader left it. The viewer takes the top row. Back and Forward move through the viewer. Refresh reloads the original page. Close or Escape returns to the page underneath. An HTML page shows from its first words or picture on, and the rest fills in below. The viewer fades in while the page loads. The page controller starts the file effect only when the page itself stays still. A swipe already moves the file.
 
 The conversation, reply or proposal controls stay below the viewer. Hide the sidebar to fill the window below the toolbar. Show it again to return to the same page and draft. The desktop app keeps previews at the connected server's address, separate from the desktop bridge. The viewer uses that server's page to follow the preview's history and keys.
 

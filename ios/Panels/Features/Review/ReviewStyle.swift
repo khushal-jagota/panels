@@ -15,12 +15,12 @@ struct ReviewButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .panelsScaledFont(size: 14.5, weight: .semibold)
+            .regularStaffScaledFont(size: 14.5, weight: .semibold)
             .lineLimit(1).minimumScaleFactor(0.8)
-            .padding(.horizontal, PanelsTheme.Space.md)
+            .padding(.horizontal, RegularStaffTheme.Space.md)
             .frame(maxWidth: .infinity, minHeight: ReviewStyle.actionHeight)
-            .foregroundStyle(primary ? PanelsTheme.ink : PanelsTheme.Web.strong)
-            .background(primary ? PanelsTheme.accent : PanelsTheme.Web.button, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
+            .foregroundStyle(primary ? RegularStaffTheme.ink : RegularStaffTheme.Web.strong)
+            .background(primary ? RegularStaffTheme.accent : RegularStaffTheme.Web.button, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(isEnabled ? 1 : 0.38)
             .onChange(of: configuration.isPressed) { _, isPressed in pressed(isPressed) }
@@ -80,7 +80,7 @@ struct ReviewDock<Content: View>: View {
             VStack(spacing: 10) { content }
                 .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 12)
                 .frame(maxWidth: .infinity)
-                .background(PanelsTheme.Web.surface.ignoresSafeArea(.container, edges: .bottom))
+                .background(RegularStaffTheme.Web.surface.ignoresSafeArea(.container, edges: .bottom))
         }
     }
 }
@@ -90,8 +90,8 @@ struct ReviewButtonRow<Content: View>: View {
     @ViewBuilder let content: Content
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        if typeSize.isAccessibilitySize { VStack(spacing: PanelsTheme.Space.sm) { content } }
-        else { HStack(spacing: PanelsTheme.Space.sm) { content } }
+        if typeSize.isAccessibilitySize { VStack(spacing: RegularStaffTheme.Space.sm) { content } }
+        else { HStack(spacing: RegularStaffTheme.Space.sm) { content } }
     }
 }
 
@@ -128,10 +128,10 @@ struct ReviewDecisionRow<Buttons: View>: View {
             ReviewButtonRow { buttons }
                 .opacity(ended == nil ? 1 : 0).allowsHitTesting(ended == nil).accessibilityHidden(ended != nil)
             if let ended {
-                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: PanelsTheme.Space.sm))
-                    : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.md))
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: RegularStaffTheme.Space.sm))
+                    : AnyLayout(HStackLayout(spacing: RegularStaffTheme.Space.md))
                 layout {
-                    Text(ended.line ?? "").panelsScaledFont(size: 14).foregroundStyle(PanelsTheme.Web.secondary)
+                    Text(ended.line ?? "").regularStaffScaledFont(size: 14).foregroundStyle(RegularStaffTheme.Web.secondary)
                         .lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("review.ended")
@@ -152,14 +152,14 @@ struct ReviewInlineNote: View {
     var text: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).textSelection(.enabled).panelsScaledFont(size: 13, weight: .semibold)
-            if let text { InlineProse(text).textSelection(.enabled).panelsScaledFont(size: 13).fixedSize(horizontal: false, vertical: true) }
+            Text(title).textSelection(.enabled).regularStaffScaledFont(size: 13, weight: .semibold)
+            if let text { InlineProse(text).textSelection(.enabled).regularStaffScaledFont(size: 13).fixedSize(horizontal: false, vertical: true) }
         }
-        .foregroundStyle(tone == .refused ? PanelsTheme.Web.errorText : PanelsTheme.accentText)
+        .foregroundStyle(tone == .refused ? RegularStaffTheme.Web.errorText : RegularStaffTheme.accentText)
         .padding(.horizontal, 13).padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tone == .refused ? PanelsTheme.Web.errorSurface : PanelsTheme.accentSurface, in: RoundedRectangle(cornerRadius: 11))
-        .overlay(RoundedRectangle(cornerRadius: 11).stroke(tone == .refused ? PanelsTheme.Web.error.opacity(0.28) : PanelsTheme.accent.opacity(0.22), lineWidth: 1))
+        .background(tone == .refused ? RegularStaffTheme.Web.errorSurface : RegularStaffTheme.accentSurface, in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(tone == .refused ? RegularStaffTheme.Web.error.opacity(0.28) : RegularStaffTheme.accent.opacity(0.22), lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(tone == .refused ? "review.refusal" : "review.notice")
     }
@@ -218,10 +218,10 @@ struct StageHeader<Mark: View, Key: View>: View {
     private var name: some View {
         HStack(spacing: 10) {
             mark
-            Text(InlineMarkdown.label(label)).panelsScaledFont(size: PanelsTheme.Web.bodySize, weight: current ? .semibold : .regular)
+            Text(InlineMarkdown.label(label)).regularStaffScaledFont(size: RegularStaffTheme.Web.bodySize, weight: current ? .semibold : .regular)
             Spacer(minLength: 0)
         }
-        .foregroundStyle(current ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
+        .foregroundStyle(current ? RegularStaffTheme.Web.strong : RegularStaffTheme.Web.secondary)
         .multilineTextAlignment(.leading).padding(.horizontal, 12).padding(.vertical, 6)
         .frame(minHeight: 44)
     }
@@ -255,7 +255,7 @@ struct ReviewerKey: View {
                     ReviewerFaceView(avatar: avatar, size: StageHeaderFit.buttonFaceSize, showDashForNone: false)
                 }
             }
-            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
+            .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize)
             .padding(.horizontal, 12).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -298,7 +298,7 @@ struct CommandRunLine: View {
                 InlineProse("Proposed by the command. [Run record](\(run.recordPath(ticketID: ticketID)))")
                 if run.checkoutChanged { Text("Checkout changed during the run") }
             }
-            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
+            .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.tertiary)
             .accessibilityIdentifier("proposal.commandRun")
         }
     }
@@ -325,7 +325,7 @@ struct DecisionNoteInSight: ViewModifier {
 
     private func show(_ proxy: ScrollViewProxy) {
         guard focused else { return }
-        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { proxy.scrollTo(Self.target) }
+        withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { proxy.scrollTo(Self.target) }
     }
 }
 
@@ -400,7 +400,7 @@ struct DecisionNoteActions: View {
                         AttachmentMenu(model: attachments, picking: $picking) {
                             Image(systemName: "plus").font(.system(size: 16, weight: .medium)).frame(width: 40, height: 40).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.secondary)
+                        .buttonStyle(.plain).foregroundStyle(RegularStaffTheme.Web.secondary)
                         .disabled(!noteEnabled || !takesFiles || busyAction != nil)
                         .accessibilityLabel("Add a picture or file")
                         .accessibilityIdentifier("review.attach")
@@ -410,8 +410,8 @@ struct DecisionNoteActions: View {
                     if let accessory { accessory }
                 }
             }.padding(.leading, attachments == nil || isCommandStage ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
-                .background(PanelsTheme.Web.composer, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? PanelsTheme.Web.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
+                .background(RegularStaffTheme.Web.composer, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? RegularStaffTheme.Web.accent.opacity(0.6) : RegularStaffTheme.cardEdge, lineWidth: 1))
             ReviewDecisionRow(held: !noteEnabled) {
                 if showsSendBack {
                     Button {
@@ -434,14 +434,14 @@ struct DecisionNoteActions: View {
             }
             if showsSendBack && !canReturn {
                 Text("This task has no conversation for this version.").textSelection(.enabled)
-                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
+                    .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
             if let error {
-                Text(error).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
+                Text(error).textSelection(.enabled).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("review.decisionError").cardError(error)
             }
         }
-        .foregroundStyle(PanelsTheme.Web.text)
+        .foregroundStyle(RegularStaffTheme.Web.text)
         .modifier(AttachmentPickers(picking: $picking))
         .onChange(of: attachments?.sendError) { _, reason in if reason != nil { Haptics.play(.error) } }
         .onChange(of: empty) { _, empty in if !empty { requestedNote = false } }
@@ -452,9 +452,9 @@ struct DecisionNoteActions: View {
     }
     private var noteField: some View {
         let prompt = requestedNote && empty ? "Add a note to send back" : "Add a note…"
-        return TextField(prompt, text: $note, prompt: .panelsPrompt(prompt), axis: .vertical)
-            .lineLimit(1...5).panelsScaledFont(size: 15)
-            .foregroundStyle(PanelsTheme.Web.strong)
+        return TextField(prompt, text: $note, prompt: .regularStaffPrompt(prompt), axis: .vertical)
+            .lineLimit(1...5).regularStaffScaledFont(size: 15)
+            .foregroundStyle(RegularStaffTheme.Web.strong)
             .frame(minHeight: 32).padding(.vertical, 5)
             .disabled(!noteEnabled || busyAction != nil)
             .accessibilityIdentifier("review.revision")
@@ -463,7 +463,7 @@ struct DecisionNoteActions: View {
     }
     /// The decision's mark, a return arrow or a tick, before its word, in the word's font and colour.
     private func actionLabel(_ title: String, systemImage: String, active: Bool) -> some View {
-        HStack(spacing: 6) { Image(systemName: systemImage).accessibilityHidden(true); Text(title) }.opacity(active ? 0 : 1).overlay { if active { RingSpinner(size: .compact, color: PanelsTheme.Web.text) } }
+        HStack(spacing: 6) { Image(systemName: systemImage).accessibilityHidden(true); Text(title) }.opacity(active ? 0 : 1).overlay { if active { RingSpinner(size: .compact, color: RegularStaffTheme.Web.text) } }
     }
 }
 

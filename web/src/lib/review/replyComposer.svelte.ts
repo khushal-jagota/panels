@@ -1,3 +1,4 @@
+import { ReviewMessageWork } from "./work";
 import type { ReplyAnswers } from "../replyAnswers.svelte";
 import { noteWithAnswers } from "../htmlAnswers";
 import { onDestroy, tick, untrack } from 'svelte';
@@ -80,6 +81,7 @@ export class ReviewReplyComposer {
   #notReturned = $state.raw<readonly string[]>([]);
   ready = $state(false);
   intakeBusy = $state(false);
+  recording = $state(false);
   error = $state<unknown>(null);
   /** The newest reply home accepted, the read boundary it was sent with, and the messages that home
    *  finished with each accepted reply. */
@@ -175,6 +177,7 @@ export class ReviewReplyComposer {
     this.#draft.text = value;
   }
   get uploads() { return openAttachmentDraft(this.textKey); }
+  readonly work = new ReviewMessageWork(() => this.hasDraft || this.recording || this.intakeBusy);
   get hasDraft() { return Boolean(this.text.trim() || this.uploads.length); }
 
   retain(): void {
@@ -318,6 +321,8 @@ export class ReviewReplyComposer {
     const uploads = this.uploads;
     const originalText = this.text;
     const text = noteWithAnswers(originalText.trim(), answers?.text ?? "");
+    const submitted = answers?.tiles.flatMap(tile => tile.place ?? []) ?? [];
+    const partial = finished && this.work.waitsAfter(submitted, Boolean(originalText.trim() || uploads.length));
     const content: SentMessagePiece[] = text ? [{piece:"text", text}] : [];
     if (!uploads.length && !content.length) return;
     const conversationId = uploads.length ? uploads[0].destination.expected_conversation_id : this.uploadDestination.expected_conversation_id;
@@ -329,7 +334,8 @@ export class ReviewReplyComposer {
       sentAtUnixMilliseconds, queueWhilePending: false, ...(uploads.length ? { uploads } : {}),
       request: { conversation_id: conversationId, sender_label: 'owner', mode: 'steer', sender_message_id: messageId,
         sent_at_unix_milliseconds: sentAtUnixMilliseconds, ...(through === undefined ? {} : { owner_read_through_sequence: through }),
-        ...(finished === undefined ? {} : { owner_finished_sequences: finished }), ...answers?.request },
+        ...(finished === undefined ? {} : { owner_finished_sequences: finished }), ...answers?.request,
+        ...(partial && { owner_read_through_sequence: 0, owner_finished_sequences: [] }) },
       fate: { kind: 'waiting' }
     };
     this.#saving += 1;

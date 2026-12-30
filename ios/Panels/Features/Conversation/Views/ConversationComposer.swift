@@ -140,10 +140,10 @@ struct ConversationComposer: View {
                 ComposerReason(text: error)
             }
             if let error = chatTurn.error {
-                Text(error).foregroundStyle(PanelsTheme.Web.error)
+                Text(error).foregroundStyle(RegularStaffTheme.Web.error)
             }
             if let refreshError, refreshError != chatTurn.error {
-                Text(refreshError).foregroundStyle(PanelsTheme.Web.error)
+                Text(refreshError).foregroundStyle(RegularStaffTheme.Web.error)
             }
         }
         if let error = (speech.phase == .failed ? nil : speech.error) ?? (reviewReply ? nil : chatTurn?.error) ?? (answeringQuestion ? nil : refreshError) {
@@ -158,7 +158,7 @@ struct ConversationComposer: View {
                         }
                     }
                 }.frame(minHeight: 44)
-            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
+            }.font(reviewReply ? RegularStaffTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(RegularStaffTheme.muted)
                 .accessibilityIdentifier("conversation-error")
         }
         let reply = answers
@@ -171,7 +171,7 @@ struct ConversationComposer: View {
             }
         }
         if let statusNote {
-            Text(statusNote).frame(maxWidth: .infinity, alignment: .leading).font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
+            Text(statusNote).frame(maxWidth: .infinity, alignment: .leading).font(reviewReply ? RegularStaffTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(RegularStaffTheme.muted)
         }
     }
 
@@ -203,10 +203,10 @@ struct ConversationComposer: View {
             }
             .frame(minHeight: waiting ? 72 : card ? ConversationLayout.cardHeight : ConversationLayout.restingHeight)
         }
-        .background(PanelsTheme.composer, in: RoundedRectangle(cornerRadius: card ? 22 : 24))
-        .overlay(RoundedRectangle(cornerRadius: card ? 22 : 24).stroke(PanelsTheme.border))
+        .background(RegularStaffTheme.composer, in: RoundedRectangle(cornerRadius: card ? 22 : 24))
+        .overlay(RoundedRectangle(cornerRadius: card ? 22 : 24).stroke(RegularStaffTheme.border))
         .overlay {
-            if dropTargeted { RoundedRectangle(cornerRadius: card ? 22 : 24).stroke(PanelsTheme.accent, lineWidth: 2) }
+            if dropTargeted { RoundedRectangle(cornerRadius: card ? 22 : 24).stroke(RegularStaffTheme.accent, lineWidth: 2) }
         }
         .onDrop(of: [.image], isTargeted: $dropTargeted) { providers in
             guard !capturingSpeech else { return false }
@@ -217,30 +217,30 @@ struct ConversationComposer: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-input-box")
         .padding(.horizontal, reviewReply && chatTurn == nil ? 0 : card ? ConversationLayout.cardInset : ConversationLayout.restingInset(barAtSide: barAtSide))
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: card)
-        .foregroundStyle(PanelsTheme.text)
+        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: card)
+        .foregroundStyle(RegularStaffTheme.text)
     }
     private var voiceChip: some View {
         HStack(spacing: 10) {
             Image(systemName: "mic")
                 .font(.system(size: min(iconSize, 22)))
-                .foregroundStyle(PanelsTheme.muted)
+                .foregroundStyle(RegularStaffTheme.muted)
             VStack(alignment: .leading, spacing: 2) {
                 Text(speech.formattedDuration)
-                    .font(reviewReply ? PanelsTheme.TypeScale.small.weight(.medium) : ConversationTypography.body.weight(.medium))
+                    .font(reviewReply ? RegularStaffTheme.TypeScale.small.weight(.medium) : ConversationTypography.body.weight(.medium))
                     .monospacedDigit()
-                    .foregroundStyle(PanelsTheme.strong)
+                    .foregroundStyle(RegularStaffTheme.strong)
                 if speech.phase == .failed {
                     HStack(spacing: 6) {
-                        Circle().fill(PanelsTheme.Web.error).frame(width: 6, height: 6)
+                        Circle().fill(RegularStaffTheme.Web.error).frame(width: 6, height: 6)
                         Text(speech.error == Outbox.noSpeechNote ? Outbox.noSpeechNote : "Did not become words")
-                            .font(PanelsTheme.TypeScale.small)
-                            .foregroundStyle(PanelsTheme.muted)
+                            .font(RegularStaffTheme.TypeScale.small)
+                            .foregroundStyle(RegularStaffTheme.muted)
                     }
                 } else if let subtitle = voiceWaitSubtitle {
                     Text(subtitle)
-                        .font(PanelsTheme.TypeScale.small)
-                        .foregroundStyle(PanelsTheme.muted)
+                        .font(RegularStaffTheme.TypeScale.small)
+                        .foregroundStyle(RegularStaffTheme.muted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -249,8 +249,8 @@ struct ConversationComposer: View {
                     Haptics.play(.tap)
                     Task { _ = await speech.transcribe(api: store.client) }
                 }
-                .font(PanelsTheme.TypeScale.small.weight(.medium))
-                .foregroundStyle(PanelsTheme.strong)
+                .font(RegularStaffTheme.TypeScale.small.weight(.medium))
+                .foregroundStyle(RegularStaffTheme.strong)
                 .frame(minHeight: 36)
             }
             Button {
@@ -259,14 +259,14 @@ struct ConversationComposer: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(PanelsTheme.muted)
+                    .foregroundStyle(RegularStaffTheme.muted)
                     .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Cancel recording")
         }
         .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 8)
-        .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 12))
+        .background(RegularStaffTheme.chip, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-voice-chip")
     }
@@ -276,16 +276,16 @@ struct ConversationComposer: View {
                 if capturingSpeech {
                     Button { Haptics.play(.tap); speech.cancel() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel recording")
                     if speech.starting {
-                        Text("Microphone…").font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.faint)
+                        Text("Microphone…").font(reviewReply ? RegularStaffTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(RegularStaffTheme.faint)
                     } else {
                         HStack(spacing: 3) {
                             ForEach(0..<18) { index in
-                                Capsule().fill(PanelsTheme.muted).frame(width: 2, height: 2 + CGFloat(speech.level) * CGFloat(8 + (index * 7 % 17)))
+                                Capsule().fill(RegularStaffTheme.muted).frame(width: 2, height: 2 + CGFloat(speech.level) * CGFloat(8 + (index * 7 % 17)))
                             }
                         }.frame(maxWidth: .infinity, maxHeight: 24)
-                            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: speech.level)
+                            .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: speech.level)
                             .accessibilityLabel(speech.phase == .recording ? "Recording" : "Turning speech into text")
-                        if speech.phase == .recording { Text(speech.startedAt, style: .timer).monospacedDigit().font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body) }
+                        if speech.phase == .recording { Text(speech.startedAt, style: .timer).monospacedDigit().font(reviewReply ? RegularStaffTheme.TypeScale.small : ConversationTypography.body) }
                         else { RingSpinner(size: .compact) }
                     }
                     Spacer(minLength: 0)
@@ -296,7 +296,7 @@ struct ConversationComposer: View {
                         textEntry?.requestFocus(inputID)
                     }) {
                         Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
-                            .frame(width: 36, height: 36).background(PanelsTheme.chip, in: Circle())
+                            .frame(width: 36, height: 36).background(RegularStaffTheme.chip, in: Circle())
                             .frame(width: 44, height: 44)
                     }
                     .disabled(model.importsInFlight > 0)
@@ -318,8 +318,8 @@ struct ConversationComposer: View {
                 }
                 primaryButton
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
-                .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: stopsTurn)
-                .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: undelivered)
+                .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: stopsTurn)
+                .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: undelivered)
     }
     private func act(_ action: Undelivered.Action) {
         switch action {
@@ -335,7 +335,7 @@ struct ConversationComposer: View {
         let action = primary
         let shown = answers.text
         return Group {
-            if replySending { RingSpinner(size: .compact, color: PanelsTheme.ink) }
+            if replySending { RingSpinner(size: .compact, color: RegularStaffTheme.ink) }
             else {
                 // Each symbol stands in the circle. A new symbol would appear at the end of the circle's way.
                 ZStack {
@@ -344,9 +344,9 @@ struct ConversationComposer: View {
                     }
                 }
             }
-        }.foregroundStyle(answerIncomplete ? PanelsTheme.faint : PanelsTheme.ink)
+        }.foregroundStyle(answerIncomplete ? RegularStaffTheme.faint : RegularStaffTheme.ink)
             .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30)
-            .background(answerIncomplete ? PanelsTheme.Item.control : PanelsTheme.strong, in: Circle())
+            .background(answerIncomplete ? RegularStaffTheme.Item.control : RegularStaffTheme.strong, in: Circle())
             .opacity(primaryDisabled && hasPendingVoice && !answerIncomplete ? 0.38 : primaryPressed || primaryDisabled ? 0.5 : 1)
             .frame(width: 44, height: 44)
             .accessibilityHidden(true)
@@ -380,9 +380,9 @@ struct ConversationComposer: View {
             HStack(spacing: 4) {
                 ConversationBackendMark(backend: backend)
                 Text(ModelName.display(chatTurn?.selectedModel, in: card) ?? "Model").lineLimit(1)
-                if let account { Text(account).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail) }
-            }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
-                .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
+                if let account { Text(account).foregroundStyle(RegularStaffTheme.muted).lineLimit(1).truncationMode(.tail) }
+            }.font(reviewReply ? RegularStaffTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
+                .frame(minHeight: 30).overlay(Capsule().stroke(RegularStaffTheme.border))
         }.accessibilityLabel("Choose model" + (account.map { ", account \($0)" } ?? ""))
         .resourceDemand(catalog, active: self.card)
     }
@@ -392,7 +392,7 @@ struct ConversationComposer: View {
         return ComposerEditor(model: model, inputID: inputID, commandRequest: commandRequest, placeholder: prompt, lines: editorLines)
             .overlay(alignment: .leading) {
                 Text(prompt).font(ConversationTypography.body)
-                    .foregroundStyle(PanelsTheme.placeholder).lineLimit(1)
+                    .foregroundStyle(RegularStaffTheme.placeholder).lineLimit(1)
                     .animation(nil) { $0.opacity(model.draft.isEmpty ? 1 : 0) }
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -536,7 +536,7 @@ private struct ComposerEditor: UIViewRepresentable {
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.adjustsFontForContentSizeCategory = true
-        view.textColor = UIColor(PanelsTheme.text)
+        view.textColor = UIColor(RegularStaffTheme.text)
         view.accessibilityIdentifier = "conversation-input"
         context.coordinator.view = view
         view.delegate = context.coordinator
@@ -678,10 +678,10 @@ struct ConversationAttachmentTray: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(video.fileName).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                         ProgressView(value: video.progress).frame(width: 150)
-                        PanelsSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: typeSize.uiFont(.footnote), color: UIColor(PanelsTheme.muted))
-                    }.font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).padding(10)
+                        RegularStaffSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: typeSize.uiFont(.footnote), color: UIColor(RegularStaffTheme.muted))
+                    }.font(conversationText ? ConversationTypography.body : RegularStaffTheme.TypeScale.small).padding(10)
                         .padding(.trailing, removeInPreparation == nil ? 0 : 20)
-                        .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
+                        .background(RegularStaffTheme.chip, in: RoundedRectangle(cornerRadius: 10))
                         .modifier(removal(video))
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("conversation-video-preparing")
@@ -691,11 +691,11 @@ struct ConversationAttachmentTray: View {
                         RingSpinner(size: .compact)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(file.fileName).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                            Text(file.kind == .photo ? "Preparing photo…" : "Preparing file…").textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
-                        }.font(PanelsTheme.TypeScale.small)
+                            Text(file.kind == .photo ? "Preparing photo…" : "Preparing file…").textSelection(.enabled).foregroundStyle(RegularStaffTheme.muted)
+                        }.font(RegularStaffTheme.TypeScale.small)
                     }
                     .padding(10).padding(.trailing, removeInPreparation == nil ? 0 : 20)
-                    .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
+                    .background(RegularStaffTheme.chip, in: RoundedRectangle(cornerRadius: 10))
                     .modifier(removal(file))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("conversation-photo-preparing")
@@ -713,7 +713,7 @@ struct ComposerReason: View {
     let text: String
     var body: some View {
         Text(text).textSelection(.enabled)
-            .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
+            .font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.Web.error)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -727,9 +727,9 @@ private struct AttachmentRemoval: ViewModifier {
             .overlay(alignment: .topTrailing) {
                 if let remove {
                     Button { Haptics.play(.tap); remove() } label: {
-                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(PanelsTheme.text)
-                            .frame(width: 22, height: 22).background(PanelsTheme.surface, in: Circle())
-                            .overlay(Circle().stroke(PanelsTheme.border))
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(RegularStaffTheme.text)
+                            .frame(width: 22, height: 22).background(RegularStaffTheme.surface, in: Circle())
+                            .overlay(Circle().stroke(RegularStaffTheme.border))
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .offset(x: 14, y: -14)
@@ -755,7 +755,7 @@ struct ConversationAttachmentTile: View {
         Group {
             if piece.piece == "image" {
                 ZStack {
-                    PanelsTheme.chip
+                    RegularStaffTheme.chip
                     if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFill() } else { RingSpinner(size: .compact) }
                 }
                 .frame(width: side, height: side)
@@ -763,28 +763,28 @@ struct ConversationAttachmentTile: View {
             } else {
                 HStack(spacing: 8) {
                     Text(kind).textSelection(.enabled)
-                        .font(PanelsTheme.TypeScale.caption.weight(.semibold)).foregroundStyle(PanelsTheme.muted)
-                        .frame(width: 40, height: 40).background(PanelsTheme.track, in: RoundedRectangle(cornerRadius: 8))
+                        .font(RegularStaffTheme.TypeScale.caption.weight(.semibold)).foregroundStyle(RegularStaffTheme.muted)
+                        .frame(width: 40, height: 40).background(RegularStaffTheme.track, in: RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(name).textSelection(.enabled).font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).lineLimit(1).truncationMode(.middle)
+                        Text(name).textSelection(.enabled).font(conversationText ? ConversationTypography.body : RegularStaffTheme.TypeScale.small).lineLimit(1).truncationMode(.middle)
                         Text(ByteCountFormatter.string(fromByteCount: piece.byteCount, countStyle: .file)).textSelection(.enabled)
-                            .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                            .font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint)
                         if let error = piece.preparationError ?? piece.savedFile?.preparationError {
-                            PanelsSelectableText(error, font: typeSize.uiFont(.footnote), color: UIColor(PanelsTheme.muted))
+                            RegularStaffSelectableText(error, font: typeSize.uiFont(.footnote), color: UIColor(RegularStaffTheme.muted))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("conversation-video-error")
                         }
                     }.frame(maxWidth: 160, alignment: .leading)
                 }
                 .padding(.leading, 8).padding(.trailing, remove == nil ? 10 : 30)
-                .frame(minHeight: side).background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
+                .frame(minHeight: side).background(RegularStaffTheme.chip, in: RoundedRectangle(cornerRadius: 10))
             }
         }
-        .overlay { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) }
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(RegularStaffTheme.border) }
         .overlay(alignment: .bottom) {
             if preparing {
-                Text("Preparing photo…").textSelection(.enabled).font(PanelsTheme.TypeScale.small)
-                    .padding(.vertical, 3).padding(.horizontal, 1).background(PanelsTheme.surface)
+                Text("Preparing photo…").textSelection(.enabled).font(RegularStaffTheme.TypeScale.small)
+                    .padding(.vertical, 3).padding(.horizontal, 1).background(RegularStaffTheme.surface)
             }
         }
         .modifier(AttachmentRemoval(name: name, remove: remove))
@@ -854,7 +854,7 @@ struct ConversationCommands: View {
                     } label: {
                         HStack {
                             Text(command.displayText).layoutPriority(1)
-                            Text(command.description).foregroundStyle(PanelsTheme.muted)
+                            Text(command.description).foregroundStyle(RegularStaffTheme.muted)
                         }.font(ConversationTypography.body).lineLimit(1)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .padding(.horizontal, 14).contentShape(Rectangle())
@@ -864,8 +864,8 @@ struct ConversationCommands: View {
         }
         .id(query)
         .frame(height: height)
-        .background(PanelsTheme.composer, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(PanelsTheme.border))
+        .background(RegularStaffTheme.composer, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(RegularStaffTheme.border))
         .padding(.horizontal, 16)
         .offset(y: -height - 4)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in

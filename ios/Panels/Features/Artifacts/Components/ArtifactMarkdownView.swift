@@ -19,9 +19,9 @@ struct ArtifactMarkdownView: View {
     let baseURL: URL
     var body: some View {
         ScrollView {
-            PanelsMarkdown(source: source, baseURL: baseURL, textSize: .reading, lazy: true)
+            RegularStaffMarkdown(source: source, baseURL: baseURL, textSize: .reading, lazy: true)
                 .frame(maxWidth: 720, alignment: .leading)
-                .padding(PanelsTheme.Space.xl).frame(maxWidth: .infinity)
+                .padding(RegularStaffTheme.Space.xl).frame(maxWidth: .infinity)
         }
     }
 }
@@ -35,31 +35,31 @@ struct ArtifactMarkdownView: View {
 /// page's head as it does on the web, and its headings take the same tone.
 /// Every size sets its headings one point over its paragraphs. Page text and long documents set
 /// their code 1.5 points under them.
-enum PanelsMarkdownTextSize {
+enum RegularStaffMarkdownTextSize {
     case compact, reading, conversation, page
     /// The paragraph size before Dynamic Type: `.reading` is the system body size.
-    var paragraph: CGFloat { switch self { case .reading: 17; case .compact, .conversation, .page: PanelsTheme.TypeScale.readingSize } }
+    var paragraph: CGFloat { switch self { case .reading: 17; case .compact, .conversation, .page: RegularStaffTheme.TypeScale.readingSize } }
     var heading: CGFloat { paragraph + 1 }
-    var code: CGFloat { switch self { case .compact, .conversation: PanelsTheme.Item.codeSize; case .reading, .page: paragraph - 1.5 } }
-    var paragraphColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.text }
-    var headingColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.strong }
+    var code: CGFloat { switch self { case .compact, .conversation: RegularStaffTheme.Item.codeSize; case .reading, .page: paragraph - 1.5 } }
+    var paragraphColor: Color { self == .page ? RegularStaffTheme.muted : RegularStaffTheme.Web.text }
+    var headingColor: Color { self == .page ? RegularStaffTheme.muted : RegularStaffTheme.Web.strong }
 }
 
 enum FocusMarkdown {
     case own, agent
     var ink: Color {
         switch self {
-        case .own: PanelsTheme.Focus.bubbleOwnInk
-        case .agent: PanelsTheme.strong
+        case .own: RegularStaffTheme.Focus.bubbleOwnInk
+        case .agent: RegularStaffTheme.strong
         }
     }
-    var well: Color { self == .own ? PanelsTheme.Focus.ownCodeSurface : PanelsTheme.Focus.codeSurface }
+    var well: Color { self == .own ? RegularStaffTheme.Focus.ownCodeSurface : RegularStaffTheme.Focus.codeSurface }
 }
 
-struct PanelsMarkdown: View {
+struct RegularStaffMarkdown: View {
     let source: String
     let baseURL: URL
-    var textSize = PanelsMarkdownTextSize.compact
+    var textSize = RegularStaffMarkdownTextSize.compact
     var focus: FocusMarkdown? = nil
     /// A proposal leads with its first paragraph.
     var emphasizesFirstParagraph = false
@@ -84,7 +84,7 @@ struct PanelsMarkdown: View {
         return detected[file.id] ?? nil
     }
     @Environment(\.focusDocuments) private var focusDocuments
-    @State private var memo = PanelsMarkdownMemo()
+    @State private var memo = RegularStaffMarkdownMemo()
     @State private var ownPictures = PictureSet()
     @Environment(\.pictureSet) private var pictures
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -98,9 +98,9 @@ struct PanelsMarkdown: View {
         let document = prepared ?? memo.document(source: source, baseURL: baseURL, codeSize: codeSize, focus: focus, inPlace: inPlace, livePages: livePages != nil)
         Group {
             if lazy {
-                LazyVStack(alignment: .leading, spacing: PanelsTheme.Space.md) { content(document) }
+                LazyVStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) { content(document) }
             } else {
-                VStack(alignment: .leading, spacing: focus == nil ? PanelsTheme.Space.md : PanelsTheme.Focus.paragraphGap) { content(document) }
+                VStack(alignment: .leading, spacing: focus == nil ? RegularStaffTheme.Space.md : RegularStaffTheme.Focus.paragraphGap) { content(document) }
             }
         }
         .environment(\.openURL, OpenURLAction { url in
@@ -131,7 +131,7 @@ struct PanelsMarkdown: View {
         }
     }
 
-    @ViewBuilder private func content(_ document: PanelsMarkdownMemo.Styled) -> some View {
+    @ViewBuilder private func content(_ document: RegularStaffMarkdownMemo.Styled) -> some View {
         ForEach(document.blocks) { block in
             if let shown = block.shown { media(shown) }
             else if let layout = document.measured[block.id] {
@@ -143,13 +143,13 @@ struct PanelsMarkdown: View {
                     .background(FocusMarkdown.agent.well, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
                 case .quote:
-                    HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
-                        Rectangle().fill(PanelsTheme.Web.tertiary).frame(width: 2, height: layout.size.height)
+                    HStack(alignment: .top, spacing: RegularStaffTheme.Space.md) {
+                        Rectangle().fill(RegularStaffTheme.Web.tertiary).frame(width: 2, height: layout.size.height)
                         FocusTextSlice(layout: layout)
                     }
                 case .heading:
                     FocusTextSlice(layout: layout).accessibilityAddTraits(.isHeader)
-                        .padding(.top, block.id == 0 ? 0 : PanelsTheme.Space.sm)
+                        .padding(.top, block.id == 0 ? 0 : RegularStaffTheme.Space.sm)
                 default: FocusTextSlice(layout: layout)
                 }
             } else {
@@ -174,14 +174,14 @@ struct PanelsMarkdown: View {
         }
     }
 
-    @ViewBuilder private func normalBlock(_ block: ArtifactMarkdownBlock, _ document: PanelsMarkdownMemo.Styled) -> some View {
+    @ViewBuilder private func normalBlock(_ block: ArtifactMarkdownBlock, _ document: RegularStaffMarkdownMemo.Styled) -> some View {
         switch block.kind {
-        case .rule: Divider().overlay(PanelsTheme.Web.border)
+        case .rule: Divider().overlay(RegularStaffTheme.Web.border)
         case .code:
             if let chart = block.chart { ArtifactChartView(chart: chart) }
             else if let focus {
                 ScrollView(.horizontal) {
-                    PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(focus.ink))
+                    RegularStaffSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(focus.ink))
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.vertical, 10).padding(.leading, 12).padding(.trailing, 40)
                 }
@@ -191,41 +191,41 @@ struct PanelsMarkdown: View {
                 // A code block in the conversation: the well, radius 12, mono,
                 // and an icon-only copy button at its top right.
                 ScrollView(.horizontal) {
-                    PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(PanelsTheme.Web.text))
-                        .padding(.vertical, PanelsTheme.Space.md).padding(.leading, PanelsTheme.Space.lg).padding(.trailing, 40)
+                    RegularStaffSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(RegularStaffTheme.Web.text))
+                        .padding(.vertical, RegularStaffTheme.Space.md).padding(.leading, RegularStaffTheme.Space.lg).padding(.trailing, 40)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PanelsTheme.Item.well, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.radius))
+                .background(RegularStaffTheme.Item.well, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Item.radius))
                 .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
             } else {
                 ScrollView(.horizontal) {
-                    PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(PanelsTheme.Web.text)).padding(PanelsTheme.Space.md).fixedSize(horizontal: true, vertical: false)
-                }.modifier(ReviewStrip()).background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+                    RegularStaffSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(RegularStaffTheme.Web.text)).padding(RegularStaffTheme.Space.md).fixedSize(horizontal: true, vertical: false)
+                }.modifier(ReviewStrip()).background(RegularStaffTheme.Web.code, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.md))
             }
         case .heading(let level):
             text(document.inline[block.id], pointSize: textSize.heading * scale,
                  weight: level == 2 || level == 3 ? .semibold : .bold, color: textSize.headingColor).accessibilityAddTraits(.isHeader)
-                .padding(.top, block.id == 0 ? 0 : PanelsTheme.Space.sm)
+                .padding(.top, block.id == 0 ? 0 : RegularStaffTheme.Space.sm)
         case .quote:
-            HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
-                Rectangle().fill(PanelsTheme.Web.tertiary).frame(width: 2)
-                text(document.inline[block.id], pointSize: size * scale, color: PanelsTheme.Web.secondary, lineSpacing: bodyLineSpacing)
+            HStack(alignment: .top, spacing: RegularStaffTheme.Space.md) {
+                Rectangle().fill(RegularStaffTheme.Web.tertiary).frame(width: 2)
+                text(document.inline[block.id], pointSize: size * scale, color: RegularStaffTheme.Web.secondary, lineSpacing: bodyLineSpacing)
             }.fixedSize(horizontal: false, vertical: true)
         case .paragraph, .list:
             if let rows = document.tables[block.id] {
-                PanelsMarkdownTable(rows: rows, pointSize: (focus == nil ? size : PanelsTheme.Item.tableSize) * scale,
+                RegularStaffMarkdownTable(rows: rows, pointSize: (focus == nil ? size : RegularStaffTheme.Item.tableSize) * scale,
                                     focus: focus, measured: document.measuredTables[block.id])
             } else {
                 let lead = emphasizesFirstParagraph && block.id == 0 && block.kind == .paragraph
                 text(document.inline[block.id], pointSize: (lead ? size + 1 : size) * scale, weight: lead ? .medium : .regular,
-                     color: lead ? PanelsTheme.Web.strong : textSize.paragraphColor, lineSpacing: lead ? firstParagraphLineSpacing : bodyLineSpacing)
+                     color: lead ? RegularStaffTheme.Web.strong : textSize.paragraphColor, lineSpacing: lead ? firstParagraphLineSpacing : bodyLineSpacing)
             }
         }
     }
 
     private func text(_ value: AttributedString?, pointSize: CGFloat, weight: UIFont.Weight = .regular, color: Color, lineSpacing: CGFloat = 0) -> some View {
-        PanelsSelectableText(value ?? AttributedString(), font: .systemFont(ofSize: pointSize, weight: weight), color: UIColor(focus?.ink ?? color), lineSpacing: focus == nil ? lineSpacing : PanelsTheme.Focus.lineSpacing * scale)
+        RegularStaffSelectableText(value ?? AttributedString(), font: .systemFont(ofSize: pointSize, weight: weight), color: UIColor(focus?.ink ?? color), lineSpacing: focus == nil ? lineSpacing : RegularStaffTheme.Focus.lineSpacing * scale)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -233,13 +233,13 @@ struct PanelsMarkdown: View {
 /// A Markdown table, laid out the way the web lays one out. No word breaks between its letters:
 /// a column is at least as wide as its longest word, and long text wraps between words. A table
 /// too wide for its space scrolls sideways in its own box, not the page.
-private struct PanelsMarkdownTable: View {
+private struct RegularStaffMarkdownTable: View {
     let rows: [[AttributedString]]
     let pointSize: CGFloat
     let focus: FocusMarkdown?
     let measured: [[PreparedSelectableText]]?
     @State private var available: CGFloat = 0
-    private var padding: CGFloat { PanelsTheme.Space.sm }
+    private var padding: CGFloat { RegularStaffTheme.Space.sm }
 
     var body: some View {
         let columnCount = rows.map(\.count).max() ?? 0
@@ -259,17 +259,17 @@ private struct PanelsMarkdownTable: View {
                                 if column < cells.count { FocusTextSlice(layout: measured[index][column]) }
                                 else { Color.clear.frame(height: 0) }
                             } else {
-                                PanelsSelectableText(column < cells.count ? cells[column] : AttributedString(),
-                                                     font: font(row: index), color: UIColor(focus?.ink ?? PanelsTheme.Web.text))
+                                RegularStaffSelectableText(column < cells.count ? cells[column] : AttributedString(),
+                                                     font: font(row: index), color: UIColor(focus?.ink ?? RegularStaffTheme.Web.text))
                             }
                         }
                             .padding(.vertical, focus == nil ? padding : 5)
                             .padding(.leading, focus == nil ? padding : 0)
                             .padding(.trailing, focus == nil ? padding : 14)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                            .background(index == 0 && focus == nil ? PanelsTheme.Web.surface : Color.clear)
+                            .background(index == 0 && focus == nil ? RegularStaffTheme.Web.surface : Color.clear)
                             .overlay(alignment: .bottom) {
-                                if focus == nil { Rectangle().stroke(PanelsTheme.Web.border, lineWidth: 1) }
+                                if focus == nil { Rectangle().stroke(RegularStaffTheme.Web.border, lineWidth: 1) }
                                 else if index < rows.count - 1 { Divider() }
                             }
                     }
@@ -283,8 +283,8 @@ private struct PanelsMarkdownTable: View {
     private func columnWidths(count: Int) -> [CGFloat] {
         let grid = rows.enumerated().map { index, cells in
             (0..<count).map { column in
-                PanelsSelectableText.nativeText(column < cells.count ? cells[column] : AttributedString(),
-                                                font: font(row: index), color: UIColor(focus?.ink ?? PanelsTheme.Web.text))
+                RegularStaffSelectableText.nativeText(column < cells.count ? cells[column] : AttributedString(),
+                                                font: font(row: index), color: UIColor(focus?.ink ?? RegularStaffTheme.Web.text))
             }
         }
         let natural = (0..<count).map { column in grid.map { ceil($0[column].size().width) }.max() ?? 0 }
@@ -347,7 +347,7 @@ struct MarkdownTableLayout: Layout {
 
 /// One parse per source, kept by the view: a redraw, such as another row's reply streaming in,
 /// reads the stored blocks and styled text instead of parsing again.
-final class PanelsMarkdownMemo {
+final class RegularStaffMarkdownMemo {
     struct Styled {
         var blocks: [ArtifactMarkdownBlock]
         var measured: [Int: PreparedSelectableText] = [:]
@@ -376,7 +376,7 @@ final class PanelsMarkdownMemo {
             for run in value.runs {
                 if run.inlinePresentationIntent?.contains(.code) == true {
                     value[run.range].uiKit.font = .monospacedSystemFont(ofSize: codeSize, weight: .regular)
-                    value[run.range].backgroundColor = focus?.well ?? PanelsTheme.Web.code
+                    value[run.range].backgroundColor = focus?.well ?? RegularStaffTheme.Web.code
                 }
             }
             return value
@@ -394,20 +394,20 @@ private struct ArtifactChartView: View {
     let chart: ArtifactChart
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            Text(InlineMarkdown.label(chart.title)).textSelection(.enabled).panelsScaledFont(size: 15, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
+            Text(InlineMarkdown.label(chart.title)).textSelection(.enabled).regularStaffScaledFont(size: 15, weight: .semibold).foregroundStyle(RegularStaffTheme.Web.strong)
                 .accessibilityAddTraits(.isHeader)
-            plot.frame(height: PanelsTheme.PageKit.plotHeight)
+            plot.frame(height: RegularStaffTheme.PageKit.plotHeight)
             if chart.series.count > 1 { legend }
         }
-        .padding(PanelsTheme.Space.lg)
+        .padding(RegularStaffTheme.Space.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
-        .overlay(RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius).stroke(PanelsTheme.Web.border, lineWidth: 1))
+        .background(RegularStaffTheme.Web.code, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Web.cardRadius))
+        .overlay(RoundedRectangle(cornerRadius: RegularStaffTheme.Web.cardRadius).stroke(RegularStaffTheme.Web.border, lineWidth: 1))
     }
 
     /// Bars and lines share the page chart series palette.
-    private func color(_ index: Int) -> Color { PanelsTheme.PageKit.seriesColor(nil, index: index, composed: !chart.isLine) }
+    private func color(_ index: Int) -> Color { RegularStaffTheme.PageKit.seriesColor(nil, index: index, composed: !chart.isLine) }
 
     private var plot: some View {
         Chart {
@@ -453,15 +453,15 @@ private struct ArtifactChartView: View {
         .chartYScale(domain: .automatic(includesZero: true))
         .chartXAxis {
             AxisMarks(values: axisLabels) { value in
-                AxisValueLabel { Text(InlineMarkdown.label(value.as(String.self) ?? "")).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PanelsTheme.Web.tertiary) }
+                AxisValueLabel { Text(InlineMarkdown.label(value.as(String.self) ?? "")).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(RegularStaffTheme.Web.tertiary) }
             }
         }
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine().foregroundStyle(PanelsTheme.PageKit.grid)
+                AxisGridLine().foregroundStyle(RegularStaffTheme.PageKit.grid)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
-                        Text(chart.tick(number)).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PanelsTheme.Web.tertiary)
+                        Text(chart.tick(number)).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(RegularStaffTheme.Web.tertiary)
                     }
                 }
             }
@@ -542,9 +542,9 @@ private struct ArtifactChartView: View {
 
     private var legend: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: PanelsTheme.Space.lg) { legendItems }
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) { legendItems }
-        }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
+            HStack(spacing: RegularStaffTheme.Space.lg) { legendItems }
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) { legendItems }
+        }.regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize)
     }
 
     private var legendItems: some View {

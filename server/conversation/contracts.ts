@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
-import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
+import { built_in_driver_of, KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import type { DriverRegistry } from '../drivers/core/registry.ts';
 import type { MessageContent } from './message_content.ts';
@@ -326,6 +326,18 @@ export function require_conversation_backend_key(value: unknown): BackendInstanc
     backend_keys: [...KNOWN_BACKEND_INSTANCE_IDS],
   });
 }
+export function non_worker_refusal(key: string): string | null {
+  const client = built_in_driver_of(key)?.client;
+  return client?.worker_only
+    ? `${client.label} can only run Workers. Choose another program.`
+    : null;
+}
+
+export function require_non_worker_backend(key: string): void {
+  const reason = non_worker_refusal(key);
+  if (reason) throw new PlannerError('validation', reason);
+}
+
 export class ConversationAlreadyStarted extends Error {}
 export type ConversationMessageContent =
   MessageContent | ((conversation_id: string) => Promise<MessageContent>);

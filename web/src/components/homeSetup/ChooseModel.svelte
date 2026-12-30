@@ -29,7 +29,7 @@
 
   const loaded = $derived(homeAgents.cards !== null && !!drivers.data && !boss.isPending);
   /** One that installs or waits for its sign-in can be chosen too. It has no list yet. */
-  const known = $derived(homeAgents.agents(drivers.data?.drivers ?? []));
+  const known = $derived(homeAgents.agents(drivers.data?.drivers ?? []).filter(item => !item.driver.worker_only));
   const agents = $derived([...known.filter(item => item.state === "ready"), ...onTheirWay(known, homeAgents.started)]);
   const agent = $derived(agents.find(item => item.key === (agentPick ?? saved?.employee_backend)) ?? agents[0]);
 

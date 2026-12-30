@@ -13,6 +13,30 @@ import Observation
     @ObservationIgnored private var open: [ChatPage] = []
     @ObservationIgnored private var sentByID: [String: [AnsweredPage]] = [:]
     private var forms: [String: MessagePageLink] = [:]
+    @ObservationIgnored weak var reviewComposer: ComposerDraft?
+    var recording = false
+    private(set) var revealAnswer: String?
+    fileprivate(set) var replyRequest = 0
+
+    func reviewWork(_ sequence: Int?) -> ReviewQueue.MessageWork {
+        var work = ReviewQueue.MessageWork()
+        if let composer = reviewComposer {
+            work.draft = composer.hasDraft || composer.hasPendingVoice || composer.preparingPhoto || recording
+        }
+        // An offscreen page can still be asleep. A form submission cannot settle it unseen.
+        for page in pages.values where page.link.sequence == sequence && page.answered == nil
+            && (page.frame.answersKind != nil || !page.frame.isShown) {
+            let answers = KeptAnswers.shared.answers(page.scope, page: page.link.address)
+            work.forms[page.link.place] = answers?.changed == true && answers?.section != nil
+        }
+        return work
+    }
+
+    func revealRemainingAnswer(_ sequence: Int?) {
+        let next = reviewWork(sequence).forms.keys.min()
+        let page = pages.values.first { $0.link.sequence == sequence && $0.link.place == next }
+        revealAnswer = page?.place == .onScreen ? nil : page?.link.address
+    }
 
     func offer(_ link: MessagePageLink, active: Bool) {
         if active { forms[link.key] = link } else { forms[link.key] = nil }
@@ -108,6 +132,15 @@ import Observation
         frame.loadsAtOnce = ChatPages.openLimit
         frame.sleep()
         frame.onAnswers = { [weak self] in self?.sendPress() }
+        frame.onReview = { [weak self] in
+            guard let self, self.answersTo != nil, self.answered == nil else { return }
+            // Removing a draft hides those words. Another press can offer the same words again.
+            if KeptAnswers.shared.answers(self.scope, page: self.link.address)?.sent != nil {
+                KeptAnswers.shared.sent(nil, in: self.scope, page: self.link.address)
+            }
+            self.offerForm(true)
+            self.pages?.replyRequest += 1
+        }
         frame.onShown = { [weak self] in self?.follow() }
     }
 
@@ -158,12 +191,14 @@ import Observation
         var message = ConversationSend(conversationId: link.file.conversation, content: [.init(text: text)],
                                        senderMessageId: id, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
         if finished != nil { message.ownerReadThroughSequence = 0 }
-        message.ownerFinishedSequences = [link.sequence]
+        let partial = finished != nil && pages?.reviewWork(link.sequence).waitsAfter([link.place]) == true
+        message.ownerFinishedSequences = partial ? [] : [link.sequence]
         message.answersPage = AnsweredPage(sequence: link.sequence, place: link.place, fields: fields.map { .init(name: $0.name, values: $0.values) })
         do {
-            try Outbox.shared.enqueue(PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message, finishedSequence: finished), api: api)
+            try Outbox.shared.enqueue(PendingWork(id: id, created: .now, kind: .message, owner: owner, message: message, finishedSequence: partial ? nil : finished), api: api)
             error = nil
             pages?.readSent(server: scope.server, conversationID: link.file.conversation, store: .shared)
+            if partial { pages?.revealRemainingAnswer(link.sequence) }
             return true
         } catch {
             self.error = ServerActionFailure.readMessage(error)

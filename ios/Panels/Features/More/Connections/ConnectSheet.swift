@@ -26,10 +26,10 @@ struct ConnectSheet: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: PanelsTheme.Space.md) {
-                head.padding(.top, PanelsTheme.Space.xl).padding(.bottom, PanelsTheme.Space.sm)
+            VStack(spacing: RegularStaffTheme.Space.md) {
+                head.padding(.top, RegularStaffTheme.Space.xl).padding(.bottom, RegularStaffTheme.Space.sm)
                 if let problem = run.problem {
-                    Text(problem).font(.subheadline).foregroundStyle(PanelsTheme.error).multilineTextAlignment(.center)
+                    Text(problem).font(.subheadline).foregroundStyle(RegularStaffTheme.error).multilineTextAlignment(.center)
                         .accessibilityIdentifier("connect.problem")
                 }
                 content
@@ -37,16 +37,16 @@ struct ConnectSheet: View {
                     Button(run.otherWayTitle) { run.use(other) }.buttonStyle(ConnectionButtonStyle(kind: .quiet))
                 }
             }
-            .padding(.horizontal, 20).padding(.bottom, PanelsTheme.Space.md)
-            .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: run.phase)
+            .padding(.horizontal, 20).padding(.bottom, RegularStaffTheme.Space.md)
+            .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: run.phase)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topTrailing) {
-            SheetCloseButton { dismiss() }.disabled(busy).padding(PanelsTheme.Space.sm)
+            SheetCloseButton { dismiss() }.disabled(busy).padding(RegularStaffTheme.Space.sm)
         }
         .modifier(PaperSheet())
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height + PanelsTheme.Space.lg)])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(height + RegularStaffTheme.Space.lg)])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(busy)
         .task(id: run.codeTurn) { await run.load() }
@@ -72,10 +72,10 @@ struct ConnectSheet: View {
         if let service = request.service {
             ConnectionHead(service: service, iconName: request.name, name: title, detail: line, compact: true)
         } else {
-            VStack(spacing: PanelsTheme.Space.xs) {
-                Text(title).panelsScaledFont(size: 22, relativeTo: .title2, weight: .semibold)
-                    .foregroundStyle(PanelsTheme.strong).accessibilityAddTraits(.isHeader)
-                if let line { Text(line).font(.subheadline).foregroundStyle(PanelsTheme.faint) }
+            VStack(spacing: RegularStaffTheme.Space.xs) {
+                Text(title).regularStaffScaledFont(size: 22, relativeTo: .title2, weight: .semibold)
+                    .foregroundStyle(RegularStaffTheme.strong).accessibilityAddTraits(.isHeader)
+                if let line { Text(line).font(.subheadline).foregroundStyle(RegularStaffTheme.faint) }
             }
         }
     }
@@ -138,8 +138,8 @@ struct ConnectSheet: View {
     @ViewBuilder private var codeStep: some View {
         if let code = run.code, run.phase == .code {
             Text("Type this code on GitHub").font(.subheadline).multilineTextAlignment(.center)
-            HStack(spacing: PanelsTheme.Space.sm) {
-                Text(code.text).font(.system(.title2, design: .monospaced)).tracking(2).foregroundStyle(PanelsTheme.strong)
+            HStack(spacing: RegularStaffTheme.Space.sm) {
+                Text(code.text).font(.system(.title2, design: .monospaced)).tracking(2).foregroundStyle(RegularStaffTheme.strong)
                     .lineLimit(1).minimumScaleFactor(0.5).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     .speechSpellsOutCharacters().accessibilityIdentifier("connect.code")
                 CopyKey(text: code.text, label: "Copy the code")
@@ -191,8 +191,8 @@ struct ConnectSheet: View {
                 .accessibilityIdentifier("connect.open-page")
         }
         if let copy = step.copy {
-            HStack(spacing: PanelsTheme.Space.sm) {
-                Text(copy).font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.text)
+            HStack(spacing: RegularStaffTheme.Space.sm) {
+                Text(copy).font(.system(.footnote, design: .monospaced)).foregroundStyle(RegularStaffTheme.text)
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 CopyKey(text: copy, label: "Copy the return address")
             }.modifier(ConnectWell())
@@ -200,7 +200,7 @@ struct ConnectSheet: View {
         if let after = step.afterCopy { words(after) }
         if step.fields { fields(run.setup?.clientFields ?? [], in: $run.client) }
         if let help = step.help {
-            Text(help).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).multilineTextAlignment(.center)
+            Text(help).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -221,15 +221,15 @@ struct ConnectSheet: View {
         if let problem = run.setupProblem { words(problem) } else {
             HStack(spacing: 6) {
                 ForEach(run.steps.indices, id: \.self) { step in
-                    Circle().fill(step <= run.step ? PanelsTheme.accent : PanelsTheme.Item.control).frame(width: 7, height: 7)
+                    Circle().fill(step <= run.step ? RegularStaffTheme.accent : RegularStaffTheme.Item.control).frame(width: 7, height: 7)
                 }
             }
-            .animation(PanelsTiming.state.animation, value: run.step)
+            .animation(RegularStaffTiming.state.animation, value: run.step)
             .accessibilityElement().accessibilityLabel("Step \(run.step + 1) of \(run.steps.count)")
             VStack(spacing: 10) { setupStep(run.steps[run.step]) }.frame(minHeight: 204, alignment: .top)
-            HStack(spacing: PanelsTheme.Space.sm) {
+            HStack(spacing: RegularStaffTheme.Space.sm) {
                 if run.step == 0 {
-                    Text("Once for each Google account").font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint).frame(maxWidth: .infinity)
+                    Text("Once for each Google account").font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint).frame(maxWidth: .infinity)
                 } else {
                     Button("Back") { run.move(to: run.step - 1) }.buttonStyle(ConnectionButtonStyle(kind: .quiet)).disabled(busy)
                 }
@@ -263,10 +263,10 @@ struct CopyKey: View {
 
 struct ConnectWell: ViewModifier {
     func body(content: Content) -> some View {
-        content.padding(.leading, PanelsTheme.Space.md).padding(.trailing, PanelsTheme.Space.sm).padding(.vertical, 6)
+        content.padding(.leading, RegularStaffTheme.Space.md).padding(.trailing, RegularStaffTheme.Space.sm).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 46)
-            .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg).stroke(PanelsTheme.border))
+            .background(RegularStaffTheme.recessed, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg))
+            .overlay(RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg).stroke(RegularStaffTheme.border))
     }
 }
 
@@ -281,15 +281,15 @@ struct ConnectField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: PanelsTheme.Space.sm) {
+        HStack(spacing: RegularStaffTheme.Space.sm) {
             Group {
                 // iOS removes the lines of a text that goes into a secure field.
                 if secret, !text.contains(where: \.isNewline) {
-                    SecureField(label, text: $text, prompt: .panelsPrompt(label))
+                    SecureField(label, text: $text, prompt: .regularStaffPrompt(label))
                 } else if multiline || secret {
-                    TextField(label, text: $text, prompt: .panelsPrompt(label), axis: .vertical).lineLimit(1...3)
+                    TextField(label, text: $text, prompt: .regularStaffPrompt(label), axis: .vertical).lineLimit(1...3)
                 } else {
-                    TextField(label, text: $text, prompt: .panelsPrompt(label))
+                    TextField(label, text: $text, prompt: .regularStaffPrompt(label))
                 }
             }
             // A one-time-code type keeps iOS from offering to save the value to Passwords.
@@ -302,8 +302,8 @@ struct ConnectField: View {
                     guard let value = values.first else { return }
                     Task { @MainActor in text = value.trimmingCharacters(in: .whitespacesAndNewlines) }
                 }
-                .labelStyle(.titleOnly).buttonBorderShape(.roundedRectangle(radius: PanelsTheme.Radius.md)).controlSize(.small)
-                .tint(PanelsTheme.Item.control).foregroundStyle(PanelsTheme.text).fixedSize()
+                .labelStyle(.titleOnly).buttonBorderShape(.roundedRectangle(radius: RegularStaffTheme.Radius.md)).controlSize(.small)
+                .tint(RegularStaffTheme.Item.control).foregroundStyle(RegularStaffTheme.text).fixedSize()
             }
         }
         .modifier(ConnectWell())

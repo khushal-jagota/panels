@@ -1,6 +1,6 @@
 /** The desktop window (panels://app) cannot read the HTTPS app's history or keys. */
 import { appPreview } from "./appPreview";
-import { EMPTY_FRAME_STATE, frameBack, frameForward, watchArtifactFrame, type FrameState } from "./artifactViewer.svelte";
+import { EMPTY_FRAME_STATE, frameBack, frameForward, watchArtifactFrame, type FrameState } from "./pageMove/artifactViewer.svelte";
 import { watchFramePage, type FramePage } from "./framePage";
 import { shortcutFor } from "./keyboard/shortcuts";
 

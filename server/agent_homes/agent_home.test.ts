@@ -130,19 +130,37 @@ ${starts[role]} can be found and fixed later. A problem is anything that went ba
 - Add a fix only when the fix is very clear. Record the problem. Do not try to find a solution.
 - Add new bullets at the end of the file. Do not change or delete bullets.
 ${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this home.\n' : ''}`;
+    const file = join(home, 'CLAUDE.md');
     const router = `# My router\n\n${old}\n## My notes\n\nA line of my own.\n`;
-    writeFileSync(join(home, 'CLAUDE.md'), router);
+    writeFileSync(file, router);
     vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '');
     expect(agent_home_text(role)).toContain(old.replace('Panels keeps', 'Regular Staff keeps'));
     await prepare_agent_home(home, role);
-    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(router);
+    expect(readFileSync(file, 'utf8')).toBe(router);
     expect(readdirSync(home)).toContain('logs');
     vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
     expect(agent_home_text(role)).not.toContain('## logs/');
-    await prepare_agent_home(home, role);
-    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(
-      '# My router\n\n## My notes\n\nA line of my own.\n',
-    );
+    const check = async (label: string, input: string, expected: string) => {
+      writeFileSync(file, input);
+      for (const start of [1, 2]) {
+        await prepare_agent_home(home, role);
+        expect.soft(readFileSync(file, 'utf8'), `${role} ${label}, start ${start}`).toBe(expected);
+      }
+    };
+    await check('single', router, '# My router\n\n\n## My notes\n\nA line of my own.\n');
+    const custom = old.replace('one bullet', 'two bullets');
+    const target = join(home, 'missing.md');
+    writeFileSync(target, custom);
+    await check('repeated', `Before\n${old}Between\n${old}After\n`, 'Before\nBetween\nAfter\n');
+    if (role === 'worker') {
+      const current = old.replace('Panels keeps', 'Regular Staff keeps');
+      await check('mixed', `First\n${old}Second\n${current}Last\n`, 'First\nSecond\nLast\n');
+    }
+    await check('no notes', old, '');
+    await check('spacing', `  Before  \n${old}\tAfter  `, '  Before  \n\tAfter  ');
+    await check('edited copy', `${old}${custom}`, custom);
+    expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(custom);
+    rmSync(target);
   }
 });
 

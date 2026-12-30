@@ -23,7 +23,7 @@ The lines dated 22 December are rules that agents wrote. He read them on that da
 - **Backups leave out uploads and Ticket files.** (22 December)
 - **A message that possibly arrived is never sent again automatically.** (22 December)
 - **Work never moves to another machine because its machine went silent.** (22 December)
-- **Panels never copies an agent login between machines.** (22 December)
+- **Panels never copies an agent login between machines.** (22 December) A cloud computer is the exception: it gets the sign-in of its agent and the accounts on the Connections page, and they are deleted with it. (30 December)
 - **Previews share the address of Panels**, so they show trusted content only. (22 December)
 
 ## Screens

@@ -132,17 +132,17 @@ absence or visual inspection.
 Run the host checks with `ios/scripts/test-offline.sh`. Run the native proof:
 
 ```sh
-PANELS_CONVERSATION_OUTPUT=/path/outside/worktree \
-PANELS_CONVERSATION_DEVICE=566D051B-B6BB-4046-9038-66C05CCC2B96 \
-PANELS_CONVERSATION_LANE=PanelsLaneB \
-PANELS_CONVERSATION_BUNDLE=app.panels.ios.pios-latest-button \
-PANELS_CONVERSATION_TEST=ConversationLatestTests \
+REGULAR_STAFF_CONVERSATION_OUTPUT=/path/outside/worktree \
+REGULAR_STAFF_CONVERSATION_DEVICE=566D051B-B6BB-4046-9038-66C05CCC2B96 \
+REGULAR_STAFF_CONVERSATION_LANE=PanelsLaneB \
+REGULAR_STAFF_CONVERSATION_BUNDLE=app.panels.ios.pios-latest-button \
+REGULAR_STAFF_CONVERSATION_TEST=ConversationLatestTests \
 python3 ios/scripts/test-conversation-simulator.py
 ```
 
 The script selects an unused loopback port and holds the lane lock through build,
 test and recording. It stops its server and task app when finished. It does not
-boot, shut down, erase or delete a simulator. `PANELS_LATEST_BASELINE=1` is only
+boot, shut down, erase or delete a simulator. `REGULAR_STAFF_LATEST_BASELINE=1` is only
 for recording the old behavior; it skips the new regression assertions.
 
 Evidence is retained outside the repository, in a proof directory

@@ -32,6 +32,7 @@ export interface FilePart {
   version: string;
   /** This HTML runs only in the page of `/files/closed-page.html`. */
   closed?: true;
+  films?: FilmLinks;
 }
 /** Why a part of a Ticket's file is missing. A deleted Ticket has no record. */
 export interface MissingTicketFile {
@@ -45,4 +46,9 @@ export type WalkRequest =
 export interface DocumentCount {
   files: number;
   truncated?: true;
+}
+
+export interface FilmLinks {
+  id: string;
+  urls: Record<string, string>;
 }

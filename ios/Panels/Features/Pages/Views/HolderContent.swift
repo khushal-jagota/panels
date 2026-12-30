@@ -10,7 +10,7 @@ struct HolderContent: View {
     var body: some View {
         let above = documentBlocks.filter(PagePresentation.standsAboveTickets)
         let below = documentBlocks.filter { !PagePresentation.standsAboveTickets($0) }
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xl) {
             if let session = pageSession, !above.isEmpty { ButtonsAboveTickets { PageBlocks(blocks: above, session: session) } }
             HolderTickets(holder: holder, first: store.resources.handle(ActiveTickets.read(holder)))
             if let session = pageSession {

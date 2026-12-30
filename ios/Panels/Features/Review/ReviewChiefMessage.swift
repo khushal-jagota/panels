@@ -8,7 +8,7 @@ struct ReviewChiefMessage: View {
     var body: some View {
         let back = message.returnedWords
         let draft = message.composer.draft, attachments = message.composer.attachments
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             if let unconfirmed = message.unconfirmed {
                 UnconfirmedBubble(message: unconfirmed, run: act).disabled(message.busy).transition(.opacity)
             }
@@ -22,7 +22,7 @@ struct ReviewChiefMessage: View {
                 triesAgain: back?.triesAgain(draft: draft, attachments: attachments) == true, actUndelivered: act)
                 .disabled(message.busy)
             if let error = message.storageError ?? message.error {
-                Text(error).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.error).cardError(error)
+                Text(error).textSelection(.enabled).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.error).cardError(error)
             }
             if message.storageError != nil {
                 Button("Retry") { message.refreshAttempt() }

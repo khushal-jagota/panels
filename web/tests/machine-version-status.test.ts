@@ -40,6 +40,7 @@ describe("Mac presence", () => {
     const held = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: false } };
     expect(machineTicketActivityLabel(away("not_heard_from"), working)).toBe("Paused: the machine is away");
     expect(machineTicketActivityLabel(away("not_heard_from"), held, "Build host")).toBe("Waiting for Build host");
+    expect(machineTicketActivityLabel(away("never"), working)).toBeNull();
     expect(machineTicketActivityLabel(away("never"), { locale: "external", group: "agent" })).toBe("Waiting for the machine");
     expect(machineTicketActivityLabel(away("not_heard_from"), { locale: "external", group: "awaiting_approval" })).toBeNull();
     expect(machineTicketActivityLabel(away("not_heard_from"), { ...working, locale: "vps" })).toBeNull();

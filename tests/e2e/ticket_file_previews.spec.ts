@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Page } from '@playwright/test';
+import { openTicketConversation } from './support/conversation.ts';
+import type { BrowserContext, Page } from '@playwright/test';
 import {
   expectResponse,
   CHIEF,
@@ -198,6 +199,79 @@ async function openTicketField(page: Page, field: string): Promise<void> {
   const heading = section.locator('.step');
   if (await heading.getAttribute('aria-expanded') !== 'true') await heading.click();
   await section.scrollIntoViewIfNeeded({ timeout: WAIT_MS });
+}
+
+// Only browser layout can show a fixed frame changing origin while the viewer stays the same size.
+async function proveLivePageSwipes(server: ServerHandle, ticketId: string, context: BrowserContext) {
+  const chat = 'swipe-preview';
+  await api.post(server, `/api/test/signals/${chat}/start`, {});
+  await bindConversation(server, 'ticket', ticketId, chat);
+  await api.post(server, `/api/test/signals/${chat}/message`, {
+    kind: 'ticket', id: ticketId, label: 'Harbor',
+    text: 'April tide tables\n\n<div style="padding:32px;background:#ceeae4;color:#154847;min-height:90vh"><b>HARBOR GUIDE &nbsp; / &nbsp; APRIL</b><h1>Tide tables</h1><p>High water &nbsp; 08:15</p><p>Low water &nbsp; 14:30</p><label>Dock <input name="dock"></label></div>',
+  });
+  await context.addInitScript(() => {
+    Object.assign(window, { panels: {
+      liveConnection: async () => ({
+        address: location.origin, identity: { kind: 'browser', device_id: 'swipe-proof', version: 'development', closed_pages: 1 },
+      }),
+      swipeBetweenPages: async () => true,
+      onScrollEnd(lift: () => void) {
+        window.addEventListener('lift', lift);
+        return () => window.removeEventListener('lift', lift);
+      },
+    } });
+  });
+  const page = await openTicketConversation(server, ticketId, context, '[data-live-page]');
+  await page.locator('[data-live-page] .sp-label button').click();
+  const frame = page.locator('[data-in-viewer] iframe');
+  const original = await frame.elementHandle();
+  const answer = frame.contentFrame().locator('input');
+  await answer.fill('Pier 3');
+  await page.locator('[data-ticket-artifact-close]').click();
+  const viewer = page.locator('[data-ticket-artifact]');
+  await expect(viewer).toHaveCount(0);
+
+  async function swipe(...gestures: number[][]) {
+    await page.evaluate(gestures => {
+      for (const deltas of gestures) {
+        // A slow partial swipe must spring back even when both events run in one task.
+        let time = performance.now() - 50;
+        for (const deltaX of deltas) {
+          const wheel = new WheelEvent('wheel', { deltaX, bubbles: true });
+          Object.defineProperty(wheel, 'timeStamp', { value: time });
+          document.body.dispatchEvent(wheel);
+          time += 50;
+        }
+        if (!document.querySelector('[data-page-swipe-plain]')) throw new Error('Swipe did not start');
+        const file = document.querySelector('[data-in-viewer]')?.getBoundingClientRect();
+        const slot = document.querySelector('.live-page-slot')?.getBoundingClientRect();
+        if (file && slot && (Math.abs(file.x - slot.x) > 1 || Math.abs(file.y - slot.y) > 1)) {
+          throw new Error('The live file left its slot before the fingers lifted');
+        }
+        window.dispatchEvent(new Event('lift'));
+      }
+    }, gestures);
+    await expect(page.locator('[data-page-swipe-plain]')).toHaveCount(0);
+  }
+  async function aligned() {
+    await expect(answer).toHaveValue('Pier 3');
+    expect(await frame.evaluate((node, first) => node === first, original)).toBe(true);
+    expect(await page.locator('[data-in-viewer]').boundingBox()).toEqual(await viewer.locator('.live-page-slot').boundingBox());
+  }
+  const back = [-23, -671];
+  const forward = [23, 671];
+  const cancel = [-23, -20];
+  await swipe(back);
+  await aligned();
+  await swipe(cancel);
+  await aligned();
+  await swipe([23, 20]);
+  await aligned();
+  await swipe(cancel, back); // The next swipe starts during the spring back.
+  await expect(viewer).toHaveCount(0);
+  await swipe(forward);
+  await aligned();
 }
 
 test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place', async ({
@@ -447,6 +521,7 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
       ) + '\n',
       'utf8',
     );
+  await proveLivePageSwipes(server, ticketId, await newContext({ viewport: { width: 1000, height: 800 } }));
 });
 
 test('test_proposal_artifact_and_draft_stay_open_when_approval_moves_to_owner', async ({

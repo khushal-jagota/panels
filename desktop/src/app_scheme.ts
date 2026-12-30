@@ -92,7 +92,7 @@ export function handleAppScheme(comparison: ServerComparison): void {
       if (presentation.serverUpdate) return packedFile(url.pathname, serverUpdateFile);
       return packedFile(url.pathname, screensFile, presentation.root, presentation.appSha);
     }
-    if (url.host === DESKTOP_UPDATE_HOST) return packedFile(url.pathname, screensFile, PACKED, null, true);
+    if (url.host === DESKTOP_UPDATE_HOST || url.host === 'capture') return packedFile(url.pathname, screensFile, PACKED, null, true);
     if (url.host === SCREEN_RECOVERY_HOST) return packedFile(url.pathname, screenRecoveryFile);
     if (url.host === OPENING_HOST) return packedFile(url.pathname, openingFile);
     if (url.host === ADDRESS_PAGE_HOST) return packedFile(url.pathname, screensFile);
@@ -111,6 +111,11 @@ function isForwarded(url: URL): boolean {
  */
 function refuseWritesFromOtherSites(): void {
   session.defaultSession.webRequest.onBeforeRequest({ urls: [`panels://${SCREENS_HOST}/*`] }, (details, callback) => {
+    const path = new URL(details.url).pathname;
+    if (path.startsWith('/files/page-pictures/'))
+      return callback({ cancel: details.method !== 'GET' || details.resourceType !== 'image' });
+    if (path.startsWith('/files/page-films/'))
+      return callback({ cancel: details.method !== 'GET' || details.resourceType !== 'media' });
     const write = details.method !== 'GET' && details.method !== 'HEAD';
     const fromTheApp = details.frame?.origin === `panels://${SCREENS_HOST}`;
     if (fromTheApp && details.frame?.parent === null && new URL(details.url).pathname.startsWith('/api/'))
