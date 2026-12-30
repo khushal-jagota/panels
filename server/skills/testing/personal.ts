@@ -11,6 +11,7 @@ import { read_canonical_skill_snapshot } from '../../executor/data/skills.ts';
 import { FilesService } from '../../executor/machine/files.ts';
 import { decode_value, encode_value } from '../../executor/protocol.ts';
 import { personal_skill_routes } from '../personal_routes.ts';
+import { stored_zip } from '../../tests/stored_zip.ts';
 import { write_skill_source } from '../data.ts';
 
 // Neither the publisher nor the scanner alone can prove that a stale choice stays out of agent starts.
@@ -119,6 +120,72 @@ export function skill_settings_fixture(database: Database) {
       expect((await remove(revision)).statusCode).toBe(409);
       expect((await remove(edit.json().revision)).statusCode).toBe(200);
       expect(snapshot()).toEqual(before);
+
+      const preview_archive = (entries: Record<string, string>) =>
+        app.inject({
+          method: 'POST',
+          url: url + '/import',
+          payload: {
+            filename: 'report.skill',
+            content: stored_zip({ 'report/SKILL.md': text, ...entries }).toString('base64'),
+          },
+        });
+      const fake_key = 'ghp_' + 'a'.repeat(36);
+      const refused = await preview_archive({ 'report/example.txt': fake_key });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.body).not.toContain(fake_key);
+      expect((await preview_archive({ '../escape': 'outside' })).statusCode).toBe(400);
+      const archive = await preview_archive({
+        'report/.env': fake_key,
+        'report/synced/example.txt': fake_key,
+        'report/design-tokens/tokens.json': '{}',
+        'mcp-builder/SKILL.md': text.replace('name: report', 'name: mcp-builder'),
+        'mcp-builder/config.json': '{}',
+        'vercel-cli-with-tokens/SKILL.md': text.replace(
+          'name: report',
+          'name: vercel-cli-with-tokens',
+        ),
+        'vercel-cli-with-tokens/auth-setup/config.json': fake_key,
+        'report/scripts/table.sh': 'echo table',
+      });
+      expect(archive.statusCode, archive.body).toBe(200);
+      const [choice, builder, refusedSkill] = archive.json();
+      expect(builder).toMatchObject({
+        name: 'mcp-builder',
+        attachments: [{ path: 'config.json' }],
+      });
+      expect(refusedSkill).toEqual({
+        label: 'vercel-cli-with-tokens',
+        error: expect.stringMatching(/key/),
+      });
+      expect(archive.body).not.toContain(fake_key);
+      expect(choice.skipped).toEqual(['.env (hidden)', 'synced/example.txt (synced folder)']);
+      expect(choice.attachments).toEqual([
+        {
+          path: 'design-tokens/tokens.json',
+          content: Buffer.from('{}').toString('base64'),
+          executable: false,
+        },
+        {
+          path: 'scripts/table.sh',
+          content: Buffer.from('echo table').toString('base64'),
+          executable: false,
+        },
+      ]);
+      expect(snapshot()).toEqual(before);
+      const add = (skill: object) =>
+        app.inject({
+          method: 'POST',
+          url: url + '/add',
+          payload: { source: 'file', skills: [skill] },
+        });
+      expect((await add({ ...choice, text: text + 'unseen' })).statusCode).toBe(409);
+      expect((await add(choice)).statusCode).toBe(200);
+      expect(snapshot('another-machine').sources.at(-1)).toMatchObject({
+        source_text: text,
+        files: choice.attachments,
+      });
+      expect((await remove(choice.revision)).statusCode).toBe(200);
     },
     async close() {
       await files.stop({ deadline: performance.now() / 1000 + 5 });
