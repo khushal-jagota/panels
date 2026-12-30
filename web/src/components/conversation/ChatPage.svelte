@@ -87,7 +87,7 @@
     if (!key || answered || hasSend) return;
     if (kind === "form" || (kind === "review" && reviewing)) {
       return offerAnswers({ conversationId, ...key, scope, page:id,
-        ...(reviewing && { dismiss: () => { reviewing = false; } }) });
+        ...(reviewing && { closed, dismiss: () => { reviewing = false; } }) });
     }
   });
   $effect(() => {

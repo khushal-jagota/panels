@@ -22,7 +22,7 @@
 {#each answers.tiles as tile}
   <div class="reply-tile">
     {#if tile.dismiss}
-      <span role="status" use:reveal>Check answers, then press ↑ to send.</span>
+      <span role="status" use:reveal>{tile.closed ? "Check answers, then press ↑ to send." : "Press ↑ to send."}</span>
     {/if}
     <AnswersTile going={tile.going} />
     <button class="chat-att-x" type="button" aria-label="Remove answers" title="Remove answers"

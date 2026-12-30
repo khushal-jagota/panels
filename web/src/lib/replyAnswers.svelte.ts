@@ -8,6 +8,7 @@ type Source = {
   page: string;
   sequence?: number;
   place?: number;
+  closed?: boolean;
   dismiss?: () => void;
 };
 

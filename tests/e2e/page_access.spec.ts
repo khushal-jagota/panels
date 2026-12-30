@@ -324,7 +324,9 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
       await expect(tile).toHaveCount(0);
       await button.click();
       await expect(tile).toContainText(/City\s*Berlin/);
-      await expect(view.locator('[data-composer]')).toContainText('Check answers');
+      await expect(view.locator('[data-composer] [role=status]')).toHaveText(
+        closed ? 'Check answers, then press ↑ to send.' : 'Press ↑ to send.',
+      );
       if (closed) await expect(view.locator('[data-conversation-send]')).toBeDisabled();
       await expect(view.locator('[data-conversation-send]')).toBeEnabled();
       await field.fill('');
