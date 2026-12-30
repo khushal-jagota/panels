@@ -20,6 +20,7 @@ import { brief_field } from '../../tickets/logic/rules/rounds.ts';
 import type { StageDefinition } from '../../worker_types/contracts.ts';
 import { day_bounds, local_time } from '../night.ts';
 import { answered_proposal, answered_question, OpenWords, QUESTION } from './answered.ts';
+import { without, type LeftOut } from './left_out.ts';
 import type { Line, Said, Speaker, Work, WorkStage } from './contracts.ts';
 
 const LONG_WAIT_SECONDS = 600;
@@ -298,7 +299,12 @@ function said_in(
 }
 
 /** One finished Ticket, with each conversation that its Worker had. */
-export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: string): Work {
+export function read_ticket_work(
+  sql: ReadSql,
+  ticket_id: string,
+  time_zone: string,
+  left_out: readonly LeftOut[],
+): Work {
   const ticket = read_ticket(sql, ticket_id);
   const { workflow, worker_type, field_values } = ticket;
   const conversations = sql.all<{ conversation_id: string; model: string | null }>(
@@ -319,7 +325,7 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     const id = stage_id ?? steps.findLast(({ opened_at }) => opened_at <= at)?.stage;
     return stages.find((stage) => stage.id === id) ?? null;
   };
-  const lines: TalkLine[] = [
+  const all_lines: TalkLine[] = [
     ...clean_record(
       filed_lines(sql, ticket).map((line) => ({ ...line, text: proposal_text(line.text) })),
     ),
@@ -328,6 +334,7 @@ export function read_ticket_work(sql: ReadSql, ticket_id: string, time_zone: str
     ),
     ...clean_record(decision_lines(sql, ticket)),
   ].sort((a, b) => a.at - b.at);
+  const lines = without(all_lines, left_out);
   const proposals = workflow.stages.flatMap(({ gating_field: field, label, id, version }) => {
     const text = field === null ? undefined : field_values[field];
     return text
@@ -464,16 +471,20 @@ export function read_day_work(
   manager_id: string,
   date: string,
   time_zone: string,
+  left_out: readonly LeftOut[],
 ): Work {
   const { from, until } = day_bounds(date, time_zone);
   const own: Speaker = manager_id === CHIEF_ID ? 'boss' : 'manager';
   const conversations = supervisor_conversations(sql, manager_id);
   // A message in the morning can answer a text of the day before.
-  const talk = conversations
-    .flatMap((conversation_id) =>
-      conversation_lines(sql, conversation_id, own, from - EARLIER_SECONDS, until),
-    )
-    .sort((a, b) => a.at - b.at);
+  const talk = without(
+    conversations
+      .flatMap((conversation_id) =>
+        conversation_lines(sql, conversation_id, own, from - EARLIER_SECONDS, until),
+      )
+      .sort((a, b) => a.at - b.at),
+    left_out,
+  );
   const is_today = ({ at }: { readonly at: number }) => at >= from;
   const name = clean_text(actor_name(sql, supervisor(manager_id)));
   const launch = sql.get<{ model: string; backend: string }>(
@@ -490,7 +501,7 @@ export function read_day_work(
     stages: [],
     proposals: [],
     said: said_in(talk, launch?.model || null, () => null).filter(is_today),
-    lines: talk.filter(is_today).map(plain_line),
+    lines: talk.filter((line) => is_today(line) && (line.text || line.about)).map(plain_line),
     facts: [
       `The User talked with ${name}. No stage and no guidance of a Worker is part of this.`,
       ...(launch

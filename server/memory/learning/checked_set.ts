@@ -28,7 +28,10 @@ interface Link {
 export const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 function check(value: unknown): asserts value {
   if (!value)
-    throw new PlannerError('validation', 'Check the files, counts, links and private words again.');
+    throw new PlannerError(
+      'validation',
+      'Check the files, counts, links and keys and passwords again.',
+    );
 }
 function parse(text: string) {
   const value: unknown = JSON.parse(text);
