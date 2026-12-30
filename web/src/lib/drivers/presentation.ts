@@ -12,6 +12,12 @@ export function driverFor(
   return drivers?.find((driver) => driver.driver_kind === key) ?? null;
 }
 
+export function nonWorkerBackends<T extends { backend_key: string }>(
+  cards: readonly T[], drivers: readonly DriverPresentation[] | undefined
+): T[] {
+  return drivers ? cards.filter(card => !driverFor(card.backend_key, drivers)?.worker_only) : [];
+}
+
 export function backendLabel(key: string, drivers: readonly DriverPresentation[] | undefined): string {
   return driverFor(key, drivers)?.label ?? (key === "" ? "" : key[0].toUpperCase() + key.slice(1));
 }

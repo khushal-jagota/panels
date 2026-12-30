@@ -73,6 +73,10 @@ import SwiftUI
     var machines: [MachineCatalog.Machine] { machinesResource.value?.machines ?? [] }
     private var driversResource: ResourceHandle<DriverCatalog> { resources.handle(DriverResources.catalog) }
     var drivers: DriverCatalog? { driversResource.value }
+    /// Only a home without a driver catalog can skip the role check.
+    var pickerDrivers: DriverCatalog? {
+        drivers ?? (driversResource.failure?.status == 404 ? DriverCatalog(drivers: []) : nil)
+    }
     private var accountsResource: ResourceHandle<AgentAccounts> { resources.handle(AgentAccountResources.list) }
     /// Nil on a home that does not know accounts.
     var agentAccounts: AgentAccounts? { accountsResource.value }

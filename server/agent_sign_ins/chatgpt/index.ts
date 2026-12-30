@@ -29,6 +29,7 @@ interface Attempt {
   readonly nonce: string;
   readonly verifier: string;
   readonly account: Saved['account'];
+  used: boolean;
 }
 const refused = (message: string): PlannerError => new PlannerError('validation', message);
 const random = (): string => randomBytes(32).toString('base64url');
@@ -41,6 +42,7 @@ export class ChatGptSignIn implements PageSignIn {
   private readonly may_renew: () => boolean;
   private readonly openai: OpenAiRequests;
   private readonly return_page: ReturnPage;
+  /** The newest one, also after its end. Null after a sign-out. */
   private attempt: Attempt | null = null;
   private renewing: Promise<Tokens> | null = null;
   constructor(
@@ -77,7 +79,13 @@ export class ChatGptSignIn implements PageSignIn {
       this.save(saved);
     }
     const account = another_account ? null : saved.account;
-    const attempt = { state: random(), nonce: random(), verifier: random(), account };
+    const attempt = {
+      state: random(),
+      nonce: random(),
+      verifier: random(),
+      account,
+      used: false,
+    };
     this.attempt = attempt;
     this.return_page.open();
     const address = new URL(this.addresses.authorize);
@@ -103,13 +111,13 @@ export class ChatGptSignIn implements PageSignIn {
   /** Takes the address where the browser of the person ended. */
   async finish(return_address: string): Promise<HomeSignInView> {
     const { attempt } = this;
-    if (attempt === null) throw refused('No sign-in is open. Start it again.');
+    if (attempt === null || attempt.used) throw refused('No sign-in is open. Start it again.');
     if (!URL.canParse(return_address))
       throw refused('Paste the whole address where the browser ended.');
     const given = new URL(return_address).searchParams;
     if (given.get('state') !== attempt.state)
       throw refused('This address is from another sign-in. Use the newest link.');
-    this.attempt = null;
+    attempt.used = true;
     this.return_page.close();
     if (given.has('error')) throw refused('ChatGPT did not allow the sign-in. Start it again.');
     const code = given.get('code');
@@ -128,9 +136,12 @@ export class ChatGptSignIn implements PageSignIn {
       });
       person = await this.openai.person(answer.id_token ?? '', client_id, attempt.nonce);
     } catch (error) {
+      this.check_newest(attempt);
       console.warn('the ChatGPT sign-in failed', reason(error));
       throw refused('OpenAI did not accept the sign-in. Start it again.');
     }
+    // No revoke of the older tokens: at OpenAI it can also end the newer sign-in of the same account.
+    this.check_newest(attempt);
     if (attempt.account !== null && attempt.account.subject !== person.subject)
       throw refused('This is another ChatGPT account. Start again and choose another account.');
     if (!answer.scopes.includes(PLAN_SCOPE))
@@ -143,11 +154,22 @@ export class ChatGptSignIn implements PageSignIn {
     });
     return this.view();
   }
+  /** A person can sign out or start again while OpenAI answers. */
+  private check_newest(attempt: Attempt): void {
+    if (this.attempt === attempt) return;
+    throw refused(
+      this.attempt === null
+        ? 'You signed out, so this sign-in does not count.'
+        : 'You started a newer sign-in, so only that one counts.',
+    );
+  }
   async close(): Promise<void> {
     this.return_page.close();
     await this.renewing?.catch(() => {});
   }
   async sign_out(): Promise<void> {
+    this.attempt = null;
+    this.return_page.close();
     const saved = this.read();
     if (!saved?.tokens || !saved.account) return;
     this.save({ ...saved, tokens: null });

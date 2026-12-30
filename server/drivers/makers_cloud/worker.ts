@@ -23,7 +23,7 @@ export interface WorkerOptions {
   readonly maker: Maker;
   readonly record: TaskRecord;
   readonly requests: Requests;
-  readonly ticket: () => Promise<{ stage: string } & Code>;
+  readonly ticket: (with_project?: boolean) => Promise<{ stage: string } & Code>;
   readonly new_name: () => string;
   readonly now_ms: () => number;
   readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -134,7 +134,7 @@ export function create_worker(options: WorkerOptions) {
     }
   }
   async function results(
-    { number, stage }: OpenMessage,
+    { number }: OpenMessage,
     asked: readonly Request[],
     chat: Chat,
     signal: AbortSignal,
@@ -145,7 +145,12 @@ export function create_worker(options: WorkerOptions) {
       const end = chat.step(request.command);
       let result: string | undefined;
       try {
-        result = await requests.run_request(request, index + 1, stage, signal);
+        result = await requests.run_request(
+          request,
+          index + 1,
+          async () => (await options.ticket()).stage,
+          signal,
+        );
       } finally {
         end(result);
       }
@@ -154,10 +159,14 @@ export function create_worker(options: WorkerOptions) {
     return results_text(number, done);
   }
   /** What became of the requests of an answer that does not go on. */
-  async function ends_of({ number }: OpenMessage, asked: readonly Request[]): Promise<string> {
+  async function ends_of(
+    { number }: OpenMessage,
+    asked: readonly Request[],
+    resume?: AbortSignal,
+  ): Promise<string> {
     const ends: { request: Request; result: string }[] = [];
     for (const [index, request] of asked.entries())
-      ends.push({ request, result: await requests.end_of(request, index + 1) });
+      ends.push({ request, result: await requests.end_of(request, index + 1, resume) });
     return results_text(number, ends);
   }
   const waiting = async <T>(chat: Chat, work: () => Promise<T>): Promise<T> => {
@@ -174,7 +183,7 @@ export function create_worker(options: WorkerOptions) {
     turn: TurnFacts = record.facts.turn ?? NEW_TURN,
   ): Promise<void> {
     const number = record.facts.last_number + 1;
-    const { stage, ...code } = await options.ticket();
+    const { stage, ...code } = await options.ticket(number === 1);
     const text =
       number === 1
         ? `${worker_rules(maker, code)}\n\n# Your first message\n${words}\n\n${FIRST_MESSAGE_END}`
@@ -211,7 +220,7 @@ export function create_worker(options: WorkerOptions) {
     const left = read.requests.some((_, index) => open.requests[index + 1]?.result === undefined);
     if (left && (await options.ticket()).stage !== open.stage) {
       record.save({ turn: NEW_TURN });
-      return `The Ticket is at another Stage now. This is how each request of your last answer ended:\n${await ends_of(open, read.requests)}\n\n`;
+      return `The Ticket is at another Stage now. This is how each request of your last answer ended:\n${await ends_of(open, read.requests, signal)}\n\n`;
     }
     return `${await results(open, read.requests, chat, signal)}\n\n`;
   }

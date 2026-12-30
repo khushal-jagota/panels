@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -115,6 +115,7 @@ function world(answers: Record<number, string>) {
   const chat = { text: (words: string) => void state.chat.push(words), step: () => () => {} };
   return {
     state,
+    root,
     maker,
     open,
     turn: (words: string) => open().turn(words, chat, signal),
@@ -187,6 +188,33 @@ test('a new program goes on where the last one stopped', async () => {
 
 // Risk: an old request changes what a person decided since, or the Worker asks again for what ran.
 test('after a stop or at another Stage, nothing more runs and the Worker hears what ran', async () => {
+  const next = world({
+    1: ask(1, 'ticket propose', 'recap', 'file put report.md', 'send-message --owner'),
+    2: 'Good.',
+  });
+  const report = join(next.root, 'report.md');
+  writeFileSync(report, 'First.');
+  next.state.on_write = () => {
+    next.state.stage = 'needs_other';
+  };
+  await next.turn('Count.');
+  expect(readFileSync(report, 'utf8')).toBe('First.');
+  expect(next.state.writes).toEqual(['ticket', 'recap']);
+  for (const command of ['file put report.md', 'send-message --owner'])
+    expect(next.state.sent[1]![1]).toContain(command + '\nThis did not run. The Stage ended.');
+
+  const resumed = world({ 1: ask(1, 'ticket propose', 'recap', 'recap'), 2: 'Good.' });
+  resumed.state.on_write = () => {
+    resumed.state.stage = 'done';
+    throw new Error('cut');
+  };
+  await expect(resumed.turn('Count.')).rejects.toThrow('cut');
+  resumed.state.kept = { receipt: 'accepted', result: { state: 'filed' } };
+  resumed.state.on_write = () => {};
+  await resumed.turn('Go on.');
+  expect(resumed.state.writes).toEqual(['ticket', 'recap']);
+  expect(resumed.state.sent[1]![1]).toContain('[1.3] recap\nThis did not run.');
+
   for (const change of ['stop', 'stage'] as const) {
     const { state, open, turn, chat } = world({
       1: ask(1, 'recap', 'send-message --owner', 'ticket create'),

@@ -91,9 +91,13 @@ function read_new_ticket(text: string): { input: string; texts: string } | strin
     return 'Refused: a new Ticket from here cannot bring the design of a card.';
   return { input: JSON.stringify(value), texts: texts_in(value) };
 }
+const STAGE_ENDED = 'This did not run. The Stage ended.';
+class Skipped extends Error {}
 /** Without the message of the error, which can name a folder of the home. */
 const failed = (error: unknown): string =>
-  `Refused: the home could not do this (${(error as NodeJS.ErrnoException).code ?? (error as Error).name}).`;
+  error instanceof Skipped
+    ? error.message
+    : `Refused: the home could not do this (${(error as NodeJS.ErrnoException).code ?? (error as Error).name}).`;
 
 export function create_requests(options: RequestsOptions) {
   const { record, run, artifacts } = options;
@@ -104,6 +108,7 @@ export function create_requests(options: RequestsOptions) {
     name: string,
     { words, options: given }: Checked,
     text: string,
+    before_change: () => Promise<void>,
   ): Promise<Outcome> {
     switch (name) {
       case 'file get': {
@@ -122,18 +127,23 @@ export function create_requests(options: RequestsOptions) {
           words[0]!,
           number,
           text,
+          before_change,
         );
       }
       case 'code take':
-        return code.take(words[0]!);
+        return code.take(words[0]!, before_change);
       case 'code pull-request open':
-        return code.open_pull_request(words[0]!, {
-          base: given.get('--base'),
-          title: given.get('--title'),
-          body: text,
-        });
+        return code.open_pull_request(
+          words[0]!,
+          {
+            base: given.get('--base'),
+            title: given.get('--title'),
+            body: text,
+          },
+          before_change,
+        );
       default:
-        return code.merge_pull_request(words[0]!, given.get('--head'));
+        return code.merge_pull_request(words[0]!, given.get('--head'), before_change);
     }
   }
   /** The write, or what is wrong. Nothing goes out here. */
@@ -164,6 +174,7 @@ export function create_requests(options: RequestsOptions) {
   /** Goes on until the write ended. With one ID, the home does it one time. */
   async function write(
     prepared: () => Promise<Write | string>,
+    before_change: () => Promise<void>,
     { write_id, began, signal }: { write_id: string; began: boolean; signal: AbortSignal },
   ): Promise<Outcome> {
     let ran: Ran | null = null;
@@ -185,6 +196,12 @@ export function create_requests(options: RequestsOptions) {
       if (typeof ready === 'string') return ready;
       const { args, input } = ready;
       const environment = { PANELS_WRITE_ID: write_id };
+      try {
+        await before_change();
+      } catch (error) {
+        if (error instanceof Skipped) return error.message;
+        throw error;
+      }
       ran = await run('panels', args, { input, environment, signal });
       if (ran.code === 0) return { did: words_of(ran) };
       signal.throwIfAborted();
@@ -198,13 +215,25 @@ export function create_requests(options: RequestsOptions) {
   const save = (place: number, request: SavedRequest) =>
     record.save_open({ requests: { ...record.facts.open!.requests, [place]: request } });
   /** The result, and that this turn changed something, in one step. */
-  const save_end = (place: number, write_id: string, outcome: Outcome): string => {
+  const save_end = (
+    place: number,
+    write_id: string,
+    outcome: Outcome,
+    command?: string,
+  ): string => {
     const done = typeof outcome !== 'string';
     const result = done ? outcome.did : outcome;
     const { open, turn = NEW_TURN } = record.facts;
     record.save({
       ...(done ? { turn: { ...turn, changed: true } } : {}),
-      open: { ...open!, requests: { ...open!.requests, [place]: { write_id, result } } },
+      open: {
+        ...open!,
+        ...(done && result !== NOT_KNOWN && command === 'ticket propose'
+          ? { recap_due: true }
+          : {}),
+        ...(done && command === 'recap' ? { recap_due: false } : {}),
+        requests: { ...open!.requests, [place]: { write_id, result } },
+      },
     });
     return result;
   };
@@ -218,7 +247,7 @@ export function create_requests(options: RequestsOptions) {
   async function run_request(
     request: Request,
     place: number,
-    stage: string,
+    current_stage: () => Promise<string>,
     signal: AbortSignal,
   ): Promise<string> {
     const saved = record.facts.open?.requests[place];
@@ -227,16 +256,31 @@ export function create_requests(options: RequestsOptions) {
     if (!saved) save(place, { write_id });
     const text = request.text ?? '';
     const checked = check(request);
+    const { stage, recap_due } = record.facts.open!;
+    const before_change = async () => {
+      if (signal.aborted) throw new Skipped(DID_NOT_RUN);
+      if (recap_due && typeof checked !== 'string' && checked.name === 'recap') return;
+      const ended = record.facts.open!.stage_ended || (await current_stage()) !== stage;
+      if (signal.aborted) throw new Skipped(DID_NOT_RUN);
+      if (ended) {
+        record.save_open({ stage_ended: true });
+        throw new Skipped(STAGE_ENDED);
+      }
+    };
     let outcome: Outcome;
     if (typeof checked === 'string') outcome = `Refused: ${checked}`;
     else if (checked.command.write) {
       const prepared = () => prepare(checked, text, stage).catch(failed);
-      outcome = await write(prepared, { write_id, began: saved !== undefined, signal });
-      const result = save_end(place, write_id, outcome);
+      outcome = await write(prepared, before_change, {
+        write_id,
+        began: saved !== undefined,
+        signal,
+      });
+      const result = save_end(place, write_id, outcome, checked.name);
       await forget(write_id);
       return result;
     } else if (Object.hasOwn(OWN_COMMANDS, checked.name))
-      outcome = await own(checked.name, checked, text).catch(failed);
+      outcome = await own(checked.name, checked, text, before_change).catch(failed);
     else {
       const ran = await run('panels', [...checked.name.split(' '), ...checked.given], { signal });
       if (ran.code !== 0) signal.throwIfAborted();
@@ -245,8 +289,13 @@ export function create_requests(options: RequestsOptions) {
     return save_end(place, write_id, outcome);
   }
   /** The end of a request that does not run any more, as text for the Worker. */
-  async function end_of(request: Request, place: number): Promise<string> {
+  async function end_of(request: Request, place: number, resume?: AbortSignal): Promise<string> {
     const saved = record.facts.open!.requests[place];
+    if (resume && record.facts.open!.recap_due) {
+      const checked = check(request);
+      if (typeof checked !== 'string' && checked.name === 'recap' && saved?.result === undefined)
+        return run_request(request, place, async () => record.facts.open!.stage, resume);
+    }
     if (!saved) return DID_NOT_RUN;
     let { result } = saved;
     if (result === undefined) {
@@ -256,10 +305,14 @@ export function create_requests(options: RequestsOptions) {
       if (kept.state === 'waits') return NOT_KNOWN;
       if (kept.state === 'never_arrived') return DID_NOT_RUN;
       result = kept.words;
-      save(place, { ...saved, result });
+      if (resume)
+        save_end(place, saved.write_id, kept.refused ? result : { did: result }, checked.name);
+      else save(place, { ...saved, result });
       await forget(saved.write_id);
     }
-    return result === NOT_KNOWN ? NOT_KNOWN : `This is done. Its result:\n${result}`;
+    return result === NOT_KNOWN || result === DID_NOT_RUN || result === STAGE_ENDED
+      ? result
+      : `This is done. Its result:\n${result}`;
   }
   return { run_request, end_of };
 }
@@ -275,7 +328,9 @@ export function results_text(
     .map(({ request, result }, index) => {
       const size = Buffer.byteLength(result);
       const shown =
-        size <= left ? result : `The result has ${size} bytes. Ask for it alone, or for less.`;
+        size <= left || result === STAGE_ENDED || result === DID_NOT_RUN || result === NOT_KNOWN
+          ? result
+          : `The result has ${size} bytes. Ask for it alone, or for less.`;
       left -= Buffer.byteLength(shown);
       return `[${number}.${index + 1}] ${request.command}\n${shown}`;
     })

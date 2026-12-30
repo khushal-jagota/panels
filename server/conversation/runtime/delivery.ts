@@ -39,6 +39,7 @@ import {
 import { access_now, child_access, start_access, take_current_access } from './access.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import {
+  non_worker_refusal,
   PromptDeliveryRefusalReason as R,
   ResolvedConversationStart,
   PromptDeliveryMode,
@@ -136,6 +137,9 @@ async function ensure_child(
   message: Message,
   require_session_load: boolean,
 ): Promise<BackendChild> {
+  const refusal = non_worker_refusal(state.record.backend_key);
+  if (refusal && !worker_ticket_id(state.record.resolved_start()))
+    throw new BackendSpawnFailed(refusal);
   if (state.dispatch_blocked)
     throw new BackendSpawnFailed(
       'The backend stopped after an earlier failure and was not replaced yet.',
