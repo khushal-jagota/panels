@@ -1,12 +1,10 @@
+import { read_payload } from '../../record/data/tool_results.ts';
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import type { ReadSql } from '../../../core/database/contracts.ts';
 import { PlannerError } from '../../../core/contracts.ts';
 import { AnswerFate } from '../../contracts.ts';
 import * as event from '../../events.ts';
-import {
-  canonical_json,
-  conversation_event_payload_from_canonical_json,
-} from '../../record/codec.ts';
+import { canonical_json } from '../../record/codec.ts';
 import { BODY_CHUNK_BYTES, HISTORY_PAGE_BODY_BYTES, HISTORY_PAGE_ITEMS } from '../configuration.ts';
 import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from '../contracts.ts';
 import type {
@@ -100,7 +98,7 @@ export function _payload(
     raise_if_expired(sql, conversation_id, sequence);
     throw new Error('View source is absent');
   }
-  return conversation_event_payload_from_canonical_json(source.kind, source.payload);
+  return read_payload(sql, { conversation_id, sequence }, source.kind, source.payload);
 }
 
 export function _row_record(sql: ReadSql, conversation_id: string, sequence: number): RowRecord {

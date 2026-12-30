@@ -1,3 +1,4 @@
+import { tool_results_step } from './ts_20270303_tool_results.ts';
 import { personal_skills_step } from './ts_20270302_personal_skills.ts';
 import { memory_imports_step } from './ts_20270301_memory_imports.ts';
 import { schedule_controls_step } from './ts_20270223_schedule_controls.ts';
@@ -303,6 +304,7 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   conversation_machine_index_step,
   memory_imports_step,
   personal_skills_step,
+  tool_results_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */
