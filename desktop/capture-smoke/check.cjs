@@ -45,7 +45,6 @@ function press(win,keyCode){
   for(const type of ['keyDown','keyUp']) win.webContents.sendInputEvent({type,keyCode});
 }
 const panel=()=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL()==='panels://capture/');
-const state=()=>execFileSync(binary,['probe'],{encoding:'utf8'}).trim();
 function pixels(png) {
   const img=nativeImage.createFromDataURL(png), b=img.toBitmap();
   let green=0,magenta=0;
@@ -82,19 +81,14 @@ async function run(){
   app.focus({steal:true});
   home.focus();
   await until('home focus',()=>home.isFocused());
-  assert.equal(state(),'free');
   installCapture(()=>home);
   assert(globalShortcut.isRegistered(key));
-  console.log('SMOKE exclusive probe during registration',state());
-  assert(globalShortcut.isRegistered(key));
   captureMenuItem().click({checked:false});
-  assert.equal(state(),'free');
   assert(!globalShortcut.isRegistered(key));
   await wait(400);
   click(home,45,30);
   pixels(await until('Add menu',()=>get('window.png')));
   captureMenuItem().click({checked:true});
-  console.log('SMOKE exclusive probe during registration',state());
   assert(globalShortcut.isRegistered(key));
   await get('window.png=null');
   invoke();
@@ -107,14 +101,22 @@ async function run(){
   console.log('SMOKE PASS front helper matches second window',id);
   let received=false;
   native.stdout.on('data',data=>{if(data.toString().includes('received'))received=true});
-  const post=()=>execFileSync(binary,['press'],{encoding:'utf8'}).trim()==='posted';
+  let tap='session';
+  const post=()=>execFileSync(binary,[tap],{encoding:'utf8'}).trim()==='posted';
   captureMenuItem().click({checked:false});
-  const canPost=post();
-  if(canPost)await wait(800);
-  console.log('SMOKE OS key posted',canPost,'received in other app after release',received);
+  assert(!globalShortcut.isRegistered(key));
+  await wait(600);
+  assert(post());
+  await wait(750);
+  if(!received){
+    tap='hid';
+    assert(post());
+    await wait(750);
+  }
+  console.log('SMOKE received in other app after release',received,tap);
   captureMenuItem().click({checked:true});
-  const exclusive=state();
-  console.log('SMOKE exclusive reservation while enabled',exclusive);
+  assert(globalShortcut.isRegistered(key));
+  await wait(300);
   const sources=desktopCapturer.getSources.bind(desktopCapturer);
   const status=systemPreferences.getMediaAccessStatus.bind(systemPreferences);
   desktopCapturer.getSources=async()=>{throw Error('denied')};
@@ -136,7 +138,9 @@ async function run(){
   };
   for(const action of ['Escape','Send']){
     await until('active app',()=>front()===id);
-    if(received)post();else invoke();
+    assert(post());
+    await wait(1700);
+    if(!panel() && !error)console.log('SMOKE panel pending, native ID',front(),'expected',id);
     await until('capture',()=>error||panel());
     if(error && !real){
       console.log('SMOKE native unavailable, testing focus only with synthetic pixels');
@@ -181,7 +185,7 @@ async function run(){
     console.log('SMOKE PASS focus and draft after',action,'external pixels',real);
   }
   assert(real,'No native window pixels');
-  assert(exclusive==='taken'||received,'Independent key check unavailable');
+  assert(received,'Independent key check unavailable');
   console.log('SMOKE PASS real window capture');
 }
 function end(code){native?.stdin.end();app.exit(code)}

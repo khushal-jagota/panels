@@ -4,27 +4,21 @@
 
 int main(int argc, char **argv) {
   @autoreleasepool {
-    NSApplication *app = NSApplication.sharedApplication;
-    if (argc > 1 && !strcmp(argv[1],"press")) {
+    if (argc > 1) {
       if (!CGPreflightPostEventAccess()) { puts("blocked"); return 0; }
-      for(int i=0;i<2;i++) {
-        CGEventRef key = CGEventCreateKeyboardEvent(NULL,kVK_ANSI_S,i==0);
-        CGEventSetFlags(key,kCGEventFlagMaskAlternate | kCGEventFlagMaskShift);
-        CGEventPost(kCGHIDEventTap,key);
+      CGEventTapLocation tap = !strcmp(argv[1],"session") ? kCGSessionEventTap : kCGHIDEventTap;
+      CGKeyCode codes[] = { kVK_Option, kVK_Shift, kVK_ANSI_S, kVK_ANSI_S, kVK_Shift, kVK_Option };
+      for(int i=0;i<6;i++) {
+        CGEventRef key = CGEventCreateKeyboardEvent(NULL,codes[i],i<3);
+        CGEventSetFlags(key,(i<5 ? kCGEventFlagMaskAlternate : 0) | (i>0 && i<4 ? kCGEventFlagMaskShift : 0));
+        CGEventPost(tap,key);
         CFRelease(key);
+        usleep(65000);
       }
       puts("posted");
       return 0;
     }
-    if (argc > 1) {
-      EventHotKeyRef key = NULL;
-      EventHotKeyID id = { 'test', 1 };
-      OSStatus status = RegisterEventHotKey(kVK_ANSI_S, optionKey | shiftKey, id,
-                                          GetApplicationEventTarget(), kEventHotKeyExclusive, &key);
-      if (key) UnregisterEventHotKey(key);
-      puts(status == noErr ? "free" : "taken");
-      return 0;
-    }
+    NSApplication *app = NSApplication.sharedApplication;
     [app setActivationPolicy:NSApplicationActivationPolicyRegular];
     [app finishLaunching];
     NSMutableArray *windows = [NSMutableArray array];
@@ -52,6 +46,9 @@ int main(int argc, char **argv) {
       if (!handle.availableData.length) dispatch_async(dispatch_get_main_queue(), ^{ [app terminate:nil]; });
     };
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+      fprintf(stderr,"SMOKE AppKit received key. Option %d Shift %d S %d\n",
+         !!(event.modifierFlags & NSEventModifierFlagOption),!!(event.modifierFlags & NSEventModifierFlagShift),
+         event.keyCode==kVK_ANSI_S);
       if(event.keyCode==kVK_ANSI_S && (event.modifierFlags & NSEventModifierFlagOption) &&
           (event.modifierFlags & NSEventModifierFlagShift)) { puts("received"); fflush(stdout); return nil; }
       return event;
