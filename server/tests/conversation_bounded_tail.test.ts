@@ -4,6 +4,7 @@ import { readSync } from 'node:fs';
 import { mkdir, readFile, truncate, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pack_page } from '../cli/pack_page.ts';
+import { read_handover } from '../conversation/runtime/handover.ts';
 import { DatabaseReaders } from '../database_readers/index.ts';
 import { checkpointDatabase } from '../core/database/index.ts';
 import { attachment_size } from '../conversation/views/linked_media.ts';
@@ -69,6 +70,9 @@ test('replay joins live publication without a hole and bounded views and page co
       mode: 'queue',
     }),
   ]);
+  expect(await read_handover({ store, readers }, id, false)).toContain(
+    `Begin [photo](${href}) [clip](${clip})`,
+  );
   let during_replay = false;
   const runtime: ConversationViewRuntime = {
     readers,

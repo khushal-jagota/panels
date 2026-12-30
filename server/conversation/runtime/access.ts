@@ -18,8 +18,9 @@ const newest_change = new WeakMap<
 export const access_now = (
   host: { readonly options: Pick<ConversationCoreOptions, 'access_at_start'> },
   state: ConversationState,
+  program = state.record.backend_key,
 ): StartAccess =>
-  host.options.access_at_start?.(state.record.backend_key, state.record.conversation_id) ?? {
+  host.options.access_at_start?.(program, state.record.conversation_id) ?? {
     free: false,
   };
 
@@ -80,12 +81,12 @@ export async function take_current_access(
   child: BackendChild,
 ): Promise<boolean> {
   const { sessions } = host.options.backend_registry.require_live(
-    state.record.backend_key,
+    state.reserved_turn?.new_session?.backend_key ?? state.record.backend_key,
   ).capabilities;
   if (!sessions.fixesAccessAtStart) return true;
   // The choice can change during the wait for an answer.
   while (true) {
-    const access = access_now(host, state);
+    const access = access_now(host, state, state.reserved_turn?.new_session?.backend_key);
     let known = child_access.get(child);
     // The home restarted and kept this child. A program that takes changes can have a newer access
     // than its start says.

@@ -33,6 +33,7 @@ function agents(
     memory: {
       small_model_family: 'tiny',
       middle_model_family: 'large',
+      deep_model_family: 'deep',
       works_without_other_tools: !lists[name]!.keeps_its_tools,
       ...(lists[name]!.key !== undefined && { one_question_arguments: ['--once'] }),
     },
@@ -117,6 +118,17 @@ test('the newest model is found by its version, and each of two agents answers f
   ]);
 
   const folder = mkdtempSync(join(tmpdir(), 'memory-agents-'));
+  for (const available of [true, false]) {
+    const route = agents(folder, {
+      first: { models: ['large-1', ...(available ? ['deep-1', 'deep-2'] : [])], answers: true },
+    });
+    await route.memory.run(
+      { small: null, middle: { backend_key: key('first'), model_id: 'large-1' } },
+      { size: 'large', uses_memory: false, text: 'Synthesize.', signal: AbortSignal.timeout(5000) },
+    );
+    expect(route.asked).toEqual([['first', available ? 'deep-2' : 'large-1']]);
+    await route.memory.stop();
+  }
   const { memory, asked } = agents(folder, {
     first: { models: ['shared-1', 'silent-1'], answers: ['shared-1'] },
     second: { models: ['shared-1'], signed_out: true },
@@ -269,7 +281,15 @@ test('an agent that works in the memory has only the commands and the skills', a
       }),
     ).toEqual(ok('@fern fern@example.org https://example.org/@fern'));
     expect(await call('read_skill', { path: 'skills/ingest.md' })).toEqual(ok('How to file.'));
-    for (const path of ['../secret', 'skills/../../secret', join(folder, 'secret')])
+    expect(await call('read_skill', { path: 'docs/GBRAIN_RECOMMENDED_SCHEMA.md' })).toMatchObject(
+      ok(expect.stringContaining('Compiled Truth + Timeline')),
+    );
+    for (const path of [
+      'docs/../secret',
+      '../secret',
+      'skills/../../secret',
+      join(folder, 'secret'),
+    ])
       expect(await call('read_skill', { path })).toMatchObject({ isError: true });
     expect(await call('list_commands', {})).toEqual(ok('search: Finds'));
     for (const name of ['new_command', 'submit_job', 'put_page'])
