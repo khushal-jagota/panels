@@ -50,6 +50,7 @@ import { json_answer } from './json_question.ts';
 import { cleaned } from './private.ts';
 import { proposal_text } from './files.ts';
 import { Learning } from './learning.ts';
+import type { LinkFetcher } from './links.ts';
 import {
   add_invented_day,
   add_invented_talk,
@@ -78,6 +79,7 @@ function learning_with(
   answer: (asked: Asked) => unknown,
   who_wrote: (piece: string) => string = () => 'person',
   privacy: (work: Asked) => unknown = () => ({ private: [] }),
+  options: { fetch_link?: LinkFetcher; own_origin?: string | null } = {},
 ) {
   /** What the next readings say in place of the writers. */
   const other_answers: unknown[] = [];
@@ -88,6 +90,7 @@ function learning_with(
   const heldPages = new Set<string>();
   const origins = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
+  const stored_files: Array<{ slug: string; name: string; bytes: Buffer }> = [];
   const asked: Asked[] = [];
   /** What the writer of the text for Managers says. */
   let working_text = '';
@@ -222,15 +225,27 @@ function learning_with(
       return { text, input_tokens: 1, output_tokens: 1 };
     },
 
+    store_file: async (path: string, slug: string) => {
+      const { readFileSync } = await import('node:fs');
+      const { basename } = await import('node:path');
+      stored_files.push({ slug, name: basename(path), bytes: readFileSync(path) });
+    },
     check_links: async () => missing_links,
   } as unknown as MemoryService;
   const texts = new WorkingTextStore(database, () => new Date(now * 1000));
+  const default_fetch_link: LinkFetcher = async (url) => ({
+    status: 'fetch_failed',
+    url,
+    reason: 'not found',
+  });
   const make = () =>
     new Learning({
       database,
       working_text: texts,
       db_path: fixture_path(database),
       memory,
+      own_origin: options.own_origin,
+      fetch_link: options.fetch_link ?? default_fetch_link,
       now: () => new Date(now * 1000),
       announce: () => {},
     });
@@ -255,6 +270,7 @@ function learning_with(
     pages,
     deleted,
     originals,
+    stored_files,
     heldPages,
     origins,
     asked,
@@ -1599,4 +1615,93 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   go_back_to_version(database, 'coding', { ...to, version: 1 }, { ...options(), by: OWNER });
   expect(stage()).toMatchObject({ instructions: before.instructions });
   expect(stage()).not.toHaveProperty('learned');
+});
+
+test('fetches User links before filing, keeps agent remarks, skips own origin, and uploads raw source', async () => {
+  const fetched_urls: string[] = [];
+  const filing_prompts: string[] = [];
+  const { database, learning, pages, stored_files, work_after } = learning_with(
+    async (asked) => {
+      if (asked.text.includes('You pull out the things')) {
+        return {
+          things: [
+            point('Look at https://ads.example.test/slideshow'),
+            point('Check https://staff.example.test/tickets/t_999'),
+          ],
+        };
+      }
+      if (!asked.use) return 'DONE';
+      filing_prompts.push(asked.text);
+      await asked.use('put_page', {
+        slug: 'concepts/slideshow-ads',
+        content_origin: 'tool_output',
+        content:
+          '---\ntype: concept\ntitle: Slideshow Ads\n---\n\nThree-second hook before/after card.\n',
+      });
+      return {
+        things: [
+          { thing: 1, did: 'write', pages: ['concepts/slideshow-ads'] },
+          { thing: 2, did: 'skip', pages: [], reason: 'internal link' },
+        ],
+      };
+    },
+    () => 'person',
+    () => ({ private: [] }),
+    {
+      own_origin: 'https://staff.example.test',
+      fetch_link: async (url) => {
+        fetched_urls.push(url);
+        if (url.startsWith('https://staff.example.test/')) {
+          return { status: 'internal_skipped', url };
+        }
+        return {
+          status: 'fetched',
+          url,
+          final_url: url,
+          kind: 'article',
+          title: 'Slideshow Ad Breakdown',
+          author: 'Mina Patel',
+          published: '2026-12-01',
+          site: 'Ad Notes',
+          notice: null,
+          text: 'Open with a three-second before/after card and short captions.',
+          raw: {
+            ext: '.html',
+            bytes: Buffer.from('<article>Open with a three-second before/after card.</article>'),
+            safe: true,
+          },
+        };
+      },
+    },
+  );
+
+  add_invented_ticket(
+    database,
+    ticket({
+      talk: [
+        { by: 'user', text: 'Look at https://ads.example.test/slideshow' },
+        { to: OWNER, text: 'The opening line hooks viewers with a before/after card.' },
+        { by: 'user', text: 'Check https://staff.example.test/tickets/t_999' },
+      ],
+    }),
+  );
+  await work_after();
+  await learning.drain();
+
+  expect(fetched_urls).toEqual([
+    'https://ads.example.test/slideshow',
+    'https://staff.example.test/tickets/t_999',
+  ]);
+  expect(filing_prompts[0]).toContain('Open with a three-second before/after card');
+  expect(filing_prompts[0]).toContain('What an agent said about the link:');
+  expect(filing_prompts[0]).toContain('The opening line hooks viewers with a before/after card.');
+  expect(filing_prompts[0]).toContain('"status":"internal_skipped"');
+  expect(pages.get('concepts/slideshow-ads')).toContain('Three-second hook');
+  expect(stored_files).toEqual([
+    {
+      slug: 'concepts/slideshow-ads',
+      name: expect.stringMatching(/^link-[0-9a-f]{16}\.html$/),
+      bytes: Buffer.from('<article>Open with a three-second before/after card.</article>'),
+    },
+  ]);
 });

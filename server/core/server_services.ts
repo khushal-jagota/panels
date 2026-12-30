@@ -464,7 +464,7 @@ export class ServerServices {
     );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
-    const with_agents = { ...context, core, backends: backendServices };
+    const with_agents = { ...context, core, backends: backendServices, connections };
     const memory = options.createMemory?.(with_agents);
     this.memory.own(memory);
     const find_writer = options.createWrappedWriter?.(with_agents);

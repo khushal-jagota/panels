@@ -18,8 +18,17 @@ import type { LearningView, LessonNotUsed } from '../contracts.ts';
 import { day_bounds, days_after, local_time } from '../night.ts';
 import { MemoryFolder } from '../folder.ts';
 import type { MemoryService } from '../service.ts';
+import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
 import type { Work } from './contracts.ts';
 import { read_proposal_files } from './files.ts';
+import {
+  enrich_batch_with_links,
+  fetch_link,
+  upload_link_raw,
+  with_user_link_context,
+  type ConnectionLinkReader,
+  type LinkFetcher,
+} from './links.ts';
 import { general_slugs, GuidanceWriter, guidance_lines } from './guidance.ts';
 import {
   filing_instruction,
@@ -108,6 +117,10 @@ export interface LearningOptions {
   readonly db_path: string;
   readonly memory: MemoryService;
   readonly working_text: WorkingTextStore;
+  readonly own_origin?: string | null;
+  readonly children?: OwnedChildProcesses;
+  readonly read_with_connection?: ConnectionLinkReader;
+  readonly fetch_link?: LinkFetcher;
   now(): Date;
   announce(): void;
 }
@@ -469,11 +482,19 @@ export class Learning {
           })),
         }
       : { lines: found.lines, proposals: found.proposals };
+    const user_points = with_user_link_context(
+      result.points,
+      found,
+      result.pieces,
+      time_zone,
+      restricted,
+      this.#options.own_origin,
+    );
     return {
       work,
       note,
       delays,
-      points: [...result.points, ...(results ? document_items(found, files, result.points) : [])],
+      points: [...user_points, ...(results ? document_items(found, files, user_points) : [])],
       draft: { slug, page, own_words, raw, files: restricted ? [] : files, restricted },
     };
   }
@@ -624,12 +645,25 @@ export class Learning {
         );
     });
   }
+  #fetch_one_link(): LinkFetcher {
+    if (this.#options.fetch_link) return this.#options.fetch_link;
+    const temp_root = new MemoryFolder(this.#options.db_path).temporary;
+    return (url) =>
+      fetch_link(url, {
+        own_origin: this.#options.own_origin,
+        temp_root,
+        children: this.#options.children,
+        read_with_connection: this.#options.read_with_connection,
+      });
+  }
   async #file(work: QueuedWork, ready: Ready) {
     const note = work.note!;
     const { words, points } = this.#queue.pending(note);
     if (points === null) return this.#queue.reread(work);
     const remaining: string[] = [];
     const projects = this.#projects(work);
+    const fetch_one = this.#fetch_one_link();
+    const temp_root = new MemoryFolder(this.#options.db_path).temporary;
     for (let start = 0; start < points.length;) {
       const batch: string[] = [];
       let size = 0;
@@ -640,14 +674,19 @@ export class Learning {
         size += point.length;
         start++;
       }
+      const enriched = await enrich_batch_with_links(batch, fetch_one);
       const answer = await this.#options.memory.run_agent({
         size: 'middle',
         uses_memory: true,
-        text: filing_instruction(note, batch, projects),
+        text: filing_instruction(note, enriched.points, projects),
         use: (name, input) => this.#options.memory.use_for_learning(name, input),
       });
       const decisions = json_answer(answer.text).things;
       if (!Array.isArray(decisions)) throw new Error('Missing filing decisions');
+      const store_file =
+        typeof this.#options.memory.store_file === 'function'
+          ? (path: string, slug: string) => this.#options.memory.store_file(path, slug)
+          : null;
       for (const point of batch) {
         const n = Number(/^### Thing (\d+)/.exec(point)?.[1]);
         const decision = decisions.find((one) => is_record(one) && one.thing === n);
@@ -655,8 +694,27 @@ export class Learning {
           !decision ||
           !decision.did ||
           ['waiting', 'failed', 'unresolved'].includes(decision.did)
-        )
+        ) {
           remaining.push(point);
+          continue;
+        }
+        const raws = enriched.raw_by_thing.get(n);
+        if (store_file && raws?.length && Array.isArray(decision.pages)) {
+          const target_slugs = (decision.pages as unknown[]).filter(
+            (s): s is string =>
+              typeof s === 'string' && !!s.trim() && !s.startsWith('sources/notes/'),
+          );
+          for (const slug of target_slugs) {
+            const exists = await this.#pages.current(slug).catch(() => null);
+            if (!exists) continue;
+            for (const { url, raw } of raws) {
+              await upload_link_raw(temp_root, store_file, slug, url, raw).catch((err: unknown) => {
+                if (err instanceof PlannerError && err.code === 'memory_not_ready') throw err;
+                console.warn(`The memory could not store raw link source for ${slug}`, err);
+              });
+            }
+          }
+        }
       }
       if (start < points.length)
         this.#queue.filed(work, this.#now, words, [...remaining, ...points.slice(start)]);

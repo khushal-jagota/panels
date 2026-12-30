@@ -84,6 +84,7 @@ export interface TestCompositionContext extends ConversationCompositionContext {
 export interface MemoryCompositionContext extends ConversationCompositionContext {
   readonly core: SqliteProcessConversationSystem | undefined;
   readonly backends: BackendHttpRuntime;
+  readonly connections?: ConnectionOperations;
 }
 export interface ServerOptions {
   config?: Config;
