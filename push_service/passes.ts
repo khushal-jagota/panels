@@ -88,16 +88,19 @@ export async function put_pass(
   const stored = await database
     .prepare(
       `SELECT
+        (SELECT COUNT(*) FROM addresses WHERE pass_id = ?) AS total,
         COALESCE(SUM(a.pass_id = ? AND a.kind = n.value->>'kind' AND a.token = n.value->>'token'), 0) AS same,
         COALESCE(SUM(a.pass_id <> ?), 0) AS foreign_pass
       FROM json_each(?) n JOIN addresses a ON a.hash = n.value->>'hash'`,
     )
-    .bind(id, id, pairs)
-    .first<{ same: number; foreign_pass: number }>();
+    .bind(id, id, id, pairs)
+    .first<{ total: number; same: number; foreign_pass: number }>();
   if (stored!.foreign_pass) return bad_request();
   if (known && known.revision >= pass.revision)
     // The phone did not get the first answer, and asks again.
-    return known.revision === pass.revision && stored!.same === pass.pairs.length
+    return known.revision === pass.revision &&
+      stored!.same === pass.pairs.length &&
+      stored!.same === stored!.total
       ? answer(200, 'saved')
       : answer(409, 'old_revision', { revision: known.revision });
 
@@ -107,19 +110,17 @@ export async function put_pass(
   if (!known && !(await count_today(database, subject, NEW_PASSES_PER_DAY, now)))
     return answer(429, 'limit', { retry_after: next_day_seconds(now) });
 
-  // One transaction. The later statements act only if the first one took this revision.
-  const taken =
-    'EXISTS (SELECT 1 FROM passes WHERE id = ? AND key_hash = ? AND revision = ? AND deleted = 0)';
-  const own = [id, key_hash, pass.revision];
+  // Revisions start at one. Only the winning transaction sees zero until its last statement.
+  const taken = 'EXISTS (SELECT 1 FROM passes WHERE id = ? AND revision = 0)';
   const [saved] = await database.batch([
     database
       .prepare(
-        `INSERT INTO passes(id, key_hash, revision, phone, renewed_at, used_on) VALUES(?, ?, ?, ?, ?, ?)
+        `INSERT INTO passes(id, key_hash, revision, phone, renewed_at, used_on) VALUES(?, ?, 0, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, phone = excluded.phone, renewed_at = excluded.renewed_at, used_on = excluded.used_on
-        WHERE key_hash = excluded.key_hash AND deleted = 0 AND revision < excluded.revision
+        WHERE key_hash = excluded.key_hash AND deleted = 0 AND revision < ?
         RETURNING id`,
       )
-      .bind(...own, pass.phone, now, day_of(now)),
+      .bind(id, key_hash, pass.phone, now, day_of(now), pass.revision),
     // An address that stays keeps its pause.
     database
       .prepare(
@@ -127,26 +128,29 @@ export async function put_pass(
           SELECT 1 FROM json_each(?) n WHERE n.value->>'hash' = addresses.hash
           AND n.value->>'kind' = addresses.kind AND n.value->>'token' = addresses.token)`,
       )
-      .bind(id, ...own, pairs),
+      .bind(id, id, pairs),
     database
       .prepare(
         `INSERT INTO addresses(hash, pass_id, kind, token, renewed_at)
         SELECT n.value->>'hash', ?, n.value->>'kind', n.value->>'token', ? FROM json_each(?) n WHERE ${taken}
         ON CONFLICT(hash) DO UPDATE SET renewed_at = excluded.renewed_at WHERE pass_id = excluded.pass_id`,
       )
-      .bind(id, now, pairs, ...own),
+      .bind(id, now, pairs, id),
     // One phone has at most ten passes. This closes the ones with the oldest renewal.
     database
       .prepare(
-        `UPDATE passes SET deleted = 1 WHERE id IN (SELECT id FROM passes WHERE phone = ? AND deleted = 0
+        `UPDATE passes SET deleted = 1 WHERE ${taken} AND id IN (SELECT id FROM passes WHERE phone = ? AND deleted = 0
           ORDER BY renewed_at DESC, id = ? DESC LIMIT -1 OFFSET ?)`,
       )
-      .bind(pass.phone, id, PASSES_PER_PHONE),
+      .bind(id, pass.phone, id, PASSES_PER_PHONE),
     database
       .prepare(
-        'DELETE FROM addresses WHERE pass_id IN (SELECT id FROM passes WHERE phone = ? AND deleted = 1)',
+        `DELETE FROM addresses WHERE ${taken} AND pass_id IN (SELECT id FROM passes WHERE phone = ? AND deleted = 1)`,
       )
-      .bind(pass.phone),
+      .bind(id, pass.phone),
+    database
+      .prepare('UPDATE passes SET revision = ? WHERE id = ? AND revision = 0')
+      .bind(pass.revision, id),
   ]);
   // Another request changed this pass in the same moment. The phone asks again.
   return saved.results.length ? answer(200, 'saved') : unavailable(1);

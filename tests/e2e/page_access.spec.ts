@@ -262,4 +262,38 @@ test('a page has the access of the agent that wrote it', async ({ railServer: se
   await expect(bubble.getByRole('button', { name: /^Open/ })).toHaveCount(0);
   await expect(page.locator('[data-message-part="page"]').getByRole('button', { name: /^Open/ })).toHaveCount(1);
   outside.close();
+
+  await test.step('a choice can clear an extra option and still toggle off', async () => {
+    const form = await context.newPage();
+    await form.setContent(`<form data-answers>
+      <button name="Size">Small</button><button name="Size">Large</button>
+      <button name="Extra" aria-pressed="true">Extra</button>
+    </form>`);
+    await form.addScriptTag({ path: join(import.meta.dirname, '../../assets/htmlAnswers.js') });
+    const large = form.getByText('Large');
+    const extra = form.getByText('Extra');
+    await large.evaluate(button => button.addEventListener('click', () => {
+      document.querySelector<HTMLButtonElement>('[name=Extra]')!.click();
+    }, { once: true }));
+    await large.click();
+    await expect(extra).toHaveAttribute('aria-pressed', 'false');
+    await expect(large).toHaveAttribute('aria-pressed', 'true');
+    await large.click();
+    await expect(large).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  await test.step('a small form from before saved copies offers its answers in the reply box', async () => {
+    await choose('acceptEdits');
+    await connectedMessage(server, 'ferns', managerPrincipal(String(id)), 'Where?\n\n<form data-answers><input name="City"></form>');
+    withDatabase(server, db => db.write(tx => {
+      tx.run("DELETE FROM conversation_message_pages WHERE conversation_id='ferns' AND sequence=(SELECT max(sequence) FROM conversation_message_pages WHERE conversation_id='ferns')");
+    }));
+    const old = await (await newContext()).newPage();
+    await old.goto(`${server.base}/#/workspace/manager/${id}`);
+    await openConversationLayer(old);
+    const city = old.locator('[data-message-part=words]').filter({ hasText: 'Where?' }).locator('[data-chat-page][data-small]');
+    await city.frameLocator('iframe').frameLocator('iframe').locator('[name=City]').fill('Berlin');
+    await expect(old.locator('[data-composer] [data-answers-tile]')).toContainText(/City\s*Berlin/);
+    await expect(old.locator('[data-conversation-send]')).toBeEnabled();
+  });
 });

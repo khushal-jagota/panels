@@ -357,8 +357,12 @@ test('only the phone key and a higher revision change a pass, also at the same m
   await own.put(5);
   expect(await own.put(6, {}, secret())).toEqual({ status: 403, code: 'wrong_key' });
   expect(await own.remove(secret())).toEqual({ status: 403, code: 'wrong_key' });
-  expect(await own.put(5)).toEqual({ status: 200, code: 'saved' });
   const old = { status: 409, code: 'old_revision', revision: 5 };
+  const addresses = () => rows('SELECT * FROM addresses ORDER BY kind');
+  const original = addresses();
+  expect(await own.put(5, { addresses: { alert: first } })).toEqual(old);
+  expect(await own.put(5)).toEqual({ status: 200, code: 'saved' });
+  expect(addresses()).toEqual(original);
   expect(await own.put(4)).toEqual(old);
   own.addresses.alert = own.pair();
   delete own.addresses.card_start;
@@ -435,14 +439,50 @@ test('only a dead token deletes the address, and a refused one pauses it for a d
   expect(await call('GET', '/health')).toMatchObject({ status: 200 });
 
   const refused = phone();
-  await refused.put(1);
+  await refused.put(1, { addresses: { alert: refused.addresses.alert } });
   apple.pushes = [];
   apple.answer = BAD_TOKEN;
   const paused = { status: 503, code: 'unavailable', retry_after: 86400 };
   expect(await refused.send('alert', alert())).toEqual(paused);
   // A renewal does not end the pause, and nothing goes to Apple.
+  const pause = now + DAY;
   now += 3600 * 1000;
-  await refused.put(2);
+  const loser = phone();
+  const saved = { status: 200, code: 'saved' };
+  // Leave rows that cleanup for the losing phone would remove.
+  expect(await loser.put(1)).toEqual(saved);
+  sqlite.prepare('UPDATE passes SET deleted = 1 WHERE id = ?').run(loser.id);
+  const other = sqlite.prepare('SELECT * FROM addresses WHERE pass_id = ? ORDER BY kind');
+  const untouched = other.all(loser.id);
+  const competing = { ...refused.pair(), token: loser.addresses.alert!.token };
+  let won: unknown;
+  meanwhile = async () => {
+    // Keep the clock fixed. The winner adds two addresses without removing any.
+    won = await refused.put(2);
+  };
+  expect(
+    await refused.put(2, { addresses: { alert: competing }, proof: proof_of(competing.token) }),
+  ).toEqual({
+    status: 503,
+    code: 'unavailable',
+    retry_after: 1,
+  });
+  expect(won).toEqual(saved);
+  expect.soft(other.all(loser.id)).toEqual(untouched);
+  expect(
+    sqlite
+      .prepare(
+        'SELECT kind, hash, token, paused_until FROM addresses WHERE pass_id = ? ORDER BY kind',
+      )
+      .all(refused.id),
+  ).toEqual(
+    Object.entries(refused.addresses).map(([kind, pair]) => ({
+      kind,
+      hash: createHash('sha256').update(pair.address).digest('hex'),
+      token: pair.token,
+      paused_until: kind === 'alert' ? pause : null,
+    })),
+  );
   expect(await refused.send('alert', alert())).toEqual({ ...paused, retry_after: 23 * 3600 });
   expect(apple.pushes).toHaveLength(1);
   now += DAY;
