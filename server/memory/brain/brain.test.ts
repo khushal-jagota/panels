@@ -306,6 +306,14 @@ test('a reading adds its source once, and a stop ends it', async () => {
   await brain.run({ ...SETTINGS, suggests_claims: true });
   await brain.night();
   expect(nights().slice(4)).toEqual([shared, ...account_nights(true)]);
+  expect(brain.is_archived('github-2')).toBe(true);
+  await brain.archive('github-2', false);
+  expect(brain.is_archived('github-2')).toBe(false);
+  await brain.archive('gmail-1', true);
+  expect(brain.is_archived('gmail-1')).toBe(true);
+  expect(calls()).toContain('gbrain sources archive gmail-1');
+  expect(calls()).toContain('gbrain sources restore github-2');
+  await expect(brain.archive('default', true)).rejects.toThrow('No such');
   const claims = await brain.claims();
   expect(claims).toEqual([
     {
@@ -319,7 +327,7 @@ test('a reading adds its source once, and a stop ends it', async () => {
   const page = { slug: 'x/7', type: 'tweet', title: 'A "post"', date: '2026-12-24' } as const;
   const read = (text: string, id = 'x-1') =>
     brain.read({ id, from: { pages: [{ ...page, text }] } });
-  // Each of them asks GBrain for its sources, and the answer to one must not undo the other.
+  // Simultaneous reads register each source once.
   await Promise.all([read('one'), read('one', 'x-2'), read('one', 'x-3')]);
   for (const id of ['x-1', 'x-2', 'x-3']) await read('two', id);
   expect(readFileSync(join(folder.outside_pages, 'x-1/x/7.md'), 'utf8')).toBe(

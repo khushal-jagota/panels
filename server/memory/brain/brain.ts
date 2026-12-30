@@ -98,7 +98,8 @@ interface RunningBrain {
    */
   turn: Promise<unknown>;
   /** The sources outside that GBrain knows, asked one time. */
-  sources: Set<string> | null;
+  sources: Set<string>;
+  archived: Set<string>;
   /** The pass for search that the programs have. */
   search_key: string | null;
   sending_pages: { readonly stop: AbortController; readonly ended: Promise<void> } | null;
@@ -238,6 +239,8 @@ export class Brain {
   /** Takes what is new on the Mac behind the address. The first time it takes 30 days of messages. */
   async read_mac(source: MacSource, address: MacAddress, time_zone: string): Promise<void> {
     const running = this.#ready();
+    if (running.archived.has(SOURCE_IDS[source]))
+      throw new Error('Restore the source before reading it.');
     return this.#until_stop(running, this.#read_mac(running.gbrain, source, address, time_zone));
   }
   async #read_mac(gbrain: GBrain, source: MacSource, address: MacAddress, time_zone: string) {
@@ -274,6 +277,29 @@ export class Brain {
       return judge_claim(running.gbrain, claim, accepted);
     });
     return this.#until_stop(running, answer);
+  }
+  is_archived(id: string) {
+    return this.#ready().archived.has(id);
+  }
+  async registered_sources() {
+    const running = this.#ready();
+    return this.#until_stop(running, running.gbrain.sources());
+  }
+  async archive(id: string, archive: boolean) {
+    const running = this.#ready();
+    const change = this.#in_turn(running, async () => {
+      const found = (await running.gbrain.sources()).find((source) => source.id === id);
+      if (!found || id === 'default')
+        throw new PlannerError('validation', 'No such account source.');
+      if (found.archived === archive) return;
+      const options = !archive && id === SOURCE_IDS.contacts ? ['--no-federate'] : [];
+      await running.gbrain.must(['sources', archive ? 'archive' : 'restore', id, ...options], {
+        signal: running.stopping.signal,
+      });
+      if (archive) running.archived.add(id);
+      else running.archived.delete(id);
+    });
+    await this.#until_stop(running, change);
   }
   /** Brings what is new in one source outside into the memory. */
   async read(source: OutsideSource): Promise<void> {
@@ -352,13 +378,18 @@ export class Brain {
       agents_client: undefined as unknown as GBrainClient,
       work: new Set(),
       turn: Promise.resolve(),
-      sources: null,
+      sources: new Set(),
+      archived: new Set(),
       search_key: null,
       sending_pages: null,
     };
     // A stop during the start must find the programs.
     this.#running = running;
     await this.#open_database(running, settings);
+    for (const { id, archived } of await running.gbrain.sources()) {
+      running.sources.add(id);
+      if (archived) running.archived.add(id);
+    }
   }
   async #ask_models({ gbrain, models }: RunningBrain): Promise<void> {
     const sizes = ['small', 'middle'] as const;
@@ -698,6 +729,7 @@ export class Brain {
   async #read(running: RunningBrain, { id, from }: OutsideSource): Promise<void> {
     const { gbrain, stopping } = running;
     const { signal } = stopping;
+    if (running.archived.has(id)) throw new Error('Restore the source before reading it.');
     const own = 'pages' in from;
     const extra = own ? {} : from.environment;
     const folder = join(this.#options.folder.outside_pages, id);
@@ -712,11 +744,6 @@ export class Brain {
         await mkdir(dirname(path), { recursive: true, mode: 0o700 });
         await writeFile(path, ['---', ...head, '---', '', text, ''].join('\n'), { mode: 0o600 });
       }
-    }
-    if (running.sources === null) {
-      const known = await gbrain.sources();
-      // Another reading that began at the same time can be first, and all must use one set.
-      running.sources ??= new Set(known.map((source) => source.id));
     }
     const { sources } = running;
     if (!sources.has(id)) {

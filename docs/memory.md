@@ -166,6 +166,8 @@ The owner chooses them on the page of self-improving staff, or with "Learn from 
 - "Off" for agents on the page of the account does not stop the memory. Only "Learn from this account" does.
 - **All agents of the home can find what it read,** also a private Slack channel that the person chose and a private event. GBrain shows these pages only to its owner, so each login of the memory belongs to the owner.
 
+**Archive or restore.** The User can pause an account with its learning switch and keep its pages searchable. Archive turns off the account and hides its registered sources, including calendars and channels it previously read. GBrain can permanently purge an archive after 72 hours. Restore makes those pages searchable again. The User turns learning back on separately. Restored public links resume automatically. The source list and archive state come from GBrain.
+
 **Meeting drafts.** After Fireflies or Circleback syncs, the memory follows GBrain's meeting list by update time and slug. New Fireflies sources request full transcripts. Existing Fireflies sources keep their registered transcript setting. The memory reads the whole source page, including every window, and gives the meeting-ingestion skill read access for its draft. The private draft expires in seven days. An ambiguous identity needs an answer. Changed recordings need a fresh draft.
 
 Filing is separate from drafting. It takes the approved revision and scope, uses the same skill and journals GBrain write receipts. A recording never supplies approval. There is no approval screen or automatic approval in this change.

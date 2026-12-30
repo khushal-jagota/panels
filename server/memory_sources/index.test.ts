@@ -224,8 +224,21 @@ async function check_calendars() {
   const { account_id } = account;
   await sources.change({ account_id, learns: true });
   let failure: number | null = null;
+  const archived = new Set<string>();
   const read: string[][] = [];
   sources.start(() => ({
+    archive: {
+      hidden: (id) => archived.has(id),
+      list: async () =>
+        [...new Set(['default', ...read.map((row) => row[0]!)])].map((id) => ({
+          id,
+          archived: archived.has(id),
+        })),
+      change: async (id, hide) => {
+        if (hide) archived.add(id);
+        else archived.delete(id);
+      },
+    },
     time_zone: 'UTC',
     read: async ({ id, from }) => {
       if ('options' in from) {
@@ -252,6 +265,9 @@ async function check_calendars() {
   const list = () => app.inject({ method: 'GET', url: `${url}/${account_id}/calendars` });
   const pick = (calendars: string[] | 'all') =>
     app.inject({ method: 'PATCH', url, payload: { account_id, calendars } });
+  const archive = (action: string) =>
+    app.inject({ method: 'POST', url: `${url}/${account_id}/archive`, payload: { action } });
+  expect((await archive('archive')).body).toContain('Only the User');
   expect((await list()).body).toContain('Only the User');
   expect((await pick([holiday])).body).toContain('Only the User');
   principal = OWNER;
@@ -264,7 +280,6 @@ async function check_calendars() {
   await wait(5);
   expect(read.slice(5)).toEqual([read[1]]);
   expect((await pick('all')).json().accounts[0].calendars).toBe('all');
-  await app.close();
   await wait(5);
   expect(read.slice(6)).toEqual(read.slice(2, 5));
   failure = 404;
@@ -283,6 +298,15 @@ async function check_calendars() {
   await sources.change({ account_id, learns: false });
   await wait(5);
   expect(read).toHaveLength(19);
+  await sources.change({ account_id, learns: true });
+  await pick([holiday]);
+  expect((await archive('archive')).json()).toEqual({ active: 0, archived: 3 });
+  expect(archived.has('default')).toBe(false);
+  expect(sources.view().accounts[0]!.learns).toBe(false);
+  await expect(sources.change({ account_id, learns: true })).rejects.toThrow('Restore');
+  expect((await archive('restore')).json()).toEqual({ active: 3, archived: 0 });
+  expect(sources.view().accounts[0]!.learns).toBe(false);
+  await app.close();
   await sources.close();
 }
 

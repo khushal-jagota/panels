@@ -384,6 +384,18 @@ export class MemoryService {
     if (this.importing || this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
     return {
       time_zone: choices.time_zone,
+      archive: {
+        hidden: (id) => brain.is_archived(id),
+        list: () => brain.registered_sources(),
+        change: async (id, archive) => {
+          this.#require_writable();
+          if (archive && (id === 'contacts-mac' || id === 'messages'))
+            this.connect(id === 'messages' ? 'imessage' : 'contacts', null);
+          await this.#track_write(brain.archive(id, archive));
+          this.#read_claims();
+          this.#options.announce();
+        },
+      },
       read: async (source) => {
         this.#require_writable();
         await this.#track_write(brain.read(source));

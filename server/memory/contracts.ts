@@ -292,7 +292,13 @@ export interface OutsideSource {
       }
     | { readonly pages: readonly OutsidePage[] };
 }
+export interface SourceArchive {
+  hidden(id: string): boolean;
+  list(): Promise<readonly { id: string; archived: boolean }[]>;
+  change(id: string, archive: boolean): Promise<void>;
+}
 export interface MemoryReading {
+  readonly archive?: SourceArchive;
   readonly time_zone: string;
   /** Ends when GBrain has all that is new. */
   read(source: OutsideSource): Promise<void>;
