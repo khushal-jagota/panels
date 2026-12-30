@@ -44,21 +44,12 @@ function card(parts: string[], sentAt: Record<string, number> = {}): WebReviewCa
 }
 const name = ({ id, ended }: PagePart) => id + (ended ? " ended" : "");
 
-// One delayed queue read can contain messages from both sides of opening in the same second.
-it("labels only the message sent while the card was open", () => {
-  const opening = card(["a6"]);
-  const updated = card(["a6", "b7", "c7"], { b7: 7299, c7: 7301 });
-  const before = withNews(null, opening, () => false, () => true, 7300);
-  const after = withNews(before, updated, () => false, () => true, 7300, 7500);
-  expect(after?.groups.map(group => group.map(name))).toEqual([["a6", "b7"], ["c7"]]);
-});
-
 // Risk: the page that the owner reads moves or goes, because something changed in the background.
 it("lets the queue only add parts or mark them as ended, and the owner take them away one by one", () => {
   const acted = new Set<string>();
   let page: ReviewPage | null = null;
-  const news = (next: string[] | null | undefined, openedAt = page?.visibleSince ?? 0, readStartedAt?: number) => {
-    page = withNews(page, next ? card(next) : next, ({ id }) => acted.has(id), () => true, openedAt, readStartedAt);
+  const news = (next: string[] | null | undefined, openedAt = page?.visibleSince ?? 0, readStartedAt?: number, sentAt?: Record<string, number>) => {
+    page = withNews(page, next ? card(next, sentAt) : next, ({ id }) => acted.has(id), () => true, openedAt, readStartedAt);
     return page?.groups.map((group) => group.map(name)) ?? null;
   };
   // What came in later stands below, also when the queue names it first.
@@ -120,10 +111,14 @@ it("lets the queue only add parts or mark them as ended, and the owner take them
   page = finishParts(page!, ["a6"]);
   expect(news(["a5", "a6", "a8"])).toEqual([["a5"], ["a8"]]);
   // On return the live message joins the opening group, without reviving the finished reply.
-  expect(news(["a5", "a6", "a8", "a9"], 10000)).toEqual([["a5", "a8", "a9"]]);
+  expect(news(["a5", "a6", "a8", "a9"], 10300)).toEqual([["a5", "a8", "a9"]]);
   expect(page!.groups.flat().some(part => part.late)).toBe(false);
   expect(page!.sharesDraft.a).toBe("a5");
-  page = finishParts(page!, ["a9"]);
+  // One delayed read reveals two messages sent a millisecond before and after the return.
+  const delayed = news(["a5", "a8", "a9", "b10", "c10"], 10300, 10500, { b10: 10299, c10: 10301 });
+  expect(delayed).toEqual([["a5", "a8", "a9", "b10"], ["c10"]]);
+  expect(page!.groups.flat().filter(part => part.late).map(name)).toEqual(["c10"]);
+  page = finishParts(page!, ["a9", "b10", "c10"]);
   page = finishParts(page!, ["a5"]);
   expect(news(["a8"])).toEqual([["a8"]]);
   expect(earlierWaits(page!, message("a8"))).toBe(false);
