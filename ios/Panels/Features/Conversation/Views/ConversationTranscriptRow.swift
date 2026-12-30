@@ -354,7 +354,9 @@ struct ConversationTranscriptRow: View {
                 }
             case "system_notice":
                 let text = body.noticeText ?? ""
-                itemWithWords(ConversationItemPresentation.modelNotice(), words: text, copies: true)
+                let label = "Chat handover: "
+                let line = text.hasPrefix(label) ? ConversationItemLine(mark: .icon(.model), label: "Chat handover", preview: String(text.dropFirst(label.count))) : ConversationItemPresentation.modelNotice()
+                itemWithWords(line, words: text, copies: true)
             case "command_reply":
                 let reply = body.replyText ?? ""
                 ConversationItemRow(line: ConversationItemPresentation.command(row.item.flatMap(model.commandName(answeredBy:))),

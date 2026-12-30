@@ -67,6 +67,7 @@ await startServer({
     const { config, database, record, clock, changes } = context;
     const core = new SqliteProcessConversationSystem({
       store: record.store,
+      readers: record.readers,
       write_admission: context.write_admission,
       execution_refusal: (id) =>
         database.read((sql) =>

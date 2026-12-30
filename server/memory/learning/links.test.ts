@@ -954,6 +954,11 @@ link_case('parses a 10 MB page with unclosed tags quickly', async () => {
   expect(await clean_text_async(two_oneline)).toBe(
     'first [secret removed] middle [secret removed] tail',
   );
+  // Orphan BEGIN PRIVATE KEY followed later by END CERTIFICATE right before a real key on one line.
+  const orphan_then_cert_key =
+    '-----BEGIN PRIVATE KEY-----\nno end here\n-----END CERTIFICATE----- ' + oneline_pem;
+  expect(clean_text(orphan_then_cert_key)).not.toContain('MC4CAQAwBQYDK2Vw');
+  expect(clean_text(orphan_then_cert_key)).not.toContain('EoGf5iTj6hKqXzA1');
 
   const { port: pem_port, options: pem_opts } = await stand_in_server((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });

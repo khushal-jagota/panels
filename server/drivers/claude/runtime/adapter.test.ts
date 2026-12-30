@@ -235,6 +235,7 @@ async function live_child(
   conversation_id: string,
   options: {
     model?: string;
+    previous_account_id?: string;
     vendor_session_cursor?: string | null;
     prepare_session?: import('../../../conversation/backends/contracts.ts').PrepareSession;
     client?: Partial<ClaudeSdkClient>;
@@ -288,6 +289,7 @@ async function live_child(
     conversation_id,
     backend_key: parse_backend_instance_id('claude'),
     model: options.model ?? 'sample-small',
+    previous_account_id: options.previous_account_id,
     reasoning_effort: 'low',
     role_materials: options.worker
       ? {
@@ -608,10 +610,12 @@ async function child_with_named_results(
   conversation_id: string,
   client: Partial<ClaudeSdkClient> = {},
   worker = false,
+  previous_account_id?: string,
 ) {
   const prompt_uuids: string[] = [];
   const named_by_result = new Map<string, ReadonlySet<string>>();
   const live = await live_child(conversation_id, {
+    previous_account_id,
     worker,
     home_sign_in,
     client: {
@@ -639,6 +643,26 @@ async function child_with_named_results(
     });
   };
   return { ...live, prompt_uuids, result };
+}
+
+// A refused transfer needs one handover. Later failures must never repeat the prompt.
+async function check_transferred_history_refusal() {
+  const { child, prompt, prompt_uuids, result, turn_endings } = await child_with_named_results(
+    'account-handover',
+    {},
+    false,
+    'first',
+  );
+  try {
+    for (const n of [1, 2]) {
+      await prompt(n, 'low');
+      result('denied-' + n, [prompt_uuids[n - 1]!], { is_error: true, api_error_status: 403 });
+      await vi.waitFor(() => expect(turn_endings).toHaveLength(n));
+    }
+    expect(turn_endings.map((end) => end.account_history_refused)).toEqual([true, undefined]);
+  } finally {
+    await child.stop();
+  }
 }
 
 // The old mapper test could not see a new turn or a stop that Claude accepted without
@@ -791,6 +815,7 @@ function check_account_limits(): void {
 // and the real answer then ran with no turn open, so Regular Staff dropped it.
 it('ends a resumed turn on the result for its prompt, not on the CLI result before it', async () => {
   check_account_limits();
+  await check_transferred_history_refusal();
   const { child, prompt, deliver, turn_endings, reported, prompt_uuids, result } =
     await child_with_named_results('resume-own-turn');
   await prompt(1, 'low');

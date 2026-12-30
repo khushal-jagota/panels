@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { LessonNotUsed } from '../contracts.ts';
+import type { LeftOut } from './left_out.ts';
 import type { OwnWords } from './contracts.ts';
 
 /**
@@ -12,6 +13,7 @@ import type { OwnWords } from './contracts.ts';
  * - working_text: how the User wants to be worked with, on the day after a remark about all work.
  * - join and remove: the skill of GBrain for idea pages, each week and each month.
  * - day_end: finds what a new day brings.
+ * - left_out: what the User does not want saved. The moment says when they said it, and never what.
  */
 export type WorkKind =
   | 'ticket'
@@ -22,7 +24,8 @@ export type WorkKind =
   | 'working_text'
   | 'join'
   | 'remove'
-  | 'day_end';
+  | 'day_end'
+  | 'left_out';
 export interface QueuedWork {
   readonly kind: WorkKind;
   readonly subject_id: string;
@@ -48,12 +51,13 @@ interface SavedNote {
 
 const RETRY_SECONDS = [60, 600, 3600, 4 * 3600];
 const NEVER = Number.MAX_SAFE_INTEGER;
-/** The remarks of this older reading have their pages, and only deferred links or files still wait. */
-const ONLY_DEFERRED_WAIT = `older.state IN ('file','set_aside') AND EXISTS (
-  SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
+/** The remarks of this reading have their pages, and only deferred links or files still wait. */
+const only_deferred_wait = (alias: string) => `${alias}.state IN ('file','set_aside') AND EXISTS (
+  SELECT 1 FROM learning_notes AS saved WHERE saved.note=${alias}.note
   AND json_type(own_words)='object' AND json_array_length(own_words,'$.points')>0
   AND NOT EXISTS (SELECT 1 FROM json_each(own_words,'$.points')
     WHERE instr(value,char(10)||'Link only: ')=0 AND instr(value,char(10)||'File only: ')=0))`;
+const ONLY_DEFERRED_WAIT = only_deferred_wait('older');
 /** Only browser-waiting link items remain on this note. */
 const ONLY_BROWSER_LINKS_WAIT = `EXISTS (
   SELECT 1 FROM learning_notes AS saved WHERE saved.note=older.note
@@ -92,10 +96,14 @@ export class LearningQueue {
     const rows = this.#database.read((sql) =>
       sql.all<QueuedWork>(
         `SELECT * FROM learning_work AS w WHERE state IN ('read','file') AND next_try_at<=?
-           AND (kind<>'ticket' OR NOT EXISTS (
-             SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
-             AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid
-             AND NOT (${ONLY_DEFERRED_WAIT})))
+           AND (kind<>'ticket' OR (
+             NOT EXISTS (
+               SELECT 1 FROM learning_work AS older WHERE older.kind='ticket'
+               AND older.subject_id=w.subject_id AND older.state<>'done' AND older.rowid<w.rowid
+               AND NOT (${ONLY_DEFERRED_WAIT}))
+             AND NOT (${only_deferred_wait('w')} AND EXISTS (
+               SELECT 1 FROM learning_work AS newer WHERE newer.kind='ticket'
+               AND newer.subject_id=w.subject_id AND newer.state='read' AND newer.rowid>w.rowid))))
          ORDER BY (kind='guidance'),created_at,rowid LIMIT 4`,
         [now],
       ),
@@ -117,6 +125,30 @@ export class LearningQueue {
       ),
     );
     return row?.moment ?? null;
+  }
+  /** A later reading leaves the same out, whatever the model says then. */
+  left_out(subject_id: string): LeftOut[] {
+    return this.#database
+      .read((sql) =>
+        sql.all<{ moment: string }>(
+          "SELECT moment FROM learning_work WHERE kind='left_out' AND subject_id=?",
+          [subject_id],
+        ),
+      )
+      .map(({ moment }) => JSON.parse(moment) as LeftOut);
+  }
+  leave_out(subject_id: string, left_out: readonly LeftOut[], now: number): void {
+    const before = this.left_out(subject_id).length;
+    this.#database.write((tx) => {
+      for (const one of left_out)
+        tx.run(
+          `INSERT OR IGNORE INTO learning_work(kind,subject_id,moment,state,created_at,updated_at)
+           VALUES('left_out',?,?,'done',?,?)`,
+          [subject_id, JSON.stringify(one), now, now],
+        );
+    });
+    if (this.left_out(subject_id).length === before)
+      throw new Error('The same words are still in the work');
   }
   /** The last completed reading of this Ticket. */
   ticket_before(work: WorkName): {
@@ -207,6 +239,15 @@ export class LearningQueue {
       tx.run(
         "UPDATE learning_work SET state='done',attempts=0,next_try_at=0,updated_at=? WHERE kind=? AND subject_id=? AND moment=?",
         [now, work.kind, work.subject_id, work.moment],
+      );
+    });
+  }
+  remove_note(note: string, now?: number): void {
+    this.#database.write((tx) => {
+      tx.run('DELETE FROM learning_notes WHERE note=?', [note]);
+      tx.run(
+        "UPDATE learning_work SET state='done',attempts=0,next_try_at=0,updated_at=coalesce(?,updated_at) WHERE note=? AND state IN ('file','set_aside')",
+        [now ?? null, note],
       );
     });
   }

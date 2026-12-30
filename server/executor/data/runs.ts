@@ -125,6 +125,7 @@ export class ExecutorStore {
     principal_id: string,
     now_ms: number,
     account_id?: string,
+    program?: string,
   ): void {
     this.database.write((tx) => {
       const current = current_incarnation(tx, this.machine_id);
@@ -159,7 +160,7 @@ export class ExecutorStore {
       const account =
         named &&
         account_for_start(tx, {
-          program: named.program,
+          program: program ?? named.program,
           account_id: account_id ?? named.account_id,
         });
       if (account && 'refusal' in account) throw new BackendSpawnFailed(account.refusal);

@@ -362,6 +362,7 @@ export class TurnEnded {
   readonly account_limit: AccountLimit | null;
   /** The service refused the sign-in of the agent. Leaving a machine, it means the one of the home. */
   readonly sign_in_needed: boolean;
+  readonly account_history_refused?: true;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
@@ -370,6 +371,7 @@ export class TurnEnded {
     model_not_found?: boolean;
     account_limit?: AccountLimit | null;
     sign_in_needed?: boolean;
+    account_history_refused?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
@@ -379,6 +381,7 @@ export class TurnEnded {
     this.model_not_found = values.model_not_found === true;
     this.account_limit = values.account_limit ?? null;
     this.sign_in_needed = values.sign_in_needed === true;
+    if (values.account_history_refused) this.account_history_refused = true;
   }
 }
 export class VendorSessionCursorRebound {

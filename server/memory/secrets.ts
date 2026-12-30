@@ -24,8 +24,8 @@ function provider_keys(text: string): string {
   return result + text.slice(end);
 }
 
-const PEM_BEGIN_RE = /-----BEGIN[ A-Z0-9_-]{0,100}?PRIVATE KEY(?: BLOCK)?-----/gi;
-const PEM_END_RE = /-----END[ A-Z0-9_-]{0,100}?PRIVATE KEY(?: BLOCK)?-----/gi;
+const PEM_BEGIN_RE = /-----BEGIN(?:(?!-----)[ A-Z0-9_-]){0,100}?PRIVATE KEY(?: BLOCK)?-----/gi;
+const PEM_END_RE = /-----END(?:(?!-----)[ A-Z0-9_-]){0,100}?PRIVATE KEY(?: BLOCK)?-----/gi;
 
 /** Removes PEM private key blocks in linear O(n) time even when BEGIN markers have no matching END. */
 function remove_private_key_blocks(text: string): string {

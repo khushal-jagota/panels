@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SourceArchive from "./SourceArchive.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { MAC_SOURCES } from "../../../../server/memory/contracts";
   import { connectMac, MAC_SOURCE_NAMES, type MacSource } from "../../lib/memory/macSources";
@@ -36,7 +37,9 @@
       </SettingsRow>
     {:else}
       <SettingsSwitchRow label={name} switchLabel={`Learn from ${name}`} {lead} rowId={`memory:${source}`} checked={chosen.on}
-        description={`${chosen.machine_name}${chosen.on && chosen.state.kind === "away" ? ", away" : ""}`} save={on => turn(source, on ? chosen.machine_id : null)} />
+        save={on => turn(source, on ? chosen.machine_id : null)}>
+        {#snippet description()}{chosen.machine_name}{chosen.on && chosen.state.kind === "away" ? ", away" : ""} <SourceArchive source={source === "imessage" ? "messages" : "contacts-mac"} {name} />{/snippet}
+      </SettingsSwitchRow>
     {/if}
   {/each}
 {/if}
