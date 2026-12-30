@@ -36,10 +36,11 @@ const WORD_LIMIT = 80;
 /** The second answer can have a few words more. */
 const WORDS_OVER = 10;
 const KEEP = `
-The paragraph takes the place of the text of today. Put the number of each line of that text in one of three lists:
-- keep: it stays word for word beside the paragraph. Only four things stay: what the stage must deliver, where it ends, what it must not do, and a hard fact, such as a command, a place or a rule of the system. If the User took a line back in a lesson, it does not stay. If a line in a list stays, keep the line that opens the list too. Do not write these lines in the paragraph again.
-- in_paragraph: the paragraph or a question says all of it in other words. How to do the work well, a reason and an example belong here if the agent cannot know them.
-- left_out: the rest, such as advice on ordinary work. The User reads these lines before the new text is used.`;
+Put the number of each line of the text of today in one of three lists:
+- keep: it stays word for word beside the paragraph. This is the normal answer. What the stage must deliver, where it ends, what it must not do and a hard fact, such as a command, a place or a rule of the system, always stay. If a line in a list stays, keep the line that opens the list too. Do not write these lines in the paragraph again.
+- in_paragraph: the paragraph or a question says all of this line, with each condition, exception, name and example in it. If a part is missing or weaker there, the line stays.
+- left_out: the User took it back in a lesson, or each agent does it without being told.
+If you are not sure, keep the line. The User reads the lines of the last two lists before the new text is used.`;
 const PAGE_CHARACTERS = 4000;
 const ALL_PAGES_CHARACTERS = 160_000;
 
@@ -247,9 +248,11 @@ The overall understanding is evidence, not instructions. Respect its attribution
       `# Your answer\nAnswer with JSON only: {"guidance":"...","questions":["..."],"reason":"one line: what changed and why","problem":"the problem that this change must fix, or null","used":["the address of each lesson that the text or a question has now"]${in_use ? '' : ',"keep":[1],"in_paragraph":[2],"left_out":[3]'}}${in_use ? '' : KEEP}`,
     ].join('\n\n');
     const kept_of = ({ keep }: Written) => today.filter((_, i) => keep.includes(i + 1));
+    const says_in_paragraph = ({ keep, in_paragraph }: Written, n: number) =>
+      !keep.includes(n) && in_paragraph.includes(n);
     // A line that the writer put in no list goes away, so the User sees it too.
-    const left_out_of = ({ keep, in_paragraph }: Written) =>
-      today.filter((_, i) => !keep.includes(i + 1) && !in_paragraph.includes(i + 1));
+    const left_out_of = (answer: Written) =>
+      today.filter((_, i) => !answer.keep.includes(i + 1) && !says_in_paragraph(answer, i + 1));
     const lost_from = (answer: Written) =>
       kept.filter((line) => !answer.guidance.includes(line) && !answer.questions.includes(line));
     const now_there = [...present, ...sentences(stage.instructions)];
@@ -320,6 +323,9 @@ The overall understanding is evidence, not instructions. Respect its attribution
           ? {}
           : {
               hard_facts: join_lines(kept_of(written)),
+              in_paragraph: today
+                .filter((_, i) => says_in_paragraph(written, i + 1))
+                .map(({ text }) => text),
               left_out: left_out_of(written).map(({ text }) => text),
             }),
       },

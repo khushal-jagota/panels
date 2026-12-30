@@ -1639,9 +1639,10 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
   const older = { needs_what_changes: { ...first_text.needs_what_changes, learned: 'Older.' } };
   expect(() => use_learned_guidance(database, 'coding', older, options())).toThrow('newer text');
-  // The User sees each line that goes away before the yes, also one that the writer forgot.
+  // The User sees each line that the new text rewords or that goes away before the yes, also one that the writer forgot.
   expect(learned().waiting).toMatchObject({
     hard_facts: '- Use git.\n- Stop there.',
+    in_paragraph: ['By hand, again.'],
     left_out: ['Be clear.', 'Work well.'],
   });
   use_learned_guidance(database, 'coding', read_text(), options());
