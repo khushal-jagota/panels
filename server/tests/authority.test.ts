@@ -73,6 +73,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       commands: async () => [],
       read_media: async () => ({ text: '', pictures: 0 }),
       store_media: async () => {},
+      remove_picture: async () => {},
       index_picture: async () => {},
       use: async (name, input) =>
         name === 'get_page' && String((input as { slug: string }).slug).startsWith('media/')

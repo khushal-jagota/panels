@@ -224,6 +224,10 @@ export class Brain {
     const running = this.#ready();
     return this.#until_stop(running, running.gbrain.store_media(path, slug));
   }
+  async remove_picture(name: string) {
+    const running = this.#ready();
+    await this.#until_stop(running, running.gbrain.remove_picture(name));
+  }
   async index_picture(path: string, slug: string) {
     const running = this.#ready();
     try {

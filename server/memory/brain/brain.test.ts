@@ -50,6 +50,7 @@ case "$name $1" in
   "gbrain auth") echo gbrain_token; echo "Client ID: gbrain_agents"; echo "Client Secret: gbrain_secret" ;;
   "gbrain access") [ "$2" = member ] && grep -q ^pg_restore "$MARKS/calls" && exit 1; exit 0 ;;
   "gbrain sources") echo '{"admin_state":"a","owner_epoch":"1","manifest":{"digest":"d"},"sources":[{"id":"default","local_path":"/old/pages"},{"id":"quo-1","local_path":"/old/outside-pages/quo-1"},{"id":"gmail-1","local_path":"/old/brain/.gbrain/clones/gmail-1"},{"id":"slack-1","local_path":null},{"id":"github-2","local_path":null,"archived":true}]}' ;;
+  "gbrain delete") if [ -e "$MARKS/page-gone" ]; then echo "Error [page_not_found]" >&2; exit 1; fi ;;
   "gbrain import") [ "$GBRAIN_EMBEDDING_MULTIMODAL" = true ] || exit 1; echo '{"errors":0,"imported":1}' ;;
   "gbrain sync") if [ "$3" = fireflies-full ] && [ -e "$MARKS/no-transcript" ]; then echo connector_access_denied >&2; exit 1; fi
     if [ -e "$MARKS/reads-for-hours" ]; then exec sleep 600; fi ;;
@@ -158,6 +159,7 @@ function home() {
     free_ram,
     cut_off_mark: join(programs, 'cut-off'),
     service_is_away: join(programs, 'service-is-away'),
+    page_gone: join(programs, 'page-gone'),
     starts_slowly: join(programs, 'starts-slowly'),
     reads_for_hours: join(programs, 'reads-for-hours'),
     calls: () => readFileSync(join(programs, 'calls'), 'utf8').split('\n'),
@@ -691,7 +693,7 @@ test('a copy waits for unfinished work and for another copy, and a failed one le
 // Risk: a search service that is away keeps the memory off, or its pages are never sent later.
 // Risk: GBrain opens the database while it still holds the search data of another service.
 test('another search service gets all pages once, and one that is away stops nothing', async () => {
-  const { brain: make, folder, calls, service_is_away } = home();
+  const { brain: make, folder, calls, service_is_away, page_gone } = home();
   const brain = await make('1');
   const moves = () => calls().filter((call) => /migrate.*--yes|^gbrain serve/.test(call));
   const search = (service: 'voyage' | 'openai', key: string) =>
@@ -726,6 +728,14 @@ test('another search service gets all pages once, and one that is away stops not
   );
   await search('voyage', 'pass');
   expect(calls().filter((call) => call.startsWith('gbrain import'))).toHaveLength(1);
+  // The import copied the picture. A second try finds the page gone and still takes the copy away.
+  for (const is_gone of [false, true]) {
+    writeFileSync(join(folder.pages, image), 'umbrella');
+    if (is_gone) writeFileSync(page_gone, '');
+    await brain.remove_picture(image);
+    expect(existsSync(join(folder.pages, image))).toBe(false);
+  }
+  expect(calls()).toContain(`gbrain delete ${image} --purge --force --source-id default`);
   // A failed picture leaves the text index current.
   folder.change_state({ applied_picture_key: null });
   await search('voyage', 'pass');

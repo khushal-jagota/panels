@@ -1,7 +1,7 @@
 import { Media } from './media.ts';
 import { question_group } from '../agents/agents.ts';
 import { createHash } from 'node:crypto';
-import { dirname } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { PlannerError } from '../../core/contracts.ts';
 import { is_whole_ticket, type LeftOut } from './left_out.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
@@ -572,8 +572,10 @@ export class Learning {
       const { files: folder } = new MemoryFolder(this.#options.db_path);
       const kept: Record<string, string> = {};
       for (const [path, key] of Object.entries(this.#queue.originals(note)))
-        if (is_left_out || silent_files?.has(key)) await this.#pages.remove_file(path, folder);
-        else kept[path] = key;
+        if (is_left_out || silent_files?.has(key)) {
+          await this.#pages.remove_file(path, folder);
+          await this.#options.memory.remove_picture(basename(path));
+        } else kept[path] = key;
       this.#queue.keep_originals(note, kept);
     }
     if (is_left_out && note) {

@@ -148,7 +148,7 @@ The User chooses two models at setup. Settings also has separate choices for Wri
 
 A Worker can keep a raw source by creating a source page with `put_page` and attaching the original with `put_raw_data` using the page slug, a provider name and the data. Use `get_raw_data` to read it. Raw work conversations keep their own access check.
 
-A Voyage key also sends saved pictures to Voyage for visual matching. GBrain imports the file and links its subject page to it. Use `search_by_image` with image bytes or a web address. Use `get_backlinks` on a match to find the subject and the original. Without a compatible key, search the descriptions by text. Combined image and full-text indexing remains off.
+A Voyage key also sends saved pictures to Voyage for visual matching. GBrain imports the file and links its subject page to it. Use `search_by_image` with image bytes or a web address. Use `get_backlinks` on a match to find the subject and the original. Without a compatible key, search the descriptions by text. Combined image and full-text indexing remains off. The import copies the picture into the pages folder. When an original goes away, `gbrain delete --purge` removes its page, and Regular Staff removes the copy.
 
 If the agent goes away or the owner switches its model off, searches and saves go on, because they need no model. No night starts, and the page says why. The night runs when the two models are there again.
 

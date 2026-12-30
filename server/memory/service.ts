@@ -460,6 +460,9 @@ export class MemoryService {
   store_media(path: string, slug: string) {
     return this.#options.brain.store_media(path, slug);
   }
+  remove_picture(name: string) {
+    return this.#options.brain.remove_picture(name);
+  }
   index_picture(path: string, slug: string) {
     return this.#options.brain.index_picture(path, slug);
   }

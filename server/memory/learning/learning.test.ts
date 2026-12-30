@@ -92,6 +92,7 @@ function learning_with(
   const origins = new Map<string, string>();
   const originals = new Map<string, { text?: string }>();
   const asked: Asked[] = [];
+  const pictures_out_of_search: string[] = [];
   /** What the writer of the text for Managers says. */
   let working_text = '';
   rmSync(new MemoryFolder(fixture_path(database)).pages_before_agent, { force: true });
@@ -120,6 +121,7 @@ function learning_with(
       await picture(text);
       return { text: '', pictures: 1 };
     },
+    remove_picture: async (name: string) => void pictures_out_of_search.push(name),
     index_picture: async (path: string) => {
       if (!readFileSync(path).length) throw new Error('Missing picture');
     },
@@ -295,6 +297,7 @@ function learning_with(
     heldPages,
     origins,
     asked,
+    pictures_out_of_search,
     texts,
     write_for_managers: (text: string) => void (working_text = text),
     learning,
@@ -1047,7 +1050,7 @@ async function files_of_unwanted_words_stay_out() {
   const offered: string[] = [];
   const filed: string[] = [];
   let secret = 'between us';
-  const { database, pages, asked, work_after, learning, memory, state } = learning_with(
+  const { pages, pictures_out_of_search, ...home } = learning_with(
     async ({ size, text, pictures, media, use }) => {
       if (text.startsWith('The User asked an agent not to keep'))
         return {
@@ -1087,6 +1090,7 @@ async function files_of_unwanted_words_stay_out() {
       };
     },
   );
+  const { database, asked, work_after, learning, memory, state } = home;
   const db = fixture_path(database);
   const folder = new MemoryFolder(db);
   folder.make();
@@ -1153,6 +1157,7 @@ async function files_of_unwanted_words_stay_out() {
   expect(state(id)).toMatchObject({ state: 'done' });
   expect(stored()).toEqual([]);
   expect(pages.get('projects/garden-beds')).not.toContain('/files/memory/');
+  expect(new Set(pictures_out_of_search).size).toBe(2);
   expect([...pages.keys()].join()).not.toContain(id.replaceAll('_', '-'));
 }
 

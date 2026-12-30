@@ -306,8 +306,10 @@ export class Media {
           if (item.from && page.content.includes(withheld)) return true;
           throw new Error('Missing original marker');
         }
-        if (hide) await rm(stored, { force: true });
-        else {
+        if (hide) {
+          await rm(stored, { force: true });
+          await memory.remove_picture(item.file);
+        } else {
           const is_stored = async () =>
             (await readFile(stored).catch(() => null))?.equals(item.data) === true;
           if (!(linked && (await is_stored()))) {

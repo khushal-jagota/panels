@@ -1,6 +1,6 @@
 import type { ReadPicture } from './media.ts';
 import { read_media, pictures } from './media.ts';
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join, relative, basename, extname } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
@@ -120,6 +120,16 @@ export class GBrain {
     if (report.errors || report.malformed_skipped)
       throw new Error('GBrain could not index the picture');
     await this.must(['link', slug, basename(file), '--context', 'Original picture'], { signal });
+  }
+  /** The import copied the picture into the pages, and only this command takes its page away. */
+  async remove_picture(name: string) {
+    if (!stored_picture.test(name)) return;
+    const { signal, folder } = this.#access;
+    const args = ['delete', name, '--purge', '--force', '--source-id', 'default'];
+    const result = await this.run(args, { signal });
+    if (result.code !== 0 && !(result.out + result.err).includes('page_not_found'))
+      throw new MemoryCommandFailed('gbrain delete', result);
+    await rm(join(folder.pages, name), { force: true });
   }
   /** Only send a stored original that still belongs to a filed page. */
   async index_saved_pictures(signal: AbortSignal, read: (slug: string) => Promise<string>) {
