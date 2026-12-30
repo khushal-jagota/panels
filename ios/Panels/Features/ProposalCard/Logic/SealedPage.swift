@@ -98,7 +98,7 @@ struct SealedPage: Sendable {
     enum Message: Equatable {
         case ready
         case height(Double)
-        case link(Pressed)
+        case link(URL)
         case act(Act)
         case close
         /// Its place in the pictures of the card.
@@ -130,9 +130,9 @@ struct SealedPage: Sendable {
                 guard let height = body["height"] as? Double, height > 0 else { return nil }
                 self = .height(min(height.rounded(.up), SealedPage.heightLimit))
             case "link":
-                guard let written = body["written"] as? String, let whole = (body["whole"] as? String).flatMap(URL.init(string:)) else { return nil }
-                self = .link(Pressed(written: written, whole: whole, inPart: body["inPart"] as? Bool ?? false,
-                                     isDirect: body["direct"] as? Bool ?? false))
+                guard body["direct"] as? Bool == true,
+                      let url = (body["whole"] as? String).flatMap(URL.init(string:)), ArtifactLink.isWeb(url) else { return nil }
+                self = .link(url)
             case "act":
                 guard let name = body["act"] as? String, let words = body["words"] as? String, let isDirect = body["direct"] as? Bool,
                       let left = body["left"] as? Double, let top = body["top"] as? Double,
@@ -153,68 +153,6 @@ struct SealedPage: Sendable {
         let place: CGRect
         /// The button is in the page of an agent that asks first. The app says it.
         var isClosed = false
-    }
-
-    /// `whole` is how the web engine reads the link from the home, so no odd spelling gets past
-    /// the rule.
-    struct Pressed: Equatable {
-        let written: String
-        let whole: URL
-        var inPart = false
-        /// True only if a touch went down and up on this link.
-        var isDirect = false
-    }
-
-    /// HTML of an agent leads only to other sites. An author's design stands in place of the
-    /// whole card, so it also opens the files that the card names.
-    static func target(of link: Pressed, home: URL, files: Set<String>) -> URL? {
-        // The same name on another port or scheme is still the home.
-        if host(link.whole) == host(home) {
-            guard !link.inPart, files.contains(link.written), let whole = URLComponents(url: link.whole, resolvingAgainstBaseURL: true),
-                  whole.percentEncodedPath.hasPrefix("/files/"), var own = URLComponents(url: home, resolvingAgainstBaseURL: true) else { return nil }
-            own.percentEncodedPath = whole.percentEncodedPath
-            own.percentEncodedQuery = whole.percentEncodedQuery
-            own.percentEncodedFragment = whole.percentEncodedFragment
-            return own.url
-        }
-        return isWeb(link.whole) ? link.whole : nil
-    }
-
-    enum RegularStaffPage: Equatable {
-        case opens(URL)
-        /// The web has this page, and the app opens nothing for it.
-        case onlyOnTheWeb
-    }
-
-    /// A page of Regular Staff that only shows itself, by the same list as `frameLink` of the web card. The
-    /// setup changes the home, and a file has its own rule.
-    static func regularStaffPage(of link: Pressed, home: URL) -> RegularStaffPage? {
-        guard link.isDirect, !link.inPart, ArtifactLink.sameServer(link.whole, home),
-              let whole = URLComponents(url: link.whole, resolvingAgainstBaseURL: true), ["", "/"].contains(whole.percentEncodedPath),
-              let fragment = whole.percentEncodedFragment, fragment.hasPrefix("/") else { return nil }
-        let halves = fragment.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
-        let path = halves[0].split(separator: "/").map(String.init), query = halves.count > 1 ? "?" + halves[1] : ""
-        func opens(_ page: String) -> RegularStaffPage? {
-            var address = URLComponents(url: home, resolvingAgainstBaseURL: true)
-            address?.percentEncodedPath = "/"
-            address?.percentEncodedFragment = page
-            guard let url = address?.url, ArtifactLink.screen(url, baseURL: home) != nil else { return nil }
-            return .opens(url)
-        }
-        // The web still reads the addresses of older releases.
-        switch path.first {
-        case nil: return opens("/review")
-        case "review" where path.count == 1: return opens("/review" + query)
-        case "settings": return opens("/settings")
-        case "board", "backlog": return .onlyOnTheWeb
-        case "workspace" where path.count == 1, "agents" where path.count == 1: return .onlyOnTheWeb
-        case "workspace":
-            let opensFile = URLComponents(string: query)?.queryItems?.contains { $0.name == "source" } ?? !query.isEmpty
-            return opensFile ? nil : opens("/" + path.joined(separator: "/"))
-        case "chief", "day" where path.count == 1, "agents" where path == ["agents", "chief-of-staff"]: return opens("/workspace/chief-of-staff")
-        case "ticket" where path.count > 1: return opens("/workspace/" + path[1])
-        default: return nil
-        }
     }
 
     // MARK: What the web view may load
@@ -238,7 +176,6 @@ struct SealedPage: Sendable {
         let name = url.host(percentEncoded: false)?.lowercased() ?? ""
         return name.hasSuffix(".") ? String(name.dropLast()) : name
     }
-    private static func isWeb(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
 
     // MARK: The app's own scripts
 
@@ -283,7 +220,7 @@ struct SealedPage: Sendable {
                 return say({ kind: "press", name, value, words, age: press.age });
               }
               if (typeof press.href !== "string") return;
-              try { say({ kind: "link", written: press.href, whole: new URL(press.href, \(base)).href, inPart: press.inPart === true, direct: press.direct === true }); } catch {}
+              try { say({ kind: "link", whole: new URL(press.href, \(base)).href, direct: press.direct === true }); } catch {}
             };
           });
           globalThis.panelsTheme = (css, scheme) => {
@@ -305,7 +242,7 @@ struct SealedPage: Sendable {
     }
 
     static let linkDoor = "panelsLink"
-    /// Hears a press on a link to Regular Staff in an HTML file of a message, which the home seals in a frame
+    /// Hears a press on a link in an HTML file of a message, which the home seals in a frame
     /// of its own page. It runs in the app's own script world, so the HTML cannot see it or speak for it.
     static func fileLinks(home: URL) -> String {
         let base = String(decoding: try! JSONEncoder().encode(home.absoluteString), as: UTF8.self)
@@ -325,9 +262,10 @@ struct SealedPage: Sendable {
             let whole;
             // The address of the file is not the address of the app.
             try { whole = new URL(written.startsWith("#") ? written : link.href, home); } catch { return; }
-            if (whole.origin !== home.origin || whole.pathname !== "/" || !whole.hash.startsWith("#/")) return;
+            if (written.startsWith("#") && !written.startsWith("#/")) return;
+            if (!["http:", "https:"].includes(whole.protocol)) return;
             event.preventDefault();
-            if (event.isTrusted) webkit.messageHandlers.\(linkDoor).postMessage({ kind: "link", written, whole: whole.href, direct: event.detail > 0 && link === downOn });
+            if (event.isTrusted) webkit.messageHandlers.\(linkDoor).postMessage({ kind: "link", closed: isClosed(), whole: whole.href, direct: event.detail > 0 && link === downOn });
             return true;
           };
           // The home's own script in a closed page takes each press, so this one goes before it.

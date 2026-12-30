@@ -8,7 +8,6 @@ struct SealedHTMLView<Instead: View>: View {
     /// Names its answers, when the page has no title.
     var answersName: String? = nil
     let holds: SealedPage.Holds
-    var files: Set<String> = []
     var size = 0
     @Binding var isFull: Bool
     /// False in a row that another row has replaced. Only one place can hold the web view.
@@ -49,7 +48,7 @@ struct SealedHTMLView<Instead: View>: View {
         .task(id: "\(frame.attempt)|\(wait.read)|\(frame.wakes)") {
             if frame.isAsleep { return }
             if frame.webView == nil { wait.start() }
-            do { try await frame.run(title: title, holds: holds, theme: .init(scheme), files: files, size: size) { try await read(.init(scheme)) } }
+            do { try await frame.run(title: title, holds: holds, theme: .init(scheme), size: size) { try await read(.init(scheme)) } }
             catch is CardDesignSource.StandardLook { frame.showStandard() }
             catch { if !Task.isCancelled { wait.fail(error) } }
         }
@@ -65,7 +64,6 @@ struct SealedHTMLView<Instead: View>: View {
         .onChange(of: scheme) { _, scheme in frame.show(.init(scheme)) }
         .onChange(of: isFull) { _, full in if full { inFull = true } }
         .onChange(of: stopped) { _, stopped in if stopped != nil { isFull = false } }
-        .missingPage(missesPage(inFull: false))
         .fullScreenCover(isPresented: $isFull, onDismiss: { inFull = false }) {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 8) {
@@ -79,15 +77,9 @@ struct SealedHTMLView<Instead: View>: View {
                     .background(RegularStaffTheme.surface)
                     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { isFull = false } } }
-                    .missingPage(missesPage(inFull: true))
             }
             .asksToOpen($frame.asksToOpen) { isFull = false; openURL($0) }
         }
-    }
-
-    /// The full screen covers the page, so each of them says it itself.
-    private func missesPage(inFull: Bool) -> Binding<Bool> {
-        Binding { frame.missesPage && isFull == inFull } set: { if !$0 { frame.missesPage = false } }
     }
 
     /// In the place of the page, so nothing moves.
@@ -176,12 +168,6 @@ struct LiveHTMLSkeleton: View {
             }.padding(20)
         }
         .clipped().background(RegularStaffTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-extension View {
-    func missingPage(_ shows: Binding<Bool>) -> some View {
-        alert("This link opens only on the web and on the Mac.", isPresented: shows) { Button("OK", role: .cancel) {} }
     }
 }
 

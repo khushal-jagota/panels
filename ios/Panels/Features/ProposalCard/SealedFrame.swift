@@ -15,12 +15,10 @@ import WebKit
     /// It stays true at the height of the cut, because a page can measure its own window.
     private var isTall = false
     var isWhole = false
-    /// A person pressed a link to a page that only the web has.
-    var missesPage = false
     private(set) var takesDrag: Bool?
     private(set) var isClosed = false
     private(set) var leftOut: SealedPage.LeftOut?
-    /// A closed page asks before it opens another site.
+    /// A closed page asks before it opens a link.
     var asksToOpen: URL?
     /// The modes that the page was last read for.
     @ObservationIgnored private var access: AgentsAskFirst?
@@ -77,7 +75,6 @@ import WebKit
     @ObservationIgnored let home: URL
     @ObservationIgnored private let pictures: PictureSet?
     @ObservationIgnored private let door = Door()
-    @ObservationIgnored private var files: Set<String> = []
     @ObservationIgnored private var theme: SealedPage.Theme?
     @ObservationIgnored private var answered = false
     @ObservationIgnored private var didRestart = false
@@ -102,7 +99,7 @@ import WebKit
     }
 
     /// HTML that does not answer would run on, so it leaves the card.
-    func run(title: String, holds: SealedPage.Holds, theme: SealedPage.Theme, files: Set<String> = [], size: Int = 0, read: () async throws -> FiledHTML) async throws {
+    func run(title: String, holds: SealedPage.Holds, theme: SealedPage.Theme, size: Int = 0, read: () async throws -> FiledHTML) async throws {
         var limit = Self.answerSeconds
         if webView == nil {
             guard !isAsleep, case .loading = phase else { return }
@@ -123,7 +120,7 @@ import WebKit
             let view = try await makeView(isClosed: isClosed)
             try Task.checkCancellation()
             guard !isAsleep else { return }
-            self.files = files; self.theme = theme
+            self.theme = theme
             answered = false
             webView = view; phase = .running
             view.loadHTMLString(document, baseURL: nil)
@@ -295,15 +292,10 @@ import WebKit
             // A press on a closed page asks before it does anything.
             if isClosed { act.isDirect = false; act.isClosed = true }
             presses?.press(act)
-        case .link(let link):
-            let page = SealedPage.regularStaffPage(of: link, home: home)
-            if page == .onlyOnTheWeb { missesPage = true; return }
-            let own: URL? = if case .opens(let url) = page { url } else { nil }
-            if let url = own ?? SealedPage.target(of: link, home: home, files: files) {
-                if isClosed, SealedPage.host(url) != SealedPage.host(home) { asksToOpen = url; return }
-                isFull?.wrappedValue = false
-                openURL?(url)
-            }
+        case .link(let url):
+            if isClosed { asksToOpen = url; return }
+            isFull?.wrappedValue = false
+            openURL?(url)
         }
     }
 
