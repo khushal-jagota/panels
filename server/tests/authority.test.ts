@@ -72,7 +72,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       (chat as { mapping: Record<string, { message: { content: Canvas } }> }).mapping,
     ).map(({ message: { content } }) => {
       const held = JSON.parse(content.text ?? content.parts!.join(''));
-      return held.content ?? held.updates[0].replacement;
+      return held.content ?? held.updates?.[0].replacement ?? JSON.stringify(held);
     });
   type Canvas = { text?: string; parts?: string[] };
   const export_body = {
@@ -485,6 +485,24 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
         'Plan\nPassword is [secret removed]\nThe password is [secret removed]\nThe "last" line',
       ),
     );
+    // Risk: a value loses the key that marks it as a secret.
+    const keyed = (wifi: string, api: string) =>
+      JSON.stringify({ 'wifi pw': wifi, 'my api key': api, lamps: 'Twelve red ones' });
+    const settings = keyed('Quiet8-meadow', 'abcd1234efgh');
+    const file = JSON.stringify({ name: 'Settings', type: 'code/json', content: settings });
+    canvases.length = 0;
+    for (const message of [
+      canvas_message('create_textdoc', { text: file }),
+      {
+        message: { recipient: 'all', content: { parts: [JSON.stringify({ content: settings })] } },
+      },
+      { message: { recipient: 'all', content: { parts: [settings] } } },
+    ]) {
+      const chat = { ...canvas, mapping: { a: message } };
+      expect((await chats({ ...export_body, chats: [chat] })).json().secrets).toBe(1);
+    }
+    const hidden = keyed('[secret removed]', '[secret removed]');
+    expect(canvases).toEqual([hidden, hidden, hidden]);
     const damaged = [chat_named('Damaged'), chat_named('Damaged')];
     expect((await chats({ ...export_body, chats: damaged })).statusCode).toBe(400);
     missing = true;

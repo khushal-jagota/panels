@@ -1,6 +1,6 @@
 import { providers } from './gitleaks.ts';
 
-const REMOVED = '[secret removed]';
+export const REMOVED = '[secret removed]';
 
 function provider_keys(text: string): string {
   const lower = text.toLowerCase();

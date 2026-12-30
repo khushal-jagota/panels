@@ -2,7 +2,7 @@ import type { CHAT_EXPORTS } from '../drivers/built_in.ts';
 import { setImmediate } from 'node:timers/promises';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
-import { clean_record, clean_text } from './secrets.ts';
+import { clean_record, clean_text, REMOVED } from './secrets.ts';
 import { with_media_file } from './brain/media.ts';
 import type { GBrain } from './brain/gbrain.ts';
 
@@ -100,6 +100,30 @@ function sessions_of(chats: Record<string, unknown>[], sessions: Session[]) {
   });
 }
 
+/** Cleans JSON as plain text. `clean_text` takes the quotes of a value away, so they come back. */
+function clean_json(held: unknown): unknown {
+  const text = JSON.stringify(held);
+  const clean = clean_text(text);
+  if (clean === text) return held;
+  const quoted = clean.replace(/"(?:[^"\\]|\\.)*"|\[secret removed\]/g, (one) =>
+    one === REMOVED ? JSON.stringify(one) : one,
+  );
+  try {
+    return JSON.parse(quoted);
+  } catch {
+    return undefined;
+  }
+}
+/** A key such as `wifi pw` marks its value as a secret, also in a list. */
+function clean_pairs(held: unknown, key = ''): unknown {
+  if (Array.isArray(held)) return held.map((item) => clean_pairs(item, key));
+  if (is_record(held))
+    return Object.fromEntries(
+      Object.entries(held).map(([name, value]) => [clean_text(name), clean_pairs(value, name)]),
+    );
+  const pair = clean_json({ [key]: held });
+  return is_record(pair) ? Object.values(pair)[0] : REMOVED;
+}
 /** ChatGPT keeps a canvas document as JSON in a string, where `\n` and `\"` hide a password. */
 function clean_words(text: string): string {
   if (!/^\s*[[{]/.test(text)) return clean_text(text);
@@ -109,9 +133,11 @@ function clean_words(text: string): string {
   } catch {
     return clean_text(text);
   }
-  const before = JSON.stringify(held);
-  const after = JSON.stringify(clean_record(held, clean_words));
-  return before === after ? text : after;
+  const pairs = clean_pairs(clean_record(held, clean_words));
+  // Some keys of a provider show only beside the words around them.
+  const after = JSON.stringify(clean_json(pairs) ?? pairs);
+  // The reading of JSON drops the first of two equal keys, but the text still has it.
+  return after === JSON.stringify(held) && clean_text(text) === text ? text : after;
 }
 /** GBrain joins the parts of a canvas document before it reads the JSON. */
 function join_canvas(chat: Record<string, unknown>) {
