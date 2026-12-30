@@ -51,16 +51,23 @@
    }
    await sleep(600)
  }
- document.body.dataset.route='ready'
  if(status.expectLive){
-   await sleep(2500)
-   if(![...document.querySelectorAll('[data-dom-view]')].some(node=>node.shadowRoot?.querySelector('iframe[title="Lake color"]'))&&!document.querySelector('iframe[title="Lake color"]')){
+   const ready=()=>[...document.querySelectorAll('[data-dom-view]')].some(node=>
+     node.shadowRoot?.querySelector('iframe[data-ready=true]')&&visible(node))
+   const failed=()=>[...document.querySelectorAll('[data-testid="preview-missing"]')].some(node=>
+     visible(node)&&node.textContent.includes('Page did not load'))
+   for(let i=0;i<80&&!ready()&&!failed();i++)await sleep(100)
+   if(failed()){document.body.dataset.route='failed';return}
+   if(!ready()){
      const warning=document.createElement('span')
      warning.className='preview-gap'
      warning.textContent='⚠ Unsupported in preview • The live page did not open'
      const link=document.querySelector('[data-testid=chat-page],a[href*="/files/page_"]')
      if(link)link.after(warning)
      else {warning.id='feedback';document.body.append(warning)}
+     document.body.dataset.route='failed'
+     return
    }
  }
+ document.body.dataset.route='ready'
 })()

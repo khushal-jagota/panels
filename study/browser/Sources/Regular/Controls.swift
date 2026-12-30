@@ -1,46 +1,42 @@
 import SwiftUI
+import Foundation
 import UIKit
-enum RegularStaffTheme {
-    static let raised = Color(red: 1, green: 254/255, blue: 253/255)
-    static let surface = Color(red: 251/255, green: 248/255, blue: 243/255)
-    static let text = Color(red: 48/255, green: 44/255, blue: 36/255)
-    static let muted = Color(red: 95/255, green: 89/255, blue: 77/255)
-    static let faint = Color(red: 106/255, green: 100/255, blue: 87/255)
-    static let quietLabel = faint
-    static let error = Color.red
-    enum TypeScale { static let small = Font.footnote }
-    enum Space { static let xs: CGFloat = 4, sm: CGFloat = 8, md: CGFloat = 12, lg: CGFloat = 16, xl: CGFloat = 24 }
+
+// The app's Appearance.swift supplies Paper, the Web palette and the active theme.
+enum SharedServerAddress {
+    static func data(for key:String) -> Data? { nil }
+    static func write(_ value:Data, for key:String) {}
 }
 extension RegularStaffTheme {
-    static let ink = Color.white
-    static let accent = Color(red: 71/255, green: 97/255, blue: 160/255)
-    enum Web {
-        static let strong = RegularStaffTheme.text
-        static let button = Color(red: 236/255, green: 231/255, blue: 222/255)
-        static let cardFill = RegularStaffTheme.raised
-        static let cardRadius: CGFloat = 12
-    }
+    static let raised = Color(hex: Paper.card), surface = Web.surface
+    static let text = Web.text, muted = Web.secondary, faint = Web.tertiary
+    static let quietLabel = faint, error = Web.error
+    enum TypeScale { static let small = Font.footnote }
+    enum Space { static let xs: CGFloat = 4, sm: CGFloat = 8, md: CGFloat = 12, lg: CGFloat = 16, xl: CGFloat = 24 }
     enum Radius { static let lg: CGFloat = 12 }
 }
-extension View {
-    func regularStaffCard(_ fill: Color, radius: CGFloat) -> some View {
-        background(fill, in: RoundedRectangle(cornerRadius: radius))
-    }
+extension RegularStaffTheme.Web {
+    static let button = Color(hex: Paper.control), inputHover = Color(hex: Paper.controlHover)
+    static let cardFill = RegularStaffTheme.raised
+    static let cardRadius: CGFloat = 12
 }
 extension View {
     func regularStaffNavigationTitle(_ title: String) -> some View { navigationTitle(title) }
     func regularStaffScreen() -> some View { scrollContentBackground(.hidden).background(RegularStaffTheme.surface) }
 }
 extension RegularStaffTheme {
-    enum Item { static let action = accent, failure = error }
+    enum Item { static let action = text, failure = Color(hex: 0xb13126) }
 }
 struct UIColor {
     var value: Color
+    struct Traits { var userInterfaceStyle: ColorScheme = .light }
     init(_ color: Color) { self.value = color }
+    init(_ dynamic: (Traits) -> UIColor) { self = dynamic(Traits()) }
+    func resolvedColor(with traits: Traits) -> UIColor { self }
 }
 extension Color {
     init(uiColor: UIColor) { self = uiColor.value }
-    init(dark: Color, light: Color) { self = light }
+
 }
 struct UIContentUnavailableConfiguration {
     struct Properties { let color: UIColor, font: UIFont }

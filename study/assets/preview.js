@@ -50,22 +50,31 @@ components.define('closed-page',()=>({
     frame.title='Lake color'
     frame.sandbox='allow-scripts'
     frame.referrerPolicy='no-referrer'
-    frame.style.cssText='display:block;width:100%;height:100%;border:0;border-radius:12px;background:white'
+    frame.style.cssText='display:block;width:100%;height:100%;border:0;border-radius:12px;background:transparent'
     const state={frame,emit,key:null}
     root.append(frame)
     installPage(state,key)
     return state
   },
   update(state,key){if(state.key!==key)installPage(state,key)},
-  dispose(state){clearTimeout(state.timer);state.port?.close();state.frame.remove()}
+  dispose(state){clearTimeout(state.timer);clearTimeout(state.resize);state.port?.close();state.frame.remove()}
 }))
 function installPage(state,key){
   state.key=key
+  clearTimeout(state.resize)
   clearTimeout(state.timer)
   state.port?.close()
   const {frame,emit}=state
-  if(!['colors','colors-readonly'].includes(key)){emit('failure');return}
-  const readonly=key.endsWith('-readonly')
+  const readonly=key.startsWith('readonly')
+  if(!(readonly||key.startsWith('form'))||key.length>500000){emit('failure');return}
+  const value=key.slice(readonly?8:4)
+  const parts=!value.startsWith('plain:')
+  const payload=value.startsWith('parts:')||value.startsWith('plain:')?value.slice(6):value
+  const split=payload.indexOf(':')
+  if(split<1||split>60000){emit('failure');return}
+  const css=payload.slice(split+1)
+  const fragment=payload.slice(0,split)
+  if(!css.includes('--')||!css.includes('button')){emit('failure');return}
   const {port1,port2}=new MessageChannel()
   state.port=port1
   state.timer=setTimeout(()=>emit('failure'),5000)
@@ -73,12 +82,38 @@ function installPage(state,key){
     if(state.port!==port1||typeof data!=='string')return
     if(/^height [1-9]\d{0,3}$/.test(data)&&Number(data.slice(7))<=4096){
       clearTimeout(state.timer)
-      emit(data)
-    }else if(!readonly&&(data==='form'||/^review (Blue|Green)$/.test(data)))emit(data)
+      // Let the CSS transition settle before asking Swift to lay out the collection.
+      clearTimeout(state.resize)
+      state.resize=setTimeout(()=>{
+        if(state.port!==port1)return
+        frame.dataset.points=data.slice(7)
+        frame.dataset.ready='true'
+        emit(data)
+      },100)
+    }else if(data==='failure'){clearTimeout(state.timer);emit('failure')}
+    else if(!readonly&&data==='form')emit(data)
+    else if(!readonly&&(data==='clear'||/^review (Blue|Green)$/.test(data))){
+      // A choice is a text edit. Route it through the same native delegate as typing.
+      // No page script can select a target, read the draft or submit it.
+      const fields=[...document.querySelectorAll('[data-dom-view]')].map(e=>e.shadowRoot?.querySelector('textarea'))
+        .filter(e=>e&&e.getBoundingClientRect().width&&!e.disabled&&e.getRootNode().host.closest('[data-navigation-inactive=true],[inert]')===null)
+      if(fields.length!==1||fields[0].composing){emit('no-editor');return}
+      const field=fields[0]
+      const previous=state.answer
+      const value=field.value
+      const answer=data==='clear'?'':'Lake color: '+data.slice(7)
+      let prefix=value
+      if(previous&&value===previous)prefix=''
+      else if(previous&&value.endsWith('\n'+previous))prefix=value.slice(0,-previous.length-1)
+      state.answer=answer
+      field.value=prefix+(prefix&&answer?'\n':'')+answer
+      field.dispatchEvent(new Event('input',{bubbles:true}))
+    }
   }
   frame.onload=()=>{
     if(state.port!==port1)return
     frame.onload=null
+    port1.postMessage({css,fragment,parts})
     frame.contentWindow.postMessage('connect','*',[port2])
   }
   frame.src='closed.html'+(readonly?'#readonly':'')

@@ -42,13 +42,9 @@ struct FocusSlice<Content:View>:View {
     @ViewBuilder let content: Content
     var body: some View { content }
 }
-final class ReadingPlaceView: UIView {
-    func noteReadingPlace(next: CGFloat) {}
-}
 extension View {
     func fileWait(_ wait: Binding<FileWait>,place: FileWait.Place?,name:String,quietInLoss:Bool=false,covers:Bool=false,retry:@escaping ()->Void) -> Self { self }
 }
-extension RegularStaffTheme.Web { static let border = Color.gray.opacity(0.2) }
 @Observable final class ChatPages {
     var opened:[String:ChatPage]=[:]
     var recording=false
@@ -56,4 +52,4 @@ extension RegularStaffTheme.Web { static let border = Color.gray.opacity(0.2) }
     func requestReply() { replyRequest += 1 }
 }
 
-enum TextLink { static let ink=RegularStaffTheme.accent; static func styled(_ text:String) -> String { text } }
+enum TextLink { static let ink=Color(hex:0xaa3463), underline=Color(hex:0xaa3463).opacity(0.45); static func styled(_ text:String) -> String { text } }

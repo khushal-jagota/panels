@@ -10,6 +10,7 @@ if '--workspace' in args:
     cache.mkdir(exist_ok=True)
     version=hashlib.sha256(Path(__file__).read_bytes()).digest()
     for f in tree.glob('*.swift'):
+        if f.name=="PreviewBundle.swift": continue  # Generated base64 resources are not views.
         code=f.read_text()
         # The correction pass depends only on this script, the filename and lowered text.
         memo=cache/(hashlib.sha256(version+f.name.encode()+b"\0"+code.encode()).hexdigest()+".swift")
@@ -75,6 +76,8 @@ if '--workspace' in args:
             for typ,decl in structs.items():
                 key=f.stem+typ
                 result=result.replace(decl,'        typealias '+typ+' = APIClient.'+key)
+                if any(re.search(r'\b'+t+r'\b',decl) for t in re.findall(r'fileprivate struct (\w+)',result)):
+                    decl=decl.replace('struct '+typ,'fileprivate struct '+typ)
                 result+='\nextension APIClient {\n'+decl.replace('struct '+typ,'struct '+key)+'\n}\n'
                 result=re.sub(r'APIClient\.'+typ+r'\b','APIClient.'+key,result)
                 pat=r'extension APIClient\.'+key+r' \{.*?\n\}'
@@ -92,9 +95,10 @@ if '--workspace' in args:
         result=result.replace('Section(quiet: ', 'Section(').replace('Spacer(); detail?.lineLimit(1)', 'Spacer(); if let detail { detail.lineLimit(1) }').replace('{ name; detail }','{ name; if let detail { detail } }')
         # Function-local types can have different schemas with the same name.
         # Pair each one with the extension emitted in declaration order.
-        if 'extension APIClient {' in result and not structs:
+        if 'extension APIClient {' in result:
             for i,m in enumerate(list(re.finditer(r'^        struct (\w+): Embedded(?:Decodable|Encodable)(?:, Sendable)? \{(?:[^\n]*\}|.*?\n        \})',result,re.M|re.S))):
                 typ=m[1]
+                if typ in {f.stem+t for t in structs}:continue
                 extension='extension APIClient.'+typ+' {'
                 if extension not in result:continue
                 key=f.stem+typ+str(i)
@@ -160,6 +164,29 @@ if '--workspace' in args:
                 additions=', colour: try _embeddedField(String.self, object, "colour")'
                 if field=='avatarDefault':additions+=', colourDefault: try _embeddedField(String.self, object, "colourDefault")'
                 result=result.replace(anchor,anchor[:-1]+additions+')')
+        # WebFoundation lacks the Foundation regex compare option. Use Swift Regex.
+        result=re.sub(r'html\.prefix\(20_000\)\.range\(of: #"(.*?)"#, options: \[\.regularExpression, \.caseInsensitive\]\) != nil',r'html.prefix(20_000).firstMatch(of: #\x2f(?i)\1\x2f#) != nil'.replace(r'\x2f','/'),result)
+        if 'struct SealedHTMLView<' in result:
+            # UIKit's reading offset and WKWebView hosting belong to the browser bridge.
+            i=result.index('class ReadingPlaceView: UIView')
+            j=result.index('extension SealedPage {',i)
+            result=result[:i]+'class ReadingPlaceView: UIView { func noteReadingPlace(next: CGFloat) {} }\n'+result[j:]
+            result=result.replace('import UIKit.UIGestureRecognizerSubclass','import UIKit')
+            result=re.sub(r'(?m)^\s*try! String\(contentsOf: Bundle.main.url.*$',r'        PreviewBundle.resource(name, kind)',result)
+            # Older revisions turn a light Swift color back into a CSS string via UIColor.
+            # SwiftUIWeb exposes this conversion on ShapeStyle.
+            result=re.sub(r'        let traits = UITraitCollection\(userInterfaceStyle:[^\n]+\n        func css\(_ color: Color\) -> String \{[^{}]*?\n        \}',
+                          '        func css(_ color: Color) -> String { color._swiftUIWebCSSValue }',result)
+            # Give the constraint solver smaller expressions without dropping any modifiers.
+            for anchor, name in [('        .task(id: "', 'pageContent'),
+                                 ('        .asksToOpen(Binding(', 'loadingPage'),
+                                 ('        .onChange(of: answersScope', 'preparedPage'),
+                                 ('        .fullScreenCover(', 'trackedPage')]:
+                begin=result.index('    var body: some View {')
+                end=result.index(anchor,begin)
+                value=result[begin:end].replace('    var body:', '    private var '+name+':',1)
+                result=result[:begin]+value+'    }\n    var body: some View {\n        '+name+'\n'+result[end:]
+            result=result.replace('answersScope != nil { pageReply }', 'answersScope != nil, let pageReply { pageReply }')
         if result!=code:f.write_text(result)
         tmp=memo.with_suffix('.next')
         tmp.write_text(result)

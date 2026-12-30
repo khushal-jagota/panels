@@ -1,19 +1,59 @@
-<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Nx+c2frc9vMQYheMJ/MC9GxyuaPgba2hFEcwAmNp1Qw='; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
-  <title>Lake color</title><style>*{box-sizing:border-box}body{margin:0;color:#242825;background:#fff;font:16px/21px system-ui}main{padding:14px}button{border:0;border-radius:20px;padding:8px 14px;background:#e6ebf0;color:#17508b;font:inherit;cursor:pointer}form{display:flex;gap:7px;margin-top:10px}p{margin:10px 0 0}summary{cursor:pointer;margin-top:12px;font-size:15px}</style>
-  <main><strong>Lake color</strong>
-  <form data-answers><button type="button" value="Blue">Blue</button><button type="button" value="Green">Green</button></form>
-  <details><summary>Show color notes</summary><p>Blue repeats the color of the sky. Green brings out the pine trees on the far bank.</p><p>Check the draft before sending it.</p></details></main>
+<!doctype html><html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ybYYtI8sKJAmHbwY597qkgd2Z+W1cTEkL+Nu1OiF9Ok='; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Lake color</title><style></style>
+  <main hidden></main>
   <script>
-  if(location.hash==='#readonly')document.querySelector('form').replaceWith('Read only')
+  // Parse only in inert templates inside this opaque frame. Create new nodes for
+  // permitted tags. Reject unsupported content instead of silently omitting it.
+  function copy(node,depth=0){
+    if(depth>32)throw Error()
+    if(node.nodeType===3)return document.createTextNode(node.data)
+    const tag=node.localName
+    if(node.namespaceURI!=='http://www.w3.org/1999/xhtml'||!['h1','h2','h3','p','span','strong','em','br','form','button','details','summary','ul','ol','li'].includes(tag))throw Error()
+    const out=document.createElement(tag)
+    for(const a of node.attributes){
+      if(tag==='form'&&a.name==='data-answers')out.setAttribute('data-answers','')
+      else if(tag==='button'&&['value','name'].includes(a.name))out.setAttribute(a.name,a.value)
+      else throw Error()
+    }
+    if(tag==='form'&&!out.hasAttribute('data-answers'))throw Error()
+    if(tag==='button'){
+      if(out.name!=='Lake color'||!['Blue','Green'].includes(out.value)||node.textContent!==out.value)throw Error()
+      out.type='button'
+    }
+    for(const child of node.childNodes)out.append(copy(child,depth+1))
+    return out
+  }
   addEventListener('message',function connect(e){
     if(e.source!==parent||e.data!=='connect'||e.ports.length!==1)return
     removeEventListener('message',connect)
     const port=e.ports[0],main=document.querySelector('main')
-    new ResizeObserver(()=>port.postMessage('height '+Math.ceil(main.getBoundingClientRect().height))).observe(main)
-    if(document.querySelector('form'))port.postMessage('form')
-    for(const button of document.querySelectorAll('button'))button.onclick=event=>{
-      if(!event.isTrusted)return
-      port.postMessage('review '+button.value)
+    port.onmessage=({data})=>{
+      port.onmessage=null
+      try{
+        if(typeof data.css!=='string'||data.css.length>500000||typeof data.fragment!=='string'||data.fragment.length>60000)throw Error()
+        const escaped=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(data.fragment),c=>c.charCodeAt(0)))
+        if(escaped.includes('<'))throw Error()
+        const parsed=document.createElement('template')
+        parsed.innerHTML=escaped
+        parsed.innerHTML=parsed.content.textContent
+        for(const node of parsed.content.childNodes)main.append(copy(node))
+        if(location.hash==='#readonly')for(const form of main.querySelectorAll('form'))form.replaceWith('⚠ Read only')
+        if(main.querySelector('form'))port.postMessage('form')
+        for(const button of main.querySelectorAll('button')){
+          if(!button.form)throw Error()
+          button.setAttribute('aria-pressed','false')
+          button.onclick=event=>{
+            if(!event.isTrusted)return
+            const select=button.getAttribute('aria-pressed')!=='true'
+            for(const other of button.form.querySelectorAll('button'))other.setAttribute('aria-pressed',String(select&&other===button))
+            port.postMessage(select?'review '+button.value:'clear')
+          }
+        }
+        document.documentElement.toggleAttribute('data-panels-parts',data.parts===true)
+        document.querySelector('style').textContent=data.css
+        main.hidden=false
+        new ResizeObserver(()=>port.postMessage('height '+Math.ceil(main.getBoundingClientRect().height))).observe(main)
+      }catch{port.postMessage('failure')}
     }
   })
   </script>

@@ -76,12 +76,4 @@ extension URL {
 extension AnsweredPage {static func key(sequence:Int,place:Int)->String {"\(sequence):\(place)"}}
 extension ServerReadFailure {static func isPassing(_ error:Error)->Bool{false}}
 extension UIApplication {func open(_ url:URL){print("Unsupported in preview • external links")}}
-extension View {
-    func asksToOpen(_ link:Binding<URL?>,open:@escaping(URL)->Void)->some View {
-        alert("Open this link?", isPresented:Binding(get:{link.wrappedValue != nil}, set:{if !$0 {link.wrappedValue=nil}})){
-            Button("Open"){if let url=link.wrappedValue {open(url)}}
-            Button("Cancel", role:.cancel){}
-        } message:{Text(link.wrappedValue?.absoluteString ?? "")}
-    }
-}
 extension AppStore {func conversationID(of owner:ConversationOwner)async throws->String {"demo"}}

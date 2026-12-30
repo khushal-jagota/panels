@@ -21,6 +21,7 @@ rm -rf "$SWIFTUIWEB_PACKAGE_ROOT/Sources"
 cp -R "${PHONE_SUPPORT:-study/browser}"/. "$SWIFTUIWEB_PACKAGE_ROOT/"
 python3 -B study/markers.py "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular"
 app="${PHONE_APP:-$root}"
+python3 -B study/page_resources.py "$app" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/PreviewBundle.swift"
 if [[ -n "${PHONE_TARGET:-}" ]]; then
     while IFS= read -r path; do
         src="$app/$path"

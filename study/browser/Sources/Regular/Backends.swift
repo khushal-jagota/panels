@@ -71,12 +71,18 @@ enum ModelListNote {
 }
 extension ModelChoice {
     struct Row:Identifiable {let id:String;var name:String {id}}
-    func rows(in card:TicketBackend?)->[Row] {guard let card else{return []};return [.init(id:card.id)]}
+    func rows(in card:TicketBackend?)->[Row] {guard let card,card.selectable else{return []};return card.choices.map{Row(id:$0.modelId)}}
     func picked(in card:TicketBackend?)->Row? {rows(in:card).first{$0.id==model}}
     func usable(in card:TicketBackend?)->Bool {picked(in:card) != nil}
-    func efforts(in card:TicketBackend?)->[String] {card==nil ? [] : ["low","medium","high"]}
-    mutating func selectBackend(_ key:String,in cards:[TicketBackend]){backend=key;model=key;dropMissingEffort(in:cards)}
-    mutating func fill(from initial:Self,in cards:[TicketBackend]){if backend.isEmpty{self=initial};if backend.isEmpty,let key=cards.first?.id{selectBackend(key,in:cards)}}
+    func efforts(in card:TicketBackend?)->[String] {card?.reasoningEffortOptions ?? []}
+    mutating func selectBackend(_ key:String,in cards:[TicketBackend]){backend=key;let card=cards.first{$0.id==key};model=card?.defaultModelId ?? "";effort=card?.defaultReasoningEffort ?? "";dropMissingEffort(in:cards)}
+    mutating func fill(from initial:Self,in cards:[TicketBackend]){if backend.isEmpty{self=initial}
+        if backend.isEmpty,let key=cards.first?.id{selectBackend(key,in:cards)}
+        if model.isEmpty,let card=cards.first(where:{$0.id==backend}){
+            model=card.defaultModelId ?? ""
+            dropMissingEffort(in:cards)
+        }
+    }
     mutating func dropMissingEffort(in cards:[TicketBackend]){if !efforts(in:cards.first{$0.id==backend}).contains(effort){effort=""}}
 }
 extension LaunchModelOwner {func refresh(_ resources:Resources)async {}}

@@ -2,8 +2,8 @@ import UIKit
 import SwiftUI
 import Foundation
 
-typealias TicketRead=TicketResources.Entry
-extension RegularStaffTheme.Web {static let pageTitleSize:CGFloat=26,surface2=RegularStaffTheme.well}
+
+extension RegularStaffTheme.Web {static let pageTitleSize:CGFloat=26}
 extension ViewOwner {init(kind:String,id:String){self.init()}}
 extension View {func navigationDemand(_ key:String,selected:ViewOwner)->Self{self}}
 extension PageFrame {var inReview:Bool{false}}
@@ -16,6 +16,7 @@ struct FieldApproval {
 }
 extension ReviewWords {static func passed(_ approval:FieldApproval,label:String?)->String{label ?? "Approved"}}
 extension TicketDetail {
+    var recordSha256:String{"sample"}
     var workerType:String?{"design"}
     var workflow:TicketWorkerType?{WorkerSample.workflow}
     var isCommandStage:Bool{false}
@@ -51,14 +52,26 @@ struct TicketPresentation {
     func isComplete(_ field:String)->Bool {ticket.fieldApprovals[field] != nil}
     func currentMark(health:ExecutorHealth?)->TicketRowMark?{nil}
 }
-struct TicketCode {let repositories:[String]=[]}
 struct TicketFieldBody {let value:String;var card:ProposalCard?,pages:[ShownPage]?,editableText:String?}
-extension TicketResources {
-    static func manifest(_ type:String)->TicketWorkerTypes{.init(workerTypes:[WorkerSample.workflow])}
-    static func code(_ id:String)->TicketCode{.init()}
-    @MainActor static func field(_ id:String,_ key:String)->TicketFieldBody{.init(value:WorkerSample.shared.results[key] ?? "")}
+extension Resources {
+    func handle(_ entry: ResourceRegistration<TicketRead>) -> ResourceHandle<TicketRead> {
+        .init(value:TicketRead())
+    }
+    func handle(_ entry: ResourceRegistration<TicketWorkerTypes>) -> ResourceHandle<TicketWorkerTypes> {
+        .init(value:.init(workerTypes:[WorkerSample.workflow]))
+    }
+    // Read the same wire format with the app's complete models. Only the transport is offline.
+    func handle(_ entry: ResourceRegistration<TicketCode>) -> ResourceHandle<TicketCode> {
+        let wire = #"{"repositories":[{"name":"Lake studio","folder":null,"state":"ready","unpushedFiles":1,"pullRequests":[]}]}"#
+        return .init(value:try! APIClient.decoder().decode(TicketCode.self, from: Data(wire.utf8)))
+    }
+    @MainActor func handle(_ entry: ResourceRegistration<TicketFieldBody>) -> ResourceHandle<TicketFieldBody> {
+        let field=entry.key.split(separator:"/").last.map(String.init) ?? ""
+        return .init(value:.init(value:WorkerSample.shared.results[field] ?? ""))
+    }
 }
 extension TicketProposal {
+    var proposalID:Int{1}
     var body:String{""}
     var field:String{"sketch"}
     var pages:[ShownPage]?{nil}
@@ -66,11 +79,9 @@ extension TicketProposal {
     var isBrief:Bool{false}
 }
 extension APIClient {
-    func removeBlocker(_ id:String,from ticket:String)async throws{throw APIError(status:501)}
-    func restartWorker(_ id:String,rerun:Bool,choice:EmployeeConfiguration?)async throws{throw APIError(status:501)}
-    @MainActor func ticketField(_ id:String,field:String)async throws->TicketFieldBody{TicketResources.field(id,field)}
-    @MainActor func editResult(_ id:String,field:String,value:String,replacing:String,hasParts:Bool)async throws {WorkerSample.shared.results[field]=value}
-    func setReviewer(_ original:TicketDetail,stage:String,reviewer:Principal?)async throws{throw APIError(status:501)}
+    @MainActor func ticketField(_ id:String,field:String)async throws->TicketFieldBody {
+        .init(value:WorkerSample.shared.results[field] ?? "")
+    }
 }
 struct WorkerErrorPresentation {
     let reason:String,feedback:[String],machine:String
@@ -100,18 +111,23 @@ func StageReviewerSheet(ticket:TicketDetail,stage:String,save:(TicketDetail,Prin
 func TicketActionsSheet(ticketID:String,ticket:TicketDetail,manifest:TicketWorkerType?,client:APIClient,onDeleted:()->Void,refresh:()async->Void)->some View {Unsupported("Worker actions")}
 func CommandApprovalStep(ticket:TicketDetail)->some View {Group{if ticket.isCommandStage {Unsupported("Command approval")}}}
 func TicketDecisionDock(presentation:TicketPresentation,proposal:TicketProposal,decision:TicketDecisionState)->some View {Unsupported("Worker decision")}
-func TicketCodeRow(code:TicketCode)->some View {Unsupported("Code")}
 func TicketWorkerSetup(ticket:TicketDetail,refresh:()async->Void)->some View {Unsupported("Worker setup")}
 extension ResourceEntry {var revision:String? {"demo"}}
 extension TicketDetail {var isBacklogged:Bool{false}}
 extension RegularStaffTheme.Web {
-    static let success=Color(hex:0x49772e),reviewerPressed=Color(hex:0x1f46e0),hover=RegularStaffTheme.well
+    static let success=Color(hex:0x49772e),reviewerPressed=Color(hex:0x1f46e0),hover=Color(hex:Paper.hover)
 }
 extension View {
     func selectionDisabled(_ disabled:Bool)->some View {self.disabled(disabled)}
     func textLink()->some View {foregroundStyle(RegularStaffTheme.accent)}
-    func regularStaffCard(_ fill:Color,radius:CGFloat,edge:Color)->some View {
-        regularStaffCard(fill,radius:radius).overlay{RoundedRectangle(cornerRadius:radius).stroke(edge,lineWidth:1)}
-    }
+
 }
 extension Font { init(_ ui:UIFont){self=Font.system(size:ui.pointSize,weight:ui.weight)} }
+
+extension Resources {
+    func handle(_ key: ResourceRegistration<ArtifactPage>) -> ResourceHandle<ArtifactPage> {
+        let file = ArtifactEntry(key: "lake", path: "Lake poster.md", label: "Lake poster.md",
+                                 kind: "file", href: nil, directory: nil, childCount: 0)
+        return .init(value: .init(revision: "demo", directory: "", offset: 0, total: 1, entries: [file]))
+    }
+}

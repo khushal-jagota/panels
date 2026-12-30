@@ -8,7 +8,11 @@ extension RegularStaffTheme.Radius {static let md:CGFloat=8}
 extension RegularStaffTheme.Web {static let code=RegularStaffTheme.recessed}
 extension RegularStaffTheme {
     enum Focus {static let paragraphGap:CGFloat=8,lineSpacing:CGFloat=2,ownCodeSurface=well,codeSurface=well,bubbleOwnInk=text}
-    enum PageKit {static let plotHeight:CGFloat=160,grid=border;static func seriesColor(_ name:String?,index:Int,composed:Bool)->Color {accent}}
+    enum PageKit {static let plotHeight:CGFloat=160,grid=border;static func seriesColor(_ name:String?,index:Int,composed:Bool=false)->Color {
+        let series=["blue","orange","teal","plum","ochre","violet","green","red","sky","magenta"]
+        let rgb:[UInt32]=[0x0064bb,0xc66828,0x1c9987,0x9e1d50,0x8a6700,0x965cc8,0x5a9831,0xad2d27,0x438cbf,0x872c8a]
+        return Color(hex:rgb[series.firstIndex(of:name ?? "") ?? index % rgb.count])
+    }}
 }
 extension View { func holdsPagePlace()->Self {self} }
 extension EnvironmentValues {

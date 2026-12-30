@@ -1,5 +1,5 @@
 """Build complete iPhone sources in the app target from a local Git revision."""
-import isolate,project,discover
+import isolate,project,discover,page_resources
 import argparse,fcntl,io,json,os,re,secrets,shutil,subprocess,sys,tarfile,time
 from pathlib import Path
 from html import escape
@@ -30,7 +30,15 @@ def build(commit,run,fixture,failures=frozenset()):
     paths=inputs(commit)
     sources=work/'checkout'
     if sources.exists():shutil.rmtree(sources)
-    extract(commit,paths,sources)
+    missing=set(page_resources.paths)-set(git('ls-tree','-r','--name-only',commit,'--',*page_resources.paths).decode().splitlines())
+    extract(commit,paths+[f for f in page_resources.paths if f not in missing],sources)
+    report['missingStyles']=page_resources.unavailable(sources)
+    if report['missingStyles']:
+        for f in page_resources.paths:
+            if f in report['included']:
+                report['included'].remove(f)
+                report['excluded'].append(f)
+        print('HTML cards unavailable • '+', '.join(report['missingStyles']),flush=True)
     # Isolate all mutable outputs from the preview currently open for the User.
     product=work/'build/browser/Regular'
     product.mkdir(parents=True,exist_ok=True)
@@ -39,9 +47,8 @@ def build(commit,run,fixture,failures=frozenset()):
     support=work/'fixture'
     if support.exists():shutil.rmtree(support)
     shutil.copytree('study/browser',support)
-    from fixtures import prepare,theme_names,page_api
+    from fixtures import prepare,theme_names
     prepare(support,fixture)
-    page_api(support,sources)
     # The shell inherits the caller's toolchain. No branch setting crosses this boundary.
     for name in ['PHONE_TARGET','PHONE_FILES','PHONE_EDITS','PHONE_PRIMARY','PHONE_TRACE']:os.environ.pop(name,None)
     os.environ.update(PHONE_BUILD=str(work),PHONE_APP=str(sources),PHONE_SUPPORT=str(support))
@@ -119,6 +126,7 @@ def publish(run):
     if report['excluded']:message='⚠ '+str(len(report['excluded']))+' changed files outside this build. '+message
     intro=f'<h1>{label}</h1><p role="status">{message}</p>'
     intro+=group('Changed files outside the preview',report['excluded'])
+    intro+=group('⚠ HTML cards unavailable. Missing or invalid styles',report.get('missingStyles',[]))
     if 'unavailable' in report:
         intro+=group('⚠ Unavailable or incomplete pages',report['unavailable'])
 
@@ -149,7 +157,7 @@ def main():
     parser.add_argument('branch')
     parser.add_argument('page',choices=list(pages))
     parser.add_argument('--base',help='Compare with this exact revision')
-    parser.add_argument('--fixture',choices=['default','available','accounts','pair','limited','livecard','answer','busy'],default='default')
+    parser.add_argument('--fixture',choices=['default','available','accounts','pair','limited','livecard','answer','busy','failures'],default='default')
     args=parser.parse_args()
     if args.page=='Choose program' and args.fixture=='default':args.fixture='limited'
     if args.page=='Server move' and args.fixture=='default':args.fixture='available'
@@ -159,7 +167,7 @@ def main():
         ref=git('merge-base','origin/staging',rev).decode().strip()
         if ref==rev:ref=resolve(rev+'^1')
     changed=sorted(filter(None,git('diff','--no-renames','--name-only','-z',ref,rev).decode(errors='replace').split('\0')))
-    wanted=set(inputs(rev))
+    wanted=set(inputs(rev)) | set(page_resources.paths)
     skipped=[f for f in changed if f not in wanted]
     report.update(revision=rev,base=ref,page=args.page,fixture=args.fixture,excluded=skipped,included=[f for f in changed if f in wanted])
     print('Revision',rev,'compared with',ref,flush=True)
@@ -179,6 +187,7 @@ def main():
     try:
         build_available(rev,run,args.fixture)
         missed=[Path(f).name for f in report['excluded'] if f.startswith(('ios/Panels/','ios/LiveActivity/','ios/MessageSending/'))]
+        if report.get('missingStyles'):missed.append('HTML cards unavailable')
         (run/'status.json').write_text(json.dumps(dict(phase='checked',build=key,error='',omitted=missed,expectLive=args.fixture in ('livecard','answer'))))
         subprocess.run(['node','study/branch.cjs','http://127.0.0.1:48474'+url,str(run)],check=True)
     except (ValueError,subprocess.CalledProcessError,subprocess.TimeoutExpired) as e:
@@ -186,7 +195,7 @@ def main():
         if isinstance(e,subprocess.TimeoutExpired):report['error']='Swift timed out while checking the target.'
         if (run/'state.json').is_file():
             observed=json.loads((run/'state.json').read_text())
-            report['error']=next((line for line in observed['text'].splitlines() if '⚠' in line),report['error'])
+            report['error']=next((line for line in observed['text'].splitlines() if 'Unsupported in preview' in line or 'Page did not open' in line),report['error'])
         print('NOT SHOWN',report['error'],flush=True)
         (run/'app.wasm').unlink(missing_ok=True)
     publish(run)

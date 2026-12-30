@@ -21,6 +21,8 @@ const out='../build-cache/'+label
   await frame.waitFor({state:'visible',timeout:4500})
   assert.equal(await frame.getAttribute('sandbox'),'allow-scripts')
   const inside=frame.contentFrame()
+  const styles=await inside.locator('button').evaluateAll(nodes=>nodes.map(e=>[e.textContent,getComputedStyle(e).color,getComputedStyle(e).backgroundColor]))
+  assert.deepEqual(styles,['Blue','Green'].map(name=>[name,'rgb(48, 44, 36)','rgb(236, 231, 222)']))
   const origin=await inside.locator('body').evaluate(()=>{
     try{return parent.document.title}catch(e){return e.name}
   })
@@ -29,24 +31,48 @@ const out='../build-cache/'+label
   const before=await height()
   await p.evaluate(()=>window.postMessage('review Blue','*'))
   await inside.locator('summary').click({timeout:5000})
-  await p.waitForTimeout(1100)
+  async function settled(){
+    await p.waitForFunction(()=>[...document.querySelectorAll('[data-dom-view]')].some(n=>{
+      const f=n.shadowRoot?.querySelector('iframe[data-ready=true]')
+      return f && Math.round(f.getBoundingClientRect().height)===Number(f.dataset.points)
+    }),null,{timeout:5000})
+  }
+  await inside.locator('details[open]').waitFor({timeout:3000})
+  await frame.evaluate((f,h)=>new Promise((resolve,reject)=>{
+    const start=performance.now()
+    const check=()=>Number(f.dataset.points)>h+50?resolve():performance.now()-start>5000?reject(Error('Missing height change')):requestAnimationFrame(check)
+    check()
+  }),before)
+  await settled()
   const grown=await height()
   await p.screenshot({path:out+'-expanded.png'})
   assert(grown>before+50,'The card did not grow. '+before+' to '+grown)
   const draft=async()=>p.locator('textarea:visible').evaluateAll(nodes=>nodes.map(e=>e.value))
   assert(!(await draft()).some(s=>s.includes('Blue')))
   await inside.locator('summary').click({timeout:5000})
-  await p.waitForTimeout(900)
+  await inside.locator('details:not([open])').waitFor({timeout:3000})
+  await p.waitForFunction(h=>[...document.querySelectorAll('[data-dom-view]')].some(n=>
+    Number(n.shadowRoot?.querySelector('iframe')?.dataset.points)===h),before,{timeout:5000})
+  await settled()
   const shrunk=await height()
   assert.equal(shrunk,before)
   await inside.getByRole('button',{name:'Blue'}).click({timeout:5000})
   await p.waitForTimeout(1200)
   const fields=await draft()
   await p.screenshot({path:out+'-draft.png'})
-  const result={before,grown,shrunk,fields,origin,external,errors}
+  const result={before,grown,shrunk,fields,styles,origin,external,errors}
   console.log(result)
-  fs.writeFileSync(out+'.json',JSON.stringify(result,null,2))
   assert(fields.some(v=>v==='Lake color: Blue'))
+  const green=inside.getByRole('button',{name:'Green'})
+  await green.click({timeout:5000})
+  await p.waitForTimeout(700)
+  result.changed=await draft()
+  assert(result.changed.some(v=>v==='Lake color: Green'))
+  await green.click({timeout:5000})
+  await p.waitForTimeout(700)
+  result.cleared=await draft()
+  assert(result.cleared.includes(''))
+  fs.writeFileSync(out+'.json',JSON.stringify(result,null,2))
   assert.deepEqual(errors,[])
   assert.deepEqual(external,[])
  }finally{await b.close()}

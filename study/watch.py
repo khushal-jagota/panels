@@ -1,5 +1,5 @@
 """One serial Swift driver. Publish a candidate and recheck all source bodies."""
-import project,discover
+import project,discover,page_resources
 import select,os,time,subprocess,re,json,sys,fcntl
 from pathlib import Path
 if "--pipe" in sys.argv:os.environ["PHONE_EDITS"]=sys.argv[-1]
@@ -21,6 +21,7 @@ def discover_target():
 def inputs():
     edits=Path(os.environ["PHONE_EDITS"]) if os.environ.get("PHONE_EDITS") else None
     yield Path('ios/project.yml')
+    yield from map(Path,page_resources.paths)
     for path in target:
         p=Path(path)
         variant=edits/p.name if edits else None

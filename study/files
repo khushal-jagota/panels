@@ -119,3 +119,10 @@ Ticket/Views/TicketExpandableText.swift
 Artifacts/ArtifactViewerView.swift
 Artifacts/Logic/ArtifactTarget.swift
 Conversation/Views/ChatPageView.swift
+../Models/TicketCodeModels.swift
+Ticket/Views/TicketCodeRow.swift
+../Core/Theme/Appearance.swift
+ProposalCard/Logic/SealedPage.swift
+ProposalCard/Views/SealedHTMLView.swift
+Ticket/Networking/TicketAPI.swift
+Conversation/Logic/FiledProposal.swift

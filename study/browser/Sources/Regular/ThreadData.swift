@@ -211,14 +211,13 @@ extension APIClient {
 }
 extension ReplyAnswers {static func split(_ source:String)->(words:String,tiles:[KeptAnswers.Summary]){(source,[])}}
 extension ArrivingReply {var hasPage:Bool {MessagePageLink.isIn(words)}}
-func LiveHTMLSkeleton()->some View {Unsupported("Live page")}
 extension ConversationTypography {static var metadataFont:UIFont{.preferredFont(forTextStyle:.footnote)}}
-extension ConversationRow {func filedProposal(in id:String?)->String?{body?.text}}
+
 @Observable final class FiledProposalDecisions {}
 @MainActor func FiledProposalDecisionHosts(model:ConversationModel,openedRows:ConversationOpenedRows,decisions:FiledProposalDecisions)->some View {
     Group {if model.rows.contains(where: { $0.body?.kind == "proposal_filed" }) {Unsupported("Filed proposal actions")}}
 }
-func ConversationFiledProposal(filed:String)->some View {Unsupported("Filed proposal")}
+func ConversationFiledProposal(filed:FiledProposal)->some View {Unsupported("Filed proposal")}
 func ConversationCredentialCard(request:ConversationBody,drafts:ConversationModel.Credentials,readOnly:Bool,threadOpen:Binding<Bool>)->some View {Unsupported("Credential request")}
 func ConversationConnectionRow(row:ConversationBody,model:ConversationModel,readOnly:Bool,open:Binding<Bool>)->some View {Unsupported("Connection request")}
 func ConversationFileTile(piece:ConversationBody.Piece,conversationID:String?)->some View {Unsupported(piece.fileName ?? "File")}

@@ -11,11 +11,11 @@ enum ConversationDelivery {
 }
 extension RegularStaffTheme.Focus {
     static let width:CGFloat=0.76,radius:CGFloat=18,threadInset:CGFloat=16,bubbleInset:CGFloat=13
-    static let shadowNear=Color.black.opacity(0.10),shadowFar=Color.black.opacity(0.08)
+    static let shadowNear=RegularStaffTheme.lift.opacity(0.10),shadowFar=RegularStaffTheme.lift.opacity(0.08)
     static let bubbleOwn=Color(hex:0xe6e1d7),bubble=RegularStaffTheme.raised,failureOutline=RegularStaffTheme.Item.failure
 }
 extension RegularStaffTheme.Item {
-    static let ringHead=RegularStaffTheme.text,system=RegularStaffTheme.faint,accent=RegularStaffTheme.accent,label=Color(hex:0x534b40),ink=RegularStaffTheme.text
+    static let ringHead=RegularStaffTheme.text,system=RegularStaffTheme.faint,accent=Color(hex:0x385598),label=Color(hex:0x534b40),ink=RegularStaffTheme.strong
     static let labelSize:CGFloat=12,captionSize:CGFloat=12,metaSize:CGFloat=12,outputSize:CGFloat=12
     static let slot:CGFloat=16,innerRadius:CGFloat=8,rowHeight:CGFloat=32,nestedRowHeight:CGFloat=28
 }

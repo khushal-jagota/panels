@@ -29,7 +29,7 @@ enum RegularStaffTiming {
     var animation: Animation { .easeInOut(duration: 0.25) }
 }
 extension RegularStaffTheme {
-    static let well = raised, border = muted, strong = text
+    static let well = Color(hex: Paper.well), border = Web.border, strong = Web.strong
     static let wellRadius: CGFloat = 12
 }
 extension View {

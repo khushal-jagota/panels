@@ -159,10 +159,9 @@ extension View {
 }
 
 extension RegularStaffTheme {
-    static let chip = surface, track = surface, composer = raised, placeholder = faint
+    static let chip = well, track = Web.button, composer = raised, placeholder = Color(hex:0x736c5e)
 }
 extension RegularStaffTheme.Item { static let control = Color(hex:0xece7de) }
-extension RegularStaffTheme.Web { static let error = RegularStaffTheme.error, secondary = RegularStaffTheme.muted, tertiary = RegularStaffTheme.faint }
 extension RegularStaffTheme.TypeScale { static let caption = Font.caption, smallestSize: CGFloat = 12, bodySize: CGFloat = 17 }
 struct CardErrors: PreferenceKey {
     static var defaultValue: [String] { [] }

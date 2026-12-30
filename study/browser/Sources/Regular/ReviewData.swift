@@ -167,10 +167,7 @@ struct TicketProposal {
     struct Run { var checkoutChanged=false;func recordPath(ticketID:String)->String { "" } }
     var commandRun:Run? { nil }
 }
-enum TicketResources {
-    struct Entry { var detail=TicketDetail(id:"poster") }
-    static func detail(_ id:String)->Entry { .init() }
-}
+struct TicketRead { var detail=TicketDetail(id:"poster") }
 extension ResourceHandle {
     func confirmed(since:ContinuousClock.Instant)->Bool { true }
     func refresh() async {}

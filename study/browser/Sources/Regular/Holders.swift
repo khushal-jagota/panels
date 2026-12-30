@@ -156,11 +156,8 @@ extension ManagerDocumentContent {var key:String {"manager"}}
 extension APIClient {
     func artifactURL(_ target:ArtifactTarget)throws->URL {baseURL.appendingPathComponent(target.path)}
     func get(_ path:String)async throws->ManagerDocumentContent {.init()}
-    func setTicketBacklogged(_ ticket:TicketDetail,backlogged:Bool)async throws {throw APIError(status:501,message:"Unsupported in preview")}
     func setManagerSettled(_ id:String,settled:Bool)async throws {throw APIError(status:501,message:"Unsupported in preview")}
-    func recheckWorkerCleanup(_ id:String)async throws->String {"Unsupported in preview"}
     func deleteTicketAfterQuestion(_ id:String,title:String)async->Bool {false}
-    func setStartingBranch(_ id:String,branch:String?)async throws {throw APIError(status:501)}
 }
 extension AppStore {
     struct Archives {var failures:[String:String]=[:]}

@@ -5,6 +5,13 @@ def prepare(support,choice):
         content=path.read_text()
         if content.count(old)!=1:raise ValueError('Missing fixture input in '+name)
         path.write_text(content.replace(old,new))
+    if choice=='failures':
+        replace('WorkerData','commandFailed=false','commandFailed=true')
+        replace('WorkerData','id:"brief",label:"Brief"','id:"brief",label:"Check build"')
+        replace('WorkerData','Draw a **lake poster** with a white boat and a red stripe.','Build failed with exit code 1.')
+        replace('Automation','managerState:nil,','managerState:"settled",')
+        replace('Automation','nextAt:next,','nextAt:1924943400,')
+        replace('Automation','manager:"The Boss",managerId:"chief"','manager:"Lake studio",managerId:"lake"')
     if choice=='available':
         replace('Machines','available:false,isHome:false','available:true,isHome:false')
         replace('Machines','nil:"asleep"','nil:"ready"')
@@ -76,10 +83,3 @@ def theme_names(support,sources):
         updated=aliases.sub(lambda m:('P' if m[1]=='R' else 'p')+'anels'+m[2],code)
         if code!=updated:f.write_text(updated)
     return True
-
-def page_api(support,sources):
-    # The viewport gained page callbacks after the study revision.
-    path=support/'Sources/Regular/ClosedPage.swift'
-    thread=next(sources.rglob('ConversationThreadList.swift'),None)
-    if thread and 'func page(_ frame: SealedFrame, takes height:' in thread.read_text():
-        path.write_text(path.read_text().replace('// ROW_HEIGHT','row?.page(frame,takes:height)').replace('// ROW_ANCHOR','row?.size(frame,anchorAt:edge)'))

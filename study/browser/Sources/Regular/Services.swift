@@ -7,6 +7,7 @@ struct ResourceRegistration<T> {
     let key:String
     struct Read {let data:Data}
     var versioned=true,signalRefreshInterval:Double?=nil,decode:((Data)throws->T)?=nil
+    var discardOnFailure:((Error)->Bool)?=nil
     var read:((APIClient,Int)async throws->Read)?=nil
 }
 typealias ResourceOwner=Resources
@@ -18,8 +19,8 @@ extension ResourceHandle {
     var key:String {resourceKey ?? String(describing:T.self)}
     var failure:ServerReadFailure? {nil}
 }
-extension RegularStaffTheme {static let progressTrack=Web.border,success=Color.green}
-extension RegularStaffTheme.PageKit {static let attention=Color.orange}
+extension RegularStaffTheme {static let progressTrack=Color(hex:Paper.edge),success=Color(hex:0x49772e)}
+extension RegularStaffTheme.PageKit {static let attention=Color(hex:0x945e03)}
 extension View {func listSectionSpacing(_ gap:CGFloat)->some View {accessibilityIdentifier("compact-groups")}}
 extension CharacterSet {
     func union(_ rhs:Self)->Self {
@@ -42,7 +43,11 @@ extension APIClient {
     func data(for request:URLRequest) async throws->(Data,URLResponse) {
         guard let url=request.url else{throw URLError(.badURL)}
         var payload=Data()
-        if url.path.hasPrefix("/api/connections/accounts/"),let key=url.path.split(separator:"/").dropFirst(3).first,["park","lake"].contains(String(key)) {
+        if url.path.hasPrefix("/api/tickets/"),request.httpMethod=="PATCH",let data=request.httpBody,
+           let edit=try JSONSerialization.jsonObject(with:data) as? [String:[String:String]],
+           let fields=edit["field_values"] ?? edit["filed_texts"] {
+            await MainActor.run { WorkerSample.shared.results.merge(fields) { _, value in value } }
+        } else if url.path.hasPrefix("/api/connections/accounts/"),let key=url.path.split(separator:"/").dropFirst(3).first,["park","lake"].contains(String(key)) {
             payload=try await accessResponse(String(key),method:request.httpMethod,body:request.httpBody)
         } else if url.path=="/api/conversation/backends" {
             payload=Data(#"{"backends":[{"backendKey":"Birch","installed":true,"version":"1.0","identity":{"status":"authenticated","accountLabel":"Lake studio"},"availableModels":[{"modelId":"Birch"}],"diagnoses":[],"canSignIn":false},{"backendKey":"Cedar","installed":true,"version":"2.0","availableModels":[{"modelId":"Cedar"}],"diagnoses":[],"canSignIn":false}]}"#.utf8)

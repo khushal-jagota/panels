@@ -44,7 +44,7 @@ def select(out,paths):
         if proc.returncode:raise ValueError('Swift lowering failed. See discovery.log.')
     lower(paths)
     names,support,rejected=classify(out,paths)
-    if len(names)!=len(paths) or len(support)!=len(list(Path(os.environ.get('PHONE_SUPPORT','study/browser'),'Sources/Regular').glob('*.swift'))):
+    if len(names)!=len(paths) or len(support-{"PreviewBundle.swift"})!=len(list(Path(os.environ.get('PHONE_SUPPORT','study/browser'),'Sources/Regular').glob('*.swift'))):
         raise ValueError('Duplicate Swift filenames in application or support module.')
     # SwiftUIWeb infers @StateObject across the entire module. Recompute
     # after removing duplicate fixture types to avoid rejecting their callers.

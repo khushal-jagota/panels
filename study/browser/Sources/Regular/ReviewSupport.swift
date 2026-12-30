@@ -7,7 +7,6 @@ extension EnvironmentValues {
     @Entry var pageFrame: PageFrame? = nil
     @Entry var pageReply: PageReply? = nil
     @Entry var regularStaffTextSelectionChanged: (Bool) -> Void = { _ in }
-    @Entry var pageSizes: [String:CGFloat] = [:]
 }
 extension Environment where Value == ReviewSession? {
     init(_ type: ReviewSession.Type) { self.init(_embedded: { $0.reviewSession }) }
@@ -38,11 +37,9 @@ extension ResourceHandle {
 extension ConversationKeyboard { var up:Bool{false} }
 extension ScreenTextEntryContext {func endEditingBeforeNavigation(_ act:()->Void){endEditing();act()}}
 extension RegularStaffTheme.Web {
-    static let surface=RegularStaffTheme.surface, text=RegularStaffTheme.text, accent=RegularStaffTheme.accent
-    static let composer=RegularStaffTheme.raised, errorText=error, errorSurface=error.opacity(0.1)
     static let bodySize:CGFloat=15
 }
-extension RegularStaffTheme { static let cardEdge=Web.border,accentText=accent,accentSurface=accent.opacity(0.12) }
+extension RegularStaffTheme { static let accentText=Color(hex:0x263b71),accentSurface=Color(hex:0xe3e8f3) }
 extension ReviewSession { func retainLoaded() {} }
 extension APIClient { func saveFiles(of proposal:TicketProposal) async {} }
 struct KeepsPagePlace: ViewModifier { func body(content:Content)->some View {content} }
@@ -84,9 +81,13 @@ enum DecisionGuidance {
 }
 enum ReviewWords {static func waiting(_ person:Principal?)->String { "⚠ Reviewer" }}
 func ReviewerFaceView(avatar:ReviewerAvatar,size:CGFloat,showDashForNone:Bool=false)->some View { Unsupported("Reviewer face") }
-struct ProposalCard {}
-struct ShownPage {}
-extension Optional where Wrapped == [ShownPage] { var sizes:[String:CGFloat] { [:] } }
+struct ProposalCard: Decodable {}
+struct ShownPage: Codable, Hashable { let address: String; let byteCount: Int }
+extension Optional where Wrapped == [ShownPage] {
+    var sizes: [String:Int] {
+        Dictionary((self ?? []).map { ($0.address, $0.byteCount) }, uniquingKeysWith: { first,_ in first })
+    }
+}
 func ProposalCardView(card:ProposalCard,home:URL,files:[String],bleed:CGFloat)->some View { Unsupported("Proposal content") }
 struct ApprovalWords { let ends:Bool; let action="Approve",saving="Saving" }
 

@@ -321,7 +321,7 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
 #embedded-app-root .list-view .section-heading>.scroll-view span:not(.symbol-icon){letter-spacing:.05px}
 #embedded-app-root .list-view .section-trailer{padding:7px 16px 4.67px!important;display:block!important;box-sizing:border-box;width:100%!important}
 #embedded-app-root .list-view .section-trailer>span,
-#embedded-app-root .section-row .toggle-switch>.vstack>.overlay-layer span{line-height:18px!important;font-size:13px!important;letter-spacing:.24px!important;text-wrap:wrap!important}
+#embedded-app-root .section-row .toggle-switch>.vstack>.overlay-layer span{line-height:18px!important;font-size:13px!important;letter-spacing:var(--footnote-spacing)!important;text-wrap:wrap!important}
 #embedded-app-root .list-view>.frame-box:has(.section-trailer)+.frame-box:not(:has(.section-heading)){margin-top:-17.33px!important}
 #embedded-app-root .list-view .section-row .toggle-switch>.check-input{right:-4px}
 #embedded-app-root .list-view .section-row .toggle-switch>.check-input:not(:checked){background:#c6c5c7!important}
@@ -364,7 +364,6 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
 #embedded-app-root .section-row .hstack>.fixed>.push-button>.padding>.backdrop-layer span{letter-spacing:.25px!important}
 #embedded-app-root .section-row .hstack>.flex-spacer+.button-custom>.backdrop-layer span{letter-spacing:.16px!important}
 #embedded-app-root .section-row .push-button>.frame-box>.hstack>.flex-spacer+.symbol-icon[data-symbol="checkmark"]:not(.list-view *) svg{transform:scaleY(1.38);stroke-width:2.55}
-#embedded-app-root .section-row .toggle-switch>.vstack>.overlay-layer span{letter-spacing:.24px!important}
 #embedded-app-root .section-row .padding>.presentation-host .lazy-cell>.fixed>span:not(.rich-text-run){letter-spacing:.09px!important}
 @supports not (font: -apple-system-body) {
   #phone-header h1[data-spacing=short]{letter-spacing:-.64px}
@@ -389,7 +388,7 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
 #embedded-app-root .list-view .section-trailer>span{display:block!important;max-width:100%!important;flex:1 1 100%!important;margin:0!important;text-align:left!important}
 /* Honor the explicit small font across all runs. Size the copy target to the text. */
 #embedded-app-root .list-view .section-row .vstack>.rich-text-run[style*="font-size: 13px"],
-#embedded-app-root .list-view .section-row .vstack>.rich-text-run[style*="font-size: 13px"]>span{font-size:13px!important;line-height:15.5px!important;letter-spacing:.24px!important}
+#embedded-app-root .list-view .section-row .vstack>.rich-text-run[style*="font-size: 13px"]>span{font-size:13px!important;line-height:15.5px!important;letter-spacing:var(--footnote-spacing)!important}
 #embedded-app-root .list-view .section-row .vstack>.rich-text-run+span[style*="font-size: 13px"]{line-height:15.5px!important}
 #embedded-app-root .list-view .section-row .vstack>.rich-text-run+span+span[data-text-fit]{text-wrap:wrap!important;width:var(--line-w,auto)!important;max-width:100%!important;line-height:17px!important}
 /* The visible toolbar capsule surrounds a smaller text button. */
@@ -447,7 +446,10 @@ body:has(#embedded-app-root>main[data-navigation-title-display-mode=inline]) #ph
 :where([data-layout-leaf=text][data-metrics]){line-height:var(--text-leading)!important;}
 :where([data-layout-leaf=text][data-metrics^="26/"],[data-layout-leaf=text][data-metrics^="28/"]){letter-spacing:-.033em}
 :where([data-layout-leaf=text][data-metrics^="15/"]){letter-spacing:.014em}
-:where([data-layout-leaf=text][data-metrics^="13/"]){letter-spacing:.02em}
+/* The fallback is narrower without tracking. Apple devices use system spacing. */
+:root{--footnote-spacing:normal}
+@supports not (font: -apple-system-body) { :root{--footnote-spacing:.1px} }
+:where([data-layout-leaf=text][data-metrics^="13/"]){letter-spacing:var(--footnote-spacing)}
 #embedded-app-root .navigation-link[data-button-style=plain]:not(.list-view *)::after{display:none!important}
 #embedded-app-root .navigation-link[data-button-style=plain]>.frame-box{flex:1}
 #embedded-app-root .scroll-view:has(.picture-view[src^="data:image/png"]):has(.overlay-layer>.backdrop-layer>.geometry-reader){margin-top:-8px!important;padding-top:8px!important}

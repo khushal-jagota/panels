@@ -90,7 +90,3 @@ struct SettingsWorker: Identifiable {
         SettingsWorker(label: "Design", stages: ["Brief", "Sketch", "Test", "Deliver"], words: SettingsModelWords(model: "Birch", effort: nil))
     ]
 }
-enum RegularStaffAppearance: String, CaseIterable {
-    case system, light, dark
-    static let key = "panels.appearance"
-}

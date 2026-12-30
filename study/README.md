@@ -66,7 +66,7 @@ bash study/limited.sh python3 -B study/audit.py origin/staging "$since" ../artif
 bash study/limited.sh python3 -B study/survey-page.py ../artifacts/survey
 ```
 
-The pan bridge supports one pointer and local coordinates. The fixture cache supplies two offline graphics. The app reads their declared sizes. The unchanged ChatPageView uses a browser frame with a sample form. It can resize and request a local draft. It cannot deliver replies, load remote content, or verify native scroll position. Expand works inline. The frame has an opaque origin, a fixed script hash and a private message port. Only two local choices and bounded heights cross the port.
+The pan bridge supports one pointer and local coordinates. The fixture cache supplies two offline graphics. The app reads their declared sizes. The unchanged ChatPageView uses a browser frame with a sample form. It can resize and request a local draft. It cannot deliver replies, load remote content, or verify native scroll position. Check full screen behavior on Apple. The frame has an opaque origin, a fixed script hash and a private message port. Only two local choices and bounded heights cross the port.
 
 For revisions before the internal Swift rename, only the study support symbols use the earlier spellings. The reviewed app files remain byte-for-byte copies. The named fixtures also include a catalog with one Worker-only program, a working Worker, and local page links. Use `--fixture livecard` with Chat or `--fixture answer` with Review to exercise the sample form.
 
@@ -88,3 +88,18 @@ bash study/limited.sh node study/tests/closed.cjs "$chat" chatForm
 ```
 
 With a saved selection from the Reviewer, pass a JSON plan with round 3 to study/merged.py. Do not edit the study between revisions.
+
+## Code and offline pages
+
+The app registers the Code request in TicketAPI. The preview supplies local repository records in the wire format. TicketCodeModels decodes them and TicketCodeRow draws them. Use the Worker page to open the result. The sample contains a repository with an unpushed file. The failures fixture also gives the first stage a failed command and Schedules a settled Manager.
+
+The app supplies SealedHTMLView, SealedPage, its light appearance and the branch's style resources. SwiftUIWeb lowers those sources for the browser. The browser replaces the native web host and scroll position callbacks. An offline frame takes the two style blocks and the escaped fragment from the closed page. The frame creates only supported elements and attributes. A fixed local script uses a private port for height changes and the two sample answers. A warning marks the local form. It cannot test the app's networking, permissions, scripts, web view lifecycle or full screen reply. A branch supplies no script to this frame.
+
+Run the additional checks on a Worker build and the private preview.
+
+```sh
+bash study/limited.sh node study/tests/worker.cjs "$worker" worker
+bash study/limited.sh python3 -B study/tests/page_resources.py
+bash study/limited.sh node study/tests/unsupported-card.cjs "$chat"
+bash study/limited.sh node study/tests/phone.cjs
+```
