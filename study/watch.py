@@ -22,6 +22,8 @@ def inputs():
     edits=Path(os.environ["PHONE_EDITS"]) if os.environ.get("PHONE_EDITS") else None
     yield Path('ios/project.yml')
     yield from map(Path,page_resources.paths)
+    yield Path(page_resources.art_dir)
+    yield from sorted(Path(page_resources.art_dir).glob("*.felt"))
     for path in target:
         p=Path(path)
         variant=edits/p.name if edits else None

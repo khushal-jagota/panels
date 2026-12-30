@@ -18,8 +18,6 @@ extension ResourceHandle {
     var key:String {resourceKey ?? String(describing:T.self)}
     var failure:ServerReadFailure? {nil}
 }
-extension RegularStaffTheme {static let progressTrack=Color(hex:Paper.edge),success=Color(hex:0x49772e)}
-extension RegularStaffTheme.PageKit {static let attention=Color(hex:0x945e03)}
 extension View {func listSectionSpacing(_ gap:CGFloat)->some View {accessibilityIdentifier("compact-groups")}}
 extension CharacterSet {
     func union(_ rhs:Self)->Self {

@@ -133,13 +133,6 @@ extension String {
     }
 }
 extension Font.TextStyle {static var title1:Self {.title}}
-extension RegularStaffTheme.Web {
-    static let raised=RegularStaffTheme.raised,faint=RegularStaffTheme.faint,selected=button,smallSize:CGFloat=13
-}
-extension RegularStaffTheme.PageKit {
-    struct Palette {var fill:Color}
-    static let avatarColours=AvatarCatalog.colours.map{_ in Palette(fill:RegularStaffTheme.Web.button)}
-}
 extension AvatarCatalog {
     static func shuffled(for owner:AvatarOwner,from avatar:Avatar,colour:String,in response:AvatarsResponse)->Avatar? {Avatar(character:AvatarCatalog.charactersShown.randomElement() ?? avatar.character,eyes:avatar.eyes)}
 }
@@ -167,4 +160,3 @@ extension AppStore {
 enum ConnectQuestion {static func tell(_ title:String,_ message:String)async {}}
 func StartingBranchSheet(current:String?,save:@escaping (String?)async throws->Void)->some View {Unsupported("Branch change")}
 extension UIImage {init?(systemName:String) {self.init(local:systemName)}}
-extension RegularStaffTheme.TypeScale {static let body=Font.body}

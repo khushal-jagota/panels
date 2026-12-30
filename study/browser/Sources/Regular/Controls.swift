@@ -3,26 +3,6 @@ import Foundation
 import UIKit
 
 // The app's Appearance.swift supplies Paper, the Web palette and the active theme.
-extension RegularStaffTheme {
-    static let raised = Color(hex: Paper.card), surface = Web.surface
-    static let text = Web.text, muted = Web.secondary, faint = Web.tertiary
-    static let quietLabel = faint, error = Web.error
-    enum TypeScale { static let small = Font.footnote }
-    enum Space { static let xs: CGFloat = 4, sm: CGFloat = 8, md: CGFloat = 12, lg: CGFloat = 16, xl: CGFloat = 24 }
-    enum Radius { static let lg: CGFloat = 12 }
-}
-extension RegularStaffTheme.Web {
-    static let button = Color(hex: Paper.control), inputHover = Color(hex: Paper.controlHover)
-    static let cardFill = RegularStaffTheme.raised
-    static let cardRadius: CGFloat = 12
-}
-extension View {
-    func regularStaffNavigationTitle(_ title: String) -> some View { navigationTitle(title) }
-    func regularStaffScreen() -> some View { scrollContentBackground(.hidden).background(RegularStaffTheme.surface) }
-}
-extension RegularStaffTheme {
-    enum Item { static let action = text, failure = Color(hex: 0xb13126) }
-}
 struct UIColor {
     var value: Color
     struct Traits { var userInterfaceStyle: ColorScheme = .light }
@@ -61,4 +41,8 @@ extension View {
 }
 struct ServerConnectionBannerInset: ViewModifier {
     func body(content: Content) -> some View { content }
+}
+
+extension UIColor {
+    static let placeholderText = UIColor(.secondary)
 }

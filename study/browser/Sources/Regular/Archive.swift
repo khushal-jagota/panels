@@ -8,10 +8,6 @@ struct ConfirmedAction {
     let unconfirmed=false
     func run(recorded:()async throws->Bool,send:()async throws->Void)async throws -> String?? {try await send();return nil}
 }
-struct PaperSheet:ViewModifier {
-    var isOn:Bool=true
-    func body(content:Content)->some View {content.background(isOn ? RegularStaffTheme.surface : Color.clear)}
-}
 enum ContainerPlacement {case navigation}
 extension View {func containerBackground(_ color:Color,for placement:ContainerPlacement)->some View {background(color)}}
 extension Date.FormatStyle {

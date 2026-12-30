@@ -139,3 +139,4 @@ Conversation/Video/VideoImport.swift
 ../../MessageSending/VideoContracts.swift
 Avatars/FeltPainter.swift
 ../Core/Theme/AvatarPalette.swift
+../Core/Theme/Theme.swift

@@ -248,6 +248,12 @@ function refresh(){
   const sheet=nav.querySelector('.sheet-panel main')
   const title=nav.dataset.navigationTitle||''
   const heading=header.querySelector('h1')
+  const appearance=[...nav.querySelectorAll('[data-title-weight]')].find(el=>
+    !el.closest('[inert],[data-navigation-inactive=true],.sheet-panel'))
+  // Liberation Sans has no medium face. Keep the bold fallback for headings.
+  const medium=CSS.supports('font','-apple-system-body')
+  heading.style.fontWeight=appearance ? (medium ? appearance.dataset.titleWeight : '700') : ''
+  heading.style.userSelect='text'
   if(heading.textContent!==title){
     heading.textContent=title
     // Fallback optical spacing for short and long multiword headlines.
@@ -773,3 +779,9 @@ components.define('core-bitmap',()=>{
     dispose(root){root.replaceChildren();delete root.rendered}
   }
 })
+
+components.define('navigation-font',()=>({
+  mount(host,root,emit,state){host.dataset.titleWeight=state;queueMicrotask(refresh);return host},
+  update(host,state){if(host.dataset.titleWeight!==state){host.dataset.titleWeight=state;queueMicrotask(refresh)}},
+  dispose(host){delete host.dataset.titleWeight;queueMicrotask(refresh)}
+}))

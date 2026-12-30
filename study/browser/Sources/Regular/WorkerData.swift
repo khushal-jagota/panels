@@ -3,7 +3,6 @@ import SwiftUI
 import Foundation
 
 
-extension RegularStaffTheme.Web {static let pageTitleSize:CGFloat=26}
 extension ViewOwner {init(kind:String,id:String){self.init()}}
 extension View {func navigationDemand(_ key:String,selected:ViewOwner)->Self{self}}
 extension PageFrame {var inReview:Bool{false}}
@@ -84,9 +83,6 @@ func CommandApprovalStep(ticket:TicketDetail)->some View {Group{if ticket.isComm
 func TicketDecisionDock(presentation:TicketPresentation,proposal:TicketProposal,decision:TicketDecisionState)->some View {Unsupported("Worker decision")}
 func TicketWorkerSetup(ticket:TicketDetail,refresh:()async->Void)->some View {Unsupported("Worker setup")}
 extension ResourceEntry {var revision:String? {"demo"}}
-extension RegularStaffTheme.Web {
-    static let success=Color(hex:0x49772e),reviewerPressed=Color(hex:0x1f46e0),hover=Color(hex:Paper.hover)
-}
 extension View {
     func selectionDisabled(_ disabled:Bool)->some View {self.disabled(disabled)}
     func textLink()->some View {foregroundStyle(RegularStaffTheme.accent)}

@@ -23,7 +23,6 @@ extension PageAccess {
     func heard(_ key:String)->AgentsAskFirst?{nil}
 }
 enum CardDesignSource {struct StandardLook: Error {}}
-extension RegularStaffTheme.Web { static let inputHeight:CGFloat = 44 }
 extension AnswersScope: Equatable {
     static func ==(a: Self, b: Self) -> Bool { a.server == b.server && a.ticketID == b.ticketID }
 }

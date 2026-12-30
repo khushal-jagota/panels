@@ -23,7 +23,6 @@ func AfterSidebarClose<C:View>(room:CGFloat,@ViewBuilder _ content:()->C)->C {co
 extension DemoConnection {var isConnected:Bool {true};var lastFailure:APIError? {nil}}
 struct ConversationTailWaits {let statusUnknown=false;func next(applied:Bool,failed:Bool)->Duration{.seconds(3600)}}
 extension PageFrame {func select(_ item:PageHolder){}}
-extension RegularStaffTheme {static let dock=surface}
 extension ComposerDraft {func reloadDraft(){};var persistenceOwner:ConversationOwner? {nil}}
 extension ConversationModel {
     var readerGeneration:Int {0}
@@ -109,7 +108,6 @@ extension ConversationModel {
     var projectionBuildCount:Int {rows.count}
 }
 extension Undelivered {var title:String {error}}
-extension RegularStaffTheme.Item {static let quiet=RegularStaffTheme.muted}
 enum UIResponder {case keyboardWillShowNotification,keyboardWillHideNotification}
 extension NotificationCenter {func publisher(for event:UIResponder)->UIResponder{event}}
 extension View {func onReceive(_ event:UIResponder,perform:(UIResponder)->Void)->Self{self}}

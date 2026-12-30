@@ -10,8 +10,6 @@ struct UIImage {
     func withRenderingMode(_ mode: Mode) -> Self { self }
 }
 extension Image { init(uiImage: UIImage) { if uiImage.name=="arrow.down" {self.init(systemName:uiImage.name)} else {self.init(uiImage.name)} } }
-extension RegularStaffTheme { static let recessed = surface }
-extension RegularStaffTheme.Radius { static let sm: CGFloat = 5 }
 struct APIClient {
     func driverIcon(_ url: URL) async throws -> Data { throw APIError(status: 404) }
 }

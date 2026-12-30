@@ -36,16 +36,11 @@ extension ResourceHandle {
 }
 extension ConversationKeyboard { var up:Bool{false} }
 extension ScreenTextEntryContext {func endEditingBeforeNavigation(_ act:()->Void){endEditing();act()}}
-extension RegularStaffTheme.Web {
-    static let bodySize:CGFloat=15
-}
-extension RegularStaffTheme { static let accentText=Color(hex:0x263b71),accentSurface=Color(hex:0xe3e8f3) }
 extension ReviewSession { func retainLoaded() {} }
 extension APIClient { func saveFiles(of proposal:TicketProposal) async {} }
 struct KeepsPagePlace: ViewModifier { func body(content:Content)->some View {content} }
 struct ProseLinkNavigation: ViewModifier { let dock: ArtifactDock; func body(content:Content)->some View {content} }
 func SaveErrorLine(shownOnCards:[String])->some View { ForEach(shownOnCards,id:\.self) { Text($0) } }
-extension Text { static func regularStaffPrompt(_ text:String)->Text { Text(text) } }
 func ReviewSummaryView(summary:ReviewSummary,workingCount:Int,isActive:Bool,waitingLine:String?,unavailableReason:String?,onPass:@escaping(ReviewPass)->Void)->some View {
     VStack(spacing:18) {
         Text(summary.result).font(.headline)

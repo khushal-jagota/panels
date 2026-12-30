@@ -199,6 +199,9 @@ if '--workspace' in args:
         # If the web decoder already calls the author's initializer, the
         # extra object initializer cannot reconstruct derived let properties.
         result=re.sub(r'  fileprivate init\(_embeddedObject object: \[String: EmbeddedJSONValue\]\) throws \{\n(?:    self\.[^\n]+\n)+  \}\n(?=  public static func _embeddedDecodeJSONValue[^\n]*try Self\(from: EmbeddedDecoder\(value\)\))','',result)
+        result=re.sub(r'(struct \w+: UIViewControllerRepresentable \{)(?=[^{}]*func makeUIViewController\(context: Context\) -> (\w+) \{)',r'\1\n    typealias Coordinator = Void\n    typealias UIViewControllerType = \2',result)
+        result=result.replace('extension Section where Parent ==', 'extension Section where Header ==')
+        result=result.replace('    typealias Coordinator = Coordinator\n','')
         # DOMViewRepresentable is the framework's bridge for bitmap drawing.
         result=result.replace('Image(decorative: ', 'BrowserBitmap(decorative: ')
         # WebFoundation does not supply the Objective-C error bridge. Without it

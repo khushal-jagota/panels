@@ -44,7 +44,6 @@ extension PageFrame {enum Place {case settings};var place:Place {.settings}}
 enum AccessibilityNotification {
     struct Announcement {init(_ message:String){};func post(){}}
 }
-extension RegularStaffTheme.TypeScale {static let sectionLabel=Font.footnote}
 extension ServerActionFailure {static func readMessage(_ error:Error)->String {message(error)}}
 extension EmbeddedDecoder {
     struct Items {
@@ -68,7 +67,6 @@ extension Resources {
     func handle<T>(_ entry:ResourceRegistration<T>)->ResourceHandle<T>{.init(value:nil)}
 }
 extension String {func localizedCaseInsensitiveContains(_ text:String)->Bool {lowercased().contains(text.lowercased())}}
-extension RegularStaffTheme.TypeScale {static let heading=Font.title2}
 extension ResourceHandle where T==MemorySources {func accept(_ data:T){}}
 extension ResourceHandle where T==MemoryView {func accept(_ data:T){}}
 enum MemorySetup {static let couldNotStart="⚠ First setup is unavailable in this preview."}

@@ -17,8 +17,23 @@ extension UIImage {
     var size:CGSize { CGSize(width:820,height:616) }
 }
 @MainActor class UIViewController {
-    let view=UIView()
-    var content:AnyView { AnyView(Unsupported("View controller")) }
+    var view=UIView()
+    let traitCollection=UITraitCollection()
+    let navigationItem=UINavigationItem()
+    weak var parent:UIViewController?
+    var navigationController:UINavigationController? {parent as? UINavigationController}
+    init(nibName:String?=nil,bundle:Bundle?=nil){}
+    func registerForTraitChanges<T>(_ traits:[UITraitPreferredContentSizeCategory.Type],handler:(T,UITraitCollection)->Void){}
+    func loadView(){}
+    func viewWillAppear(_ animated:Bool){}
+    func viewDidAppear(_ animated:Bool){}
+    func viewWillDisappear(_ animated:Bool){}
+    func viewDidLayoutSubviews(){}
+    func didMove(toParent parent:UIViewController?){self.parent=parent}
+    var content:AnyView {
+        guard let attributes=navigationItem.standardAppearance else {return AnyView(Unsupported("View controller"))}
+        return AnyView(BrowserTitleStyle(appearance:attributes).frame(width:0,height:0))
+    }
 }
 @MainActor final class UIHostingController<Page:View>:UIViewController {
     var rootView:Page
@@ -45,17 +60,25 @@ protocol UIPageViewControllerDelegate:AnyObject {}
     }
 }
 @MainActor protocol UIViewControllerRepresentable:View {
-    associatedtype Coordinator
+    associatedtype Coordinator=Void
+    associatedtype UIViewControllerType:UIViewController
     typealias Context=NativeContext<Coordinator>
     func makeCoordinator()->Coordinator
-    func makeUIViewController(context:Context)->UIPageViewController
-    func updateUIViewController(_ controller:UIPageViewController,context:Context)
+    func makeUIViewController(context:Context)->UIViewControllerType
+    func updateUIViewController(_ controller:UIViewControllerType,context:Context)
 }
+extension UIViewControllerRepresentable where Coordinator==Void {func makeCoordinator() {}}
 extension UIViewControllerRepresentable {
     var body:some View {
         let context=Context(coordinator:makeCoordinator())
         let controller=makeUIViewController(context:context)
+        let parent=UINavigationController()
+        let _=controller.didMove(toParent:parent)
+        let _=controller.loadView()
+        let _=controller.viewWillAppear(false)
         let _=updateUIViewController(controller,context:context)
+        let _=controller.viewDidLayoutSubviews()
+        let _=controller.viewDidAppear(false)
         return controller.content
     }
 }

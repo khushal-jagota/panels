@@ -33,11 +33,6 @@ extension UserDefaults {
     func dictionary(forKey key:String)->[String:Any]? {nil}
     func set(_ value:[String:String],forKey key:String){}
 }
-struct RegularStaffSectionTitle: View {
-    let title: String
-    nonisolated init(_ title: String) { self.title = title }
-    var body: some View { Text(title).quietOnPaper() }
-}
 struct LocalMachineChange:Decodable {let name:String;let icon:String;let color:String}
 extension APIClient {
     @MainActor func editLocalMachine(_ id:String,_ body:Data)throws {

@@ -55,5 +55,4 @@ extension APIClient {
     }
     func retry(using:APIClient,resources:Resources)async {}
 }
-extension RegularStaffTheme {static let selectedPart=accent.opacity(0.14)}
 struct LocalProgramChange:Decodable {let programs:[String:String]}

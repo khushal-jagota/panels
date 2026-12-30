@@ -3,14 +3,6 @@ import Foundation
 
 extension Undelivered {static func note(_ title:String,_ reason:String)->String {title+" • "+reason}}
 extension URLComponents { var string:String? {url?.absoluteString ?? path} }
-extension RegularStaffTheme.TypeScale {static let title=Font.title}
-extension RegularStaffTheme {
-    static func providerColor(_ hex:UInt32)->Color {Color(red:Double(hex>>16)/255,green:Double((hex>>8)&255)/255,blue:Double(hex&255)/255)}
-}
-extension View {
-    func regularStaffNavigationTitle(_ title:String,role:DemoTitleRole)->some View {navigationTitle(title)}
-}
-enum DemoTitleRole {case usage}
 extension Resources {
     func handle(_ entry:ResourceRegistration<UsageAccounts>)->ResourceHandle<UsageAccounts> {
         let observed=ISO8601DateFormatter().string(from:Date().addingTimeInterval(-5*3600))

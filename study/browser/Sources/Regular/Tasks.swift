@@ -31,13 +31,6 @@ enum RegularStaffTiming {
     case move, state
     var animation: Animation { .easeInOut(duration: 0.25) }
 }
-extension RegularStaffTheme {
-    static let well = Color(hex: Paper.well), border = Web.border, strong = Web.strong
-    static let wellRadius: CGFloat = 12
-}
-extension View {
-    func regularStaffScaledFont(size: CGFloat, relativeTo: Font.TextStyle = .body, weight: Font.Weight = .regular) -> some View { font(.system(size:size, weight:weight)) }
-}
 func BarIcon(_ name: String, systemImage: String) -> some View { Image(systemName: systemImage).accessibilityLabel(name) }
 extension ServerActionFailure {
     static func mayBeDone(_ error: Error) -> Bool { false }

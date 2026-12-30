@@ -8,12 +8,6 @@ extension AppStore {
     func setNavigationDemand(_ name:String,_ windows:[ViewWindowRequest]) {}
     func withdrawNavigationDemand(_ name:String) {}
 }
-extension RegularStaffTheme {
-    enum Spinner {static let stroke:CGFloat=2, trackOpacity=0.3, compact:CGFloat=14,small:CGFloat=16,regular:CGFloat=20}
-    enum Motion {static let loopSpin=0.9}
-}
-extension RegularStaffTheme.Item {static let ring:CGFloat=12}
-extension RegularStaffTheme.Focus {static let spinnerTrack=RegularStaffTheme.border}
 struct UITraitUserInterfaceStyle {}
 struct UITraitCollection {}
 extension UIColor {
@@ -42,4 +36,3 @@ final class CABasicAnimation {
     var timingFunction:CAMediaTimingFunction?
     let keyPath:String;var isAdditive=false;init(keyPath:String){self.keyPath=keyPath}
 }
-extension View {func quietOnPaper()->some View {foregroundStyle(RegularStaffTheme.quietLabel)}}
