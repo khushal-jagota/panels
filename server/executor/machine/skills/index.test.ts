@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { ExecutorHttpError } from '../transport/errors.ts';
+import { SkillTransfer } from './transfer.ts';
 import {
   chmodSync,
   cpSync,
@@ -256,3 +259,93 @@ async function check_script_updates(
   expect(readFileSync(join(root, 'skills/notes'), 'utf8')).toBe('personal file');
   rmSync(join(root, 'skills/notes'));
 }
+
+test('one unavailable account does not prevent an update to the next account', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'skill-accounts-')));
+  roots.push(root);
+  const state = join(root, 'state'),
+    home = join(root, 'available'),
+    blocked = join(root, 'unavailable');
+  mkdirSync(home);
+  writeFileSync(blocked, 'This account is unavailable.');
+  const publisher = new MachineSkillsPublisher((error) => {
+    throw error;
+  });
+  const copy = (text: string) => ({
+    name: 'garden',
+    digest: createHash('sha256').update(text).digest('hex'),
+    source: { ...skill('garden'), personal: true, source_text: skill('garden').source_text + text },
+  });
+  try {
+    await publisher.update_personal(state, [], [copy('First')]);
+    await publisher.install_native_skill_snapshot(
+      { personal_version: 'first', required_skill_names: ['panels'], sources: [skill('panels')] },
+      {
+        root: state,
+        native_home: home,
+        native_skills_directory: 'skills',
+        skill_form: 'copies',
+        owner_kind: 'conversation',
+      },
+    );
+    const file = join(home, 'skills/garden/SKILL.md');
+    expect(readFileSync(file, 'utf8')).toContain('First');
+    await publisher.update_personal(
+      state,
+      [blocked, home].map((path) => ({ path, skills_directory: 'skills', skill_form: 'copies' })),
+      [copy('Second')],
+    );
+    expect(readFileSync(file, 'utf8')).toContain('Second');
+  } finally {
+    await publisher.stop({ deadline: performance.now() / 1000 + 5 });
+  }
+});
+
+test('a responsive home can fail one file repeatedly without holding the other skills back', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'skill-replies-')));
+  roots.push(root);
+  const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+  const files = new Map<string, Buffer>();
+  const entries = ['missing', 'unavailable', 'damaged', 'recovered', 'garden'].map((name) => {
+    const bytes = Buffer.from(JSON.stringify({ ...skill(name), personal: true, files: [] }));
+    const digest = hash(bytes);
+    files.set(digest, bytes);
+    return { name, digest };
+  });
+  const index = Buffer.from(JSON.stringify(entries)),
+    version = hash(index);
+  let interrupted = true;
+  const installed: string[] = [];
+  const transfer = new SkillTransfer(
+    root,
+    async (key) => {
+      if (key === 'current') return Buffer.from(version);
+      if (key === version) return index;
+      const file = files.get(key)!;
+      switch (JSON.parse(file.toString()).skill_name) {
+        case 'missing':
+          throw new ExecutorHttpError(404, 'not_found');
+        case 'unavailable':
+          throw new ExecutorHttpError(500, 'error');
+        case 'damaged':
+          return Buffer.from('different bytes');
+        case 'recovered':
+          if (interrupted) {
+            interrupted = false;
+            throw new ExecutorHttpError(500, 'error');
+          }
+      }
+      return file;
+    },
+    async (copies) => {
+      installed.push(...copies.map((copy) => copy.name));
+    },
+  );
+  await transfer.for_start(AbortSignal.timeout(6000), () => {});
+  expect(installed).toEqual(['recovered', 'garden']);
+  expect(transfer.issues).toEqual([
+    expect.stringMatching(/missing.*404/),
+    expect.stringMatching(/unavailable.*500/),
+    expect.stringMatching(/damaged.*did not match/),
+  ]);
+});

@@ -538,19 +538,27 @@ export async function update_personal(
     }
     for (const home of homes) {
       const folder = join(home.path, home.skills_directory);
-      if (!stat(folder)?.isDirectory() || realpathSync(folder) !== folder) continue;
-      await install_native_skill_snapshot(
-        {
-          root,
-          native_home: home.path,
-          native_skills_directory: home.skills_directory,
-          skill_form: home.skill_form,
-          owner_kind: 'conversation',
-          snapshot: { sources: [], required_skill_names: [] },
-        },
-        signal,
-        next,
-      );
+      const before = retained_descriptors.size;
+      try {
+        if (!stat(folder)?.isDirectory() || realpathSync(folder) !== folder) continue;
+        await install_native_skill_snapshot(
+          {
+            root,
+            native_home: home.path,
+            native_skills_directory: home.skills_directory,
+            skill_form: home.skill_form,
+            owner_kind: 'conversation',
+            snapshot: { sources: [], required_skill_names: [] },
+          },
+          signal,
+          next,
+        );
+      } catch (error) {
+        signal.throwIfAborted();
+        if (retained_descriptors.size !== before || owns_directory_readers()) throw error;
+        // A start in this account will try its own installation again.
+        console.warn(`Could not update skills in ${folder}: ${failure_detail(error)}`);
+      }
     }
     published.clear();
     personal = next;

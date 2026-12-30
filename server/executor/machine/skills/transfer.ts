@@ -1,4 +1,5 @@
 import { setTimeout as pause } from 'node:timers/promises';
+import { ExecutorHttpError } from '../transport/errors.ts';
 import { skill_issue } from './issue.ts';
 import { createHash } from 'node:crypto';
 import { mkdir, open, readdir, rename, rm, readFile } from 'node:fs/promises';
@@ -18,6 +19,7 @@ const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 const valid = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
 class TransferInterrupted extends Error {}
+class SkillDownloadFailed extends Error {}
 export class SkillTransfer {
   private folder: string;
   private running?: Promise<void>;
@@ -117,10 +119,30 @@ export class SkillTransfer {
     const bytes = await readFile(part);
     if (hash(bytes) !== key) {
       await rm(part);
-      throw new TransferInterrupted('Skill download did not match.');
+      throw new SkillDownloadFailed('The files did not match the saved copy.');
     }
     await rename(part, path);
     return bytes;
+  }
+  private async download_current(digest: string, version: string) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.download(digest);
+      } catch (error) {
+        let failure: SkillDownloadFailed;
+        if (error instanceof SkillDownloadFailed) failure = error;
+        else if (error instanceof TransferInterrupted && error.cause instanceof ExecutorHttpError)
+          failure = new SkillDownloadFailed(
+            `The home could not send the files (HTTP ${error.cause.status}).`,
+          );
+        else throw error;
+        // A changed set or an unreachable home must restart the transfer, never omit a skill.
+        if ((await this.part('current', 0)).toString() !== version)
+          throw new TransferInterrupted('Skill list changed.');
+        if (attempt === 3) throw failure;
+        await pause(250);
+      }
+    }
   }
   private async update(version: string) {
     const parts: Buffer[] = [];
@@ -144,7 +166,7 @@ export class SkillTransfer {
         if (!this.present.has(digest)) {
           await mkdir(this.folder, { recursive: true, mode: 0o700 });
           source = decode_value(
-            JSON.parse((await this.download(digest)).toString()),
+            JSON.parse((await this.download_current(digest, version)).toString()),
             'CanonicalSkillSource',
           );
           if (!source.personal || source.skill_name !== name)
@@ -156,7 +178,11 @@ export class SkillTransfer {
         present.set(digest, name);
       } catch (error) {
         if (error instanceof TransferInterrupted) throw error;
-        issues.push(skill_issue(name, error));
+        issues.push(
+          error instanceof SkillDownloadFailed
+            ? name + ' was left out. ' + error.message
+            : skill_issue(name, error),
+        );
       }
     }
     await this.publish(copies);
