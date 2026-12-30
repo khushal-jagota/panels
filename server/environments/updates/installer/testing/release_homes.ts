@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { vi } from 'vitest';
-import { agent_home_text, prepare_agent_home } from '../../../../agent_homes/agent_home.ts';
-import * as memory from '../../../../memory/shown.ts';
+import { retired_manager_section, prepare_agent_home } from '../../../../agent_homes/agent_home.ts';
 import { AttachmentUploadService } from '../../../../conversation/attachment_uploads/service.ts';
 import { clear_abandoned_server_state } from '../../../../core/abandoned_state_cleanup.ts';
 import { require_application_schema } from '../../../../core/database/admission.ts';
@@ -115,14 +113,8 @@ export function populate_home(path: string, revision: string, with_folders: bool
       if (with_folders) {
         const folder = has_manager_ids ? 'managers/m_garden' : 'sprint-items/si_garden';
         put('files/' + folder + '/' + manager_report, 'report');
-        const shown = vi.spyOn(memory, 'self_improving_staff_is_shown').mockReturnValue(false);
-        try {
-          const instructions = agent_home_text('manager');
-          const section = instructions.slice(instructions.indexOf('## logs/'));
-          put(`files/${folder}/AGENTS.md`, `Garden\n${section}Sow\n${section}Harvest\n`);
-        } finally {
-          shown.mockRestore();
-        }
+        const section = retired_manager_section;
+        put(`files/${folder}/AGENTS.md`, `Garden\n${section}Sow\n${section}Harvest\n`);
         put(
           'files/' +
             (has_manager_ids ? '.manager-quarantine' : '.sprint-item-quarantine') +
@@ -223,12 +215,7 @@ export async function check_upgraded_home(path: string, before: ReturnType<typeo
     assert(!existsSync(join(data, 'files/.sprint-item-quarantine')));
     assert.equal(read('managers/m_garden/' + manager_report), 'report');
     assert.equal(read('.manager-quarantine/saved'), 'held');
-    const shown = vi.spyOn(memory, 'self_improving_staff_is_shown').mockReturnValue(true);
-    try {
-      await prepare_agent_home(join(data, 'files/managers/m_garden'), 'manager');
-      assert.equal(read('managers/m_garden/AGENTS.md'), 'Garden\nSow\nHarvest\n');
-    } finally {
-      shown.mockRestore();
-    }
+    await prepare_agent_home(join(data, 'files/managers/m_garden'), 'manager');
+    assert.equal(read('managers/m_garden/AGENTS.md'), 'Garden\nSow\nHarvest\n');
   }
 }
