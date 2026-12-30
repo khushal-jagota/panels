@@ -7,6 +7,7 @@
   import { answersIn, forgetAnswers, moveAnswers, pageAnswers } from "../../lib/htmlAnswersKept.svelte";
   import { programAsksFirst } from "../../lib/markdown/outsidePictures";
   import { isClosedPage } from "../../lib/proposalCard/filedHtml";
+  import { revealWork } from "../../lib/review/work";
   import { sendAnswers } from "../../lib/sendAnswers";
   import { offerAnswers } from "../../lib/replyAnswers.svelte";
   import { pageHeight, rememberLarge, SMALL_PAGE_HEIGHT } from "../../lib/chatPages/smallPage";
@@ -79,6 +80,13 @@
   $effect(() => {
     if (key && kind === "form" && !hasSend && !answered) return offerAnswers({ conversationId, ...key, scope, page:id });
   });
+  $effect(() => {
+    const work = message?.review;
+    if (!work || !kind || answered) return;
+    const place = page.place;
+    work.forms.set(place, answers.changed && answers.count > 0);
+    return () => { work.forms.delete(place); };
+  });
   let live = $state<LivePage>();
   let sending = $state(false);
   let sendError = $state<string | null>(null);
@@ -98,12 +106,25 @@
   async function send(text: string): Promise<string | null> {
     if (!owner || !key) return null;
     sending = true;
-    const error = await sendAnswers(owner, text, { conversationId, sequence: key.sequence, page: { ...key, fields: pageAnswers(scope, id)?.fields ?? [] } });
+    const partial = message?.review?.waitsAfter([key.place]);
+    const error = await sendAnswers(owner, text, { conversationId, sequence: key.sequence, partial,
+      page: { ...key, fields: pageAnswers(scope, id)?.fields ?? [] } });
     sending = false;
     return error;
   }
 
   let box = $state<HTMLElement>();
+  // Both the page button and the reply box can send this form.
+  let wasOpen = false;
+  $effect(() => {
+    const work = message?.review;
+    if (!work) return;
+    if (wasOpen && sent) {
+      const card = box?.closest<HTMLElement>("[data-review-card]");
+      if (card) requestAnimationFrame(() => { if (work.forms.size) revealWork(card); });
+    }
+    wasOpen = !answered;
+  });
   /** Its place is there before the HTML, so the HTML is measured at the width that it gets. */
   let height = $state<number>();
   let wasMeasured = $state(false);

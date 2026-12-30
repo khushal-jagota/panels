@@ -127,6 +127,8 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await expect(refresh).toBeVisible();
   await captureSuccess(page, 'review-refresh.png');
   await refresh.click();
+  await expect(title()).toHaveText(first);
+  await page.keyboard.press('s');
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('3 skipped');
   await expect(refresh).toHaveCount(0);
 });
@@ -235,6 +237,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await settleAnimations(page);
   expect((await older.boundingBox())!.y).toBeCloseTo(top, 0);
   await expect(newer.locator('[data-review-reply]')).toHaveValue('');
+  await expect(older.locator('[data-review-mark-read]')).toBeDisabled();
   await captureSuccess(page, 'review-new-message.png');
 
   // Risk: a reply to the newer one finishes the older question too, or the newer one comes back.
@@ -242,6 +245,7 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await newer.locator('[data-review-send]').click();
   await expect(cards).toHaveCount(1);
   await expect(older.locator('[data-review-reply]')).toHaveValue('Half a reply');
+  await older.locator('[data-review-reply]').fill('');
   expect(await readThrough()).toBeLessThan(Number(await older.locator('[data-review-message-sequence]').getAttribute('data-review-message-sequence')));
   await page.locator(TOP_LINE).getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(final).toHaveText('1 skipped. Nothing new.');
@@ -262,6 +266,10 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await startReviewNew(page);
   await expect(page.locator(FRONT).getByText('Unseen question one?')).toBeVisible();
   await expect(page.locator(FRONT).getByText('Unseen question two?')).toHaveCount(0);
+  // A new message brings a skipped one back. Reading the new one must leave the old one in reach.
+  await cards.filter({ hasText: 'again.' }).locator('[data-review-mark-read]').click();
+  await expect(older).toBeVisible();
+  await arrivesWhileOpen(page, server, conversation, ticket, `Read [the file](/files/tickets/${ticket}/artifacts/unseen.md) once more.`);
   await skipUnderFile();
   await expect(final).toHaveText('1 skipped. Nothing new.');
   // And a message that came in behind the file stays new.
@@ -321,6 +329,24 @@ test('test_review_actions_cover_only_the_messages_the_card_showed', async ({ ser
   await ferns.locator('[data-chat-page]').getByRole('button', { name: 'Send' }).click();
   await expect(ferns.locator('[data-review-ended]')).toContainText('You answered this.');
   await ferns.locator('[data-review-leave-ended]').click();
+  await expect(final).toHaveText('All clear. Nothing to review.');
+
+  // One answer must survive a reload without clearing a second form of the same message.
+  await connectedMessage(server, conversation, ticketPrincipal(ticket), form('Soil') + '\n\n' + 'Garden notes.\n\n'.repeat(40) + form('Water', 400));
+  await startReviewNew(page);
+  const pages = cards.locator('[data-chat-page]');
+  await pages.first().frameLocator('iframe').getByLabel('Yes').check();
+  await expect(cards.locator('[data-review-mark-read]')).toBeDisabled();
+  await expect(pages).toHaveCount(2);
+  await expect(pages.last()).not.toBeInViewport();
+  await pages.first().getByRole('button', { name: 'Send' }).click();
+  await expect(pages.last()).toBeInViewport();
+  await expect(pages.first().getByText('Sent', { exact: true })).toBeVisible();
+  await expect(cards.locator('[data-review-mark-read]')).toBeEnabled();
+  await page.reload();
+  await startReviewNew(page);
+  await pages.last().frameLocator('iframe').getByLabel('Later').check();
+  await cards.locator('[data-review-send]').click();
   await expect(final).toHaveText('All clear. Nothing to review.');
 
   // Finished elsewhere, the card does not come back: by a reply from another device that still waits
