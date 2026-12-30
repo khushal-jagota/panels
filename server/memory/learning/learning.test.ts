@@ -1754,7 +1754,10 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
 
 // Risk: a message photo disappears with the work or an Office password survives in the original.
 async function media_after_cleanup() {
-  let batches = 0;
+  const batches: number[] = [];
+  const slides = Array.from({ length: 30 }, (_, i) => 'slide-' + i + '.png');
+  let remarks = 0;
+  let broken = true;
   const { database, work_after, pages, origins, learning, memory, state } = learning_with(
     async ({ text, pictures, media, use }) => {
       if (text.startsWith('You pull out') && text.includes('## Possible context files')) {
@@ -1762,55 +1765,76 @@ async function media_after_cleanup() {
           .split('\n')
           .filter((line) => line.startsWith('{"id":'))
           .map((line) => JSON.parse(line));
-        expect(candidates).toHaveLength(6);
+        expect(candidates).toHaveLength(37);
         expect(candidates.some((file) => file.name.includes('manager-only.png'))).toBe(false);
-        const picks = candidates
-          .filter((file) => !file.name.includes('evidence.png'))
-          .map((file) => file.id);
+        rmSync(join(artifacts, 'gone.png'));
+        const select = (pattern: RegExp) =>
+          candidates.filter((f) => pattern.test(f.name)).map((f) => f.id);
         return {
           things: [
-            { words: ['Keep the rain.'], files: picks.slice(0, 2), reason: 'Examples' },
-            { words: [], files: picks.slice(2), reason: 'Reviewed' },
+            {
+              words: ['Keep the rain.'],
+              files: select(/^(?!.*(?:evidence|notes|slide-)).*/),
+              reason: 'Examples',
+            },
+            { words: [], files: select(/notes/), reason: 'Reviewed' },
+            { words: ['Show all slides.'], files: select(/slide-/), reason: 'Slides' },
           ],
         };
       }
       if (!media) return READING;
-      expect(text).toContain('Keep the rain.');
-      expect(text).toContain('Why these files: Examples');
-      batches++;
-      const { items, note } = JSON.parse(
+      if (text.includes('Why these files: Examples')) remarks++;
+      batches.push(pictures!.length);
+      const { items, note, unavailable } = JSON.parse(
         text.split('\n').find((line) => line.startsWith('{"note":'))!,
       ) as {
-        items: { file: number; marker: string; document: string; pictures: number[] }[];
+        items: {
+          file: number;
+          marker: string;
+          document: string;
+          pictures: number[];
+          things: number[];
+          target?: string;
+        }[];
+        unavailable: { line: string; things: number[]; target?: string }[];
         note: string;
       };
-      const files: { slug: string; [field: string]: unknown }[] = [];
-      for (const item of items) {
-        const slug = 'projects/weather-' + item.file;
-        const words = item.pictures
-          .map((n) => Buffer.from(pictures![n - 1]!.data, 'base64').toString())
-          .join(' ');
-        const description = 'Rain forecast ' + words;
-        const entities = ['people/lee-' + item.file];
-        await use!('put_page', { slug: entities[0], content: '[[' + slug + ']]' });
-        await use!('put_page', {
-          slug,
-          content_origin: 'tool_output',
-          content: [
-            description,
-            item.document,
-            '[[' + note + ']]',
-            '[[' + entities[0] + ']]',
-            item.marker,
-          ].join('\n'),
-        });
-        files.push({ file: item.file, slug, description, words, entities, secret: false });
+      const files = [];
+      const things = [];
+      for (const [, n] of text.matchAll(/^### Thing (\d+)/gm)) {
+        const thing = Number(n);
+        const selected = items.filter((i) => i.things.includes(thing));
+        const missing = unavailable.filter((i) => i.things.includes(thing));
+        const target = selected[0]?.target ?? missing[0]?.target;
+        const slug = target ?? 'projects/weather-' + thing;
+        const lines = [
+          target
+            ? pages.get(slug)!
+            : thing === 1
+              ? 'Keep the rain.'
+              : thing === 3
+                ? 'Show all slides.'
+                : 'Notes',
+          '[[' + note + ']]',
+        ];
+        for (const entry of missing) if (!lines[0]!.includes(entry.line)) lines.push(entry.line);
+        for (const item of selected) {
+          const words = item.pictures
+            .map((n) => Buffer.from(pictures![n - 1]!.data, 'base64').toString())
+            .join(' ');
+          const description = 'Rain forecast ' + words;
+          const entities = ['people/lee-' + item.marker.slice(-10).replace(/\W/g, '')];
+          if (words === 'white cloud' && broken) broken = false;
+          else await use!('put_page', { slug: entities[0], content: '[[' + slug + ']]' });
+          lines[0] = lines[0]!.replace(item.marker, '');
+          if (item.document.includes('Tuesday'))
+            lines[0] = lines[0]!.replace(/^.*waits for Poppler\.$/gm, '');
+          lines.push(description, item.document, '[[' + entities[0] + ']]', item.marker);
+          files.push({ file: item.file, slug, description, words, entities, secret: false });
+        }
+        await use!('put_page', { slug, content_origin: 'tool_output', content: lines.join('\n') });
+        things.push({ thing, did: 'write', pages: [slug] });
       }
-      const things = [...text.matchAll(/^### Thing (\d+)/gm)].map(([, n]) => ({
-        thing: Number(n),
-        did: 'write',
-        pages: files.map((file) => file.slug),
-      }));
       return { things, files };
     },
   );
@@ -1821,7 +1845,7 @@ async function media_after_cleanup() {
     database,
     ticket({
       talk: [
-        { by: 'user', text: 'Keep the rain.', image: 'f_picture' },
+        { by: 'user', text: 'Keep the rain. Show all slides.', image: 'f_picture' },
         { to: OWNER, text: 'Here is the second picture.', image: 'f_sent' },
         { by: 'agent', text: 'Internal', image: 'f_internal' },
       ],
@@ -1834,7 +1858,8 @@ async function media_after_cleanup() {
         what_changes:
           '<img src="data:image/png;base64,' +
           Buffer.from('yellow sun').toString('base64') +
-          '">\n\n[notes](artifacts/notes.docx) [forecast](artifacts/forecast.pdf) [test](artifacts/evidence.png)',
+          '">\n\n[notes](artifacts/notes.docx) [forecast](artifacts/forecast.pdf) [test](artifacts/evidence.png) [expired](artifacts/gone.png) ' +
+          slides.map((name) => '[slide](artifacts/' + name + ')').join(' '),
       },
     }),
   );
@@ -1848,6 +1873,7 @@ async function media_after_cleanup() {
   writeFileSync(join(photos, 'f_picture'), 'blue umbrella');
   writeFileSync(join(photos, 'f_sent'), 'white cloud');
   writeFileSync(join(photos, 'f_internal'), 'unshared');
+  for (const name of [...slides, 'gone.png']) writeFileSync(join(artifacts, name), name);
   writeFileSync(join(artifacts, 'unshared.png'), 'ignore');
   writeFileSync(join(artifacts, 'evidence.png'), 'unpicked');
   writeFileSync(join(artifacts, 'notes.docx'), 'password: Garden1234');
@@ -1861,6 +1887,15 @@ async function media_after_cleanup() {
   for (const wait of [0, 60, 600, 3600, 14400]) {
     await work_after(wait);
     await learning.drain();
+    const weather = pages.get('projects/weather-1')!;
+    expect(weather.match(/Keep the rain\./g)).toHaveLength(1);
+    expect(weather).toContain('gone.png is no longer available.');
+    expect(weather).toContain('forecast.pdf waits for Poppler.');
+    expect(weather.match(/\/files\/memory/g)).toHaveLength(wait === 0 ? 2 : 3);
+    const deck = pages.get('projects/weather-3')!;
+    expect(deck.match(/Show all slides\./g)).toHaveLength(1);
+    expect(deck.match(/\/files\/memory/g)).toHaveLength(30);
+    expect(remarks).toBe(1);
   }
   expect(state(id)).toMatchObject({ state: 'set_aside' });
   expect(learning.view().missing_poppler).toBe(true);
@@ -1870,9 +1905,12 @@ async function media_after_cleanup() {
   await learning.drain();
   expect(state(id)).toMatchObject({ state: 'done' });
   expect(learning.view().missing_poppler).toBeUndefined();
-  expect(batches).toBe(1);
+  expect(remarks).toBe(1);
+  expect(Math.max(...batches)).toBeLessThanOrEqual(16);
+  expect(batches.reduce((a, b) => a + b, 0)).toBe(34);
+  expect(pages.get('projects/weather-1')).not.toContain('waits for Poppler');
   const entries = [...pages].filter(([slug]) => slug.startsWith('projects/weather-'));
-  expect(entries).toHaveLength(5);
+  expect(entries).toHaveLength(3);
   expect(entries.some(([, p]) => p.includes('white cloud'))).toBe(true);
   expect(entries.some(([, p]) => p.includes('yellow sun'))).toBe(true);
   const [slug, photo] = entries.find(([, page]) => page.includes('blue umbrella'))!;

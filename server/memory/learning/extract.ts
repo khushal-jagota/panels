@@ -38,7 +38,7 @@ export async function extract(
   const next_message = new Map<string, number>();
   const first: Omit<Thing, 'n'>[] = [];
 
-  const allowed = new Set(candidates.map((file) => file.id));
+  const allowed = new Map(candidates.map((file) => [file.id, file.name]));
   const context = candidates.length
     ? '## Possible context files\n' + candidates.map((f) => JSON.stringify(f)).join('\n')
     : '';
@@ -125,10 +125,17 @@ export async function extract(
         ({ n, wants, evidence }) =>
           n + '. ' + wants + ' "' + evidence.map(({ words }) => words).join('" "') + '"',
       ),
-    points: kept.map((thing) => shown(thing, found, pieces, time_zone, restricted)),
+    points: kept.map((thing) => shown(thing, found, pieces, time_zone, restricted, allowed)),
   };
 }
-function shown(thing: Thing, found: Work, pieces: Pieces, time_zone: string, restricted: boolean) {
+function shown(
+  thing: Thing,
+  found: Work,
+  pieces: Pieces,
+  time_zone: string,
+  restricted: boolean,
+  names: Map<string, string>,
+) {
   const evidence = thing.evidence.map(({ words, message }) => {
     const said = found.said[message]!;
     const where = [
@@ -153,6 +160,7 @@ function shown(thing: Thing, found: Work, pieces: Pieces, time_zone: string, res
   return [
     `### Thing ${thing.n}`,
     thing.files.length && 'Context files: ' + thing.files.join(','),
+    thing.files.length && 'File names: ' + JSON.stringify(thing.files.map((id) => names.get(id))),
     thing.files.length && 'Why these files: ' + one_line(thing.reason),
     !thing.evidence.length && 'Reviewed material. Do not attribute a statement to the User.',
     thing.evidence.length && thing.wants && `What the User wants: ${one_line(thing.wants)}`,
