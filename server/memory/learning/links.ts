@@ -525,6 +525,340 @@ async function fetch_x_post(
   }
 }
 
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+  'youtu.be',
+]);
+const TIKTOK_HOSTS = new Set([
+  'tiktok.com',
+  'www.tiktok.com',
+  'm.tiktok.com',
+  'vm.tiktok.com',
+  'vt.tiktok.com',
+]);
+const INSTAGRAM_HOSTS = new Set([
+  'instagram.com',
+  'www.instagram.com',
+  'm.instagram.com',
+  'instagr.am',
+]);
+
+function parse_youtube_video_id(url: URL): string | null {
+  const host = url.hostname.toLowerCase();
+  if (!YOUTUBE_HOSTS.has(host)) return null;
+  let candidate: string | null = null;
+  if (host === 'youtu.be') {
+    candidate = url.pathname.split('/').filter(Boolean)[0] ?? null;
+  } else if (url.pathname === '/watch') {
+    candidate = url.searchParams.get('v');
+  } else {
+    const match = /^\/(?:shorts|live|embed|v)\/([a-zA-Z0-9_-]{11})(?:\/|$)/.exec(url.pathname);
+    candidate = match?.[1] ?? null;
+  }
+  return candidate && /^[a-zA-Z0-9_-]{11}$/.test(candidate) ? candidate : null;
+}
+
+function is_tiktok_url(url: URL): boolean {
+  return TIKTOK_HOSTS.has(url.hostname.toLowerCase());
+}
+
+function is_instagram_url(url: URL): boolean {
+  return INSTAGRAM_HOSTS.has(url.hostname.toLowerCase());
+}
+
+/** Extracts a brace-balanced JSON object assigned to a JS variable in HTML. */
+function extract_assigned_json(html: string, marker: string): unknown {
+  const at = html.indexOf(marker);
+  if (at < 0) return null;
+  const start = html.indexOf('{', at + marker.length);
+  if (start < 0) return null;
+  let depth = 0;
+  let in_string = false;
+  let escaped = false;
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i]!;
+    if (in_string) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') in_string = false;
+      continue;
+    }
+    if (ch === '"') in_string = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        try {
+          return JSON.parse(html.slice(start, i + 1));
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function pick_caption_track(tracks: readonly unknown[]): string | null {
+  const valid = tracks.filter(
+    (t): t is { baseUrl: string; languageCode?: string; kind?: string } =>
+      is_record(t) && typeof t.baseUrl === 'string' && /^https?:\/\//i.test(t.baseUrl),
+  );
+  if (!valid.length) return null;
+  const is_en = (t: { languageCode?: string }) =>
+    typeof t.languageCode === 'string' && /^en(?:-|$)/i.test(t.languageCode);
+  return (
+    valid.find((t) => is_en(t) && t.kind !== 'asr')?.baseUrl ??
+    valid.find((t) => is_en(t))?.baseUrl ??
+    valid.find((t) => t.kind !== 'asr')?.baseUrl ??
+    valid[0]!.baseUrl
+  );
+}
+
+export function parse_caption_text(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  // JSON3 timedtext format
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (is_record(parsed) && Array.isArray(parsed.events)) {
+        const lines: string[] = [];
+        for (const ev of parsed.events as unknown[]) {
+          if (!is_record(ev) || !Array.isArray(ev.segs)) continue;
+          const line = (ev.segs as unknown[])
+            .map((s) => (is_record(s) && typeof s.utf8 === 'string' ? s.utf8 : ''))
+            .join('')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (line) lines.push(line);
+        }
+        return lines.join('\n').trim();
+      }
+    } catch {
+      // Fall through.
+    }
+  }
+  // WebVTT format
+  if (/^WEBVTT\b/i.test(trimmed)) {
+    const lines = trimmed
+      .split(/\r?\n/)
+      .filter(
+        (line) =>
+          line.trim() !== '' &&
+          !/^WEBVTT\b/i.test(line) &&
+          !/^(?:Kind|Language|NOTE|STYLE|REGION)\b/i.test(line) &&
+          !/^\d+$/.test(line.trim()) &&
+          !line.includes('-->'),
+      )
+      .map((line) => decode_html_entities(line.replace(/<[^>]+>/g, '')).trim())
+      .filter(Boolean);
+    return lines.join('\n').trim();
+  }
+  // XML timedtext (<text> or <p>/<s>)
+  const segments: string[] = [];
+  for (const match of trimmed.matchAll(/<(?:text|p)\b[^>]*>([\s\S]*?)<\/(?:text|p)>/gi)) {
+    const stripped = match[1]!.replace(/<[^>]+>/g, ' ');
+    // YouTube XML often double-encodes entities like &amp;#39;.
+    const text = decode_html_entities(decode_html_entities(stripped)).replace(/\s+/g, ' ').trim();
+    if (text) segments.push(text);
+  }
+  return segments.join('\n').trim();
+}
+
+async function fetch_youtube_video(
+  raw_url: string,
+  video_id: string,
+  options: LinkFetchOptions,
+): Promise<LinkFetchOutcome> {
+  const oembed_base = options.service_bases?.youtube_oembed ?? 'https://www.youtube.com';
+  const watch_base = options.service_bases?.youtube_watch ?? 'https://www.youtube.com';
+  const canonical = `https://www.youtube.com/watch?v=${video_id}`;
+
+  let title: string | null = null;
+  let channel: string | null = null;
+  let published: string | null = null;
+  let failure_reason: string | null = null;
+
+  const emb = await fetch_public(
+    `${oembed_base}/oembed?url=${encodeURIComponent(canonical)}&format=json`,
+    { ...options, accept: 'application/json' },
+  );
+  if (!emb.ok) {
+    failure_reason = emb.kind === 'timeout' ? 'timeout' : emb.reason;
+  } else if (emb.status === 200) {
+    try {
+      const data: unknown = JSON.parse(emb.body.toString('utf8'));
+      if (is_record(data)) {
+        if (typeof data.title === 'string' && data.title.trim()) title = data.title.trim();
+        if (typeof data.author_name === 'string' && data.author_name.trim())
+          channel = data.author_name.trim();
+      }
+    } catch {
+      // Continue to watch page.
+    }
+  } else {
+    failure_reason = status_failure_reason(emb.status);
+  }
+
+  let transcript = '';
+  const watch = await fetch_public(`${watch_base}/watch?v=${encodeURIComponent(video_id)}&hl=en`, {
+    ...options,
+    accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+  });
+  if (!watch.ok) {
+    failure_reason ??= watch.kind === 'timeout' ? 'timeout' : watch.reason;
+  } else if (watch.status === 200) {
+    const html = decode_text_buffer(watch.body, watch.content_type);
+    const player = extract_assigned_json(html, 'ytInitialPlayerResponse');
+    if (is_record(player)) {
+      if (is_record(player.videoDetails)) {
+        if (
+          !title &&
+          typeof player.videoDetails.title === 'string' &&
+          player.videoDetails.title.trim()
+        )
+          title = player.videoDetails.title.trim();
+        if (
+          !channel &&
+          typeof player.videoDetails.author === 'string' &&
+          player.videoDetails.author.trim()
+        )
+          channel = player.videoDetails.author.trim();
+      }
+      if (
+        is_record(player.microformat) &&
+        is_record(player.microformat.playerMicroformatRenderer) &&
+        typeof player.microformat.playerMicroformatRenderer.publishDate === 'string'
+      ) {
+        published = player.microformat.playerMicroformatRenderer.publishDate.trim() || null;
+      }
+      const playability = is_record(player.playabilityStatus) ? player.playabilityStatus : null;
+      if (!title && playability && playability.status === 'LOGIN_REQUIRED') {
+        return { status: 'fetch_failed', url: raw_url, reason: 'login wall' };
+      }
+      const tracks =
+        is_record(player.captions) &&
+        is_record(player.captions.playerCaptionsTracklistRenderer) &&
+        Array.isArray(player.captions.playerCaptionsTracklistRenderer.captionTracks)
+          ? (player.captions.playerCaptionsTracklistRenderer.captionTracks as unknown[])
+          : [];
+      const caption_url = pick_caption_track(tracks);
+      if (caption_url) {
+        const cap = await fetch_public(caption_url, {
+          ...options,
+          accept: 'application/xml,text/xml,text/vtt,application/json,text/plain,*/*',
+        });
+        if (cap.ok && cap.status === 200) {
+          transcript = parse_caption_text(decode_text_buffer(cap.body, cap.content_type));
+        }
+      }
+    }
+  } else {
+    failure_reason ??= status_failure_reason(watch.status);
+  }
+
+  if (!title && !channel) {
+    return { status: 'fetch_failed', url: raw_url, reason: failure_reason ?? 'not found' };
+  }
+
+  const has_transcript = transcript.length > 0;
+  const notice = has_transcript ? null : 'no transcript';
+  const text = [
+    title ? `Title: ${title}` : '',
+    channel ? `Channel: ${channel}` : '',
+    '',
+    has_transcript ? `Transcript:\n${transcript}` : 'Transcript: no transcript',
+  ]
+    .join('\n')
+    .trim();
+  const raw_obj = {
+    url: canonical,
+    title,
+    channel,
+    published,
+    transcript_status: has_transcript ? 'available' : 'no transcript',
+    transcript: has_transcript ? transcript : null,
+  };
+  const raw_str = JSON.stringify(raw_obj, null, 2);
+
+  return sanitize_outcome({
+    status: 'fetched',
+    url: raw_url,
+    final_url: canonical,
+    kind: 'youtube',
+    title,
+    author: channel,
+    published,
+    site: 'YouTube',
+    notice,
+    text,
+    raw: {
+      ext: '.json',
+      bytes: Buffer.from(raw_str, 'utf8'),
+      safe: is_secret_clean(raw_str) && is_secret_clean(text),
+    },
+  });
+}
+
+async function fetch_tiktok_post(
+  raw_url: string,
+  options: LinkFetchOptions,
+): Promise<LinkFetchOutcome> {
+  const oembed_base = options.service_bases?.tiktok_oembed ?? 'https://www.tiktok.com';
+  const emb = await fetch_public(`${oembed_base}/oembed?url=${encodeURIComponent(raw_url)}`, {
+    ...options,
+    accept: 'application/json',
+  });
+  if (!emb.ok) {
+    if (emb.kind === 'blocked') return { status: 'internal_skipped', url: raw_url };
+    return { status: 'fetch_failed', url: raw_url, reason: emb.reason };
+  }
+  if (emb.status >= 400) {
+    return { status: 'fetch_failed', url: raw_url, reason: status_failure_reason(emb.status) };
+  }
+  try {
+    const raw_str = emb.body.toString('utf8');
+    const data: unknown = JSON.parse(raw_str);
+    if (!is_record(data)) return { status: 'fetch_failed', url: raw_url, reason: 'no text' };
+    const caption = typeof data.title === 'string' ? data.title.trim() : '';
+    const author_name = typeof data.author_name === 'string' ? data.author_name.trim() : '';
+    const unique_id = typeof data.author_unique_id === 'string' ? data.author_unique_id.trim() : '';
+    const author =
+      author_name && unique_id
+        ? `${author_name} (@${unique_id})`
+        : author_name || (unique_id ? `@${unique_id}` : null);
+    if (!caption && !author) return { status: 'fetch_failed', url: raw_url, reason: 'no text' };
+    const text = [author ? `Author: ${author}` : '', caption ? `Caption: ${caption}` : '']
+      .filter(Boolean)
+      .join('\n');
+    return sanitize_outcome({
+      status: 'fetched',
+      url: raw_url,
+      final_url: raw_url,
+      kind: 'tiktok',
+      title: caption || (author ? `TikTok by ${author}` : 'TikTok post'),
+      author,
+      published: null,
+      site: 'TikTok',
+      notice: null,
+      text,
+      raw: {
+        ext: '.json',
+        bytes: emb.body,
+        safe: is_secret_clean(raw_str) && is_secret_clean(text),
+      },
+    });
+  } catch {
+    return { status: 'fetch_failed', url: raw_url, reason: 'no text' };
+  }
+}
+
 /** Fetches one URL safely, returning fetched content, true failure reason, or internal skip. */
 export async function fetch_link(
   raw_url: string,
@@ -543,6 +877,20 @@ export async function fetch_link(
   const x_id = parse_x_status_id(parsed);
   if (x_id) {
     return fetch_x_post(raw_url, x_id, options);
+  }
+  const yt_id = parse_youtube_video_id(parsed);
+  if (yt_id) {
+    return fetch_youtube_video(raw_url, yt_id, options);
+  }
+  if (is_tiktok_url(parsed)) {
+    return fetch_tiktok_post(raw_url, options);
+  }
+  if (is_instagram_url(parsed)) {
+    if (options.read_with_connection) {
+      const via_connection = await options.read_with_connection(parsed).catch(() => null);
+      if (via_connection) return sanitize_outcome(via_connection);
+    }
+    return { status: 'fetch_failed', url: raw_url, reason: 'login wall' };
   }
 
   const fetched = await fetch_public(parsed.href, options);

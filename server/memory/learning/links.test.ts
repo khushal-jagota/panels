@@ -513,3 +513,150 @@ test('reads a single X post from public embed syndication with fallback to oEmbe
     reason: 'not found',
   });
 });
+
+test('reads YouTube title, channel, and public captions, or notes no transcript', async () => {
+  const { port, options } = await stand_in_server((req, res) => {
+    if (req.url?.startsWith('/oembed')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          title: 'Slideshow Ad Hook Breakdown',
+          author_name: 'Studio North',
+        }),
+      );
+      return;
+    }
+    if (req.url?.startsWith('/watch?v=abc12345678')) {
+      const player = {
+        videoDetails: { title: 'Slideshow Ad Hook Breakdown', author: 'Studio North' },
+        microformat: { playerMicroformatRenderer: { publishDate: '2026-11-18' } },
+        captions: {
+          playerCaptionsTracklistRenderer: {
+            captionTracks: [
+              {
+                baseUrl: `http://captions.example.test:${port}/timedtext?lang=en`,
+                languageCode: 'en',
+              },
+            ],
+          },
+        },
+      };
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        `<html><script>var ytInitialPlayerResponse = ${JSON.stringify(player)};</script></html>`,
+      );
+      return;
+    }
+    if (req.url?.startsWith('/timedtext')) {
+      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
+      res.end(
+        '<?xml version="1.0" encoding="utf-8"?><transcript><text start="0" dur="3">Hook viewers in three seconds.</text><text start="3" dur="4">Don&amp;#39;t crowd slide one.</text></transcript>',
+      );
+      return;
+    }
+    if (req.url?.startsWith('/watch?v=nocap123456')) {
+      const player = {
+        videoDetails: { title: 'Silent Ad Reel', author: 'Studio North' },
+      };
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        `<html><script>var ytInitialPlayerResponse = ${JSON.stringify(player)};</script></html>`,
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  const yt_opts: LinkFetchOptions = {
+    ...options,
+    service_bases: {
+      youtube_oembed: `http://yt.example.test:${port}`,
+      youtube_watch: `http://yt.example.test:${port}`,
+    },
+  };
+
+  const with_caps = await fetch_link('https://youtu.be/abc12345678', yt_opts);
+  expect(with_caps).toMatchObject({
+    status: 'fetched',
+    kind: 'youtube',
+    title: 'Slideshow Ad Hook Breakdown',
+    author: 'Studio North',
+    published: '2026-11-18',
+    site: 'YouTube',
+    notice: null,
+  });
+  if (with_caps.status === 'fetched') {
+    expect(with_caps.text).toContain('Hook viewers in three seconds.');
+    expect(with_caps.text).toContain("Don't crowd slide one.");
+    expect(with_caps.raw?.ext).toBe('.json');
+    expect(with_caps.raw?.safe).toBe(true);
+  }
+
+  const no_caps = await fetch_link('https://www.youtube.com/watch?v=nocap123456', yt_opts);
+  expect(no_caps).toMatchObject({
+    status: 'fetched',
+    kind: 'youtube',
+    title: 'Slideshow Ad Hook Breakdown',
+    author: 'Studio North',
+    notice: 'no transcript',
+  });
+  if (no_caps.status === 'fetched') {
+    expect(no_caps.text).toContain('no transcript');
+  }
+});
+
+test('reads TikTok caption and author from public embed and marks Instagram as login wall', async () => {
+  const { port, options } = await stand_in_server((req, res) => {
+    if (req.url?.startsWith('/oembed') && req.url.includes('video%2F70001')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          title: 'Three-slide product reveal ad #marketing',
+          author_name: 'Nora Lin',
+          author_unique_id: 'noralin',
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  const tt_opts: LinkFetchOptions = {
+    ...options,
+    service_bases: {
+      tiktok_oembed: `http://tt.example.test:${port}`,
+    },
+  };
+
+  const tiktok = await fetch_link('https://www.tiktok.com/@noralin/video/70001', tt_opts);
+  expect(tiktok).toMatchObject({
+    status: 'fetched',
+    kind: 'tiktok',
+    title: 'Three-slide product reveal ad #marketing',
+    author: 'Nora Lin (@noralin)',
+    site: 'TikTok',
+    notice: null,
+  });
+  if (tiktok.status === 'fetched') {
+    expect(tiktok.text).toContain('Author: Nora Lin (@noralin)');
+    expect(tiktok.text).toContain('Caption: Three-slide product reveal ad #marketing');
+    expect(tiktok.raw?.ext).toBe('.json');
+    expect(tiktok.raw?.safe).toBe(true);
+  }
+
+  const missing_tt = await fetch_link('https://www.tiktok.com/@noralin/video/99999', tt_opts);
+  expect(missing_tt).toEqual({
+    status: 'fetch_failed',
+    url: 'https://www.tiktok.com/@noralin/video/99999',
+    reason: 'not found',
+  });
+
+  const ig = await fetch_link('https://www.instagram.com/reel/Cx123456789/', tt_opts);
+  expect(ig).toEqual({
+    status: 'fetch_failed',
+    url: 'https://www.instagram.com/reel/Cx123456789/',
+    reason: 'login wall',
+  });
+});
