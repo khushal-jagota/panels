@@ -5,6 +5,7 @@ import { pageCover } from "../pageSwipe/pagePlace.svelte";
 import { FADE_MS } from "../phone/config";
 import type { Moved } from "../phone/drag";
 import { lessMotion } from "../phone/sidebar";
+import { blockScroll } from "../pageKit/blockScroll.svelte";
 import { createArrival, keptPages } from "./arrival";
 import type { PhoneMove, PhonePlace } from "./phoneHistory";
 
@@ -131,7 +132,7 @@ export function createPhonePages({ frame, page, layer, isPushed, copyStands }: {
       if (from.layer === "file" && to.layer !== "conversation" || to.layer === "file" && from.layer !== "conversation"
         || !same && from.hash.split("?")[0] === to.hash.split("?")[0]) return;
 
-      const target = returns ? kept.get(to.hash, to.n) : same || to.layer ? null : kept.get(to.hash);
+      const target = returns ? kept.get(to.hash, to.n) : same || to.layer || blockScroll.request ? null : kept.get(to.hash);
       if (kind === "out") {
         const copy = returns ? target?.copy : null;
         if (left && slides) pop(left, copy ?? ground(), 0);

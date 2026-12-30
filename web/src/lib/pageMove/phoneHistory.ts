@@ -64,10 +64,11 @@ export function createPhoneHistory(view: View, changed: (move: PhoneMove) => voi
 
   function stepBack(): void {
     if (step) clearTimeout(step.timer);
-    step = { timer: setTimeout(() => {
+    const pending = { timer: setTimeout(() => {
       look();
-      if (step) { goesOut = false; dropped(); stepped(); }
+      if (step === pending) { goesOut = false; dropped(); stepped(); }
     }, STEP_LOST_MS) };
+    step = pending;
     history.back();
   }
 
