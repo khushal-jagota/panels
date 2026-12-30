@@ -451,6 +451,7 @@ export type LeaseRequest = {
   mac_sources?: boolean;
   mac_wall_clock_ms: number;
   manager_workspace_handoff?: boolean;
+  messages?: boolean;
   oldest_item_age_ms: number | null;
   prepare_steer_files?: boolean;
   process_id: number;
@@ -501,6 +502,7 @@ export type MacSourcesRequest = {
   contacts: boolean;
   imessage: boolean;
   key_sha256: string;
+  messages?: boolean;
   show: ('imessage' | 'contacts') | null;
 };
 export type MacSourcesResult = { error: string | null };

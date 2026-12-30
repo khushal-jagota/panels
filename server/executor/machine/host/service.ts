@@ -1,3 +1,4 @@
+import { messages_app, serve_messages } from '../../imessage/machine.ts';
 import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
@@ -125,6 +126,7 @@ export class MachineHostService {
   readonly github_door: GitHubAtMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
+  readonly messages = messages_app();
   readonly mac_sources: MacHelper | null;
   readonly lease: MachineLeaseLoop;
   private readonly stay_awake: StayAwake;
@@ -368,7 +370,23 @@ export class MachineHostService {
       journal,
       catalog: this.catalog,
       previews: this.previews,
-      mac_sources: this.mac_sources ?? undefined,
+      mac_sources: {
+        answer: async (request) => {
+          if (request.messages) {
+            if (!this.messages || !request.channel)
+              return { error: 'Update Regular Staff on the Mac.' };
+            serve_messages(
+              await this.client.channel(request.channel),
+              this.messages,
+              this.one_shot_children,
+            );
+            return { error: null };
+          }
+          return (
+            this.mac_sources?.answer(request) ?? { error: 'Memory is unavailable on this Mac.' }
+          );
+        },
+      },
       incarnation: identity.executor_incarnation,
       on_failure,
     });
@@ -532,6 +550,7 @@ export class MachineHostService {
       replaced: () => this.request_exit(1),
       staff_command: bindings.staff_command,
       mac_sources: this.mac_sources !== null,
+      messages: this.messages !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||
         usual_server_roots(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()).some(

@@ -15,6 +15,7 @@ import { connection_paths, Vault } from './vault.ts';
 export function create_connections(
   runtime: RequestCardRuntime & {
     config: Config;
+    macs?: ConnectionRuntime['macs'];
     child_processes: OwnedChildProcesses;
     saved_keys: SavedKeys;
   },

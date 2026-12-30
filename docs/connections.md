@@ -257,3 +257,15 @@ The home requests full sync at link time. WhatsApp decides which messages and fi
 The normal Connections rules apply to tools, scripts and Dangerous mode. If the action asks, Review shows the account, recipient, exact words, any quoted message and the attachment. Each attempt uses a single permit. If WhatsApp does not confirm the send, check the chat before sending again. The home never retries the message.
 
 The shared tools, history and draft checks live in `server/connections/messages`. Only `whatsapp.ts` speaks to Baileys. The home uses its existing vault and SQLite library.
+
+## iMessage
+
+Choose a joined Mac in Connections. Keep it awake with Messages open and signed in. Regular Staff Messages Helper needs Full Disk Access for local history and files, Contacts for names and Automation for Messages. Each check runs on the selected Mac. [Memory](memory.md#imessage-and-apple-contacts) uses a separate reader with separate access. Disconnecting either leaves the other one alone. The person can remove the app’s permissions in Privacy & Security.
+
+Agents use the same permission choices and Review card as WhatsApp. Each call reads a page from the Mac. The home keeps no separate history. What an agent reads can stay in its conversation.
+
+- Use `list_chats` to find people and groups with unread counts. Use `read_chat` and `search_messages` with the next offset for older pages. Only the local copy is available. Use `open_media` with a chat, a message and an optional attachment number.
+- Use `write_answer` for text or one uploaded file. Include context in the text because Messages cannot quote a specific message this way. For a new address, start the chat in Messages first.
+- The current service of the chat decides how the answer goes out. Review shows iMessage, SMS or RCS. The Mac checks the account, service and recipients again before sending. If the Mac goes away, there is no queue. If the result is unknown, check Messages before trying again. An accepted send can arrive later.
+
+The provider in `server/connections/imessage` uses the ordinary Connections permissions, including script choices and Dangerous mode. The [machine link](executor.md) and signed helper live in `server/executor/imessage`. The app uses AppleScript without controlling the window. It runs once per request and installs no login item.

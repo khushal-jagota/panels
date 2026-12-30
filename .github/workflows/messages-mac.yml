@@ -1,0 +1,25 @@
+name: Messages helper on a clean Mac
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - server/executor/imessage/**
+      - server/executor/machine/packaging/launcher_main.ts
+      - .github/workflows/messages-mac.yml
+permissions:
+  contents: read
+jobs:
+  messages:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+          architecture: arm64
+      - run: npm ci --prefix server --omit=dev
+      - name: Verify the two app identities and check access without asking
+        run: node server/executor/imessage/testing/proof.ts

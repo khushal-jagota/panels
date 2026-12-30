@@ -176,7 +176,10 @@ function own_words({
   if (personal_reply(card))
     return {
       title: 'Send this message in ' + card.service_name + '?',
-      line: 'Check the recipient and the message.',
+      line:
+        card.service === 'imessage'
+          ? 'Goes out as ' + JSON.parse(card.input).route + '.'
+          : 'Check the recipient and the message.',
       detail: card.failure,
       settled:
         state === 'pending'

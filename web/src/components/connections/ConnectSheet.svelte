@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { PERSONAL_WHATSAPP } from "../../../../server/shared/message_replies";
+  import MessagesSetup from "./MessagesSetup.svelte";
+  import { IMESSAGE, PERSONAL_WHATSAPP } from "../../../../server/shared/message_replies";
   import { renderSVG } from "uqr";
   import { onDestroy, tick } from "svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -18,6 +19,7 @@
   /* The one sheet that connects a service, or signs one account in again. It opens on CONNECT_EVENT. */
   const POLL_MS = 1500;
   const DOES: Record<string, string> = {
+    imessage: "Read and answer chats from your Mac.",
     whatsapp_personal: "Link your own account to read chats and send messages.",
     gmail: "Read, write and send email", googlecontacts: "Read and change contacts", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
     slack: "Read and send messages", github: "Read and change your code", posthog: "Read product numbers", resend: "Send email", stripe: "Read payments and customers",
@@ -92,6 +94,7 @@
     const { service, account } = request!;
     unread = false;
     error = null;
+    if (service === IMESSAGE) { phase = "form"; return; }
     if (service === null || service.startsWith("mcp:")) {
       ways = [service === null ? "address" : "sign_in", "key"];
       way = account && account.auth_type !== "oauth2" ? "key" : ways[0]!;
@@ -259,6 +262,8 @@
       {#if phase === "done"}
         {#if connectedAccount && request.connected}{@render request.connected(connectedAccount)}{/if}
         <Button variant="primary" class="wide" onclick={close}>Done</Button>
+      {:else if request.service === IMESSAGE}
+        {#key request}<MessagesSetup account={request.account?.account_id} {finish} />{/key}
       {:else if phase === "reading"}
         <RowSkeletons rows={1} label="Loading…" />
       {:else if unread}

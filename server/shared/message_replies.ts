@@ -1,8 +1,9 @@
+export const IMESSAGE = 'imessage';
 export const PERSONAL_WHATSAPP = 'whatsapp_personal';
 export const WRITE_ANSWER = 'write_answer';
 
 export function message_service(service: string): boolean {
-  return service === PERSONAL_WHATSAPP;
+  return service === PERSONAL_WHATSAPP || service === IMESSAGE;
 }
 export function personal_reply(card: {
   type: string;

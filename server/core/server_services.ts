@@ -51,6 +51,7 @@ import { CLOUD_ACCOUNT } from '../cloud/data.ts';
 import { fly_accounts } from '../fly/accounts.ts';
 import { fly_program } from '../fly/compose.ts';
 import { CheckWaits } from '../github/check_waits/index.ts';
+import { joined_macs } from '../executor/imessage/home.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
@@ -409,6 +410,7 @@ export class ServerServices {
         ? create_connections(
             {
               ...{ database, core, config, child_processes },
+              macs: joined_macs(database, () => this.executor.value),
               saved_keys: context.saved_keys,
               writes: conversationWrites,
               now: () => clock.nowUnix(),
