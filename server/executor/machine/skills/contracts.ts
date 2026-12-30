@@ -10,9 +10,17 @@ export interface SkillInstallation {
   skill_form: SkillForm;
   owner_kind: keyof typeof ROLE_SKILL_NAMES;
 }
-export type SkillRequest = { id: number; install: SkillInstallation } | { stop: true };
+export type PersonalUpdate = {
+  root: string;
+  homes: import('./legacy_server_links.ts').AccountSkillHome[];
+  copies: import('./transfer.ts').PersonalCopy[];
+};
+export type SkillRequest =
+  | { id: number; install: SkillInstallation }
+  | { id: number; update: PersonalUpdate }
+  | { stop: true };
 export type SkillReply =
-  | { id: number; generation: string }
+  | { id: number; generation: string; issues: string[] }
   | { id: number; error: { name: string; message: string; code?: string }; fatal?: boolean }
   | { cleanup_error: { name: string; message: string } };
 export const SKILL_LOCK_RETRY_MS = 50;

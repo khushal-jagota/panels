@@ -305,6 +305,7 @@
       waitingFor: askWaitingFor(reader?.status),
       waitingOnPage,
       workerSetup: workerSetup !== null && cloudLine === null,
+      waitingForSkills: workerSetup?.step === "waiting_for_skills",
       firstCopy: workerSetup?.first_copy === true,
       runningCommand,
       elapsed: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
