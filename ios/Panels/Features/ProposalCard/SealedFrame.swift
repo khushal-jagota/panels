@@ -254,6 +254,9 @@ import WebKit
         content.addUserScript(WKUserScript(source: SealedPage.noDirectConnections, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         content.addUserScript(WKUserScript(source: SealedPage.relay(home: home), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
         content.addUserScript(WKUserScript(source: SealedPage.touches, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
+        if onAnswers != nil {
+            content.addUserScript(WKUserScript(source: SealedPage.formWarning, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
+        }
         #if os(iOS)
         hasPictures = isPart && films.contains { $0.contains("/page-pictures/") }
         if hasPictures {

@@ -346,6 +346,36 @@ struct SealedPage: Sendable {
     for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) delete globalThis[name];
     """
 
+    /// WebKit can focus a field above the visible part of the card. Show its first
+    /// validation message beside the button the person can still see.
+    static let formWarning = """
+    (() => {
+      if (window === top || parent !== top) return;
+      let button, warning;
+      const clear = () => { warning?.remove(); warning = null; };
+      addEventListener("input", clear, true);
+      addEventListener("click", event => {
+        if (!event.isTrusted) return;
+        const target = event.target.closest("button,input");
+        if (target?.type !== "submit" || !target.form?.matches("form[data-answers]")) return;
+        clear();
+        button = target;
+        setTimeout(() => { button = null; });
+      }, true);
+      addEventListener("invalid", event => {
+        const field = event.target;
+        if (!event.isTrusted || !button || field.form !== button.form) return;
+        event.preventDefault();
+        if (warning) return;
+        warning = document.createElement("span");
+        warning.setAttribute("role", "alert");
+        warning.style.cssText = "display:block;margin-bottom:8px;color:var(--bad,currentColor)";
+        warning.textContent = (field.name ? field.name + " · " : "") + field.validationMessage;
+        button.before(warning);
+      }, true);
+    })();
+    """
+
     /// A frame inside another one asks the frame around it too. While the card cuts a page, the page
     /// does not scroll in its place, so a drag on it scrolls the card.
     static let touches = """

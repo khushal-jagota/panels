@@ -35,7 +35,8 @@ struct AnswersTile: View {
             VStack(alignment: .leading, spacing: 0) {
                 if answers.count == 1, let answer = answers.first {
                     Text(answer.name).foregroundStyle(RegularStaffTheme.Web.tertiary).font(.system(size: side * 0.16))
-                    Text(PageAnswers.oneLine(answer.words)).font(.system(size: side * 0.19)).lineLimit(2)
+                    Text(PageAnswers.oneLine(answer.words)).font(.system(size: side * 0.19))
+                        .lineLimit(answer.words.contains(" ") ? 2 : 1).minimumScaleFactor(0.75)
                 } else {
                     let lines = answers.prefix(answers.count > 5 ? 4 : 5)
                     ForEach(lines.indices, id: \.self) { index in
@@ -115,6 +116,7 @@ private struct AnswersView: View {
                     }
                     let name = Text(answer.name).foregroundStyle(RegularStaffTheme.Web.tertiary)
                     let words = Text(answer.words).fontWeight(.medium)
+                        .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     if typeSize.isAccessibilitySize {
                         VStack(alignment: .leading, spacing: 4) { name; words }
                     } else {
@@ -125,7 +127,7 @@ private struct AnswersView: View {
                     }
                 }
             }
-            .font(.subheadline)
+            .font(.subheadline).lineLimit(nil)
         }
         .foregroundStyle(RegularStaffTheme.Web.strong)
     }
