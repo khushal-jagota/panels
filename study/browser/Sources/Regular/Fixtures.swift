@@ -1,0 +1,94 @@
+import SwiftUI
+import Foundation
+
+@Observable
+final class AppStore {
+    enum Status { case opening, reopening, current }
+    struct Update {
+        var appSha = ""
+        var settingsDetail: String?
+        var state = "up_to_date"
+        var settingsNeedsAttention = false
+    }
+    struct Memory { let isShown = false }
+    let memory = Memory()
+    let viewState = Status.current
+    let updateStatus: Update? = nil
+    var baseURL = URL(string: "https://demo.example.org")!
+    enum Change { case kept(Problem), changed }
+    struct Problem { func text(for url: URL) -> String { "Invalid server" } }
+    func changeHome(to home: URL) async -> Change {
+        baseURL = home
+        return .changed
+    }
+    let resources = Resources()
+    @MainActor private lazy var editors = WorkerTypeEditors()
+    @MainActor func workerTypeEditor(_ name: String) -> WorkerTypeEditor {
+        editors.editor(name) { .init(read: { SettingsResources.workerType(name) }, save: { record,_ in record }) }
+    }
+    func backendLabel(_ backend: String) -> String { backend }
+    func modelCatalog(machineID: String?) -> ResourceHandle<TicketBackendCatalog> { .init(value: .init()) }
+    func modelWords(_ words: SettingsModelWords, in catalog: TicketBackendCatalog?) -> SettingsModelWords { words }
+}
+enum Haptics { case success, error, tap, snap, selection
+    static func play(_ value: Self) {}
+}
+enum HomeCheck { static func name(_ url: URL) -> String { url.absoluteString } }
+enum SettingsServerAddress {
+    static func typed(_ text: String) -> URL? {
+        var address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !address.contains("://") { address = "https://" + address }
+        guard address.hasPrefix("https://") else { return nil }
+        if address.last == "/" { address.removeLast() }
+        let host = address.dropFirst(8)
+        guard !host.isEmpty, !host.contains(where: { $0.isWhitespace || "/@?#".contains($0) }) else { return nil }
+        return URL(string: address)
+    }
+}
+enum ServerActionFailure {
+    static func unsaved(_ text: String, mark: String = " • ") -> String { "Not saved" + mark + text }
+}
+struct SettingsModelWords {
+    let model: String
+    let effort: String?
+    var account: String? = nil
+    var text: String { [model, effort, account].compactMap { $0 }.joined(separator: " ") }
+    static func matches(_ search: String, in values: [String]) -> Bool {
+        let text = values.joined(separator: " ").lowercased()
+        return search.lowercased().split(whereSeparator: { $0.isWhitespace }).allSatisfy { text.contains($0) }
+    }
+}
+enum InlineMarkdown { static func label(_ name: String) -> String { name } }
+enum TaskTypeName { static func shown(_ name: String) -> String { name } }
+struct ResourceHandle<T> {
+    let value: T?
+    var error: String? { nil }
+    func refreshNow() async {}
+}
+struct Resources { func handle<T>(_ data: T) -> ResourceHandle<T> { .init(value: data) } }
+struct TicketBackendCatalog { let backends: [TicketBackend] = [] }
+struct SettingsWorkers { let workers = SettingsWorker.samples }
+struct SettingsWorkerTypes { let workerTypes = SettingsWorker.samples }
+enum SettingsResources {
+    static let workers = SettingsWorkers()
+    static let workerTypes = SettingsWorkerTypes()
+}
+extension SettingsWorker { var launchDefaults: SettingsModelWords { words } }
+struct SettingsWorker: Identifiable {
+    let label: String
+    let stages: [String]
+    let words: SettingsModelWords
+    var workerType: String { label }
+    var id: String { label }
+
+    static let samples = [
+        SettingsWorker(label: "Writing", stages: ["Brief", "Draft", "Publish"], words: SettingsModelWords(model: "Ember", effort: "high")),
+        SettingsWorker(label: "Research", stages: ["Brief", "Findings"], words: SettingsModelWords(model: "Cedar", effort: nil)),
+        SettingsWorker(label: "Design", stages: ["Brief", "Sketch", "Test", "Deliver"], words: SettingsModelWords(model: "Birch", effort: nil))
+    ]
+}
+enum MemoryWords { static let name = "Memory" }
+enum RegularStaffAppearance: String, CaseIterable {
+    case system, light, dark
+    static let key = "panels.appearance"
+}

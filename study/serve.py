@@ -1,0 +1,29 @@
+"""Loopback only. No directory listing, build logs, or repository paths."""
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from pathlib import Path
+import mimetypes, shutil, urllib.parse
+base = Path(__file__).resolve().parents[2]/"build-cache/browser"
+root = base/"build/browser/Regular"
+assets = Path(__file__).resolve().parent/"assets"
+web = assets.parents[1]/".study-tools/swiftuiweb"
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        name=urllib.parse.urlsplit(self.path).path.removeprefix('/') or 'index.html'
+        if '/' in name or name.startswith('.'): return self.send_error(404)
+        path=root/name
+        if name in ['preview.js','preview.css','lake.svg']: path=assets/name
+        elif name in ['LICENSE','THIRD_PARTY_NOTICES.md']: path=web/name
+        elif name=='status.json': path=base/name
+        elif path.suffix not in ['.js','.css','.wasm','.html']: return self.send_error(404)
+        if not path.is_file() or path.is_symlink(): return self.send_error(404)
+        self.send_response(200)
+        self.send_header('Content-Type',mimetypes.guess_type(name)[0] or 'text/plain; charset=utf-8')
+        self.send_header('Cache-Control','no-store')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('Content-Security-Policy',"connect-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; form-action 'none'; base-uri 'none'")
+        self.end_headers()
+        if name=='index.html':
+            self.wfile.write(path.read_bytes().replace(b'</head>', b'<link rel="stylesheet" href="preview.css"><script defer src="preview.js"></script></head>'))
+        else:
+            with path.open('rb') as f: shutil.copyfileobj(f,self.wfile)
+ThreadingHTTPServer(('127.0.0.1',48474),Handler).serve_forever()

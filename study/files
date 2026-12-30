@@ -1,0 +1,12 @@
+More/SettingsPlaces.swift
+More/Settings/SettingsRows.swift
+More/Settings/SettingsView.swift
+More/Settings/AppearanceSettingsView.swift
+More/Settings/WorkerTypesView.swift
+Pages/Models/PageContracts.swift
+More/WorkerTypes/WorkerTypeView.swift
+More/WorkerTypes/WorkerTypeStageRows.swift
+More/WorkerTypes/WorkerTypeRecord.swift
+More/WorkerTypes/WorkerTypeEditor.swift
+More/WorkerTypes/WorkerTypeStageView.swift
+Conversation/Views/ConversationModelSheet.swift

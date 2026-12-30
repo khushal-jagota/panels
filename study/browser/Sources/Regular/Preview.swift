@@ -1,0 +1,45 @@
+import SwiftUI
+import SwiftUIWebBrowser
+
+@main
+struct RegularPreview: BrowserApp {
+    @State private var store = AppStore()
+    @State private var routes = Routes()
+    var body: some Scene {
+        WindowGroup {
+            NavigationStack(path: $routes.path) {
+                List {
+                    NavigationLink("Settings", value: AppRoute.settings)
+                    NavigationLink("Review", value: AppRoute.review)
+                    NavigationLink("Task types", value: AppRoute.settingsPage(.workerTypes))
+                }.navigationTitle("Regular Staff")
+                    .navigationDestination(for: AppRoute.self) { route in
+                        switch route {
+                        case .settings: SettingsView()
+                        case .settingsPage(.appearance): AppearanceSettingsView()
+                        case .settingsPage(.workerTypes): WorkerTypesView()
+                        case .settingsPage(.workerType(let name)): WorkerTypeView(workerType: name)
+                        case .settingsPage(.workerTypeStage(let name, let id)): WorkerTypeStageView(workerType: name, stageID: id)
+                        default: Unsupported(String(describing: route))
+                        }
+                    }
+            }.environment(store).environment(\.openRoute, { route in routes.path.append(route) })
+        }
+    }
+}
+
+struct Unsupported: View {
+    let name: String
+    init(_ name: String) { self.name = name }
+    var body: some View {
+        Text("⚠ Unsupported in preview • " + name).foregroundStyle(Color.red).padding()
+    }
+}
+enum SettingsPage: Hashable {
+    case appearance, notifications, staff, workerTypes, archived, schedules, machines, backends, connections, memory
+    case workerType(String), workerTypeStage(type: String, stage: String?), skill(String)
+}
+enum AppRoute: Hashable {
+    case review, usage, vps, settings, updates, devices, settingsPage(SettingsPage)
+}
+@Observable final class Routes { var path: [AppRoute] = [] }

@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+out=${PHONE_BUILD:-$root/../build-cache/browser}
+framework="$root/.study-tools/swiftuiweb"
+export SWIFTUIWEB_PACKAGE_ROOT="$out/consumer"
+export SWIFTUIWEB_BUILD_ROOT="$out/build"
+export SWIFTUIWEB_DEV_CACHE="$out/dev"
+export SWIFTUIWEB_MODULE_ALIASES=1
+export SWIFTUIWEB_PRODUCT=Regular SWIFTUIWEB_DEV_PROFILE=fast CONFIGURATION=debug BUILD_ONLY=1
+export SWIFTUIWEB_SWIFT="$(command -v swift)"
+export SWIFTUIWEB_EXTRA_BUILD_FLAGS="-j 2 --swift-sdks-path $CACHE/sdks"
+export SWIFTUIWEB_LOWERING_TOOL="$root/study/lower.py"
+export SWIFTUIWEB_TOOLCHAIN_RESOLVED=1 WASM_SDK=swift-6.4.3-RELEASE_wasm
+export SWIFTUIWEB_SKIP_TOOLCHAIN_REPORT=1
+mkdir -p "$SWIFTUIWEB_PACKAGE_ROOT"
+rm -rf "$SWIFTUIWEB_PACKAGE_ROOT/Sources"
+cp -R study/browser/. "$SWIFTUIWEB_PACKAGE_ROOT/"
+cp ios/LiveActivity/*.swift "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
+cd ios/Panels/Features
+for src in $(cat "$root/study/files"); do
+    cp "$src" "$SWIFTUIWEB_PACKAGE_ROOT/Sources/Regular/"
+done
+cd "$root"
+if [[ ${1:-} == quick* ]]; then exec bash study/quick.sh "$out" "$1"; fi
+exec bash "$framework/Tools/run-browser-embedded.sh" Regular

@@ -1,0 +1,2 @@
+#feedback {position:fixed;inset:auto 10px 15px;z-index:50000;background:#2e2a26;color:white;border-radius:12px;padding:12px;white-space:pre-wrap}
+[data-a11y-hint^="Copy • "] * {user-select:text;-webkit-user-select:text}
