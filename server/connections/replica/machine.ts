@@ -2,6 +2,7 @@
  * The connections of a machine while its home is away. It decides with the same rule and acts with
  * the same part as the home. What only the home can do gets one answer: it waits for the home.
  */
+import { ToolSearch } from '../search/index.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
@@ -132,6 +133,7 @@ export class MachineConnections {
   list(): ConnectionAccount[] {
     return this.copy().accounts.map(shown);
   }
+  readonly discovery = new ToolSearch();
   async tools(
     named: string,
     only: string | null = null,
@@ -302,6 +304,7 @@ export class MachineConnections {
   async stop(): Promise<void> {
     clearInterval(this.looks_at_age);
     clearTimeout(this.idle);
+    await this.discovery.stop();
     await this.connector.stop();
     rmSync(this.store, { recursive: true, force: true });
   }
