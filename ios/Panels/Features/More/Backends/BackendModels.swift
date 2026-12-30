@@ -93,7 +93,7 @@ enum BackendWords {
         RegularStaffUpdateStatus.timestamp(value).map { AgeText.moment($0, now: now) } ?? value
     }
 
-    static func logins(_ machines: [(name: String, available: Bool, card: BackendCard?)], several: Bool = false) -> String? {
+    static func logins(_ machines: [(name: String, available: Bool, card: BackendCard?)], several: Bool = false, shownLogin: String? = nil) -> String? {
         guard machines.contains(where: { $0.card?.installed == true }) else { return nil }
         var groups: [(text: String, names: [String])] = []
         for machine in machines {
@@ -101,7 +101,7 @@ enum BackendWords {
             if !machine.available { text = "away" }
             else if let card = machine.card, card.installed {
                 switch card.login {
-                case .in(let account): text = account.map { "Signed in as " + $0 } ?? "Signed in"
+                case .in(let account): text = account == shownLogin ? "Signed in" : account.map { "Signed in as " + $0 } ?? "Signed in"
                 case .out: text = "Signed out"
                 case .unconfirmed: text = "Sign-in not confirmed"
                 case .unknown: continue
