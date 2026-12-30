@@ -782,7 +782,7 @@ test('a filing retries only unfinished points and checks every quotation', async
       return (
         JSON.stringify({
           things: [
-            { thing: 1, did: 'left out', reason: 'duplicate', pages: [slug] },
+            { thing: 1, did: 'left out', reason: 'duplicate', pages: [slug, 'taste/missing'] },
             { thing: 2, did: 'waiting' },
           ],
         }) + '\nDONE'
@@ -791,7 +791,12 @@ test('a filing retries only unfinished points and checks every quotation', async
     return (
       JSON.stringify({
         things: [
-          { thing: 1, did: 'left out', reason: 'duplicate', pages: [slug] },
+          {
+            thing: 1,
+            did: 'left out',
+            reason: 'duplicate',
+            pages: ['taste/undated', 'taste/invalid-day'],
+          },
           { thing: 2, did: 'left out', reason: 'duplicate', pages: [slug] },
         ],
       }) + '\nDONE'
@@ -811,6 +816,17 @@ test('a filing retries only unfinished points and checks every quotation', async
   const queued = () => new LearningQueue(partial.database).pending(pendingNote).points!;
   expect(queued()[0]).toContain('Their words: "Keep red."');
   expect(queued()[0]).not.toContain('Use blue.');
+  for (const [page, date] of [
+    ['taste/undated', 'unknown'],
+    ['taste/invalid-day', '2026-02-30'],
+  ] as const)
+    partial.pages.set(
+      page,
+      lesson(
+        'Palette.',
+        remark(pendingNote, 'Keep red.').replace('2026-03-02', date).replace(', 2026-03-02]', ']'),
+      ),
+    );
   await partial.work_after(60);
   expect(queued()).toHaveLength(1);
   for (const wait of [600, 3600, 14400]) await partial.work_after(wait);
@@ -941,8 +957,15 @@ test('a filing retries only unfinished points and checks every quotation', async
   expect(state(id)).toEqual({ state: 'done', attempts: 0 });
   await close();
   const prior = lesson('Keep this summary.');
+  let duplicate = false;
   const held = learning_with(async ({ use, text }) => {
     if (!use) return { things: [point('Keep blue.')] };
+    if (duplicate)
+      return (
+        JSON.stringify({
+          things: [{ thing: 1, did: 'left out', reason: 'duplicate', pages: [slug] }],
+        }) + '\nDONE'
+      );
     const note = NOTE_LINK.exec(text)![0];
     const content = lesson('New summary.', remark(note, 'Keep blue.'));
     await use('put_page', { slug, expected_revision: 'r', content });
@@ -961,6 +984,19 @@ test('a filing retries only unfinished points and checks every quotation', async
   expect(held.not_used()).toMatchObject([
     { title: slug, text: expect.stringContaining('summary') },
   ]);
+  duplicate = true;
+  await held.start_again();
+  for (const wait of [60, 600, 3600, 14400]) await held.work_after(wait);
+  expect(held.state(waiting)).toEqual({ state: 'set_aside', attempts: 4 });
+  expect(held.not_used()).toContainEqual(
+    expect.objectContaining({ title: slug, text: expect.stringContaining('summary') }),
+  );
+  expect(held.asked.filter((one) => one.use).at(-1)?.text).toContain(
+    'Update the summary on ' + slug,
+  );
+  duplicate = false;
+  new LearningQueue(held.database).try_again();
+  await held.work_after();
   held.heldPages.clear();
   held.origins.set(slug, 'tool_output');
   held.pages.set(slug, prior + remark('sources/notes/earlier', 'Use white.') + '\n');

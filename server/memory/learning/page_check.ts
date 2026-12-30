@@ -393,9 +393,17 @@ export function filing_tools(
     }
     unsaved.set(slug, words);
   }
+  const updated_summaries = new Set<string>();
   const filed = new Map<string, string[]>();
   const note_words = (content: string) =>
     remarks_of(content).flatMap((line) => {
+      const date = /^- \*\*(\d{4}-\d{2}-\d{2})\*\*/.exec(line)?.[1];
+      if (
+        !date ||
+        !Number.isFinite(Date.parse(date)) ||
+        new Date(date).toISOString().slice(0, 10) !== date
+      )
+        return [];
       const item = read_remark(line);
       return item?.note === note ? [item.words] : [];
     });
@@ -573,7 +581,10 @@ export function filing_tools(
     const saved = await pages.current(slug);
     if (!saved || !lines.every((line) => remarks_of(saved.content).includes(line)))
       return fail('Read the page again. A remark is missing.');
-    held.delete(slug);
+    if (one_line(above_timeline(saved.content)) !== one_line(above_timeline(old?.content ?? ''))) {
+      updated_summaries.add(slug);
+      held.delete(slug);
+    }
     refused.delete(slug);
     record(slug, saved.content);
     return reply({ slug, revision: saved.revision });
@@ -586,7 +597,7 @@ export function filing_tools(
   const failed = (words: string[]) =>
     unidentified.size > 0 ||
     [...unsaved.values()].some((quotes) => words.some((quote) => quotes.has(quote)));
-  return { command, failed, saved_words, held, held_for };
+  return { command, failed, saved_words, held, held_for, updated_summaries };
 }
 
 export interface PageCheckOptions {
