@@ -134,6 +134,10 @@ export class GBrain {
         throw new Error('GBrain could not prepare ' + slug);
     }
   }
+  /** Stores a fetched raw source next to its page in GBrain's managed local file store. */
+  async store_file(path: string, slug: string): Promise<void> {
+    await this.must(['files', 'upload', path, '--page', slug, '--source', 'default']);
+  }
   /** GBrain asks the model one short question, on the same way as in its own work. */
   async gets_answer(model: AgentModel): Promise<boolean> {
     const asked = ['providers', 'test', '--touchpoint', 'chat', '--model', model_name(model)];

@@ -231,8 +231,14 @@ export class LearningQueue {
       );
     });
   }
-  remove_note(note: string): void {
-    this.#database.write((tx) => tx.run('DELETE FROM learning_notes WHERE note=?', [note]));
+  remove_note(note: string, now?: number): void {
+    this.#database.write((tx) => {
+      tx.run('DELETE FROM learning_notes WHERE note=?', [note]);
+      tx.run(
+        "UPDATE learning_work SET state='done',attempts=0,next_try_at=0,updated_at=coalesce(?,updated_at) WHERE note=? AND state IN ('file','set_aside')",
+        [now ?? null, note],
+      );
+    });
   }
   /** Any agent can change a page. This says which text of the page is ours. */
   keep_own_text(page: string, fingerprint: string): void {

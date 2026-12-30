@@ -54,7 +54,9 @@ const START_LIMIT_MS = 1500;
 
 export interface MemoryServiceOptions {
   readonly folder: MemoryFolder;
-  readonly brain: Omit<Brain, 'save_copy' | 'extract_links'>;
+  readonly brain: Omit<Brain, 'save_copy' | 'extract_links' | 'store_file'> & {
+    store_file?(path: string, slug: string): Promise<void>;
+  };
   readonly agents: Pick<MemoryAgents, keyof MemoryAgents>;
   readonly agent_tokens: Pick<AgentTokens, keyof AgentTokens>;
   readonly search: Pick<MemorySearch, keyof MemorySearch>;
@@ -451,6 +453,10 @@ export class MemoryService {
   }
   use_for_learning(name: string, input: unknown): Promise<MemoryCommandAnswer> {
     return this.#options.brain.use_for_learning(name, input);
+  }
+  store_file(path: string, slug: string): Promise<void> {
+    if (!this.#options.brain.store_file) throw new Error('File storage is not available');
+    return this.#options.brain.store_file(path, slug);
   }
   check_links(): Promise<readonly string[]> {
     return this.#options.brain.check_links();
