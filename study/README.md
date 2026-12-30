@@ -128,3 +128,19 @@ Run the discovery regression and the phone checks in sequence. The first check s
 bash study/limited.sh python3 -B study/tests/discovery.py
 bash study/limited.sh node study/tests/phone.cjs
 ```
+
+## Rendering checks
+
+Select a text size in the browser while a destination is open. The preview sends the change to Swift through a DOM component. The trait-aware UIKit font call follows this size. Some fixed fonts and body styles have identical CSS in SwiftUIWeb. For nonstandard sizes the browser estimates common body styles and puts a warning in the picture. Verify line breaks, fixed text, accessibility sizes and controls on Apple devices.
+
+A collection uses the navigation bar inset for its scroll range. Swift places its gradient relative to this inset. Prepared text uses browser line boxes when the text reader mounts. A content-height sheet includes space for its toolbar and the home indicator. The host checks for unsupported sheet sizes and a first row that starts above the safe inset. A style-only update can replace a shape without mounting a new view. Paint and corners follow the current Swift data even after this update.
+
+Run the following checks on a named Manager run and a named Chat run with the default data. Supply the run IDs printed in the private links.
+
+```sh
+bash study/limited.sh node study/tests/behavior.cjs MANAGER_RUN_ID
+bash study/limited.sh node study/tests/paint.cjs CHAT_RUN_ID
+bash study/limited.sh python3 -B study/tests/compare.py MANIFEST.json RESULTS.json
+```
+
+The picture check uses Pillow. Its JSON manifest is an array of objects. Each has a unique name and paths called apple, browser and optionally previous. Paths are relative to the manifest. Use the same state and size. The check compares images at 402 by 874 points. It reports mean channel error and the percentage of pixels where any channel differs by more than 24 of 255. It flags a blank image or an increase of more than one percentage point, one mean channel level or twelve levels in a 64-point square. An alert requests inspection. A small score cannot certify the text, a control or its behavior. Check element frames separately.

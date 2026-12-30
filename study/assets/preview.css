@@ -595,7 +595,6 @@ body:has(.sheet-panel[data-presentation-detent-selection=medium]) #phone-header.
 }
 #embedded-app-root .disclosure-summary>.frame-box:has(>[data-flexible-width=true]){flex:1;min-width:0}
 #embedded-app-root .disclosure-summary [data-flexible-width=true]{width:100%!important}
-#embedded-app-root .disclosure-summary .spacer{flex:1 1 auto!important}
 /* The Swift content detent excludes the navigation bar and home indicator. */
 #embedded-app-root .sheet-panel[data-presentation-detent-selection^="height("]{
  --sheet-inset:67px;--sheet-bottom:36px;
@@ -613,7 +612,7 @@ body:has(.sheet-panel[data-presentation-detent-selection^="height("]) #phone-hea
 #phone-header.sheet-open h2{white-space:nowrap;top:var(--sheet-title-y,89.67px)}
 /* Avoid a second fill over the SVG gradient. The Swift stops are already
    on its background. */
-#embedded-app-root svg.paint-gradient[data-shape-paint^="linear-gradient"]>path{display:none}
+#embedded-app-root .overlay-layer:has(.scroll-view>[data-testid=collection-content])>.backdrop-layer>.frame-box>svg.paint-gradient[data-shape-paint^="linear-gradient"]>path{display:none}
 #embedded-app-root .hstack:has(>.vstack>.disclosure-group .flex-spacer)>.flex-spacer{flex:0 0 auto!important}
 #embedded-app-root .hstack>.vstack:has(>.disclosure-group .flex-spacer){min-width:100%!important}
 #embedded-app-root .disclosure-summary .flex-spacer{flex:1 1 auto!important}
@@ -623,17 +622,14 @@ body:has(.sheet-panel[data-presentation-detent-selection^="height("]) #phone-hea
 #embedded-app-root :has(.sheet-panel[data-presentation-detents]){
  transform:none!important;translate:none!important;will-change:auto!important;filter:none!important
 }
-#embedded-app-root .sheet-panel[data-presentation-detent-selection^="height("] .sheet-content{
- background:var(--sheet-fill,var(--surface))!important
-}
 body:has(.sheet-panel[data-presentation-detent-selection^="height("]) #phone-header.sheet-open :is(button,.status){opacity:.8}
 /* Replace the approximate TextKit line count in a measured text frame with
    the wrapped lines of the actual font. The observer passes the new height to Swift. */
 #embedded-app-root .frame-box[data-frame-h][data-frame-w]:has(>.geometry-reader>span[data-layout-leaf=text][style*="user-select: text"]:only-child){
- height:auto!important;grid-template-rows:auto!important
+ display:block!important;grid-template-rows:auto!important;flex-basis:auto!important;height:auto!important;min-height:0!important;max-height:none!important
 }
 #embedded-app-root .frame-box[data-frame-h][data-frame-w]>.geometry-reader:has(>span[data-layout-leaf=text][style*="user-select: text"]:only-child){
- contain:none!important;height:auto!important;position:relative!important;display:block!important
+ contain:none!important;block-size:max-content!important;position:relative!important;display:block!important;min-height:0!important;max-height:none!important
 }
 #embedded-app-root .frame-box[data-frame-h][data-frame-w]>.geometry-reader>span[data-layout-leaf=text][style*="user-select: text"]:only-child{
  position:relative!important;display:block!important;width:100%!important;max-width:100%!important;white-space:pre-wrap!important;overflow-wrap:anywhere;line-height:var(--text-leading,1.34)!important
@@ -642,19 +638,22 @@ body:has(.sheet-panel[data-presentation-detent-selection^="height("]) #phone-hea
  flex:none!important;max-width:100%;width:max-content!important
 }
 #embedded-app-root .hstack:has(>span[data-layout-priority="1"])>span[data-truncation-mode=tail]{min-width:0!important;flex:1 1 0%!important}
-/* The fixed frame is a cached measurement. Let the browser use the real
-   line count instead of making unused space into a third line. */
-#embedded-app-root .frame-box[data-frame-h][data-frame-w]:has(>.geometry-reader>span[data-layout-leaf=text][style*="user-select: text"]:only-child),
-#embedded-app-root .frame-box[data-frame-h][data-frame-w]>.geometry-reader:has(>span[data-layout-leaf=text][style*="user-select: text"]:only-child){
- display:block!important;block-size:max-content!important;min-height:0!important;max-height:none!important
-}
 #embedded-app-root .layout-box:has(>.layout-item:only-child .geometry-reader>span[data-layout-leaf=text]:only-child),
 #embedded-app-root .layout-item:only-child:has(.geometry-reader>span[data-layout-leaf=text]:only-child){
  height:auto!important;min-height:0!important;position:relative!important
 }
-#type-warning{position:fixed;top:3px;left:8px;right:8px;z-index:110;font:12px/15px var(--phone-font);text-align:center}
-#embedded-app-root .frame-box[data-frame-h][data-frame-w]:has(>.geometry-reader>span[data-layout-leaf=text][style*="user-select: text"]:only-child),
 #embedded-app-root .overlay-layer:has(>.overlay-layer>.layout-box>.layout-item:only-child .geometry-reader>span[data-layout-leaf=text]:only-child){
  flex-basis:auto!important;height:auto!important
 }
 #embedded-app-root .hstack:has(>span[data-layout-priority="1"]):has(>span[data-truncation-mode=tail])>.flex-spacer{flex:0 0 auto!important}
+.sheet-panel[data-sheet-warning]::after,[data-inset-error]::after{
+ position:absolute;z-index:3000;left:8px;top:3px;font:600 13px/18px var(--phone-font);
+ color:#821a08;background:#fff0cd;padding:3px 6px;border-radius:6px;content:attr(data-sheet-warning)
+}
+[data-inset-error]::after{top:var(--bar);content:"⚠ First row under the bar"}
+#embedded-app-root main [data-dynamic-type-size] [data-layout-leaf=text][data-adapt-text]{
+ font-size:var(--adapt-size)!important;line-height:var(--adapt-line)!important
+}
+body #type-warning.preview-gap{position:fixed;inset:2px 8px auto;z-index:110;padding:1px 5px;text-align:center;font:600 11px/14px var(--phone-font)}
+[data-paint-warning]::after{content:attr(data-paint-warning);position:absolute;inset:auto 0 0;background:#fff0cd;color:#821a08;font:600 13px/18px var(--phone-font);z-index:25}
+#embedded-app-root .sheet-panel[data-presentation-detent-selection^="height("]{--surface:var(--sheet-fill,#fbf8f3)}

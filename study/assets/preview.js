@@ -171,10 +171,44 @@ function typography(nav){
    if(gap)el.style.setProperty('--text-trim',(-gap/2)+'px')
  }
 }
+// A Swift patch can replace the style attribute after the node mounted.
+// Restore paint and corners from the current Swift data even on a paint-only
+// update. Only write differences, so the observer settles after one pass.
+function paintValue(el,name,value){
+  if(el.style.getPropertyValue(name)!==value)el.style.setProperty(name,value)
+}
+function paintShape(item){
+  const rounded=item.querySelector('[data-background-shape][data-shape-geometry=css-radius]')
+  if(!rounded)return
+  const corner=rounded.style.borderRadius
+  if(corner)paintValue(item,'--rounded-corner',corner)
+  const shadow=item.querySelector(':scope>.backdrop-layer>.shape-layer')
+  if(shadow&&corner)paintValue(shadow,'border-radius',corner)
+  for(const shape of item.querySelectorAll('[data-shape-paint]')){
+    const value=shape.dataset.shapePaint
+    if(CSS.supports('background',value))paintValue(shape,'--shape-ink',value)
+    else shape.parentElement.dataset.paintWarning='⚠ Unsupported shape color'
+  }
+}
+function paintSheet(panel){
+  const fill=panel.querySelector('main')?.dataset.presentationBackground
+  if(fill)paintValue(panel,'--sheet-fill',fill)
+}
+new MutationObserver(records=>{
+  const items=new Set()
+  for(const {target} of records){
+    if(target.matches('.sheet-panel'))paintSheet(target)
+    if(!target.matches('.shape-layer,.layout-item'))continue
+    const item=target.closest('.layout-item')
+    if(item)items.add(item)
+  }
+  for(const item of items)paintShape(item)
+}).observe(document.body,{subtree:true,attributes:true,attributeFilter:['style','data-shape-paint','data-shape-geometry']})
 function refresh(){
   const nav=document.querySelector('#embedded-app-root>main')
   if(!nav)return
   typography(nav)
+  sizeBodyText(nav)
   // Place warnings beside the actual row, link, or control.
   for(const node of nav.querySelectorAll('.section-row,a[href*="/files/page_"]')){
     let issue=''
@@ -237,14 +271,7 @@ function refresh(){
     const widths=Array.from(range.getClientRects(),r=>r.width)
     if(widths.length>1)node.style.setProperty('--line-w',Math.ceil(Math.max(...widths))+'px')
   }
-  for(const item of nav.querySelectorAll(".layout-item:has([data-clip-path])")){
-    const rounded=item.querySelector("[data-shape-geometry=css-radius]")
-    if(!rounded)continue
-    item.style.setProperty("--rounded-corner",rounded.style.borderRadius)
-    const shape=item.querySelector(":scope>.backdrop-layer>.shape-layer")
-    if(shape)shape.style.borderRadius=rounded.style.borderRadius
-    for(const shape of item.querySelectorAll("[data-shape-paint]"))shape.style.setProperty("--shape-ink",shape.dataset.shapePaint)
-  }
+  for(const item of nav.querySelectorAll('.layout-item:has([data-clip-path])'))paintShape(item)
   const sheet=nav.querySelector('.sheet-panel main')
   const title=nav.dataset.navigationTitle||''
   const heading=header.querySelector('h1')
@@ -263,7 +290,7 @@ function refresh(){
   header.classList.toggle('sheet-open',!!sheet)
   const panel=sheet?.closest('.sheet-panel')
   if(panel?.dataset.presentationDetentSelection?.startsWith('height(')){
-    panel.style.setProperty('--sheet-fill',sheet.dataset.presentationBackground||'var(--surface)')
+    paintSheet(panel)
     header.style.setProperty('--sheet-title-y',Math.max(63,innerHeight-panel.offsetHeight-8)+26+'px')
   }else header.style.removeProperty('--sheet-title-y')
   if(sheet){
@@ -282,7 +309,7 @@ function refresh(){
     }
   }
 }
-new MutationObserver(refresh).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-navigation-title','data-presentation-detent-selection','data-navigation-depth','data-lucide-fallback']})
+new MutationObserver(refresh).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-navigation-title','data-dynamic-type-size','data-presentation-detent-selection','data-navigation-depth','data-lucide-fallback']})
 refresh()
 function displayDraft(input,payload){
   const at=payload.indexOf('\n')
@@ -888,7 +915,7 @@ function typeNotice(){
   const size=current||'large'
   let warning=''
   if(requestedType!=='large'&&requestedType!==current)warning='⚠ Text size did not reach this page'
-  else if(size!=='large')warning='⚠ Text size · Check fixed controls and wrapping on iPhone'
+  else if(size!=='large')warning='⚠ Approximate body sizes · Check wrapping on iPhone'
   let output=document.getElementById('type-warning')
   if(!warning){output?.remove();return}
   if(!output){
@@ -916,3 +943,54 @@ window.addEventListener('message',e=>{
   setTimeout(typeNotice,350)
 })
 new MutationObserver(typeNotice).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-dynamic-type-size','data-navigation-depth']})
+
+// Keep an unsupported part visible in captures. Avoid changing the size
+// Swift measures. A scrollable list can deliberately hide lower rows.
+function checkPresentation(){
+  const panel=document.querySelector('.sheet-panel')
+  if(panel){
+    const value=panel.dataset.presentationDetentSelection
+    const box=panel.getBoundingClientRect()
+    const issue=value&&!/^(large|medium|height\(\d+(?:\.\d+)?\))$/.test(value)
+        ?'⚠ Sheet size unavailable'
+        :box.height>0&&(box.y<0||box.bottom>innerHeight+1||box.bottom<innerHeight-12)
+         ?'⚠ Sheet bounds · Check on iPhone':''
+    if(issue)panel.dataset.sheetWarning=issue
+    else delete panel.dataset.sheetWarning
+  }
+  for(const list of document.querySelectorAll('.scroll-view:has(>[data-testid=collection-content])')){
+    if(list.scrollTop>1)continue
+    const row=list.querySelector('[data-testid="collection-item-0"]')
+    if(!row||!row.getBoundingClientRect().width)continue
+    const start=list.getBoundingClientRect().top+parseFloat(getComputedStyle(list).paddingTop)
+    row.toggleAttribute('data-inset-error',row.getBoundingClientRect().top<start-1)
+  }
+}
+let inspectTimer
+function checkAfterLayout(){
+  clearTimeout(inspectTimer)
+  inspectTimer=setTimeout(checkPresentation,180)
+}
+new MutationObserver(checkAfterLayout).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-presentation-detent-selection','data-navigation-depth']})
+addEventListener('resize',checkAfterLayout)
+document.addEventListener('scroll',checkAfterLayout,true)
+
+// SwiftUIWeb exports some semantic text styles as fixed pixel sizes. In the
+// body range these are indistinguishable from fixed system fonts. Mark the
+// approximation in the picture. Keep trait-scaled titles at the Swift size.
+function sizeBodyText(nav){
+ const steps={small:-2,xLarge:2,xxLarge:4,xxxLarge:6}
+ for(const el of nav.querySelectorAll('[data-dynamic-type-size] [data-layout-leaf=text]')){
+   const delta=steps[el.closest('[data-dynamic-type-size]').dataset.dynamicTypeSize]
+   const nominal=parseFloat(el.style.fontSize||el.parentElement.style.fontSize)
+   if(!delta||![11,12,13,15,16,17].includes(nominal)){
+     el.removeAttribute('data-adapt-text')
+     continue
+   }
+   const size=Math.max(11,nominal+delta)
+   const gap=Number(/\+ ([0-9.]+)px/.exec(el.style.lineHeight)?.[1]||0)
+   el.dataset.adaptText=String(size)
+   el.style.setProperty('--adapt-size',size+'px')
+   el.style.setProperty('--adapt-line',((leading[size]||Math.round(1.22*size))+gap)+'px')
+ }
+}
