@@ -415,21 +415,7 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
   });
 });
 
-test('a command that mentions staff send-message stays visible beside a sent message', () => {
-  const search = {
-    tool_call_id: 'search',
-    title: 'Bash',
-    tool_kind: 'execute',
-    detail: JSON.stringify({ command: 'grep "staff send-message" docs' }),
-  };
-  projected([events[0], ['tool_call_started', search], events[5], events[6]]).read((sql) => {
-    expect(read_page(sql, 'c', 'full').items).toContainEqual(
-      expect.objectContaining({ key: 'e2', row_kind: 'tool_call' }),
-    );
-  });
-});
-
-test.each(['panels', 'staff'])('%s send-message pairs with its record', (cli) => {
+test('both send commands pair with their records, but a quoted mention stays visible', () => {
   const bash = (id: string, command: string) =>
     [
       'tool_call_started',
@@ -463,15 +449,16 @@ test.each(['panels', 'staff'])('%s send-message pairs with its record', (cli) =>
         },
       ],
       ['tool_call_started', { tool_call_id: 'r1', title: 'Read', tool_kind: 'read', detail: null }],
-      bash('s1', `${cli} send-message --chief <<'EOF'\nHolding the PR\nEOF`),
+      bash('s1', "panels send-message --chief <<'EOF'\nHolding the PR\nEOF"),
       ['message_to_agent', sent],
       finished('s1'),
       ['message_to_agent', { ...sent, delivery_failure: 'backend_did_not_start' }],
-      bash('s2', `echo hi | ${cli} send-message --chief`),
+      bash('s2', 'echo hi | staff send-message --chief'),
       finished('s2', 'failed'),
-      bash('s3', `${cli} send-message --bogus`),
+      bash('s3', 'panels send-message --bogus'),
       finished('s3', 'failed'),
-      bash('g1', `grep -rn "${cli} send-message" docs`),
+      bash('g1', 'grep -rn -e "panels send-message" -e "staff send-message" docs'),
+      ['message_to_agent', sent],
       [
         'tool_call_started',
         { tool_call_id: 'a1', title: 'Agent', tool_kind: 'other', detail: null },
@@ -491,8 +478,8 @@ test.each(['panels', 'staff'])('%s send-message pairs with its record', (cli) =>
       { sequence: 2, work_group_key: 'work:e2' },
       { sequence: 9, work_group_key: 'work:e9' },
       { sequence: 11, work_group_key: 'work:e9' },
-      { sequence: 12, work_group_key: null },
-      { sequence: 13, work_group_key: 'work:e13' },
+      { sequence: 13, work_group_key: null },
+      { sequence: 14, work_group_key: 'work:e14' },
     ]);
     const rows = (lens: 'focus' | 'full') =>
       read_page(sql, 'c', lens).items.flatMap((item) =>
@@ -500,7 +487,7 @@ test.each(['panels', 'staff'])('%s send-message pairs with its record', (cli) =>
       );
     // Focus: the owner's message and the subagent. Messages between agents and the steps
     // stay in Full.
-    expect(rows('focus')).toEqual(['prompt', 'turn:e1', 'e12']);
+    expect(rows('focus')).toEqual(['prompt', 'turn:e1', 'e13']);
     expect(rows('full')).toContain('message_to_agent');
   });
 });
