@@ -172,14 +172,18 @@ export function remember_ticket_choice(
   now: number,
 ): void {
   const ticket = database.read((sql) =>
-    sql.get<{ id: string }>('SELECT id FROM tickets WHERE conversation_id=?', [conversation_id]),
+    sql.get<{ id: string; employee_backend: string; backend_key: string; account_id: string }>(
+      'SELECT t.id,t.employee_backend,c.backend_key,c.account_id FROM tickets t JOIN conversations c USING(conversation_id) WHERE t.conversation_id=?',
+      [conversation_id],
+    ),
   );
   if (ticket === undefined) return;
+  const changed = ticket.employee_backend !== ticket.backend_key;
   database.write((tx) =>
     apply(tx, 'last_chosen_configuration', ticket.id, {
       expected_conversation_id: conversation_id,
-      employee_backend: choice.backend_key ?? null,
-      employee_account_id: choice.account_id,
+      employee_backend: ticket.backend_key,
+      employee_account_id: changed ? ticket.account_id : choice.account_id,
       model: choice.model,
       reasoning_effort: choice.reasoning_effort,
       now: Math.trunc(now),
@@ -503,6 +507,7 @@ export async function start_ticket_conversation(
   return { conversation_id: now_in, made_here: now_in === options.conversation_id };
 }
 interface MessageOptions {
+  named_program?: RunChoice['backend_key'];
   named_account_id?: string;
   signal?: AbortSignal;
   conversation_id: string | null;
@@ -549,7 +554,13 @@ function send_options(
         ? {}
         : { record_refusal }),
     ...(changes
-      ? { selection_change: selection_change_of(options.pick ?? null, options.named_account_id) }
+      ? {
+          selection_change: selection_change_of(
+            options.pick ?? null,
+            options.named_account_id,
+            options.named_program,
+          ),
+        }
       : {}),
   };
 }

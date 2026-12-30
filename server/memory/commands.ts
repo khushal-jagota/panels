@@ -10,6 +10,8 @@
  * because a person can have taken it away.
  */
 export const MEMORY_AGENT_COMMANDS = [
+  'whoami',
+  'chronicle_day',
   'get_active_schema_pack',
   'schema_graph',
   'schema_explain_type',
@@ -73,8 +75,8 @@ export const AGENT_COMMANDS: readonly string[] = [
   ...['agent_policy', 'policy_snapshot', 'capabilities', 'ledger', 'get_action'],
   ...['ledger_entries', 'find_orphans', 'rank_entities', 'get_calibration_profile', 'takes_list'],
   ...['takes_search', 'think', 'takes_scorecard', 'takes_calibration', 'takes_resolve'],
-  ...['takes_supersede', 'whoami', 'sources_list', 'sources_status', 'sources_resolve_path'],
-  ...['request_tools', 'get_recent_salience', 'find_anomalies', 'chronicle_day'],
+  ...['takes_supersede', 'sources_list', 'sources_status', 'sources_resolve_path'],
+  ...['request_tools', 'get_recent_salience', 'find_anomalies'],
   ...['chronicle_on_this_day', 'chronicle_since', 'chronicle_last_seen', 'ontology_get'],
   ...['ontology_dimensions', 'ontology_conflicts', 'volunteer_chronicle', 'volunteer_context'],
   ...['extraction_pending', 'entity_identity_list', 'context_pack', 'delta', 'memory_recall'],

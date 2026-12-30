@@ -281,23 +281,34 @@ export interface OutsidePage {
   readonly text: string;
 }
 /** One place that the memory learns from. GBrain keeps where it stopped, under this ID. */
+export type SummaryFallback = 'access_denied' | 'unavailable';
 export interface OutsideSource {
   /** At most 32 small letters, digits and hyphens. */
   readonly id: string;
   /** GBrain reads it itself, or it gets the new pages. */
   readonly from:
     | {
+        /** The earlier Fireflies registration, for summary reads if transcripts fail. */
+        readonly summary_id?: string;
         /** The options of `gbrain sources add`. */
         readonly options: readonly string[];
         /** Only the process of this reading gets it. */
         readonly environment: Readonly<Record<string, string>>;
       }
     | { readonly pages: readonly OutsidePage[] };
+  /** False when the person turned the account off, or another person signed in, during a reading. */
+  readonly still_learns?: () => boolean;
+}
+export interface SourceArchive {
+  hidden(id: string): boolean;
+  list(): Promise<readonly { id: string; archived: boolean }[]>;
+  change(id: string, archive: boolean): Promise<void>;
 }
 export interface MemoryReading {
+  readonly archive?: SourceArchive;
   readonly time_zone: string;
   /** Ends when GBrain has all that is new. */
-  read(source: OutsideSource): Promise<void>;
+  read(source: OutsideSource): Promise<void | SummaryFallback>;
 }
 
 /** What is said in a conversation when a message goes to its agent. */

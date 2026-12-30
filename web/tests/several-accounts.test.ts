@@ -95,7 +95,11 @@ describe("one row for each account", () => {
     const chat = input({ accountId: current.accountId, conversationExists: true, running: true, deliveryMode: "send_now", current,
       drivers: [{ ...DRIVERS[1]!, offers_add_account: true }], backends: [available, { ...card, backend_key: "codex" }] });
     const choose = (row: string, from = chat) => applyComposerRunSelectionIntent(from, { intent: "choose_backend", row });
-    expect(choose("codex")).toBeNull();
+    const selected = choose("codex");
+    expect(selected).toMatchObject({backendKey:"codex",accountId:"codex"});
+    const other = resolveComposerRunControls({...chat,selection:selected});
+    expect(other.deliveryMode).toBe("queue");
+    expect(other.carriedRunSelection).toMatchObject({backendKey:"codex",accountId:"codex",model:"large"});
     expect(choose("acc_studio")).toBeNull();
     expect(choose("acc_other")).toBeNull();
     expect(choose("claude", { ...chat, drivers: [] })).toBeNull();

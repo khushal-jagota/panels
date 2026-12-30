@@ -1879,6 +1879,22 @@ import UserNotifications
         XCTAssertEqual(model.effectiveDeliveryMode, "steer")
     }
 
+    // A refresh can overwrite the picked program when both programs have a model with the same name.
+    func testProgramChangeStaysWithTheNextMessage() async throws {
+        let (model, _) = chat()
+        let current = try configuration(#"{"backend_key":"codex","account_id":"codex","model":"alias","reasoning_effort":"high"}"#)
+        model.applyConfiguration(current)
+        let card = try ConversationTests.modelCard()
+        model.choose(ModelChoice(backend: "claude", model: "alias", effort: "high"), on: card, account: "claude")
+        model.applyConfiguration(current)
+        _ = try await send("Continue", from: model)
+        let body = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
+        XCTAssertEqual(body["conversation_id"] as? String, "conversation")
+        XCTAssertEqual(body["backend_key"] as? String, "claude")
+        XCTAssertEqual(body["account_id"] as? String, "claude")
+        XCTAssertEqual(body["model"] as? String, "alias")
+    }
+
     // Risk: a new reasoning level alone names the default model, which pins a chat that runs
     // on no named model and holds the message until a new turn.
     func testReasoningChangeKeepsAnUnnamedModelUnnamed() async throws {
