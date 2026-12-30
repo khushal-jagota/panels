@@ -48,6 +48,7 @@ import type { MemoryService } from '../service.ts';
 import { WorkingTextStore } from '../working_text/store.ts';
 import { LearnedPages } from './pages.ts';
 import { MEMORY_AGENT_COMMANDS } from '../commands.ts';
+import { original_lines } from './guidance.ts';
 import { LearningQueue } from './queue.ts';
 import { json_answer } from './json_question.ts';
 import { filesRoot } from '../../files/logic/paths.ts';
@@ -1475,7 +1476,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
     guidance: 'Show the flow.',
     questions: ['Is there a picture?'],
     reason: 'New',
-    taken_back: [] as { line: number; lesson: string }[],
+    taken_back: [] as { line: number; lesson: string; limits: string }[],
   };
   let while_it_writes = () => {};
   const first_answers: string[] = [];
@@ -1734,7 +1735,7 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   written.guidance = 'Another text.';
   // A lesson with no words of the User takes no hard fact away.
   const FLOW = 'lessons/coding/what-changes/flow';
-  written.taken_back = [{ line: 1, lesson: FLOW }];
+  written.taken_back = [{ line: 1, lesson: FLOW, limits: 'nothing' }];
   add_invented_ticket(
     database,
     ticket({ done_at: options().now, talk: [{ by: 'user', text: 'Again no flow.' }] }),
@@ -1842,21 +1843,55 @@ test('learned guidance waits for the User, keeps what they locked, and reads the
   expect(stage().learned).toBe(`${OLD} Say why. Keep it small.`);
 
   // A later text goes live by itself. It takes away what the User took back, but not their own line.
-  const with_git = stage();
-  written.taken_back = [1, 3, 9].map((line) => ({ line, lesson: `[[${FLOW}]]` }));
-  await learns(`${OLD} No git.`);
-  written.taken_back = [];
-  expect(stage().instructions).toBe('- Stop there. Mine.');
-  expect(learned().versions[0]).toMatchObject({
-    reason: 'New. You took back, so it went away: "Use git."',
+  // The other lines stay word for word, also a secret that the writer never sees.
+  const facts = '- Use git.\n- Open it.\n\nPara one.\nSet API_KEY=abc12345 first. Mine.';
+  edit({ instructions: facts }, { kind: 'chief', id: 'chief' });
+  const with_all = stage();
+  const takes = (limits: string) => {
+    written.taken_back = [3, 5, 9].map((line) => ({ line, lesson: `[[${FLOW}]]`, limits }));
+  };
+  const key = 'Use it.\n-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\nStop.';
+  expect(original_lines(key)).toMatchObject([
+    { text: key, shown: expect.not.stringMatching(/abc/) },
+  ]);
+  // A line that limits what an agent may do waits for the User.
+  takes('releases');
+  await learns(`${OLD} Say it.`);
+  expect(last_question()).toContain('API_KEY=[secret removed] first.');
+  expect(last_question()).not.toContain('abc12345');
+  expect(stage()).toEqual(with_all);
+  expect(learned().waiting).toMatchObject({
+    reason: 'It takes a limit away: "Para one."',
+    left_out: ['Para one.'],
   });
+  // A locked text keeps the line and says so, also when the paragraph is the same.
+  takes('nothing');
+  change_guidance_lock(database, 'coding', { stage: stage().id, locked: true });
+  await learns(with_all.learned!);
+  expect(stage()).toEqual(with_all);
+  expect(learned().waiting).toMatchObject({ left_out: ['Para one.'] });
+  while_it_writes = () => written.questions.push('New?');
+  await learns(with_all.learned!);
+  expect(stage().instructions).toBe(facts);
+  expect(learned().versions[0]!.reason).toBe(
+    'Only the questions changed, because the text is locked.',
+  );
+  expect(learned().waiting).toMatchObject({ left_out: ['Para one.'] });
+  change_guidance_lock(database, 'coding', { stage: stage().id, locked: false });
+  const before_it_goes = stage();
+  await learns(`${OLD} No para.`);
+  written.taken_back = [];
+  expect(stage().instructions).toBe(facts.replace('Para one.\n', ''));
+  expect(learned().versions[0]!.reason).toBe(
+    'New. You took this back, so it went away: "Para one."',
+  );
   go_back_to_version(
     database,
     'coding',
-    { stage: stage().id, version: with_git.version! },
+    { stage: stage().id, version: before_it_goes.version! },
     { ...options(), by: OWNER },
   );
-  expect(stage()).toMatchObject({ ...with_git, version: with_git.version! + 2 });
+  expect(stage()).toMatchObject({ ...before_it_goes, version: before_it_goes.version! + 2 });
   await learns(`${OLD} Start small.`);
   use_learned_guidance(database, 'coding', read_text(), options());
 

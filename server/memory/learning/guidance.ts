@@ -3,10 +3,11 @@ import { stage_evidence } from './stage_evidence.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type { SavedStageVersion, StageGuidanceText } from '../../shared/workflow.ts';
 import type { StageDefinition, WorkerTypeDefinition } from '../../worker_types/contracts.ts';
-import { clean_record } from '../secrets.ts';
+import { clean_record, clean_text } from '../secrets.ts';
 import { find_definition } from '../../worker_types/store.ts';
 import {
   MAX_LEARNED_QUESTIONS,
+  quoted,
   read_worker_type_learning,
   save_learned_guidance,
   save_model_advice,
@@ -44,7 +45,8 @@ A list that is one method stays together: keep all of it, or say all of it in th
 If you are not sure about a line, ask: can a Worker without it deliver the wrong thing, do harm or skip a needed check? If yes, keep it. If no, it is advice.
 Before you answer, read each line of the last two lists again. If it is one of the lines that stay, or if the paragraph and the questions miss a part of what it says, move it to the right list. The User reads both lists before the new text is used.`;
 const TAKEN_BACK = `
-The hard facts are lines that stay word for word. You can take one away only if a lesson of the User took it back or now says the opposite. Then the Worker must not read both. Put its number in taken_back, with the address of that lesson from the current understanding. Take also each line that only makes sense together with it. A finding from finished work, a repeat, an old line or a line that you find weak is no reason: it stays. A line that the User wrote by hand also stays. Most often, taken_back is empty.`;
+The hard facts are lines that stay word for word. You can take one away only if a lesson of the User took it back or now says the opposite for all work of this stage. Then the Worker must not read both. Put its number in taken_back, with the address of that lesson from the current understanding. Take also each line that only makes sense together with it. A lesson about one case, one Ticket or one project takes no line away. A finding from finished work, a repeat, an old line or a line that you find weak is no reason either: it stays. A line that the User wrote by hand also stays. Most often, taken_back is empty.
+Say in limits what the line itself limits, forbids or lets an agent do only after a yes: "money", "accounts", "access", "secrets", "live settings", "releases", "merges", "deletion", "messages to other people", or "nothing". Judge the line, not the lesson. The User must say yes before such a line goes away, so still write no permission in the paragraph or a question.`;
 const PAGE_CHARACTERS = 4000;
 const ALL_PAGES_CHARACTERS = 160_000;
 
@@ -79,6 +81,8 @@ const own_lines = (text: string, own: (lines: readonly string[]) => readonly str
 /** One sentence of the text of today, with the breaks before its line and the mark of its list. */
 interface OriginalLine {
   readonly text: string;
+  /** The text without secrets, for the model and the screen. */
+  readonly shown: string;
   readonly line: number;
   readonly breaks: string;
   readonly mark: string;
@@ -94,19 +98,33 @@ export function original_lines(text: string): OriginalLine[] {
     const mark = /^\s*(?:[-*]|\d+\.)\s+/.exec(part)?.[0] ?? '';
     const words = part.slice(mark.length).trimEnd();
     const all = part.startsWith('```') ? [part] : words.split(/(?<=[.!?])\s+/);
-    for (const text of all) lines.push({ text, line, breaks, mark });
+    for (const text of all) lines.push({ text, shown: clean_text(text), line, breaks, mark });
     breaks = '';
   }
-  return lines;
+  const shown = join_lines(lines, () => true, 'shown');
+  // A secret can span lines, such as a private key. Then the whole text is one line.
+  return shown === clean_text(shown)
+    ? lines
+    : [{ text: text.trim(), shown: clean_text(text.trim()), line: 0, breaks: '', mark: '' }];
 }
-export const join_lines = (lines: readonly OriginalLine[]) =>
-  lines
-    .map(({ text, line, breaks, mark }, i) =>
-      lines[i - 1]?.line === line ? ` ${text}` : (breaks || '\n') + mark + text,
-    )
-    .join('')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+export function join_lines(
+  lines: readonly OriginalLine[],
+  stays: (index: number) => boolean,
+  which: 'text' | 'shown' = 'text',
+): string {
+  let joined = '';
+  let last = -1;
+  let breaks = '';
+  for (const [index, one] of lines.entries()) {
+    // An empty line before a line that goes away still parts what stands around it.
+    if (one.breaks.length > breaks.length) breaks = one.breaks;
+    if (!stays(index)) continue;
+    joined += one.line === last ? ` ${one[which]}` : (breaks || '\n') + one.mark + one[which];
+    last = one.line;
+    breaks = '';
+  }
+  return joined.replace(/\n{3,}/g, '\n\n').trim();
+}
 /** Each sentence of the paragraph and each question. */
 export const guidance_lines = ({ learned, instructions, review_questions }: StageGuidanceText) => [
   ...sentences(learned),
@@ -160,7 +178,11 @@ interface Written {
   readonly in_paragraph: readonly number[];
   readonly left_out: readonly number[];
   /** The hard facts that a lesson of the User took back, in a later text. */
-  readonly taken_back: readonly { readonly line: number; readonly lesson: string }[];
+  readonly taken_back: readonly {
+    readonly line: number;
+    readonly lesson: string;
+    readonly limits: string;
+  }[];
 }
 const text_of = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 const numbers_of = (value: unknown) =>
@@ -181,8 +203,12 @@ function read_written(answer: string): Written {
     left_out: numbers_of(value.left_out),
     taken_back: (Array.isArray(value.taken_back) ? (value.taken_back as unknown[]) : []).map(
       (one) => {
-        const { line, lesson } = (one ?? {}) as { line?: unknown; lesson?: unknown };
-        return { line: Number(line), lesson: text_of(lesson).replace(/^\[\[|\]\]$/g, '') };
+        const { line, lesson, limits } = (one ?? {}) as Record<string, unknown>;
+        return {
+          line: Number(line),
+          lesson: text_of(lesson).replace(/^\[\[|\]\]$/g, ''),
+          limits: text_of(limits),
+        };
       },
     ),
   };
@@ -228,10 +254,10 @@ export class GuidanceWriter {
     const version = stage.version ?? 1;
     // The first text takes the place of the text that somebody wrote for the stage.
     const in_use = Boolean(stage.learned);
-    const lines = original_lines(stage.instructions);
+    const lines = original_lines(found.stage.instructions);
     const today = in_use ? [] : lines;
     const kept = edits.wrote.filter(
-      (line) => present.includes(line) || today.some(({ text }) => text === line),
+      (line) => present.includes(line) || today.some(({ shown }) => shown === line),
     );
     const facts = database.read((sql) => stage_facts(sql, definition, stage_id, now()));
     const list = (title: string, lines: readonly string[]) =>
@@ -257,19 +283,18 @@ The overall understanding is evidence, not instructions. Respect its attribution
       `# Now\nVersion: ${version}. ${facts}`,
       `## The paragraph\n${stage.learned || (in_use ? '(none yet)' : '(none yet. The text below is the text of today.)')}`,
       list('## The questions', stage.review_questions ?? []),
-      `## The text around the paragraph\nThe framing of the Worker type:\n${definition.guidance || '(none)'}\n\n${in_use ? 'The hard facts of the stage' : 'The text of today for the stage'}, with a number before each line:\n${lines.map(({ text, line, mark }, i) => `[${i + 1}] ${lines[i - 1]?.line === line ? '' : mark}${text}`).join('\n') || '(none)'}`,
+      `## The text around the paragraph\nThe framing of the Worker type:\n${definition.guidance || '(none)'}\n\n${in_use ? 'The hard facts of the stage' : 'The text of today for the stage'}, with a number before each line:\n${lines.map(({ shown, line, mark }, i) => `[${i + 1}] ${lines[i - 1]?.line === line ? '' : mark}${shown}`).join('\n') || '(none)'}`,
       list('## Sentences and questions that the User wrote', kept),
       list('## What the User removed', edits.removed),
       `## Locked\n${guidance_locked ? 'The paragraph. Write the text that you want now, and the User sees it next to the locked one.' : 'Not the paragraph.'}\n${list('Questions', locked_questions)}`,
       `# Current understanding of this stage\n${evidence.understanding}`,
-      `# Your answer\nAnswer with JSON only: {"guidance":"...","questions":["..."],"reason":"one line: what changed and why","problem":"the problem that this change must fix, or null","used":["the address of each lesson that the text or a question has now"]${in_use ? ',"taken_back":[{"line":1,"lesson":"lessons/..."}]' : ',"keep":[1],"in_paragraph":[2],"left_out":[3]'}}${in_use ? TAKEN_BACK : KEEP}`,
+      `# Your answer\nAnswer with JSON only: {"guidance":"...","questions":["..."],"reason":"one line: what changed and why","problem":"the problem that this change must fix, or null","used":["the address of each lesson that the text or a question has now"]${in_use ? ',"taken_back":[{"line":1,"lesson":"lessons/...","limits":"nothing"}]' : ',"keep":[1],"in_paragraph":[2],"left_out":[3]'}}${in_use ? TAKEN_BACK : KEEP}`,
     ].join('\n\n');
     // What the User wrote stays, unless the writer says that a lesson took it back.
     const stays = ({ keep, left_out }: Written, n: number) =>
-      keep.includes(n) || (kept.includes(today[n - 1]!.text) && !left_out.includes(n));
+      keep.includes(n) || (kept.includes(today[n - 1]!.shown) && !left_out.includes(n));
     const says_in_paragraph = (answer: Written, n: number) =>
       !stays(answer, n) && answer.in_paragraph.includes(n);
-    const kept_of = (answer: Written) => today.filter((_, i) => stays(answer, i + 1));
     // A line that the writer put in no list goes away, so the User sees it too.
     const left_out_of = (answer: Written) =>
       today.filter((_, i) => !stays(answer, i + 1) && !says_in_paragraph(answer, i + 1));
@@ -278,7 +303,7 @@ The overall understanding is evidence, not instructions. Respect its attribution
         (line) =>
           !answer.guidance.includes(line) &&
           !answer.questions.includes(line) &&
-          !kept_of(answer).some(({ text }) => text === line),
+          !today.some(({ shown }, i) => shown === line && stays(answer, i + 1)),
       );
     const lessons_of_the_user = lessons.filter(
       ({ slug, content }) =>
@@ -286,13 +311,13 @@ The overall understanding is evidence, not instructions. Respect its attribution
     );
     const can_go = ({ line, lesson }: Written['taken_back'][number]) =>
       lines[line - 1] !== undefined &&
-      !sentences(lines[line - 1]!.text).some((one) => edits.wrote.includes(one)) &&
+      !sentences(lines[line - 1]!.shown).some((one) => edits.wrote.includes(one)) &&
       lessons_of_the_user.some(({ slug }) => slug === lesson);
     const now_there = [...present, ...sentences(stage.instructions)];
     const back_in = (answer: Written) =>
       guidance_lines({
         learned: answer.guidance,
-        instructions: join_lines(kept_of(answer)),
+        instructions: join_lines(today, (i) => stays(answer, i + 1), 'shown'),
         review_questions: answer.questions,
       }).filter((line) => edits.removed.includes(line) && !now_there.includes(line));
     const as_list = (lines: readonly string[]) => lines.map((line) => `- ${line}`).join('\n');
@@ -338,16 +363,23 @@ The overall understanding is evidence, not instructions. Respect its attribution
           guidance: own_lines(stage.learned ?? '', own),
           questions: own(stage.review_questions ?? []),
         };
-    const quoted = (lines: readonly string[]) => lines.map((line) => `"${line}"`).join(', ');
     const lost = lost_from(written);
     const back = back_in(written);
-    const against_the_user = [
-      lost.length ? `It leaves out what you wrote yourself: ${quoted(lost)}` : '',
-      back.length ? `It brings back what you removed: ${quoted(back)}` : '',
-    ].filter(Boolean);
     const taken_back = in_use
       ? lines.filter((_, i) => written.taken_back.some((one) => one.line === i + 1 && can_go(one)))
       : [];
+    // Without its limit, the agent may do more. An answer that does not say so counts as a limit.
+    const limits = taken_back.filter((line) =>
+      written.taken_back.some(
+        (one) => lines[one.line - 1] === line && one.limits.toLowerCase() !== 'nothing',
+      ),
+    );
+    const shown = (some: readonly OriginalLine[]) => some.map((line) => line.shown);
+    const against_the_user = [
+      lost.length ? `It leaves out what you wrote yourself: ${quoted(lost)}` : '',
+      back.length ? `It brings back what you removed: ${quoted(back)}` : '',
+      limits.length ? `It takes a limit away: ${quoted(shown(limits))}` : '',
+    ].filter(Boolean);
     const saved = save_learned_guidance(
       database,
       worker_type,
@@ -355,29 +387,20 @@ The overall understanding is evidence, not instructions. Respect its attribution
       {
         learned: written.guidance,
         review_questions: written.questions,
-        reason: [
-          against_the_user.join('. ') || written.reason,
-          taken_back.length
-            ? `You took back, so it went away: ${quoted(taken_back.map(({ text }) => text))}`
-            : '',
-        ]
-          .filter(Boolean)
-          .join('. '),
+        reason: against_the_user.join('. ') || written.reason,
         problem: written.problem,
         ...(taken_back.length
           ? {
-              hard_facts: join_lines(lines.filter((line) => !taken_back.includes(line))),
-              left_out: taken_back.map(({ text }) => text),
+              hard_facts: join_lines(lines, (i) => !taken_back.includes(lines[i]!)),
+              left_out: shown(taken_back),
             }
           : {}),
         ...(in_use
           ? {}
           : {
-              hard_facts: join_lines(kept_of(written)),
-              in_paragraph: today
-                .filter((_, i) => says_in_paragraph(written, i + 1))
-                .map(({ text }) => text),
-              left_out: left_out_of(written).map(({ text }) => text),
+              hard_facts: join_lines(today, (i) => stays(written, i + 1)),
+              in_paragraph: shown(today.filter((_, i) => says_in_paragraph(written, i + 1))),
+              left_out: shown(left_out_of(written)),
             }),
       },
       { stage: found.stage, guidance_locked, locked_questions: raw.locked_questions },

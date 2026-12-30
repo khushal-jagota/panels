@@ -3,7 +3,7 @@
   import PackageText from "../../packages/PackageText.svelte";
 
   /* A text of the memory that is not in use: one that waits, or an older version. */
-  let { note, text, facts, reworded = [], leftOut = [], questions, action }: { note: string; text: string; facts?: string; reworded?: readonly string[]; leftOut?: readonly string[]; questions: readonly string[]; action?: Snippet } = $props();
+  let { note, text, facts, reworded = [], leftOut = [], questionsLeftOut = [], questions, action }: { note: string; text: string; facts?: string; reworded?: readonly string[]; leftOut?: readonly string[]; questionsLeftOut?: readonly string[]; questions: readonly string[]; action?: Snippet } = $props();
 </script>
 
 <div class="learned" data-learned-text>
@@ -13,6 +13,7 @@
   {#if questions.length}<ol>{#each questions as question (question)}<li>{question}</li>{/each}</ol>{/if}
   {@render lines(reworded, reworded.length === 1 ? "The new text says this line of today in its own words. Check that nothing is missing:" : `The new text says these ${reworded.length} lines of today in its own words. Check that nothing is missing:`)}
   {@render lines(leftOut, leftOut.length === 1 ? "This line of the text of today goes away:" : `These ${leftOut.length} lines of the text of today go away:`)}
+  {@render lines(questionsLeftOut, questionsLeftOut.length === 1 ? "This question of today goes away:" : `These ${questionsLeftOut.length} questions of today go away:`)}
 </div>
 
 {#snippet lines(list: readonly string[], title: string)}
