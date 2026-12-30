@@ -1,3 +1,4 @@
+import { updateApp } from "../../desktop/computer";
 import { replaceWindowURL } from "../pageMove/visit";
 import { onDeviceClock } from "../serverClock";
 import type { ConnectionStatus } from "../../lib/liveSocket";
@@ -15,7 +16,7 @@ export const UPDATE_STEP_WORDS: Record<UpdateStep, string> = {
   pausing: "Pausing work",
   restarting: "Restarting the server",
   machines: "Updating machines",
-  mac: "Restarting the Mac app",
+  mac: `Restarting the ${updateApp}`,
   waiting: "Waiting for the server",
 };
 
