@@ -406,28 +406,28 @@ interface DatabaseOptions {
 
 /** Opens an existing Python-created database. No schema creation or migration. */
 export function createDatabase(path: string, options: DatabaseOptions = {}): Database {
-  return openDatabase(path, options, 'FULL');
+  return openDatabase(path, options, 'main');
 }
 
 // Only the disposable chat index can defer its disk sync until checkpoint. A lost
 // batch leaves the older, readable commands in place. Event writes still sync at commit.
 export function openCommandCompactionDatabase(path: string): Database {
-  return openDatabase(path, {}, 'NORMAL');
+  return openDatabase(path, {}, 'commands');
 }
 
-function openDatabase(path: string, options: DatabaseOptions, sync: 'FULL' | 'NORMAL'): Database {
+function openDatabase(path: string, options: DatabaseOptions, role: 'main' | 'commands'): Database {
   path = assert_test_database_path(path);
   const writer = new BetterSqlite3(path, { fileMustExist: true, timeout: BUSY_TIMEOUT_MS });
   let reader: ReadAccess;
   try {
     writer.pragma('journal_mode = WAL');
-    writer.pragma(`synchronous = ${sync}`);
+    writer.pragma(role === 'main' ? 'synchronous = FULL' : 'synchronous = NORMAL');
     writer.pragma('foreign_keys = ON');
     writer.pragma('recursive_triggers = ON');
-    // The main writer can reuse pages between transactions and during commit steps.
-    // The reader cache stays small because commits invalidate it.
-    // A negative value sets the cache size in KiB.
-    writer.pragma('cache_size = -262144');
+    // The main writer normally reuses cached pages across transactions and commit steps.
+    // Command compaction is the exception. Its commits clear the main writer's cache.
+    // The pass reads each page once, so it gets 8 MiB instead of 256 MiB. Negative sizes are KiB.
+    writer.pragma(role === 'main' ? 'cache_size = -262144' : 'cache_size = -8192');
     reader = createReadAccess(path);
   } catch (error) {
     writer.close();

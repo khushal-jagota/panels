@@ -4,6 +4,7 @@ import type { WriteAdmission } from '../../../environments/write_admission.ts';
 import type { ConversationEventKind } from '../../events.ts';
 import {
   COMMAND_BATCH_PAUSE_MS,
+  COMMAND_COMPACTION_START_DELAY_MS,
   FACT_REBUILD_BYTES,
   FACT_REBUILD_EVENTS,
   FACT_REBUILD_FIRST_RETRY_MS,
@@ -86,6 +87,7 @@ export function start_facts_rebuild(
   admission: WriteAdmission,
   db_path: string,
 ) {
+  const compact_after = performance.now() + COMMAND_COMPACTION_START_DELAY_MS;
   const commands = new RequestWorker<void, boolean>(
     new URL('./command_thread.ts', import.meta.url),
     {
@@ -132,7 +134,7 @@ export function start_facts_rebuild(
         if (!current) {
           compacting = true;
           if (database.read((sql) => sql.get('SELECT 1 FROM conversation_fact_items LIMIT 1')))
-            schedule(COMMAND_BATCH_PAUSE_MS);
+            schedule(Math.max(0, Math.ceil(compact_after - performance.now())));
           return;
         }
         const id = current;
