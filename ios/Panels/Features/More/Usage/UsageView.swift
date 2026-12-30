@@ -303,6 +303,7 @@ struct UsageLedgerAccount: View {
                         accountStatus
                     }
                     if let label { Text(label).font(rowFont).foregroundStyle(RegularStaffTheme.faint) }
+                    if let email = account.email(below: label) { Text(email).font(noteFont).foregroundStyle(RegularStaffTheme.faint) }
                     if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(RegularStaffTheme.faint) }
                 }
             } else {
@@ -310,7 +311,12 @@ struct UsageLedgerAccount: View {
                     ConversationBackendMark(backend: account.backendKey)
                     Text(backend).font(titleFont).lineLimit(1)
                     if let label {
-                        Text(label).font(rowFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1).truncationMode(.middle)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(label).font(rowFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1).truncationMode(.middle)
+                            if let email = account.email(below: label) {
+                                Text(email).font(noteFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1).help(email)
+                            }
+                        }
                     }
                     if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1) }
                     Spacer(minLength: RegularStaffTheme.Space.sm)

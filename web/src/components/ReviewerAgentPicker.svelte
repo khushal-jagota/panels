@@ -195,7 +195,7 @@
           <span class="thumb" bind:this={thumb}></span>
           {#each providers as row (row.key)}
             <button type="button" class="row" class:held={row.key === chosenRow} aria-pressed={showing === "models" && row.key === provider}
-              disabled={disabled || !!row.reason} title={row.reason ?? undefined} data-reviewer-provider={row.key} onclick={() => showProvider(row.key)}><AgentMark backend={row.program} /><span class="words">{row.name}{#if row.detail}<small>{row.detail}</small>{/if}</span></button>
+              disabled={disabled || !!row.reason} title={row.reason ?? undefined} data-reviewer-provider={row.key} onclick={() => showProvider(row.key)}><AgentMark backend={row.program} /><span class="words" title={row.name.includes("@") ? row.name : undefined}>{row.name}{#if row.email}<small title={row.email}>{row.email}</small>{/if}{#if row.detail}<small>{row.detail}</small>{/if}</span></button>
           {/each}
           {#if providers.length < view.backends.length}
             <button type="button" class="row" onclick={() => void change(() => { allProviders = true; })}>Show all providers</button>

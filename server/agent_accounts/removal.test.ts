@@ -8,7 +8,9 @@ import type { AgentAccountFolder } from '../executor/wire.generated.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { read_machine } from '../machines/data.ts';
 import { machine_lease_request } from '../machines/fixture.ts';
-import { create, edit, fixture, manager, now } from '../tests/ticket_fixture.ts';
+import { agentReviewerChoice } from '../shared/agentReviewer.ts';
+import { decide_after_fail } from '../tickets/logic/rules/decisions.ts';
+import { create, edit, fixture, manager, now, read } from '../tests/ticket_fixture.ts';
 import {
   account_for_start,
   add_account,
@@ -98,6 +100,7 @@ test('home removes only an added account, names a new default and tells how it e
   const saved = (employee_account_id: string, reviews: string) =>
     JSON.stringify({
       input: { employee_account_id },
+      workflow: idle.workflow,
       reviewers: { needs_implementation: reviewer(reviews) },
     });
   const agent = (id: string, account_id: string, kind: string, principal: string) =>
@@ -161,10 +164,86 @@ test('home removes only an added account, names a new default and tells how it e
     can_sign_out: true,
   });
 
+  // A repair Reviewer has no entry in the review plan until the command fails.
+  const workflow = {
+    ...idle.workflow,
+    stages: idle.workflow.stages.map((stage) =>
+      stage.id !== idle.stage
+        ? stage
+        : {
+            ...stage,
+            ownership_mode: 'command',
+            command: {
+              text: 'check',
+              time_limit_seconds: 30,
+              secret_names: [],
+              safe_to_rerun: false,
+            },
+            after_fail: [
+              {
+                id: 'needs_repair',
+                label: 'Repair',
+                gating_field: 'repair',
+                is_terminal: false,
+                ownership_mode: 'worker',
+                instructions: '',
+                reviewer: reviewer(work).id,
+              },
+            ],
+          },
+    ),
+  };
+  const savedWorkflow = JSON.stringify(workflow);
+  const checks = create(database, { title: 'Check the fence' });
+  const saveChecks = (stage: string) =>
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET workflow_json=?, stage=? WHERE id=?', [
+        savedWorkflow,
+        stage,
+        checks.id,
+      ]),
+    );
+  for (const stage of ['needs_implementation', 'done']) {
+    saveChecks(stage);
+    expect(use(work).reviewing_agent_count).toBe(1);
+  }
+  saveChecks(checks.stage);
+  const open = use(work).reviewing_agent_count;
+  expect.soft(open, 'open Worker').toBe(2);
+
+  // The reviewed Worker and two active schedules already count for Work.
+  database.write((tx) => {
+    tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [savedWorkflow, reviewed.id]);
+    tx.run("UPDATE manager_schedules SET ticket=json_set(ticket,'$.workflow',json(?))", [
+      savedWorkflow,
+    ]);
+  });
+  expect(use(work).reviewing_agent_count).toBe(open);
+  expect.soft(use(work).schedule_count, 'active schedule with only a repair Reviewer').toBe(3);
+  database.write((tx) =>
+    tx.run(
+      "UPDATE worker_types SET definition_json=json_set(definition_json,'$.stages',json_extract(?,'$.stages')) WHERE worker_type='coding'",
+      [savedWorkflow],
+    ),
+  );
+  expect.soft(use(work).reviewing_agent_count - open, 'saved Worker type').toBe(1);
+
   remove(work, team);
   // The answer of the first call can be lost, so the same call comes again.
   remove(work, team);
   expect(defaults('claude')).toEqual([team]);
+  const { decision } = decide_after_fail(read(database, checks.id), 'Check failed')!;
+  const repair = decision.stage_reviewers[decision.stage]!;
+  expect(repair).toEqual(reviewer(work));
+  const choice = agentReviewerChoice(repair.id)!;
+  expect(
+    database.read((sql) =>
+      account_for_start(sql, {
+        program: choice.backend_key,
+        account_id: choice.account_id ?? null,
+      }),
+    ),
+  ).toEqual({ refusal: 'The account "Work" was removed.' });
   expect(defaults('codex')).toEqual(['codex']);
   expect(
     database.read((sql) => account_for_start(sql, { program: 'claude', account_id: work })),

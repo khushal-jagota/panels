@@ -68,6 +68,13 @@ export function createConnectionRoutes(
   operations: ConnectionOperations | null,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
+    if (operations && !services.config.test_mode) {
+      app.addHook('onListen', async () => {
+        await operations.discovery
+          .prepare()
+          .catch((error) => console.warn('Could not prepare tool search', String(error)));
+      });
+    }
     const active = (): ConnectionOperations => {
       if (operations === null) throw new HttpError(503, 'the conversation system is unavailable');
       return operations;
@@ -100,6 +107,10 @@ export function createConnectionRoutes(
       return services.identity(request).principal.kind === 'owner'
         ? { accounts: copies.with_disconnect_notes(listed), cloud_accounts: accounts.cloud() }
         : { accounts: listed, cloud_accounts: [] };
+    });
+    app.get<{ Querystring: Record<string, unknown> }>('/connections/search', async (request) => {
+      const home = active();
+      return home.discovery.search(home.accounts.list(), request.query);
     });
     app.get('/connections/dangerous-mode', () => active().permissions.dangerous_mode());
     app.put('/connections/dangerous-mode', async (request) => {
@@ -144,7 +155,21 @@ export function createConnectionRoutes(
     );
     app.get<{ Params: { account: string }; Querystring: { tool?: string } }>(
       '/connections/accounts/:account/tools',
-      async (request) => await active().tools(request.params.account, request.query.tool),
+      async ({ params, query }) => {
+        const home = active();
+        return home.discovery.tools(home.accounts.list(), params.account, query.tool || null, () =>
+          home.tools(params.account, query.tool || null),
+        );
+      },
+    );
+    app.post<{ Params: { account: string } }>(
+      '/connections/accounts/:account/check',
+      async (request) => {
+        require_owner(request, 'Only the User can check an account.');
+        return await active().cards.shield_operation(() =>
+          active().accounts.retry_google_api(request.params.account),
+        );
+      },
     );
     app.post('/connections/run', async (request) => {
       return await active().run(services.identity(request), action_request(body_of(request)));

@@ -114,7 +114,8 @@ describe("the motion module", () => {
     vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
     const content = { scrollHeight: 218, offsetWidth: 400, getBoundingClientRect() { return { height: this.scrollHeight }; } };
     let finish!: () => void;
-    const node = { firstElementChild: content, animate: (frames: Keyframe[]) => {
+    let fitting = false;
+    const node = { firstElementChild: content, querySelector: () => fitting ? content : null, animate: (frames: Keyframe[]) => {
       plays.push(frames);
       return { finished: new Promise<void>(resolve => { finish = resolve; }), cancel() {} };
     } } as unknown as HTMLElement;
@@ -123,9 +124,15 @@ describe("the motion module", () => {
     const stage = fold({ ...node }, { open: true, contentKey: "first" });
     resized();
     expect(plays).toHaveLength(0);
+    // A live page moves its own rows. The fold must remember where it ended without moving twice.
+    fitting = true;
+    content.scrollHeight = 260;
+    resized();
+    expect(plays).toHaveLength(0);
+    fitting = false;
     content.scrollHeight = 116;
     await stage.update({ open: true, contentKey: "revision" });
-    expect(height(plays[0][0])).toBe(218);
+    expect(height(plays[0][0])).toBe(260);
     expect(height(plays[0].at(-1)!)).toBeCloseTo(116, 0);
     finish();
     await Promise.resolve();
@@ -150,10 +157,14 @@ describe("the motion module", () => {
     expect(height(last[0])).toBeLessThan(116);
   });
 
-  it("refuses a timing written outside the motion module", () => {
+  it("keeps timings and page moves inside their modules", () => {
     const found: string[] = [];
+    const writes = /\blocation\s*\.\s*hash\s*=(?!=)|\bhistory!?\.(?:pushState|back|forward|go|traverseTo)\s*\(|\bwindow\.location\.(?:replace|assign)\s*\(/;
+    const entrance = /\.(?:destination-pane|settings-page|review-screen|board-workspace-right)\s*\{[^{}]*\banimation(?:-name)?\s*:\s*(?!none)/;
+    const pageRules = [writes, entrance];
     for (const [path, text] of Object.entries(sources)) {
       const where = path.replace(/^(\.\.\/)+/, "");
+      if (!path.includes("/lib/pageMove/") && pageRules.some((rule) => rule.test(text))) found.push(`${where} moves a page`);
       const at = (index: number) => `${where}:${text.slice(0, index).split("\n").length}`;
       for (const match of text.matchAll(/cubic-bezier\(|from ["']svelte\/easing["']/g)) found.push(`${at(match.index)} writes a curve`);
       for (const match of text.matchAll(/(transition|animation)(-duration|-delay|-timing-function)?\s*:[^;"}]*/g)) {

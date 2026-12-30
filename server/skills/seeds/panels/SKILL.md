@@ -92,6 +92,13 @@ Seven days after a Ticket ends, Regular Staff clears its files, also unpushed wo
 
 Pictures and films stand in one strip under the words of a message or a proposal. In a message, attach each one with `--file <path>`. In a proposal, write `![Name](/files/tickets/<ticket-id>/artifacts/name.png)`. To speak about an attached picture in a sentence, link to it: `[the new screen](name.png)`. The link opens the picture. A link alone does not show it. Send one message, not one message for each picture. Attach only what the User must see.
 
+To compare two screens in a proposal or a message to the User, put these two lines together where pictures are allowed. Use the same captions and replace the paths with your own. Give each picture a different file name. The command attaches these pictures to a message automatically. Repeat the pair for another slider.
+
+```markdown
+![Compare before](artifacts/old.png)
+![Compare after](artifacts/new.png)
+```
+
 Attach another file in the same way. It follows the words. To place it, write `[name.csv](name.csv)` alone on a line, with its words on the line above.
 
 HTML in a message to the User runs live in the chat. Use it when they must choose, compare or try something, and plain text for the rest. Write a complete element, such as `<div>...</div>`, that starts on its own line. For a large page, put `![Name](/files/.../page.html)` alone on its line. To ask questions, put named fields in `<form data-answers>`. The answers come to you as a message, and a page takes one answer.
@@ -108,7 +115,7 @@ Messages can hold Markdown tables. For a bar or line chart, write a closed `pane
 
 ## Connections
 
-For mail, calendars and other services, start with `staff service list`. Use `staff service tools` and `staff service run` with the connected account.
+For any outside service, start with `staff service search "operation"`, prefer a connected account, and ask for sign-in only when the task needs it. If no action fits, search again with other words and `--service SERVICE`, then use `staff service tools SERVICE` as a fallback before saying the task is impossible.
 
 If the service needs a connection or a new sign-in, run `staff service request SERVICE --reason TEXT` once. For a calendar with no known provider, use `googlecalendar`. Name the service in the reason so the User can name another one. Wait for the answer.
 

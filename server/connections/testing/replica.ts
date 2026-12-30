@@ -16,7 +16,7 @@ import { expect, vi } from 'vitest';
 import { service_catalog } from '../catalog/index.ts';
 import type { Connector, ConnectorSettings } from '../connector/process.ts';
 import type { CopiedAccount, DoneAlone, Replica } from '../replica/contracts.ts';
-import { MachineDoor } from '../replica/door.ts';
+import { answer_from_copy, MachineDoor } from '../replica/door.ts';
 import type { HomeFault } from '../replica/door.ts';
 import { connector_version } from '../replica/home.ts';
 import { MachineConnections, WAITS_FOR_HOME } from '../replica/machine.ts';
@@ -337,6 +337,12 @@ export async function check_machine_without_home(): Promise<void> {
     expect(JSON.stringify(notes)).toContain('a note');
     expect(sent.at(-1)).toBe('mcp.invented.example Bearer access');
     sent.length = 0;
+    const search = answer_from_copy('/api/connections/search?query=send+email', {})!;
+    expect(((await search(works)) as { service: string }[])[0]).toMatchObject({
+      service: 'gmail',
+      accounts: [{ account_id: 'gmail' }],
+    });
+    expect(sent).toEqual([]);
     const { tools } = await works.tools('gmail');
     expect(tools.find(({ tool }) => tool === 'create_label')!.choice).toBe('ask');
 

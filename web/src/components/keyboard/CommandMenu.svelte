@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   import { USER_REVIEW } from "../../../../server/tickets/logic/status_presentation";
   import { CHIEF_LABEL } from "../../../../server/shared/identity.ts";
   import { linkLabels } from "../../lib/markdownLinks";
@@ -67,7 +68,7 @@
     const here = PAGE_ACTIONS.flatMap(({ id, name }) => pageAction(id, name));
     const places: Row[] = [
       ...(place === "review" ? [] : [{ label: "Review", detail: waiting ? `${waiting} waiting` : "Nothing waiting", key: "review" as const, run: () => runShortcut("review") }]),
-      { label: CHIEF_LABEL, run: () => { window.location.hash = workspaceAddress({ kind: "chief" }); } },
+      { label: CHIEF_LABEL, run: () => { visit(workspaceAddress({ kind: "chief" })); } },
       ...(shortcutAction("usage") ? [{ label: "Usage", key: "usage" as const, run: () => runShortcut("usage") }] : []),
       ...(place === "settings" ? [] : [{ label: "Settings", key: "settings" as const, run: () => runShortcut("settings") }]),
     ];
@@ -81,11 +82,11 @@
     if (words && presentation) {
       all.push(["Managers", presentation.managers.map((manager) => ({
         label: manager.title, detail: manager.project ?? undefined,
-        run: () => { window.location.hash = workspaceAddress({ kind: "manager", id: manager.id }); },
+        run: () => { visit(workspaceAddress({ kind: "manager", id: manager.id })); },
       }))]);
       all.push(["Tasks", presentation.tickets.filter((ticket) => !ticket.terminal).map((ticket) => ({
         label: ticket.title, detail: ticket.awaiting_approval ? USER_REVIEW : ticket.stage_label ?? ticket.stage,
-        run: () => { window.location.hash = workspaceAddress({ kind: "ticket", id: ticket.id }); },
+        run: () => { visit(workspaceAddress({ kind: "ticket", id: ticket.id })); },
       }))]);
     }
     return all

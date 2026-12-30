@@ -1,4 +1,4 @@
-import { replacePage } from "../phone/travel.svelte";
+import { replacePage } from "./travel.svelte";
 import { parseWorkspaceAddress, workspaceAddress } from "../workspaceAddress";
 
 function ticketAt(hash: string): string | null {

@@ -1,3 +1,5 @@
+import type { KeptAnswers } from './kept.ts';
+
 /** What the front and the sender say to each other. Each version accepts the form of the last one. */
 export interface AppleRequest {
   token: string;
@@ -35,6 +37,8 @@ export interface Statement {
   first<Row>(): Promise<Row | null>;
   run(): Promise<unknown>;
 }
+/** `sender` is a question to the sender that is not a push: its health, or if a proof must wait. */
+export type RequestKind = 'all' | 'passes' | 'sender';
 export interface Services {
   database: Database;
   /** The secret that makes the proofs. */
@@ -44,7 +48,10 @@ export interface Services {
   proof_wait(networks: Networks): Promise<number>;
   health(): Promise<HealthState>;
   /** False when one of these networks made too many of these requests in the last minute. */
-  permits(requests: 'all' | 'passes', networks: Networks): Promise<boolean>;
+  permits(requests: RequestKind, networks: Networks): Promise<boolean>;
+  kept: KeptAnswers;
+  /** Lets work end after its request, because other requests can wait for it. */
+  finish(work: Promise<unknown>): void;
 }
 export interface Networks {
   near: string;

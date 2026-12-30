@@ -13,7 +13,7 @@ import { listenForUserScroll } from "../workspaceRailInteraction";
 import { FADE_MS, SAME_ARRIVAL_MS } from "./config";
 import type { Moved } from "./drag";
 import { lessMotion } from "./sidebar";
-import type { PhoneMove, PhonePlace } from "./phoneHistory";
+import type { PhoneMove, PhonePlace } from "../pageMove/phoneHistory";
 
 type Kept = { hash: string; place: PagePlace; copy: PageCopy | null };
 /** An entry of the history, by its number and its address. */

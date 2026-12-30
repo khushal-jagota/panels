@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { onDestroy, tick, untrack, setContext } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { is_brief_field } from "../../../server/shared/workflow";
   import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
   import { offerLeftDrag } from "../lib/phone/leftDrag";
-  import { keepLayer } from "../lib/phone/travel.svelte";
+  import { keepLayer } from "../lib/pageMove/travel.svelte";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { proposalAnswers } from "../lib/htmlAnswersKept.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
@@ -33,6 +34,7 @@
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { reviewSeams, type ReviewSeamView } from "../lib/stage/seams";
   import { Deck, DECK_CONTEXT, FINAL_VIEW, deckLayerIn, deckLayerOut, deckPartOut, partSlots, swipeCard } from "../lib/review/deckMotion";
+  import { waitingPart, revealWork } from "../lib/review/work";
   import { earlierWaits, finishParts, partsOnPage, withNews, type PagePart, type ReviewPage } from "../lib/review/arrivals";
   import { gatherLateDrafts } from "../lib/review/lateDrafts";
   import type { SendOwner } from "../lib/conversation/ownerSend";
@@ -66,8 +68,10 @@
   import { staffOf } from "../lib/reviewPage/facts";
   import type { ReviewSummary } from "../lib/navigation/contracts";
   import { registerShortcut } from "../lib/keyboard/layer.svelte";
-  import { isTextBox, shortcutCaps, type ShortcutId } from "../lib/keyboard/shortcuts";
-  import { isPageBox, pageBox } from "../lib/keyboard/pageBox";
+  import { isTextBox } from "../lib/keyboard/shortcuts";
+  import { enterSidebar } from "../lib/keyboard/sidebar";
+  import HandHints from "../components/keyboard/HandHints.svelte";
+  import { isPageBox, pageBox, pressDecision } from "../lib/keyboard/pageBox";
 
   let { selection, request = null, onTicket }: {
     selection: number;
@@ -159,8 +163,15 @@
   let layerOpening = $state(0);
 
   /** Not part of this pass: skipped in this visit, or in the wrong pass. */
+  /** The cards that → left behind, so that ← finds them, and the ones that ← brought back. */
+  let trail: string[] = [];
+  let trailLength = $state(0);
+  /** The cards that ← came from, so that → leads back over the same way. */
+  let ahead: string[] = [];
+  let broughtBack = $state<Record<string, boolean>>({});
   function hidden(card: WebReviewCard): boolean {
     if (skippedInVisit[card.key]) return true;
+    if (broughtBack[card.key]) return false;
     return pass === 'new' ? card.skipped : !passKeys.has(card.key);
   }
   function cardsOf(next: ReviewPass, all: readonly WebReviewCard[]): WebReviewCard[] {
@@ -329,6 +340,7 @@
   });
 
   const waitingCards = $derived(cards.filter((card) => !hidden(card)));
+  const pagesLeft = $derived(waitingCards.length + (currentCard?.skipped && pass === 'new' ? 1 : 0));
   // The same oldest eligible card that chooseShown will select. Keep the proposal
   // observed across the handoff so its revision stays live and mount reuses the read.
   const nextItem = $derived.by(() => {
@@ -356,7 +368,7 @@
   const textReadFailed = $derived(!showFinal && proposalIn(currentItem) !== undefined && shownReadError(proposalReads[0]?.error, true) !== null);
   // A card that another device skipped stays on screen.
   const outOfDate = $derived(!reviewQueueQuery.isPending &&
-    (readFailed || !queueAvailable || textReadFailed || answerLate || (!showFinal && pass === 'new' && currentCard?.skipped === true)));
+    (readFailed || !queueAvailable || textReadFailed || answerLate || (!showFinal && pass === 'new' && currentCard?.skipped === true && !broughtBack[currentCard.key])));
   const approvalEnds = $derived.by(() => {
     if (!proposalIn(currentItem)) return false;
     const ticket = proposalReads[0]?.data;
@@ -382,7 +394,12 @@
   }
 
   function chooseNext(leaving: string): void {
-    if (shown.kind === 'card' && shown.key === leaving) shown = chooseShown(choiceQueue(), leaving);
+    if (shown.kind !== 'card' || shown.key !== leaving) return;
+    while (ahead.length) {
+      const key = ahead.pop()!, card = cardsByKey.get(key);
+      if (card && key !== leaving && !hidden(card)) { shown = { kind: 'card', key }; return; }
+    }
+    shown = chooseShown(choiceQueue(), leaving);
   }
 
   async function readQueue() {
@@ -393,15 +410,12 @@
     return result.data;
   }
 
-  /** The newest queue in place: the summary stays, and a pass starts again. */
+  /** Refresh keeps the current page, including work skipped on another device. */
   async function refresh(): Promise<void> {
     if (refreshing) return;
     refreshing = true;
     try {
-      if (!showFinal) {
-        if (textReadFailed) await proposalReads[0]?.refetch();
-        return await startPass(pass, true);
-      }
+      if (!showFinal && textReadFailed) await proposalReads[0]?.refetch();
       returnError = null;
       await readQueue();
     } catch (error) {
@@ -425,6 +439,7 @@
       const waiting = cardsOf(next, fresh.cards);
       passKeys = new Set(waiting.map((card) => card.key));
       skippedInVisit = {};
+      ahead = [];
       const first = chooseShown({ waiting, keyOf: (card) => card.key, lastWindow: true }, null);
       // Every later card is read while the card before it shows. The first one is read here, so
       // it too arrives with what it shows and does not grow while it fades in.
@@ -479,6 +494,8 @@
       if (skipScope !== null && target) skipCard(skipScope, target);
       // If this fails, the card stays new.
       if (item.review_item_type === 'claims') void skipClaims(item.newest).catch(() => undefined);
+      trail = [...trail.filter((each) => each !== key), key];
+      trailLength = trail.length;
       skippedInVisit = { ...skippedInVisit, [key]: true };
       chooseNext(key);
     }, 'under');
@@ -489,15 +506,47 @@
     return card && item && !showFinal && !messageBusy && !landing ? swipeCard(card, deck, () => skip(item)) : null;
   }));
 
+  /** Bring a card back that → left behind. */
+  function bringBack(key: string): void {
+    trail = trail.filter((each) => each !== key);
+    trailLength = trail.length;
+    broughtBack = { ...broughtBack, [key]: true };
+    skippedInVisit = Object.fromEntries(Object.entries(skippedInVisit).filter(([each]) => each !== key));
+    void afterTheFile(() => {
+      deck.back = true;
+      shown = { kind: 'card', key };
+      void tick().then(() => { deck.back = false; });
+    }, 'under');
+  }
+  const cardBefore = $derived.by(() => { void trailLength; return trail.findLast((key) => cardsByKey.has(key) && !(shown.kind === 'card' && shown.key === key)); });
+
   function openTicket(item: ReviewItem): void {
     if (messageBusy) return;
     const href = reviewItemHref(item);
-    if (href) window.location.hash = href;
+    if (href) visit(href);
   }
 
-  /** No other part of the card needs the owner. In the pass over the new cards, a skipped part does not. */
-  const lastToAct = (...partIds: string[]) =>
-    cardParts.every(({ id, ended }) => partIds.includes(id) || ended || (pass === 'new' && currentCard?.skippedParts.has(id)));
+  const lastToAct = (...partIds: string[]) => !waitingPart(cardParts, partIds);
+  const drafting = new SvelteSet<string>();
+
+  // Only a removal moves the reader. A new arrival or an end on another device stays still.
+  let previous: ReviewPage | null = null;
+  $effect(() => {
+    const page = currentPage;
+    const before = previous;
+    previous = page;
+    if (!page || page.card.key !== before?.card.key || heldFile || landing) return;
+    const parts = partsOnPage(page);
+    if (!partsOnPage(before).some(old => !parts.some(part => part.id === old.id))) return;
+    const target = waitingPart(parts);
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      const part = [...screenElement?.querySelectorAll<HTMLElement>("[data-deck-part]:not([data-deck-leaving])") ?? []]
+        .find(node => node.dataset.deckPart === target.id);
+      if (part) revealWork(part);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 
   /** The owner is done with a part that ended elsewhere. Alone on the page, it makes room for the next card. */
   function leaveEnded(partId: string): void {
@@ -546,7 +595,7 @@
   /** The messages that wait on the page and that the owner saw. */
   const unreadShown = $derived(cardParts.flatMap(({ message, ended }) => message && !ended && messagesShown.has(message.id) ? [message] : []));
   const pageMenu = $derived<PageMenuEntry[]>(unreadShown.length < 2 ? []
-    : [{ id: "mark-all-read", label: "Mark all read", disabled: messageBusy || landing, run: () => messagesResolved(unreadShown, false) }]);
+    : [{ id: "mark-all-read", label: "Mark all read", disabled: messageBusy || landing || unreadShown.some(({ id }) => drafting.has(id)), run: () => messagesResolved(unreadShown, false) }]);
 
   function askResolved(partId: string): void {
     const item = currentItem;
@@ -610,7 +659,7 @@
     const card = cardsByKey.get(`ticket:${ticketId}`);
     requested = at;
     untrack(() => {
-      if (!card) { window.location.hash = workspaceAddress({ kind: 'ticket', id: ticketId }); return; }
+      if (!card) { visit(workspaceAddress({ kind: 'ticket', id: ticketId })); return; }
       showCard(card);
     });
   });
@@ -621,13 +670,21 @@
   $effect.pre(() => { void viewKey; untrack(() => { partsActedOn.clear(); messagesShown.clear(); }); });
   let opened = $state(false);
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
+  let viewSince = 0;
+  $effect.pre(() => { void viewKey; viewSince = performance.now(); });
 
   let rootElement = $state<HTMLElement | null>(null);
   let cardScroll = 0;
   $effect.pre(() => { void viewKey; cardScroll = 0; });
-  function cardScrolled({ target }: Event): void {
-    if (target instanceof HTMLElement && target.matches("[data-deck-scroll]") && !target.closest("[data-deck-place]")?.querySelector("[data-deck-leaving]")) cardScroll = target.scrollTop;
-  }
+  // The key can open the task before the browser delivers the last scroll event.
+  $effect(() => {
+    const save = () => {
+      const card = rootElement?.querySelector("[data-deck-place]:not(:has([data-deck-leaving])) [data-deck-scroll]");
+      if (card) cardScroll = card.scrollTop;
+    };
+    window.addEventListener("page-leave", save);
+    return () => window.removeEventListener("page-leave", save);
+  });
   let stopReturn: (() => void) | null = null;
   let lastView: string | null = null;
   $effect(() => {
@@ -717,8 +774,8 @@
     return popoverTaken || reviewerOpen();
   }
 
-  // Review's keys (lib/keyboard/layer.svelte.ts): ⌘↩ approves (or sends a reply), ⇧⌘↩ sends it
-  // back, S skips and O opens the Ticket. The ⌘ keys work from inside the note.
+  // Review's keys (lib/keyboard/layer.svelte.ts): Enter shows the choice and Enter again does it. ⌘↩ approves,
+  // sends a reply or marks a message read, and ⇧⌘↩ sends it back. The ⌘ keys work from inside the note.
   function decisionScope(): Element | null | undefined {
     return artifact.shown && artifact.revealed && layerElement
       ? layerElement
@@ -732,16 +789,22 @@
     const scope = decisionScope();
     if (!scope) return null;
     let button: HTMLButtonElement | null;
+    let part: Element;
     if (isPageBox(from)) {
       const card = from!.closest("[data-review-card]");
       if (!card || !scope.contains(card)) return null;
+      part = card;
       button = card.querySelector<HTMLButtonElement>(kind === "sendBack" ? "[data-send-back]" : "[data-accept], [data-review-send]");
     } else if (isTextBox(from)) {
       return null;
     } else {
       const top = artifact.shown ? scope : scope.querySelector("[data-deck-part]:not([data-deck-leaving])") ?? scope;
+      part = top;
       button = top.querySelector<HTMLButtonElement>(kind === "sendBack" ? "[data-send-back]" : "[data-accept], [data-review-send]");
     }
+    // A message without a reply is read.
+    if (kind === "approve" && (!button || button.matches("[data-review-send]") && button.disabled))
+      button = part.querySelector<HTMLButtonElement>("[data-review-mark-read]") ?? button;
     // While the stage picker is open, the keys are its own.
     if (scope.querySelector('[data-accept][aria-expanded="true"]')) return null;
     // The full-width viewer hides its decisions. A key must not activate a hidden button.
@@ -756,8 +819,8 @@
   function decideWithKey(kind: "approve" | "sendBack", from: Element | null): void {
     const button = decisionButton(kind, from);
     if (!button) return;
-    noteFollows = isPageBox(from);
-    button.click();
+    const fromNote = isPageBox(from);
+    if (pressDecision(button)) noteFollows = fromNote;
   }
   $effect(() => {
     const view = viewKey;
@@ -785,16 +848,28 @@
     window.addEventListener("pointerdown", forgetNote, true);
     window.addEventListener("focusin", forgetNote, true);
     const stops = [
+      registerShortcut({
+        id: "go",
+        available: () => !landing && !keysHeld(),
+        run: (from) => {
+          // A press that was meant for the card before must not decide this one.
+          if (performance.now() - viewSince < 350) return;
+          if (showFinal) { const start = reviewNew ?? reviewSkipped; if (start && passShortcutAvailable(start)) start.run(); return; }
+          // Enter never decides at once. It shows the choice first. Words that wait to be sent come before Mark read.
+          const first = decisionButton("approve", from);
+          if (first?.getClientRects().length && !first.matches("[data-review-send]")) first.focus({ preventScroll: true });
+          else pageBox()?.focus({ preventScroll: true });
+        },
+      }),
+      registerShortcut({ id: "box", available: () => !keysHeld() && pageBox() !== null, run: () => pageBox()?.focus({ preventScroll: true }) }),
+      registerShortcut({ id: "previous", available: () => !landing && !messageBusy && !keysHeld(), run: () => { noteFollows = false; if (!cardBefore) { enterSidebar(); return; } if (shown.kind === 'card') ahead.push(shown.key); bringBack(cardBefore); } }),
       registerShortcut({ id: "reviewNew", available: () => passShortcutAvailable(reviewNew), run: () => reviewNew?.run() }),
       registerShortcut({ id: "reviewSkipped", available: () => passShortcutAvailable(reviewSkipped), run: () => reviewSkipped?.run() }),
-      registerShortcut({
-        id: "approve",
-        available: (from) => decisionButton("approve", from) !== null,
-        label: () => keysDecideProposal ? approvalWords(approvalEnds).action : "Send reply",
+      registerShortcut({ id: "approve", available: (from) => decisionButton("approve", from) !== null,
+        label: () => keysDecideProposal ? approvalWords(approvalEnds).action : decisionButton("approve", null)?.matches("[data-review-send]") ? "Send reply" : "Mark read",
         detail: () => currentItem?.review_item_type === "page" && currentItem.owner_kind === "ticket" ? currentItem.title : "",
-        run: (from) => decideWithKey("approve", from),
-      }),
-      registerShortcut({ id: "sendBack", available: (from) => decisionButton("sendBack", from) !== null, run: (from) => decideWithKey("sendBack", from) }),
+        target: (from) => decisionButton("approve", from), run: (from) => decideWithKey("approve", from) }),
+      registerShortcut({ id: "sendBack", available: (from) => decisionButton("sendBack", from) !== null, target: (from) => decisionButton("sendBack", from), run: (from) => decideWithKey("sendBack", from) }),
       registerShortcut({
         id: "skip",
         available: () => !showFinal && !landing && currentItem !== null && !keysHeld(),
@@ -814,19 +889,10 @@
   });
 </script>
 
-{#snippet keyHints(hints: [ShortcutId, string][])}
-  <div class="review-keys">{#each hints as [id, words], index (id)}{#if index > 0}&emsp;{/if}{#each shortcutCaps(id) as cap (cap)}<kbd>{cap}</kbd>{/each}{words} {/each}</div>
-{/snippet}
-
-{#snippet messageKeys()}{@render keyHints([["approve", "send"], ["skip", "skip"], ["openTicket", "open"]])}{/snippet}
-
-{#snippet claimsKeys()}{@render keyHints([["skip", "skip"]])}{/snippet}
-
-{#snippet askKeys()}{@render keyHints([["skip", "skip"], ["openTicket", "open"]])}{/snippet}
-
-{#snippet proposalKeys(field: string)}
-  {@render keyHints([["approve", approvalWords(approvalEnds).action.toLowerCase()], ...(is_brief_field(field) ? [] : [["sendBack", "send back"] as [ShortcutId, string]]), ["skip", "skip"], ["openTicket", "open task"]])}
-{/snippet}
+{#snippet messageKeys()}<HandHints kind="message" canGoBack={cardBefore !== undefined} />{/snippet}
+{#snippet claimsKeys()}<HandHints kind="other" canGoBack={cardBefore !== undefined} />{/snippet}
+{#snippet askKeys()}<HandHints kind="other" canGoBack={cardBefore !== undefined} />{/snippet}
+{#snippet proposalKeys(field: string)}{#if field}<HandHints kind="proposal" canGoBack={cardBefore !== undefined} />{/if}{/snippet}
 
 {#snippet partKeys(part: CardPart)}
   {#if part.ended}{@render askKeys()}{:else if part.proposal}{@render proposalKeys(part.proposal.field)}{:else if part.message}{@render messageKeys()}{:else}{@render askKeys()}{/if}
@@ -852,6 +918,7 @@
   <ReviewMessageCard item={message} {late} ended={ended ? { label: leaveLabel(id), leave: () => leaveEnded(id) } : undefined} {embedded} {replyOnly}
     sharesDraft={sharesDraft(message)} earlierWaits={currentPage !== null && earlierWaits(currentPage, message)} kept={keptHere?.messages.some((each) => each.id === id) ?? false}
     onShown={(shownId) => { messagesShown.add(shownId); }}
+    onDraft={active => active ? drafting.add(id) : drafting.delete(id)}
     onResolved={(serverHas) => messagesResolved([message], serverHas)} onBusy={partBusyChanged}/>
 {/snippet}
 
@@ -871,7 +938,7 @@
   <ReviewProposalRead ticketId={proposal.ticket_id} />
 {/each}
 
-<div class="review-root" data-review-root bind:this={rootElement} onscrollcapture={cardScrolled}>
+<div class="review-root" data-review-root bind:this={rootElement}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed && !openPage(artifact.shown)) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
@@ -880,7 +947,7 @@
         <ReviewDeck {deck} view={viewKey} final={showFinal}>
           {#snippet character()}
             {#if showFinal}<ReviewFinalSquare avatars={avatars.data} {finalPage} />
-            {:else if currentCard}<ReviewCount left={waitingCards.length} view={seams} />{/if}
+            {:else if currentCard}<ReviewCount left={pagesLeft} view={seams} />{/if}
           {/snippet}
           {#key coverEpoch}
           {#if showFinal}

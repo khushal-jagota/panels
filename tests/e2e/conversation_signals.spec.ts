@@ -576,7 +576,9 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
   for (const name of [/Allow once/, /Deny/]) {
     await page.mouse.move(1300, 100);
     await expect(preview).toBeHidden();
-    await page.locator('.manager-card', { hasText: 'Music room' }).locator('a.item-head').focus();
+    await page.locator('.manager-card', { hasText: 'Toy shop' }).locator('a.item-head').focus();
+    // Tab alone after a click goes to the box of the page.
+    await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     await expect(preview).toContainText('Toy shop');
     await settleAnimations(page);

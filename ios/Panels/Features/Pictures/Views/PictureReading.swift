@@ -16,13 +16,14 @@ struct SmallPicture: @unchecked Sendable {
     nonisolated static func read(_ data: Data, scale: CGFloat, isCover: Bool = false) -> Self? {
         CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { read($0, scale, isCover) }
     }
-    nonisolated static func read(_ file: URL, scale: CGFloat) -> Self? {
-        CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { read($0, scale, false) }
+    nonisolated static func read(_ file: URL, scale: CGFloat, comparisonWidth: CGFloat? = nil) -> Self? {
+        CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { read($0, scale, false, comparisonWidth) }
     }
-    private nonisolated static func read(_ source: CGImageSource, _ scale: CGFloat, _ isCover: Bool) -> Self? {
+    private nonisolated static func read(_ source: CGImageSource, _ scale: CGFloat, _ isCover: Bool, _ comparisonWidth: CGFloat? = nil) -> Self? {
         guard let size = PictureBox.size(source) else { return nil }
         let cover = max(PictureBox.cover.width / size.width, PictureBox.cover.height / size.height)
-        let share = min(1, (isCover ? cover : PictureBox(size).width / size.width) * scale)
+        let width = comparisonWidth ?? PictureBox(size).width
+        let share = min(1, (isCover ? cover : width / size.width) * scale)
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                                         kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: max(1, (max(size.width, size.height) * share).rounded(.up))]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { Self(image: UIImage(cgImage: $0), size: size) }

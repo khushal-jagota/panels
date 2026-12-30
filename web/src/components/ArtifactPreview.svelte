@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
+  import FileBar from "../components/FileBar.svelte";
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
-  import { previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
+  import { targetFromHref, isManagedFile, previewHashHref, resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
   import { appPageHash, appPreview, regularStaffOrigin } from "../lib/appPreview";
   import { parseShellDestination } from "../lib/shellDestination";
   import { connectDesktopPreview } from "../lib/desktopPreview";
@@ -29,6 +31,7 @@
   import type { SendOwner } from "../lib/conversation/ownerSend";
   import { conversationOf, fileOwner, type AnsweredMessage } from "../lib/sendAnswers";
   import { watchFileAnswers } from "../lib/htmlAnswersKept.svelte";
+  import { sendCardKey } from "../lib/keyboard/pageBox";
   import PageReply from "./PageReply.svelte";
   import { offerAnswers } from "../lib/replyAnswers.svelte";
 
@@ -104,6 +107,16 @@
   let canGoBack = $derived(containedHref !== null || frameState.canGoBack || Boolean(history?.canGoBack));
   let canGoForward = $derived(frameState.canGoForward || Boolean(history?.canGoForward));
   // The viewer cannot read a sealed page, but such a page also cannot leave.
+  const downloadFile = $derived.by(() => {
+    if (target.kind === "app-preview") return null;
+    if (live) return { ...resolved, kind: "html", source: live.source?.() };
+    const current = frameState.url;
+    if (current && !frameState.outside) {
+      const shown = targetFromHref(current.pathname);
+      if (isManagedFile(shown)) return resolvePreview(shown);
+    }
+    return resolved;
+  });
   let page = $derived(frameState.outside && target.kind !== "conversation-file" ? "outside page"
     : framePageLabel(new URL(resolved.href, window.location.href), frameState.url));
 
@@ -134,7 +147,7 @@
     if (file && history) history.follow(file);
     // A link to the page under the viewer moves nothing, so the viewer only goes away.
     else if (parseShellDestination(hash).hash === window.location.hash) onClose();
-    else window.location.hash = hash;
+    else visit(hash);
   }
 
   function registerFrame(element: HTMLIFrameElement): () => void {
@@ -164,10 +177,10 @@
       key: (action, event) => {
         // Escape and the app's ⌘ keys belong to the page under the viewer, which knows whether
         // the conversation is open over it. A key pressed inside the frame never reaches it.
-        if (action === "page") window.dispatchEvent(new KeyboardEvent("keydown", {
+        if (action === "page") sendCardKey(() => window.dispatchEvent(new KeyboardEvent("keydown", {
           key: event.key, code: event.code, repeat: event.repeat, metaKey: event.metaKey, ctrlKey: event.ctrlKey,
           altKey: event.altKey, shiftKey: event.shiftKey, bubbles: true, cancelable: true
-        }));
+        })));
         else if (action === "back") back();
         else forward();
       }
@@ -288,7 +301,7 @@
   data-artifact-waiting={revealed ? undefined : ""}
   inert={!revealed}
 >
-  <div class="ticket-artifact-bar">
+  <FileBar file={downloadFile} {onClose}>
     <div class="ticket-artifact-history">
       <button type="button" class="ticket-artifact-step" aria-label="Back" title="Back" disabled={!canGoBack}
         data-ticket-artifact-back onclick={back}>
@@ -302,14 +315,13 @@
     <span class="ticket-artifact-name" data-ticket-artifact-page>
       <span class="ticket-artifact-opened">{resolved.label}</span>{#if page}<span class="ticket-artifact-separator" aria-hidden="true">{" › "}</span><span class="ticket-artifact-page">{page}</span>{/if}
     </span>
-    <div class="ticket-artifact-actions">
+    {#snippet actions()}
       {#if resolved.kind === "html"}
         <button type="button" class="ticket-artifact-action" data-ticket-artifact-refresh onclick={() => (live ? live.refresh() : onRefresh())}>Refresh</button>
       {/if}
       {#if target.kind !== "live-page"}<button type="button" class="ticket-artifact-action" data-ticket-artifact-outside onclick={openOutside}>Open outside</button>{/if}
-      <button type="button" class="ticket-artifact-action" data-ticket-artifact-close onclick={onClose}>Close</button>
-    </div>
-  </div>
+    {/snippet}
+  </FileBar>
   <div class="ticket-artifact-body">
     <div class="ticket-artifact-slot" use:containLinks>
       {#each bodies as body, index (body.id)}

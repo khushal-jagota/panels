@@ -23,6 +23,8 @@
         name === "open" && backdrop ? picture!.decode() : undefined,
       ]);
       if (name === "dismiss") return;
+      // A local failure leaves the old offer in the controller until Continue.
+      if (name === "status" && native?.phase === "failed" && next.phase === "offer") return;
       if (name === "open") restored = next.phase === "running" || next.phase === "late" || next.phase === "failed";
       native = next;
       error = null;

@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../lib/compactLayout";
   import { startPhoneFrame } from "../lib/phone/frame";
-  import { chooseInSidebar, closeSidebar, goOut, knowTicketManagers, phonePageLevel, phonePlace, replaceAddress } from "../lib/phone/travel.svelte";
+  import { chooseInSidebar, closeSidebar, goOut, knowTicketManagers, phonePageLevel, phonePlace, replaceAddress } from "../lib/pageMove/travel.svelte";
   import { phoneTopButton } from "../lib/phone/topButton.svelte";
   import PhoneTopButton from "../components/phone/PhoneTopButton.svelte";
   import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
@@ -58,7 +59,7 @@
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
   import { userGroupsSinceLeft } from "../lib/groupsLeft";
-  import { startPageReturns } from "../lib/pageSwipe/pageSwipe";
+  import { startPageReturns } from "../lib/pageMove/pageSwipe";
   import { takeFromReview } from "../lib/review/ownActs";
   import { reviewCopyStands } from "../lib/review/returnPlace";
   import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
@@ -287,7 +288,7 @@
   }
   function openHash(hash: string): void {
     if (phoneSidebarOpen) chooseInSidebar(hash);
-    else window.location.hash = hash;
+    else visit(hash);
   }
   let railHiddenBefore: boolean | null = null;
   $effect.pre(() => {
@@ -334,10 +335,13 @@
   let hoverHolder = $state.raw<PreviewHolder | null>(null);
   let restoringFocus = false;
   const hovered = holderPreview(() => ({ holder: hoverHolder, visible: hoverVisible, workspace }), crews);
-  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder; beside?: () => CardAnchor };
+  let moveFrom = $state.raw<DOMRect | null>(null);
+  type HoverIntent = { pointer?: boolean; target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder; beside?: () => CardAnchor };
   const hover = createRailHoverController<HoverIntent>((value, instant) => {
     if (!value.target.isConnected) return;
     hoverFocusTarget = value.focusTarget ?? null;
+    moveFrom = value.pointer && hoverVisible && hoverElement && hoverTarget !== value.target && !hoverBeside
+      ? hoverElement.getBoundingClientRect() : null;
     // Back from the card to its own row, the card stays where it is.
     if (!hoverVisible || hoverTarget !== value.target) hoverBeside = value.beside?.() ?? null;
     hoverTarget = value.target; hoverTitle = value.title; hoverHolder = value.holder;
@@ -348,7 +352,7 @@
   });
   function enterHover(value: HoverIntent, immediate = false): void {
     if (restoringFocus || reorder.active) return;
-    hover.enter(value, immediate);
+    hover.enter({ ...value, pointer: !immediate && !value.beside }, immediate);
   }
   setPageWorkerPreview((target, id) => {
     let beside: CardAnchor = { x: 0, words: false };
@@ -458,7 +462,7 @@
   function openFileOnTicket(file: ViewerTarget | null): void {
     // On a phone the file has its own entry, so to close it is to go back.
     if (!file && phonePlace.on && !phonePlace.layer) goOut();
-    else window.location.hash = workspaceAddress(address.selection, file, address.selectedConversationId);
+    else visit(workspaceAddress(address.selection, file, address.selectedConversationId));
   }
   const chiefHref = workspaceAddress({ kind: "chief" });
   function ticketHref(id: string, insideItemId: string | null): string {
@@ -663,7 +667,7 @@
     </div>
 </section>
 
-<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} beside={hoverBeside} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onDismiss={dismissHover} onHeadlineOpen={dismissHover} />
+<WorkspaceRailHover {moveFrom} headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} beside={hoverBeside} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onDismiss={dismissHover} onHeadlineOpen={dismissHover} />
 <style>
   .phone-scrim { display:none; }
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }

@@ -40,7 +40,7 @@
 <div class="ledger" data-usage-limits>
   {#each accounts as account (account.account_key)}
     {@const icon = driverFor(account.backend_key, drivers)?.icon}
-    {@const name = usageAccountName(account)}
+    {@const { name, email } = usageAccountName(account)}
     {@const failure = failureNote(account, now)}
     {@const fresh = answered.has(account.account_key) && !account.checking}
     <section class="account" class:is-reading={account.checking} style:--account-color={meterColor(account.backend_key)}
@@ -48,7 +48,7 @@
       <div class="head">
         {#if icon}<img class="mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
         <span class="provider">{usageSourceLabel(account.backend_key, drivers)}</span>
-        {#if name}<span class="label">{name}</span>{/if}
+        {#if name}<span class="label" title={name}>{name}{#if email}<span class="email" title={email}>{email}</span>{/if}</span>{/if}
         {#if account.plan}<span class="plan">{account.plan}</span>{/if}
         {#if account.checking}
           <span class="state" aria-label="Checking" data-usage-account-state="checking"><span class="spinner"></span></span>
@@ -90,6 +90,7 @@
   .head { display:flex; align-items:center; gap:var(--space-2); min-width:0; min-height:28px; }
   .mark { width:16px; height:16px; flex:none; display:block; margin-right:2px; }
   .provider { font-weight:var(--weight-page-section); color:var(--tone-strong); white-space:nowrap; }
+  .email { display:block; font-size:var(--type-small); overflow:hidden; text-overflow:ellipsis; }
   .label { color:var(--tone-tertiary); font-size:var(--type-row); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
   .plan { color:var(--tone-tertiary); font-size:var(--type-small); white-space:nowrap; }
   .state { margin-left:auto; padding-left:var(--space-3); flex:none; display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); color:var(--tone-tertiary); white-space:nowrap; }

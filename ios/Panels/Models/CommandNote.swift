@@ -42,7 +42,7 @@ enum CommandNote {
         if depth > 5 { return false }
         return (list(text).map { [$0] } ?? commands(text)).contains { words in
             words.indices.contains { at in
-                guard words[at].contains(/(?:^|[\/=])panels$/), let rest = afterOptions(words[(at + 1)...], ["preview"]) else { return false }
+                guard words[at].contains(/(?:^|[\/=])(?:panels|staff)$/), let rest = afterOptions(words[(at + 1)...], ["preview"]) else { return false }
                 return afterOptions(rest, ["prepare", "register"]) != nil
             } || words.contains { $0.contains(/[\s`]/) && opensAPreview($0, depth: depth + 1) }
         }

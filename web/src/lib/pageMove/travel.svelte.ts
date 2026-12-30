@@ -2,7 +2,7 @@ import { untrack } from "svelte";
 import { COMPACT_LAYOUT_MEDIA_QUERY } from "../compactLayout";
 import type { ConversationState } from "../conversation/conversationState";
 import { dialogClosing } from "../motion/presence";
-import { pageLevel, type PageLevel } from "./pageLevel";
+import { pageLevel, type PageLevel } from "../phone/pageLevel";
 import { createPhoneHistory, replaceAddress, type PhoneLayer, type PhoneMove, type PhonePlace } from "./phoneHistory";
 
 export { replaceAddress };
@@ -64,10 +64,8 @@ export function startPhoneTravel(): () => void {
   };
   follow();
   media.addEventListener("change", follow);
-  window.addEventListener("popstate", lookAtPhoneHistory);
   return () => {
     media.removeEventListener("change", follow);
-    window.removeEventListener("popstate", lookAtPhoneHistory);
   };
 }
 
