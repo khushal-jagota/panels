@@ -27,7 +27,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { healthy } from '../environments/updates/installer/health.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
-import { RELEASE_REPOSITORY } from '../environments/release/source.ts';
+import { PREVIOUS_RELEASE_REPOSITORY } from '../environments/release/source.ts';
 import { install_home, check_home_port } from './home.ts';
 import { UNFINISHED_FILE } from './unfinished.ts';
 import { begin_home_setup } from '../home_setup/data.ts';
@@ -750,7 +750,9 @@ test('a Linux home installs every scheduled job, writes the panels command, and 
       } else if (name.endsWith('.service')) {
         assert(!content.includes('CODEX_HOME'));
         assert(!content.includes('CLAUDE_CONFIG_DIR'));
-        assert(content.includes(`Environment="PLAN_UPDATE_REPOSITORY=${RELEASE_REPOSITORY}"`));
+        assert(
+          content.includes(`Environment="PLAN_UPDATE_REPOSITORY=${PREVIOUS_RELEASE_REPOSITORY}"`),
+        );
         assert(content.includes(`Environment="PLAN_UPDATE_TOKEN_FILE=${token_file}"`));
       }
     }

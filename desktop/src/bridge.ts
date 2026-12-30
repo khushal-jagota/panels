@@ -130,6 +130,7 @@ export interface DesktopClientIdentity {
   version: string;
   bridge_version: number;
   failure_records_version: 1;
+  closed_pages?: 1;
 }
 
 /** What the page needs to open its own WebSocket: the server and who the app is. */
@@ -139,7 +140,19 @@ export interface LiveConnection {
   identity: DesktopClientIdentity;
 }
 
-export interface PanelsBridge {
+export type CaptureWorker = { id: string; conversation: string | null; title: string; manager: string; current?: boolean };
+export type CaptureSend = { worker: CaptureWorker; note: string; png: string };
+export type CaptureReceipt = { status: 'sent' | 'queued' | 'check' } | { status: 'error'; reason: string };
+export type CaptureRequest = { kind: 'point' } | { kind: 'workers' } | { kind: 'send'; send: CaptureSend };
+export type CaptureAnswer = CaptureWorker[] | CaptureReceipt | null;
+export interface CapturePanel {
+  read(): Promise<{ png: string; workers: CaptureWorker[] }>;
+  send(send: CaptureSend): Promise<CaptureReceipt>;
+}
+
+export interface RegularStaffBridge {
+  capturePreview?(bounds: { x: number; y: number; width: number; height: number }): Promise<string>;
+  onCapture?(listener: (request: CaptureRequest) => Promise<CaptureAnswer>): () => void;
   /** The sidebar can show an offer, including when the server has no update. */
   macUpdateAvailable(): Promise<boolean>;
   /** The shell supports a fresh Mac release check when Update opens. */
@@ -202,7 +215,7 @@ export interface PanelsBridge {
    */
   checkDeviceRemoved(): Promise<boolean>;
   /**
-   * Check that a Panels server answers at the address, store it, and open the screens. Address page
+   * Check that a Regular Staff server answers at the address, store it, and open the screens. Address page
    * only. With `continueSharing`, a home whose sharing did not finish, or that needs this Mac's new
    * name, opens the sharing steps. With `askThisMac`, setup first asks if agents work on this Mac too.
    */
@@ -287,6 +300,6 @@ export const RESUME_CHANNEL = 'panels:resume';
 export const SCROLL_END_CHANNEL = 'panels:scroll-end';
 
 /** Each call travels on the channel `panels:<method name>`. */
-export function bridgeChannel(method: keyof PanelsBridge): string {
+export function bridgeChannel(method: keyof RegularStaffBridge): string {
   return `panels:${method}`;
 }

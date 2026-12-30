@@ -53,7 +53,7 @@ const START_LIMIT_MS = 1500;
 
 export interface MemoryServiceOptions {
   readonly folder: MemoryFolder;
-  readonly brain: Pick<Brain, keyof Brain>;
+  readonly brain: Omit<Brain, 'save_copy' | 'extract_links'>;
   readonly agents: Pick<MemoryAgents, keyof MemoryAgents>;
   readonly agent_tokens: Pick<AgentTokens, keyof AgentTokens>;
   readonly search: Pick<MemorySearch, keyof MemorySearch>;
@@ -68,7 +68,7 @@ export interface MemoryServiceOptions {
     conversation_id: string,
     still_has: readonly string[],
   ): string | null;
-  /** As the search of Panels decides it, for a Ticket, a Manager or The Boss with this ID. */
+  /** As the search of Regular Staff decides it, for a Ticket, a Manager or The Boss with this ID. */
   reads_conversations_of(caller: Principal, id: string): boolean;
   /** For the card in Review. */
   save_waiting_claims(claims: readonly FoundClaim[]): void;
@@ -142,6 +142,7 @@ export class MemoryService {
   readonly #source_states = new Map<MacSource, MacSourceState>();
   /** When a source was last read, or only looked at while the memory is off. */
   readonly #looked_at = new Map<MacSource, number>();
+  readonly #writes = new Set<Promise<unknown>>();
   readonly #looks = new Map<MacSource, Promise<void>>();
   /** The last wish for each source. An older one stops. */
   readonly #watches = new Map<MacSource, object>();
@@ -183,6 +184,12 @@ export class MemoryService {
         : null,
     };
   }
+  importing = false;
+  import_read_only = false;
+  pause_import?: () => void;
+  get import_limit() {
+    return this.#state?.first_on ?? this.#state?.on_since;
+  }
   /** What is absent stays as it is saved. A null key is removed, and a refused one changes nothing. */
   async change(wanted: WantedChoices, search_key?: SearchKey | null): Promise<void> {
     const { folder, announce, search } = this.#options;
@@ -200,17 +207,24 @@ export class MemoryService {
     };
     if (search_key) await search.check(search_key);
     const before = this.#choices;
+    if (this.importing && !this.import_read_only && others.enabled !== false && before?.enabled)
+      throw new PlannerError('validation', 'Wait for the memory to finish adding past work.');
     const choices: MemoryChoices = { ...(before ?? FIRST_CHOICES), ...others, ...models };
     this.#setup_problem = null;
     folder.write_choices(choices);
     this.#failed_downloads = 0;
-    if (!choices.enabled) this.#getting_programs.abort(new Error('The memory was turned off'));
+    if (!choices.enabled) {
+      this.pause_import?.();
+      this.#getting_programs.abort(new Error('The memory was turned off'));
+    }
     const plan_again =
       choices.enabled &&
       (!before?.enabled ||
         before.days_between_nights !== choices.days_between_nights ||
         before.time_zone !== choices.time_zone);
     this.#update_state({
+      first_on:
+        this.#state?.first_on ?? this.#state?.on_since ?? (choices.enabled ? this.#now : undefined),
       ...(plan_again ? { next_night: first_night(this.#local_time(choices)) } : {}),
       ...(search_key === undefined ? {} : { search_key }),
       ...(choices.enabled === before?.enabled
@@ -229,6 +243,7 @@ export class MemoryService {
   }
   /** A claim that GBrain does not take comes back into the list with the reason. */
   judge(claims: readonly number[], accepted: boolean): void {
+    this.#require_writable();
     this.#claims.judge(claims, accepted);
   }
   /** A source comes from one Mac. Null turns it off, and what the memory has stays. */
@@ -265,9 +280,22 @@ export class MemoryService {
     return this.#options.brain.commands();
   }
   async use(caller: Principal, name: string, input: unknown): Promise<MemoryCommandAnswer> {
+    const read_only =
+      /^(get_|list_|search$|search_exact$|query$|find_pages$|resolve_slugs$|recall$|entity$)/.test(
+        name,
+      );
+    if (this.import_read_only && !read_only)
+      return { text: 'The memory is open for reading only.', is_error: true, notices: [] };
+    if (this.importing && !this.import_read_only)
+      return {
+        text: 'The memory is updating past work. Go on without it.',
+        is_error: true,
+        notices: [],
+      };
     this.#admit(caller);
     if (name === 'get_raw_data') this.#admit_original(caller, input);
-    const answer = await this.#options.brain.use(name, input);
+    const command = this.#options.brain.use(name, input);
+    const answer = await (read_only ? command : this.#track_write(command));
     if (
       !answer.is_error &&
       name === 'get_page' &&
@@ -290,7 +318,11 @@ export class MemoryService {
     } | null,
   ): Promise<BroughtPages | null> {
     const choices = this.#choices;
-    if (!choices?.enabled || !(choices.brings_at_start || choices.brings_with_messages))
+    if (
+      (this.importing && !this.import_read_only) ||
+      !choices?.enabled ||
+      !(choices.brings_at_start || choices.brings_with_messages)
+    )
       return null;
     // A slow or broken GBrain does not hold back the text about how to work with the User.
     // The User can change it or turn the memory off during the lookup, so it is read after that.
@@ -334,15 +366,34 @@ export class MemoryService {
       quarter: asked.quarter + worked.quarter,
     };
   }
-  /** The one way in for a source outside. Null while the memory is off, starts or stops. */
+  // The client can still be waiting for a token when an import starts.
+  async #track_write<T>(work: Promise<T>): Promise<T> {
+    this.#writes.add(work);
+    try {
+      return await work;
+    } finally {
+      this.#writes.delete(work);
+    }
+  }
+  #require_writable(): void {
+    if (this.importing)
+      throw new PlannerError('validation', 'Wait for the memory to finish updating past work.');
+  }
+  /** An outside source writes to memory when it finishes reading. */
   reading(): MemoryReading | null {
     const { brain } = this.#options;
     const choices = this.#choices;
-    if (this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
-    return { time_zone: choices.time_zone, read: (source) => brain.read(source) };
+    if (this.importing || this.#closed || !choices?.enabled || brain.activity !== 'on') return null;
+    return {
+      time_zone: choices.time_zone,
+      read: async (source) => {
+        this.#require_writable();
+        await this.#track_write(brain.read(source));
+      },
+    };
   }
 
-  // For the learning, the only part of Panels that works in the memory by itself.
+  // For the learning, the only part of Regular Staff that works in the memory by itself.
 
   get enabled(): boolean {
     return this.#choices?.enabled === true;
@@ -404,6 +455,7 @@ export class MemoryService {
   }
   async settled(): Promise<void> {
     await this.#work;
+    await Promise.allSettled(this.#writes);
     await this.#night;
     await Promise.all([this.#claims_read, this.#claims.settled(), ...this.#looks.values()]);
   }
@@ -423,8 +475,10 @@ export class MemoryService {
   #local_time(choices: MemoryChoices) {
     return local_time(this.#options.now(), choices.time_zone);
   }
-  /** The one place where Panels can refuse a command of GBrain. */
+  /** The one place where Regular Staff can refuse a command of GBrain. */
   #admit(caller: Principal): void {
+    if (this.importing && !this.import_read_only)
+      throw new PlannerError('memory_off', 'The memory is updating past work. Go on without it.');
     const choices = this.#choices;
     if (!choices?.enabled) {
       const why =
@@ -539,10 +593,17 @@ export class MemoryService {
       this.#options.announce();
     }
     const choices = this.#choices;
-    if (this.#closed || !choices?.enabled || this.#night !== null) return;
+    if (
+      (this.importing && !this.import_read_only) ||
+      this.#closed ||
+      !choices?.enabled ||
+      this.#night !== null
+    )
+      return;
     const { activity } = this.#options.brain;
     if (activity === 'off' && !this.#may_download()) return;
     if (activity === 'off' || this.#models_are_missing) return this.#apply();
+    if (this.importing) return;
     const next = this.#state?.next_night;
     if (activity !== 'on' || !next) return;
     if (night_is_due(next, this.#local_time(choices), !this.#options.agents_work()))
@@ -627,7 +688,7 @@ export class MemoryService {
 
   #start_night(): void {
     const { brain, announce } = this.#options;
-    if (this.#night !== null || brain.activity !== 'on' || this.#closed) return;
+    if (this.importing || this.#night !== null || brain.activity !== 'on' || this.#closed) return;
     if (this.#models_are_missing) return;
     this.#night = this.#run_night()
       .catch((error: unknown) => {
@@ -741,11 +802,14 @@ export class MemoryService {
     if (!is_on()) return;
     this.#set_source_state(source, state);
     const choices = this.#choices;
-    if (state.kind === 'away' || (choices?.enabled && brain.activity !== 'on')) return;
+    if (this.importing || state.kind === 'away' || (choices?.enabled && brain.activity !== 'on'))
+      return;
     this.#looked_at.set(source, now().getTime());
     if (state.kind !== 'ready' || !choices?.enabled) return;
     try {
-      await brain.read_mac(source, await mac.address(source), choices.time_zone);
+      const address = await mac.address(source);
+      if (this.importing) return;
+      await brain.read_mac(source, address, choices.time_zone);
     } catch (error) {
       // The Mac can go away, or lose its access, during a long read.
       if (!is_on()) return;

@@ -19,13 +19,13 @@ export class RequestWorker<Request, Result> {
     this.module = module;
     this.options = options;
   }
-  ask(request: Request): Promise<Result> {
+  ask(request: Request, transfer: Transferable[] = []): Promise<Result> {
     return new Promise((resolve, reject) => {
       const id = ++this.sequence;
       this.waiting.set(id, { resolve, reject });
       try {
         const worker = this.start();
-        worker.postMessage({ id, request } satisfies Numbered<Request>);
+        worker.postMessage({ id, request } satisfies Numbered<Request>, transfer);
         // The process stays up for a caller that waits, and only then.
         worker.ref();
       } catch (error) {
@@ -62,16 +62,16 @@ export class RequestWorker<Request, Result> {
     await this.worker?.terminate();
   }
 }
-/** The thread's side: one answer for each request, in order. `moved` names what crosses uncopied. */
+/** The thread's side: one answer for each request. `moved` names what crosses uncopied. */
 export function answer_requests<Request, Result>(
-  answer: (request: Request) => Result,
+  answer: (request: Request) => Result | Promise<Result>,
   moved: (result: Result) => Transferable[] = () => [],
 ): void {
-  parentPort!.on('message', ({ id, request }: Numbered<Request>) => {
+  parentPort!.on('message', async ({ id, request }: Numbered<Request>) => {
     let reply: Reply<Result>;
     let transfer: Transferable[] = [];
     try {
-      const result = answer(request);
+      const result = await answer(request);
       reply = { id, result };
       transfer = moved(result);
     } catch (error) {

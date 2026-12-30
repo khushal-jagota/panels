@@ -170,10 +170,17 @@ export type BackgroundTaskStarted = {
 };
 export type CancelTurn = { kind?: 'cancel_running_turn' };
 export type CanonicalSkillSnapshot = {
+  personal_version?: string;
   required_skill_names: string[];
   sources: CanonicalSkillSource[];
 };
-export type CanonicalSkillSource = { skill_name: string; source_text: string };
+export type CanonicalSkillSource = {
+  files?: SkillFile[];
+  personal?: boolean;
+  shared_folder?: string;
+  skill_name: string;
+  source_text: string;
+};
 export type ChangeAccess = { asks_first: boolean; kind?: 'change_access'; mode?: string };
 export type ChildCommand = {
   arguments: ChildCommandArguments;
@@ -231,6 +238,7 @@ export type CommandResult = {
   backend_result?: JsonObject | null;
   child_outcome?: CommandOutcome | null;
   command_id: string;
+  discovery_result?: DiscoveryResult;
   mac_sources_result?: MacSourcesResult | null;
   model_list?: JsonObject | null;
   preview_result?: PreviewResult | null;
@@ -266,6 +274,7 @@ export type CommandRunRequest = {
   bring_ticket_files?: boolean;
   command_text: string;
   context: JsonObject;
+  memory_enabled?: boolean;
   move_id?: string;
   move_note?: string;
   ticket_id: string;
@@ -290,6 +299,28 @@ export type ConversationRoleMaterials = {
   role_text: string;
 };
 export type ConversationTurnEnding = 'completed' | 'failed' | 'interrupted';
+export type DiscoveredSkill = {
+  agents: string[];
+  description: string;
+  error?: string;
+  files: string[];
+  id: string;
+  name: string;
+  revision: string;
+};
+export type DiscoveryRequest = {
+  id?: string;
+  operation: 'list' | 'preview' | 'copy' | 'issues';
+  revision?: string;
+  transfer_id?: string;
+};
+export type DiscoveryResult = {
+  error?: string;
+  files?: SkillFile[];
+  shared_folder?: string;
+  skills?: DiscoveredSkill[];
+  text?: string;
+};
 export type DurableAnswer = {
   accepted_at_vps_ms: number;
   answer_id: string;
@@ -376,7 +407,8 @@ export type HomePlace = {
   ignores_unicode_form: boolean;
   path_limit: number;
 };
-export type IpcOperation = 'read' | 'write' | 'retry' | 'health' | 'quiesce' | 'preview';
+export type IpcOperation =
+  'read' | 'write' | 'retry' | 'forget_answer' | 'health' | 'quiesce' | 'preview';
 export type IpcRequest = {
   capability: string | null;
   child_id: string | null;
@@ -387,12 +419,13 @@ export type IpcRequest = {
 };
 export type IpcResponse = {
   error: JsonObject | null;
+  receipt?: ReceiptDisposition;
   request_id: string;
   result: JsonObject | null;
   unconfirmed?: UnconfirmedCliResult | null;
 };
 export type IpcRetryPayload = { submission_id: string };
-export type IpcWritePayload = { arguments: JsonObject; operation: string };
+export type IpcWritePayload = { arguments: JsonObject; keep_answer?: boolean; operation: string };
 export type ItemBatch = { items: ItemSubmission[]; sender_id: string };
 export type ItemBatchReply = { receipts: AcceptanceReceipt[]; stop?: ItemBatchStop | null };
 export type ItemBatchStop = {
@@ -426,9 +459,11 @@ export type LeaseReply = {
   mailbox_high_sequence: number;
   native_timers?: boolean;
   server_move?: ServerMoveNotice | null;
+  skill_version?: string;
   update: MacUpdateCheck;
 };
 export type LeaseRequest = {
+  account_switch?: boolean;
   admission_stopped: boolean;
   agent_access?: boolean;
   agent_accounts?: boolean;
@@ -445,17 +480,21 @@ export type LeaseRequest = {
   going_to_sleep?: boolean;
   holds_old_server?: boolean;
   identity: ExecutorIdentity;
+  installed_skills?: string;
   legacy_cleanup_notice?: string | null;
   mac_sources?: boolean;
   mac_wall_clock_ms: number;
   manager_workspace_handoff?: boolean;
+  messages?: boolean;
   oldest_item_age_ms: number | null;
+  personal_skills?: boolean;
   prepare_steer_files?: boolean;
   process_id: number;
   queue_depth: number;
   recorded_usage?: boolean;
   removes_itself?: boolean;
   simulator_public_key?: string;
+  skill_issues?: boolean;
   staff_command?: boolean;
   starts_reviewers?: boolean;
   starts_subagents?: boolean;
@@ -499,6 +538,7 @@ export type MacSourcesRequest = {
   contacts: boolean;
   imessage: boolean;
   key_sha256: string;
+  messages?: boolean;
   show: ('imessage' | 'contacts') | null;
 };
 export type MacSourcesResult = { error: string | null };
@@ -555,6 +595,7 @@ export type MailboxCommand = {
   command_run_stop_request?: CommandRunStopRequest | null;
   command_sequence: number;
   created_at_vps_ms: number;
+  discovery_request?: DiscoveryRequest;
   mac_sources_request?: MacSourcesRequest | null;
   model_list_request?: ModelListRequest | null;
   preview_request?: PreviewRequest | null;
@@ -629,6 +670,7 @@ export type ResolvedConversationStart = {
   dangerous_mode?: boolean;
   mode?: string;
   model: string;
+  previous_account_id?: string;
   reasoning_effort: string | null;
   role_materials: ConversationRoleMaterials | null;
   workspace_folder: string;
@@ -647,12 +689,14 @@ export type ServiceCall = {
   command_run: CommandRunIdentity | null;
   path: string;
 };
+export type SkillFile = { content: string; executable: boolean; path: string };
 export type StartRun = {
   bring_ticket_files?: boolean;
   canonical_skill_snapshot: CanonicalSkillSnapshot;
   home_list?: HomeList;
   kind?: 'start';
   manager_frame?: string;
+  memory_enabled?: boolean;
   move_id?: string;
   move_note?: string;
   previous_manager_id?: string;
@@ -790,7 +834,7 @@ export type WorkerCleanupUncertainty = {
 };
 export type WorkerSetupReport = {
   child: ChildReference;
-  step: 'preparing_workspace' | 'starting_worker';
+  step: 'preparing_workspace' | 'waiting_for_skills' | 'starting_worker';
 };
 export type WorkingTurn = { child: ChildReference; tool_running: boolean; turn: TurnToken };
 export type WorkspaceIdentity = { machine_id: string; workspace_id: string };

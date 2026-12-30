@@ -56,11 +56,11 @@ struct BackendSignInSheet: View {
                 CheckRow(label: machine.name + (!machine.available ? " away" : machine.card.installed ? "" : " not installed"), selected: ticked.contains(machine.machineID)) {
                     if ticked.remove(machine.machineID) == nil { ticked.insert(machine.machineID) }
                 }
-                .disabled(!machine.available).foregroundStyle(machine.available ? PanelsTheme.text : PanelsTheme.faint)
+                .disabled(!machine.available).foregroundStyle(machine.available ? RegularStaffTheme.text : RegularStaffTheme.faint)
                 .accessibilityIdentifier("sign-in.machine.\(machine.machineID)")
             }
         } header: {
-            Text(explanation).font(.subheadline).foregroundStyle(PanelsTheme.muted).textCase(nil).padding(.bottom, PanelsTheme.Space.sm)
+            Text(explanation).font(.subheadline).foregroundStyle(RegularStaffTheme.muted).textCase(nil).padding(.bottom, RegularStaffTheme.Space.sm)
         }
     }
 
@@ -79,11 +79,11 @@ struct BackendSignInSheet: View {
         ForEach(Array(run.steps.enumerated()), id: \.element.id) { index, step in
             Section {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(step.name + (run.steps.count > 1 ? " (\(index + 1) of \(run.steps.count))" : "")).fontWeight(.medium).foregroundStyle(PanelsTheme.strong)
-                    HStack(spacing: PanelsTheme.Space.sm) {
+                    Text(step.name + (run.steps.count > 1 ? " (\(index + 1) of \(run.steps.count))" : "")).fontWeight(.medium).foregroundStyle(RegularStaffTheme.strong)
+                    HStack(spacing: RegularStaffTheme.Space.sm) {
                         if [.installing, .signingOut].contains(step.status) || (step.status == .signingIn && run.signIn == nil) { RingSpinner(size: .compact) }
-                        Text(line(step, started: run.signIn != nil)).font(PanelsTheme.TypeScale.small)
-                            .foregroundStyle(step.status == .failed ? PanelsTheme.error : PanelsTheme.muted).textSelection(.enabled)
+                        Text(line(step, started: run.signIn != nil)).font(RegularStaffTheme.TypeScale.small)
+                            .foregroundStyle(step.status == .failed ? RegularStaffTheme.error : RegularStaffTheme.muted).textSelection(.enabled)
                     }
                 }.accessibilityIdentifier("sign-in.step.\(step.id)")
                 if run.current == index, let signIn = run.signIn, signIn.isPending {
@@ -148,7 +148,7 @@ private struct BackendSignInFields: View {
             Button("Submit", action: submit).disabled(run.busy || answer.isEmpty)
         }
         Button("Cancel this sign-in", role: .destructive) { run.cancel() }.disabled(run.busy)
-        if let error = run.error { MoreSelectableText(error, style: .footnote, color: PanelsTheme.error) }
+        if let error = run.error { MoreSelectableText(error, style: .footnote, color: RegularStaffTheme.error) }
     }
 
     @ViewBuilder private var openPage: some View {

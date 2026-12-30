@@ -22,7 +22,7 @@ export function recallDraftUploads(key: string): import("./contracts").PendingAt
     const value = JSON.parse(readConversationSessionValue(PREFIX, key) ?? "[]");
     if (!Array.isArray(value)) return [];
     return value.filter(upload => upload && typeof upload.fileName === "string" && typeof upload.destination?.id === "string")
-      .map(upload => hydrateAttachmentFile({...upload, phase: upload.phase === "ready" ? "validating" : "interrupted", error: "Select the file again, then press Send."}));
+      .map(upload => hydrateAttachmentFile({...upload, phase: upload.phase === "local" ? "local" : upload.phase === "ready" ? "validating" : "interrupted", error: "Select the file again, then press Send."}));
   } catch { return []; }
 }
 

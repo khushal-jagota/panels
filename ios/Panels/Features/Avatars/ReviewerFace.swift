@@ -60,7 +60,7 @@ struct ReviewerFaceView: View {
             case .none:
                 if showDashForNone {
                     Capsule()
-                        .fill(PanelsTheme.Web.secondary)
+                        .fill(RegularStaffTheme.Web.secondary)
                         .frame(width: size * 0.5, height: max(1.5, size * 0.075))
                         .frame(width: size, height: size)
                 }
@@ -78,8 +78,8 @@ enum StageHeaderFit {
     static func requiredWidth(label: String, hasMark: Bool, reviewWords: String? = nil, dynamicTypeSize: DynamicTypeSize) -> CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
         let metrics = UIFontMetrics(forTextStyle: .body)
-        let labelFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.Web.bodySize, compatibleWith: traits), weight: .semibold)
-        let keyFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.TypeScale.smallestSize, compatibleWith: traits), weight: .medium)
+        let labelFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: RegularStaffTheme.Web.bodySize, compatibleWith: traits), weight: .semibold)
+        let keyFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: RegularStaffTheme.TypeScale.smallestSize, compatibleWith: traits), weight: .medium)
 
         let labelWidth = ceil((InlineMarkdown.label(label) as NSString).size(withAttributes: [.font: labelFont]).width)
         // The usual words count too, so the faces of the rows on one page show or hide together.

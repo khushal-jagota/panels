@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { create_commands } from '../cli/commands.ts';
 import { CliCommand, find_command } from '../cli/declarations.ts';
 import { asks_first_settings } from '../drivers/claude/runtime/access.ts';
-import { ALLOWED_PANELS_COMMANDS, asks_first_note } from './allowed_commands.ts';
+import { ALLOWED_STAFF_COMMANDS, asks_first_note } from './allowed_commands.ts';
 
 const leaves = (
   command: CliCommand,
@@ -100,7 +100,7 @@ const READ_OPTIONS = [
 test('each allowed command is one command that writes no file, Claude Code runs it, and a new command asks', () => {
   const root = create_commands({});
   const all = leaves(root);
-  for (const allowed of ALLOWED_PANELS_COMMANDS) {
+  for (const allowed of ALLOWED_STAFF_COMMANDS) {
     const covered = all.filter(({ path }) => path === allowed || path.startsWith(`${allowed} `));
     expect(
       covered.map(({ path }) => path),
@@ -109,10 +109,10 @@ test('each allowed command is one command that writes no file, Claude Code runs 
     for (const { flags } of covered[0]!.command.options)
       expect(READ_OPTIONS, `${allowed} ${flags}`).toContain(flags);
   }
-  expect(new Set(ALLOWED_PANELS_COMMANDS).size).toBe(ALLOWED_PANELS_COMMANDS.length);
+  expect(new Set(ALLOWED_STAFF_COMMANDS).size).toBe(ALLOWED_STAFF_COMMANDS.length);
   for (const asks of ['api', 'service as', 'ticket preview', 'page preview', 'credential read']) {
     expect(find_command(root, asks.split(' ')), asks).toBeDefined();
-    expect(ALLOWED_PANELS_COMMANDS).not.toContain(asks);
+    expect(ALLOWED_STAFF_COMMANDS).not.toContain(asks);
   }
 
   // Claude Code takes them outside its sandbox and runs no others without a question.
@@ -125,7 +125,7 @@ test('each allowed command is one command that writes no file, Claude Code runs 
   }
   const fallback = asks_first_settings(true, '/home/agent');
   expect(fallback.sandbox!.excludedCommands).toEqual(
-    ALLOWED_PANELS_COMMANDS.map((command) => `panels ${command}:*`),
+    ALLOWED_STAFF_COMMANDS.map((command) => `panels ${command}:*`),
   );
   expect(fallback.permissions!.allow).toEqual(
     fallback.sandbox!.excludedCommands!.map((rule) => `Bash(${rule})`),
@@ -133,7 +133,7 @@ test('each allowed command is one command that writes no file, Claude Code runs 
   const { permissions, sandbox } = asks_first_settings(true, '/home/agent', true);
   expect(sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
   expect(sandbox!.excludedCommands).toEqual(
-    ALLOWED_PANELS_COMMANDS.flatMap((command) => [`panels ${command}:*`, `staff ${command}:*`]),
+    ALLOWED_STAFF_COMMANDS.flatMap((command) => [`panels ${command}:*`, `staff ${command}:*`]),
   );
   expect(permissions!.allow).toEqual(sandbox!.excludedCommands!.map((rule) => `Bash(${rule})`));
   // Without a sandbox nothing may say yes to a command by itself.

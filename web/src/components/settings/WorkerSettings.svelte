@@ -24,7 +24,7 @@
 
   /* Workers: one row per Worker type with its stage count and model. A Worker type's page
      holds its model beside the title, the path of its stages with one open stage, and the
-     specialist skill that Panels generates from them. */
+     specialist skill that Regular Staff generates from them. */
   let { detail }: { detail: string | null } = $props();
 
   const workers = createQuery(() => queries.workers());

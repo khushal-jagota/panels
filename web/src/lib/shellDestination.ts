@@ -2,7 +2,7 @@ import { canonicalShellHash } from "./shellRouting";
 import { parseWorkspaceAddress, workspaceAddress, type WorkspaceAddress } from "./workspaceAddress";
 import { parseSettingsPath } from "./settings/address";
 
-type DestinationName = "workspace" | "review" | "settings" | "preview" | "unknown";
+type DestinationName = "workspace" | "review" | "settings" | "preview" | "what-has-changed" | "unknown";
 /** Pane keys never key the persistent shell. */
 export type ShellDestination = {
   [Name in DestinationName]: { name: Name; params: Record<string, string>; key: string; hash: string; workspace?: WorkspaceAddress }
@@ -41,7 +41,7 @@ export function parseShellDestination(incoming: string): ShellDestination {
     params.section = place.section;
     if (place.detail !== null) params.detail = place.detail;
     if (place.chosen) params.chosen = "true";
-  } else if (!["review", "preview"].includes(name) || segments.length > 1) return unknown();
+  } else if (!["review", "preview", "what-has-changed"].includes(name) || segments.length > 1) return unknown();
   // The tabs of Usage are one page, which keeps the period and the filter.
   const key = params.section === "usage" ? "settings/usage" : `${segments.join("/")}${query}`;
   return { name: name as Exclude<DestinationName, "workspace">, params, key, hash };

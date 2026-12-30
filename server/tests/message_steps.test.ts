@@ -103,7 +103,7 @@ async function running_turn(b: Bench): Promise<void> {
   await b.home.answer(prompt, PROMPT_ACCEPTED);
   await until(() => expect(b.home.status('hello')).toBe('delivered'));
 }
-/** Panels adds its own note to the prompt of this message. The note ends with its prompt. */
+/** Regular Staff adds its own note to the prompt of this message. The note ends with its prompt. */
 function add_note(b: Bench, message_id: string): string {
   const note = 'worker_step_memory_notice_1';
   vi.spyOn(b.home.store, 'worker_step_memory_note').mockReturnValueOnce({

@@ -94,6 +94,10 @@ final class WorkerScreenTests: XCTestCase {
         var picks = ModelChoice(backend: "claude@claude", model: "opus", effort: "high")
         picks.selectBackend("claude@acc_w", in: cards)
         XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude@acc_w", "opus", "high"])
+        var open = ModelChoice(backend: "claude@claude", model: "unlisted", effort: "medium")
+        open.selectBackend("claude@acc_w", in: cards, keepingModel: true)
+        XCTAssertEqual([open.backend, open.model, open.effort], ["claude@acc_w", "unlisted", "medium"])
+        XCTAssertTrue(open.usable(in: cards[1]))
 
         let single = try catalog(""), one = try accounts([("claude", "Personal")], removed: studio)
         let card = try XCTUnwrap(single.backends.first)

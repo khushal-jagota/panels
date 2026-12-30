@@ -34,7 +34,7 @@ export interface Message {
   readonly sender_message_id: string | null;
   readonly sent_at_unix_milliseconds: number | null;
   readonly accepted_at_unix_milliseconds: number;
-  /** The whole model and effort this message asks for, or null to keep what runs. */
+  /** Model and effort, with an account only for an explicit choice. Null keeps what runs. */
   readonly selection_change: SelectionChange | null;
   readonly owner_read_through_sequence: number | null;
   readonly acknowledge_owner_on_failure: boolean;
@@ -44,7 +44,7 @@ export interface Message {
   readonly queue_reason: PromptQueueReason;
   readonly system_generated: boolean;
   readonly internal_task_notice?: true;
-  /** Panels adds this note at delivery, so a message that goes again does not bring the old one. */
+  /** Regular Staff adds this note at delivery, so a message that goes again does not bring the old one. */
   readonly dispatch_note?: boolean;
   /** The conversation that it left in a move. It waits for the first prompt of the new one. */
   readonly moved_from?: string;
@@ -141,6 +141,7 @@ export interface ConversationCoreOptions {
     backend: BackendInstanceId,
     model: string,
     conversation_id: string,
+    account_id?: string,
   ) => string | null;
   readonly execution_refusal: (
     conversation_id: string,

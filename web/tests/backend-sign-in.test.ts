@@ -51,7 +51,7 @@ function signIn(overrides: Partial<BackendSignIn> = {}): BackendSignIn {
 }
 
 describe("backendCanBeSignedIn", () => {
-  it("offers a sign-in where the card says Panels can run one, whatever the backend's name", () => {
+  it("offers a sign-in where the card says Regular Staff can run one, whatever the backend's name", () => {
     expect(backendCanBeSignedIn(snapshot())).toBe(true);
     expect(backendCanBeSignedIn(snapshot({ backend_key: "scripted-agent" }))).toBe(true);
     expect(backendCanBeSignedIn(snapshot({ backend_key: "claude", can_sign_in: false }))).toBe(false);
@@ -116,6 +116,10 @@ describe("who is signed in, across machines, and what a row offers", () => {
       { name: "Old laptop", available: false, snapshot: undefined },
       { name: "Pi", available: true, snapshot: undefined }
     ])).toBe("Signed in as ana@work.example on Studio server and MacBook. Signed out on Mini. Old laptop is away");
+    expect(loginSummary([
+      { name: "Mac", available: true, snapshot: signedInAs("og@example.org") },
+      { name: "Mini", available: true, snapshot: signedInAs("new@example.org") }
+    ], "og@example.org")).toBe("Signed in on Mac. Signed in as new@example.org on Mini");
     expect(machineLogin(snapshot({ readiness: readiness("unconfirmed") })).state).toBe("unconfirmed");
     const local = { ...acp(1), backend_key: "letta", can_sign_in: false };
     expect(backendCanBeSignedIn(local)).toBe(false);

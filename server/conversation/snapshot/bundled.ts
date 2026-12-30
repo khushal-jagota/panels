@@ -32,7 +32,7 @@ export function is_release_copy(path: string): boolean {
 /** The origin of a copy that replaces the one a release carried. */
 export const RELEASE_COPY = 'bundled';
 export function original_installation(path: string, real: string) {
-  // A sealed release moves with each Panels upgrade. Other installations are path-specific.
+  // A sealed release moves with each Regular Staff upgrade. Other installations are path-specific.
   return is_release_copy(path) ? RELEASE_COPY : JSON.stringify([path, real]);
 }
 /** The origin of a copy that replaces nothing: the machine had no such agent. */

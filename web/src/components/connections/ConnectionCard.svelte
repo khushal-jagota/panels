@@ -2,8 +2,9 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { getContext, untrack } from "svelte";
   import type { ConnectionCardRowBody } from "../../../../server/shared/conversationView";
+  import { FILE_ACCEPTED } from "../../../../server/shared/message_replies";
   import { USER_PERMISSION } from "../../../../server/tickets/logic/status_presentation";
-  import { NOT_DONE_UNREACHABLE, reachPanels } from "../../lib/connectionSign";
+  import { NOT_DONE_UNREACHABLE, reachRegularStaff } from "../../lib/connectionSign";
   import { answerCard, connectService, retryCardDelivery, signInAgain, undoChange, type CardAnswer } from "../../lib/connections/connect";
   import { cardAnswers } from "../../lib/conversation/connectionCard";
   import { CREDENTIAL_REQUEST_READ_ONLY } from "../../lib/conversation/credentialRequest.svelte";
@@ -13,6 +14,7 @@
   import AskOptionContent from "../conversation/AskOptionContent.svelte";
   import ConversationItem from "../conversation/items/ConversationItem.svelte";
   import AskShell from "../conversation/AskShell.svelte";
+  import CardRow from "./CardRow.svelte";
   import CardDelivery, { undeliveredWord } from "./CardDelivery.svelte";
   import CloudSetupCard from "../cloud/CloudSetupCard.svelte";
   import ConnectionRequest from "./ConnectionRequest.svelte";
@@ -53,7 +55,7 @@
     busy = true;
     error = null;
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       // An answer that waited goes only to the card that it was pressed on.
       if (body.card_id !== card_id) return;
       const next = await send(card_id);
@@ -137,6 +139,8 @@
       {onanswer} onDecline={() => answer("decline")} onRetry={retry} />
   {:else if card.type === "permission_change"}
     <ConversationItem mark={icon} label={words.title} preview={words.settled ?? words.line} details={permissionChange} />
+  {:else if words.settled === FILE_ACCEPTED}
+    <CardRow {icon} label={words.settled}>{@render settledRequest()}</CardRow>
   {:else if words.settled !== null && inChat}
     <ConversationItem icon="shield" mark={hasService ? icon : undefined} label={words.settled} preview={words.title} ended={undeliveredWord(body.delivery)} failed={body.delivery?.status === "refused"} details={settledRequest} />
   {:else if words.settled !== null}

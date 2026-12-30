@@ -106,6 +106,7 @@
     readError = null,
     onRetryModelChoices,
     onPreviewRunSelection,
+    worker = true,
     models = [],
     backends = $bindable([]),
     effortOptions = [],
@@ -169,6 +170,7 @@
     readError?: string | null;
     onRetryModelChoices?: () => Promise<void>;
     onPreviewRunSelection?: (selection: RunSelection | null) => void;
+    worker?: boolean;
     models?: readonly BackendModel[];
     backends?: readonly BackendSnapshot[];
     effortOptions?: readonly string[];
@@ -320,6 +322,10 @@
   let questionUploadBusy = $derived(userInput !== null && questionTakesOwnAnswer && pendingUploads.some((attachment) => attachment.phase !== "ready"));
   let questionForbidsAttachments = $derived(userInput !== null && !questionTakesOwnAnswer);
 
+  /** The question under which the person tried to add a file that it cannot take. */
+  let filesRefusedBy = $state<string | null>(null);
+  let shownQuestion = $derived(userInput === null ? null : `${userInput.requestId}:${activeQuestionId}`);
+
   function listedAnswersOnly(questions: readonly UserInputQuestion[], questionId: string | null): boolean {
     return questions.find(each => each.question_id === questionId)?.allow_other === false;
   }
@@ -390,10 +396,12 @@
     declining = true;
     try { return await onDeclineUserInput?.() === true; } finally { declining = false; }
   }
+  import { driverFor, nonWorkerBackends } from "../../lib/drivers/presentation";
   const drivers = createQuery(() => queries.drivers());
   const accounts = createQuery(() => queries.agentAccounts());
   const answers = $derived(replyAnswers(userInput ? null : conversationId));
   setContext(shownAnswers, () => answers.text);
+  const workerOnly = $derived(!worker && backendKey && driverFor(backendKey, drivers.data?.drivers)?.worker_only);
   let runControlsInput = $derived<ComposerRunControlsInput>({
     selection: runSelection,
     readError,
@@ -404,10 +412,10 @@
     conversationExists,
     running,
     current,
-    models,
-    backends,
+    models: workerOnly ? [] : models,
+    backends: worker ? backends : nonWorkerBackends(backends, drivers.data?.drivers),
     drivers: drivers.data?.drivers,
-    effortOptions,
+    effortOptions: workerOnly ? [] : effortOptions,
     startsOnModel,
     startsOnReasoningEffort,
     inputDisabled: inputDisabled || questionUploadBusy,
@@ -418,7 +426,8 @@
     askWaiting
   });
   let runControlsView = $derived(resolveComposerRunControls(runControlsInput));
-  let shownPlaceholder = $derived(composerPlaceholderFor(askWaiting));
+  let shownPlaceholder = $derived(composerPlaceholderFor(askWaiting, userInput !== null
+    && listedAnswersOnly(userInput.questions, activeQuestionId ?? userInput.questions[0]?.question_id ?? null)));
   $effect(() => {
     const selection = runControlsView.carriedRunSelection;
     if (onPreviewRunSelection) untrack(() => onPreviewRunSelection?.(selection));
@@ -655,7 +664,7 @@
   }
 
   function intakeFiles(
-    files: Iterable<File> | ArrayLike<File> | null | undefined
+    files: Iterable<File> | ArrayLike<File> | null | undefined, local = false
   ): Promise<void> {
     if (disabled || saving || declining) return Promise.resolve();
     intakeError = null;
@@ -665,9 +674,10 @@
       try {
         for (const previous of pendingUploads.filter((entry) => entry.fileName === file.name && (entry.phase === "interrupted" || (entry.phase === "failed" && !entry.file)))) removeUpload(previous);
         const attachment = transfers.create(file, nextUploadId(), destination);
+        if (local) attachment.phase = "local";
         publishAttachmentDraft(fileKey, [...pendingUploads, attachment]);
         recordDraftChange();
-        void transfers.start(attachment);
+        if (!local) void transfers.start(attachment);
         void transfers.measure(attachment);
       } catch (error) { intakeError = error instanceof Error ? error.message : "The file could not be attached."; }
     }
@@ -748,6 +758,7 @@
     } finally { if (key === draftKey) saving = false; }
   }
   function uploadProgress(upload: PendingAttachment): string {
+    if (upload.phase === "local") return "Ready";
     return upload.phase === "uploading" ? `Uploading ${Math.floor(upload.receivedBytes / Math.max(1, upload.byteCount) * 100)}%`
       : upload.phase === "validating" ? "Checking file…" : upload.phase === "ready" ? byteSizeText(upload.byteCount)
       : upload.error || "Select the file again.";
@@ -989,7 +1000,8 @@
       attachmentProgress={uploadProgress}
       attachmentsDisabled={questionForbidsAttachments}
       addHidden={questionForbidsAttachments}
-      onFiles={(chosen) => void intakeFiles(chosen)}
+      deferCapture onFiles={(chosen, local) => void intakeFiles(chosen, local)}
+      onFilesRefused={() => { filesRefusedBy = shownQuestion; }}
       onRemoveAttachment={removeUpload}
       onRetryAttachment={(upload) => void transfers.start(upload)}
       {voice}
@@ -1030,6 +1042,7 @@
             uploadDestination={uploadDestination ?? { kind: "conversation", id: conversationId ?? "", expected_conversation_id: conversationId }}
             answerAvailable={userInputAvailable}
             note={userInputNote}
+            filesTried={filesRefusedBy !== null && filesRefusedBy === shownQuestion}
             onSubmit={(answers) => onSubmitUserInput?.(answers)}
           />
         {:else if takenOver && ask}

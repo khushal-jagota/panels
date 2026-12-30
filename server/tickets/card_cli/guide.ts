@@ -56,7 +56,7 @@ words. It cannot stand inside items or in a design of your own HTML.
 images become a row to swipe. html is any HTML from the agent, live in the card. It is sealed: it cannot act on
 Regular Staff, and it forgets what the reader did when the card
 closes, except the answers in a <form data-answers>, which go to the agent with the decision. It loads other files over https only, it sends no form,
-and a link in it opens another site only.
+and a press on a link works as in chat. A closed page asks first.
 Two parts can have the same kind. Limits are for text that must stay short, not for all text.
 Example:
 ${JSON.stringify(STRUCTURE_EXAMPLE)}
@@ -66,15 +66,16 @@ THE STANDARD LOOK
   Items with pictures become cards to swipe. Items without pictures stand below each other. The first text of an item is its title.
   Neighbouring numbers and choices share one row. Each other part has its label above it.
 
-A Stage with no structure and no design has no look of its own. Its Worker designs the card of each proposal that the User
-reviews, and brings the parts. "design": {"by": "worker"} asks for this whoever reviews, also on a Stage with parts.
+A Stage with no structure and no design has no look of its own. When the User reviews it, the Worker
+chooses whether to draw a card. "design": {"by": "worker"} gives the Worker this choice for any Reviewer,
+also on a Stage with parts.
 
 DESIGN 1, arrange the standard parts:
   {"layout": [ITEM, ...]}
   ITEM is a part id, or one of:
     {"part": "screens", "as": "grid"}          images: strip (default) | grid. items: strip | stack
     {"part": "reason", "label": false}         hide the label, or give another one
-    {"columns": ["demo", ["reason", "risk"]]}  side by side on a wide screen, stacked on a phone
+    {"columns": ["cost", ["time", "risk"]]}  side by side on a wide screen, stacked on a phone
     {"fold": "Details", "parts": ["log"]}      closed until the reader opens it
   Parts that you do not name come last, in order.
 
@@ -84,7 +85,7 @@ DESIGN 2, draw the card yourself:
     {{#risk}} ... {{/risk}}                 only if the part is filled
     {{^risk}} ... {{/risk}}                 only if it is empty
     {{#rows}} {{Name}} {{Cost}} {{/rows}}   once for each table row, by column name
-    {{#screens}} <img src="{{file}}"> {{caption}} {{/screens}}   once for each picture
+    {{#screens}} {{caption}} <img src="{{file}}"> {{/screens}}   once for each picture
     {{#flats}} {{name}} {{rent}} {{#photo}}<img src="{{file}}">{{/photo}} {{/flats}}   once for each item
     {{number}}                              inside a row, picture or item: 1, 2, 3
     <part name="demo"></part>               a part in its standard look, for example an html part. Its label is not in it.
@@ -99,17 +100,17 @@ ${BASIC_PARTS.replace(/^/gm, '  ')}
   A picture of a real thing, such as a shop sign, has its own colours. Set all of them.
   Make it work at 340 pixels wide, and use the space when it is 720 pixels wide.
   Scripts work. A mark cannot stand in a script or in onclick: put it in data-value="{{reason}}" and read that attribute
-  there. Other files load over https only, and no form is sent. A link opens another site or a file on the card.
+  there. Other files load over https only, and no form is sent. Links work as in chat. A closed page asks first.
   The note field, Send back and Approve stay outside your design. The limit is 100 KB.`;
 
 /** One taste for both ways to design a card. */
 const TASTE = `WHAT MAKES A CARD GOOD
-  The reader decides from this card in a few seconds, often on a phone. Help with the decision, and stop there.
-  1. One thing leads: what you ask the reader to accept, in one plain sentence. Everything else is smaller.
-  2. Let the content give the form. Options that compete are the columns of one table, and each fact is a row with
-     its name once, also on a phone. More than three options: they are the rows, with two or three facts.
-     A change shows before and after. A result shows its number, what the number means, and a chart only if the
-     shape of the data matters. A sequence of steps is a list. If no form fits, use the standard look.
+  The reader reads this card once, between many others, often on a phone. Help with the decision, and stop there.
+  1. The card is one text, read from top to bottom: what is wrong today, what you recommend in one bold sentence, why it
+     is better, and what a yes starts. Write full sentences. Say what a thing is before you use its name.
+  2. Text is enough for most decisions. Draw only what the words cannot show. A table can compare options.
+     A change in how something looks shows before and after. A result shows its number, what the number means, and a
+     chart only if the shape of the data matters. A sequence of steps is a list. If no form fits, use the standard look.
   3. Leave out. A fact that is the same for all options, or that changes nothing for the decision, goes. Say what is
      equal in one sentence, or not at all. Write numbers short: 1,180 €, 48 m². No title that repeats the Ticket, no icons, no badges, no small capitals, no words about the card
      itself, no middle dot between two texts. Do not say a thing twice.
@@ -118,11 +119,11 @@ const TASTE = `WHAT MAKES A CARD GOOD
      risk is not "bad": words say it. Mark your pick with var(--strong) and weight, not with a filled band.
   6. The words of the proposal are in the parts. The design adds short labels only, so that the text stays complete
      without it.
-  7. Put the proof beside the claim: the picture beside the change, the source beside the number.
+  7. A picture, a table or a chart comes directly after the sentence that introduces it, never before it or beside it.
   8. If the reader can choose, let them press the choice. Put <form data-answers> in the design with one button for each
      option, for example {{#options}}<button name="Take" value="{{name}}">{{name}}</button>{{/options}}.
      Say what an approval without a press means.
-  Then look at each picture and ask: what do I see first, and is it the decision? What can go? Does the phone still
+  Then read the card from its first line and ask: does anything come before I explained it? Do I know what a yes does? What can go? Does the phone still
   have the same order? Correct the design until the answers are good. Two rounds are normal.`;
 
 const FOR_A_STAGE = `ONE LOOK FOR A STAGE
@@ -138,7 +139,8 @@ const FOR_A_STAGE = `ONE LOOK FOR A STAGE
 
 COMMANDS
   ${CLI_COMMAND} structure preview --input-json shape.json --out DIR [--content filing.txt]
-      Checks the file. Draws the card on web and phone, light and dark. Prints what the agent will read.
+      Checks the file. Draws the card on web and phone, light and dark. Reports how many phone screens it takes.
+      Prints what the agent will read.
       Without --content it fills the parts with sample content.
   ${CLI_COMMAND} ticket create --input-json ticket.json
       Put "structure" and "design" on any Stage of a custom workflow.
@@ -156,7 +158,8 @@ const FOR_ONE_PROPOSAL = `THE LOOK OF YOUR OWN PROPOSAL
   2. Write card.json with "structure" and "design". If your Stage has parts already, write only "design".
      The design is for this one proposal, so it can use what is special in it.
   3. ${CLI_COMMAND} structure preview --input-json card.json --content filing.txt --out DIR
-     draws web and phone, light and dark. Open the pictures and correct the design. Nothing is filed.
+     draws web and phone, light and dark. It reports how many phone screens the card takes.
+     Open the pictures and correct the design. Nothing is filed.
   4. ${CLI_COMMAND} ticket propose --card card.json --body-file filing.txt
      files the words and the look together. It refuses a design that does not show a part that has words.
   After Send back, your parts and your design are still there. File only the parts that change, and send --card

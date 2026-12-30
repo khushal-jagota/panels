@@ -45,6 +45,7 @@ Nothing is red, and nothing happens. Often the work is waiting. Point at the Wor
 | Blocked | It waits for another [[Tickets\|Ticket]]. | Look at that one. |
 | For later | Somebody paused it. | Open its menu and choose **Resume**. |
 | Waiting for a computer, by its name | That computer is away. | Wake it, and check that it is online. |
+| Waiting for skills | That computer fetches [[Your skills\|your skills]]. | Nothing. The Worker starts by itself. |
 | Idle | The Worker is at rest. | Write to it and ask what it needs. |
 
 ## Can't reach Regular Staff
@@ -62,4 +63,4 @@ If only your device lost the connection, your agents go on working.
 
 Tell [[The Boss]] what you see. It can look at the work and restart a Worker that stopped.
 
-If The Boss cannot answer either, [write to us on GitHub](https://github.com/khushal-jagota/panels/issues). Say what you did, what you saw and what you expected. That page is public, so leave out names, code and keys, also in pictures.
+If The Boss cannot answer either, [write to us on GitHub](https://github.com/regularstaff/regular-staff/issues). Say what you did, what you saw and what you expected. That page is public, so leave out names, code and keys, also in pictures.

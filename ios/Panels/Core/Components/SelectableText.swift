@@ -22,7 +22,7 @@ struct PreparedSelectableText: @unchecked Sendable {
     let size: CGSize
 
     init(line: AttributedString, font: UIFont, color: UIColor) {
-        let value = PanelsSelectableText.nativeText(line, font: font, color: color)
+        let value = RegularStaffSelectableText.nativeText(line, font: font, color: color)
         self.init(value, width: ceil(value.size().width) + 1)
     }
 
@@ -40,7 +40,7 @@ struct PreparedSelectableText: @unchecked Sendable {
     }
 }
 
-struct PanelsSelectableText: UIViewRepresentable {
+struct RegularStaffSelectableText: UIViewRepresentable {
     let text: AttributedString
     private var prepared: PreparedSelectableText?
     var font: UIFont
@@ -54,7 +54,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     @Environment(\.multilineTextAlignment) private var multilineTextAlignment
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.selectionMenuAction) private var menuAction
-    @Environment(\.panelsTextSelectionChanged) private var selectionChanged
+    @Environment(\.regularStaffTextSelectionChanged) private var selectionChanged
 
     init(_ text: String, font: UIFont = .preferredFont(forTextStyle: .body), color: UIColor = .label,
          lineSpacing: CGFloat = 0, lineLimit: Int? = nil, tracking: CGFloat = 0,
@@ -436,14 +436,14 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 }
 
-private struct PanelsTextSelectionKey: EnvironmentKey {
+private struct RegularStaffTextSelectionKey: EnvironmentKey {
     static let defaultValue: @MainActor @Sendable (Bool) -> Void = { _ in }
 }
 
 extension EnvironmentValues {
-    var panelsTextSelectionChanged: @MainActor @Sendable (Bool) -> Void {
-        get { self[PanelsTextSelectionKey.self] }
-        set { self[PanelsTextSelectionKey.self] = newValue }
+    var regularStaffTextSelectionChanged: @MainActor @Sendable (Bool) -> Void {
+        get { self[RegularStaffTextSelectionKey.self] }
+        set { self[RegularStaffTextSelectionKey.self] = newValue }
     }
 }
 

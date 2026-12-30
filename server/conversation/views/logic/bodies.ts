@@ -1,5 +1,5 @@
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
-import { readable_tool_call_detail } from '../../tool_detail.ts';
+import { readable_tool_call_detail, tool_preview } from '../../tool_detail.ts';
 import { launches_subagent } from '../../recognized_tool_calls.ts';
 import type { Principal } from '../../../core/contracts.ts';
 import {
@@ -39,6 +39,7 @@ export function content_pieces(content: MessageContent): ViewMessagePiece[] {
         stored_file_id: piece.stored_file_id,
         media_type: piece.media_type,
         file_name: piece.file_name,
+        ...(piece.caption && { caption: piece.caption }),
         ...media_size_entries(piece.media_size),
       };
     }
@@ -49,6 +50,7 @@ export function content_pieces(content: MessageContent): ViewMessagePiece[] {
         media_type: piece.media_type,
         file_name: piece.file_name,
         byte_count: piece.byte_count,
+        ...(piece.caption && { caption: piece.caption }),
         ...media_size_entries(piece.media_size),
       };
     }
@@ -113,7 +115,7 @@ export function from_owner(payload: {
 /**
  * Whether Focus shows this event. Focus is what the person said and decided, what was said to
  * them, what needs them, and the work that runs beside the turn: background tasks and subagents.
- * Messages between agents, steps, working notes, Worker briefs, Panels' own system prompts and
+ * Messages between agents, steps, working notes, Worker briefs, Regular Staff' own system prompts and
  * thread changes stay in Full. The page query and the live tail use this rule for every client.
  */
 export function in_focus(payload: ConversationEventPayload, subagent = false): boolean {
@@ -144,6 +146,7 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
     case 'system_notice':
     case 'safety_check_refused':
     case 'ticket_created':
+    case 'manager_created':
     case 'package_drafted':
     case 'proposal_filed':
     case 'credential_request':
@@ -325,19 +328,18 @@ export function row_body(
       const finished_detail =
         finish === null ? null : readable_tool_call_detail(finish.detail, { backend_key });
       const detail = finished_detail ?? start?.detail ?? null;
-      const capped =
-        finish !== null &&
-        detail !== null &&
-        Array.from(detail).length > TOOL_DETAIL_CHARACTERS &&
-        !full_tool_detail;
+      const preview =
+        finish !== null && detail !== null && !full_tool_detail
+          ? tool_preview(detail, TOOL_DETAIL_CHARACTERS)
+          : detail;
       return {
         kind: 'tool_call',
         tool_call_id: source.tool_call_id,
         title: start?.title ?? source.tool_call_id,
         tool_kind: start?.tool_kind ?? 'other',
-        detail: capped ? Array.from(detail!).slice(0, TOOL_DETAIL_CHARACTERS).join('') : detail,
+        detail: preview,
         started_detail: start?.detail ?? null,
-        capped_detail_sequence: capped ? settlement_sequence : null,
+        capped_detail_sequence: preview !== detail ? settlement_sequence : null,
         status: finish?.tool_call_status ?? 'running',
         launches_subagent: start !== null && launches_subagent(start, backend_key),
       };
@@ -457,6 +459,7 @@ export function row_body(
       return { kind: 'system_notice', notice_text: source.notice_text };
     case 'ticket_created':
       return { kind: source.kind, ticket_id: source.ticket_id, title: source.title };
+    case 'manager_created':
     case 'package_drafted':
       return { kind: source.kind, manager_id: source.manager_id, title: source.title };
     case 'proposal_filed':

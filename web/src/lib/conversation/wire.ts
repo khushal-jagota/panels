@@ -37,7 +37,7 @@ export type PromptQueueReason =
   | "command_needs_its_own_turn"
   | "stop_unconfirmed";
 
-export type SelectionChange = { model: string; reasoning_effort: string | null };
+export type SelectionChange = { account_id?: string; model: string; reasoning_effort: string | null };
 
 export type ConversationTurnEnding = "completed" | "failed" | "interrupted";
 export type AutomaticCompactionResult = "not_compacted";
@@ -78,10 +78,11 @@ export type PromptDeliveryRefusalReason =
  */
 export type MessagePiece =
   | { piece: "text"; text: string }
-  | { piece: "image"; stored_file_id: string; media_type: string; file_name?: string; width?: number; height?: number }
+  | { piece: "image"; stored_file_id: string; caption?: string; media_type: string; file_name?: string; width?: number; height?: number }
   | {
       piece: "file";
       stored_file_id: string;
+      caption?: string;
       media_type: string;
       file_name: string;
       byte_count: number;
@@ -381,6 +382,7 @@ export type ConversationEvent =
   /** The agent in this chat created a Ticket. */
   | Row<"ticket_created", { ticket_id: string; title: string }>
   /** The Manager in this chat drafted its package. */
+  | Row<"manager_created", { manager_id: string; title: string }>
   | Row<"package_drafted", { manager_id: string; title: string }>
   /** The agent in this chat filed a proposal, or approved or sent one back. */
   | Row<"proposal_filed", { ticket_id: string; ticket_title: string; field_label: string }>
@@ -495,11 +497,11 @@ export type BackendSnapshot = {
    *  names are here and their reasoning levels follow. Only the other two are a finished read. */
   model_read?: "pending" | "levels_missing" | "model_refused";
   diagnoses: string[];
-  /** When the machine last answered for this card. Null: not since Panels kept the time. */
+  /** When the machine last answered for this card. Null: not since Regular Staff kept the time. */
   read_at?: string | null;
   /** The last read since then that the machine did not answer. The card is older. */
   refresh_failure?: BackendCardRefreshFailure | null;
-  /** Panels can sign this backend in. The server always sends it. */
+  /** Regular Staff can sign this backend in. The server always sends it. */
   can_sign_in?: boolean;
   /** The machine has no such agent, and Regular Staff can install it there. */
   can_install?: boolean;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   /** The final page that The Boss made, with its live facts and what a press on it does. */
   import { setContext } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
@@ -39,10 +40,11 @@
     ? navigation.presentationFor(navigation.selectors.effective).managers.filter(({ settled, archived_at }) => !settled && !archived_at) : []);
   const avatars = createQuery(() => queries.avatars());
   let faces = $state.raw<Record<string, string>>({});
+  const updateFaces = staffFaces((drawn) => { faces = drawn; });
   $effect(() => {
     const { data } = avatars;
     const ids = ["chief", ...managers.map(({ id }) => id)];
-    if (data) void staffFaces(data, ids).then((drawn) => { faces = drawn; }).catch(() => undefined);
+    if (data) updateFaces(data, ids);
   });
   const facts = $derived(reviewPageFacts(summary, working, cards, managers, faces));
 
@@ -64,7 +66,7 @@
     } else if (act === "open-card") onOpenCard(value);
     else if (facts.staff.some(({ id }) => id === value)) {
       if (act === "review-staff") onReviewStaff(value);
-      if (act === "open-staff") location.hash = workspaceAddress(value === "chief" ? { kind: "chief" } : { kind: "manager", id: value });
+      if (act === "open-staff") visit(workspaceAddress(value === "chief" ? { kind: "chief" } : { kind: "manager", id: value }));
     }
   }
 </script>

@@ -1,10 +1,10 @@
 /* The iPhone app carries this file too, so test a change there as well. */
-/* Runs in the sealed frame of a card, before the HTML of its writer. It cannot reach Panels: it
+/* Runs in the sealed frame of a card, before the HTML of its writer. It cannot reach Regular Staff: it
  * only sends messages, and the page trusts none of them. A design can hold a part with a frame of
  * its own, so in a design this also speaks for the frames inside. */
 (() => {
   // An HTML file that a message or a proposal carries, opened as a page (`sealed_page.ts`), and the
-  // address of its home. Its page works as in a browser, so this only takes the links inside the page and to Panels.
+  // address of its home.
   const home = document.documentElement.getAttribute("data-panels-file");
   // Without the app around it, nothing can open such a link.
   if (home !== null && parent === top) return;
@@ -12,7 +12,7 @@
   // The file of an agent that asks first. The browser follows no link in it, so the app opens each one.
   const isClosed = document.documentElement.hasAttribute("data-panels-closed");
 
-  // Only a design holds frames that Panels made. HTML in a part can add frames of its own, and this
+  // Only a design holds frames that Regular Staff made. HTML in a part can add frames of its own, and this
   // must not speak for them.
   const isDesign = document.documentElement.hasAttribute("data-panels-design");
   const inner = () => (isDesign ? document.querySelectorAll("iframe[data-panels-frame]") : []);
@@ -35,6 +35,12 @@
   };
   const timeOf = getter(Event, "timeStamp");
   const keyOf = getter(KeyboardEvent, "key");
+  const metaOf = getter(KeyboardEvent, "metaKey");
+  const ctrlOf = getter(KeyboardEvent, "ctrlKey");
+  const altOf = getter(KeyboardEvent, "altKey");
+  const shiftOf = getter(KeyboardEvent, "shiftKey");
+  const repeatOf = getter(KeyboardEvent, "repeat");
+  const composingOf = getter(KeyboardEvent, "isComposing");
   const now = performance.now.bind(performance);
   // True only after a press in this document or in a frame in it, and not after one on the page.
   const activation = navigator.userActivation;
@@ -54,6 +60,20 @@
   const buttonOf = (event) => closestTo(apply(targetOf, event, [])[0], "[data-panels]");
   const linkOf = (event) => closestTo(apply(targetOf, event, [])[0], "a[href], area[href]");
   const wordsOn = (button) => { try { return wordsOf(button); } catch { return ""; } };
+  /** A key that the card has no use for goes to the page: a click in a card must not turn the keys off. */
+  const forThePage = (event) => {
+    const key = keyOf(event);
+    // In the iPhone app nothing stands around this page, so a key keeps its own use.
+    if (parent === window || altOf(event) || composingOf(event)) return false;
+    const target = apply(targetOf, event, [])[0];
+    const field = closestTo(target, "input, textarea, select, audio, video, [contenteditable]");
+    if (metaOf(event) || ctrlOf(event)) return key === "Enter" || "k,/o".includes(key.toLowerCase()) || ("iub".includes(key.toLowerCase()) && !field);
+    if (field) return false;
+    if (key.startsWith("Arrow")) return !shiftOf(event);
+    // A button that Tab reached keeps Enter and Space. One that a click left behind does not.
+    if (key === "Enter" || key === " ") return !closestTo(target, ":is(button, a[href], summary, [tabindex]):focus-visible");
+    return key.length === 1 || key === "PageUp" || key === "PageDown" || key === "Home" || key === "End";
+  };
   let downOn = null;
   let downOnLink = null;
   addEventListener("pointerdown", (event) => { if (event.isTrusted) { downOn = buttonOf(event); downOnLink = linkOf(event); } }, true);
@@ -61,26 +81,17 @@
   // HTML can move the focus here by itself, so the page must know.
   const isDirect = (event, pressed, down) => event.isTrusted && detailOf(event) > 0 && pressed === down;
 
-  // The frame cannot open a window or a page of Panels, so the page opens the link. Only a direct
-  // press opens a page of Panels. In a file, the browser follows a link to another place itself.
-  const homes = home === null ? [] : [home, base].map((address) => new URL(address));
+  // The app opens a pressed link. Resolve a file's relative links here, beside the file.
   const absolute = (href) => { try { return new URL(href, base).href; } catch { return href; } };
-  const isForPage = (href) => {
-    if (home === null || isClosed || href.startsWith("#")) return true;
-    try {
-      const { protocol, host, pathname, hash } = new URL(href, base);
-      return pathname === "/" && hash.startsWith("#/") && homes.some((one) => one.protocol === protocol && one.host === host);
-    } catch { return false; }
-  };
   addEventListener("click", (event) => {
     const link = event.defaultPrevented ? null : linkOf(event);
     const href = link && apply(getAttribute, link, ["href"]);
     const isInside = link && /^#(?!\/)/.test(href);
     // A closed page follows a link in itself (`stays_here.js`).
-    if (!link || !isForPage(href) || (isInside && isClosed)) return;
+    if (!link || (isInside && isClosed)) return;
     event.preventDefault();
     if (isInside) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
-    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href: isClosed && home !== null && !href.startsWith("#") ? absolute(href) : href, direct: isDirect(event, link, downOnLink) });
+    else if (event.isTrusted) sayPressed({ age: now() - timeOf(event), href: home !== null && !href.startsWith("#") ? absolute(href) : href, direct: isDirect(event, link, downOnLink) });
   });
   if (home !== null) return;
 
@@ -109,6 +120,36 @@
   };
   addEventListener("click", openPicture);
   addEventListener("keydown", (event) => { if (keyOf(event) === "Enter" || keyOf(event) === " ") openPicture(event); });
+  // The same picture can stand in more than one place. Enlarge all copies with one read.
+  if (isDesign) {
+    const requested = new Set();
+    presses.port1.onmessage = ({ data }) => {
+      for (const image of document.querySelectorAll(`img[data-panels-preview][data-panels-picture="${data.index}"]`)) {
+        image.removeAttribute("data-panels-preview");
+        image.src = data.src;
+      }
+    };
+    addEventListener("DOMContentLoaded", () => {
+      const watch = new ResizeObserver((entries) => {
+        for (const { target, contentRect } of entries) {
+          if (!target.naturalWidth || !contentRect.width) continue;
+          // A copy at its intrinsic width can be holding an auto-sized slot open too narrowly.
+          if (contentRect.width < target.naturalWidth && contentRect.height < target.naturalHeight &&
+              contentRect.width * devicePixelRatio <= target.naturalWidth &&
+              contentRect.height * devicePixelRatio <= target.naturalHeight) continue;
+          watch.unobserve(target);
+          const index = Number(target.dataset.panelsPicture);
+          if (requested.has(index)) continue;
+          requested.add(index);
+          sayPressed({ original: index });
+        }
+      });
+      for (const image of document.querySelectorAll("img[data-panels-preview]")) {
+        if (image.complete) watch.observe(image);
+        else image.addEventListener("load", () => watch.observe(image), { once: true });
+      }
+    });
+  }
   addEventListener("DOMContentLoaded", () => {
     for (const picture of document.querySelectorAll("img[data-panels-picture]")) {
       if (!pictureOf(picture)) continue;
@@ -117,6 +158,23 @@
       picture.setAttribute("aria-label", `Open ${picture.alt || "picture"}`);
     }
   });
+
+  // A submit event alone is not a press. requestSubmit() also makes a trusted
+  // submit event. Match it to a real click (including keyboard activation) in
+  // this turn, after native validation. This signal can only reveal a draft.
+  const submitterOf = getter(SubmitEvent, "submitter");
+  const nextTurn = window.setTimeout.bind(window);
+  let submitting = null;
+  addEventListener("click", (event) => {
+    submitting = event.isTrusted ? closestTo(apply(targetOf, event, [])[0], "button:not([name]),button[name=''],input[type=submit]") : null;
+    if (submitting) nextTurn(() => { submitting = null; });
+  }, true);
+  addEventListener("submit", (event) => {
+    if (!event.isTrusted || !submitting || submitterOf(event) !== submitting) return;
+    submitting = null;
+    const form = apply(targetOf, event, [])[0];
+    if (closestTo(form, "form[data-answers]:valid")) sayPressed({ age: now() - timeOf(event), review: true });
+  }, true);
 
   // A press on a button of a question. The page sends the answer only if it is the one on this button.
   const textOf = getter(Node, "textContent");
@@ -155,6 +213,7 @@
     send({ panels: "height", height });
   };
   for (const type of ["pointerdown", "keydown", "input"]) addEventListener(type, () => { changes = 0; }, true);
+  addEventListener("input", (event) => { if (event.isTrusted) sayPressed({ edited: true }); }, true);
   for (const type of ["pointerdown", "pointerup"])
     addEventListener(type, (event) => { if (event.isTrusted) sayPressed({ age: now() - timeOf(event) }); }, true);
   addEventListener("DOMContentLoaded", () => {
@@ -185,15 +244,26 @@
     if (data.panels === "start" && ports[0] && !started.has(source)) {
       started.add(source);
       ports[0].onmessage = ({ data: press }) => {
+        if (press.edited) return;
         if (press.close) sayPressed({ close: true });
-        else if (isPressed()) sayPressed({ age: press.age, href: press.href, inPart: true });
+        else if (press.hold) sayPressed({ hold: press.hold });
+        else if (press.key) { if (isPressed()) sayPressed({ key: press.key }); }
+        else if (isPressed()) sayPressed({ age: press.age, href: press.href, direct: press.direct === true });
       };
     }
   });
 
   addEventListener("submit", (event) => event.preventDefault());
+  // While ⌘ or Ctrl is held, the page shows its keys, so it hears the start and the end of the hold.
+  for (const type of ["keydown", "keyup"]) addEventListener(type, (event) => {
+    if (event.isTrusted && !repeatOf(event) && (keyOf(event) === "Meta" || keyOf(event) === "Control")) sayPressed({ hold: { key: keyOf(event), type } });
+  });
   addEventListener("keydown", (event) => {
     if (event.isTrusted && keyOf(event) === "Escape" && !event.defaultPrevented) sayPressed({ close: true });
+    else if (event.isTrusted && !event.defaultPrevented && forThePage(event)) {
+      apply(preventDefault, event, []);
+      sayPressed({ key: { key: keyOf(event), metaKey: metaOf(event), ctrlKey: ctrlOf(event), shiftKey: shiftOf(event), repeat: repeatOf(event) } });
+    }
   });
 
   // Fill each slider up to its knob, and put the marks of its datalist where its scale has them.
@@ -210,7 +280,7 @@
       for (const slider of sliders()) {
         slider.style.setProperty("--at", share(slider, slider.value));
         const marks = slider.nextElementSibling;
-        if (marks?.className !== "panels-marks") continue;
+        if (marks?.className !== "regular-staff-marks") continue;
         marks.style.width = `${slider.offsetWidth}px`;
         marks.style.marginLeft = getComputedStyle(slider).marginLeft;
       }
@@ -219,7 +289,7 @@
     for (const slider of sliders()) {
       if (!slider.list?.options.length) continue;
       const marks = document.createElement("div");
-      marks.className = "panels-marks";
+      marks.className = "regular-staff-marks";
       for (const option of slider.list.options) {
         const mark = document.createElement("span");
         mark.textContent = option.label || option.value;

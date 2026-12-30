@@ -17,6 +17,8 @@
   } = $props();
   const id = $props.id();
   const open = kept(`row:${untrack(() => rowId)}`, false);
+  export function collapse(): void { open.value = false; }
+  export function expand(): void { open.value = true; }
 </script>
 
 <div class="expanding" class:open={open.value} class:inside data-connection-row={rowId}>

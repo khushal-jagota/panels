@@ -3,8 +3,14 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { StopOptions } from '../../lifecycle/contracts.ts';
-import { git_environment, git_settings, write_gh_settings } from './agent_settings.ts';
+import {
+  git_environment,
+  git_settings,
+  write_commit_author,
+  write_gh_settings,
+} from './agent_settings.ts';
 import type { RelayPlace } from './agent_settings.ts';
+import type { CommitAuthor } from './contracts.ts';
 import { MachineGitHubRelay } from './machine.ts';
 import type { GitHubCaller, MachineGitHubRelayOptions } from './machine.ts';
 
@@ -17,6 +23,8 @@ export interface MachineGitHubAccessOptions {
   /** The agent or the command run with this ID and secret. */
   identify(id: string, secret: string): GitHubCaller | null;
   readonly send: MachineGitHubRelayOptions['send'];
+  /** Only on a cloud computer. Every other machine has the Git settings of its person. */
+  readonly commit_author?: () => Promise<CommitAuthor | null>;
 }
 export class MachineGitHubAccess {
   private readonly options: MachineGitHubAccessOptions;
@@ -52,14 +60,20 @@ export class MachineGitHubAccess {
   async environment_for(id: string, secret: string): Promise<Record<string, string>> {
     if (!this.place) throw new Error('GitHub access did not start on this machine.');
     const caller = `${id}.${secret}`;
+    const { commit_author, home } = this.options;
+    const folder = join(this.options.folder, id);
     return {
       ...git_environment(git_settings(this.place, caller)),
-      ...(await write_gh_settings(
-        join(this.options.folder, id),
-        this.place,
-        caller,
-        join(this.options.home, '.config', 'gh'),
-      )),
+      ...(await write_gh_settings(folder, this.place, caller, join(home, '.config', 'gh'))),
+      ...(commit_author &&
+        (await write_commit_author(
+          join(folder, 'gitconfig'),
+          await commit_author().catch((error: unknown) => {
+            console.warn('The home did not say who the commits are from:', String(error));
+            return null;
+          }),
+          home,
+        ))),
     };
   }
   async forget(id: string): Promise<void> {

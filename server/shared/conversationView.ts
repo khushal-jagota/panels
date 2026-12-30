@@ -32,6 +32,7 @@ export type ViewRowKind =
   | 'command_reply'
   | 'system_notice'
   | 'ticket_created'
+  | 'manager_created'
   | 'package_drafted'
   | 'proposal_filed'
   | 'proposal_decided'
@@ -48,6 +49,7 @@ export interface ViewTextPiece {
 export interface ViewImagePiece {
   piece: 'image';
   stored_file_id: string;
+  caption?: string;
   media_type: string;
   file_name: string | null;
   width?: number;
@@ -57,6 +59,7 @@ export interface ViewImagePiece {
 export interface ViewFilePiece {
   piece: 'file';
   stored_file_id: string;
+  caption?: string;
   media_type: string;
   file_name: string;
   byte_count: number;
@@ -98,7 +101,7 @@ export interface PromptRowBody {
   mode: PromptDeliveryMode;
   sent_at_unix_milliseconds: number;
   worker_step?: ViewWorkerStepOpener;
-  /** Panels added this text from the memory, with so many pages. */
+  /** Regular Staff added this text from the memory, with so many pages. */
   memory_pages?: number;
 }
 
@@ -295,6 +298,12 @@ export interface CommandReplyRowBody {
 export interface TicketCreatedRowBody {
   kind: 'ticket_created';
   ticket_id: string;
+  title: string;
+}
+
+export interface ManagerCreatedRowBody {
+  kind: 'manager_created';
+  manager_id: string;
   title: string;
 }
 
@@ -526,6 +535,7 @@ export type ViewRowBody =
   | SafetyCheckRefusedRowBody
   | SystemNoticeRowBody
   | TicketCreatedRowBody
+  | ManagerCreatedRowBody
   | PackageDraftedRowBody
   | ProposalFiledRowBody
   | ProposalDecidedRowBody;

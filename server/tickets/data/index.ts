@@ -29,7 +29,10 @@ import { PlannerError, CHIEF, OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { record_commands, ticket_owners, workflow_commands } from '../../command_approvals/data.ts';
 import { newId } from '../../core/ids.ts';
-import { require_conversation_backend_key } from '../../conversation/contracts.ts';
+import {
+  require_conversation_backend_key,
+  require_non_worker_backend,
+} from '../../conversation/contracts.ts';
 import {
   whole_pick,
   type NamedChoice,
@@ -167,6 +170,7 @@ function usable_agent(sql: ReadSql, p: Principal, machine_id: string) {
   if (p.kind !== 'agent') return;
   const { backend_key, account_id = null, model } = agentReviewerChoice(p.id)!;
   const program = require_conversation_backend_key(backend_key);
+  require_non_worker_backend(program);
   require_account(sql, program, account_id, machine_id);
   require_usable_model(sql, program, model, machine_id, account_id);
 }
@@ -791,7 +795,7 @@ export function file_current_proposal(
   const names_last_note =
     unread.at(-1)?.proposal_id === o.read_note &&
     unread.every((note) => note.delivery === 'delivered' || note.attachment_count === 0);
-  // An older CLI cannot name a note, and Panels does not start its step again after the turn. So a
+  // An older CLI cannot name a note, and Regular Staff does not start its step again after the turn. So a
   // delivered note counts. Remove this when no joined machine runs a release from before this one.
   const older_cli = o.read_note === undefined;
   if (names_last_note) unread = [];
@@ -1632,7 +1636,7 @@ export function restart_worker_step(
 /**
  * The `may_start_turn` hook that the server gives the conversation record: may this sender start
  * a turn in this conversation, and if not, why. It reads the door's turn rule for the Ticket that
- * owns the conversation. Panels itself, such as an idle compaction, has no sender and is not the
+ * owns the conversation. Regular Staff itself, such as an idle compaction, has no sender and is not the
  * owner. A conversation that a Ticket replaced takes no idle compaction and no native timer
  * turn. Read-only.
  */
@@ -1764,7 +1768,7 @@ export function delete_ticket_records(
   }
   capture_gate(tx, { ticket_id: id, active: false, now: o.now });
   remove_watches(tx, { kind: 'ticket', id });
-  // A Worker that did not stop yet can do nothing more in Panels.
+  // A Worker that did not stop yet can do nothing more in Regular Staff.
   revoke_agents(tx, { kind: 'ticket', id, conversation_id: t.conversation_id }, o.now);
   for (const agent of review_agents(tx, id)) {
     revoke_agents(tx, agent, o.now);

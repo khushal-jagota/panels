@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { updateApp } from "../desktop/computer";
   import { tick } from "svelte";
   import Button from "./Button.svelte";
   import { closeDialog, openDialog, POP_AWAY } from "../lib/motion/presence";
@@ -43,7 +44,10 @@
 <dialog bind:this={dialog} aria-labelledby={heading} data-update-confirm oncancel={cancel}>
   <form onsubmit={confirm}>
     <h2 id={heading}>{words.title}</h2>
-    <p>{mac ? "The Mac app restarts after the update." : words.lead}{status?.interruption?.stops_agents ? " " + words.interruption : ""}</p>
+    <p>{mac ? `The ${updateApp} restarts after the update.` : words.lead}</p>
+    {#if status?.interruption?.stops_agents}
+      <p class="warning">{status.detail ?? words.interruption}</p>
+    {/if}
     {#if checkWarning}
       <p class="warning">{checkWarning}</p>
     {/if}
@@ -63,6 +67,6 @@
   form { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
   h2 { font-size: var(--type-row); font-weight: var(--weight-title); color: var(--tone-strong); margin: 0; }
   p { color: var(--tone-secondary); margin: 0; }
-  .warning { color: var(--accent-attention); }
+  .warning { overflow-wrap: anywhere; color: var(--accent-attention); }
   footer { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 </style>

@@ -6,12 +6,12 @@ import UIKit
 enum ConversationTypography {
     static let body = Font.subheadline
     static var metadataFont: UIFont {
-        UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: PanelsTheme.Item.metaSize))
+        UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: RegularStaffTheme.Item.metaSize))
     }
 }
 extension View {
     func conversationMetadata() -> some View {
-        panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        regularStaffScaledFont(size: RegularStaffTheme.Item.metaSize, relativeTo: .footnote)
     }
 }
 
@@ -46,7 +46,7 @@ struct ConversationFileTile: View {
             .accessibilityLabel("Open \(name)").accessibilityIdentifier("conversation-file")
             if let error = shownError {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(error).foregroundStyle(PanelsTheme.muted)
+                    Text(error).foregroundStyle(RegularStaffTheme.muted)
                     Button("Try again") { Task { await load() } }
                 }.conversationMetadata()
             }
@@ -101,7 +101,6 @@ private struct SealedAttachment: View {
     @State private var reloads = 0
     @Environment(\.pageReply) private var pageReply
     @State private var hasForm = false
-    @State private var missesPage = false
     @State private var linkToOpen: URL?
     private var answersGo: AnswersGo? {
         AnswersGo(dock, file: .attachment(ConversationFileLink(url, baseURL: store.baseURL, label: name)), session: reviewSession, store: store)
@@ -116,15 +115,8 @@ private struct SealedAttachment: View {
                                 guard let answersGo else { return nil }
                                 hasForm = true
                                 return KeptAnswers.shared.hear(message, in: answersGo.scope, page: page.path, name: name)
-                            }, needsSeal: true, pressed: { link in
-                                switch SealedPage.panelsPage(of: link, home: store.baseURL) {
-                                case .opens(let url): close(); openURL(url)
-                                case .onlyOnTheWeb: missesPage = true
-                                case nil: break
-                                }
-                            }, asksToOpen: { linkToOpen = $0 })
-                .missingPage($missesPage)
-                .asksToOpen($linkToOpen) { UIApplication.shared.open($0) }
+                            }, needsSeal: true, pressed: { close(); openURL($0) }, asksToOpen: { linkToOpen = $0 })
+                .asksToOpen($linkToOpen) { close(); openURL($0) }
             if hasForm, case .agent? = answersGo { pageReply }
         }
     }
@@ -175,7 +167,7 @@ struct ConversationMediaViewer: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .fileWait($wait, place: shown ? nil : wait.place, name: name) { wait.readAgain() }
             .modifier(ServerConnectionBannerInset())
-            .background(PanelsTheme.surface)
+            .background(RegularStaffTheme.surface)
             .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {

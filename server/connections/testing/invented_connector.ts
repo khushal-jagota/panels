@@ -1,4 +1,6 @@
 /** Stands in for the connector in tests. It opens no connection. */
+import { copyFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Connector, ConnectorSettings } from '../connector/process.ts';
 
 type ConnectorAnswer = Awaited<ReturnType<Connector['call']>>;
@@ -66,9 +68,16 @@ export class InventedConnector implements Connector {
   }
   async call(
     _origin: string | null,
-    { method, path, headers, body }: Parameters<Connector['call']>[1],
+    { method, path, headers, body, file }: Parameters<Connector['call']>[1],
   ): Promise<ConnectorAnswer> {
     this.key ??= this.settings().encryption_key;
+    if (path === '/api/files' && file) {
+      const fileId = crypto.randomUUID().replaceAll('-', '');
+      const folder = join(this.settings().directory, 'files');
+      await mkdir(folder, { recursive: true });
+      await copyFile(file.path, join(folder, fileId));
+      return { status: 200, refusal: null, unanswered: false, body: JSON.stringify({ fileId }) };
+    }
     const sent = body === null ? {} : JSON.parse(body);
     const login = (id: string) => ({
       id,

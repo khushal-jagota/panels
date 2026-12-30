@@ -4,9 +4,9 @@ import Vision
 final class ConversationLatestTests: XCTestCase {
     @MainActor func testLatestAgainstStreamingStub() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_CONVERSATION_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
-        let baseline = ProcessInfo.processInfo.environment["PANELS_LATEST_BASELINE"] == "1"
+        let baseline = ProcessInfo.processInfo.environment["REGULAR_STAFF_LATEST_BASELINE"] == "1"
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-smoke", "--conversation-stub", base, "--connection-test-hooks"]
         app.launch()
@@ -45,13 +45,7 @@ final class ConversationLatestTests: XCTestCase {
 
         try await proof(base, "start/link-back")
         try await proof(base, "link")
-        let proposal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Proposed What Changes'")).firstMatch
-        let destination = app.buttons["Make the conversation experience feel settled"]
-        func followProposal() {
-            if !destination.exists { proposal.tap() }
-            XCTAssertTrue(destination.waitForExistence(timeout: 5))
-            destination.tap()
-        }
+        let proposal = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Proposed What Changes'")).firstMatch
         XCTAssertTrue(proposal.waitForExistence(timeout: 5))
         app.buttons["conversation-actions"].tap()
         app.buttons["Focus"].tap()
@@ -64,7 +58,7 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
         try await assertLastLineVisible(app, above: composer, phase: "focus-reopen", text: "Link check closing line.")
 
-        followProposal()
+        proposal.tap()
         XCTAssertTrue(app.buttons["conversation-line"].waitForExistence(timeout: 8), "The proposal did not open its Ticket")
         app.backButton.tap()
         XCTAssertTrue(proposal.waitForExistence(timeout: 5))
@@ -86,7 +80,7 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(proposal.isHittable, "The proposal is not in sight after scrolling back")
         XCTAssertTrue(latest.waitForExistence(timeout: 3))
         let reading = proposal.frame.minY
-        followProposal()
+        proposal.tap()
         XCTAssertTrue(app.buttons["conversation-line"].waitForExistence(timeout: 8))
         app.backButton.tap()
         XCTAssertTrue(proposal.waitForExistence(timeout: 5))

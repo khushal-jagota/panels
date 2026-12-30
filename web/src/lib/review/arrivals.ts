@@ -1,8 +1,13 @@
+import { waitingPart } from "./work";
 import type { NavigationReviewProposalItem, ReviewAskItem, ReviewMessageItem, ReviewPart } from "../navigation/contracts";
-import { serverSecondAt } from "../serverClock";
+import { serverTimeAt } from "../serverClock";
 import type { WebReviewCard } from "./queue";
 
+type Positions = Readonly<Record<string, number>>;
+
 export interface PagePart {
+  /** The queue delivered this message before the opening read returned. */
+  pending?: boolean;
   id: string;
   /** Names the part for a file that opens from it. Versions of one proposal share it. */
   origin: string;
@@ -18,6 +23,7 @@ export interface PagePart {
 
 /** The open card and all that stands on it. */
 export interface ReviewPage {
+  positions?: Positions;
   /** Start of this visible visit in device milliseconds, or null while hidden. */
   visibleSince: number | null;
   card: WebReviewCard;
@@ -39,14 +45,46 @@ function pagePart(part: ReviewPart, late: boolean): PagePart {
   return { id, origin: id, late, ended: false, ...(part.review_item_type === "message" ? { message: part } : { ask: part }) };
 }
 
+function arrived(message: ReviewMessageItem, positions: Positions): boolean {
+  return message.sequence > (positions[message.conversation_id] ?? 0);
+}
+
+function addWaiting(groups: PagePart[][], waiting: PagePart[]): void {
+  if (!waiting.length) return;
+  const first = groups[0]?.[0];
+  if (!first || first.late || first.pending) groups.unshift(waiting);
+  else groups[0]!.push(...waiting);
+}
+
+/** A slow opening read can arrive after several queue updates. Keep each live batch together. */
+export function withPositions(page: ReviewPage, positions: Positions): ReviewPage {
+  const waiting: PagePart[] = [];
+  if (!page.groups.some(group => group.some(part => part.pending))) return { ...page, positions };
+  const groups = page.groups.map(group => group.flatMap(part => {
+    if (!part.pending || !part.message) return [part];
+    const resolved = { ...part, pending: false, late: arrived(part.message, positions) };
+    if (resolved.late) return [resolved];
+    waiting.push(resolved);
+    return [];
+  })).filter(group => group.length);
+  addWaiting(groups, waiting);
+  return { ...page, positions, groups };
+}
+
 /** What the queue waits for on this card, in the order of the queue. */
-function waitingParts({ item }: WebReviewCard, visibleSince: number | null, readStartedAt: number | undefined): PagePart[] {
+function waitingParts({ item }: WebReviewCard, visibleSince: number | null, readStartedAt: number | undefined, positions?: Positions): PagePart[] {
   if (item.review_item_type === "claims") return [{ id: "claims", origin: "claims", late: false, ended: false, claims: true }];
-  const opened = visibleSince === null ? null : serverSecondAt(visibleSince);
-  // For a tie in whole seconds, use the start of the queue read.
+  const opened = visibleSince === null ? null : serverTimeAt(visibleSince);
+  const second = opened === null ? null : Math.floor(opened / 1000);
   const readWhileOpen = visibleSince !== null && readStartedAt !== undefined && readStartedAt >= visibleSince;
-  return item.parts.map((part) => pagePart(part, opened !== null &&
-    (part.waiting_since > opened || (part.waiting_since === opened && readWhileOpen))));
+  return item.parts.map((part) => {
+    if (second === null || opened === null) return pagePart(part, false);
+    if (part.review_item_type === "message") {
+      return positions ? pagePart(part, arrived(part, positions)) : { ...pagePart(part, false), pending: true };
+    }
+    if (part.waiting_since !== second) return pagePart(part, part.waiting_since > second);
+    return pagePart(part, readWhileOpen);
+  });
 }
 
 /** The page after news from the queue: the card, null when the queue no longer holds it, or
@@ -63,9 +101,10 @@ export function withNews(
   const inQueue = news === undefined ? before!.inQueue : news !== null;
   const finished = before?.finished ?? new Set<string>();
   const continued = before !== null && visibleSince === before.visibleSince;
+  const positions = continued ? before.positions : undefined;
   const same = continued && card === before.card && inQueue === before.inQueue;
   const stood = partsOnPage(before);
-  const waiting = new Map((news === undefined ? stood.filter(({ ended }) => !ended) : news ? waitingParts(news, continued ? visibleSince : null, readStartedAt) : [])
+  const waiting = new Map((news === undefined ? stood.filter(({ ended }) => !ended) : news ? waitingParts(news, continued ? visibleSince : null, readStartedAt, positions) : [])
     .filter(({ id }) => !finished.has(id)).map((part) => [part.id, part]));
   // The queue can still hold a part for a moment after the owner's act, which is not yet its end.
   const gone = new Set(stood.filter((part) => finished.has(part.id) || (!waiting.has(part.id) && actedOn(part))).map(({ id }) => id));
@@ -73,21 +112,20 @@ export function withNews(
   if (same && !gone.size && !neverLoaded.size) return before;
   const known = new Set(stood.map(({ id }) => id));
   const added = [...waiting.values()].filter(({ id }) => !known.has(id));
-  const groups = (continued ? before.groups : [stood]).map((group) =>
+  const groups: PagePart[][] = (continued ? before.groups : [stood]).map((group) =>
     group.filter(({ id }) => !gone.has(id) && !neverLoaded.has(id)).map((part) => {
       const now = waiting.get(part.id);
       const late = continued && part.late;
-      return now ? { ...now, late } : { ...part, late, ended: true };
+      return { ...(now ?? part), late, pending: continued && part.pending, ended: !now };
     })
   ).filter((group) => group.length > 0);
-  const waitingAtOpen = added.filter(part => !part.late);
-  if (waitingAtOpen.length) (groups[0] ??= []).push(...waitingAtOpen);
-  const arrivals = added.filter(part => part.late);
+  addWaiting(groups, added.filter(part => !part.late && !part.pending));
+  const arrivals = added.filter(part => part.late || part.pending);
   if (arrivals.length) groups.push(arrivals);
-  if (groups.flat().every(({ ended }) => ended) && (gone.size > 0 || !groups.length)) return null;
+  if (!waitingPart(groups.flat()) && (gone.size > 0 || !groups.length)) return null;
   const first = Object.fromEntries(groups.flat().flatMap(({ id, message }) => message ? [[message.conversation_id, id]] : []).reverse());
   const sharesDraft = { ...first, ...before?.sharesDraft };
-  return { visibleSince, card, inQueue, groups, finished, sharesDraft };
+  return { positions, visibleSince, card, inQueue, groups, finished, sharesDraft };
 }
 
 export function finishParts(page: ReviewPage, ids: readonly string[]): ReviewPage {

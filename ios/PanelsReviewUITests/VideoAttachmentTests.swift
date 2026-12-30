@@ -3,7 +3,7 @@ import XCTest
 final class VideoAttachmentTests: XCTestCase {
     @MainActor func testOfflineVideoSurvivesRelaunchAndLandsOnce() async throws {
         continueAfterFailure = false
-        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["REGULAR_STAFF_CONVERSATION_STUB_URL"])
         func proof(_ path: String) async throws -> Data {
             let (data, _) = try await URLSession.shared.data(from: URL(string: base + path)!)
             return data

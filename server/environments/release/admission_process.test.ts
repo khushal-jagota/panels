@@ -5,11 +5,17 @@ import { once } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test, vi } from 'vitest';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
-import { run_runtime_json_probe, run_runtime_probe } from './admission_process.ts';
+import {
+  PROBE_HOME_DIRECTORIES,
+  run_runtime_json_probe,
+  run_runtime_probe,
+} from './admission_process.ts';
 
 test.skipIf(process.platform !== 'linux')(
   'admission joins only its actual probe and kills its live owned group at the fixed deadline',
   async () => {
+    // Risk: the release makes each folder with mkdir, and a second one with the same name fails.
+    expect(PROBE_HOME_DIRECTORIES).toEqual([...new Set(PROBE_HOME_DIRECTORIES)]);
     const state = mkdtempSync(join(tmpdir(), 'panels-admission-'));
     const owner = new ChildProcesses(),
       spawned = vi.spyOn(owner, 'spawn');

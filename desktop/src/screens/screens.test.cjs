@@ -4,11 +4,11 @@ const assert = require('node:assert/strict');
 const { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { ScreenStore, hash, verifyPayload } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/store.js'));
-const { ScreenController } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/controller.js'));
-const reports = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'failures/report.js'));
-const { observeScreenStart } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/observer.js'));
-const { SCREEN_START_TIMEOUT_MS, WORKSPACE_STABLE_MS, MAX_SCREEN_LOG_BYTES } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'screens/configuration.js'));
+const { ScreenStore, hash, verifyPayload } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'screens/store.js'));
+const { ScreenController } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'screens/controller.js'));
+const reports = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'failures/report.js'));
+const { observeScreenStart } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'screens/observer.js'));
+const { SCREEN_START_TIMEOUT_MS, WORKSPACE_STABLE_MS, MAX_SCREEN_LOG_BYTES } = require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, 'screens/configuration.js'));
 const loadFailure = { event: 'did-fail-load', code: -20 };
 function payload(text) {
   const bytes = Buffer.from(text);

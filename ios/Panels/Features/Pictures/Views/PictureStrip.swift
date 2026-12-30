@@ -50,9 +50,24 @@ struct PictureStrip: View {
         let boxes = place.wraps ? shown.map { PictureBox($0.size, column: column) }
             : PictureBox.strip(shown.map(\.size), column: column, clip: column + place.bleed)
         let height = boxes.map(\.height).max() ?? 0
-        let _ = row?.strip(set, takes: height)
+        let _ = row?.size(set, takes: height)
+        let groups = PictureGroup.groups(shown)
         Group {
-            if place.wraps {
+            if groups.contains(where: { $0.comparison }) {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(groups) { group in
+                        if group.comparison {
+                            let before = shown[group.id], after = shown[group.id + 1]
+                            PictureComparison(before: before, after: after, set: set, column: column, loads: isNear && !waits)
+                                .id([before.key, after.key])
+                        } else {
+                            PictureStrip(Array(shown[group.range]), in: set, place: place, refused: refused, preparing: preparing)
+                        }
+                    }
+                }
+                // Measure the proposed width even when the previous column was wider.
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            } else if place.wraps {
                 PictureRows { ForEach(shown.indices, id: \.self) { figure(shown[$0], boxes[$0], loads: isNear) } }
             } else if shown.count == 1 { figure(shown[0], boxes[0], loads: isNear) }
             else { scrolling(shown, boxes) }
@@ -65,7 +80,7 @@ struct PictureStrip: View {
         }
         // A quarter of a screen before the strip shows, so that a slow scroll finds it ready.
         .background { FocusSlice(margin: 0.25) { Color.clear.onAppear { isNear = true }.onDisappear { isNear = false } } }
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ConversationRowViewport.space)).minY } action: { row?.strip(set, startsAt: $0) }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ConversationRowViewport.space)).minY } action: { row?.size(set, anchorAt: $0) }
         // The chat keeps the place of its reader itself.
         .background { if row == nil { PictureReadingPlace(height: height) } }
     }
@@ -100,13 +115,144 @@ struct PictureStrip: View {
     }
 }
 
+private struct PictureComparison: View {
+    let before: StripPicture
+    let after: StripPicture
+    let set: PictureSet
+    let column: CGFloat
+    let loads: Bool
+    @State private var fraction: CGFloat = 0.5
+    @State private var images: [SmallPicture] = []
+    @State private var wait = FileWait()
+    @Environment(AppStore.self) private var store
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        Group {
+            if images.count == 2 {
+                comparison(images[0], images[1])
+            } else {
+                RoundedRectangle(cornerRadius: 10).fill(RegularStaffTheme.chip)
+                    .frame(width: column, height: column * 0.625)
+                    .fileWait($wait, place: loads ? wait.place : nil, name: "Comparison", quietInLoss: true) { wait.readAgain() }
+            }
+        }
+        .task(id: loads ? wait.read : nil) {
+            guard loads else { images = []; return }
+            wait.start()
+            do {
+                async let first = read(before)
+                async let second = read(after)
+                let pair = try await [first, second]
+                try Task.checkCancellation()
+                images = pair
+            } catch {
+                if !Task.isCancelled { wait.fail(error) }
+            }
+        }
+    }
+
+    private func read(_ picture: StripPicture) async throws -> SmallPicture {
+        let file = try await store.client.pictureFile(picture)
+        let pixels = column * scale
+        let image = await Task.detached(priority: .userInitiated) {
+            SmallPicture.read(file.url, scale: 1, comparisonWidth: pixels)
+        }.value
+        guard let image else { throw APIError(status: 0, message: "This image could not be opened.") }
+        return image
+    }
+
+    private func comparison(_ first: SmallPicture, _ second: SmallPicture) -> some View {
+        let width = max(first.size.width, second.size.width), height = max(first.size.height, second.size.height)
+        let ratio = min(1, column / width, 520 / height)
+        let w = width * ratio, h = height * ratio, x = fraction * w
+        return VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topLeading) {
+                layer(first, ratio: ratio, width: w, height: h)
+                    .mask(alignment: .leading) { Rectangle().frame(width: x) }
+                layer(second, ratio: ratio, width: w, height: h)
+                    .mask(alignment: .trailing) { Rectangle().frame(width: w - x) }
+                HStack {
+                    tag("Before")
+                    Spacer()
+                    tag("After")
+                }.padding(8)
+                Rectangle().fill(.white).frame(width: 2, height: h)
+                    .overlay {
+                        Image(systemName: "arrow.left.and.right").font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.black).frame(width: 34, height: 34).background(.white, in: Circle())
+                    }
+                    .shadow(color: .black.opacity(0.35), radius: 3).offset(x: x - 1)
+            }
+            .frame(width: w, height: h)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(RegularStaffTheme.Web.border) }
+            .contentShape(Rectangle())
+            .modifier(ReviewStrip(always: true))
+            .gesture(ComparisonPan { position in move(position / w) })
+            .onTapGesture { point in set.open(point.x < x ? before : after) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Before and after")
+            .accessibilityValue("\(Int((fraction * 100).rounded())) percent before")
+            .accessibilityAdjustableAction { direction in move(fraction + (direction == .increment ? 0.05 : -0.05)) }
+            .accessibilityAction(named: "Open before") { set.open(before) }
+            .accessibilityAction(named: "Open after") { set.open(after) }
+            if first.size != second.size {
+                Text("Before \(dimensions(first))  ·  After \(dimensions(second))")
+                    .font(.caption).foregroundStyle(RegularStaffTheme.Web.secondary)
+            }
+        }
+    }
+
+    private func layer(_ picture: SmallPicture, ratio: CGFloat, width: CGFloat, height: CGFloat) -> some View {
+        Image(uiImage: picture.image).resizable()
+            .frame(width: picture.size.width * ratio, height: picture.size.height * ratio)
+            .frame(width: width, height: height, alignment: .topLeading)
+            .background(RegularStaffTheme.chip)
+    }
+
+    private func tag(_ name: String) -> some View {
+        Text(name).font(.caption.weight(.semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 9).padding(.vertical, 5).background(.black.opacity(0.72), in: Capsule())
+    }
+
+    private func dimensions(_ picture: SmallPicture) -> String { "\(Int(picture.size.width)) × \(Int(picture.size.height))" }
+    private func move(_ value: CGFloat) { fraction = min(1, max(0, value)) }
+}
+
+private struct ComparisonPan: UIGestureRecognizerRepresentable {
+    let move: (CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        if recognizer.state == .began || recognizer.state == .changed || recognizer.state == .ended {
+            move(context.converter.location(in: .local).x)
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+}
+
 private struct PictureCaption: View {
     let text: String
     @Environment(AppStore.self) private var store
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(TextLink.styled(InlineMarkdown.render(text, baseURL: store.baseURL))).tint(TextLink.ink).textSelection(.enabled)
-            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
+            .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).foregroundStyle(RegularStaffTheme.Web.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -134,7 +280,7 @@ struct PictureTile: View {
     var body: some View {
         let shown = loads ? small ?? store.smallPictures[key] : nil
         ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: place.radius).fill(PanelsTheme.chip)
+            RoundedRectangle(cornerRadius: place.radius).fill(RegularStaffTheme.chip)
             if let shown {
                 Image(uiImage: shown.image).resizable().scaledToFill()
                     .frame(width: box.width, height: box.height, alignment: .top)
@@ -144,7 +290,7 @@ struct PictureTile: View {
         .overlay { if picture.isFilm, wait.place != .notServed { play } }
         .overlay(alignment: .bottomLeading) { if box.cut, !picture.isFilm { seeAll } }
         .clipShape(RoundedRectangle(cornerRadius: place.radius))
-        .overlay { RoundedRectangle(cornerRadius: place.radius).strokeBorder(PanelsTheme.Web.border) }
+        .overlay { RoundedRectangle(cornerRadius: place.radius).strokeBorder(RegularStaffTheme.Web.border) }
         .contentShape(Rectangle())
         // A button can still fire when the finger ends inside a wide picture. A tap fails as soon as
         // the finger drags.
@@ -156,8 +302,8 @@ struct PictureTile: View {
         .accessibilityValue(shown == nil ? "" : "Loaded")
         .overlay(alignment: .bottom) {
             if preparing {
-                Text("Preparing photo…").font(PanelsTheme.TypeScale.small).padding(.vertical, 3).padding(.horizontal, 6)
-                    .background(PanelsTheme.surface, in: Capsule()).padding(6)
+                Text("Preparing photo…").font(RegularStaffTheme.TypeScale.small).padding(.vertical, 3).padding(.horizontal, 6)
+                    .background(RegularStaffTheme.surface, in: Capsule()).padding(6)
             }
         }
         .fileWait($wait, place: loads && shown == nil ? wait.place : nil, name: name, quietInLoss: true) { wait.readAgain() }
@@ -281,7 +427,7 @@ private struct PictureRows: Layout {
 /// The words, files and pictures of a message, with the strip under the words.
 struct PicturedMessage<File: View>: View {
     let source: MessagePictures.Source
-    let textSize: PanelsMarkdownTextSize
+    let textSize: RegularStaffMarkdownTextSize
     var inChat = false
     var spacing: CGFloat = 8
     var bleed: CGFloat = 0
@@ -295,7 +441,7 @@ struct PicturedMessage<File: View>: View {
         VStack(alignment: .leading, spacing: spacing) {
             ForEach(Array(held.parts.enumerated()), id: \.offset) { _, part in
                 switch part {
-                case .words(let text): PanelsMarkdown(source: text, baseURL: source.baseURL, textSize: textSize, inChat: inChat, livePages: livePages)
+                case .words(let text): RegularStaffMarkdown(source: text, baseURL: source.baseURL, textSize: textSize, inChat: inChat, livePages: livePages)
                 case .file(let index): file(index)
                 }
             }
@@ -318,7 +464,7 @@ struct TextWithPictures: View {
         let lifted = memo.read(.init(text: text, baseURL: baseURL), MessagePictures.init)
         VStack(alignment: .leading, spacing: 16) {
             if !lifted.words.isEmpty || lifted.pictures.isEmpty {
-                PanelsMarkdown(source: lifted.words, baseURL: baseURL, emphasizesFirstParagraph: emphasizesFirstParagraph, inPlace: true)
+                RegularStaffMarkdown(source: lifted.words, baseURL: baseURL, emphasizesFirstParagraph: emphasizesFirstParagraph, inPlace: true)
             }
             if !lifted.pictures.isEmpty { PictureStrip(lifted.pictures, in: set, place: .init(bleed: bleed, keepsCopies: true)) }
         }

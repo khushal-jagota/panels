@@ -10,8 +10,7 @@ const AGENT_TEXT = 1500;
 
 const LINK = /https?:\/\//i;
 const USERS_WORDS = heading(2, 'What the User said');
-/** GBrain makes no facts from a note, because nothing checks them against the words of the User. */
-const NOTE_FIELDS = { type: 'source', facts_backstop: 'off' } as const;
+const NOTE_FIELDS = { type: 'source' } as const;
 export const stage_name = ({ label, version }: WorkStage) =>
   version === null ? `stage ${label}` : `stage ${label}, version ${version}`;
 
@@ -34,6 +33,7 @@ export function reading_questions(
   said_pieces: readonly (readonly Piece[])[],
   instruction: string,
   starts: string,
+  part_characters = PART_CHARACTERS,
 ): string[] {
   const messages = said_pieces.values();
   const lines = work.lines.map((line) => {
@@ -59,7 +59,7 @@ export function reading_questions(
   const parts: string[][] = [[]];
   let size = 0;
   for (const line of lines) {
-    if (size + line.length > PART_CHARACTERS && parts.at(-1)!.length) {
+    if (size + line.length > part_characters && parts.at(-1)!.length) {
       parts.push([]);
       size = 0;
     }

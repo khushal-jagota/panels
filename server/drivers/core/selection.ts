@@ -40,3 +40,14 @@ export function acp_selection_transition(input: SelectionTransitionInput): Selec
   }
   return { type: 'apply_on_next_turn' };
 }
+/** For an agent that takes its model and effort only at its start. */
+export const fixed_selection_transition = ({
+  current,
+  target,
+}: SelectionTransitionInput): SelectionTransitionPlan =>
+  current.model === target.model && current.reasoning_effort === target.reasoning_effort
+    ? { type: 'apply_on_next_turn' }
+    : {
+        type: 'reject',
+        reason: 'A cloud task keeps its model. Restart the Worker to change it.',
+      };

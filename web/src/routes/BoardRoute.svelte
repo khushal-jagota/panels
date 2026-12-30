@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { visit } from "../lib/pageMove/visit";
   import { CHIEF_LABEL } from "../../../server/shared/identity.ts";
   import { linkLabels } from "../lib/markdownLinks";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "../lib/compactLayout";
   import { startPhoneFrame } from "../lib/phone/frame";
-  import { chooseInSidebar, closeSidebar, goOut, knowTicketManagers, phonePageLevel, phonePlace, replaceAddress } from "../lib/phone/travel.svelte";
+  import { chooseInSidebar, closeSidebar, goOut, knowTicketManagers, phonePageLevel, phonePlace, replaceAddress } from "../lib/pageMove/travel.svelte";
   import { phoneTopButton } from "../lib/phone/topButton.svelte";
   import PhoneTopButton from "../components/phone/PhoneTopButton.svelte";
   import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
@@ -38,7 +39,7 @@
   import ChiefConversation from "../components/ChiefConversation.svelte";
   import ResourceState from "../components/ResourceState.svelte";
   import LazyRegion from "../components/LazyRegion.svelte";
-  import { pageOf, readPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
+  import { pageOf, readPage, warmManagerPage, releasePageAhead, ticketView, managerView } from "../lib/pageReads";
   import WorkspaceRailCard from "../components/WorkspaceRailCard.svelte";
   import ManagerRetirementDialog, { provideManagerDeletion } from "../components/ManagerRetirementDialog.svelte";
   import { archiveFailures, forgetArchived, leavingManagers } from "../lib/managers/archive.svelte";
@@ -55,10 +56,10 @@
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { stagePackageColour, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
-  import { layoutChangesJump } from "../lib/artifactViewer.svelte";
+  import { layoutChangesJump } from "../lib/pageMove/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
   import { userGroupsSinceLeft } from "../lib/groupsLeft";
-  import { startPageReturns } from "../lib/pageSwipe/pageSwipe";
+  import { startPageReturns } from "../lib/pageMove/pageSwipe";
   import { takeFromReview } from "../lib/review/ownActs";
   import { reviewCopyStands } from "../lib/review/returnPlace";
   import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
@@ -287,7 +288,7 @@
   }
   function openHash(hash: string): void {
     if (phoneSidebarOpen) chooseInSidebar(hash);
-    else window.location.hash = hash;
+    else visit(hash);
   }
   let railHiddenBefore: boolean | null = null;
   $effect.pre(() => {
@@ -301,27 +302,25 @@
       railHiddenBefore = hidden;
     });
   });
-  let ticketReadTimer: ReturnType<typeof setTimeout> | undefined;
-  onDestroy(() => clearTimeout(ticketReadTimer));
+  let pageReadTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(pageReadTimer));
   function readPageAhead(event: PointerEvent | FocusEvent): void {
     const target = event.target as Element;
-    const link = target.closest<HTMLAnchorElement>("a[data-ticket-id]");
-    const ticketId = link?.dataset.ticketId;
-    if (link && ticketId) {
-      if (event.type !== "focusin" && event.relatedTarget instanceof Node && link.contains(event.relatedTarget)) return;
-      clearTimeout(ticketReadTimer);
-      const read = () => readPage({ markedTicketId: ticketId, openManagerId: null, chiefMarked: false }, navigation);
-      if (event.type === "focusin") read();
-      if (event.type === "pointerover") ticketReadTimer = setTimeout(() => {
-        if (link.isConnected) read();
-      }, RAIL_HOVER_ENTER_MS);
-      return;
-    }
+    const link = target.closest<HTMLElement>("a[data-ticket-id], .item-head");
+    if (!link || (event.type !== "focusin" && event.relatedTarget instanceof Node && link.contains(event.relatedTarget))) return;
+    clearTimeout(pageReadTimer);
     if (event.type === "pointerout") return;
-    const head = target.closest(".item-head");
-    const managerId = head?.closest<HTMLElement>("[data-manager]")?.dataset.manager;
-    const chiefMarked = head?.hasAttribute("data-chief-destination") === true;
-    if (managerId || chiefMarked) readPage({ markedTicketId: null, openManagerId: managerId ?? null, chiefMarked }, navigation);
+    const markedTicketId = link.dataset.ticketId ?? null;
+    const openManagerId = markedTicketId ? null : link.closest<HTMLElement>("[data-manager]")?.dataset.manager ?? null;
+    const chiefMarked = link.hasAttribute("data-chief-destination");
+    if (!markedTicketId && !openManagerId && !chiefMarked) return;
+    const read = () => readPage({ markedTicketId, openManagerId, chiefMarked }, navigation);
+    if (event.type === "focusin") read();
+    else pageReadTimer = setTimeout(() => {
+      if (!link.isConnected) return;
+      if (markedTicketId) read();
+      else warmManagerPage(navigation, openManagerId ? { kind: "manager", id: openManagerId } : { kind: "chief", id: "chief" });
+    }, RAIL_HOVER_ENTER_MS);
   }
   let busyItem = $state<string | null>(null);
   let settleError = $state("");
@@ -336,10 +335,13 @@
   let hoverHolder = $state.raw<PreviewHolder | null>(null);
   let restoringFocus = false;
   const hovered = holderPreview(() => ({ holder: hoverHolder, visible: hoverVisible, workspace }), crews);
-  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder; beside?: () => CardAnchor };
+  let moveFrom = $state.raw<DOMRect | null>(null);
+  type HoverIntent = { pointer?: boolean; target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder; beside?: () => CardAnchor };
   const hover = createRailHoverController<HoverIntent>((value, instant) => {
     if (!value.target.isConnected) return;
     hoverFocusTarget = value.focusTarget ?? null;
+    moveFrom = value.pointer && hoverVisible && hoverElement && hoverTarget !== value.target && !hoverBeside
+      ? hoverElement.getBoundingClientRect() : null;
     // Back from the card to its own row, the card stays where it is.
     if (!hoverVisible || hoverTarget !== value.target) hoverBeside = value.beside?.() ?? null;
     hoverTarget = value.target; hoverTitle = value.title; hoverHolder = value.holder;
@@ -350,7 +352,7 @@
   });
   function enterHover(value: HoverIntent, immediate = false): void {
     if (restoringFocus || reorder.active) return;
-    hover.enter(value, immediate);
+    hover.enter({ ...value, pointer: !immediate && !value.beside }, immediate);
   }
   setPageWorkerPreview((target, id) => {
     let beside: CardAnchor = { x: 0, words: false };
@@ -460,7 +462,7 @@
   function openFileOnTicket(file: ViewerTarget | null): void {
     // On a phone the file has its own entry, so to close it is to go back.
     if (!file && phonePlace.on && !phonePlace.layer) goOut();
-    else window.location.hash = workspaceAddress(address.selection, file, address.selectedConversationId);
+    else visit(workspaceAddress(address.selection, file, address.selectedConversationId));
   }
   const chiefHref = workspaceAddress({ kind: "chief" });
   function ticketHref(id: string, insideItemId: string | null): string {
@@ -665,7 +667,7 @@
     </div>
 </section>
 
-<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} beside={hoverBeside} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onDismiss={dismissHover} onHeadlineOpen={dismissHover} />
+<WorkspaceRailHover {moveFrom} headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} beside={hoverBeside} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onDismiss={dismissHover} onHeadlineOpen={dismissHover} />
 <style>
   .phone-scrim { display:none; }
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }

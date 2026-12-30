@@ -23,6 +23,8 @@
         name === "open" && backdrop ? picture!.decode() : undefined,
       ]);
       if (name === "dismiss") return;
+      // A local failure leaves the old offer in the controller until Continue.
+      if (name === "status" && native?.phase === "failed" && next.phase === "offer") return;
       if (name === "open") restored = next.phase === "running" || next.phase === "late" || next.phase === "failed";
       native = next;
       error = null;
@@ -64,7 +66,8 @@
   onMount(() => {
     void open();
     const timer = window.setInterval(() => {
-      if (native?.phase === "running" || native?.phase === "late") void action("status");
+      if (native?.phase === "running" || native?.phase === "late" ||
+        (native?.phase === "failed" && !native.mac)) void action("status");
     }, 750);
     return () => window.clearInterval(timer);
   });

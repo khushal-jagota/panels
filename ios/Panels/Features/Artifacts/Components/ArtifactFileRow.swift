@@ -8,10 +8,10 @@ struct ArtifactsRow: View {
     var body: some View {
         if count > 0 {
             VStack(spacing: 0) {
-                Rectangle().fill(PanelsTheme.border).frame(height: 0.5)
+                Rectangle().fill(RegularStaffTheme.border).frame(height: 0.5)
                 Button { opened.toggle() } label: {
-                    HStack { Text("Files"); Spacer(); Text(count.formatted()).foregroundStyle(PanelsTheme.faint) }
-                        .font(.body).foregroundStyle(PanelsTheme.text).frame(minHeight: 50).contentShape(Rectangle())
+                    HStack { Text("Files"); Spacer(); Text(count.formatted()).foregroundStyle(RegularStaffTheme.faint) }
+                        .font(.body).foregroundStyle(RegularStaffTheme.text).frame(minHeight: 50).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .accessibilityLabel("Files")
                     .accessibilityValue("\(count) files, \(opened ? "expanded" : "collapsed")")
@@ -37,23 +37,23 @@ struct ArtifactFileRow: View {
         Button { if let target { open(target) } } label: {
             HStack(spacing: 12) {
                 if let target, target.kind.isPicture, let url = try? store.client.artifactURL(target) {
-                    AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Image(systemName: "photo").foregroundStyle(PanelsTheme.faint) }
+                    AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Image(systemName: "photo").foregroundStyle(RegularStaffTheme.faint) }
                         .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 6))
-                } else { Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(PanelsTheme.faint).frame(width: 36) }
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                    Text(InlineMarkdown.label(entry.label)).panelsScaledFont(size: 16).foregroundStyle(PanelsTheme.text)
+                } else { Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(RegularStaffTheme.faint).frame(width: 36) }
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+                    Text(InlineMarkdown.label(entry.label)).regularStaffScaledFont(size: 16).foregroundStyle(RegularStaffTheme.text)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
                     if typeSize.isAccessibilitySize {
-                        Text((entry.path as NSString).pathExtension.lowercased()).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                        Text((entry.path as NSString).pathExtension.lowercased()).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if downloading { RingSpinner().accessibilityHidden(true) }
-                else if !typeSize.isAccessibilitySize { Text((entry.path as NSString).pathExtension.lowercased()).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint) }
+                else if !typeSize.isAccessibilitySize { Text((entry.path as NSString).pathExtension.lowercased()).font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint) }
             }.frame(minHeight: target?.kind.isPicture == true ? 56 : 48).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(target == nil)
         .systemCopyText(InlineMarkdown.label(entry.label))
-        .listRowBackground(Color.clear).listRowSeparatorTint(PanelsTheme.border)
+        .listRowBackground(Color.clear).listRowSeparatorTint(RegularStaffTheme.border)
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(InlineMarkdown.label(entry.label))

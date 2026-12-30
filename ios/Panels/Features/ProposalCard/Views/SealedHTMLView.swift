@@ -8,7 +8,6 @@ struct SealedHTMLView<Instead: View>: View {
     /// Names its answers, when the page has no title.
     var answersName: String? = nil
     let holds: SealedPage.Holds
-    var files: Set<String> = []
     var size = 0
     @Binding var isFull: Bool
     /// False in a row that another row has replaced. Only one place can hold the web view.
@@ -18,6 +17,7 @@ struct SealedHTMLView<Instead: View>: View {
     /// The web view stands in the full screen until that has closed.
     @State private var inFull = false
     @State private var wait = FileWait()
+    @Environment(\.conversationRowViewport) private var row
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
     @Environment(\.inReviewCard) private var inCard
@@ -38,9 +38,9 @@ struct SealedHTMLView<Instead: View>: View {
                 LeftOutLine(leftOut: .scripts)
             } else if let stopped {
                 HStack(spacing: 10) {
-                    Text("The design \(stopped).").foregroundStyle(PanelsTheme.Web.tertiary)
-                    Button("Run it") { frame.runAgain() }.foregroundStyle(PanelsTheme.Web.strong).frame(minHeight: 44)
-                }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
+                    Text("The design \(stopped).").foregroundStyle(RegularStaffTheme.Web.tertiary)
+                    Button("Run it") { frame.runAgain() }.foregroundStyle(RegularStaffTheme.Web.strong).frame(minHeight: 44)
+                }.regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize)
             } else {
                 place
             }
@@ -49,7 +49,7 @@ struct SealedHTMLView<Instead: View>: View {
         .task(id: "\(frame.attempt)|\(wait.read)|\(frame.wakes)") {
             if frame.isAsleep { return }
             if frame.webView == nil { wait.start() }
-            do { try await frame.run(title: title, holds: holds, theme: .init(scheme), files: files, size: size) { try await read(.init(scheme)) } }
+            do { try await frame.run(title: title, holds: holds, theme: .init(scheme), size: size) { try await read(.init(scheme)) } }
             catch is CardDesignSource.StandardLook { frame.showStandard() }
             catch { if !Task.isCancelled { wait.fail(error) } }
         }
@@ -65,41 +65,35 @@ struct SealedHTMLView<Instead: View>: View {
         .onChange(of: scheme) { _, scheme in frame.show(.init(scheme)) }
         .onChange(of: isFull) { _, full in if full { inFull = true } }
         .onChange(of: stopped) { _, stopped in if stopped != nil { isFull = false } }
-        .missingPage(missesPage(inFull: false))
         .fullScreenCover(isPresented: $isFull, onDismiss: { inFull = false }) {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 8) {
                     if let leftOut = frame.leftOut { LeftOutLine(leftOut: leftOut) }
-                    if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touchBegan) }
+                    if let web = frame.webView { SealedWebHost(web: web, holds: true, touched: frame.touch)
+                        .onAppear { frame.showPictures(at: 0) } }
                 }
                     .padding(.horizontal, 16)
                     .safeAreaInset(edge: .bottom) {
-                        if frame.answersKind == .form, answersScope != nil { pageReply }
+                        if frame.offersForm, answersScope != nil { pageReply }
                     }
-                    .background(PanelsTheme.surface)
+                    .background(RegularStaffTheme.surface)
                     .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { isFull = false } } }
-                    .missingPage(missesPage(inFull: true))
             }
             .asksToOpen($frame.asksToOpen) { isFull = false; openURL($0) }
         }
     }
 
-    /// The full screen covers the page, so each of them says it itself.
-    private func missesPage(inFull: Bool) -> Binding<Bool> {
-        Binding { frame.missesPage && isFull == inFull } set: { if !$0 { frame.missesPage = false } }
-    }
-
     /// In the place of the page, so nothing moves.
     private var failure: some View {
         HStack(spacing: 10) {
-            Text("Did not load.").foregroundStyle(PanelsTheme.Web.tertiary)
+            Text("Did not load.").foregroundStyle(RegularStaffTheme.Web.tertiary)
             Button { if stopped != nil { frame.runAgain() } else { wait.readAgain() } } label: { Text("Try again").underline().frame(minHeight: 44) }
-                .buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.strong)
+                .buttonStyle(.plain).foregroundStyle(RegularStaffTheme.Web.strong)
         }
-        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
+        .regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize)
         .frame(maxWidth: .infinity).frame(height: frame.placeHeight)
-        .background(PanelsTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
+        .background(RegularStaffTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
         // It reads the file again when the connection returns.
         .fileWait($wait, place: nil, name: title) { wait.readAgain() }
     }
@@ -116,20 +110,29 @@ struct SealedHTMLView<Instead: View>: View {
     }
 
     private var page: some View {
-        Group {
-            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull && !frame.isAsleep && isHere, wakes: frame.wakes, height: frame.placeHeight, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touchBegan) }
+        let height = frame.placeHeight
+        let _ = row?.page(frame, takes: height)
+        return Group {
+            if let web = frame.webView { SealedWebHost(web: web, holds: !inFull && !frame.isAsleep && isHere, wakes: frame.wakes, height: height, fades: frame.isCut, isShown: frame.isShown, isWindow: frame.windowHeight != nil, touched: frame.touch) }
             else { Color.clear }
+        }
+        .onGeometryChange(for: CGRect.self) { proxy in
+            let place = proxy.frame(in: .global)
+            return CGRect(x: 0, y: (place.minY / 64).rounded() * 64, width: 0, height: place.height)
+        } action: { place in
+            if !inFull { frame.showPictures(at: place.minY) }
         }
         .opacity(frame.isShown ? 1 : 0)
         .overlay { if !frame.isShown { LiveHTMLSkeleton().accessibilityElement().accessibilityLabel("Loading \(title)") } }
-        .frame(height: frame.placeHeight)
+        .frame(height: height)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ConversationRowViewport.space)).maxY } action: { row?.size(frame, anchorAt: $0) }
         .fileWait($wait, place: frame.webView == nil && !frame.isPart ? wait.place : nil, name: title) { wait.readAgain() }
         .background { if inCard && !inStrip { swipeRegion } }
         .overlay(alignment: .bottom) {
             if frame.isCut && frame.isShown {
                 Button("Show all") { frame.isWhole = true }
-                    .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.text)
-                    .padding(.horizontal, 14).frame(minHeight: 32).background(PanelsTheme.Web.button, in: Capsule())
+                    .regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.text)
+                    .padding(.horizontal, 14).frame(minHeight: 32).background(RegularStaffTheme.Web.button, in: Capsule())
                     .padding(6).contentShape(Rectangle())
             }
         }
@@ -149,7 +152,7 @@ struct SealedHTMLView<Instead: View>: View {
 struct LeftOutLine: View {
     let leftOut: SealedPage.LeftOut
     var body: some View {
-        Text(leftOut.words).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary)
+        Text(leftOut.words).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.tertiary)
             .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("page-left-out")
     }
 }
@@ -170,18 +173,12 @@ struct LiveHTMLSkeleton: View {
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(Array([0.38, 0.92, 0.84, 0.88, 0.56].enumerated()), id: \.offset) { index, width in
-                    RoundedRectangle(cornerRadius: 4).fill(PanelsTheme.Web.border)
+                    RoundedRectangle(cornerRadius: 4).fill(RegularStaffTheme.Web.border)
                         .frame(width: max(proxy.size.width - 40, 0) * width, height: index == 0 ? 16 : 12).padding(.bottom, index == 0 ? 6 : 0)
                 }
             }.padding(20)
         }
-        .clipped().background(PanelsTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-extension View {
-    func missingPage(_ shows: Binding<Bool>) -> some View {
-        alert("This link opens only on the web and on the Mac.", isPresented: shows) { Button("OK", role: .cancel) {} }
+        .clipped().background(RegularStaffTheme.Web.inputHover, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -204,9 +201,16 @@ class ReadingPlaceView: UIView {
         return above is UICollectionView ? nil : above as? UIScrollView
     }
 
+    var isAboveReader: Bool {
+        guard let scroll else { return false }
+        return convert(bounds, to: scroll).maxY <= scroll.contentOffset.y + scroll.adjustedContentInset.top
+    }
+
     /// iOS moves the scroll itself when the content gets shorter near its end, so the old place counts.
-    func noteReadingPlace(next: CGFloat) {
-        if next != bounds.height { before = scroll.map { (bounds.height, $0.contentOffset.y) } }
+    func noteReadingPlace(next: CGFloat, whole: Bool = false) {
+        guard next != bounds.height, let scroll else { return }
+        if whole, !isAboveReader { return }
+        before = (bounds.height, scroll.contentOffset.y)
     }
 
     override func layoutSubviews() {
@@ -231,7 +235,7 @@ private struct SealedWebHost: UIViewRepresentable {
     var isShown = true
     /// The HTML scrolls in its place on a page.
     var isWindow = false
-    let touched: () -> Void
+    let touched: (Bool) -> Void
 
     func makeUIView(context: Context) -> Host { Host(touched) }
     func updateUIView(_ view: Host, context: Context) {
@@ -239,8 +243,8 @@ private struct SealedWebHost: UIViewRepresentable {
             view.subviews.forEach { $0.removeFromSuperview() }
             view.addSubview(web)
         }
+        if isShown, let height, view.height != height { view.noteReadingPlace(next: height, whole: view.isShown) }
         view.height = height
-        if isShown, !view.isShown, let height { view.noteReadingPlace(next: height) }
         view.isShown = isShown
         view.fades = fades
         view.passesOn.isEnabled = isWindow
@@ -254,11 +258,11 @@ private struct SealedWebHost: UIViewRepresentable {
         let passesOn = PassesOnDrag()
         private let fade = CAGradientLayer()
 
-        init(_ touched: @escaping () -> Void) {
+        init(_ touched: @escaping (Bool) -> Void) {
             super.init(frame: .zero)
             clipsToBounds = true
             fade.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
-            addGestureRecognizer(TouchDown(touched))
+            addGestureRecognizer(PageTouch(touched))
             addGestureRecognizer(passesOn)
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -303,19 +307,27 @@ private struct SealedWebHost: UIViewRepresentable {
         }
     }
 
-    private final class TouchDown: UIGestureRecognizer {
-        private let touched: () -> Void
-        init(_ touched: @escaping () -> Void) {
+    private final class PageTouch: UIGestureRecognizer {
+        private let touched: (Bool) -> Void
+        init(_ touched: @escaping (Bool) -> Void) {
             self.touched = touched
             super.init(target: nil, action: nil)
             cancelsTouchesInView = false
+            delaysTouchesEnded = false
         }
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { touched(); state = .failed }
+        override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { touched(true) }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            if numberOfTouches <= touches.count { state = .failed }
+        }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+        override func reset() { super.reset(); touched(false) }
     }
 }
 
 extension SealedPage {
-    static let bundled = SealedPage(baseCSS: resource("insideFrame", "css"), script: resource("insideFrame", "js") + PageAnswers.script,
+    static let partsCSS = resource("fold", "css") + resource("frameParts", "css")
+    static let bundled = SealedPage(baseCSS: resource("insideFrame", "css") + partsCSS, script: resource("insideFrame", "js") + PageAnswers.script,
                                     saysLeftOut: resource("says_left_out", "js"), withoutScripts: resource("without_scripts", "js"))
     static let cardCSS = resource("card", "css")
     fileprivate static func resource(_ name: String, _ kind: String) -> String {
@@ -341,22 +353,11 @@ extension PageAnswers {
 }
 
 extension SealedPage.Theme {
+    private static let themes = read(tokens: SealedPage.resource("tokens", "css"),
+                                     names: try! JSONDecoder().decode([String: String].self, from: Data(SealedPage.resource("frameNames", "json").utf8)),
+                                     parts: SealedPage.partsCSS)
+
     init(_ scheme: ColorScheme) {
-        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-        func css(_ color: Color) -> String {
-            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-            UIColor(color).resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-            return "rgb(\(Int((red * 255).rounded())) \(Int((green * 255).rounded())) \(Int((blue * 255).rounded())) / \(alpha))"
-        }
-        let web = PanelsTheme.Web.self
-        func series(_ name: String) -> String { css(PanelsTheme.PageKit.seriesColor(name, index: 0)) }
-        self.init(isDark: scheme == .dark, colors: [
-            "strong": css(web.strong), "text": css(web.text), "quiet": css(web.tertiary), "line": css(web.border), "fill": css(web.inputHover),
-            "link": css(TextLink.ink), "link-underline": css(TextLink.underline),
-            // A phone keeps `:hover` on a tapped link, so a hovered link looks as it does at rest.
-            "link-hover": "transparent", "link-hover-ink": css(TextLink.ink),
-            "page": css(web.cardFill), "accent": css(web.strong), "good": css(web.success), "bad": css(web.error),
-            "series-1": series("sky"), "series-2": series("orange"), "series-3": series("teal"), "series-4": series("violet"),
-        ])
+        self = scheme == .dark ? Self.themes.dark : Self.themes.light
     }
 }

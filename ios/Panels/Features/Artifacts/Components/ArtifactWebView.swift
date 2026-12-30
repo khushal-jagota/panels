@@ -50,8 +50,8 @@ struct ArtifactWebView: UIViewRepresentable {
     /// A page from a message must not run with the access of the User. A home from before this has no
     /// seal for it.
     var needsSeal = false
-    /// A person pressed a link to Panels in a sealed page.
-    var pressed: (SealedPage.Pressed) -> Void = { _ in }
+    /// A person pressed a link to Regular Staff in a sealed page.
+    var pressed: (URL) -> Void = { _ in }
     /// A link to another site in the page of an agent that asks first.
     var asksToOpen: (URL) -> Void = { _ in }
 
@@ -59,6 +59,7 @@ struct ArtifactWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> ArtifactWebContainer {
         let configuration = WKWebViewConfiguration()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.allowsInlineMediaPlayback = true
         if let source { configuration.setURLSchemeHandler(source, forURLScheme: ArtifactPageSource.scheme) }
         // It runs in the app's own script world, so the page cannot see or call it.
         configuration.userContentController.addUserScript(WKUserScript(
@@ -139,7 +140,7 @@ struct ArtifactWebView: UIViewRepresentable {
         let loaded: (URL, [URL]) -> Void
         let heard: (PageAnswers.Message, URL) -> [PageAnswers.Field]?
         let needsSeal: Bool
-        let pressed: (SealedPage.Pressed) -> Void
+        let pressed: (URL) -> Void
         let asksToOpen: (URL) -> Void
         @objc func refresh(_ control: UIRefreshControl) { reload(); control.endRefreshing() }
         @objc func swipedFromEdge(_ gesture: UIScreenEdgePanGestureRecognizer) {
@@ -160,7 +161,7 @@ struct ArtifactWebView: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
         init(baseURL: URL, failed: @escaping (String) -> Void, arriving: @escaping () -> Void, textReady: @escaping () -> Void, ready: @escaping () -> Void, reload: @escaping () -> Void, navigated: @escaping (URL) -> Void, openExternal: @escaping (URL) -> Void, edgeSwipe: @escaping () -> Void,
              pageFailed: @escaping (any Error) -> Void, otherFailed: @escaping (any Error) -> Void, processEnded: @escaping () -> Void, loaded: @escaping (URL, [URL]) -> Void,
-             heard: @escaping (PageAnswers.Message, URL) -> [PageAnswers.Field]?, needsSeal: Bool, pressed: @escaping (SealedPage.Pressed) -> Void, asksToOpen: @escaping (URL) -> Void) {
+             heard: @escaping (PageAnswers.Message, URL) -> [PageAnswers.Field]?, needsSeal: Bool, pressed: @escaping (URL) -> Void, asksToOpen: @escaping (URL) -> Void) {
             self.baseURL = baseURL; self.failed = failed; self.arriving = arriving; self.textReady = textReady; self.ready = ready; self.reload = reload; self.navigated = navigated; self.openExternal = openExternal; self.edgeSwipe = edgeSwipe
             self.pageFailed = pageFailed; self.otherFailed = otherFailed; self.processEnded = processEnded; self.loaded = loaded
             self.heard = heard; self.needsSeal = needsSeal; self.pressed = pressed; self.asksToOpen = asksToOpen
@@ -198,16 +199,15 @@ struct ArtifactWebView: UIViewRepresentable {
         }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             if message.name == SealedPage.linkDoor {
-                if case .link(let link)? = SealedPage.Message(message.body) { pressed(link) }
+                if case .link(let url)? = SealedPage.Message(message.body) {
+                    if (message.body as? [String: Any])?["closed"] as? Bool == true { asksToOpen(url) }
+                    else { pressed(url) }
+                }
                 return
             }
             if message.name == ClosedFileLinks.door {
                 guard let url = (message.body as? String).flatMap(URL.init(string:)), ArtifactLink.isWeb(url) else { return }
-                switch ArtifactLink.route(url, baseURL: baseURL, inPage: true, tapped: true) {
-                case .outside: asksToOpen(url)
-                case .stay: message.webView?.load(URLRequest(url: url))
-                case .blocked: break
-                }
+                asksToOpen(url)
                 return
             }
             guard message.name == PageAnswers.door else { textReady(); return }

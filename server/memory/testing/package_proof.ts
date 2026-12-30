@@ -127,7 +127,6 @@ const environment = ({ root }: Home, port: number) => ({
   DATABASE_URL: 'postgres://false',
   OPENAI_API_KEY: 'false-key',
   PLAN_APP_ROOT: app,
-  PLAN_SHOW_SELF_IMPROVING_STAFF: '1',
   NODE_OPTIONS: `--import=${pathToFileURL(own_answer)}`,
   PLAN_CONFIG_PATH: join(root, 'config.yaml'),
   PLAN_DB_PATH: database_of({ root } as Home),
@@ -181,7 +180,7 @@ const stop = async (h: Home) => {
   server.kill('SIGTERM');
   await ended;
 };
-/** An invented Worker with its own pass, as Panels gives one to each agent. */
+/** An invented Worker with its own pass, as Regular Staff gives one to each agent. */
 const add_worker = (h: Home) => {
   const database = createDatabase(database_of(h));
   try {

@@ -3,6 +3,8 @@
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { attachmentSurface } from "./composer/attachmentSurface";
   import ComposerAttachments from "./composer/ComposerAttachments.svelte";
+  import PreviewCapture from "../capture/PreviewCapture.svelte";
+  import { viewerFor } from "../../lib/capture/preview.svelte";
   import ComposerAddMenu from "./composer/ComposerAddMenu.svelte";
   import ComposerSend from "./composer/ComposerSend.svelte";
   import type { ComposerAttachment } from "./composer/attachments";
@@ -39,7 +41,9 @@
     attachmentsDisabled = false,
     beforeAttachments: givenBefore,
     addHidden = false,
+    deferCapture = false,
     onFiles,
+    onFilesRefused,
     onRemoveAttachment,
     onRetryAttachment,
     voice,
@@ -79,7 +83,10 @@
     /** Goes with the words as the files do, and stands before them. */
     beforeAttachments?: Snippet;
     addHidden?: boolean;
-    onFiles: (files: File[]) => void;
+    deferCapture?: boolean;
+    onFiles: (files: File[], local?: boolean) => void;
+    /** The person tried to add files while `attachmentsDisabled` holds. */
+    onFilesRefused?: () => void;
     onRemoveAttachment: (attachment: ComposerAttachment) => void;
     onRetryAttachment: (upload: PendingAttachment) => void;
     voice?: {
@@ -385,6 +392,8 @@
     return [...Array<number>(VOICE_BAR_COUNT - recent.length).fill(0), ...recent];
   }
 
+  let viewer = $derived(!addHidden && !asking ? viewerFor(box) : undefined);
+  let capture = $state<PreviewCapture>();
   export function chooseFiles(): void {
     fileInput?.click();
   }
@@ -394,6 +403,12 @@
   }
 </script>
 
+{#if viewer}
+  {#key viewer}
+    <PreviewCapture bind:this={capture} host={viewer.slot} disabled={disabled || attachmentsDisabled}
+      dismissMenu={() => addMenuOpen = false} defer={deferCapture} files={givenAttachments} add={onFiles} remove={onRemoveAttachment} {focus} />
+  {/key}
+{/if}
 <svelte:window
   onkeydowncapture={(event) => { swallowNextClick = false; inputModality(event); }}
   onpointerdowncapture={(event) => {
@@ -423,7 +438,7 @@
   style:min-height={held !== null ? `${held.box}px` : undefined}
   role="group"
   aria-label={label ?? "Composer"}
-  use:attachmentSurface={{ disabled: disabled || attachmentsDisabled || addHidden, onFiles, onDragChange: (active) => dragging = active }}
+  use:attachmentSurface={{ disabled: disabled || attachmentsDisabled || addHidden, onFiles, onRefused: disabled ? undefined : onFilesRefused, onDragChange: (active) => dragging = active }}
   onmousedown={keepTheFieldFocused}
   onclick={focusTheFieldFromTheBox}
   {...boxAttributes}
@@ -519,6 +534,7 @@
       {#if !addHidden}
         <ComposerAddMenu bind:open={addMenuOpen} bind:root={addMenuElement}
           disabled={disabled || attachmentsDisabled} fileCount={attachments.length}
+          onPoint={viewer ? () => { void capture?.start(); } : undefined}
           onFile={() => fileInput?.click()} {onCommand}
         />
         <input bind:this={fileInput} class="chat-image-input" data-conversation-file-input type="file" multiple

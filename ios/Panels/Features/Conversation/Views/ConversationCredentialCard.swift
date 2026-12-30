@@ -33,7 +33,7 @@ struct ConversationCredentialCard: View {
     }
 
     private func quietLine(_ text: String) -> some View {
-        PanelsSelectableText(text, font: dynamicTypeSize.uiFont(.subheadline), color: UIColor(PanelsTheme.faint))
+        RegularStaffSelectableText(text, font: dynamicTypeSize.uiFont(.subheadline), color: UIColor(RegularStaffTheme.faint))
     }
 
     @ViewBuilder private func settled(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {
@@ -41,7 +41,7 @@ struct ConversationCredentialCard: View {
             quietLine(CredentialRequestEntry.settledLine(current))
             if let note = CredentialRequestEntry.deliveryNote(current) {
                 Text(note.text).conversationMetadata()
-                    .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.faint)
+                    .foregroundStyle(note.caution ? RegularStaffTheme.PageKit.attention : RegularStaffTheme.faint)
             }
             if !readOnly, current.delivery?.status == "refused" {
                 Button(draft.busy ? "Sending…" : "Retry delivery") {
@@ -57,20 +57,20 @@ struct ConversationCredentialCard: View {
     @ViewBuilder private func pending(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {
         @Bindable var draft = draft
         let replacement = CredentialRequestEntry.isReplacement(current)
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text([UserAttentionLabel.key, requester].compactMap { $0 }.joined(separator: ", ")).conversationMetadata().foregroundStyle(PanelsTheme.accent)
-                Text(InlineMarkdown.label(CredentialRequestEntry.title(current))).font(.headline).foregroundStyle(PanelsTheme.strong)
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.md) {
+            VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) {
+                Text([UserAttentionLabel.key, requester].compactMap { $0 }.joined(separator: ", ")).conversationMetadata().foregroundStyle(RegularStaffTheme.accent)
+                Text(InlineMarkdown.label(CredentialRequestEntry.title(current))).font(.headline).foregroundStyle(RegularStaffTheme.strong)
                 if let use = current.use, !use.isEmpty {
-                    InlineProse(use).font(ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
+                    InlineProse(use).font(ConversationTypography.body).foregroundStyle(RegularStaffTheme.muted)
                 }
             }
             field("Key name") {
                 if replacement {
-                    Text(current.name ?? "").font(.system(.body, design: .monospaced)).foregroundStyle(PanelsTheme.text)
+                    Text(current.name ?? "").font(.system(.body, design: .monospaced)).foregroundStyle(RegularStaffTheme.text)
                         .textSelection(.enabled)
                 } else {
-                    TextField("KEY_NAME", text: $draft.name, prompt: .panelsPrompt("KEY_NAME"))
+                    TextField("KEY_NAME", text: $draft.name, prompt: .regularStaffPrompt("KEY_NAME"))
                         .font(.system(.body, design: .monospaced))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(nil)
                         .disabled(draft.busy)
@@ -102,7 +102,7 @@ struct ConversationCredentialCard: View {
                 }
             }
             if replacement {
-                Text("Replaces this key everywhere it is used.").conversationMetadata().foregroundStyle(PanelsTheme.faint)
+                Text("Replaces this key everywhere it is used.").conversationMetadata().foregroundStyle(RegularStaffTheme.faint)
             }
             if current.help?.isEmpty == false || current.helpUrl != nil { help(current, draft: draft) }
             if let error = draft.error { errorText(error) }
@@ -112,9 +112,9 @@ struct ConversationCredentialCard: View {
                     .accessibilityIdentifier("credential-review")
             }
             if draft.reviewed {
-                Text("Current key, updated just now").conversationMetadata().foregroundStyle(PanelsTheme.faint)
+                Text("Current key, updated just now").conversationMetadata().foregroundStyle(RegularStaffTheme.faint)
             }
-            let actions = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: PanelsTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: PanelsTheme.Space.sm))
+            let actions = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: RegularStaffTheme.Space.sm)) : AnyLayout(HStackLayout(spacing: RegularStaffTheme.Space.sm))
             actions {
                 Button("Decline") { keyWrite(draft) { await draft.act(.reject, current, row: request, using: store.client) } }
                     .buttonStyle(ReviewButtonStyle()).disabled(draft.busy)
@@ -129,9 +129,9 @@ struct ConversationCredentialCard: View {
                 }
             }
         }
-        .padding(PanelsTheme.Space.lg)
-        .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg).stroke(PanelsTheme.border))
+        .padding(RegularStaffTheme.Space.lg)
+        .background(RegularStaffTheme.raised, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.lg).stroke(RegularStaffTheme.border))
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
             guard let name = importTarget else { return }
             importTarget = nil
@@ -141,7 +141,7 @@ struct ConversationCredentialCard: View {
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).conversationMetadata().foregroundStyle(PanelsTheme.faint).accessibilityHidden(true)
+            Text(label).conversationMetadata().foregroundStyle(RegularStaffTheme.faint).accessibilityHidden(true)
             content()
         }
     }
@@ -158,18 +158,18 @@ struct ConversationCredentialCard: View {
     @ViewBuilder private func keyNote(_ note: (text: String, removes: Bool)?) -> some View {
         if let note {
             Text(note.text).conversationMetadata()
-                .foregroundStyle(note.removes ? PanelsTheme.PageKit.attention : PanelsTheme.faint)
+                .foregroundStyle(note.removes ? RegularStaffTheme.PageKit.attention : RegularStaffTheme.faint)
         }
     }
 
     private func fileChooser(_ name: String, draft: CredentialRequestDraft) -> some View {
-        HStack(spacing: PanelsTheme.Space.sm) {
+        HStack(spacing: RegularStaffTheme.Space.sm) {
             Button(draft.files[name] == nil ? "Choose file" : "Choose another file") { importTarget = name; importing = true }
                 .disabled(draft.busy).frame(minHeight: 44)
                 .accessibilityLabel("Choose a file for \(name)")
                 .accessibilityIdentifier("credential-file-" + name)
             Text(draft.files[name] ?? "No file chosen").font(.system(.footnote, design: .monospaced))
-                .foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(RegularStaffTheme.faint).lineLimit(1).truncationMode(.middle)
         }
     }
 
@@ -200,7 +200,7 @@ struct ConversationCredentialCard: View {
     }
 
     @ViewBuilder private func help(_ current: ConversationBody, draft: CredentialRequestDraft) -> some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             Button {
                 rowTap?.hold()
                 draft.helpOpen.toggle()
@@ -210,11 +210,11 @@ struct ConversationCredentialCard: View {
                     Image(systemName: draft.helpOpen ? "chevron.down" : "chevron.right").font(.caption)
                 }
             }
-            .buttonStyle(.plain).foregroundStyle(PanelsTheme.text).frame(minHeight: 44)
+            .buttonStyle(.plain).foregroundStyle(RegularStaffTheme.text).frame(minHeight: 44)
             .accessibilityValue(draft.helpOpen ? "Expanded" : "Collapsed")
             if draft.helpOpen {
                 if let help = current.help, !help.isEmpty {
-                    InlineProse(help).conversationMetadata().foregroundStyle(PanelsTheme.faint)
+                    InlineProse(help).conversationMetadata().foregroundStyle(RegularStaffTheme.faint)
                 }
                 if let link = current.helpUrl.flatMap(URL.init(string:)), link.scheme == "https" {
                     Link("\(current.provider ?? "Provider") guide", destination: link).textLink().conversationMetadata()
@@ -225,7 +225,7 @@ struct ConversationCredentialCard: View {
     }
 
     private func errorText(_ text: String) -> some View {
-        Text(text).conversationMetadata().foregroundStyle(PanelsTheme.error)
+        Text(text).conversationMetadata().foregroundStyle(RegularStaffTheme.error)
             .accessibilityIdentifier("credential-error")
     }
 }
@@ -248,13 +248,13 @@ extension ConversationCredentialCard {
                     ConversationItemWords(CredentialRequestEntry.settledLine(current))
                     if let note = CredentialRequestEntry.deliveryNote(current) {
                         Text(note.text).conversationMetadata()
-                            .foregroundStyle(note.caution ? PanelsTheme.PageKit.attention : PanelsTheme.Item.system).padding(.leading, 24)
+                            .foregroundStyle(note.caution ? RegularStaffTheme.PageKit.attention : RegularStaffTheme.Item.system).padding(.leading, 24)
                     }
                     if !readOnly, failed {
                         Button(draft.busy ? "Sending…" : "Retry delivery") {
                             keyWrite(draft) { await draft.act(.retryDelivery, current, row: request, using: store.client) }
                         }
-                        .conversationMetadata().foregroundStyle(PanelsTheme.Item.action).frame(minHeight: 44).padding(.leading, 24)
+                        .conversationMetadata().foregroundStyle(RegularStaffTheme.Item.action).frame(minHeight: 44).padding(.leading, 24)
                         .disabled(draft.busy)
                     }
                     if let error = draft.error { errorText(error).padding(.leading, 24) }
@@ -269,9 +269,9 @@ extension ConversationCredentialCard {
         VStack(alignment: .leading, spacing: 12) {
             threadField("Key name") {
                 if replacement {
-                    Text(current.name ?? "").font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.text).textSelection(.enabled)
+                    Text(current.name ?? "").font(.system(.footnote, design: .monospaced)).foregroundStyle(RegularStaffTheme.text).textSelection(.enabled)
                 } else {
-                    TextField("KEY_NAME", text: $draft.name, prompt: .panelsPrompt("KEY_NAME"))
+                    TextField("KEY_NAME", text: $draft.name, prompt: .regularStaffPrompt("KEY_NAME"))
                         .font(.system(.footnote, design: .monospaced))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(nil)
                         .disabled(draft.busy)
@@ -303,17 +303,17 @@ extension ConversationCredentialCard {
                 }
             }
             if replacement {
-                Text("Replaces this key everywhere it is used.").conversationMetadata().foregroundStyle(PanelsTheme.Item.system)
+                Text("Replaces this key everywhere it is used.").conversationMetadata().foregroundStyle(RegularStaffTheme.Item.system)
             }
             if draft.helpOpen, current.help?.isEmpty == false || current.helpUrl != nil {
                 VStack(alignment: .leading, spacing: 4) {
                     if let help = current.help, !help.isEmpty {
-                        InlineProse(help).panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).foregroundStyle(PanelsTheme.Item.quiet)
+                        InlineProse(help).regularStaffScaledFont(size: RegularStaffTheme.Item.labelSize, relativeTo: .footnote).foregroundStyle(RegularStaffTheme.Item.quiet)
                     }
                     if let link = current.helpUrl.flatMap(URL.init(string:)), link.scheme == "https" {
                         Link("\(current.provider ?? "Provider") guide", destination: link)
                             .buttonStyle(.borderless) // It leaves the app, so it does not hold the thread.
-                            .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote).textLink()
+                            .regularStaffScaledFont(size: RegularStaffTheme.Item.labelSize, relativeTo: .footnote).textLink()
                     }
                 }
             }
@@ -324,7 +324,7 @@ extension ConversationCredentialCard {
                     .accessibilityIdentifier("credential-review")
             }
             if draft.reviewed {
-                Text("Current key, updated just now").conversationMetadata().foregroundStyle(PanelsTheme.Item.system)
+                Text("Current key, updated just now").conversationMetadata().foregroundStyle(RegularStaffTheme.Item.system)
             }
             let stacked = dynamicTypeSize.isAccessibilitySize
             let actions = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
@@ -335,10 +335,10 @@ extension ConversationCredentialCard {
                             Text("How to get a key")
                             ConversationItemIcon(mark: .icon(.chevron), size: 14)
                                 .rotationEffect(.degrees(draft.helpOpen ? 90 : 0))
-                                .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: draft.helpOpen)
+                                .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: draft.helpOpen)
                         }
-                        .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote)
-                        .foregroundStyle(PanelsTheme.Item.quiet).frame(minHeight: 44).contentShape(Rectangle())
+                        .regularStaffScaledFont(size: RegularStaffTheme.Item.labelSize, relativeTo: .footnote)
+                        .foregroundStyle(RegularStaffTheme.Item.quiet).frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityValue(draft.helpOpen ? "Expanded" : "Collapsed")
@@ -367,8 +367,8 @@ extension ConversationCredentialCard {
 
     private func threadField<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote, weight: .medium)
-                .foregroundStyle(PanelsTheme.Item.keyText).accessibilityHidden(true)
+            Text(label).regularStaffScaledFont(size: RegularStaffTheme.Item.labelSize, relativeTo: .footnote, weight: .medium)
+                .foregroundStyle(RegularStaffTheme.Item.keyText).accessibilityHidden(true)
             content()
         }
     }
@@ -377,14 +377,14 @@ extension ConversationCredentialCard {
         HStack(spacing: 4) {
             Group {
                 // A one-time-code type keeps iOS from offering to save the key to Passwords.
-                if showsKey { TextField(prompt, text: text, prompt: .panelsPrompt(prompt)) } else { SecureField(prompt, text: text, prompt: .panelsPrompt(prompt)) }
+                if showsKey { TextField(prompt, text: text, prompt: .regularStaffPrompt(prompt)) } else { SecureField(prompt, text: text, prompt: .regularStaffPrompt(prompt)) }
             }
             .font(.system(.footnote, design: .monospaced))
             .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.oneTimeCode)
             .disabled(draft.busy)
             .accessibilityIdentifier(identifier)
             Button { showsKey.toggle() } label: {
-                ConversationItemIcon(mark: .icon(.eye)).foregroundStyle(PanelsTheme.Item.quiet).frame(width: 32, height: 32).contentShape(Rectangle())
+                ConversationItemIcon(mark: .icon(.eye)).foregroundStyle(RegularStaffTheme.Item.quiet).frame(width: 32, height: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(showsKey ? "Hide the key" : "Show the key")
@@ -398,7 +398,7 @@ private struct ThreadInput: ViewModifier {
         content
             .padding(.leading, 12).padding(.trailing, 4)
             .frame(minHeight: 44)
-            .background(PanelsTheme.Item.keyWell, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.innerRadius))
+            .background(RegularStaffTheme.Item.keyWell, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Item.innerRadius))
     }
 }
 
@@ -407,12 +407,12 @@ struct ThreadKeyButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .panelsScaledFont(size: PanelsTheme.Item.labelSize, relativeTo: .footnote, weight: .medium)
+            .regularStaffScaledFont(size: RegularStaffTheme.Item.labelSize, relativeTo: .footnote, weight: .medium)
             .lineLimit(1)
             .padding(.horizontal, 14)
             .frame(minHeight: 32)
-            .foregroundStyle(primary ? PanelsTheme.Item.primaryInk : PanelsTheme.Item.keyText)
-            .background(primary ? PanelsTheme.Item.primaryFill : PanelsTheme.Item.control, in: RoundedRectangle(cornerRadius: PanelsTheme.Item.innerRadius))
+            .foregroundStyle(primary ? RegularStaffTheme.Item.primaryInk : RegularStaffTheme.Item.keyText)
+            .background(primary ? RegularStaffTheme.Item.primaryFill : RegularStaffTheme.Item.control, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Item.innerRadius))
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -422,9 +422,9 @@ struct ThreadKeyButtonStyle: ButtonStyle {
 private struct CredentialWell: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, PanelsTheme.Space.md)
+            .padding(.horizontal, RegularStaffTheme.Space.md)
             .frame(minHeight: 44)
-            .background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
-            .overlay(RoundedRectangle(cornerRadius: PanelsTheme.Radius.md).stroke(PanelsTheme.border))
+            .background(RegularStaffTheme.recessed, in: RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.md))
+            .overlay(RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.md).stroke(RegularStaffTheme.border))
     }
 }

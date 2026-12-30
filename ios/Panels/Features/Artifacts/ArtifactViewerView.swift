@@ -82,7 +82,7 @@ struct ArtifactViewerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .fileWait($wait, place: document == nil && htmlURL == nil ? wait.place : nil, name: pageName) { reloadPreview() }
         .modifier(ArtifactDockSurface(dock: dock, conversationID: conversationID, textEntry: textEntry))
-        .panelsScreen()
+        .regularStaffScreen()
         .navigationTitle(pageName)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isPage)
@@ -100,7 +100,7 @@ struct ArtifactViewerView: View {
         )) {
             Button("OK", role: .cancel) { shareError = nil }
         } message: { Text(shareError ?? "").textSelection(.enabled) }
-        .asksToOpen($linkToOpen) { UIApplication.shared.open($0) }
+        .asksToOpen($linkToOpen) { follow($0, textEntry: textEntry) }
         .sheet(isPresented: $sharePresented) {
             if let shareDocument { ArtifactShareSheet(document: shareDocument).presentationDetents([.medium, .large]) }
             else if let shareURL { ArtifactURLShareSheet(url: shareURL).presentationDetents([.medium, .large]) }
@@ -130,11 +130,11 @@ struct ArtifactViewerView: View {
             Picker("Preview width", selection: Binding(get: { desktopPreview }, set: { desktopPreview = $0; Haptics.play(.selection) })) {
                 Text("Phone width").tag(false)
                 Text("Fit desktop").tag(true)
-            }.pickerStyle(.segmented).padding(PanelsTheme.Space.md)
+            }.pickerStyle(.segmented).padding(RegularStaffTheme.Space.md)
                 .accessibilityIdentifier("artifact-preview-width")
             if pageSource?.isClosed == true {
-                Text("Some parts are left out without a connection.").panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PanelsTheme.Space.md).padding(.bottom, 8)
+                Text("Some parts are left out without a connection.").regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, RegularStaffTheme.Space.md).padding(.bottom, 8)
             }
             ArtifactWebView(url: pageSource?.pageURL ?? url, baseURL: store.baseURL, browser: browser, source: pageSource, desktopPreview: desktopPreview, reloadSignal: htmlReloadSignal, failed: { wait.fail(APIError(status: 0, message: $0)) }, arriving: { wait.answer(load: wait.load) }, textReady: { webReady = true; pageDrawn = true }, ready: { webReady = true; pageDrawn = true; if pageSource == nil { isFresh = true } }, reload: { reloadPreview() }, navigated: { currentHTMLURL = pageSource?.remote($0) ?? $0 }, openExternal: { if pageSource?.isClosed == true { linkToOpen = $0 } else { UIApplication.shared.open($0) } }, edgeSwipe: { back() },
                             pageFailed: { pageFailed($0) }, otherFailed: { otherFailed($0) }, processEnded: { pageStopped() }, loaded: { saveCopy(page: $0, files: $1) },
@@ -150,9 +150,9 @@ struct ArtifactViewerView: View {
     @ViewBuilder private func content(_ document: ArtifactDocument) -> some View {
         switch target.kind {
         case .markdown where document.text != nil:
-            ArtifactMarkdownView(source: document.text!, baseURL: document.remoteURL).panelsRefreshable { await load() }
+            ArtifactMarkdownView(source: document.text!, baseURL: document.remoteURL).regularStaffRefreshable { await load() }
         case .text where document.text != nil:
-            FileSourceView(text: document.text!).panelsRefreshable { await load() }
+            FileSourceView(text: document.text!).regularStaffRefreshable { await load() }
         case .image:
             if let image { ArtifactImageView(image: image).id(renderVersion) }
             else { fallback(document) }
@@ -329,7 +329,7 @@ private struct ArtifactBar: View, Equatable {
                 }
             }
             ToolbarItem(placement: .principal) {
-                PanelsSelectableText(InlineMarkdown.label(pageName), font: typeSize.uiFont(.subheadline), color: UIColor(PanelsTheme.text), lineLimit: 1)
+                RegularStaffSelectableText(InlineMarkdown.label(pageName), font: typeSize.uiFont(.subheadline), color: UIColor(RegularStaffTheme.text), lineLimit: 1)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -338,7 +338,7 @@ private struct ArtifactBar: View, Equatable {
                     Button("Open in Safari", systemImage: "safari", action: openInSafari)
                     Button("Copy link", systemImage: "link", action: copyLink)
                     Button("Share", systemImage: "square.and.arrow.up", action: share).disabled(!canShare)
-                } label: { BarIcon("File actions", systemImage: "ellipsis") }.tint(PanelsTheme.text).accessibilityLabel("File actions")
+                } label: { BarIcon("File actions", systemImage: "ellipsis") }.tint(RegularStaffTheme.text).accessibilityLabel("File actions")
             }
         }
     }
@@ -349,8 +349,8 @@ struct FileSourceView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         ScrollView {
-            PanelsSelectableText(text, font: .monospacedSystemFont(ofSize: typeSize.uiFont(.footnote).pointSize, weight: .regular), color: UIColor(PanelsTheme.text))
-                .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
+            RegularStaffSelectableText(text, font: .monospacedSystemFont(ofSize: typeSize.uiFont(.footnote).pointSize, weight: .regular), color: UIColor(RegularStaffTheme.text))
+                .frame(maxWidth: .infinity, alignment: .leading).padding(RegularStaffTheme.Space.lg)
         }
     }
 }
@@ -359,7 +359,7 @@ struct ArtifactPDFView: UIViewRepresentable {
     let url: URL
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView(); view.autoScales = true; view.displayMode = .singlePageContinuous
-        view.backgroundColor = UIColor(PanelsTheme.surface); view.document = PDFDocument(url: url)
+        view.backgroundColor = UIColor(RegularStaffTheme.surface); view.document = PDFDocument(url: url)
         return view
     }
     func updateUIView(_ view: PDFView, context: Context) {}

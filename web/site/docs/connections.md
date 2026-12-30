@@ -19,7 +19,7 @@ Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without y
 
 ## Connect an account
 
-Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You can choose from [[What you can connect|more than 1,700 services]]. You do this once, and every agent on every computer can use the account. A [[More machines|machine that you added]] keeps a copy of the login, so its agents can use it for a time while your main computer is off.
+Open **Settings**, then **Skills and connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You can choose from [[What you can connect|more than 1,700 services]]. You do this once, and every agent on every computer can use the account. A [[More machines|machine that you added]] keeps a copy of the login, so its agents can use it for a time while your main computer is off.
 
 An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
 
@@ -39,7 +39,7 @@ A new account starts on **Ask before changes**. The agent reads your mail withou
 | **Always allow everything in Gmail** | Nothing asks for this account any more. |
 | **No** | The email does not go out. |
 
-GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**.
+GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**. A Worker in [[Claude's cloud and Codex Cloud|Claude's cloud or Codex Cloud]] pushes by itself with both choices.
 
 ## Choose how much asks
 
@@ -81,4 +81,4 @@ With one key, you can [[Speak your messages|speak your messages]].
 
 **Keys**, on the same screen, holds keys that agents and scripts use by name. [[Permissions]] says what that protects.
 
-Voice input needs one of them, a Groq key. In **Settings**, **Connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
+Voice input needs one of them, a Groq key. In **Settings**, **Skills and connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.

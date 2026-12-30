@@ -91,6 +91,7 @@ export interface ThreadStartParams {
   config?: Record<string, unknown>;
 }
 export interface ThreadResumeParams extends ThreadStartParams {
+  path?: string;
   threadId: string;
   excludeTurns?: boolean;
 }
@@ -166,7 +167,11 @@ export type TurnSteerResponse = ReturnType<typeof TurnSteerResponse.read>;
 export const Thread = {
   read(value: unknown) {
     const item = object(value);
-    return { id: identifier(item.id), ephemeral: boolean(item.ephemeral) };
+    return {
+      id: identifier(item.id),
+      ephemeral: boolean(item.ephemeral),
+      path: optional(item.path, string),
+    };
   },
 };
 export type Thread = ReturnType<typeof Thread.read>;

@@ -20,19 +20,19 @@ struct WorkerTypeView: View {
                 WorkerTypeStageRows(workerType: workerType, editor: editor, record: record) { openRoute(.settingsPage(.workerTypeStage(type: workerType, stage: $0))) }
                 Section {
                     SettingsLink(route: .settingsPage(.skill(record.skillName)), copies: record.skillName) { Text("Generated specialist skill") }
-                }.listRowBackground(PanelsTheme.raised)
+                }.listRowBackground(RegularStaffTheme.raised)
             } else {
                 ReadPlaceholder(label: "Reading the task type…", error: resource.error) { await load() }
             }
         }
         .listSectionSpacing(.compact)
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: record?.stages.map(\.id))
-        .animation(reduceMotion ? nil : PanelsTiming.move.animation, value: editor.notices)
-        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: editor.removed)
-        .panelsNavigationTitle(InlineMarkdown.label(TaskTypeName.shown(worker?.label ?? record?.label ?? "Task type"))).panelsScreen()
+        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: record?.stages.map(\.id))
+        .animation(reduceMotion ? nil : RegularStaffTiming.move.animation, value: editor.notices)
+        .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: editor.removed)
+        .regularStaffNavigationTitle(InlineMarkdown.label(TaskTypeName.shown(worker?.label ?? record?.label ?? "Task type"))).regularStaffScreen()
         .modifier(WorkerTypeReading(workerType: workerType))
         .resourceDemand(workers).resourceDemand(catalog)
-        .panelsRefreshable { await load() }
+        .regularStaffRefreshable { await load() }
     }
 
     private func model(_ configuration: EmployeeConfiguration) -> some View {

@@ -1,8 +1,10 @@
+import { isDeepStrictEqual } from 'node:util';
 import { admitCommand } from '../../core/authority/intake.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import { read_manager } from '../../managers/data.ts';
+import type { SavedTicket } from '../../schedules/contracts.ts';
 import * as schedules from '../../schedules/data.ts';
 import { details } from '../../schedules/rows.ts';
 import { occurrences, timing } from '../../schedules/logic/timing.ts';
@@ -24,7 +26,11 @@ const ticket_of = (step: Step): Record<string, unknown> => {
 };
 const daily_at = (step: Step) => timing({ times: [step.at], zone: step.zone, daily: true });
 
-/** Plan the Ticket for the next time. A Ticket that waits for that time already stays the only one. */
+function settings({ input, workflow, preset, reviewers }: SavedTicket) {
+  return { input, workflow, preset, reviewers };
+}
+
+/** A paused match has no run time to promise. */
 function plan(
   tx: TransactionSql,
   holder: Holder,
@@ -32,7 +38,7 @@ function plan(
   step: Step,
   ticket: Record<string, unknown>,
   now: number,
-): number {
+): number | null {
   if (holder.kind === 'manager' && read_manager(tx, holder.id).item.settled)
     throw new PlannerError(
       'validation',
@@ -41,15 +47,25 @@ function plan(
   const rule = daily_at(step);
   const next = occurrences(rule, now).next!;
   const base = `Button ${label.replace(/[\r\n/]+/g, ' ').trim()}`;
+  // An earlier slot can be free while a later numbered schedule still waits.
+  let requested: SavedTicket | undefined;
+  let active = false;
+  for (const { name, kind, timing, paused, next_at } of schedules.list_schedules(tx, holder)) {
+    if (kind !== 'ticket' || !('once' in timing.repeat) || (!paused && next_at !== next)) continue;
+    if (name !== base && name.replace(/ (?:[2-9]|[1-9]\d+)$/, '') !== base) continue;
+    const row = schedules.schedule(tx, holder, name);
+    if (row.next_at !== next) continue;
+    // Compare the same JSON representation that the scheduler keeps.
+    requested ??= JSON.parse(JSON.stringify(save_ticket(tx, holder, ticket, now))) as SavedTicket;
+    if (!isDeepStrictEqual(settings(details(row).ticket!), settings(requested))) continue;
+    if (row.paused_by) return null;
+    active = true;
+  }
+  if (active) return next;
   for (let number = 1; ; number++) {
     const name = number === 1 ? base : `${base} ${number}`;
     const row = schedules.find(tx, holder, name);
-    if (row && row.next_at !== null) {
-      const input = details(row).ticket?.input;
-      if (row.next_at === next && input?.title === ticket.title && input?.brief === ticket.brief)
-        return next;
-      continue;
-    }
+    if (row && (row.paused_by || row.next_at !== null)) continue;
     // Its one run is over.
     if (row) schedules.stop(tx, holder, name);
     const { zone, times } = rule;
@@ -91,7 +107,7 @@ export const create_ticket: ActionKind = {
       const at = plan(tx, holder, action.label, step, ticket, now);
       const time = String(step.at).replace(/^0/, '');
       const answer: PressAnswer = {
-        done: `${day_word(step.zone as string, at, now)} ${time}`,
+        done: at === null ? 'Paused' : `${day_word(step.zone as string, at, now)} ${time}`,
         what,
       };
       save_answer(tx, press_id, answer);

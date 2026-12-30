@@ -26,7 +26,7 @@ const without_blocks = (page: string) => page.replace(BLOCK_OF_GBRAIN, '');
 const text_of = (pages: Pages): Pages =>
   new Map([...pages].map(([slug, page]) => [slug, without_blocks(page)]));
 /** Each point of a list and each paragraph below the line, in one line. */
-function entries(page: string): string[] {
+export function entries(page: string): string[] {
   const below = page.split(TIMELINE).slice(1).join('\n');
   return below
     .split(/\n\s*\n|\n(?=[-*#] ?)/)
@@ -47,7 +47,7 @@ function is_link_line(entry: string): boolean {
   return around.search(LINK) >= 0 && words.length <= WORDS_AROUND_A_LINK;
 }
 const remarks_of = (page = '') => entries(page).filter((one) => SPEAKS_FOR_THE_USER.test(one));
-function read_remark(entry: string): { note: string; words: string } | null {
+export function read_remark(entry: string): { note: string; words: string } | null {
   const [, note, words] = REMARK.exec(entry) ?? [];
   return note && words ? { note, words: plain(words) } : null;
 }
@@ -375,11 +375,16 @@ export function filing_tools(
     words: string[];
     folder: string | undefined;
     project: boolean;
+    craft: boolean;
   }[],
   projects: ReadonlySet<string>,
 ) {
   const refused = new Set<string>();
-  const held = new Map<string, { words: string[]; saved: boolean }>();
+  const held = new Map<string, { words: string[]; needs_summary: boolean }>();
+  function unavailable(slug: string) {
+    if (!held.has(slug))
+      held.set(slug, { words: own_words(note).map((one) => one.text), needs_summary: false });
+  }
   const unsaved = new Map<string, Set<string>>();
   const unidentified = new Set<string | null>();
   function track_write(slug: string, items: ReturnType<typeof read_remark>[]) {
@@ -392,16 +397,32 @@ export function filing_tools(
     }
     unsaved.set(slug, words);
   }
+  const updated_summaries = new Set<string>();
   const filed = new Map<string, string[]>();
+  const note_words = (content: string) =>
+    remarks_of(content).flatMap((line) => {
+      const date = /^- \*\*(\d{4}-\d{2}-\d{2})\*\*/.exec(line)?.[1];
+      if (
+        !date ||
+        !Number.isFinite(Date.parse(date)) ||
+        new Date(date).toISOString().slice(0, 10) !== date
+      )
+        return [];
+      const item = read_remark(line);
+      return item?.note === note ? [item.words] : [];
+    });
+  async function saved_words(slug: string, duplicate: boolean) {
+    if (refused.has(slug)) return [];
+    const saved = filed.get(slug);
+    if (saved) return saved;
+    if (!duplicate || !available(slug) || (only_taste && slug.startsWith('lessons/'))) return [];
+    const page = await pages.current(slug);
+    if (!page || page.from_outside || page.trust_tier === 'external_untrusted') return [];
+    return note_words(page.content);
+  }
   const record = (slug: string, content: string) => {
     unidentified.delete(slug);
-    filed.set(
-      slug,
-      remarks_of(content).flatMap((line) => {
-        const item = read_remark(line);
-        return item?.note === note ? [item.words] : [];
-      }),
-    );
+    filed.set(slug, note_words(content));
     // A corrected project can put the same words on another page. A held summary still needs its own repair.
     for (const [address, words] of unsaved) {
       if (!held.has(address)) for (const quote of filed.get(slug)!) words.delete(quote);
@@ -424,7 +445,7 @@ export function filing_tools(
         !links(input.slug)
       ) {
         refused.add(input.slug);
-        held.set(input.slug, { words: own_words(note).map((one) => one.text), saved: false });
+        unavailable(input.slug);
       }
       return result;
     }
@@ -475,7 +496,7 @@ export function filing_tools(
     if (addresses(content).some((url) => !known.has(url) && !supplied.has(url)))
       return fail('Use a link from the conversation.');
     if (!links(slug) && (old?.from_outside || old?.trust_tier === 'external_untrusted')) {
-      held.set(slug, { words: own_words(note).map((one) => one.text), saved: false });
+      unavailable(slug);
       return fail('This page is not available.');
     }
     if ((old?.revision ?? null) !== (input.expected_revision ?? null))
@@ -515,7 +536,7 @@ export function filing_tools(
     }
     for (const route of chosen) {
       route.folder = folder;
-      route.project = true;
+      if (!route.craft) route.project = true;
     }
     const result = await save(name, {
       slug,
@@ -529,15 +550,15 @@ export function filing_tools(
     if (result.is_error) {
       if (old && !links(slug) && result.text.includes('trust_lowering_refused')) {
         const additions = lines.filter((line) => !existing.includes(line));
-        const status = {
-          words: lines.flatMap((line) => {
-            const one = read_remark(line);
-            return one?.note === note ? [one.words] : [];
-          }),
-          saved: false,
-        };
-        for (const quote of status.words) unsaved.get(slug)!.add(quote);
-        held.set(slug, status);
+        // A timeline append cannot repair the refused summary, even if it succeeds.
+        const prior = held.get(slug);
+        const words = new Set(prior?.needs_summary ? prior.words : []);
+        for (const line of lines) {
+          const one = read_remark(line);
+          if (one?.note === note) words.add(one.words);
+        }
+        held.set(slug, { words: [...words], needs_summary: true });
+        for (const quote of words) unsaved.get(slug)!.add(quote);
         for (const line of additions) {
           const match = /^- \*\*(\d{4}-\d\d-\d\d)\*\* \| (.+?) — (.+)$/.exec(line);
           if (!match) return fail('The dated remark was not filed.');
@@ -552,7 +573,6 @@ export function filing_tools(
           if (added.is_error || !remarks_of((await pages.current(slug))?.content).includes(line))
             return fail('The dated remark was not filed.');
         }
-        status.saved = true;
         return fail('The remarks are saved. The summary still needs an update.');
       }
       return fail(
@@ -564,7 +584,10 @@ export function filing_tools(
     const saved = await pages.current(slug);
     if (!saved || !lines.every((line) => remarks_of(saved.content).includes(line)))
       return fail('Read the page again. A remark is missing.');
-    held.delete(slug);
+    if (one_line(above_timeline(saved.content)) !== one_line(above_timeline(old?.content ?? ''))) {
+      updated_summaries.add(slug);
+      held.delete(slug);
+    }
     refused.delete(slug);
     record(slug, saved.content);
     return reply({ slug, revision: saved.revision });
@@ -577,7 +600,7 @@ export function filing_tools(
   const failed = (words: string[]) =>
     unidentified.size > 0 ||
     [...unsaved.values()].some((quotes) => words.some((quote) => quotes.has(quote)));
-  return { command, failed, refused, filed, held, held_for };
+  return { command, failed, saved_words, held, held_for, updated_summaries };
 }
 
 export interface PageCheckOptions {

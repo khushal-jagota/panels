@@ -34,9 +34,9 @@ A whole page with its own <!doctype html> or <html> gets only the colour names.`
 /** How a page asks. `assets/htmlAnswers.js` reads the form. */
 const ASK_IN_HTML = `To ask the User for choices or text, put the fields in <form data-answers>. Give each field a name in words that you will understand in the answer.
 Buttons with the same name are one choice: <button name="Layout" value="Tabs">Tabs</button>. For a reason under each one: <button name="Plan" value="Now"><b>Move now</b><small>The flat is free</small></button>. Regular Staff marks the chosen one. To start with your pick, give its button aria-pressed="true". For a control of your own, keep its value in a hidden field, and draw it again when that field gets a change event.
-The answers come back under the note of the decision. A field that the User did not change comes back as it stands. Add no send or copy button, and give a whole page a <title>.`;
+The answers come back under the note of the decision. A field that the User did not change comes back as it stands. Add no send or copy button, and give a whole page a <title>. Add a field for a remark only if the User goes through several things, one field for each. If you show one thing, add none: they answer in the message box.`;
 
-const PAGE_LINKS = `A link to a page of Regular Staff opens that page when the User presses it: <a href="#/workspace/TICKET_ID">, <a href="#/workspace/manager/MANAGER_ID">, #/review or #/settings. A script cannot open it. The iPhone app opens it after its next update.`;
+const PAGE_LINKS = `A link to a page of Regular Staff opens that page when the User presses it: <a href="#/workspace/TICKET_ID">, <a href="#/workspace/manager/MANAGER_ID">, #/review or #/settings. A script cannot open it. Web and file links work as in chat. A closed page asks first.`;
 
 const HTML_HELP = `HTML, shown straight on the card, in light and dark. Write it here, or give one file: @artifacts/name.html
 Scripts work, but it cannot reach Regular Staff. Put everything inside it, also pictures and scripts, because it cannot see your files.
@@ -62,7 +62,7 @@ export function part_rule(part: ProposalPart): string {
         ? `Words and Markdown links only, at most ${part.max_characters} characters (about ${words(part.max_characters)} words).`
         : 'Words and Markdown links only.';
     case 'anything':
-      return `Text, pictures, films and HTML, in any mix. HTML in the text shows live. Show a file with ![Name](artifacts/page.html), also a picture or a film.\n${ASK_IN_HTML}`;
+      return `Text. Where words are not enough, it can hold pictures, films and HTML. HTML shows live. Show a file with ![Name](artifacts/page.html), also a picture or a film.\n${ASK_IN_HTML}`;
     case 'number':
       return `One number${part.unit ? `, in ${part.unit}` : ''}, with no words.`;
     case 'choice':

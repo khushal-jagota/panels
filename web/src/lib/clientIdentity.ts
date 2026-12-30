@@ -66,7 +66,7 @@ export function clientIdentityHeaders(headers?: HeadersInit): Record<string, str
 }
 
 /**
- * Explicit Panels fetch boundary. External file links receive no device identity.
+ * Explicit Regular Staff fetch boundary. External file links receive no device identity.
  *
  * Every request has a time limit. A request that names no limit gets the ordinary one.
  * At the limit the request ends with a `RequestLimitError`.
@@ -117,7 +117,7 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
       const url = new URL(input, location.href);
       path = url.pathname;
       local = url.origin === location.origin && /^\/(api|files)(\/|$)/.test(path);
-    } catch { /* External requests do not wait on Panels admission. */ }
+    } catch { /* External requests do not wait on Regular Staff admission. */ }
   }
   // After this browser erased itself, nothing more reaches the home, uploads included.
   if (local && isRemovedHere()) return removedAnswer();
@@ -134,7 +134,9 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
   // A key or a sign-in waits in memory only. It never goes to storage, also across a restart.
   // The outbox keeps its own writes and sends them again, so a copy here would be a second sender.
   // A voice recording waits in memory too. `voiceNotes` keeps it, and words sent for later would reach no draft.
-  const keepable = !keptInOutbox && !/^\/api\/(credentials|connections)(\/|$)/.test(path) && path !== "/api/conversation/voice-transcriptions";
+  // A skill edit can contain a pasted key that the server has yet to refuse.
+  const skillEdit = method === "PATCH" && path.startsWith("/api/personal-skills/");
+  const keepable = !keptInOutbox && !skillEdit && !/^\/api\/(credentials|connections)(\/|$)/.test(path) && path !== "/api/conversation/voice-transcriptions";
   let retained: string | null = null;
   try {
     for (;;) {

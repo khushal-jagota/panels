@@ -62,11 +62,6 @@ ol,
 table {
   margin: 0 0 12px;
 }
-p,
-ul,
-ol {
-  max-width: 580px;
-}
 img,
 video {
   border-radius: 8px;
@@ -138,21 +133,23 @@ td {
 tr:last-child > td {
   border-bottom: 0;
 }
-* + table {
+* + table:where(:not([class], [style], [class] > *, [style] > *)) {
   margin-top: 20px;
 }
 tr[aria-selected="true"] > td {
   color: var(--strong);
   font-weight: 600;
 }
-table:not(:has(tr > :nth-child(4))) tr > :first-child {
+table:where(:not([class], [style], [class] > *, [style] > *)):not(:has(tr > :nth-child(4))) tr > :first-child {
   width: 50%;
 }
 :is(td, th):last-child {
   padding-right: 0;
 }
-button {
+button:where(:not([style], [class])) {
   min-height: 32px;
+}
+button {
   margin: 0;
   padding: 0 13px;
   border: 0;
@@ -230,7 +227,7 @@ input[type="range"]::-webkit-slider-thumb {
   margin-top: -8px;
   border: 0;
   border-radius: 50%;
-  background: var(--panels-knob);
+  background: var(--regular-staff-knob);
   box-shadow:
     0 0 0 0.5px rgb(0 0 0/12%),
     0 1px 4px rgb(0 0 0/28%);
@@ -240,7 +237,7 @@ input[type="range"]::-moz-range-thumb {
   height: 20px;
   border: 0;
   border-radius: 50%;
-  background: var(--panels-knob);
+  background: var(--regular-staff-knob);
   box-shadow: 0 1px 4px rgb(0 0 0/28%);
 }
 input[type="range"]:focus-visible {
@@ -254,7 +251,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   outline: 1.5px solid var(--quiet);
   outline-offset: 2px;
 }
-.panels-marks {
+.regular-staff-marks {
   position: relative;
   height: 18px;
   margin: 0 0 14px;
@@ -262,16 +259,16 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   line-height: 18px;
   color: var(--quiet);
 }
-.panels-marks span {
+.regular-staff-marks span {
   position: absolute;
   transform: translateX(-50%);
   white-space: nowrap;
 }
-.panels-marks span:first-child {
+.regular-staff-marks span:first-child {
   left: 0 !important;
   transform: none;
 }
-.panels-marks span:last-child {
+.regular-staff-marks span:last-child {
   left: auto !important;
   right: 0;
   transform: none;

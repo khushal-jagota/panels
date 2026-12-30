@@ -18,7 +18,7 @@ private struct RollingCount: View {
     var body: some View {
         Text("\(count)")
             .contentTransition(.numericText(value: Double(count)))
-            .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: count)
+            .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: count)
     }
 }
 

@@ -1,7 +1,7 @@
 import { line_reference, split_message_lines } from "../../../../server/shared/message_lines";
 import { is_page, message_pages, split_message_pages } from "../../../../server/shared/message_pages";
 import { open_html_start } from "../../../../server/tickets/logic/proposal_parts/content";
-import { appPageHash, appPreview, panelsOrigin } from "../appPreview";
+import { appPageHash, appPreview, regularStaffOrigin } from "../appPreview";
 import { base64DecodedByteCount } from "../encoding";
 import type { ChatPage } from "../chatPages/chatPage";
 import { byteSizeText } from "../byteSize";
@@ -86,7 +86,7 @@ function linkedPart(address: string, written: string, image: boolean, links: Lin
       open: kind === "download" ? resolved.href : previewHashHref(target), download: null, fileName: null
     } };
   }
-  const preview = appPreview(href, panelsOrigin());
+  const preview = appPreview(href, regularStaffOrigin());
   if (preview) return { part: "card", card: { icon: "page", title: label || "Page", detail: "Page", open: preview.href, download: null, fileName: null } };
   let url: URL;
   try { url = new URL(href); } catch { return null; }
@@ -95,7 +95,7 @@ function linkedPart(address: string, written: string, image: boolean, links: Lin
     return { part: "media", items: [media(href, resolved.kind === "video" ? "video" : "image", label || url.pathname.split("/").at(-1) || url.hostname, null)] };
   }
   if (resolved.kind === "audio") return null;
-  if (typeof window !== "undefined" && appPageHash(url, window.location, panelsOrigin()) !== null) return null;
+  if (typeof window !== "undefined" && appPageHash(url, window.location, regularStaffOrigin()) !== null) return null;
   return { part: "card", card: { icon: "web", title: label && label !== href ? label : href, detail: url.hostname, open: href, download: null, fileName: null } };
 }
 
@@ -153,7 +153,7 @@ function filePart(piece: Extract<DrawnPiece, { piece: "file" }>, at: number, con
   const kind = target ? resolvePreview(target).kind : "download";
   if (kind === "image" || kind === "video") {
     return { part: "media", items: [{ ...media(href, kind, piece.file_name, sent ? null : mediaSizeOf(piece)), at, fileName: piece.file_name,
-      chatSvg: !sent && /\.svg$/i.test(piece.file_name) }] };
+      caption: sent ? undefined : piece.caption, chatSvg: !sent && /\.svg$/i.test(piece.file_name) }] };
   }
   return { part: "card", card: {
     icon: "file", title: piece.file_name, fileName: piece.file_name,
@@ -174,7 +174,7 @@ function piecePart(piece: Exclude<DrawnPiece, { piece: "text" }>, at: number, co
     return { part: "media", items: [{
       ...media("data" in piece ? `data:${piece.media_type};base64,${piece.data}` : conversationFileHref(conversationId, piece.stored_file_id),
         "image", label, "data" in piece ? null : mediaSizeOf(piece)),
-      at, outgoing: "data" in piece
+      at, caption: "data" in piece ? undefined : piece.caption, outgoing: "data" in piece
     }] };
   }
   return { part: "upload" };

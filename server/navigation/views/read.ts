@@ -461,11 +461,16 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
 function workingTickets(sql: ReadSql): ViewWorkingTicket[] {
   return sql.all<ViewWorkingTicket>(
     `SELECT i.id,i.parent_kind,i.parent_id,
+      json_extract(m.section_key,'$[2]') AS "group",
       json_extract(r.value,'$.machine_id') AS machine_id,json_extract(r.value,'$.locale') AS locale
     FROM navigation_view_current_conversations c
     CROSS JOIN navigation_view_index i ON i.conversation_id=c.conversation_id AND i.kind='ticket'
     CROSS JOIN navigation_records r ON r.kind=i.kind AND r.id=i.id
+    CROSS JOIN navigation_view_memberships m ON m.kind=i.kind AND m.id=i.id
+      AND m.profile='current' AND m.locale=? AND m.section_key LIKE '["children",%,"all"]'
+      AND json_extract(m.section_key,'$[2]')!='all'
     WHERE c.working=1 AND NOT COALESCE(json_extract(r.value,'$.terminal'),0) ORDER BY i.id`,
+    [VIEW_CONFIG.locales[0]],
   );
 }
 

@@ -334,7 +334,7 @@ function loaded_addresses(html: string): string[] {
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
-/** True when a design names HTML that Panels already keeps. */
+/** True when a design names HTML that Regular Staff already keeps. */
 export const names_saved_design = (html: string) => SHA256.test(html);
 
 function read_design(raw: unknown, structure: ProposalStructure, report: Report) {

@@ -49,9 +49,11 @@ This text holds every page of the docs of Regular Staff. First comes a list of t
 - Your other devices (https://regularstaff.com/docs/your-other-devices): Open your Regular Staff from your phone or another computer.
 - More machines (https://regularstaff.com/docs/more-machines): Link your computers together, and your agents work across all of them.
 - Cloud computers (https://regularstaff.com/docs/cloud-computers): Say "run this in the cloud", and the task gets a computer of its own.
+- Claude's cloud and Codex Cloud (https://regularstaff.com/docs/claudes-cloud-and-codex-cloud): A Worker can use the computers of Anthropic or OpenAI, with the plan that you have.
 - Schedules (https://regularstaff.com/docs/schedules): Ask one time, say when, and the job starts without you.
 - Scripts that watch for you (https://regularstaff.com/docs/scripts-that-watch-for-you): Say one time what you wait for, and the work starts soon after it happens.
 - Shortcuts (https://regularstaff.com/docs/shortcuts): The keys, so that you can work without the mouse.
+- Your skills (https://regularstaff.com/docs/your-skills): Add a skill once, and every agent has it, on every computer.
 - Self-improving staff (https://regularstaff.com/docs/self-improving-staff): Say how you want work done once, and decide what your staff learns from.
 - AI accounts (https://regularstaff.com/docs/ai-accounts): The AI account that you have is enough. Sign in with it, and choose which model does which job.
 - Several accounts (https://regularstaff.com/docs/several-accounts): Keep two or more accounts of the same AI side by side, such as Claude or Codex, and choose which one does the work.
@@ -334,7 +336,7 @@ Say you want to tell Sam that Friday's meeting moved to 3 pm. An agent without y
 
 ## Connect an account
 
-Open **Settings**, then **Connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You can choose from more than 1,700 services. You do this once, and every agent on every computer can use the account. A machine that you added keeps a copy of the login, so its agents can use it for a time while your main computer is off.
+Open **Settings**, then **Skills and connections**. Find the service and press **Connect**. Then sign in, or paste a key, as the screen asks. You can choose from more than 1,700 services. You do this once, and every agent on every computer can use the account. A machine that you added keeps a copy of the login, so its agents can use it for a time while your main computer is off.
 
 An agent can also ask you. If it needs your mail and no account is connected, a card appears in its chat, and you sign in from there.
 
@@ -354,7 +356,7 @@ A new account starts on **Ask before changes**. The agent reads your mail withou
 | **Always allow everything in Gmail** | Nothing asks for this account any more. |
 | **No** | The email does not go out. |
 
-GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**.
+GitHub starts on **No permissions**, so nothing asks and agents push their code by themselves. To be asked, change it to **Ask before changes**. A Worker in Claude's cloud or Codex Cloud pushes by itself with both choices.
 
 ## Choose how much asks
 
@@ -396,7 +398,7 @@ With one key, you can speak your messages.
 
 **Keys**, on the same screen, holds keys that agents and scripts use by name. Permissions says what that protects.
 
-Voice input needs one of them, a Groq key. In **Settings**, **Connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
+Voice input needs one of them, a Groq key. In **Settings**, **Skills and connections**, under **Keys**, press **Add a key** and give it the exact name `Voice transcription`. If the key is missing, the app tells you after you record.
 
 ---
 
@@ -408,7 +410,7 @@ Your staff can work in more than 1,700 services: your mail, your calendar, your 
 
 Say a customer asks by mail where their order is. With your mail and your shop connected, an agent reads the question, looks up the order and writes the answer. You do not copy anything from one app to the other. Connections shows how to connect an account, and how you choose what must ask you first.
 
-The list has 1,771 services today. To find yours, search this page. In the app, it is in **Settings**, **Connections**, under **Add a service**.
+The list has 1,773 services today. To find yours, search this page. In the app, it is in **Settings**, **Skills and connections**, under **Add a service**.
 
 ## The best known ones
 
@@ -417,7 +419,7 @@ The list has 1,771 services today. To find yours, search this page. In the app, 
 | Mail | Gmail, Outlook, Zoho Mail, IMAP Mailbox |
 | Calendar | Google Calendar, Outlook Calendar |
 | Bookings | Calendly, Cal.com, Acuity Scheduling, Lodgify |
-| Chat and calls | Slack, Microsoft Teams, WhatsApp, Telegram Bot, Discord, Zoom |
+| Chat and calls | Slack, Microsoft Teams, iMessage, WhatsApp, WhatsApp Business Cloud API, Telegram Bot, Discord, Zoom |
 | Files | Google Drive, Dropbox, OneDrive, Box |
 | Notes, tables | Notion, Airtable, Google Docs, Google Sheets, Excel |
 | Tasks | Asana, Trello, ClickUp, Monday, Todoist |
@@ -434,7 +436,7 @@ The list has 1,771 services today. To find yours, search this page. In the app, 
 
 Press **Connect**, and the app shows you what the service needs. Often it is a sign-in or a key, and you do it once for all your agents.
 
-- **A sign-in.** You sign in on the page of the service, and that is all. This works for 14 services: Airtable, Cloudflare, Confluence, Intercom, Jira, Linear, Monday, Neon, Notion, PostHog, Sentry, Square, Supabase, Webflow. For GitHub, you type a short code on its page.
+- **A sign-in.** You can sign in to 16 services, including Airtable, Cloudflare, Confluence, iMessage, Intercom, Jira, Linear, Monday, Neon, Notion, PostHog, Sentry, Square, Supabase, Webflow, WhatsApp. For iMessage, choose a Mac that has joined Regular Staff and is signed in to Messages. Start with **Allow sending** for text to an exact iMessage address or **Allow reading** for history. Add **Allow names** to use Contacts. For personal WhatsApp, choose **Scan a code** and scan it from Linked devices on your phone. WhatsApp Business Cloud API uses a key. For GitHub, you type a short code on its page.
 - **A sign-in at Google.** The first time, you make a small project at Google, in four steps that the app shows. After that, you only sign in. This is for Gmail, Google Ads, Google Analytics, Google BigQuery, Google Calendar, Google Chat, Google Docs, Google Drive, Google Forms, Google Meet, Google Photos, Google Search Console, Google Sheets, Google Slides, Google Tasks, YouTube.
 - **A key from the service.** A key is a long password that a service makes for a program. You make it in your account there and paste it into the app. 1,676 services work this way: all those that the other lines here do not name. Some also ask for one more thing, such as the address of your shop, and some give a key only to a business account or on a paid plan.
 - **An ID and a secret from the service.** You register an app of your own at the service, and copy its ID and its secret into Regular Staff. Then you sign in. At work, your administrator can do this for you. It is for 64 services: Amazon Selling Partner API, apaleo, Baidu Netdisk, Bilibili, Bitbucket, Bling, Box, Cal.com, Canva, Canva China, ClickUp MCP, ClosedLoop AI, Conta Azul, Dida365, Discord, Dropbox, eBay, Etsy, Excel, Feishu, Futunn, Helium 10, Help Scout, HubSpot, Indeed, Lark, Lazada, Linear MCP, LinkedIn, LinkedIn Community Management, Linkhut, Longbridge, Mendeley, Microsoft Teams, Microsoft To Do, Miro, Notion MCP, Nuvemshop, Olist Tiny, OneDrive, OpenAlex MCP, ORCID, Oura, Outlook, Outlook Calendar, QuickBooks Online, Reddit, Salesforce, Shopee, Slack Bot, Spotify, Strava, Sunsama MCP, Tencent Docs, TikTok for Business MCP, TikTok Shop, Vimeo, Webex, Withings, Workday, Xero, Zeplin, Zoho Mail, Zoom.
@@ -451,9 +453,9 @@ Each service stands here once, under its main kind of work, in the order of the 
 
 **A** Affinda · AgentEarth · AgentQL · airub · AiVOOV · Alt Text Generator AI · AltText.ai · Anthropic · Anthropic Admin · AnySearch · API Route · Apiframe · APIKO · APIpie AI · Artificial Analysis · AssemblyAI · AssetFeed · Atlara · AtmoRouter · Attention · Avoma · **B** Baidu Qianfan · Baixiao AI · battle.training · bf16.ai · BigML · Bland AI · Bolna · Botpress · Botsonic · Browser Use · **C** ChatBotKit · Cheaper Inference · Claid AI · Cloro · CloudGPU · Cohere · Consensus · CustomGPT.ai · **D** Dandelion API · Deck.co · Deepgram · DeepL · DeepSeek · Demosmith · Descript · Detect Language · DeutschlandGPT · Devin · Doubao Seedream · Doubao Speech · **E** E2B · Easy-Peasy.AI · Eden AI · ElevenLabs · ElevenReader · Exa · **F** fal.ai · Faraday · Fireflies · FlowiseAI · Fluence · **G** Gainflow · Gamma · Gemini · Gemini Omni Flash · GeoEval · Getnote · Gladia · Glyphic · GPT-trainer · GPTZero · Granola · Griptape · GroqCloud · Gumloop · **H** Hamsa · Happy Scribe · HARPA AI · HeyGen · Higgsfield AI · HoneyHive · Hopscotch · Hugging Face · **I** ima · ImageTranslate.AI · ImagineArt · Impact Relay · Infer · **J** Jam · JigsawStack · Jimeng AI · Jina AI · **K** Kagi Universal Summarizer · Keenable · KIE.AI · Klangio · Kling AI · Kunavo · **L** Label Studio · Langbase · LangSmith · Leonardo.Ai · Lingvanex Translation API · LinkFox AI · Linkup · ListingGood · LiteLLM · LoyJoy · **M** Magic Hour · Manus · MartLLM · MeetGeek · Meituan Business · Mem0 · Meshy · Metaso · MetatextAI · Microsoft Text Translate · MinerU · MiniMax · Mistral AI · Momentum.io · Moorcheh · Morse · **N** Needle · Neon AI Gateway · **O** OCR Web Service · OCR.space · Octave · Octen · onomeo · OOMOL Fusion API · OOMOL RAG · OpenAI · OpenHands · OpenRouter · Opper · OrcaRouter · Orimon · Otter.ai · **P** Parallel · Perigon · Perplexity · Personal AI · Photoroom · Pinecone · PixelLab · Plate Recognizer · Pod AI · Predis.ai · PromptLayer · **Q** Qwen · **R** Ragie · Reducto · Replicate · Retell AI · Ringg AI · Riveter · Roboflow · Rosette Text Analytics · RuAPI · Runcrate · Runpod · **S** ScrapeGraphAI · ScrapingAnt · Search1API · Seedance · Semantic Scholar · SiteSpeakAI · Skyvern · Smooth · Sofya · Speak AI · SpecStream · Speechmatics · Stability AI · StackAI · StealthGPT · Straitly · SunoAPI · Supadata · Supermemory · Supervisely · **T** Taggun · Tavily · TeamoRouter · TextCortex · TextRazor · The Colony · TiMEM Space · TinyFish · Tisane · Together AI · Tongcheng Chengxin · Torii Image Translator · Treg · Trent · Tripo3D · TypeSafe AI · **U** UnifAPI · **V** v0 · Valyu · Vapi · VectorShift · Vida · Viggle · Voiceflow · Voicemaker · **W** Wanx · WaveSpeedAI · Weights & Biases · WeKnora · Winston AI · Wit.ai · Wolfram|Alpha · WorldRouter · Writer · **X** xAI · **Y** You.com · Yuan Dian · **Z** Zep · Zhihu
 
-### Communication (192)
+### Communication (194)
 
-**0–9** 2Chat · **A** AgentLine · AgentMail · Agora · Aircall · Airmeet · Altiria · Atlas.so · Avochato · **B** Bark · Beamer · BillionVerify · Bird · BotStar · Bouncer · Brevo · **C** CallerAPI · Callingly · CallPage · Campaign Cleaner · Chaport · Chat API for WhatsApp · Chatra · Chatwork · Chorus · Circle · ClickMeeting · ClickSend · CommPeak · Courier · Crisp · **D** Daily · Dailybot · DialMyCalls · DingTalk Bot · DingTalk MCP · Discord · Discord Bot · Discourse · Dixa · **E** Elastic Email · Emailable · EmailListVerify · EmailOctopus · Encharge · Enormail · **F** Feishu · Feishu App Bot · Feishu Custom Bot · Freshdesk · Freshservice · Freshstatus · Front · **G** Gleap · Gmail · GoDial · Google Chat · Google Meet · Gorgias · Gotify · Gupshup · **H** Heartbeat · Help Scout · HelpDesk · Heyy · httpSMS · Hunter · **I** IMAP Mailbox · Intercom · Intuiface · **J** JustCall · **K** Kickbox · Knock · KrispCall · **L** Landbot · Lark · LINE · LiveAgent · **M** MailBluster · Mailboxlayer · MailboxValidator · Mailcheck · Mailchimp · Mailcoach · Mailercloud · MailerLite · MailerSend · MailGenius · Mailgun · Mailosaur · Mails · Mailsoftly · Mailtrap · MailVeri · Mattermost · Microsoft Teams Bot · Missive · Mixmax · Mobile Text Alerts · Mocean · Modjo AI · Moosend · MSG91 · Mumble · MxToolbox · **N** NeetoDesk · NetEase Enterprise Mail · NetEase Mail · NeverBounce · Novu · ntfy · Nylas · **O** OneSignal · Outlook · **P** Phonely · Picky Assist · PingBell · Plain · Plunk · PortEden · PostGrid · Postmark · ProxiedMail · Push by Techulus · Pushbullet · Pushinator · Pushover · Pushsafer · Pylon · **Q** QQ Mail · Quo (OpenPhone) · Quriiri · **R** RealPhoneValidation · Recall.ai · Resend · Respond.io · Ringover · Roam HQ · Rocket.Chat · RocketReach · **S** Saperly · Sendbird · Sendblue · SendCloud · SendFox · SendGrid · Sendmator · SerwerSMS.pl · Slack · Slack Bot · SlickText · SMS Alert · SMTP2GO · Superchat · SupportBee · **T** Telegram Bot · Telnyx · TelTel · Tencent Meeting MCP · TextIt · Textmagic · TimelinesAI · TPSCheck · Twilio · Typebot · **U** UniOne · Unipile · Unthread · **V** Vectera · VerifiedEmail · Veriphone · Vestaboard · Vobiz · Vonage · **W** waboxapp · Wbiztool · Webex · WebinarJam · WeChat Official Account · WeCom Bot · WeCom MCP · Weixin Bot · WhatsAble · WhatsApp · Wire2Air · Woodpecker.co · **Z** Z-API · Zammad · Zendesk · ZeroBounce · Zoho Mail · Zoom
+**0–9** 2Chat · **A** AgentLine · AgentMail · Agora · Aircall · Airmeet · Altiria · Atlas.so · Avochato · **B** Bark · Beamer · BillionVerify · Bird · BotStar · Bouncer · Brevo · **C** CallerAPI · Callingly · CallPage · Campaign Cleaner · Chaport · Chat API for WhatsApp · Chatra · Chatwork · Chorus · Circle · ClickMeeting · ClickSend · CommPeak · Courier · Crisp · **D** Daily · Dailybot · DialMyCalls · DingTalk Bot · DingTalk MCP · Discord · Discord Bot · Discourse · Dixa · **E** Elastic Email · Emailable · EmailListVerify · EmailOctopus · Encharge · Enormail · **F** Feishu · Feishu App Bot · Feishu Custom Bot · Freshdesk · Freshservice · Freshstatus · Front · **G** Gleap · Gmail · GoDial · Google Chat · Google Meet · Gorgias · Gotify · Gupshup · **H** Heartbeat · Help Scout · HelpDesk · Heyy · httpSMS · Hunter · **I** IMAP Mailbox · iMessage · Intercom · Intuiface · **J** JustCall · **K** Kickbox · Knock · KrispCall · **L** Landbot · Lark · LINE · LiveAgent · **M** MailBluster · Mailboxlayer · MailboxValidator · Mailcheck · Mailchimp · Mailcoach · Mailercloud · MailerLite · MailerSend · MailGenius · Mailgun · Mailosaur · Mails · Mailsoftly · Mailtrap · MailVeri · Mattermost · Microsoft Teams Bot · Missive · Mixmax · Mobile Text Alerts · Mocean · Modjo AI · Moosend · MSG91 · Mumble · MxToolbox · **N** NeetoDesk · NetEase Enterprise Mail · NetEase Mail · NeverBounce · Novu · ntfy · Nylas · **O** OneSignal · Outlook · **P** Phonely · Picky Assist · PingBell · Plain · Plunk · PortEden · PostGrid · Postmark · ProxiedMail · Push by Techulus · Pushbullet · Pushinator · Pushover · Pushsafer · Pylon · **Q** QQ Mail · Quo (OpenPhone) · Quriiri · **R** RealPhoneValidation · Recall.ai · Resend · Respond.io · Ringover · Roam HQ · Rocket.Chat · RocketReach · **S** Saperly · Sendbird · Sendblue · SendCloud · SendFox · SendGrid · Sendmator · SerwerSMS.pl · Slack · Slack Bot · SlickText · SMS Alert · SMTP2GO · Superchat · SupportBee · **T** Telegram Bot · Telnyx · TelTel · Tencent Meeting MCP · TextIt · Textmagic · TimelinesAI · TPSCheck · Twilio · Typebot · **U** UniOne · Unipile · Unthread · **V** Vectera · VerifiedEmail · Veriphone · Vestaboard · Vobiz · Vonage · **W** waboxapp · Wbiztool · Webex · WebinarJam · WeChat Official Account · WeCom Bot · WeCom MCP · Weixin Bot · WhatsAble · WhatsApp · WhatsApp Business Cloud API · Wire2Air · Woodpecker.co · **Z** Z-API · Zammad · Zendesk · ZeroBounce · Zoho Mail · Zoom
 
 ### Cross-border E-commerce (14)
 
@@ -509,7 +511,7 @@ Canva China · Kubernetes · Odds-API.io · SFTP · Trading 212 · Wind AIF
 
 ## Not in the list
 
-Many services have an MCP server, which is a door for AI agents. Look for "MCP" in the help pages of the service, and copy the address. In **Settings**, **Connections**, press **Something else** and paste it. Then you sign in, or you use a key.
+Many services have an MCP server, which is a door for AI agents. Look for "MCP" in the help pages of the service, and copy the address. In **Settings**, **Skills and connections**, press **Something else** and paste it. Then you sign in, or you use a key.
 
 If there is no such address, your mail can often help. Airbnb and Booking.com, for example, are not in the list, but they send you mail about your bookings. If your mail is connected, your staff can read that mail and put the dates in your calendar.
 
@@ -887,7 +889,7 @@ Address: https://regularstaff.com/docs/install-it
 
 Download the app, press **Set up**, and say what you want done. Your agents start working.
 
-[Download for macOS](https://github.com/khushal-jagota/panels/releases/latest/download/Panels-mac-arm64.dmg)
+[Download for macOS](https://github.com/regularstaff/regular-staff/releases/latest/download/Panels-mac-arm64.dmg)
 
 The app downloads about 150 MB more and installs everything itself. After the download, this takes about a minute. You sign in with the AI account that you have, such as Claude or ChatGPT, and give The Boss the first job. Your first piece of work has ideas. Regular Staff is free.
 
@@ -913,7 +915,7 @@ Choose a new server with a current Linux, for example Ubuntu 24.04 or Debian 13,
 From Windows, or any other computer, you set up the same server with one command. Run it on the server, as root or with sudo:
 
 ```sh
-curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/regularstaff/regular-staff/main/scripts/panels_server_setup.sh | sudo sh
 ```
 
 It prints a sign-in address. Open it and sign in to Tailscale, or make a free account. At the end, the command prints the address of your Regular Staff. Open that address on a device that uses the same Tailscale account. See Your other devices.
@@ -921,6 +923,8 @@ It prints a sign-in address. Open it and sign in to Tailscale, or make a free ac
 ## Updates
 
 When there is a new version, the app tells you. The Regular Staff that runs your agents changes only when you press **Update**, and work goes on after it.
+
+After an update, a card at the bottom left says **What has changed**. Press it to see what is new. You find the same page later in **Settings**, **Devices**.
 
 ---
 
@@ -1453,6 +1457,8 @@ The answer comes back as a message in the same chat, and also in Review. So you 
 
 At first the chat is in **Focus**, which keeps to what you and the agent say to each other and leaves out most of the work. To see each step, choose **Full**.
 
+When an agent starts a Worker for you, the chat shows the line **Task created** with its name. Press it, and you are with that Worker.
+
 You can also write to a Worker that is done. You find it under **Done** on its Manager's page. You can ask it, for example, why it built something in that way. Its answer stays in its chat and does not come to Review.
 
 ## To say yes, use the button
@@ -1523,9 +1529,11 @@ This works with The Boss, each Manager and each Worker. It works for all that is
 
 ## Fill in what only you know
 
-The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, next to the three posters. You choose a poster, fill in the fields and press **Send**.
+The poster also needs facts from you: the first day, the last day and the discount. The agent can put a field for each in the chat, between its words. You fill in the fields and press **Send** under them.
 
-In chat, in Review and under an open page, the reply box shows one tile for each page. Press a tile to see all its answers. Remove it to leave that page out. You can add words and files to the same reply. After you send it, the tiles appear in your message. If you close the chat halfway, they are still there when you open it again on the same device.
+Something larger, such as the three posters with a field for the text of each one, gets its own space in the chat, and a button that opens it on the full screen. Its answers go with your reply: the reply box shows one tile for each page, in the chat, in Review and under an open page. Press a tile to see all its answers. Remove it to leave that page out. You can add words and files, and then press **Send**. The tiles appear in your message.
+
+If an agent asks you first before it acts, as you can choose in Permissions, a short form uses the reply box too, so you see its answers before they go. If you close the chat halfway, your answers are still there when you open it again on the same device.
 
 ## Try it first
 
@@ -1550,7 +1558,7 @@ On your computer, each set of choices in a chat takes one answer, and then shows
 
 ## On your iPhone
 
-In the iPhone app, the choices in a chat stand behind a link. Press the link, choose your poster, and press **Send answers**. So you can choose it on the train, and the work goes on.
+In the iPhone app, the choices in a chat stand behind a link. Press the link, choose your poster, and send it. So you can choose it on the train, and the work goes on.
 
 ---
 
@@ -1572,7 +1580,7 @@ Your secrets stay with you: a file that Git ignores, such as `.env` with your ke
 
 A project is how Regular Staff knows which code to copy.
 
-1. Connect GitHub once, in the setup or later. Open **Settings**, **Connections**, find GitHub and press **Connect**.
+1. Connect GitHub once, in the setup or later. Open **Settings**, **Skills and connections**, find GitHub and press **Connect**.
 2. Open **Settings**, **Projects**, press **Add repositories** and choose your code. Each repository that you choose becomes a project, unless you choose **One project together**.
 
 A Worker takes the project of its Manager. The Manager from the Coding package starts without one, so tell it in the chat which project is its job.
@@ -1977,7 +1985,7 @@ Choose a change that you can describe in a few sentences and check yourself. As 
 You need three things. If you chose the first two in the setup, you have them already.
 
 1. **The Coding package.** Open Settings, Packages, and add Coding. You get a Manager that knows how to plan, build and check code. It first asks you what the product is, where the code is, and what must always wait for you.
-2. **GitHub.** Open Settings, Connections, find GitHub and press **Connect**. With GitHub connected, your agents can push the change and open the pull request.
+2. **GitHub.** Open Settings, Skills and connections, find GitHub and press **Connect**. With GitHub connected, your agents can push the change and open the pull request.
 3. **Your code.** Open Settings, Projects, press **Add repositories** and pick it from the list. Each one that you choose becomes a project.
 
 ## 1. Ask for the change
@@ -2774,7 +2782,7 @@ The first time, a card in the chat or on the task page says **Needs a setup**. P
 
 - **Fly.io**, the company that runs the cloud computers. You give your email and confirm a code. If you have no account, you make one there.
 - **GitHub**, where the computer gets your code.
-- **Your agent**: for Codex, OpenCode and Pi you sign in with ChatGPT, and some other agents use a key.
+- **Your agent**, which does the work. [Which agents work there](#which-agents-work-there) says what you sign in with.
 
 You set up Fly.io and GitHub once. The agent step is once for each kind of agent, so if you later start another agent, you see that one step again. A task that was waiting then starts by itself.
 
@@ -2782,11 +2790,11 @@ You set up Fly.io and GitHub once. The agent step is once for each kind of agent
 
 Regular Staff makes one computer for each task or Manager that runs in the cloud. It sleeps when there is nothing to do and wakes when you send a message. The computer of a task goes away when the task is done. The computer of a Manager stays, asleep, while the Manager is archived, and goes away when the Manager moves off it or is deleted.
 
-To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see More machines.
+To see your cloud computers and what each one does, open Settings, Machines, **Cloud**. To use a second computer that you own, see More machines. To use the computers of Anthropic or OpenAI with your plan, see Claude's cloud and Codex Cloud.
 
 ## What is on it
 
-It gets your code from GitHub, the files of the task and your Connections. So its agents start with the same accounts and the same permissions as all the others. Push the code that it must start from. Your lasting sign-ins to ChatGPT and Fly.io stay at home, but an agent that uses a key can read that key while it runs.
+It gets your code from GitHub, the files of the task and your Connections. So its agents start with the same accounts and the same permissions as all the others. All of this goes away with the computer. Push the code that it must start from. Your lasting sign-ins to ChatGPT and Fly.io stay at home, but an agent that uses a key can read that key while it runs.
 
 ## Push what you want to keep
 
@@ -2794,9 +2802,93 @@ When the reset works, tell the Worker to push it, so that a copy is on GitHub. U
 
 Regular Staff does not delete a computer that holds work which is not pushed. Only you can delete it, after you see the list of that work.
 
-## What you pay
+## Which agents work there
 
-You pay Fly.io for the computers and your AI company for the agent: a ChatGPT plan for Codex, or pay by use with a key. You see and watch what the computers cost at Fly.io. **Usage** in Regular Staff counts your AI plan.
+| Agent | You use |
+| --- | --- |
+| Codex | Your ChatGPT plan. You sign in with ChatGPT in the setup. |
+| OpenCode, Pi | Your ChatGPT plan. You sign in one time for each, through its own program. Install that first on the computer where Regular Staff lives: OpenCode 2.6.7 or newer, or Pi 1.11.0 or newer. |
+| Claude | A key from Anthropic. You pay for what you use. |
+| Antigravity | A Gemini key from Google. You pay for what you use. |
+| Oh My Pi, Maki, MastraCode | One key from OpenAI for all three. You pay for what you use. |
+| GitHub Copilot, Factory Droid, Qoder, Kilo Code, fx | A key from the company of the agent. |
+
+Codex is the one that we have run there with a real account, on a ChatGPT plan, so it is a good one to start with. The cloud computer is the same for all of them.
+
+To use your Claude plan in the cloud, give the task to Claude's cloud.
+
+## What it costs
+
+A task costs a few cents for its computer, and an hour of work about 5 cents. This is our estimate from our own tasks. A long build costs more.
+
+You pay Fly.io for the computer and your AI company for the agent. We take nothing. Nothing costs money before you connect Fly.io, and you see your bill there. On 30 December 2026, [Fly.io asks](https://fly.io/pricing):
+
+| What | Price |
+| --- | --- |
+| Processor | $0.0385 for each hour of use |
+| Memory | $0.021875 for each GiB that it uses for an hour |
+| Disk while it is awake | $0.50 for each GiB in a month |
+| Disk while it sleeps | $0.02 for each GiB in a month |
+
+**You can start for free.** The Free plan of Fly.io begins with $1 of credit and needs no card. When you add a card, $5 of use is included each month. It has room for three of these computers, and the next task starts by itself when one is free. For more at the same time, the Developer plan has no monthly price, and you pay only for what you use.
+
+A computer sleeps when its agent has nothing to do. It stays awake while an agent waits for a timer that it set.
+
+**Usage** in Regular Staff counts your AI plan, and not the computers.
+
+---
+
+# Claude's cloud and Codex Cloud
+
+Address: https://regularstaff.com/docs/claudes-cloud-and-codex-cloud
+
+A Worker can do its job on the computers of Anthropic or OpenAI, with the Claude or ChatGPT plan that you have. You rent nothing, and your own computer stays free for you.
+
+For example, you tell The Boss: "Make the signup page load faster. Run this task in Codex Cloud." The work comes back to you in the same way as all other work, with the same stages and the same Reviewers.
+
+## Start a task there
+
+Say "in Claude's cloud" or "in Codex Cloud" when you give out the work. You can also choose **Claude's cloud** or **Codex Cloud** in the list of agents, for one type of Worker. AI accounts shows where. Both are only for Workers, and not for The Boss or Managers.
+
+## What you need
+
+Your code is on GitHub, and GitHub is connected in Regular Staff. Projects and code shows how. Then, for the one that you use:
+
+| | Claude's cloud | Codex Cloud |
+| --- | --- | --- |
+| Your plan | Claude | ChatGPT |
+| On the computer that runs the task | Claude Code 2.1.354 or newer, signed in | Codex 0.180.0 or newer, signed in with ChatGPT |
+| Access to your code | Connect GitHub to Claude, on claude.ai/code | Install the [ChatGPT Codex Connector](https://github.com/apps/chatgpt-codex-connector/installations/select_target) on GitHub, for your account and your projects |
+
+If you have several ChatGPT accounts in Regular Staff, Codex Cloud uses the first one.
+
+## The first time with Claude
+
+The chat of the task asks you one time: "May Regular Staff start Claude in the cloud with your account?" Press **Yes, start Claude in the cloud**. Your yes counts for all later tasks on that computer.
+
+Regular Staff then makes two things for you:
+
+- **In your Claude account, a scheduled task** for each project and model. It is switched off and never starts by itself. Regular Staff uses it to start the Worker.
+- **On your GitHub account, the private project `regular-staff-answers`.** The answers of your Workers come back through it. Keep it private, because Regular Staff sends nothing while it is public. If you let Claude see only some of your projects, add this one too.
+
+## What a Worker can do there
+
+- **It pushes its code by itself.** A Worker in Claude's cloud or Codex Cloud can push to GitHub without a question, also if you set GitHub to **Ask before changes** in Connections.
+- **Workers in Claude's cloud can read the answers of one another.** All their answers are in `regular-staff-answers`. If the answers of one project must stay apart, run that project somewhere else, for example on your own computer.
+
+## How it feels different
+
+- **You see the answer, and not each step.** The chat shows what the Worker says at the end of its turn, and what it asks Regular Staff to do.
+- **Your message waits for the end of the turn.** The Worker reads it then.
+- **Stop works a little differently with Claude.** Regular Staff does nothing more that this turn asks for. Claude goes on to the end of its turn, and can still push its code in that time.
+- **It works with text and code.** For work with pictures or other files, use your own computer or a cloud computer.
+- **The model stays the same.** To change it, restart the Worker.
+
+If you close your laptop, the Worker goes on with its turn. What it asks for and the next turn wait until your laptop is open again. For work all night, put your whole staff in the cloud: Does my computer have to stay on?
+
+## Or a computer of its own
+
+A cloud computer is a whole computer for one task or Manager. You pay for it at Fly.io, it runs other agents too, and it works with all kinds of files. Claude's cloud and Codex Cloud need only your plan.
 
 ---
 
@@ -2973,6 +3065,62 @@ After **⌘ Return**, a list can open that asks about the next review. Choose wi
 
 ---
 
+# Your skills
+
+Address: https://regularstaff.com/docs/your-skills
+
+Add a skill once, and all your agents have it: Claude Code, Codex and the others, on your Mac and on every computer that you linked.
+
+A skill is a written instruction for one kind of work, such as how you answer a customer or how your weekly report looks. An agent reads it when the work needs it. A skill can bring files with it, such as a template, examples or a script.
+
+## Why it exists
+
+Say you wrote a skill for your weekly report, in Claude Code on your Mac. It knows your headings, your tone and your template. Then Codex writes the report on your server, and it has never seen that skill.
+
+In Regular Staff, both have it. You keep one copy, in one place, and every agent starts with it.
+
+## Bring the skills that you have
+
+When you set up Regular Staff, it looks for skills on your computers and shows them under **Bring your skills**. Choose the ones that you want, and press **Bring**.
+
+You can do the same later:
+
+1. Open **Settings**, then **Skills and connections**. Your computers' skills are under **Found on your computers**.
+2. Open a skill to read it.
+3. Press **Copy**.
+
+If two computers have different versions of a skill, you see both and choose one. Regular Staff works with its own copy, so your original stays as it is.
+
+## Add a new one
+
+On the same screen, open **Add a skill**. There are three ways:
+
+- **A file.** Drop a `SKILL.md`, a `.zip` or a `.skill` there.
+- **GitHub.** Paste the link to a skill, a folder or a whole repository, and press **Open**. If it holds several skills, you choose. For a private repository, connect GitHub first.
+- **Your own words.** Press **Write it here**. Give it a name, say when to use it, and write what to do.
+
+You read each skill and see its files before you add it. Nothing in it runs while you add it.
+
+A few good skills work better than many, because an agent then finds the right one at once.
+
+## Change or remove one
+
+Open the skill under **Skills**. Press **Edit** to change the text, or **Remove** to take it away from every agent. The next work that starts has the change.
+
+## Large skills
+
+A skill can be large: up to about 384 MB, with all its files. Each computer fetches it once and keeps it, so the next start does not fetch it again.
+
+While a computer fetches a skill, the Worker shows **Waiting for skills**, and then it starts by itself.
+
+If a skill did not reach a computer, **Skills and connections** names the computer and the skill, and says why. If it says **Update this computer**, that computer has an older Regular Staff. Update it, and the skill arrives.
+
+## Skills, and what your staff learns
+
+A skill is what you write down yourself. With Self-improving staff, your staff also learns from what you say while you work. You can use both.
+
+---
+
 # Self-improving staff
 
 Address: https://regularstaff.com/docs/self-improving-staff
@@ -3127,7 +3275,7 @@ The same menu has **Sign in with another account**. That one replaces the login 
 
 ## See how much is left
 
-Each account has its own row, such as **Claude Work**, with how much is left, for example "12% left". If an account has several limits, the number is the lowest one. So before you give out a large piece of work, you can see which account has room for it. Costs and limits says what a limit is.
+Each account has its own row, such as **Claude Work**. The sign-in email appears below the name when available. In the web and desktop message box, a ring shows how much is left. Point at the row or ring to see the percentage. If an account has several limits, the number is the lowest one. So before you give out a large piece of work, you can see which account has room for it. Costs and limits says what a limit is.
 
 ## Choose the account
 
@@ -3180,6 +3328,8 @@ The modes have the names that the program itself gives them. Each one says in a 
 | **Codex** | **Ask for approval** | **Approve for me** | **Full access** |
 
 Claude Code and Codex start in the mode that goes ahead, so you are asked about a plan, a design or a result, and not about each command. In another mode, the question waits for you in Review, and the work goes on after your answer.
+
+A Worker in Claude's cloud or Codex Cloud works on the computers of its maker, so these modes do not count there, and it pushes its code without a question.
 
 When a program asks you first, this goes with it:
 
@@ -3301,7 +3451,7 @@ If a new copy fails its check, Regular Staff does not keep it, and sends you a *
 - what you and your agents said
 - your Managers and your settings
 - your schedules and scripts
-- the skills of your agents
+- the skills of your agents, and your own
 
 ## What the whole folder adds
 
@@ -3318,7 +3468,7 @@ Two things come back in their own way: push your code to GitHub, and sign in to 
 
 You see a **Backup failed** notification, or work that was there is gone or does not open.
 
-**Change nothing, and ask first.** Do not move, delete or replace any file in the Regular Staff folder. Write to us on the [support page](https://github.com/khushal-jagota/panels/issues) and say what you see. The page is public, so leave out private things and do not attach your files.
+**Change nothing, and ask first.** Do not move, delete or replace any file in the Regular Staff folder. Write to us on the [support page](https://github.com/regularstaff/regular-staff/issues) and say what you see. The page is public, so leave out private things and do not attach your files.
 
 Going back to a copy is a repair, not an undo. The record returns to the time of the copy, and you lose what you and your agents wrote in it after that. Regular Staff must be stopped while this happens.
 
@@ -3326,46 +3476,69 @@ Going back to a copy is a repair, not an undo. The record returns to the time of
 
 The nightly copies are next to your work, on the same computer. A copy of the whole Regular Staff folder, somewhere else, lets you go on if that computer is lost.
 
-- On a Mac, the folder is `~/Library/Application Support/PanelsHome`. Include it in your usual backup, for example Time Machine.
-- In the cloud, on a server that you set up as in Install it, the folder is `/home/panels/.local/share/panels-home`. These commands stop Regular Staff, put the folder into one file, and start it again. Your agents do not work while it is stopped.
+- On a Mac, the folder is `RegularStaff` in `~/Library/Application Support`. If you do not see it there, it is called `PanelsHome`. Include it in your usual backup, for example Time Machine.
+- In the cloud, on a server that you set up as in Install it, a few commands put the folder into one file.
+
+First tell the server which names your Regular Staff uses. Run `ls /home` there. If it shows `regularstaff`, run this line:
 
 ```sh
-sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
-sudo tar -C /home/panels/.local/share/panels-home -cf regular-staff.tar .
-sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
+NAME=regularstaff FOLDER=/home/regularstaff/.local/share/regular-staff-home SERVICE=com.regularstaff.home
+```
+
+If it shows `panels`, you set up the server with an earlier version, and it keeps its names. Run this line:
+
+```sh
+NAME=panels FOLDER=/home/panels/.local/share/panels-home SERVICE=com.panels.home
+```
+
+Then, in the same window, run these commands. They stop Regular Staff, make the file `regular-staff.tar`, and start Regular Staff again. Only your account on the server can open the file. Your agents do not work while it is stopped.
+
+```sh
+sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
+sudo install -m 600 -o "$(id -un)" /dev/null regular-staff.tar
+sudo tar -C $FOLDER -cf regular-staff.tar .
+sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
 ```
 
 Keep the copy as safe as the computer itself, because it holds your keys and sign-ins. Your code is not in it, so push your code to GitHub or another place. Regular Staff removes the files of a Ticket seven days after it ends, so save the ones that you want to keep.
 
 ## Move to a new server
 
-These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. These steps are for Linux.
+These steps bring back your Tickets and their files, your Managers and their notes, your saved keys and your joined machines. Sign in again if an account asks for it. Use your copy of the whole folder, because a nightly copy alone is not enough for a new computer. The copy goes back under the same names that it had on the old server. These steps are for Linux.
 
 1. Make sure that you have your copy, and that the old server is off.
 2. In Tailscale, remove the old server.
-3. Give the new server the same name as the old one, and install Regular Staff. The address then stays the same.
-4. Copy `regular-staff.tar` to the new server.
-5. Put your folder in the place of the new one:
+3. Take a new server that has no Regular Staff yet, and give it the same name as the old one. The address then stays the same.
+4. If the old server showed `panels` in `/home`, run these two commands on the new server before you install. The setup then uses the same names again. If it showed `regularstaff`, go on with step 5.
 
 ```sh
-sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service
-sudo mv /home/panels/.local/share/panels-home /home/panels/.local/share/panels-home.new
-sudo mkdir -m 700 /home/panels/.local/share/panels-home
-sudo tar -C /home/panels/.local/share/panels-home -xpf regular-staff.tar
-sudo chown -R panels:panels /home/panels/.local/share/panels-home
-sudo systemctl --user -M panels@ daemon-reload
-sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service
+sudo useradd --create-home --shell /bin/bash panels
+sudo -u panels mkdir -p /home/panels/.local/share/panels-home
+```
+
+5. Install Regular Staff on the new server.
+6. Copy `regular-staff.tar` to the new server.
+7. On the new server, run the line with your names from [the part above](#keep-a-copy-for-a-new-computer). Then, in the same window, put your folder in the place of the new one:
+
+```sh
+sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service
+sudo mv $FOLDER $FOLDER.new
+sudo mkdir -m 700 $FOLDER
+sudo tar -C $FOLDER -xpf regular-staff.tar
+sudo chown -R $NAME:$NAME $FOLDER
+sudo systemctl --user -M $NAME@ daemon-reload
+sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service
 ```
 
 After a minute, open your address. Your joined machines connect by themselves.
 
 ### If the new server has another name
 
-The setup prints a new address. Put it in Regular Staff before you open it:
+The setup prints a new address. Put it in Regular Staff before you open it, in the same window as before:
 
-1. Run `sudo systemctl --user -M panels@ stop com.panels.home.service com.panels.home.machine.service`.
-2. Open `/home/panels/.local/share/panels-home/data/config.yaml` as root, for example with `sudo nano`. Change the address after `trusted_ingress_canonical_origin` to the new one, and save.
-3. Run `sudo systemctl --user -M panels@ start com.panels.home.service com.panels.home.machine.service`.
+1. Run `sudo systemctl --user -M $NAME@ stop $SERVICE.service $SERVICE.machine.service`.
+2. Run `sudo nano $FOLDER/data/config.yaml`. Change the address after `trusted_ingress_canonical_origin` to the new one, and save.
+3. Run `sudo systemctl --user -M $NAME@ start $SERVICE.service $SERVICE.machine.service`.
 4. In Settings, open **Machines**. For each joined machine, copy the line that it shows and run it on that machine.
 
 ---
@@ -3378,7 +3551,7 @@ Regular Staff is free. For the agents, you pay only your AI company, on the acco
 
 You can see how much your agents use and how much is left, and you can [get more out of your plan](#get-more-out-of-your-plan).
 
-You can also run your agents in the cloud. You then pay for the server, at the company where you rent it. For a cloud computer for one task, you pay Fly.io, and you see and watch that cost there.
+You can also run your agents in the cloud. You then pay for the server, at the company where you rent it. For a cloud computer for one task, you pay Fly.io: a few cents for most tasks. Cloud computers has the prices.
 
 ## The same work uses about as much as in any other app
 
@@ -3451,7 +3624,7 @@ Your Mac can work too. Say yes when the app asks "Should agents work on this Mac
 
 ## A cloud computer for one task
 
-One task can have a computer of its own in the cloud. Say: "Run this task in the cloud." Regular Staff makes the computer, and it goes away when the task is done. If you close your laptop, it goes on for a time with the step that is running, and the next step starts when your laptop is open again. See Cloud computers.
+One task can have a computer of its own in the cloud. Say: "Run this task in the cloud." Regular Staff makes the computer, and it goes away when the task is done. If you close your laptop, it goes on for a time with the step that is running, and the next step starts when your laptop is open again. See Cloud computers. With a Claude or ChatGPT plan, a task can also use the computers of Anthropic or OpenAI. See Claude's cloud and Codex Cloud.
 
 ## On your Mac
 
@@ -3632,7 +3805,7 @@ In some projects, a merge publishes by itself: the code goes in, and the website
 
 - **Keep the release keys yourself.** Then a release needs you, because an agent cannot use a key that it cannot reach. Permissions shows how to choose what it can reach.
 - **See each change before it goes in.** Tell The Boss: "Show me the finished change before you merge it." The change then comes to Review and waits for your yes.
-- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**.
+- **If a merge publishes, tell The Boss.** An agent needs no release key to merge, so this is where your yes belongs. In Connections, you can also set GitHub to **Ask before changes**. Workers in Claude's cloud or Codex Cloud push without that question, so give such a project to a Worker on your own computer.
 
 When you add the Coding package, its Manager asks what must always wait for you. That is a good time to say all this.
 
@@ -3652,7 +3825,7 @@ A piece of work uses about as much as it does in any other app that runs the sam
 
 ## What to do
 
-Start with the plan that you have, on your Mac. If you run your agents in the cloud, you also pay the company that you rent the server from. Settings, Usage, Limits shows how much of it is left, so you can see when there is room for more.
+Start with the plan that you have, on your Mac. If you run your agents in the cloud, you also pay the company that you rent the server from. A cloud computer for one task costs a few cents for most tasks. Settings, Usage, Limits shows how much of it is left, so you can see when there is room for more.
 
 To sign in, read Can I use my Claude or ChatGPT plan?.
 
@@ -4610,6 +4783,7 @@ Nothing is red, and nothing happens. Often the work is waiting. Point at the Wor
 | Blocked | It waits for another Ticket. | Look at that one. |
 | For later | Somebody paused it. | Open its menu and choose **Resume**. |
 | Waiting for a computer, by its name | That computer is away. | Wake it, and check that it is online. |
+| Waiting for skills | That computer fetches your skills. | Nothing. The Worker starts by itself. |
 | Idle | The Worker is at rest. | Write to it and ask what it needs. |
 
 ## Can't reach Regular Staff
@@ -4627,7 +4801,7 @@ If only your device lost the connection, your agents go on working.
 
 Tell The Boss what you see. It can look at the work and restart a Worker that stopped.
 
-If The Boss cannot answer either, [write to us on GitHub](https://github.com/khushal-jagota/panels/issues). Say what you did, what you saw and what you expected. That page is public, so leave out names, code and keys, also in pictures.
+If The Boss cannot answer either, [write to us on GitHub](https://github.com/regularstaff/regular-staff/issues). Say what you did, what you saw and what you expected. That page is public, so leave out names, code and keys, also in pictures.
 
 ---
 
@@ -4637,13 +4811,21 @@ Address: https://regularstaff.com/docs/what-is-new
 
 What you can do now, with the newest first.
 
+## 30 December 2026
+
+- **Give a task its own computer in the cloud.** Say "run this in the cloud". It costs a few cents for most tasks. See Cloud computers.
+- **Run a task in Claude's cloud or Codex Cloud.** The Worker uses the computers of Anthropic or OpenAI, with the plan that you have. See Claude's cloud and Codex Cloud.
+- **Give every agent your skills.** Add a skill once, from your computer, a file or GitHub, and every agent on every computer has it. See Your skills.
+- **Answer inside the message.** Two buttons or a short form stand between the words of the agent, and a short form has its own **Send**. See Answer with a press.
+- **Go to a new Worker with one press.** Press **Task created** in a chat, and you are there. See Talk to an agent.
+- **See what is new after each update.** A card at the bottom left opens **What has changed**. See Install it.
+
 ## 27 December 2026
 
 ### Your accounts, your computers
 
 - **Connect an account once, and every agent has it.** Your mail, your calendar, your shop, your code on GitHub: more than 1,700 services. You choose what asks you first. See Connections.
 - **Choose how each agent program works.** Claude Code and Codex go ahead by themselves. You can also let them check themselves, or ask you first. See Permissions.
-- **Give a task its own computer in the cloud.** Say "run this in the cloud". See Cloud computers.
 - **Use two accounts of the same AI side by side,** such as two of Claude or two of Codex. You choose which one does the work. See Several accounts.
 - **Put your staff on more kinds of Linux.** A current Ubuntu, Debian or Fedora works. See More machines.
 - **Work goes on when your main computer is off.** The agents on your other machines can still use your connected accounts. See More machines.
@@ -4668,7 +4850,7 @@ What you can do now, with the newest first.
 
 ### After this update
 
-**If your code is on GitHub**, connect it one time. Open **Settings**, then **Connections**, and press **Connect** at GitHub, or **Sign in again** if GitHub is there already. Then every agent on every computer can open your code and push to it.
+**If your code is on GitHub**, connect it one time. Open **Settings**, then **Skills and connections**, and press **Connect** at GitHub, or **Sign in again** if GitHub is there already. Then every agent on every computer can open your code and push to it.
 
 ## 23 December 2026
 
@@ -4761,4 +4943,4 @@ Not you, for now:
 - **Script.** A small program of an agent that looks at a connected account on a timer. See Scripts that watch for you.
 - **Machine.** A computer that your agents work on. See More machines.
 - **Home.** Where your Regular Staff lives and your work is kept: your Mac, or your server in the cloud. See Does my computer have to stay on?
-- **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See Install it and Cloud computers.
+- **The cloud.** A server that you rent and the app sets up, so that your agents work with your laptop closed, or a computer for one task. See Install it and Cloud computers. **Claude's cloud** and **Codex Cloud** are the computers of Anthropic and OpenAI. See Claude's cloud and Codex Cloud.

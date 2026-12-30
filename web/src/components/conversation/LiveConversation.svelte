@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { CloudView } from "../../../../server/shared/cloud";
-  import { cloudStatusLine } from "../../lib/cloud/words";
+  import { cloudLineReader, healthIsBehind } from "../../lib/cloud/words";
   import { unreadMessage } from "../../../../server/shared/conversation";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import type { ConversationViewStatus } from "../../lib/conversation/view/contracts";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
+  import { canSwitchAccount } from "../../lib/conversation/modelPicker";
   import { accountCards, chosenAccountId } from "../../lib/conversation/accountCards";
   import { accountName, accountWasRemoved, removedAccount } from "../../lib/agentAccounts";
   import type { EmployeeConfigurationSnapshot } from "../../lib/types";
@@ -62,7 +63,7 @@
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import { get } from "svelte/store";
   import { connectionStatus, onConnected } from "../../lib/liveSocket";
-  import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
+  import { isRegularStaffUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachRegularStaff, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import { hasNoConversation, isInEarlierHistory, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessage } from "../../lib/conversation/sentMessages/fate";
@@ -172,8 +173,7 @@
      *  sender with no conversation is making one, and the answer names it. */
     sendMessage: (body: OwnerSendBody) => Promise<DeliveredMessage>;
     onNewConversation?: () => Promise<void | boolean>;
-    /** Saves the account of the next conversation. Null is the default account. A Ticket has none:
-     *  its account changes only with a new conversation. */
+    /** Programs without in-chat switching can save an account for the next conversation. */
     onSaveAccount?: (choice: EmployeeConfigurationSnapshot) => Promise<unknown>;
     /** One display boundary for historical transcripts. The pane removes every action. */
     readOnly?: boolean;
@@ -203,12 +203,14 @@
   let remote = $derived(locale === EXTERNAL_LOCALE);
   const healthQuery = createQuery(() => ({...queries.executorHealth(destinationMachineId ?? ""), enabled:remote && !!destinationMachineId}), () => queryClient);
   const machineSilent = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
-  const cloudLine = $derived(cloudStatusLine(cloud));
+  const healthBehind = $derived(remote && !healthQuery.isError && healthIsBehind(cloud, healthQuery.data));
+  const readCloudLine = cloudLineReader();
+  const cloudLine = $derived(readCloudLine(destinationMachineId, cloud, healthBehind));
   // A cloud computer that does not run is no fault: its own line says why nobody hears from it.
-  let activityUncertain = $derived(machineSilent && cloudLine === null);
+  let activityUncertain = $derived(machineSilent && !healthBehind && cloudLine === null);
   const pickerQuery = createQuery(() => ({
     ...queries.ticketBackends(pickerTicketId ?? "", machineId, locale, startValues),
-    // A Mac Panels cannot reach cannot list its models: the read would only be refused (409)
+    // A Mac Regular Staff cannot reach cannot list its models: the read would only be refused (409)
     // again on every change. It reads when the Mac is back.
     enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !machineSilent
   }), () => queryClient);
@@ -472,6 +474,8 @@
   });
   let pickerBackends = $derived(pickerTicketId === null ? backends : pickerQuery.data ?? []);
   const accounts = createQuery(() => queries.agentAccounts(), () => queryClient);
+  const drivers = createQuery(() => queries.drivers(), () => queryClient);
+  let switchable = $derived(view !== null && view.account_id != null && canSwitchAccount(view.backend_key, drivers.data?.drivers));
   let accountId = $derived(view === null ? startValues?.account_id ?? null : view.account_id ?? null);
   let backendSnapshot = $derived.by(() => {
     if (backendKey === null) return null;
@@ -491,12 +495,21 @@
   }
   let accountLine = $derived.by(() => {
     if (readOnly || ownerLoading) return null;
-    const removed = removedAccount(accounts.data, accountId);
+    const pickedId = switchable ? composerSelection?.accountId ?? accountId : accountId;
+    const removed = removedAccount(accounts.data, pickedId);
     const removedText = removed && `${accountWasRemoved(removed.name)} Choose another one in the model menu.`;
     if (view === null) {
       const picked = composerSelection !== null
         && (composerSelection.accountId !== undefined || composerSelection.backendKey !== startValues?.backend_key);
       return removedText && !picked ? { text: removedText } : null;
+    }
+    if (switchable) {
+      if (removedText) return { text: removedText };
+      const card = accountCards(pickerBackends).find(card => card.account_id === pickedId);
+      if (card?.readiness.login.state === "signed_out") return { text: "Not signed in on this machine. Choose another account in the model menu." };
+      if (pickedId === accountId) return null;
+      const label = card?.account_name ?? "the selected account";
+      return { text: running ? `The next message will use ${label} after this turn ends.` : `The next message will use ${label}.` };
     }
     if (onSaveAccount === undefined || accountId === null) return null;
     const next = startValues?.backend_key === view.backend_key ? startValues.account_id ?? null : null;
@@ -880,11 +893,12 @@
     return fate?.kind === "uncertain" || fate?.kind === "no_answer" ? "uncertain" : "accepted";
   }
 
-  /** A refused first message takes the choice in the box. A choice that names no account keeps the
+  /** A refused message can take a new account from the box. A choice that names no account keeps the
    *  account of the message: another one can mean another bill. A cloud computer has only one. */
   function selectionToSendAgain(message: SentMessage, pinned: string | null): RunSelection | null {
     const sent = message.runSelection ?? null;
-    if (message.fate.kind !== "refused" || pinned !== null || composerSelection === null) return sent;
+    if (message.fate.kind !== "refused" || composerSelection === null) return sent;
+    if (pinned !== null) return switchable && composerSelection.accountId !== undefined ? composerSelection : sent;
     if (composerSelection.accountId !== undefined || sent?.accountId === undefined
       || sent.backendKey !== composerSelection.backendKey || startValues?.runs_on_first_account) return composerSelection;
     return { ...composerSelection, accountId: sent.accountId };
@@ -898,9 +912,9 @@
     if (!sendOwner || readOnly || !target.find(messageId)) return;
     const currentDestination = () => conversationId ?? openedId;
     const startingDestination = currentDestination();
-    // A second press while the first waits for Panels or is still going would send the words twice.
+    // A second press while the first waits for Regular Staff or is still going would send the words twice.
     await pressOnce(`send-again:${messageId}`, async () => { try {
-      await reachPanels(NOT_SENT_UNREACHABLE);
+      await reachRegularStaff(NOT_SENT_UNREACHABLE);
       // A refusal that rules out Try again stops here.
       const message = await target.checkBeforeSendingAgain(messageId);
       if (!message || readOnly || target !== ledger) return;
@@ -932,7 +946,7 @@
   async function stop(): Promise<void> {
     if (readOnly || openedId === null) return;
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       await interruptConversation(openedId);
       void refreshView();
     } catch (error) {
@@ -951,7 +965,7 @@
     if (readOnly || origin === null) return false;
     errorNote = null;
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       const { discarded } = await discardHeldPrompt(origin, heldPromptId, operationId);
       if (origin === openedId) void refreshView();
       return discarded;
@@ -967,7 +981,7 @@
     if (readOnly || openedId === null) return;
     errorNote = null;
     try {
-      await reachPanels(NOT_SENT_UNREACHABLE);
+      await reachRegularStaff(NOT_SENT_UNREACHABLE);
       const promotedMessageId = view?.held_prompts.find(
         (held) => held.held_prompt_id === heldPromptId
       )?.sender_message_id ?? null;
@@ -996,7 +1010,7 @@
     busy = true;
     try {
       const pressedIn = openedId;
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       // An answer that waited goes only to the ask it was pressed on.
       if (openedId !== pressedIn || ask?.askId !== askId) return;
       const { fate } = await answerPermissionAsk(pressedIn, askId, optionId);
@@ -1026,7 +1040,7 @@
     busy = true;
     try {
       const pressedIn = openedId;
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       // Answers that waited go only to the question they were given for.
       if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
       const { fate } = await answerUserInput(pressedIn, requestId, answers);
@@ -1060,7 +1074,7 @@
     busy = true;
     try {
       const pressedIn = openedId;
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
       const { fate } = await declineUserInput(pressedIn, requestId);
       askNoteSaved = fate === "saved" ? "decline" : null;

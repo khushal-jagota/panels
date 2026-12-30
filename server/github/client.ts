@@ -1,6 +1,7 @@
 /** The home's own requests to GitHub, with the login of one account. */
 import http from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
+import type { CommitAuthor } from './relay/contracts.ts';
 import type { HomeRelayOptions } from './relay/home.ts';
 import type { GitHubRepository } from './contracts.ts';
 import { is_record } from '../core/records.ts';
@@ -49,6 +50,40 @@ export class GitHubClient {
     this.outgoing = outgoing;
   }
   async call(token: string | null, call: GitHubCall): Promise<GitHubAnswer> {
+    const { status, bytes, headers } = await this.request(token, call);
+    return { status, text: bytes.toString('utf8'), headers };
+  }
+  async download_archive(location: string) {
+    const url = new URL(location);
+    if (url.origin !== 'https://codeload.github.com' || url.username || url.password)
+      throw new Error('Invalid GitHub archive address.');
+    // A private archive URL already carries its own temporary permission.
+    const address = await this.outgoing();
+    return new Promise<{ status: number; stream: import('node:stream').Readable | null }>(
+      (resolve, reject) => {
+        const request = http.get(
+          {
+            ...address,
+            path: url.pathname + url.search,
+            headers: { host: url.hostname, 'user-agent': 'regular-staff' },
+          },
+          (response) => {
+            const status = response.statusCode!;
+            if (status !== 200) response.resume();
+            resolve({ status, stream: status === 200 ? response : null });
+          },
+        );
+        request.setTimeout(ANSWER_SECONDS * 1000, () =>
+          request.destroy(new Error('GitHub stopped responding.')),
+        );
+        request.once('error', reject);
+      },
+    );
+  }
+  private async request(
+    token: string | null,
+    call: GitHubCall,
+  ): Promise<{ status: number; bytes: Buffer; headers: IncomingHttpHeaders }> {
     const host = call.host ?? 'api.github.com';
     const address = await this.outgoing();
     return await new Promise((resolve, reject) => {
@@ -86,7 +121,7 @@ export class GitHubClient {
         answer.once('end', () =>
           resolve({
             status: answer.statusCode!,
-            text: Buffer.concat(chunks).toString('utf8'),
+            bytes: Buffer.concat(chunks),
             headers: answer.headers,
           }),
         );
@@ -102,6 +137,14 @@ export class GitHubClient {
   /** False only when GitHub says that the login ended. */
   async login_works(token: string): Promise<boolean> {
     return (await this.call(token, { path: '/user' })).status !== 401;
+  }
+  /** With the address that GitHub gives to each account, and never a real one. */
+  async commit_author(token: string): Promise<CommitAuthor> {
+    const { id, login } = (await this.json(token, { path: '/user' })) as {
+      id: number;
+      login: string;
+    };
+    return { name: login, email: `${id}+${login}@users.noreply.github.com` };
   }
   /** What this account can do there, or null when it cannot open the repository. */
   async access(token: string, repository: string): Promise<{ readonly push: boolean } | null> {

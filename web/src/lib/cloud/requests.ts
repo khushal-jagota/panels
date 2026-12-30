@@ -16,11 +16,13 @@ export const deleteWithWork = (machineId: string, { kept, count }: KeptCloudWork
 export const changedWork = (error: unknown): KeptCloudWork | null =>
   error instanceof PlannerFetchError && error.code === "revision_conflict" ? error.detail as KeptCloudWork : null;
 
+/** The computer also stays for files that no push can save. */
+const SAVE_WORK = "Your cloud computer holds work that is only there. Push everything that is not pushed. Move each file that somebody needs into `artifacts/`. Delete your own files that nobody needs, also beside the checkout. If you are not sure about a file, keep it and ask me.";
 /** An ordinary message of the person, so it also wakes the computer. */
 export const askToPush = (owner: { kind: CloudOwnerKind; id: string }, conversationId: string | null) =>
   postOwnerSend(ownerSendPath(owner), {
     conversation_id: conversationId, sender_label: "owner", mode: "queue", ...endsOnly(),
-    content: [{ piece: "text", text: "Push the work that is not pushed." }],
+    content: [{ piece: "text", text: SAVE_WORK }],
   });
 
 const signIn = (agent: string, action: string, body: object) =>

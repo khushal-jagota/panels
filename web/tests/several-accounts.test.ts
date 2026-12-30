@@ -3,6 +3,7 @@ import { render } from "svelte/server";
 import UsageRings from "../src/components/conversation/UsageRings.svelte";
 import { removalLines, type AccountUse } from "../src/lib/agentAccounts";
 import { sendBodyFor } from "../src/lib/conversation/composer";
+import { pickerRowText } from "../src/lib/conversation/modelPicker";
 import { accountCards, leftText } from "../src/lib/conversation/accountCards";
 import { applyComposerRunSelectionIntent, resolveComposerRunControls } from "../src/lib/conversation/runControls/logic/runSelection";
 import type { ComposerRunControlsInput } from "../src/lib/conversation/runControls/contracts";
@@ -40,16 +41,28 @@ const input = (more: Partial<ComposerRunControlsInput> = {}): ComposerRunControl
 });
 
 describe("one row for each account", () => {
-  // Risk: the ring and the text of an account come from two places and show different numbers.
-  it("shows the same lowest limit in the ring and in the text, and never a limit that has reset", () => {
-    const { picker } = resolveComposerRunControls(input());
+  // A ring replaces only the percentage. A refusal must stay visible and the number must remain accessible.
+  it("keeps the lowest active limit in the row description when the ring replaces the text", () => {
+    const accounts = several.accounts!.map((row, i) => ({
+      ...row, name: i === 1 ? "new@example.org" : row.name,
+      identity: { status: "authenticated" as const, account_label: i ? "NEW@example.org" : "og@example.org", detail: null }
+    }));
+    const { picker } = resolveComposerRunControls(input({ backends: [{ ...several, accounts }] }));
+    expect(picker.backends.map(row => row.email)).toEqual(["og@example.org", undefined, undefined]);
     expect(picker.backends.map(row => [row.name, row.detail, row.program])).toEqual([
-      ["Personal", "81% left", "claude"], ["Work", "12% left", "claude"], ["Studio", "Not signed in", "claude"]]);
-    expect([picker.backendKey, picker.account, picker.backends[2]!.reason]).toEqual(["acc_work", "Work", "Sign in to Claude first."]);
+      ["Personal", "81% left", "claude"], ["new@example.org", "12% left", "claude"], ["Studio", "Not signed in", "claude"]]);
+    const [personal, work, studio] = picker.backends;
+    expect(pickerRowText(personal!, "81% left")).toEqual({ detail: undefined, description: "81% left" });
+    expect(pickerRowText(work!, null).detail).toBe("12% left");
+    expect(pickerRowText(studio!, null).detail).toBe("Not signed in");
+    expect(pickerRowText({ ...work!, detail: "Resets tomorrow" }, "12% left").detail).toBe("Resets tomorrow");
+    expect([picker.backendKey, picker.account, picker.backends[2]!.reason]).toEqual(["acc_work", "new@example.org", "Sign in to Claude first."]);
     const ring = (windows: BackendUsageWindow[]) => /data-remaining-percent="(\d+)"/.exec(render(UsageRings, { props: { windows, compact: true, lowest: true } }).body)?.[1];
     const left = accountCards([several]).map(row => row.cached_usage?.windows ?? []);
     expect(left.slice(0, 2).map(ring)).toEqual(["81", "12"]);
     expect(ring([limit("five_hour", 3, "2000-01-01T00:00:00Z"), limit("seven_day", 40)])).toBe("40");
+    const empty = render(UsageRings, { props: { windows: [limit("five_hour", 0)], compact: true, lowest: true } }).body;
+    expect(empty).toContain(">0</span>");
     // A new account has a limit without a reset time.
     const unused = [limit("five_hour", 100, null)];
     expect([ring(unused), leftText(usage(...unused))]).toEqual(["100", "100% left"]);
@@ -73,13 +86,37 @@ describe("one row for each account", () => {
     try { expect(each()).toEqual([true, true, false]); } finally { vi.unstubAllGlobals(); }
   });
 
-  it("keeps the model and the reasoning with another account of the same program, and sends the account", () => {
-    const selection = applyComposerRunSelectionIntent(input(), { intent: "choose_backend", row: "claude" });
-    const { carriedRunSelection, picker } = resolveComposerRunControls(input({ selection }));
-    expect(picker.account).toBe("Personal");
-    const body = sendBodyFor({ message: { content: [], senderLabel: "owner", mode: "steer", messageId: "m", sentAtUnixMilliseconds: 1 },
-      runsNow: { backendKey: "claude", accountId: null, model: "small", reasoningEffort: "high" }, selection: carriedRunSelection, conversationId: null });
-    expect(body).toMatchObject({ backend_key: "claude", account_id: "claude", model: "small", reasoning_effort: "high" });
+  it("sends the chosen account with the same model and reasoning in new and running chats", () => {
+    const current = { backendKey: "claude", accountId: "acc_work", model: "small", reasoningEffort: "medium" };
+    const available = { ...several, accounts: [
+      account("claude", "Personal", { readiness: readiness("signed_in") }), ...several.accounts!.slice(1),
+      account("acc_other", "Other")
+    ] };
+    const chat = input({ accountId: current.accountId, conversationExists: true, running: true, deliveryMode: "send_now", current,
+      drivers: [{ ...DRIVERS[1]!, offers_add_account: true }], backends: [available, { ...card, backend_key: "codex" }] });
+    const choose = (row: string, from = chat) => applyComposerRunSelectionIntent(from, { intent: "choose_backend", row });
+    expect(choose("codex")).toBeNull();
+    expect(choose("acc_studio")).toBeNull();
+    expect(choose("acc_other")).toBeNull();
+    expect(choose("claude", { ...chat, drivers: [] })).toBeNull();
+
+    const fresh = { ...current, accountId: null, reasoningEffort: "high" };
+    for (const [from, runsNow, conversationId] of [[input(), fresh, null], [chat, current, "existing"]] as const) {
+      const selection = choose("claude", from);
+      const view = resolveComposerRunControls({ ...from, selection });
+      expect(view.picker.account).toBe("Personal");
+      const body = sendBodyFor({
+        message: { content: [], senderLabel: "owner", mode: view.deliveryMode, messageId: "m", sentAtUnixMilliseconds: 1 },
+        runsNow, selection: view.carriedRunSelection, conversationId
+      });
+      expect(body).toMatchObject({ backend_key: "claude", account_id: "claude", model: "small", reasoning_effort: runsNow.reasoningEffort });
+      if (conversationId) {
+        expect(view.picker.backends.find(row => row.key === "acc_other")?.reason).toContain("Sign-in");
+        expect(view.showDeliveryMode).toBe(false);
+        expect(body).toMatchObject({ conversation_id: conversationId, mode: "queue" });
+        expect(resolveComposerRunControls({ ...from, selection, running: false }).deliveryMode).toBe("steer");
+      }
+    }
 
     // On another machine the chosen agent, clicked again, is no choice, and a changed model names no account.
     const own = input({ accountId: "acc_work" });
@@ -100,6 +137,10 @@ describe("one row for each account", () => {
       current: { backendKey: "claude", accountId: "acc_work", model: "large", reasoningEffort: "medium" },
       removedAccounts: [{ account_id: "acc_work", program: "claude", name: "Work" }] });
     expect(resolveComposerRunControls(removed).picker).toMatchObject({ account: "Work", backendKey: "acc_work", modelValue: "large" });
+    const recovery = { ...removed, drivers: [{ ...DRIVERS[1]!, offers_add_account: true as const }],
+      backends: [{ ...card, readiness: readiness("signed_in") }] };
+    const selection = applyComposerRunSelectionIntent(recovery, { intent: "choose_backend", row: "claude" });
+    expect(resolveComposerRunControls({ ...recovery, selection })).toMatchObject({ picker: { account: null }, carriedRunSelection: { accountId: "claude" } });
   });
 });
 

@@ -4,17 +4,23 @@
  */
 import { Readable } from 'node:stream';
 import { expect, test, vi } from 'vitest';
-import { create as create_ticket, fixture } from '../tests/ticket_fixture.ts';
+import { create as create_ticket, fixture, manager } from '../tests/ticket_fixture.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { Acted, Caller, ProgramAction, ProgramAnswer } from '../connections/contracts.ts';
 import type { UpdateProjectBody } from '../projects/contracts.ts';
 import { updateProject } from '../projects/data/index.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { insert_cloud_computer } from '../cloud/data.ts';
+import { supervisor_agent_key } from '../managers/supervisors.ts';
+import { record_ticket_integrity } from '../tickets/core/integrity.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { delete_account } from '../connections/accounts/data.ts';
 import { HomeGitHubAccess } from './access.ts';
 import type { GitHubAccessRuntime, GitHubCaller } from './access.ts';
 import { branch_heads } from './branches.ts';
+import { stored_zip } from '../tests/stored_zip.ts';
+import { preview_import } from '../skills/import_skill.ts';
+import { GitHubClient } from './client.ts';
 import { HomeGitHub } from './compose.ts';
 import * as data from './data.ts';
 import { create_project_together } from './projects.ts';
@@ -70,8 +76,12 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
   let heard: Heard | undefined;
   /** What GitHub answers to the next request. */
   let status = 200;
+  const call = vi.fn<GitHubClient['call']>();
+  const download_archive = vi.fn<GitHubClient['download_archive']>();
   const runtime = {
     client: {
+      call,
+      download_archive,
       access: async (login: string, repository: string) =>
         opens.get(`${login} ${repository.toLowerCase()}`) ?? null,
       repository_of_id: async (_login: string, id: string) =>
@@ -80,6 +90,8 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
       repositories: async (login: string) => [
         { full_name: `${login}/shop`, default_branch: 'main' },
       ],
+      commit_author: GitHubClient.prototype.commit_author,
+      json: async (login: string) => ({ id: 7, login, email: 'real@example.com' }),
       branch_heads: async (login: string) => new Map([['ticket/one', login]]),
     },
     relay: {
@@ -144,11 +156,37 @@ function start(answer: (request: Asked) => ProgramAnswer<never> | null = () => n
     if (made.refusal) return made.refusal.message;
     return made.authorization?.replace(/^\w+ /, '') ?? null;
   };
-  return { db, access, asked, sign_ins, opens, decide, login };
+  return { db, access, asked, sign_ins, opens, decide, login, call, download_archive };
 }
 
 test('the account follows the repository, then access, then the Project, and a named account wins', async () => {
-  const { db, access, asked, login, opens } = start();
+  const { db, access, asked, login, opens, call, download_archive } = start();
+  const link = 'https://github.com/acorn-books/shop/blob/main/notes/SKILL.md';
+  const text = '---\nname: notes\ndescription: Write notes\n---\nRead the agenda.';
+  const archive = stored_zip(
+    {
+      'shop-main/notes/SKILL.md': text,
+      'shop-main/notes/run.sh': 'echo notes',
+      'shop-main/notes/link': 'outside',
+      'shop-main/other/SKILL.md': text,
+    },
+    { 'shop-main/notes/run.sh': 0o100755, 'shop-main/notes/link': 0o120777 },
+  );
+  const signed = 'https://codeload.github.com/acorn-books/shop/legacy.zip/main?token=invented';
+  call.mockImplementation(async (login) =>
+    login === 'two'
+      ? { status: 302, text: '', headers: { location: signed } }
+      : { status: 404, text: '', headers: {} },
+  );
+  download_archive.mockImplementation(async (location) =>
+    location === signed
+      ? { status: 200, stream: Readable.from([archive]) }
+      : { status: 404, stream: null },
+  );
+  const preview = () => preview_import(db, access, { link });
+  await expect(preview()).rejects.toThrow('connect a GitHub account');
+  expect(call).not.toHaveBeenCalled();
+  download_archive.mockClear();
   account(db, 'one', 'mira', 'active', 1);
   account(db, 'two', 'sam', 'active', 2);
   expect(await login(agent, api('GET', '/user'))).toBe('one');
@@ -185,11 +223,39 @@ test('the account follows the repository, then access, then the Project, and a n
     ticket_id: ticket.id,
   };
   expect(await login(worker, api('GET', '/user'))).toBe('two');
+  // A cloud computer commits as the account of its work.
+  const machine_id = db.write((tx) => insert_cloud_computer(tx, null, 1));
+  const author = () => access.commit_author(machine_id);
+  expect((await author())?.name).toBe('one');
+  const manager_id = manager(db, 'Shop');
+  db.write((tx) => {
+    tx.run('INSERT INTO agents(agent_key,machine_id) VALUES(?,?)', [
+      supervisor_agent_key({ kind: 'manager', id: manager_id }),
+      machine_id,
+    ]);
+    tx.run("UPDATE managers SET project_id='project_other' WHERE id=?", [manager_id]);
+  });
+  expect((await author())?.name).toBe('two');
+  db.write((tx) => tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [machine_id, ticket.id]));
+  expect(await author()).toEqual({ name: 'two', email: '7+two@users.noreply.github.com' });
   // The first use saved the account on the row. Another Project can keep another account.
   const kept = (project_id: string) =>
     db.read((sql) => data.account_of_repository(sql, 'acorn-books/shop', project_id));
   change_shop('project_vylo', { repository_url, github_account_id: 'one' });
   expect(['project_other', 'project_vylo'].map(kept)).toEqual(['two', 'one']);
+  db.write((tx) =>
+    tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [HOME_MACHINE_ID, ticket.id]),
+  );
+  for (const [project_id, name] of [
+    ['project_other', 'two'],
+    ['project_vylo', 'one'],
+  ]) {
+    db.write((tx) =>
+      tx.run('UPDATE managers SET project_id=? WHERE id=?', [project_id!, manager_id]),
+    );
+    expect((await author())?.name).toBe(name);
+  }
+  db.write((tx) => tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [machine_id, ticket.id]));
   expect(await login(worker, api('GET', '/repos/acorn-books/shop'))).toBe('two');
   // Another address of the main repository can need another account.
   change_shop('project_vylo', { repository_url: 'https://github.com/acorn-books/site.git' });
@@ -199,6 +265,12 @@ test('the account follows the repository, then access, then the Project, and a n
   // The home reads the branches of a lost machine in the same way, and never with another login.
   const heads = () => access.branch_heads('acorn-books/shop', ['ticket/']);
   expect(await heads()).toEqual(new Map([['ticket/one', 'two']]));
+  // A private skill must use the same account as the branch reader and stay in the chosen folder.
+  expect(await preview()).toMatchObject([
+    { text, skipped: ['link (link)'], attachments: [{ path: 'run.sh', executable: true }] },
+  ]);
+  expect(call.mock.calls).toEqual([['two', { path: '/repos/acorn-books/shop/zipball/main' }]]);
+  expect(download_archive.mock.calls).toEqual([[signed]]);
   // The parts that have only the database reach the same reader.
   new HomeGitHub({ child_processes: {} as never, home_machine: () => null }).connect(
     db,
@@ -216,6 +288,8 @@ test('the account follows the repository, then access, then the Project, and a n
     await login(agent, api('POST', '/repos/acorn-books/shop/issues', { title: 'x' })),
   ).toContain('signed out');
   expect(await heads()).toBeNull();
+  await expect(preview()).rejects.toThrow('connect a GitHub account');
+  expect(await author()).toBeNull();
 });
 
 test('the permission module gets the action, and its answer reaches the program', async () => {
@@ -353,4 +427,40 @@ async function two_accounts_in_one_ticket(): Promise<void> {
   expect(await login(itself, clone('acorn-books/shop'))).toBe(basic('one'));
   db.write((tx) => tx.run("UPDATE connection_accounts SET state='active'"));
   expect(blocker()).toBeNull();
+
+  // Checking only the count can miss a machine copy that drops one Worker and adds another.
+  check_machine_copy(db, ticket.id);
+}
+
+function check_machine_copy(db: Database, open: string): void {
+  const empty = create_ticket(db).id;
+  const retired = create_ticket(db).id;
+  const done = create_ticket(db).id;
+  db.write((tx) => {
+    tx.run("UPDATE tickets SET stage='done',workflow_json='{}' WHERE id=?", [empty]);
+    tx.run("UPDATE tickets SET stage='retired',workflow_json=? WHERE id=?", [
+      JSON.stringify({ stages: [{ id: 'retired', is_terminal: true }] }),
+      retired,
+    ]);
+    tx.run(
+      "UPDATE tickets SET stage='done',stage_reviewers='{}',ceiling='done',done_at=NULL WHERE id=?",
+      [done],
+    );
+  });
+  const original = () => db.read((sql) => data.facts_for_machine(sql, HOME_MACHINE_ID));
+  const audited = () => db.read((sql) => data.facts_after_ticket_audit(sql, HOME_MACHINE_ID));
+  const before = original();
+  expect(Object.keys(before.tickets)).toEqual([empty, open].sort());
+  expect(before.tickets[open]?.repository).toBe('acorn-books/shop');
+  const issues = db.write((tx) => record_ticket_integrity(tx, 1));
+  expect(issues.map((issue) => issue.detail.ticket_id).sort()).toEqual([empty, retired].sort());
+  const after = audited();
+  expect(Object.keys(after.tickets)).toEqual(Object.keys(before.tickets));
+  expect(after).toEqual(before);
+  db.write((tx) => tx.run("UPDATE tickets SET workflow_json='{' WHERE id=?", [retired]));
+  expect(original).toThrow(/malformed JSON/);
+  expect(audited).toThrow(/malformed JSON/);
+  expect(
+    db.read((sql) => data.facts_after_ticket_audit(sql, ORIGINAL_MAC_MACHINE_ID)).tickets,
+  ).toEqual({});
 }

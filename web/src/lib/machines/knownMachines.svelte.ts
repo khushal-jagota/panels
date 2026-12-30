@@ -2,7 +2,7 @@ import { createQuery, type QueryClient } from "@tanstack/svelte-query";
 import { queries } from "../queryCatalogue";
 import type { Machine } from "./contracts";
 
-export type KnownMachine = Pick<Machine, "machine_id" | "name" | "icon" | "color"> & { /** A computer that Panels makes for one task or one Manager. */ cloud?: true };
+export type KnownMachine = Pick<Machine, "machine_id" | "name" | "icon" | "color"> & { /** A computer that Regular Staff makes for one task or one Manager. */ cloud?: true };
 /** Where a person sends work that gets a computer of its own. The home makes the machine. */
 export const CLOUD: KnownMachine = { machine_id: "cloud", name: "Cloud", icon: "cloud", color: "cyan", cloud: true };
 

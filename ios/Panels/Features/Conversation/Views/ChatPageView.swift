@@ -35,9 +35,9 @@ struct ChatPageView: View {
                            read: { _ in try await store.client.messagePage(page.link) }) { EmptyView() }
                 .environment(\.answersScope, owner == nil ? nil : page.scope)
             if page.answered != nil {
-                Label("Sent", systemImage: "checkmark").panelsScaledFont(size: 13)
+                Label("Sent", systemImage: "checkmark").regularStaffScaledFont(size: 13)
             } else if let error = page.error {
-                Text(error).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
+                Text(error).regularStaffScaledFont(size: 13).foregroundStyle(RegularStaffTheme.Web.error)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -48,7 +48,7 @@ struct ChatPageView: View {
             if case .reviewMessage = dock { page.inReview = true }
             page.answersTo = owner.map { ($0, store.client) }
         }
-        .onChange(of: owner != nil && frame.answersKind == .form, initial: true) { _, active in page.offerForm(active) }
+        .onChange(of: owner != nil && frame.offersForm, initial: true) { _, active in page.offerForm(active) }
         .onAppear {
             page.views.removeAll { $0 == me }
             page.views.append(me)
@@ -64,6 +64,7 @@ struct ChatPageView: View {
         .onChange(of: row.map(ObjectIdentifier.init)) { _, _ in look() }
         .onChange(of: isFull) { _, full in if !full { look() } }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ConversationRowViewport.space)) } action: { place = $0; look() }
+        .id(page.link.address)
         .modifier(NearInScrollView(isOn: row == nil) { page.place = $0 ? .onScreen : .away })
     }
 

@@ -18,6 +18,7 @@ import type { InstallerOperations, ReleaseStaging, UpdateProvider } from './upda
 import { FileUpdateAttemptStore, attempt_path } from './updates/attempts.ts';
 import { UpdateService, installed_update_root } from './updates/service.ts';
 import { create_update_routes } from './updates/routes.ts';
+import { create_release_page_files, read_release_page } from './updates/release_page.ts';
 import type {
   MachineUpdateComposition,
   MachineUpdateCompositionContext,
@@ -131,6 +132,7 @@ export async function createEnvironmentRuntime(
     emit_change: () => changes.emit(),
   });
   updates = new UpdateService({
+    backends: context.backendServices,
     provider,
     attempts,
     runtime: {
@@ -185,7 +187,11 @@ export async function createEnvironmentRuntime(
       return move.coordinator;
     },
     areas: [
-      { prefix: '/api', routes: create_update_routes(updates) },
+      {
+        prefix: '/api',
+        routes: create_update_routes(updates, read_release_page(operations.app_root)),
+      },
+      { prefix: '', routes: create_release_page_files(operations.app_root) },
       { prefix: '/api', routes: move.owner_routes },
       { prefix: '/api', routes: create_metrics_routes(metrics) },
     ],

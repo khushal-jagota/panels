@@ -1,3 +1,4 @@
+import { require_non_worker_backend } from '../conversation/contracts.ts';
 import { CHIEF_ID, manager_agent_key } from './supervisors.ts';
 import {
   end_messages_without_conversation,
@@ -120,6 +121,7 @@ export function update_manager_launch_configuration(
     explicit_choice?: boolean;
   },
 ): Manager {
+  require_non_worker_backend(configuration.employee_backend);
   const current = read_manager(tx, id).item;
   if (
     options.expected_configuration != null &&
@@ -204,7 +206,13 @@ export function validate_manager_title(title: string): void {
 const LAST_SIDEBAR_POSITION = '(SELECT COALESCE(MAX(sidebar_position),-1)+1 FROM managers)';
 export function create_manager(
   tx: TransactionSql,
-  options: { title: string; project_id: string | null; frame?: string; clock: Clock },
+  options: {
+    title: string;
+    project_id: string | null;
+    frame?: string;
+    clock: Clock;
+    configuration?: ManagerLaunchConfiguration | null;
+  },
 ): Manager {
   if (!options.title) throw new PlannerError('validation', 'item title is required', {});
   validate_manager_title(options.title);
@@ -214,10 +222,11 @@ export function create_manager(
   tx.run('INSERT INTO agents(agent_key, conversation_id) VALUES (?, NULL)', [
     manager_agent_key(id),
   ]);
-  const defaults = read_launch_defaults(tx);
+  const defaults = options.configuration ?? read_launch_defaults(tx);
+  require_non_worker_backend(defaults.employee_backend);
   const avatar = new_manager_default_avatar(tx);
   tx.run(
-    `INSERT INTO managers (id, title, unwritten_frame, project_id, manager_backend, manager_model, manager_reasoning_effort, manager_account_id, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${LAST_SIDEBAR_POSITION}, ?, ?, ?)`,
+    `INSERT INTO managers (id, title, unwritten_frame, project_id, manager_backend, manager_model, manager_reasoning_effort, manager_account_id, launch_configuration_is_explicit, created_at, updated_at, sidebar_position, avatar_default_character, avatar_default_eyes, colour_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${LAST_SIDEBAR_POSITION}, ?, ?, ?)`,
     [
       id,
       options.title,
@@ -227,6 +236,7 @@ export function create_manager(
       defaults.employee_launch_model,
       defaults.employee_launch_reasoning_effort,
       defaults.employee_account_id,
+      Number(options.configuration != null),
       now,
       now,
       avatar.character,
@@ -468,7 +478,7 @@ export function restore_manager(
   return read_manager(tx, id).item;
 }
 /**
- * A Manager process that did not stop yet can do nothing more in Panels. A reset or a move that
+ * A Manager process that did not stop yet can do nothing more in Regular Staff. A reset or a move that
  * still waits for its stop finds a newer lifecycle and writes nothing.
  */
 function end_manager_agent(tx: TransactionSql, id: string, now: number): void {

@@ -1,5 +1,5 @@
 import type { ConversationState } from "../conversation/conversationState";
-import { returnedConversationState } from "../phone/travel.svelte";
+import { returnedConversationState } from "../pageMove/travel.svelte";
 import type { ViewReaderAnchor } from "../conversation/view/anchorContracts";
 
 /** Where the reader was in a conversation, as the conversation itself says it. */
@@ -13,7 +13,7 @@ export type PagePlace = {
 
 /** The page's own scroll area: the one it marks, or the region that holds a page without a mark. */
 export function pageScroll(page: HTMLElement): Element | null {
-  // Review can open on another card than the one it was left on, so it scrolls itself.
+  // Review supplies a position only after it recognizes the saved card.
   if (page.querySelector("[data-review-root]")) return null;
   return page.querySelector("[data-page-scroll]") ?? page.querySelector(".skeleton-region--fill > .skeleton-content");
 }

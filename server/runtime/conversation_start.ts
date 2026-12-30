@@ -43,6 +43,7 @@ import {
   PromptDeliveryRefused,
   PromptDeliveryStarted,
   require_conversation_backend_key,
+  require_non_worker_backend,
 } from '../conversation/contracts.ts';
 import type {
   ConversationSystem,
@@ -502,6 +503,7 @@ export async function start_ticket_conversation(
   return { conversation_id: now_in, made_here: now_in === options.conversation_id };
 }
 interface MessageOptions {
+  named_account_id?: string;
   signal?: AbortSignal;
   conversation_id: string | null;
   created_conversation_id?: string | null;
@@ -546,7 +548,9 @@ function send_options(
       : record_refusal === undefined
         ? {}
         : { record_refusal }),
-    ...(changes ? { selection_change: selection_change_of(options.pick ?? null) } : {}),
+    ...(changes
+      ? { selection_change: selection_change_of(options.pick ?? null, options.named_account_id) }
+      : {}),
   };
 }
 async function send_existing_ticket(
@@ -744,6 +748,7 @@ export async function start_agent_conversation(
     required_manager_id?: string | null;
   },
 ): Promise<LinkedConversation> {
+  require_non_worker_backend(values.backend_key);
   const request = start_request(database, options.conversation_id, values);
   const recipient = supervisor_of_agent_key(agent_key);
   const moved =

@@ -2,7 +2,7 @@
 import { base64ToBytes } from "../encoding";
 import { clientFetch } from "../clientIdentity";
 import { fetchJson } from "../api";
-import { FILE_PART_QUERY, type FilePart } from "../../../../server/files/contracts.ts";
+import { FILE_PART_QUERY, type FilePart, type FilmLinks } from "../../../../server/files/contracts.ts";
 
 /** Texts that stay in memory, in characters. */
 const KEPT = 40_000_000;
@@ -10,6 +10,14 @@ const KEPT = 40_000_000;
 export const LONGEST_HTML = 500_000_000;
 const kept = new Map<string, string>();
 /** The pages of agents that ask first, by address, as the last read said. */
+// Two frames can read different copies of the same address at once.
+const filmPages = new Map<string, {address: string; links: FilmLinks}>();
+export function pageFilms(address: string, html: string): FilmLinks | undefined {
+  for (const match of html.matchAll(/\/files\/page-(?:films|pictures)\/([a-f0-9-]{36})\//g)) {
+    const page = filmPages.get(match[1]);
+    if (page?.address === address) return page.links;
+  }
+}
 const closed = new Set<string>();
 export const isClosedPage = (address: string): boolean => closed.has(address);
 /** It goes up when the access of an agent program changed. */
@@ -17,6 +25,7 @@ let version = 0;
 /** Each page then asks the home again before it shows, also one that waits for its turn. */
 export function forgetHtml(): void {
   kept.clear();
+  filmPages.clear();
   version += 1;
 }
 
@@ -42,6 +51,7 @@ export class HtmlRead {
   private version = version;
   private pieces: Uint8Array[] = [];
   private from = 0;
+  private films?: FilmLinks;
   constructor(readonly address: string) {
     // The sample of a part that nobody filed yet holds its own content.
     this.text = address.startsWith("data:") ? dataOf(address) : kept.get(address) ?? null;
@@ -61,8 +71,9 @@ export class HtmlRead {
   async more(): Promise<void> {
     if (this.html !== null) return;
     const asked = version;
-    const part: FilePart = await fetchJson<FilePart>(`${this.address}?${FILE_PART_QUERY}=${this.from}`);
+    const part: FilePart = await fetchJson<FilePart>(`${this.address}?page_films=1&${FILE_PART_QUERY}=${this.from}`);
     if (asked !== version) return;
+    if (!this.from) this.films = part.films;
     this.size = part.size;
     if (part.closed) closed.add(this.address);
     else closed.delete(this.address);
@@ -75,8 +86,15 @@ export class HtmlRead {
     const html = await new Blob(this.pieces as BlobPart[]).text();
     if (asked !== version) return;
     this.pieces = [];
-    this.text = html;
-    keep(this.address, html);
+    if (this.films) {
+      const links = this.films;
+      filmPages.set(links.id, { address: this.address, links });
+      setTimeout(() => filmPages.delete(links.id), 6 * 60 * 60 * 1000);
+      this.text=html.replace(/panels-film:[a-f0-9-]{36}\.[a-z0-9]+/g,marker=>links.urls[marker]??marker);
+    } else {
+      this.text = html;
+      keep(this.address, html);
+    }
   }
 }
 
@@ -90,12 +108,15 @@ export async function filedHtml(address: string): Promise<string> {
   }
 }
 
-/** A sealed page cannot load a picture of Panels, so the card gives it the bytes. */
-export async function pictureData(address: string): Promise<string> {
+/** A sealed page cannot load a picture of Regular Staff, so the card gives it the bytes. */
+export async function pictureData(address: string, signal: AbortSignal): Promise<string> {
   if (address.startsWith("data:")) return address;
-  const answer = await clientFetch(address);
+  const answer = await clientFetch(address, { signal });
   if (!answer.ok) throw new Error(`file fetch failed: ${answer.status}`);
-  const bytes = await answer.blob();
+  return blobData(await answer.blob());
+}
+
+export function blobData(bytes: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);

@@ -58,6 +58,12 @@ struct AgentAccounts: Decodable, Sendable {
     static func typed(_ text: String) -> String {
         String(text.filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" }.prefix(nameLimit))
     }
+    static func email(_ login: String?, under names: [String]) -> String? {
+        guard let login, login.contains("@"), !names.isEmpty,
+              !names.contains(where: { trimmed($0).lowercased() == login.lowercased() }) else { return nil }
+        return login
+    }
+
     static func trimmed(_ name: String) -> String { name.trimmingCharacters(in: .whitespaces) }
     func isTaken(_ name: String, in program: String, except id: String? = nil) -> Bool {
         of(program).contains { $0.accountId != id && $0.name.lowercased() == Self.trimmed(name).lowercased() }
@@ -207,10 +213,15 @@ extension TicketBackend {
         return known?.removedName(saved) == nil ? saved : backendKey
     }
 
-    /// The account that a first message names. Nil lets the home keep the saved one, or take the
+    /// The account a message names. Nil lets the home keep the saved one, or take the
     /// first one on a cloud computer, whose cards show no account.
     func accountToSend(replacing saved: String?, of program: String, in known: AgentAccounts?) -> String? {
         account == nil && known?.removedName(saved) == nil ? nil : accountToSave(replacing: saved, of: program, in: known)
+    }
+
+    var signInEmail: String? {
+        guard let account, selectable else { return nil }
+        return AgentAccounts.email(account.identity?.accountLabel, under: [account.name])
     }
 
     /// Why this account cannot be chosen, below its name.
@@ -285,7 +296,7 @@ struct RestartAccount {
 // MARK: - The next conversation
 
 extension ConversationOwner {
-    /// A Manager and The Boss can save an account for the next conversation. A task keeps its account.
+    /// A Manager and The Boss can save defaults for programs without in-chat switching.
     var savesNextAccount: Bool { if case .ticket = self { false } else { true } }
     var launchDefaultsID: String? {
         switch self { case .chief: "chief"; case .manager(let id): id; case .ticket: nil }
@@ -300,15 +311,25 @@ struct SavedAccountNote: Equatable {
 
     /// `present` is the account of the open conversation. Without one, `saved` starts the next.
     /// `chosen` says that a person already took another account or program for it.
-    init?(accounts: AgentAccounts?, owner: ConversationOwner, program: String?, hasConversation: Bool, present: String?, saved: EmployeeConfiguration?, chosen: Bool) {
+    init?(accounts: AgentAccounts?, owner: ConversationOwner, program: String?, hasConversation: Bool, present: String?, saved: EmployeeConfiguration?, chosen: Bool,
+          switchingFrom: String? = nil, running: Bool = false) {
         guard let accounts else { return nil }
         guard hasConversation else {
             guard !chosen, let removed = accounts.removedName(saved?.employeeAccountId) else { return nil }
             text = Self.removed(removed); hasNext = false
             return
         }
-        guard owner.savesNextAccount, let present else { return nil }
+        guard let present else { return nil }
         let removed = accounts.removedName(present)
+        if let switchingFrom {
+            hasNext = false
+            if let removed { text = Self.removed(removed); return }
+            guard present != switchingFrom, let program else { return nil }
+            let label = accounts.shownName(present, of: program) ?? "the selected account"
+            text = running ? "The next message will use \(label) after this turn ends." : "The next message will use \(label)."
+            return
+        }
+        guard owner.savesNextAccount else { return nil }
         if let saved, saved.employeeBackend == program, let next = saved.employeeAccountId, next != present, accounts.removedName(next) == nil,
            let name = accounts.of(saved.employeeBackend).first(where: { $0.accountId == next })?.name {
             let stays = accounts.of(saved.employeeBackend).first { $0.accountId == present }?.name

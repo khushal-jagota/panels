@@ -216,7 +216,8 @@
           <OfficeLine state={state(1)}>Checking</OfficeLine>
           <OfficeLine state={state(2)}>Installing{#if at === 2 && view.detail}<span class="now">{view.detail.replace(/\.$/, "")}</span>{/if}</OfficeLine>
         </div>
-        {#if view.no_connection}<p class="quiet" role="status">No connection. The download goes on when it is back.</p>
+        {#if view.phase === "done"}<p class="quiet" role="status">Opening Regular Staff.</p>
+        {:else if view.no_connection}<p class="quiet" role="status">No connection. The download goes on when it is back.</p>
         {:else if quiet}<p class="quiet" role="status">Still at work. This can take a few minutes.</p>{/if}
         {#if view.kept_command_note}<p class="kept">{view.kept_command_note}</p>{/if}
       </OfficeStep>
@@ -234,7 +235,7 @@
       <OfficeStep name="stopped" title="Setup stopped." onback={settingUp || step === "this-mac-too" ? undefined : toWhere}>
         {@render problemText(view.problem)}
         {#if view.homeOff}
-          <a class="office-link" href="https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md#install-with-one-command" target="_blank" rel="noreferrer">Open the install command</a>
+          <a class="office-link" href="https://github.com/regularstaff/regular-staff/blob/main/ops/mac-home/installation.md#install-with-one-command" target="_blank" rel="noreferrer">Open the install command</a>
         {/if}
         {#snippet buttons()}
           <button type="button" class="button button--primary" disabled={settingUp} onclick={() => void setUpThisMac()}>{settingUp ? "Checking…" : "Try again"}</button>

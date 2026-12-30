@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension View {
-    func panelsRefreshable(action: @escaping @Sendable () async -> Void) -> some View {
+    func regularStaffRefreshable(action: @escaping @Sendable () async -> Void) -> some View {
         refreshable(action: action).background(RingRefreshControl())
     }
 }
@@ -41,15 +41,15 @@ final class RefreshIndicatorInstaller: UIView {
                 guard installedControl !== control else { return }
                 installedControl = control
                 control.tintColor = .clear
-                ring.tintColor = UIColor(PanelsTheme.accent)
+                ring.tintColor = UIColor(RegularStaffTheme.accent)
                 ring.reduceMotion = reduceMotion
                 ring.translatesAutoresizingMaskIntoConstraints = false
                 control.addSubview(ring)
                 NSLayoutConstraint.activate([
                     ring.centerXAnchor.constraint(equalTo: control.centerXAnchor),
                     ring.centerYAnchor.constraint(equalTo: control.centerYAnchor),
-                    ring.widthAnchor.constraint(equalToConstant: PanelsTheme.Spinner.regular),
-                    ring.heightAnchor.constraint(equalToConstant: PanelsTheme.Spinner.regular)
+                    ring.widthAnchor.constraint(equalToConstant: RegularStaffTheme.Spinner.regular),
+                    ring.heightAnchor.constraint(equalToConstant: RegularStaffTheme.Spinner.regular)
                 ])
                 return
             }

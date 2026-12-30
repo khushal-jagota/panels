@@ -12,9 +12,9 @@
   import SettingsSectionList from "../settings/SettingsSectionList.svelte";
   import type { SettingsSection } from "../../lib/settings/address";
   import { stageSidebar, toggleStageSidebar, type StageDrawer } from "../../lib/stage/frame.svelte";
-  import { chooseInSidebar, phonePlace } from "../../lib/phone/travel.svelte";
+  import { chooseInSidebar, phonePlace } from "../../lib/pageMove/travel.svelte";
   import { registerEscapeCloser, registerShortcut } from "../../lib/keyboard/layer.svelte";
-  import { isMacPlatform, shortcutAttributes } from "../../lib/keyboard/shortcuts";
+  import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
 
   let { place, reviewCount, onReview, selectReview, settingsSection, settledCount, settled, drawer = $bindable(null) }: {
     place: string;
@@ -142,7 +142,7 @@
         onclick={() => toggle("settled")}><DestinationIcon name="settled" /></button>
       <button type="button" class="stage-place" aria-label="Usage" {...shortcutAttributes("usage")} aria-expanded={drawer === "usage"} data-stage-place="usage"
         onclick={() => toggle("usage")}><DestinationIcon name="usage" /></button>
-      <button type="button" class="stage-place" aria-label="Settings" {...(isMacPlatform() ? shortcutAttributes("settings") : { title: "Settings" })} aria-expanded={drawer === "settings"} data-stage-place="settings"
+      <button type="button" class="stage-place" aria-label="Settings" {...shortcutAttributes("settings")} aria-expanded={drawer === "settings"} data-stage-place="settings"
         onclick={settingsPressed}><DestinationIcon name="settings" /></button>
     </div>
   </div>
@@ -190,9 +190,12 @@
   .stage-review-count, .stage-review-count ~ .stage-review-icon { color:var(--review-pending); }
   .stage-review--together .stage-review-clear + .stage-review-space--mid + .stage-review-icon { margin-left:0; }
   .stage-card > .stage-review-words { transition:max-width var(--timing-move-duration) var(--timing-ease), margin var(--timing-move-duration) var(--timing-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-base), color var(--motion-fast) var(--motion-ease); }
-  .stage-review[aria-current="page"], .stage-review[aria-current="page"] .stage-review-words { color:var(--tone-strong); }
-  .stage-review[aria-current="page"] { --review-pending:var(--review-pending-open); }
-  .stage-review[aria-current="page"] .stage-review-clear ~ .stage-review-icon { color:var(--tone-secondary); }
+  .stage-review:is(:hover, :active, [data-key="down"], [aria-current="page"]) {
+    background-color:var(--place-tile-review);
+    & :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
+    & .stage-review-icon { color:var(--place-tile-review-glyph); }
+  }
+  .stage-review[aria-current="page"]:active { translate:0 calc(2 * var(--key-sink)); }
   .stage-places { flex:none; display:flex; align-items:center; gap:2px; padding:6px; }
   .stage-place { position:relative; flex:none; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
   .stage-place :global(svg) { width:18px; height:18px; }
@@ -201,7 +204,7 @@
   .stage-place[data-stage-place="usage"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
   .stage-place[data-stage-place="settings"]:is(:hover, [aria-expanded="true"]) { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
   /* Open: the place keeps its colour and stays pushed in. */
-  .stage-place[aria-expanded="true"] { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); }
+  .stage-review:is(:active, [data-key="down"], [aria-current="page"]), .stage-place[aria-expanded="true"] { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
   @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card > *, .stage-card > .stage-review-words { transition:none; } }
   @media (max-width: 265px) { .stage-review-count ~ .stage-review-icon { display:none; } }

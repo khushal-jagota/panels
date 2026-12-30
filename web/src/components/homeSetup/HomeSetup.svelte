@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visit } from "../../lib/pageMove/visit";
   /** The setup that a new home opens in. docs/home-setup.md says how a home knows that it is new. */
   import { onDestroy, onMount, untrack } from "svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -8,13 +9,17 @@
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
   import { setupJustFinished } from "../../lib/homeSetup/justFinished.svelte";
   import { mutateJson } from "../../lib/mutate";
+  import { readSkills, skillChoices, type SkillChoice } from "../../lib/personalSkills.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
   import HelloStep from "../office/HelloStep.svelte";
   import { helloLight } from "../office/helloLight.svelte";
+  import OfficeStep from "../office/OfficeStep.svelte";
   import Office from "../office/Office.svelte";
   import AgentDidNotInstall from "./AgentDidNotInstall.svelte";
   import AgentStatus from "./AgentStatus.svelte";
+  import BringAlong from "./BringAlong.svelte";
+  import RowSkeletons from "../connections/RowSkeletons.svelte";
   import ChooseAgents from "./ChooseAgents.svelte";
   import ChooseLook from "./ChooseLook.svelte";
   import ChooseModel from "./ChooseModel.svelte";
@@ -50,6 +55,10 @@
 
   let home = $state<"this-mac" | "server" | null>(null);
   onMount(async () => {
+    if (step === "bring") {
+      await scanSkills();
+      if (!choices.length) step = "task";
+    }
     const address = await bridge?.storedServerAddress?.();
     if (address) home = ["127.0.0.1", "localhost", "[::1]"].includes(new URL(address).hostname) ? "this-mac" : "server";
   });
@@ -61,8 +70,8 @@
 
   async function agentsChosen(): Promise<void> {
     if (joinedMachine) {
-      if (unfinishedStep) step = unfinishedStep;
-      onjoined();
+      if (unfinishedStep) { step = unfinishedStep; onjoined(); }
+      else await offerSkills();
       return;
     }
     // The app shows its question only right after a press, so this comes before the save.
@@ -89,12 +98,38 @@
     const { data } = await packages.refetch();
     const here = (id: string) => !!data?.packages.find(item => item.id === id)?.added_manager_id;
     if (failure && !ids.every(here)) throw failure.cause;
-    await goTo(ids.includes("coding") || here("coding") || hasCoding ? "github" : "task");
+    if (ids.includes("coding") || here("coding") || hasCoding) await goTo("github");
+    else await offerSkills();
+  }
+
+  // Keep the choices until the person leaves setup. Back must keep the version they read.
+  let choices = $state.raw<SkillChoice[]>([]);
+  let away = $state<string[]>([]);
+  let brought = $state(false);
+  const beforeSkills = $derived<HomeSetupStep>(joinedMachine ? "agents" : hasCoding ? "github" : "packages");
+
+  async function afterSkills() {
+    if (joinedMachine) onjoined();
+    else await goTo("task");
+  }
+  async function scanSkills() {
+    // A computer that cannot answer must not block setup. Settings can look again.
+    const scan = await readSkills(joinedMachine).catch(() => null);
+    if (scan) {
+      choices = skillChoices(scan);
+      away = scan.away;
+    }
+  }
+  async function offerSkills() {
+    if (!choices.length) await scanSkills();
+    if (!choices.length) await afterSkills();
+    else if (joinedMachine) step = "bring";
+    else await goTo("bring");
   }
   async function finish(task: string): Promise<void> {
     const setup = await mutateJson<HomeSetup>("/api/home-setup/finish", { method: "POST", body: task ? { first_task: task } : {} });
     setupJustFinished.here = true;
-    window.location.hash = "#/workspace/chief-of-staff";
+    visit("#/workspace/chief-of-staff");
     void client.invalidateQueries({ queryKey: queries.firstTask().queryKey });
     keep(setup);
   }
@@ -125,9 +160,17 @@
   {:else if step === "packages"}
     <ChoosePackages bind:chosen={packagePicks} onback={() => { step = "look"; }} ondone={packagesChosen} />
   {:else if step === "github"}
-    <ConnectGitHub onback={() => { step = "packages"; }} ondone={() => goTo("task")} />
+    <ConnectGitHub onback={() => { step = "packages"; }} ondone={offerSkills} />
+  {:else if step === "bring"}
+    {#if choices.length}
+      <BringAlong {choices} {away} bind:brought onback={() => { step = beforeSkills; }} ondone={afterSkills} />
+    {:else}
+      <OfficeStep name="bring" title="Looking for skills." wide>
+        <RowSkeletons rows={4} icon label="Looking for skills…" />
+      </OfficeStep>
+    {/if}
   {:else}
-    <GiveFirstTask {hasPackage} onback={() => { step = hasCoding ? "github" : "packages"; }} ondone={finish} />
+    <GiveFirstTask {hasPackage} onback={() => { step = choices.length ? "bring" : beforeSkills; }} ondone={finish} />
   {/if}
 </Office>
 <AgentDidNotInstall bind:this={why} onother={() => { step = "agents"; }} />

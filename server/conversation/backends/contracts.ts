@@ -150,7 +150,7 @@ export class BackendPermissionAsk {
   readonly detail: string | null;
   readonly reason: string | null;
   readonly options: readonly PermissionAskOption[];
-  /** Allow choices the agent offered that Panels does not show, because the agent did not say
+  /** Allow choices the agent offered that Regular Staff does not show, because the agent did not say
    * what the tool will touch. Only Dangerous mode can choose one. */
   readonly withheld_options: readonly PermissionAskOption[];
   constructor(values: {
@@ -613,6 +613,29 @@ export interface BackendChild {
   end_work?(): void;
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;
 }
+/** A machine only imports the transcript for this cursor, never a program's settings. */
+export type CopyToolOutput = (path: string) => Promise<string>;
+export interface SavedSessionFormat {
+  readonly folder: string;
+  readonly directories: readonly RegExp[];
+  /** A program can require its own session index to resolve an explicit path. */
+  readonly lookup_directories?: (filename: string) => string[];
+  readonly matches: (filename: string) => boolean;
+  readonly session_id: (entry: Record<string, unknown>) => unknown;
+  readonly relocate_output?: (line: string, copy: CopyToolOutput) => Promise<string>;
+  readonly portable_history: (line: string, first_copy: boolean) => string | null;
+}
+export interface PreparedSession {
+  readonly path: string;
+  lookup?<T>(resume: () => Promise<T>): Promise<T>;
+  /** A rejected start must leave the agent on the last working copy. */
+  commit?(): Promise<void>;
+  discard?(): Promise<void>;
+}
+export type PrepareSession = (
+  cursor: string,
+  format: SavedSessionFormat,
+) => Promise<PreparedSession | undefined>;
 export interface BackendChildFactory {
   /** The child can initialize its transport in a prepared Ticket home while Git runs. */
   readonly can_overlap_checkout?: boolean;
@@ -620,6 +643,7 @@ export interface BackendChildFactory {
     resolved_start: ResolvedConversationStart;
     event_sink: BackendEventSink;
     message_files: ConversationMessageFiles;
+    prepare_session?: PrepareSession;
   }): BackendChild;
 }
 export type RetainedRunSelection = 'open' | { readonly conversation_id: string };

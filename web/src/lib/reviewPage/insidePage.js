@@ -5,21 +5,7 @@
   const BUTTONS = Object.keys(LABELS);
   /** A page can draw its buttons after its first facts. */
   const CHECK_MS = 600;
-  const { apply } = Reflect;
-  const keyOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "key").get;
   const send = (message) => parent.postMessage(message, "*");
-
-  // The page has no other way to press a key of Review, as in insideFrame.js.
-  const keys = new MessageChannel();
-  const sayKey = keys.port1.postMessage.bind(keys.port1);
-  parent.postMessage({ panels: "keys" }, "*", [keys.port2]);
-  addEventListener("keydown", (event) => {
-    if (!event.isTrusted || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.composedPath()[0].matches?.("input,textarea,select,[contenteditable]")) return;
-    const key = apply(keyOf, event, []).toLowerCase();
-    if (key === "n" && !event.shiftKey) sayKey("reviewNew");
-    if (key === "s" && event.shiftKey) sayKey("reviewSkipped");
-  }, true);
 
   const named = (name) => document.querySelectorAll(`[data-panels="${name}"]`);
   const text = (name, value) => { for (const one of document.querySelectorAll(`[data-panels-text="${name}"]`)) one.textContent = value; };
@@ -28,7 +14,7 @@
     clearTimeout(checking);
     checking = setTimeout(() => grown || send({ panels: "missing", names: BUTTONS.filter((name) => ![...named(name)].some((one) => stands(name, one))) }), CHECK_MS);
   }
-  /** What Panels says about the size of each chart. The page can draw its places again at any time. */
+  /** What Regular Staff says about the size of each chart. The page can draw its places again at any time. */
   const sizes = new Map();
   const places = () => [...document.querySelectorAll('[data-panels="chart"],[data-panels="figure"]')];
   function keep(place) {
@@ -40,10 +26,11 @@
     const [name, value] = figure ? ["width", `${size.width}px`] : ["min-height", `${size.height}px`];
     if (place.style.getPropertyValue(name) !== value) place.style.setProperty(name, value, "important");
   }
+  let faces = new Map();
   addEventListener("message", ({ source, data }) => {
     if (source !== parent) return;
     if (data?.panels === "theme") ask();
-    if (data?.panels === "message") grow(data.height, data.above);
+    if (data?.panels === "message") grow(data);
     if (data?.panels === "chart") {
       sizes.set(data.id, data);
       ask();
@@ -51,7 +38,10 @@
       check();
     }
     if (data?.panels !== "facts") return;
-    const { facts } = data;
+    // Only changed pictures cross the frame. The page always gets the full staff list.
+    const staff = data.facts.staff.map(one => ({ ...one, face: one.face ?? faces.get(one.id) ?? "" }));
+    const facts = { ...data.facts, staff };
+    faces = new Map(facts.staff.map(({ id, face }) => [id, face]));
     for (const name of ["new", "skipped", "total", "working"]) text(name, facts[name]);
     for (const one of named("review-new")) one.disabled = !facts.new;
     for (const one of named("review-skipped")) one.disabled = !facts.skipped;
@@ -78,23 +68,19 @@
     return height;
   }
 
-  /** The place of the message box before it grew for a longer text. */
-  let line = 0;
-  let grown = false;
   let originalMargin;
-  function grow(height, above) {
+  let grown = false;
+  function grow({ height, above, grown: expanded }) {
+    grown = expanded;
     const [box] = named("message");
     if (!box) return;
-    // Reserve room outside the painted box so only the draft grows its background.
+    // The recipient sits above the composer.
     if (above || originalMargin !== undefined) {
       originalMargin ??= box.style.marginTop;
       box.style.marginTop = originalMargin;
       if (above) box.style.marginTop = `${parseFloat(getComputedStyle(box).marginTop) + above}px`;
     }
-    const more = height > line + 1;
-    if (more) box.style.setProperty("min-height", `${height}px`, "important");
-    else if (grown) box.style.removeProperty("min-height");
-    grown = more;
+    box.style.setProperty("--message-height", `${height}px`);
     ask();
   }
   let asked = false;
@@ -108,9 +94,7 @@
       let message = null;
       if (box) {
         const { left, top, width, height } = box.getBoundingClientRect();
-        const { color, fontFamily, fontSize } = getComputedStyle(box);
-        if (!grown) line = height;
-        message = { line, left, top, width, height, color, fontFamily, fontSize };
+        message = { left, top, width, height };
       }
       const all = places();
       // One place moves the next, so all of them get their size before the first is read.
@@ -125,8 +109,8 @@
       const layout = { panels: "layout", window: innerHeight, height: needed(), message, charts, fonts: document.fonts.size };
       const now = JSON.stringify(layout);
       if (now === last) return;
+      send({ ...layout, first: !last });
       last = now;
-      send(layout);
     });
   }
   addEventListener("DOMContentLoaded", () => {

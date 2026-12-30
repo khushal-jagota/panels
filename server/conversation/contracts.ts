@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
-import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
+import { built_in_driver_of, KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import type { DriverRegistry } from '../drivers/core/registry.ts';
 import type { MessageContent } from './message_content.ts';
@@ -160,6 +160,7 @@ export class ResolvedConversationStart {
   readonly backend_key: BackendInstanceId;
   /** Absent: the first account of the program, never the default one. */
   readonly account_id?: string;
+  readonly previous_account_id?: string;
   readonly model: string;
   readonly reasoning_effort: string | null;
   readonly role_materials: ConversationRoleMaterials | null;
@@ -173,10 +174,13 @@ export class ResolvedConversationStart {
   readonly asks_first?: true;
   /** The mode that the User chose. Only the driver knows it. */
   readonly mode?: string;
+  /** Original shared skills shadowed by a personal copy on this machine. */
+  readonly shared_skill_originals?: readonly string[];
   constructor(values: {
     conversation_id: string;
     backend_key: BackendInstanceId;
     account_id?: string;
+    previous_account_id?: string;
     model: string;
     reasoning_effort: string | null;
     role_materials: ConversationRoleMaterials | null;
@@ -186,10 +190,13 @@ export class ResolvedConversationStart {
     dangerous_mode?: boolean;
     asks_first?: boolean;
     mode?: string;
+    shared_skill_originals?: readonly string[];
   }) {
     this.conversation_id = values.conversation_id;
     this.backend_key = values.backend_key;
     if (values.account_id !== undefined) this.account_id = values.account_id;
+    if (values.previous_account_id !== undefined)
+      this.previous_account_id = values.previous_account_id;
     this.model = values.model;
     this.reasoning_effort = values.reasoning_effort;
     this.role_materials = values.role_materials;
@@ -202,6 +209,8 @@ export class ResolvedConversationStart {
     this.dangerous_mode = values.dangerous_mode ?? false;
     if (values.asks_first) this.asks_first = true;
     if (values.mode !== undefined) this.mode = values.mode;
+    if (values.shared_skill_originals?.length)
+      this.shared_skill_originals = values.shared_skill_originals;
   }
 }
 export class DeploymentRecoveryReference {
@@ -326,6 +335,18 @@ export function require_conversation_backend_key(value: unknown): BackendInstanc
     backend_keys: [...KNOWN_BACKEND_INSTANCE_IDS],
   });
 }
+export function non_worker_refusal(key: string): string | null {
+  const client = built_in_driver_of(key)?.client;
+  return client?.worker_only
+    ? `${client.label} can only run Workers. Choose another program.`
+    : null;
+}
+
+export function require_non_worker_backend(key: string): void {
+  const reason = non_worker_refusal(key);
+  if (reason) throw new PlannerError('validation', reason);
+}
+
 export class ConversationAlreadyStarted extends Error {}
 export type ConversationMessageContent =
   MessageContent | ((conversation_id: string) => Promise<MessageContent>);
@@ -404,7 +425,7 @@ export interface RecordMessageToAgentOptions {
   recipient: Principal;
   sender_message_id?: string | null;
   sent_at_unix_milliseconds?: number | null;
-  /** Why Panels could not deliver it, or null when it was delivered or queued. */
+  /** Why Regular Staff could not deliver it, or null when it was delivered or queued. */
   delivery_failure: string | null;
 }
 

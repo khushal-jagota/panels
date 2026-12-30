@@ -2,18 +2,18 @@ import SwiftUI
 import UIKit
 
 /// Mirrors assets/tokens.css. Typography uses Dynamic Type. Only the sidebar frame bounces.
-extension PanelsTheme {
+extension RegularStaffTheme {
     static let surface = Color(dark: 0x151515, light: Paper.page)
     /// Focus mirrors the conversation tokens without changing Full's surfaces.
     enum Focus {
         static let bubbleOwn = Color(dark: 0x3b3b3b, light: 0xe6e1d7) // --cv-bubble-own
         static let bubbleOwnInk = Color(dark: 0xf2f2f2, light: 0x1b1812) // --cv-bubble-own-ink
         /// Code in the User's bubble.
-        static let ownCodeSurface = PanelsTheme.lift.opacity(0.10)
+        static let ownCodeSurface = RegularStaffTheme.lift.opacity(0.10)
         static let bubble = Color(dark: 0x242424, light: Paper.card) // --cv-bubble
         static let codeSurface = Color(dark: 0x1a1a1a, light: Paper.well) // --cv-code-surface
-        static let shadowNear = Color(dark: .clear, light: PanelsTheme.lift.opacity(0.10))
-        static let shadowFar = Color(dark: .clear, light: PanelsTheme.lift.opacity(0.08))
+        static let shadowNear = Color(dark: .clear, light: RegularStaffTheme.lift.opacity(0.10))
+        static let shadowFar = Color(dark: .clear, light: RegularStaffTheme.lift.opacity(0.08))
         static let failureOutline = Item.failure
         static let radius: CGFloat = 18
         static let spinnerTrack = Item.ringTrack
@@ -58,7 +58,7 @@ extension PanelsTheme {
     static let chosenAnswerEdge = Color(dark: accent.opacity(0.48), light: Item.accent.opacity(0.70)) // --cv-ask-selected-edge
     static let success = Color(dark: 0x7fa564, light: 0x49772e)
     static let error = Color(dark: 0xd85d5d, light: 0xac423a)
-    static let border = PanelsTheme.lift.opacity(0.10)
+    static let border = RegularStaffTheme.lift.opacity(0.10)
     /// The conversation items' values, from assets/tokens.css (the conversation pane's scope).
     /// Used only inside the conversation thread.
     enum Item {
@@ -144,16 +144,16 @@ extension PanelsTheme {
     }
 }
 
-struct PanelsScreen: ViewModifier {
+struct RegularStaffScreen: ViewModifier {
     @Environment(PageFrame.self) private var frame: PageFrame?
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden)
             .textCase(nil)
-            .background(frame?.beside == true ? PanelsTheme.Web.surface : PanelsTheme.surface)
-            .foregroundStyle(PanelsTheme.text)
+            .background(frame?.beside == true ? RegularStaffTheme.Web.surface : RegularStaffTheme.surface)
+            .foregroundStyle(RegularStaffTheme.text)
     }
 }
-extension View { func panelsScreen() -> some View { modifier(PanelsScreen()) } }
+extension View { func regularStaffScreen() -> some View { modifier(RegularStaffScreen()) } }
 
 /// A sheet of full height. In light, Apple's cold gray there is paper instead. Dark stays Apple's.
 struct PaperSheet: ViewModifier {
@@ -162,7 +162,7 @@ struct PaperSheet: ViewModifier {
     func body(content: Content) -> some View {
         let isPaper = isOn && scheme == .light
         content.scrollContentBackground(isPaper ? .hidden : .automatic)
-            .background(isPaper ? PanelsTheme.surface : .clear)
+            .background(isPaper ? RegularStaffTheme.surface : .clear)
     }
 }
 
@@ -170,27 +170,27 @@ struct PaperSheet: ViewModifier {
 private struct QuietOnPaper: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
-        if scheme == .light { content.foregroundStyle(PanelsTheme.quietLabel) } else { content }
+        if scheme == .light { content.foregroundStyle(RegularStaffTheme.quietLabel) } else { content }
     }
 }
 extension View { func quietOnPaper() -> some View { modifier(QuietOnPaper()) } }
 
-struct PanelsSectionTitle: View {
+struct RegularStaffSectionTitle: View {
     let title: String
     nonisolated init(_ title: String) { self.title = title }
     var body: some View { Text(title).quietOnPaper() }
 }
-extension Section where Parent == PanelsSectionTitle, Content: View, Footer == EmptyView {
+extension Section where Parent == RegularStaffSectionTitle, Content: View, Footer == EmptyView {
     init(quiet title: String, @ViewBuilder content: () -> Content) {
-        self.init(content: content, header: { PanelsSectionTitle(title) })
+        self.init(content: content, header: { RegularStaffSectionTitle(title) })
     }
 }
 extension Text {
-    static func panelsPrompt(_ words: String) -> Text { Text(words).foregroundStyle(PanelsTheme.placeholder) }
+    static func regularStaffPrompt(_ words: String) -> Text { Text(words).foregroundStyle(RegularStaffTheme.placeholder) }
 }
 
 /// Preserve the approved default size while following the user's text size.
-private struct PanelsScaledFont: ViewModifier {
+private struct RegularStaffScaledFont: ViewModifier {
     @ScaledMetric private var size: CGFloat
     let weight: Font.Weight
 
@@ -205,16 +205,16 @@ private struct PanelsScaledFont: ViewModifier {
 }
 
 extension View {
-    func panelsScaledFont(size: CGFloat, relativeTo style: Font.TextStyle = .body, weight: Font.Weight = .regular) -> some View {
-        modifier(PanelsScaledFont(size: size, relativeTo: style, weight: weight))
+    func regularStaffScaledFont(size: CGFloat, relativeTo style: Font.TextStyle = .body, weight: Font.Weight = .regular) -> some View {
+        modifier(RegularStaffScaledFont(size: size, relativeTo: style, weight: weight))
     }
 
 }
 
 /// Set fonts on the owning navigation item, so pushing or popping another page
 /// restores that page's own typography. Native title size, position and collapse stay native.
-private struct PanelsNavigationTypography: UIViewControllerRepresentable {
-    let role: PanelsTheme.TypeScale.NavigationTitleRole
+private struct RegularStaffNavigationTypography: UIViewControllerRepresentable {
+    let role: RegularStaffTheme.TypeScale.NavigationTitleRole
     let title: String
 
     func makeUIViewController(context: Context) -> Controller { Controller(role: role, title: title) }
@@ -225,10 +225,10 @@ private struct PanelsNavigationTypography: UIViewControllerRepresentable {
     }
 
     final class Controller: UIViewController {
-        var role: PanelsTheme.TypeScale.NavigationTitleRole
+        var role: RegularStaffTheme.TypeScale.NavigationTitleRole
         var titleText: String
         private var titleSelectionVisible = false
-        init(role: PanelsTheme.TypeScale.NavigationTitleRole, title: String) {
+        init(role: RegularStaffTheme.TypeScale.NavigationTitleRole, title: String) {
             self.role = role
             self.titleText = title
             super.init(nibName: nil, bundle: nil)
@@ -247,17 +247,17 @@ private struct PanelsNavigationTypography: UIViewControllerRepresentable {
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
             titleSelectionVisible = false
-            if let bar = navigationController?.navigationBar { PanelsSelectableText.removeTitleSelections(from: bar) }
+            if let bar = navigationController?.navigationBar { RegularStaffSelectableText.removeTitleSelections(from: bar) }
         }
         override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); installTitleCopy() }
         override func didMove(toParent parent: UIViewController?) { super.didMove(toParent: parent); applyFonts() }
 
         private func installTitleCopy() {
             guard titleSelectionVisible, let bar = navigationController?.navigationBar else { return }
-            PanelsSelectableText.refreshTitleSelections(in: bar)
+            RegularStaffSelectableText.refreshTitleSelections(in: bar)
             func visit(_ view: UIView) {
                 if let label = view as? UILabel, label.text == titleText, !titleText.isEmpty {
-                    PanelsSelectableText.install(on: label, in: bar)
+                    RegularStaffSelectableText.install(on: label, in: bar)
                 }
                 view.subviews.forEach(visit)
             }
@@ -289,21 +289,21 @@ private struct PanelsNavigationTypography: UIViewControllerRepresentable {
 }
 
 extension View {
-    func panelsNavigationTitle(_ title: String, role: PanelsTheme.TypeScale.NavigationTitleRole = .page) -> some View {
-        navigationTitle(title).background(PanelsNavigationTypography(role: role, title: title))
+    func regularStaffNavigationTitle(_ title: String, role: RegularStaffTheme.TypeScale.NavigationTitleRole = .page) -> some View {
+        navigationTitle(title).background(RegularStaffNavigationTypography(role: role, title: title))
     }
 }
 
 // Page kit matches assets/tokens.css and charts/lib/{motion-tokens,chart-motion}.
-extension PanelsTheme {
+extension RegularStaffTheme {
     enum PageKit {
         static let attention = Color(dark: 0xd4ab6c, light: 0x945e03)
         static let faint = Color(dark: 0xa6a6a6, light: Paper.tertiary)
         static let recessed = Color(dark: 0x0d0d0d, light: Paper.well)
         static let surface = Web.surface2
         static let raised = Color(dark: 0x252525, light: Paper.well)
-        static let border = Color(dark: PanelsTheme.lift.opacity(0.055), light: PanelsTheme.cardEdge)
-        static let grid = Color(dark: PanelsTheme.lift.opacity(0.047), light: PanelsTheme.lift.opacity(0.09)) // --chart-grid
+        static let border = Color(dark: RegularStaffTheme.lift.opacity(0.055), light: RegularStaffTheme.cardEdge)
+        static let grid = Color(dark: RegularStaffTheme.lift.opacity(0.047), light: RegularStaffTheme.lift.opacity(0.09)) // --chart-grid
         static let reference = Color(dark: 0x777777, light: 0x8a7e6f)
         static let choiceShadow = Color(dark: .black.opacity(0.2), light: .black.opacity(0.12)) // --popover-choice-shadow
         static let range = Color(dark: 0x232323, light: Paper.control)
@@ -325,7 +325,7 @@ extension PanelsTheme {
             return palette[slot]
         }
         static func chartTone(_ name: String) -> Color {
-            switch name { case "good": chartGood; case "bad": chartBad; case "attention": chartAttention; case "info": chartPrimary; default: PanelsTheme.muted }
+            switch name { case "good": chartGood; case "bad": chartBad; case "attention": chartAttention; case "info": chartPrimary; default: RegularStaffTheme.muted }
         }
         static let reading: CGFloat = 40
         static let compactReading: CGFloat = 32
@@ -337,12 +337,12 @@ extension PanelsTheme {
         static let checkedHold = 0.72
         static let tickDelay = 0.05
         static func tone(_ name: String) -> Color {
-            switch name { case "good": PanelsTheme.success; case "bad": PanelsTheme.error; case "attention": attention; case "info": PanelsTheme.accent; default: PanelsTheme.muted }
+            switch name { case "good": RegularStaffTheme.success; case "bad": RegularStaffTheme.error; case "attention": attention; case "info": RegularStaffTheme.accent; default: RegularStaffTheme.muted }
         }
     }
 }
 
-extension PanelsTheme.Web {
+extension RegularStaffTheme.Web {
     static let reviewerPressed = Color(hex: 0x1f46e0)
     static let raised = Color(dark: 0x242424, light: Paper.page)
     static let recessed = Color(dark: 0x0e0e0e, light: Paper.control)
@@ -359,15 +359,15 @@ extension PanelsTheme.Web {
     static let hover = Color(dark: 0x272727, light: Paper.hover)
     static let faint = Color(dark: 0x626262, light: Paper.faint)
     static let sidebarShade = Color(dark: .black.opacity(0.55), light: Color(hex: 0x221e18).opacity(0.24)) // --scrim
-    static let sidebarShadow = Color(dark: .black.opacity(0.65), light: PanelsTheme.lift.opacity(0.10))
+    static let sidebarShadow = Color(dark: .black.opacity(0.65), light: RegularStaffTheme.lift.opacity(0.10))
     static let railRow = Color(dark: 0x949494, light: 0x655f52) // --rail-tone-rest
-    static let code = Color(dark: PanelsTheme.lift.opacity(0.03), light: Color(hex: Paper.well))
+    static let code = Color(dark: RegularStaffTheme.lift.opacity(0.03), light: Color(hex: Paper.well))
     /// The page card wash for proposals and questions.
-    static let cardFill = Color(dark: PanelsTheme.lift.opacity(0.045), light: Color(hex: Paper.card))
+    static let cardFill = Color(dark: RegularStaffTheme.lift.opacity(0.045), light: Color(hex: Paper.card))
     /// The summary screen's second line.
     static let heroMuted = Color(dark: 0x8a8a93, light: Paper.tertiary)
-    static let success = PanelsTheme.success
-    static let attention = PanelsTheme.PageKit.attention
+    static let success = RegularStaffTheme.success
+    static let attention = RegularStaffTheme.PageKit.attention
     static let pageTitleSize: CGFloat = 26
     static let bodySize: CGFloat = 14
     static let rowSize: CGFloat = 13.5
@@ -383,7 +383,7 @@ extension PanelsTheme.Web {
     }
 }
 
-extension PanelsTheme.Web {
+extension RegularStaffTheme.Web {
     /// The felt room's colours, as `--sidebar-card-*` in `assets/tokens.css`. A scene carries its
     /// own light, so they are the same in both themes.
     enum SidebarCards {

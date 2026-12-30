@@ -1,10 +1,13 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test as base, expect, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
 import { HOME_MACHINE_ID } from '../../../server/execution_identity.ts';
 import { seed_machine_lease } from '../../../server/machines/fixture.ts';
 import { withDatabase } from './agents.ts';
 import {
+  REPO_ROOT,
   WAIT_MS,
   serverLogTail,
   startServer,
@@ -26,11 +29,20 @@ interface Fixtures {
   newContext: (options?: BrowserContextOptions) => Promise<BrowserContext>;
 }
 
-export const test = base.extend<Fixtures>({
-  serverFactory: async ({}, use, testInfo) => {
+export const test = base.extend<Fixtures, { compileCache: string }>({
+  compileCache: [async ({}, use) => {
+    const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+    const directory = mkdtempSync(join(tmpdir(), `browser-${revision}-${process.version}-`));
+    try {
+      await use(directory);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, { scope: 'worker' }],
+  serverFactory: async ({ compileCache }, use, testInfo) => {
     const handles: ServerHandle[] = [];
     await use(async (options) => {
-      const handle = await startServer(options);
+      const handle = await startServer(options, compileCache);
       handles.push(handle);
       if (options?.host !== 'test_host')
         withDatabase(handle, (db) => db.write((tx) => seed_machine_lease(tx, HOME_MACHINE_ID, 0)));
@@ -130,7 +142,7 @@ export async function openStatusGroup(page: Page, key: string): Promise<void> {
 }
 
 export async function captureSuccess(page: Page, name: string): Promise<void> {
-  const output = process.env.PANELS_UI_PROOF_DIR;
+  const output = process.env.REGULAR_STAFF_UI_PROOF_DIR;
   if (!output) return;
   mkdirSync(output, { recursive: true });
   await page.screenshot({ path: join(output, name.split('/').pop()!), fullPage: true, animations: 'disabled' });

@@ -1,3 +1,4 @@
+import { clean_message_files, messages_app, serve_messages } from '../../imessage/machine.ts';
 import { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
 import { MachineFailures } from '../transport/failures.ts';
 /** One independent Mac invocation. It keeps spool custody until every producer actually joins. */
@@ -39,6 +40,8 @@ import {
   mac_agent_process_platform,
 } from '../platform.ts';
 import { FilesService } from '../files.ts';
+import { string_too_long, skill_storage_message } from '../../../skills/size.ts';
+import { SkillTransfer } from '../skills/transfer.ts';
 import { MachineSkillsPublisher } from '../skills/index.ts';
 import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
@@ -125,6 +128,7 @@ export class MachineHostService {
   readonly github_door: GitHubAtMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
+  readonly messages = messages_app();
   readonly mac_sources: MacHelper | null;
   readonly lease: MachineLeaseLoop;
   private readonly stay_awake: StayAwake;
@@ -218,11 +222,36 @@ export class MachineHostService {
       ask: (backend_key, signal) => this.client.agent_sign_in(backend_key, signal),
     });
     const adapters = bindings.adapters(this);
+    const skill_transfer = new SkillTransfer(
+      configuration.paths.root,
+      (key, offset) => this.client.skill_part(key, offset, this.controller.signal),
+      async (copies) => {
+        const drivers = [
+          ...adapters.drivers,
+          ...adapters
+            .added_accounts()
+            .map(({ program, account_id }) => adapters.account(program, account_id)),
+        ];
+        const homes = drivers.flatMap(({ host, manifest }) =>
+          host.home && manifest.home
+            ? [
+                {
+                  path: host.home,
+                  skills_directory: manifest.home.skills.directory,
+                  skill_form: manifest.home.skills.form,
+                },
+              ]
+            : [],
+        );
+        await this.skills.update_personal(configuration.paths.root, homes, copies);
+      },
+    );
     this.github = new GitHubMachine({
       environment: adapters.environment,
       executable_path: (name) => adapters.executable_path(name),
       one_shot_children: this.one_shot_children,
     });
+    const is_cloud_computer = existsSync(stay_awake_command_path(configuration.paths.root));
     this.github_access = new MachineGitHubAccess({
       folder: join(configuration.paths.run, 'github'),
       home: expand_executor_path('~', adapters.environment),
@@ -231,6 +260,9 @@ export class MachineHostService {
         this.catalog.github_used();
         return this.github_door.send(request, body, reply, signal);
       },
+      ...(is_cloud_computer && {
+        commit_author: () => this.client.commit_author(this.controller.signal),
+      }),
     });
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
     let warming: { url: string; done: Promise<void> } | undefined;
@@ -331,6 +363,7 @@ export class MachineHostService {
           }),
         files: this.files,
         skills: this.skills,
+        skill_transfer,
         message_files: new ConversationMessageFiles(configuration.paths.message_files_anchor),
         on_failure,
       },
@@ -364,7 +397,44 @@ export class MachineHostService {
       journal,
       catalog: this.catalog,
       previews: this.previews,
-      mac_sources: this.mac_sources ?? undefined,
+      discover_skills: async (request) => {
+        const result =
+          request.operation === 'issues'
+            ? { error: [...skill_transfer.issues, ...this.skills.issues].join(' ') }
+            : await this.files.discover_skills(
+                expand_executor_path('~', adapters.environment),
+                request,
+              );
+        if (!request.transfer_id) return result;
+        try {
+          await this.client.send_skills(
+            request.transfer_id,
+            Buffer.from(JSON.stringify(result)),
+            this.controller.signal,
+          );
+        } catch (error) {
+          if (string_too_long(error)) return { error: skill_storage_message };
+          throw error;
+        }
+        return {};
+      },
+      mac_sources: {
+        answer: async (request) => {
+          if (request.messages) {
+            if (!this.messages || !request.channel)
+              return { error: 'Update Regular Staff on the Mac.' };
+            serve_messages(
+              await this.client.channel(request.channel),
+              this.messages,
+              this.one_shot_children,
+            );
+            return { error: null };
+          }
+          return (
+            this.mac_sources?.answer(request) ?? { error: 'Memory is unavailable on this Mac.' }
+          );
+        },
+      },
       incarnation: identity.executor_incarnation,
       on_failure,
     });
@@ -472,7 +542,6 @@ export class MachineHostService {
       saved_folders: configuration.paths.server_folders,
       child_processes: this.child_processes,
     });
-    const is_cloud_computer = existsSync(stay_awake_command_path(configuration.paths.root));
     this.stay_awake = new StayAwake({
       root: configuration.paths.root,
       child_processes: this.child_processes,
@@ -505,6 +574,7 @@ export class MachineHostService {
         chats: () => adapters.private_chats(),
         client: this.client,
         children: () => this.runner.native_children.retained_children(),
+        forget_answers: (conversation_id) => outbox.forget_answers({ conversation_id }),
         warn: console.warn,
       }),
       // The home machine runs this too, because only its machine code can sign out.
@@ -520,6 +590,8 @@ export class MachineHostService {
       updates: this.updates,
       server_move: this.server_move,
       use_home_sign_ins: (in_use) => this.agent_sign_ins.use(in_use),
+      skill_transfer,
+      skill_issues: () => !!(skill_transfer.issues.length || this.skills.issues.length),
       after_lease: (connections_copy) => {
         this.follow_file_sync();
         this.connections.leased(connections_copy);
@@ -528,6 +600,7 @@ export class MachineHostService {
       replaced: () => this.request_exit(1),
       staff_command: bindings.staff_command,
       mac_sources: this.mac_sources !== null,
+      messages: this.messages !== null,
       holds_old_server:
         configuration.paths.server_folders !== null ||
         usual_server_roots(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()).some(
@@ -716,6 +789,7 @@ export class MachineHostService {
         this.follow_file_sync();
         this.server_move.start();
         this.cleanup_loop.start();
+        if (this.messages) void clean_message_files(this.messages, this.one_shot_children);
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();

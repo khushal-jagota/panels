@@ -1,11 +1,14 @@
 <script lang="ts">
+  import MessagesSetup from "./MessagesSetup.svelte";
+  import { IMESSAGE, PERSONAL_WHATSAPP, message_service } from "../../../../server/shared/message_replies";
+  import { renderSVG } from "uqr";
   import { onDestroy, tick } from "svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import type { ConnectStarted, ConnectWay, ServiceSetup, SetupField, SetupStep } from "../../../../server/shared/connections";
   import { attemptProblem, CONNECT_EVENT, connectWithKey, readAttempt, readSetup, startSignIn, type ConnectRequest } from "../../lib/connections/connect";
   import { move, release } from "../../lib/motion/engine";
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
-  import { closesWithBack } from "../../lib/phone/travel.svelte";
+  import { closesWithBack } from "../../lib/pageMove/travel.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { connectionProblem } from "../../lib/connections/problem";
   import Button from "../Button.svelte";
@@ -16,6 +19,7 @@
   /* The one sheet that connects a service, or signs one account in again. It opens on CONNECT_EVENT. */
   const POLL_MS = 1500;
   const DOES: Record<string, string> = {
+    whatsapp_personal: "Link your own account to read chats and send messages.",
     gmail: "Read, write and send email", googlecontacts: "Read and change contacts", googlecalendar: "Read and add events", googledrive: "Read and save files", notion: "Read and edit pages",
     slack: "Read and send messages", github: "Read and change your code", posthog: "Read product numbers", resend: "Send email", stripe: "Read payments and customers",
   };
@@ -52,8 +56,11 @@
   const other = $derived(phase === "done" && request?.account && connectedAccount && connectedAccount !== request.account.account_id ? connectedAccount : null);
   const accounts = createQuery(() => ({ ...queries.connections(), enabled: other !== null }));
   const title = $derived(other ? "A different account is connected" : phase === "done" ? (again ? `${name} works again` : `${name} is connected`)
+    : request?.service === IMESSAGE && (connectedAccount || again) ? "iMessage"
     : again ? `Sign in to ${name} again` : request?.service === null ? "Something else" : `Connect ${name}`);
   const line = $derived(other ? `${accounts.data?.accounts.find(item => item.account_id === other)?.name ?? "Another account"} is connected now. ${request?.account?.name ?? "The first one"} still needs a sign-in.`
+    : request?.service === IMESSAGE ? "Choose what agents can do on your Mac."
+    : phase === "done" && message_service(request?.service ?? "") ? "Ask an agent to read a chat or write a reply. Your permissions in Connections control when agents ask before sending."
     : phase === "done" ? "All your agents can use it." : again ? request?.account?.name ?? ""
     : request?.service === null ? "Paste its MCP address" : DOES[request?.service ?? ""] ?? "For all your agents");
   const keyWay = $derived(added ? { auth_type: "api_key" as const, fields: [{ key: "apiKey", label: "Key", input_type: "password", required: true, secret: true, placeholder: null, description: null }] }
@@ -89,6 +96,7 @@
     const { service, account } = request!;
     unread = false;
     error = null;
+    if (service === IMESSAGE) { phase = "form"; return; }
     if (service === null || service.startsWith("mcp:")) {
       ways = [service === null ? "address" : "sign_in", "key"];
       way = account && account.auth_type !== "oauth2" ? "key" : ways[0]!;
@@ -100,11 +108,11 @@
       const [catalog, found] = await Promise.all([queryClient.ensureQueryData(queries.connectionCatalog()), readSetup(service)]);
       if (mine !== turn) return;
       const listed: Way[] = (catalog.byId.get(service)?.ways ?? []).filter(item => item !== "key" || !request?.withoutKey);
-      // An account keeps the setup that it started with. Panels also uses a saved one for the next account, except at Google.
+      // An account keeps the setup that it started with. Regular Staff also uses a saved one for the next account, except at Google.
       if (account?.auth_type === "oauth2" || (found.saved_setups.length && listed.includes("service_setup"))) listed.unshift("sign_in");
       const byKey = account && !request?.withoutKey && !["oauth2", "short_code"].includes(account.auth_type);
       const first = byKey ? "key" : listed[0] ?? "key";
-      if (first === "github") { setup = found; ways = [...new Set(listed)]; way = first; void showCode(); return; }
+      if (first === "github" || service === PERSONAL_WHATSAPP) { setup = found; ways = [...new Set(listed)]; way = first; void showCode(); return; }
       void change(() => {
         setup = found;
         ways = [...new Set(listed)];
@@ -256,10 +264,16 @@
       {#if phase === "done"}
         {#if connectedAccount && request.connected}{@render request.connected(connectedAccount)}{/if}
         <Button variant="primary" class="wide" onclick={close}>Done</Button>
+      {:else if request.service === IMESSAGE}
+        {#key request}<MessagesSetup account={request.account} {close} connected={id => { connectedAccount = id; }} />{/key}
       {:else if phase === "reading"}
         <RowSkeletons rows={1} label="Loading…" />
       {:else if unread}
         <Button class="wide" onclick={() => void read()}>Try again</Button>
+      {:else if phase === "waiting" && userCode && request.service === PERSONAL_WHATSAPP}
+        <img class="qr" alt="Scan this code in WhatsApp" src={"data:image/svg+xml," + encodeURIComponent(renderSVG(userCode, { border: 4 }))} />
+        <p class="code-line">On your phone, open WhatsApp → Linked devices → Link a device. Scan this code.</p>
+        <p class="privacy">This links the whole account. Agents with access can read chat history and groups. WhatsApp can restrict accounts that use unofficial apps.</p>
       {:else if phase === "waiting" && userCode}
         <p class="code-line">Type this code on GitHub</p>
         <CopyLine text={userCode} label="Code" large />
@@ -270,6 +284,7 @@
       {:else if way === "google"}
         {#if setup && setup.saved_setups.length > 0 && !newGoogle}
           <div class="form">
+            {#each steps.filter(item => item.for_saved_setup) as api}{@render setupStep(api)}{/each}
             {#each setup.saved_setups as saved (saved.account_id)}{@render signInKey(saved.name ? `Sign in as ${saved.name}` : "Sign in with Google", { setup_of: saved.account_id })}{/each}
             <Button class="wide" onclick={() => void change(() => { newGoogle = true; error = null; })}>Use another Google account</Button>
           </div>
@@ -284,7 +299,7 @@
             {:else}<Button variant="primary" disabled={phase === "busy" || !ready(setup?.client_fields ?? [])} onclick={() => void signIn({ client: filled(setup?.client_fields ?? []) })}>{phase === "busy" ? "Opening…" : error ? "Try again" : "Sign in with Google"}</Button>{/if}
           </div>
         {/if}
-      {:else if way === "github"}
+      {:else if way === "github" || request.service === PERSONAL_WHATSAPP}
         <Button variant="primary" class="wide" onclick={() => void showCode()}>{error ? "Try again" : "Get a code"}</Button>
       {:else if way === "service_setup"}
         <div class="form">
@@ -317,6 +332,8 @@
 </dialog>
 
 <style>
+  .qr { display:block; width:min(100%, 248px); aspect-ratio:1; margin:0 auto var(--space-3); border-radius:var(--radius-lg); background:white; }
+  .privacy { text-align:center; font-size:var(--type-small); line-height:1.45; color:var(--tone-secondary); margin:0; }
   .connect-sheet { width:420px; max-width:calc(100% - 2 * var(--space-4)); max-height:calc(100% - 2 * var(--space-4)); margin:auto; padding:0; overflow-x:clip; overflow-y:auto; border:0; border-radius:16px; background:var(--surface-rail); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
   .connect-sheet:focus { outline:0; }
   .connect-sheet::backdrop { background:var(--scrim); }
@@ -344,7 +361,7 @@
   .between { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); margin-top:var(--space-4); }
   .between small { font-size:var(--type-small); color:var(--tone-tertiary); }
   .waiting { display:flex; align-items:center; justify-content:center; gap:var(--space-2); }
-  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .spin { flex:none; width:14px; height:14px; border:2px solid var(--border-raised); border-top-color:currentColor; border-radius:50%; animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .other { display:block; width:100%; margin-top:var(--space-3); padding:var(--space-1); border:0; background:none; color:var(--tone-tertiary); font-family:var(--font-ui); font-size:var(--type-small); text-align:center; cursor:pointer; transition:color var(--motion-base) var(--motion-ease); }
   .other:hover { color:var(--tone-strong); }
   @media (max-width:720px) { .connect-sheet { width:100%; max-width:100%; max-height:92%; margin:auto 0 0; border-radius:18px 18px 0 0; } .body { padding-bottom:calc(var(--space-5) + env(safe-area-inset-bottom)); } .close { width:36px; height:36px; } .body :global(.wide) { min-height:44px; } }

@@ -8,7 +8,7 @@ struct PendingRecap: View {
             let deadline = Date(timeIntervalSince1970: requestedAt + RecapWait.limit)
             TimelineView(.explicit([Date.now, deadline])) { tick in
                 if let label = RecapWait.label(requestedAt: requestedAt, now: tick.date) {
-                    Text(label).foregroundStyle(PanelsTheme.muted)
+                    Text(label).foregroundStyle(RegularStaffTheme.muted)
                 }
             }
         }
@@ -28,7 +28,7 @@ struct AgentRecap: View {
     @State private var clampedHeight: CGFloat = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             if recap.isEmpty { PendingRecap(requestedAt: requestedAt) } else {
                 if typeSize.isAccessibilitySize || voiceOverEnabled {
                     recapText().fixedSize(horizontal: false, vertical: true)
@@ -46,8 +46,8 @@ struct AgentRecap: View {
                         .clipped()
                     if fullHeight > clampedHeight + 1 || expanded {
                         Button(expanded ? "Show less" : "Show more") {
-                            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded.toggle() }
-                        }.font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
+                            withAnimation(reduceMotion ? nil : RegularStaffTiming.move.animation) { expanded.toggle() }
+                        }.font(RegularStaffTheme.TypeScale.small).foregroundStyle(RegularStaffTheme.faint)
                             .frame(minHeight: 44, alignment: .leading).accessibilityIdentifier("recap-disclosure")
                     }
                 }
@@ -56,8 +56,8 @@ struct AgentRecap: View {
     }
 
     private func recapText(lineLimit: Int? = nil) -> some View {
-        PanelsSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
-                             font: .preferredFont(forTextStyle: .body), color: UIColor(PanelsTheme.muted), lineSpacing: PanelsTheme.Space.xs, lineLimit: lineLimit)
+        RegularStaffSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
+                             font: .preferredFont(forTextStyle: .body), color: UIColor(RegularStaffTheme.muted), lineSpacing: RegularStaffTheme.Space.xs, lineLimit: lineLimit)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

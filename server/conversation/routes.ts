@@ -1,3 +1,4 @@
+import { offline_page, wants_offline_page } from '../files/offline_page.ts';
 import { account_for_start } from '../agent_accounts/index.ts';
 import { DEFAULT_BACKEND_INSTANCE_ID } from '../drivers/built_in.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
@@ -18,6 +19,8 @@ import { preview_missing } from '../files/chat_previews.ts';
 import { a_program_asks_first, PageAccess } from '../agent_access/pages.ts';
 import { close_file, is_text } from '../files/closed_page/file.ts';
 import { send_closed_page } from '../files/closed_page/index.ts';
+import { film_links, film_part, show_films } from '../files/page_films.ts';
+import { kept_films } from '../files/film_copies.ts';
 import { file_part, part_of_page, requested_part } from '../files/routes.ts';
 import { send_sealed_page } from '../files/sealed_page.ts';
 import { page_of_file_id } from '../shared/message_pages.ts';
@@ -529,11 +532,49 @@ export function createConversationRoutes(
           );
           if (part !== undefined) {
             const found = await file_part(path, part);
-            return page
-              ? part_of_page(request, services.identity(request).principal, found, closed)
-              : found;
+            if (!page) return found;
+            const checked = part_of_page(
+              request,
+              services.identity(request).principal,
+              found,
+              closed,
+            );
+            return film_part(
+              services,
+              request,
+              checked,
+              kept_films(path + '.films'),
+              () => readFile(path, 'utf8'),
+              closed,
+            );
           }
           // A sent file has no media type of its own, so the address says that this is a page.
+          if (
+            SEALED_PAGE_QUERY in (request.query as object) &&
+            wants_offline_page(services, request)
+          )
+            return offline_page(
+              request,
+              reply,
+              await readFile(path, 'utf8'),
+              page ? kept_films(path + '.films') : undefined,
+            );
+          if (page && SEALED_PAGE_QUERY in (request.query as object)) {
+            const films = kept_films(path + '.films');
+            if (films.size) {
+              const source = await readFile(path, 'utf8');
+              const links = film_links(services, request, films, source);
+              const html = show_films(source, links);
+              return closed
+                ? send_closed_page(
+                    request,
+                    reply,
+                    { html, misses: false },
+                    Object.values(links?.urls ?? {}),
+                  )
+                : send_sealed_page(reply, [html]);
+            }
+          }
           if (SEALED_PAGE_QUERY in (request.query as object))
             return closed
               ? send_closed_page(request, reply, {
@@ -757,6 +798,7 @@ export function createConversationRoutes(
               request.params.conversation_id,
               request_id!,
               operation_id,
+              services.identity(request).principal,
             ),
           ),
         };

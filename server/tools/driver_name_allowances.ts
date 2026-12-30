@@ -2,6 +2,12 @@
 import type { DriverImportAllowance, DriverNameAllowance } from './check_driver_names.ts';
 
 export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
+  ...['claude', 'codex'].map((driver_kind) => ({
+    path: 'server/executor/machine/skills/discovery.ts',
+    driver_kind,
+    reason: 'Setup looks in these skill folders even when the program is absent.',
+    until: 'Permanent' as const,
+  })),
   ...[
     'claude',
     'cline',
@@ -21,6 +27,18 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
       'One list of settings folders. Each sandbox needs all of them, also of programs without a driver.',
     until: 'Permanent' as const,
   })),
+  {
+    path: 'server/drivers/claude_cloud/',
+    driver_kind: 'claude',
+    reason: "Claude's cloud runs the program of Claude with its sign-in and its state.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/codex_cloud/',
+    driver_kind: 'codex',
+    reason: 'Codex Cloud runs the program of Codex with its sign-in, its models and its state.',
+    until: 'Permanent',
+  },
   {
     path: 'server/drivers/cline/provider_choice.ts',
     driver_kind: 'codex',
@@ -165,4 +183,17 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     until: 'Permanent' as const,
   })),
 ];
-export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [];
+export const DRIVER_IMPORT_ALLOWANCES: readonly DriverImportAllowance[] = [
+  {
+    path: 'server/drivers/claude_cloud/',
+    driver_kind: 'claude',
+    reason: "Claude's cloud runs the program of Claude with its sign-in and its state.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/codex_cloud/',
+    driver_kind: 'codex',
+    reason: 'Codex Cloud runs the program of Codex with its sign-in, its models and its state.',
+    until: 'Permanent',
+  },
+];

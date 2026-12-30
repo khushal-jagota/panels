@@ -24,7 +24,6 @@ Not private: what the User thinks or feels about the work, a screen, a word or a
 interface PrivateWords {
   readonly words: string;
 }
-const PRIVATE_KINDS = new Set(['illness', 'state', 'sleep', 'habit', 'body', 'treatment']);
 
 const LEFT_OUT = '[…]';
 const PRIVATE_PART = 30_000;
@@ -104,9 +103,7 @@ async function find_private(
     for (const one of list as unknown[]) {
       if (!is_record(one)) throw new Error('Invalid private entry');
       const words = text_of(one.words);
-      const why = text_of(one.about);
-      if (!words || !finders(words).length || !PRIVATE_KINDS.has(why))
-        throw new Error('Invalid private entry');
+      if (!words || !finders(words).length) throw new Error('Invalid private entry');
       if (!all.some((one) => one.words === words)) all.push({ words });
     }
   }

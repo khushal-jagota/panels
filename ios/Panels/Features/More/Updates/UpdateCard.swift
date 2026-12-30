@@ -16,9 +16,9 @@ struct UpdatesView: View {
                                 .accessibilityIdentifier("updates.testflight")
                         }
                         else { HomeInstallButton(store: store, status: status) }
-                    }.listRowBackground(PanelsTheme.raised)
+                    }.listRowBackground(RegularStaffTheme.raised)
                     if behind {
-                        Section { HomeInstallButton(store: store, status: status) }.listRowBackground(PanelsTheme.raised)
+                        Section { HomeInstallButton(store: store, status: status) }.listRowBackground(RegularStaffTheme.raised)
                     }
                 } else if status.state == "failed" {
                     Section {
@@ -26,7 +26,7 @@ struct UpdatesView: View {
                         if status.canRetryServer {
                             updateAction(copy.failed.retry, id: "updates.retry-server", action: .retryServer, status: status)
                         }
-                    }.listRowBackground(PanelsTheme.raised)
+                    }.listRowBackground(RegularStaffTheme.raised)
                 } else if status.machineFailure == nil {
                     Section {
                         if status.state == "updating" {
@@ -36,7 +36,21 @@ struct UpdatesView: View {
                         } else {
                             summary(copy.current, lead: "")
                         }
-                    }.listRowBackground(PanelsTheme.raised)
+                    }.listRowBackground(RegularStaffTheme.raised)
+                }
+                ForEach(status.agentPrograms ?? [], id: \.machineId) { computer in
+                    Section(computer.name) {
+                        if let note = computer.note { Text(note).foregroundStyle(RegularStaffTheme.faint) }
+                        ForEach(computer.programs, id: \.name) { program in
+                            VStack(alignment: .leading) {
+                                LabeledContent(program.name, value: program.result)
+                                if let step = program.step { Text(step).font(.footnote) }
+                                if let id = program.retryId {
+                                    updateAction(copy.failed.retry, id: "updates.retry-program", action: .retryProgram(id), status: status)
+                                }
+                            }
+                        }
+                    }.listRowBackground(RegularStaffTheme.raised)
                 }
                 if let failure = status.machineFailure {
                     Section {
@@ -44,38 +58,38 @@ struct UpdatesView: View {
                         if failure.canRetry {
                             updateAction(copy.failed.retry, id: "updates.retry-machines", action: .retryMachines, status: status)
                         }
-                    }.listRowBackground(PanelsTheme.raised)
+                    }.listRowBackground(RegularStaffTheme.raised)
                 }
             } else {
                 Section {
                     summary(store.updateFailure == nil ? "Connecting to Regular Staff" : "Update status unavailable", lead: "")
                     Button("Try now") { Task { await store.updateResource.refreshNow() } }
-                }.listRowBackground(PanelsTheme.raised)
+                }.listRowBackground(RegularStaffTheme.raised)
             }
             if let error = store.updateActions.error {
-                MoreSelectableText(error, style: .footnote, color: PanelsTheme.error)
+                MoreSelectableText(error, style: .footnote, color: RegularStaffTheme.error)
                     .accessibilityIdentifier("updates.error")
             }
         }
         .accessibilityIdentifier("updates.card")
-        .panelsNavigationTitle("Updates").panelsScreen()
+        .regularStaffNavigationTitle("Updates").regularStaffScreen()
     }
 
     private func summary(_ title: String, lead: String) -> some View {
-        VStack(spacing: PanelsTheme.Space.xs) {
+        VStack(spacing: RegularStaffTheme.Space.xs) {
             UpdateAppIcon(size: 60)
-                .padding(.bottom, PanelsTheme.Space.sm)
-            Text(title).font(.headline).foregroundStyle(PanelsTheme.strong)
+                .padding(.bottom, RegularStaffTheme.Space.sm)
+            Text(title).font(.headline).foregroundStyle(RegularStaffTheme.strong)
             if !lead.isEmpty {
-                Text(lead).font(.footnote).foregroundStyle(PanelsTheme.faint)
+                Text(lead).font(.footnote).foregroundStyle(RegularStaffTheme.faint)
             }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, PanelsTheme.Space.lg)
+        .padding(.vertical, RegularStaffTheme.Space.lg)
     }
 
-    private func updateAction(_ title: String, id: String, action: PanelsUpdateAction, status: PanelsUpdateStatus) -> some View {
+    private func updateAction(_ title: String, id: String, action: RegularStaffUpdateAction, status: RegularStaffUpdateStatus) -> some View {
         Button(title) { store.runUpdate(action, status: status) }
             .accessibilityIdentifier(id)
             .disabled(!store.updateConnected || store.updateActions.busy(status))
@@ -85,7 +99,7 @@ struct UpdatesView: View {
 struct HomeInstallButton<Label: View>: View {
     let label: Label
     let identifier: String
-    init(store: AppStore, status: PanelsUpdateStatus, identifier: String, @ViewBuilder label: () -> Label) {
+    init(store: AppStore, status: RegularStaffUpdateStatus, identifier: String, @ViewBuilder label: () -> Label) {
         self.identifier = identifier
         self.store = store
         self.status = status
@@ -93,8 +107,8 @@ struct HomeInstallButton<Label: View>: View {
     }
 
     let store: AppStore
-    let status: PanelsUpdateStatus
-    @State private var offer: PanelsUpdateStatus?
+    let status: RegularStaffUpdateStatus
+    @State private var offer: RegularStaffUpdateStatus?
 
     var body: some View {
         Button { offer = status } label: { label }
@@ -112,7 +126,7 @@ struct HomeInstallButton<Label: View>: View {
 }
 
 extension HomeInstallButton where Label == Text {
-    init(store: AppStore, status: PanelsUpdateStatus) {
+    init(store: AppStore, status: RegularStaffUpdateStatus) {
         self.init(store: store, status: status, identifier: "updates.install") { Text(status.copy.phone.update) }
     }
 }
@@ -131,50 +145,50 @@ struct UpdateAppIcon: View {
 
 struct NativeUpdateCover: View {
     let store: AppStore
-    let update: PanelsUpdateCover
+    let update: RegularStaffUpdateCover
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: PanelsTheme.Space.xs) {
+        VStack(spacing: RegularStaffTheme.Space.xs) {
             UpdateAppIcon(size: 64)
-                .padding(.bottom, PanelsTheme.Space.lg)
+                .padding(.bottom, RegularStaffTheme.Space.lg)
             Text(update.title)
                 .font(.title2.weight(.semibold))
-                .foregroundStyle(PanelsTheme.strong)
+                .foregroundStyle(RegularStaffTheme.strong)
                 .contentTransition(.opacity)
-                .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: update.title)
+                .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: update.title)
                 .accessibilityAddTraits(.isHeader)
             if !update.lead.isEmpty {
-                Text(update.lead).foregroundStyle(PanelsTheme.faint).contentTransition(.opacity)
-                    .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: update.lead)
+                Text(update.lead).foregroundStyle(RegularStaffTheme.faint).contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: update.lead)
             }
             if let detail = update.detail, !detail.isEmpty {
-                Text(detail).font(.footnote).foregroundStyle(PanelsTheme.faint).textSelection(.enabled)
+                Text(detail).font(.footnote).foregroundStyle(RegularStaffTheme.faint).textSelection(.enabled)
             }
             if update.phase == .failed {
                 if let proceed = update.proceed {
                     Button(proceed) { store.updateActions.proceed(store.updateStatus) }
-                        .buttonStyle(.borderedProminent).foregroundStyle(PanelsTheme.ink)
+                        .buttonStyle(.borderedProminent).foregroundStyle(RegularStaffTheme.ink)
                         .buttonBorderShape(.capsule)
-                        .padding(.top, PanelsTheme.Space.lg)
+                        .padding(.top, RegularStaffTheme.Space.lg)
                         .accessibilityIdentifier("updates.continue")
                 }
                 if let retry = update.retry, let status = store.updateStatus {
                     Button(retry) { store.runUpdate(.retryServer, status: status) }
                         .buttonStyle(.borderless)
-                        .padding(.top, PanelsTheme.Space.sm)
+                        .padding(.top, RegularStaffTheme.Space.sm)
                         .accessibilityIdentifier("updates.cover.retry")
                 }
                 if let error = store.updateActions.error {
-                    Text(error).font(.footnote).foregroundStyle(PanelsTheme.error)
+                    Text(error).font(.footnote).foregroundStyle(RegularStaffTheme.error)
                 }
             } else {
                 progress
-                    .padding(.top, PanelsTheme.Space.lg)
+                    .padding(.top, RegularStaffTheme.Space.lg)
             }
         }
         .multilineTextAlignment(.center)
-        .padding(.horizontal, PanelsTheme.Space.xl)
+        .padding(.horizontal, RegularStaffTheme.Space.xl)
     }
 
     private var progress: some View {
@@ -182,19 +196,19 @@ struct NativeUpdateCover: View {
             GeometryReader { geometry in
                 let width = geometry.size.width
                 let elapsed = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-                Capsule().fill(PanelsTheme.faint).frame(width: width * 0.3)
+                Capsule().fill(RegularStaffTheme.faint).frame(width: width * 0.3)
                     .offset(x: width * (reduceMotion ? 0.0 : elapsed * 1.3 - 0.3))
             }
         }
         .frame(width: 180, height: 4)
-        .background(PanelsTheme.progressTrack, in: Capsule())
+        .background(RegularStaffTheme.progressTrack, in: Capsule())
         .clipShape(Capsule())
         .accessibilityHidden(true)
     }
 }
 
 extension AppStore {
-    func runUpdate(_ action: PanelsUpdateAction, status: PanelsUpdateStatus) {
+    func runUpdate(_ action: RegularStaffUpdateAction, status: RegularStaffUpdateStatus) {
         let api = client
         let resource = updateResource
         guard !updateActions.busy(status) else { return }

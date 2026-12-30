@@ -1,13 +1,13 @@
 <script lang="ts">
   /** A proposal of any shape. It needs only the data of the card: the parts, their values and the
    *  design. One text without a design is the text itself. */
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { is_one_text } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
-  import { markdownLinkHrefs } from "../../lib/markdownPipeline";
   import { openMediaViewer } from "../../lib/mediaViewer.svelte";
+  import { pictureData } from "../../lib/proposalCard/filedHtml";
   import { cardPictures } from "../../lib/proposalCard/pictures";
   import { designSource, isClosedDesign } from "../../lib/proposalCard/designSource";
-  import { cardRows, cardValue, type CardValues, type FileValue, type CardRow, type ProposalCard, type ProposalPart } from "../../lib/proposalCard/layout";
+  import { cardRows, cardValue, type CardRow, type ProposalCard } from "../../lib/proposalCard/layout";
   import TextWithPictures from "../TextWithPictures.svelte";
   import "./card.css";
   import "../../lib/proposalCard/fold.css";
@@ -21,17 +21,16 @@
   const shown = $derived(editing || edit ? card : first);
   const text = $derived(!editing && !card.design && is_one_text(card.structure) ? cardValue(card.values, card.structure[0]!.id) : undefined);
 
-  function linksOf(parts: readonly ProposalPart[], values: CardValues): string[] {
-    return parts.flatMap((part) => {
-      const value = cardValue(values, part.id);
-      if (value === undefined) return [];
-      if (part.kind === "text" || part.kind === "anything") return markdownLinkHrefs(value as string);
-      if (part.kind === "table") return (value as string[][]).flat().flatMap(markdownLinkHrefs);
-      if (part.kind === "file") return [(value as FileValue).address];
-      return part.kind === "items" ? (value as CardValues[]).flatMap((item) => linksOf(part.parts, item)) : [];
-    });
-  }
   const pictures = $derived(cardPictures(shown.structure, shown.values));
+  const reads = new AbortController();
+  onDestroy(() => reads.abort());
+  const previews = new Map<number, string>();
+  function original(index: number) {
+    const address = previews.get(index);
+    if (!address) return;
+    previews.delete(index);
+    return pictureData(address, reads.signal);
+  }
   function openPicture(address: string, from: HTMLElement | null): void {
     const at = pictures.findIndex((picture) => picture.href === address);
     if (at >= 0) openMediaViewer(pictures, at, from);
@@ -60,8 +59,8 @@
 {#if text !== undefined}<TextWithPictures text={String(text)} />{:else}
 <div class="sp-box">
   {#if design}
-    {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} heightKey={proposalId} pictures={pictures.length} title="Proposal" read={() => designSource(shown, design)} isClosed={() => isClosedDesign(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}
-      onpicture={(at) => { if (!editing && pictures[at]) openMediaViewer(pictures, at, null); }}>
+    {#key editing && JSON.stringify([design, shown.structure])}<SealedFrame id={design} heightKey={proposalId} pictures={pictures.length} title="Proposal" read={() => designSource(shown, design, previews, reads.signal)} isClosed={() => isClosedDesign(shown, design)}
+      {original} onpicture={(at) => { if (!editing && pictures[at]) openMediaViewer(pictures, at, null); }}>
       {#snippet instead()}{@render standard()}{/snippet}
     </SealedFrame>{/key}
   {:else}{@render standard()}{/if}

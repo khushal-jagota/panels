@@ -1,3 +1,5 @@
+import { AgentProgramUpdates, program_targets } from './agent_programs.ts';
+import type { BackendHttpRuntime } from '../../conversation/snapshot/contracts.ts';
 import { is_cloud_computer } from '../../cloud/data.ts';
 import { has_home_credential } from '../../machines/executor_credentials.ts';
 import { memory_backup } from '../../memory/backup.ts';
@@ -42,6 +44,7 @@ import {
 import { add_seconds, instant, resolve } from './logic/experience.ts';
 import {
   ATTEMPT_OBSERVER_SECONDS,
+  PROGRAM_CHECK_SECONDS,
   INSTALLER_START_SECONDS,
   MEMORY_PROGRAMS_FIRST_WAIT_SECONDS,
   MEMORY_PROGRAMS_LONGEST_WAIT_SECONDS,
@@ -68,6 +71,7 @@ import type {
   UpdateStatus,
 } from './contracts.ts';
 import type { ClientIdentity } from '../../client_versions/contracts.ts';
+import { RELEASE_PAGE_SEEN } from './release_page.ts';
 import { UntrustedRelease } from '../release/source.ts';
 import { UpdateProviderUnavailable } from './contracts.ts';
 
@@ -79,6 +83,7 @@ const epoch = instant('1970-01-01T00:00:00+00:00');
 const timestamp = (seconds: number): string => add_seconds(epoch, seconds).iso;
 
 export interface UpdateServiceOptions {
+  backends?: BackendHttpRuntime;
   provider: UpdateProvider | null;
   attempts: FileUpdateAttemptStore;
   runtime: UpdateRuntimeContext;
@@ -158,6 +163,7 @@ function signature(path: string): string | null {
   }
 }
 export class UpdateService {
+  readonly programs?: AgentProgramUpdates;
   readonly attempts: FileUpdateAttemptStore;
   readonly current_app_sha: string | null;
   private readonly options: UpdateServiceOptions;
@@ -191,6 +197,8 @@ export class UpdateService {
   private installer_starting: { attempt_id: string; until: number } | null = null;
   constructor(options: UpdateServiceOptions) {
     this.options = options;
+    if (options.backends?.machine_backends)
+      this.programs = new AgentProgramUpdates(options.attempts, options.backends);
     this.attempts = options.attempts;
     this.current_app_sha = options.current_app_sha;
     this.now = options.now ?? (() => Date.now() / 1000);
@@ -540,6 +548,12 @@ export class UpdateService {
       deadline_at,
     };
   }
+  release_page_seen(attempt_id: string): void {
+    this.attempts.change(attempt_id, states('done'), (current) => ({
+      ...current,
+      extra: { ...current.extra, [RELEASE_PAGE_SEEN]: true },
+    }));
+  }
   /** A cloud computer updates when it wakes. A person sees it only when that failed. */
   private shown(machines: readonly MachineUpdateState[]): MachineUpdateState[] {
     return this.options.runtime.database.read((sql) =>
@@ -549,7 +563,7 @@ export class UpdateService {
     );
   }
   private interruption(machines: readonly MachineUpdateState[]): UpdateInterruption {
-    // Until the server and its machine run separately, a server restart stops home work.
+    // Machine restarts interrupt turns. The home resumes them after the restart.
     const machine_ids = [
       ...new Set([
         this.options.runtime.database.read(home_machine_id),
@@ -624,6 +638,7 @@ export class UpdateService {
           ? null
           : randomUUID().replaceAll('-', ''),
       extra: {
+        agent_programs: program_targets(machines),
         interruption: this.interruption(machines),
         confirmation: {
           client: client && {
@@ -677,13 +692,37 @@ export class UpdateService {
       this.fail(attempt.attempt_id, states('preparing'), RESTARTED_DETAIL);
     this.report_failure();
     let previous = signature(this.attempts.path);
+    let next_program_check = 0;
     this.observer = setInterval(() => {
       if (!this.running) return;
       const current = signature(this.attempts.path);
       if (current !== previous) {
         previous = current;
+        next_program_check = 0;
         this.report_failure();
         this.options.changes.emit();
+      }
+      if (
+        !this.programs ||
+        this.now() < next_program_check ||
+        this.options.write_admission?.writes_admitted === false
+      )
+        return;
+      next_program_check = this.now() + PROGRAM_CHECK_SECONDS;
+      try {
+        const pending = this.programs.advance(
+          this.attempts.read(),
+          this.current_app_sha,
+          () => this.options.machine_updates.machine_states(),
+          this.stop_downloads.signal,
+          (task) => {
+            this.work.add(task);
+            void task.finally(() => this.work.delete(task));
+          },
+        );
+        if (!pending) next_program_check = Infinity;
+      } catch {
+        console.warn('Could not check agent program updates.');
       }
     }, ATTEMPT_OBSERVER_SECONDS * 1000);
     this.observer.unref();

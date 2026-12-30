@@ -46,12 +46,13 @@ import { validate_server_address } from '../../../server_link/logic.ts';
 import type { Readable } from 'node:stream';
 import {
   from_header,
+  COMMIT_AUTHOR_PATH,
   GITHUB_ANSWER_HEADER,
   GITHUB_RELAY_PATH,
   GITHUB_REQUEST_HEADER,
   to_header,
 } from '../../../github/relay/contracts.ts';
-import type { RelayAnswer, RelayRequest } from '../../../github/relay/contracts.ts';
+import type { CommitAuthor, RelayAnswer, RelayRequest } from '../../../github/relay/contracts.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
 import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
 import { http_error } from './errors.ts';
@@ -175,6 +176,30 @@ export class MachineHttpClient {
         16384,
       )
     ).status;
+  }
+  async skill_part(key: string, offset: number, signal: AbortSignal) {
+    const reply = await this.json({
+      loop: 'downloads',
+      method: 'GET',
+      path: '/api/executor/skills/' + key + '/' + offset,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    return reply.body;
+  }
+  async send_skills(id: string, bytes: Buffer, signal: AbortSignal) {
+    for (let offset = 0; offset < bytes.length; offset += settings.MAX_ENVELOPE_BYTES) {
+      const reply = await this.json({
+        loop: 'downloads',
+        method: 'PUT',
+        path: '/api/executor/skills/' + encodeURIComponent(id) + '/' + offset,
+        body: bytes.subarray(offset, offset + settings.MAX_ENVELOPE_BYTES),
+        timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+        signal,
+      });
+      if (reply.status !== 204) throw http_error(reply.status, reply.body);
+    }
   }
   async lease(request: LeaseRequest, signal?: AbortSignal) {
     const reply = await this.json({
@@ -364,6 +389,18 @@ export class MachineHttpClient {
     });
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
     return decode_bounded(reply.body, 'JsonObject');
+  }
+  async commit_author(signal: AbortSignal): Promise<CommitAuthor | null> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'GET',
+      path: COMMIT_AUTHOR_PATH,
+      timeout: settings.COMMIT_AUTHOR_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 200) throw http_error(reply.status, reply.body);
+    const { author } = decode_bounded(reply.body, 'JsonObject');
+    return author as unknown as CommitAuthor | null;
   }
   /** One request of `git` or `gh`. Both bodies pass as they come, and nothing sets a time limit. */
   async github(

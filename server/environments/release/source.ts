@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
-export const RELEASE_REPOSITORY = 'khushal-jagota/panels';
+export const RELEASE_REPOSITORY = 'regularstaff/regular-staff';
+export const PREVIOUS_RELEASE_REPOSITORY = 'khushal-jagota/panels';
 // GitHub keeps a repository's numeric ID through a rename.
 const RELEASE_REPOSITORY_ID = '1308911820';
 const RELEASE_REPOSITORY_API = `https://api.github.com/repositories/${RELEASE_REPOSITORY_ID}`;
@@ -20,7 +21,9 @@ const MAX_REDIRECTS = 5;
 
 /** Homes from before the rename keep the old name in their service file, which a failed update puts back. */
 export function current_release_repository(saved: string): string {
-  return saved === 'khushal-jagota/headroom' ? RELEASE_REPOSITORY : saved;
+  return saved === 'khushal-jagota/headroom' || saved === PREVIOUS_RELEASE_REPOSITORY
+    ? RELEASE_REPOSITORY
+    : saved;
 }
 
 // The signing job reads an earlier publication. Only our GitHub run can use the numbered source.

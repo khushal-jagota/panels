@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import { agent_home_text, prepare_agent_home, write_manager_frame } from './agent_home.ts';
 import { starter_rules } from './starter_files.ts';
 
@@ -18,7 +18,6 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'panels-agent-home-'));
 });
 afterEach(() => {
-  vi.unstubAllEnvs();
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -27,7 +26,7 @@ test('a new home gets the initial files and folders for its role, and what a Man
   expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(agent_home_text('manager'));
   expect(readdirSync(join(home, 'rules'))).toEqual(['start-rules.md']);
-  expect(readdirSync(join(home, 'logs'))).toEqual([]);
+  expect(readdirSync(home)).toContain('logs');
   // Risk: a rule that the agent took out comes back at the next start.
   rmSync(join(home, 'rules', 'start-rules.md'));
   const edited = Buffer.from(
@@ -112,8 +111,28 @@ test.each(['manager', 'worker'] as const)(
 );
 
 // Risk: an old home goes on asking for lists of problems, or loses what the agent wrote around
-// that request. Or the request goes away while the memory is hidden, and nothing replaces it.
+// that request.
 test('an old home stops asking for lists of problems', async () => {
+  for (const role of ['chief', 'manager', 'worker'] as const) {
+    const folder = join(home, role);
+    const start = (enabled?: boolean) => prepare_agent_home(folder, role, false, true, enabled);
+    await start(false);
+    const log = join(folder, 'logs', 'notes.md');
+    writeFileSync(log, 'Keep this problem.');
+    for (const enabled of [undefined, false, true, false]) {
+      await start(enabled);
+      for (const name of ['CLAUDE.md', 'AGENTS.md']) {
+        const text = readFileSync(join(folder, name), 'utf8');
+        if (enabled === true) expect(text).not.toContain('## logs/');
+        if (enabled === undefined) expect(text).toContain('## logs/');
+      }
+    }
+    expect(readFileSync(join(folder, 'CLAUDE.md'), 'utf8')).not.toContain('## logs/');
+    expect(readFileSync(log, 'utf8')).toBe('Keep this problem.');
+    const fresh = join(folder, 'fresh');
+    await prepare_agent_home(fresh, role, false, true, false);
+    expect(readFileSync(join(fresh, 'AGENTS.md'), 'utf8')).toContain('## logs/');
+  }
   // A link without its target must not stop the start.
   symlinkSync('missing.md', join(home, 'AGENTS.md'));
   const starts = {
@@ -130,19 +149,30 @@ ${starts[role]} can be found and fixed later. A problem is anything that went ba
 - Add a fix only when the fix is very clear. Record the problem. Do not try to find a solution.
 - Add new bullets at the end of the file. Do not change or delete bullets.
 ${role === 'worker' ? '\nPanels keeps `logs/` when it cleans up the rest of this home.\n' : ''}`;
+    const file = join(home, 'CLAUDE.md');
     const router = `# My router\n\n${old}\n## My notes\n\nA line of my own.\n`;
-    writeFileSync(join(home, 'CLAUDE.md'), router);
-    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '');
-    expect(agent_home_text(role)).toContain(old.replace('Panels keeps', 'Regular Staff keeps'));
-    await prepare_agent_home(home, role);
-    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(router);
-    expect(readdirSync(home)).toContain('logs');
-    vi.stubEnv('PLAN_SHOW_SELF_IMPROVING_STAFF', '1');
-    expect(agent_home_text(role)).not.toContain('## logs/');
-    await prepare_agent_home(home, role);
-    expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(
-      '# My router\n\n## My notes\n\nA line of my own.\n',
-    );
+    expect(agent_home_text(role, false, false, true)).not.toContain('## logs/');
+    const check = async (label: string, input: string, expected: string) => {
+      writeFileSync(file, input);
+      for (const start of [1, 2]) {
+        await prepare_agent_home(home, role, undefined, false, true);
+        expect.soft(readFileSync(file, 'utf8'), `${role} ${label}, start ${start}`).toBe(expected);
+      }
+    };
+    await check('single', router, '# My router\n\n\n## My notes\n\nA line of my own.\n');
+    const custom = old.replace('one bullet', 'two bullets');
+    const target = join(home, 'missing.md');
+    writeFileSync(target, custom);
+    await check('repeated', `Before\n${old}Between\n${old}After\n`, 'Before\nBetween\nAfter\n');
+    if (role === 'worker') {
+      const current = old.replace('Panels keeps', 'Regular Staff keeps');
+      await check('mixed', `First\n${old}Second\n${current}Last\n`, 'First\nSecond\nLast\n');
+    }
+    await check('no notes', old, '');
+    await check('spacing', `  Before  \n${old}\tAfter  `, '  Before  \n\tAfter  ');
+    await check('edited copy', `${old}${custom}`, custom);
+    expect(readFileSync(join(home, 'AGENTS.md'), 'utf8')).toBe(custom);
+    rmSync(target);
   }
 });
 

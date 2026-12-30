@@ -1,7 +1,8 @@
 /**
- * The HTML that a page shows. Panels keeps its own copy, as for a proposal, so the page stays as it
+ * The HTML that a page shows. Regular Staff keeps its own copy, as for a proposal, so the page stays as it
  * was saved when the file changes or goes.
  */
+import { film_key, keep_films, film_folder } from '../files/film_copies.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { PageWriter } from '../agent_access/contracts.ts';
@@ -84,6 +85,14 @@ export function keep_html_file(
   const { path, uploader } = ready_upload(tx, service, file, upload_id);
   const html = readFileSync(path, 'utf8');
   const sha256 = createHash('sha256').update(html).digest('hex');
+  const films = new Map<string, string>();
+  for (const [key, id] of Object.entries(files ?? {})) {
+    if (key.startsWith(film_key(file)) && typeof id === 'string') {
+      films.set(key, ready_upload(tx, service, key, id).path);
+    }
+  }
+  keep_films(film_folder(service.db_path, manager_id, sha256), file, films);
+  for (const key of films.keys()) service.release(tx, files![key] as string);
   const holder: PageWriter =
     manager_id === CHIEF_ID ? { kind: 'chief', id: '' } : { kind: 'manager', id: manager_id };
   const byte_count = Buffer.byteLength(html);

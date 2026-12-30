@@ -99,14 +99,14 @@ struct ReviewSidebarButton<InBar: View, OverPage: View>: ViewModifier {
     }
 }
 
-extension PanelsTheme.Web {
+extension RegularStaffTheme.Web {
     /// The softer deep steps of `[data-stage-seams]` in `assets/tokens.css`.
     private static let softGrounds = ["colour-1": "oklch(0.255 0.0650 355)", "colour-4": "oklch(0.240 0.0400 170.0)",
                                       "colour-6": "oklch(0.255 0.0850 263.9)", "colour-13": "oklch(0.242 0.0550 300.8)"]
     /// The ground around an open page takes the color of its Manager, as `StageSeams` does on the
     /// web: the deep step over the stage, at `--frame-strength`.
     static func pageGround(_ key: String, scheme: ColorScheme) -> Color {
-        let colour = PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(key)]
+        let colour = RegularStaffTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(key)]
         guard scheme == .light else {
             return Color(hex: 0x090909).mix(with: softGrounds[key].map(Color.init(css:)) ?? colour.deep, by: 0.7, in: .device)
         }

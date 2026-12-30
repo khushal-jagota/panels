@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { replaceAddress } from "../../lib/pageMove/visit";
   /** The first setup of self-improving staff, in the right pane. The server keeps the step and the choices, so the person can leave. */
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
@@ -65,7 +66,7 @@
       // An open setup counts as started, so that the page and the card say how to go on.
       if (setup === "new" && !begun) { begun = true; void press({ setup_step: "memory" }); }
       if (setup !== "done") turnedOnHere = true;
-      else if (!turnedOnHere) window.location.replace(settingsHref("self-improving"));
+      else if (!turnedOnHere) replaceAddress(settingsHref("self-improving"));
     });
   });
 
@@ -173,5 +174,5 @@
 <style>
   .signed-out { margin-top: var(--space-3) !important; }
   .signed-out .office-link { padding: 0; font-size: inherit; color: inherit; }
-  .spin { width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: panels-spin var(--motion-loop-spin) linear infinite; }
+  .spin { width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: regular-staff-spin var(--motion-loop-spin) linear infinite; }
 </style>

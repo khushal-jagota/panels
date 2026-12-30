@@ -58,7 +58,7 @@ await startServer({
     const snapshots = new TicketModelSnapshots();
     snapshots.model = 'sample-primary';
     snapshots.models = ['sample-primary'];
-    const backend_models = process.env.PANELS_TEST_BACKEND_MODELS;
+    const backend_models = process.env.REGULAR_STAFF_TEST_BACKEND_MODELS;
     if (backend_models) snapshots.backend_models = JSON.parse(backend_models);
     runtime.backend_snapshots = snapshots;
     return runtime;
@@ -99,12 +99,8 @@ await startServer({
       ),
       on_model_replaced: (conversation_id, previous_model, selection) =>
         replace_saved_model(database, conversation_id, previous_model, selection, clock.nowUnix()),
-      delivery_model_refusal: (backend_key, model_id, conversation_id) =>
-        new BackendStateStore(database).delivery_model_refusal(
-          backend_key,
-          model_id,
-          conversation_id,
-        ),
+      delivery_model_refusal: (...args) =>
+        new BackendStateStore(database).delivery_model_refusal(...args),
     });
     return registry.attach_core(core);
   },

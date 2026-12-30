@@ -34,25 +34,26 @@ struct AnswersTile: View {
         Button { open = true } label: {
             VStack(alignment: .leading, spacing: 0) {
                 if answers.count == 1, let answer = answers.first {
-                    Text(answer.name).foregroundStyle(PanelsTheme.Web.tertiary).font(.system(size: side * 0.16))
-                    Text(PageAnswers.oneLine(answer.words)).font(.system(size: side * 0.19)).lineLimit(2)
+                    Text(answer.name).foregroundStyle(RegularStaffTheme.Web.tertiary).font(.system(size: side * 0.16))
+                    Text(PageAnswers.oneLine(answer.words)).font(.system(size: side * 0.19))
+                        .lineLimit(answer.words.contains(" ") ? 2 : 1).minimumScaleFactor(0.75)
                 } else {
                     let lines = answers.prefix(answers.count > 5 ? 4 : 5)
                     ForEach(lines.indices, id: \.self) { index in
                         let answer = lines[index]
-                        Text("\(Text(answer.name).foregroundStyle(PanelsTheme.Web.tertiary)) \(PageAnswers.oneLine(answer.words))")
+                        Text("\(Text(answer.name).foregroundStyle(RegularStaffTheme.Web.tertiary)) \(PageAnswers.oneLine(answer.words))")
                     }
                     if lines.count < answers.count {
-                        Text("\(answers.count - lines.count) more").foregroundStyle(PanelsTheme.Web.tertiary)
+                        Text("\(answers.count - lines.count) more").foregroundStyle(RegularStaffTheme.Web.tertiary)
                     }
                 }
             }
-            .font(.system(size: side * 0.135)).foregroundStyle(PanelsTheme.Web.text)
+            .font(.system(size: side * 0.135)).foregroundStyle(RegularStaffTheme.Web.text)
             .lineLimit(1).multilineTextAlignment(.leading)
             .padding(.horizontal, side * 0.08)
             .frame(width: side, height: side, alignment: .leading)
-            .background(PanelsTheme.Web.surface2, in: RoundedRectangle(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) }
+            .background(RegularStaffTheme.Web.surface2, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).stroke(RegularStaffTheme.border) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -85,13 +86,13 @@ private struct AnswersView: View {
             GeometryReader { room in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        if sections.isEmpty { Text("No answers now.").foregroundStyle(PanelsTheme.Web.text) }
+                        if sections.isEmpty { Text("No answers now.").foregroundStyle(RegularStaffTheme.Web.text) }
                         ForEach(sections.indices, id: \.self) { index in
                             section(sections[index], width: room.size.width - 36)
                         }
                     }
                     .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PanelsTheme.Web.surface2, in: RoundedRectangle(cornerRadius: 14))
+                    .background(RegularStaffTheme.Web.surface2, in: RoundedRectangle(cornerRadius: 14))
                     .frame(minHeight: room.size.height)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -111,10 +112,11 @@ private struct AnswersView: View {
                 ForEach(section.answers.indices, id: \.self) { index in
                     let answer = section.answers[index]
                     if index > 0 {
-                        Rectangle().fill(PanelsTheme.Web.border).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                        Rectangle().fill(RegularStaffTheme.Web.border).frame(height: 1).gridCellUnsizedAxes(.horizontal)
                     }
-                    let name = Text(answer.name).foregroundStyle(PanelsTheme.Web.tertiary)
+                    let name = Text(answer.name).foregroundStyle(RegularStaffTheme.Web.tertiary)
                     let words = Text(answer.words).fontWeight(.medium)
+                        .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     if typeSize.isAccessibilitySize {
                         VStack(alignment: .leading, spacing: 4) { name; words }
                     } else {
@@ -125,9 +127,9 @@ private struct AnswersView: View {
                     }
                 }
             }
-            .font(.subheadline)
+            .font(.subheadline).lineLimit(nil)
         }
-        .foregroundStyle(PanelsTheme.Web.strong)
+        .foregroundStyle(RegularStaffTheme.Web.strong)
     }
 }
 

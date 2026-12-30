@@ -1,10 +1,10 @@
 <script lang="ts">
+  import { visit } from "./lib/pageMove/visit";
   import { leavingManagers } from "./lib/managers/archive.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "./lib/queryCatalogue";
   import { COMPACT_LAYOUT_MEDIA_QUERY } from "./lib/compactLayout";
   import LazyRegion from "./components/LazyRegion.svelte";
-  import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { decisions as decisionOutbox, returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
@@ -29,6 +29,8 @@
   import { selfImprovingStaffIsShown } from "./lib/memory/shown";
   import { offerStickers, stickerOfferShown } from "./lib/stickers/offer";
   import { offerWrapped, openMonth } from "./lib/wrapped/month.svelte";
+  import { agentProgramCard } from "./lib/updates/agentPrograms.svelte";
+  import { releasePageCard } from "./lib/updates/releasePage.svelte";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ConnectionLine from "./components/phone/ConnectionLine.svelte";
   import InstallSteps from "./components/phone/InstallSteps.svelte";
@@ -47,7 +49,7 @@
   import CloudSetupSheet from "./components/cloud/CloudSetupSheet.svelte";
   import ConnectSheet from "./components/connections/ConnectSheet.svelte";
   import { queryClient } from "./lib/queryClient";
-  import { reviewView } from "./lib/pageReads";
+  import { changesView, previewView, reviewView, settingsView } from "./lib/pageReads";
   import ReviewAhead from "./components/ReviewAhead.svelte";
   import SignInSheetHost from "./components/settings/SignInSheetHost.svelte";
   import { observeUpdateAdmission, updatePause } from "./lib/updates/writePause";
@@ -62,20 +64,25 @@
   import { mutateJson } from "./lib/mutate";
   import { savedSessionOnScreen } from "./lib/savedSession";
 
-  import { parseShellDestination, type ShellDestination } from "./lib/shellDestination";
+  import { currentPage, followPages } from "./lib/pageMove/window";
   import { cycleRailFocus } from "./lib/railFocus.svelte";
-  import { rememberPlace, returnPlace, reviewReturnPlace } from "./lib/settings/returnPlace";
+  import { returnPlace, reviewReturnPlace } from "./lib/pageMove/returnPlace";
   import { settingsHref, type SettingsSection } from "./lib/settings/address";
   import { installKeyboardLayer, keyboardOverlay, registerShortcut } from "./lib/keyboard/layer.svelte";
-  import { pageBox } from "./lib/keyboard/pageBox";
+  import { isTextBox } from "./lib/keyboard/shortcuts";
+  import { pageBox, pressDecision } from "./lib/keyboard/pageBox";
+  import { scrollPage } from "./lib/keyboard/scrollPage";
+  import { enterSidebar } from "./lib/keyboard/sidebar";
+  import HeldKeys from "./components/keyboard/HeldKeys.svelte";
   import { toggleStageSidebar, wideLayout } from "./lib/stage/frame.svelte";
   import CommandMenu from "./components/keyboard/CommandMenu.svelte";
   import ShortcutSheet from "./components/keyboard/ShortcutSheet.svelte";
   import Tooltip from "./components/Tooltip.svelte";
   import SettingsSectionList from "./components/settings/SettingsSectionList.svelte";
-  import { closeSidebar, lookAtPhoneHistory, phonePlace, replaceAddress, startPhoneTravel } from "./lib/phone/travel.svelte";
-  import { linuxDesktop } from "./desktop/computer";
+  import { closeSidebar, phonePlace, startPhoneTravel } from "./lib/pageMove/travel.svelte";
+  import { computer, linuxDesktop } from "./desktop/computer";
   import { desktopBridge } from "./desktop/bridge";
+  import { answerCapture } from "./lib/capture/send";
   import AgentInstallCard from "./components/homeSetup/AgentInstallCard.svelte";
   import { officeLater } from "./lib/homeSetup/officeLater.svelte";
   import { joinedMachine } from "./lib/homeSetup/address";
@@ -221,17 +228,18 @@
   $effect(() => saveUpdateSession(updateSession));
   let confirmDialog: UpdateConfirm;
   let macAvailable = $state(false);
+  let canUpdateApp = $state(!linuxDesktop);
   /** A shell from this version on keeps a picture of the screen for the confirm, and its update
    *  page can retry a failed update. Older shells lack the call. */
   const shellKeepsPicture = () =>
     typeof (desktopBridge() as { desktopUpdatePage?: unknown } | undefined)?.desktopUpdatePage === "function";
-  /** In the Mac app, the bundled update page confirms and runs the update. False in a browser. */
+  /** In the desktop app, the bundled update page confirms and runs the update. False in a browser. */
   async function openUpdatePage(): Promise<boolean> {
     updateError = null;
-    const route = await updateRoute(linuxDesktop ? undefined : desktopBridge());
-    // A failed bridge call stays in the Mac app. Pressing Update again asks the bridge again.
+    const route = await updateRoute(desktopBridge());
+    // A failed bridge call stays in the desktop app. Pressing Update again asks the bridge again.
     if (route === "bridge_failed") {
-      updateError = "Regular Staff could not open the Mac update. Try again.";
+      updateError = `Regular Staff could not open the ${computer} update. Try again.`;
       return true;
     }
     if (route === "web") return false;
@@ -303,11 +311,13 @@
   const wrapped = createQuery(() => ({ ...queries.wrapped(), enabled: iPhoneOffered && !!presented }));
   $effect(() => offerWrapped(wrapped.data));
   onDestroy(startPhoneTravel());
-  let route = $state<ShellDestination>(parseRoute());
+  let route = $state(currentPage());
   let reviewTicket = $state<string | null>(null);
   /** The setup of the memory has the whole pane. */
   const memorySetupOpen = $derived(route.hash === SETUP_HREF);
   const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
+  onMount(() => desktopBridge()?.onCapture?.(request =>
+    answerCapture(request, sidebarRead ? presented?.ticketsById.values() ?? [] : [], ticketPage)));
   let connectionCard: SidebarCard | null = null;
   /** Review shows this Ticket's card. `at` makes each press a new request. */
   let reviewRequest = $state.raw<{ ticketId: string; at: number } | null>(null);
@@ -316,7 +326,7 @@
     const { ticketId } = decision;
     if (!inReview && await returnedTicket(decision) === "deleted") return;
     if (inReview) reviewRequest = { ticketId, at: Date.now() };
-    window.location.hash = inReview ? "#/review" : workspaceAddress({ kind: "ticket", id: ticketId });
+    visit(inReview ? "#/review" : workspaceAddress({ kind: "ticket", id: ticketId }));
   }, () => { signDraws += 1; });
   /** The sidebar view leaves out Tickets past its row limit, blocked ones and those of settled Managers. */
   function waitsForDecision(ticketId: string): boolean | "not_shown" | null {
@@ -343,7 +353,11 @@
       });
     }
     if (connectionCard) cards.push(connectionCard);
-    if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, !linuxDesktop));
+    const programs = agentProgramCard(updates.data);
+    if (programs && !(route.name === "settings" && route.params.detail === "agent-programs")) cards.push(programs);
+    const news = releasePageCard(updates.data, state);
+    if (news) cards.push(news);
+    else if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null, canUpdateApp));
     if (health) cards.push({ id: "navigation", kind: "notice", size: "slim", health,
       title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
     sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
@@ -352,21 +366,14 @@
   const routeModule = $derived.by(() => {
     switch (route.name) {
       case "review": return reviewView();
-      case "settings": return cachedImport("./SettingsRoute.svelte", () => import("./routes/SettingsRoute.svelte"));
-      case "preview": return cachedImport("./FilePreviewRoute.svelte", () => import("./routes/FilePreviewRoute.svelte"));
+      case "settings": return settingsView();
+      case "what-has-changed": return changesView();
+      case "preview": return previewView();
       default: return null;
     }
   });
   let routeShape = $derived(route.name === "review" ? "block" as const : "document" as const);
 
-  function parseRoute(): ShellDestination {
-    let destination = parseShellDestination(window.location.hash);
-    // A phone has no page for "nothing selected", and an old icon on the Home Screen starts there.
-    if (untrack(() => phonePlace.on) && destination.workspace?.selection.kind === "none") destination = parseShellDestination("#/review");
-    replaceAddress(destination.hash);
-    rememberPlace(destination.hash);
-    return destination;
-  }
   function selectReview(event: MouseEvent): void {
     if (route.name !== "review" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -401,11 +408,24 @@
       registerShortcut({ id: "commands", run: () => toggleOverlay("commands") }),
       registerShortcut({ id: "sheet", run: () => toggleOverlay("sheet") }),
       // Review, and pressed on Review, back to where the owner was.
-      registerShortcut({ id: "review", run: () => { window.location.hash = route.name === "review" ? reviewReturnPlace() : "#/review"; } }),
-      registerShortcut({ id: "settings", run: () => { window.location.hash = settingsSection !== null ? returnPlace() : settingsHref(null); } }),
+      registerShortcut({ id: "review", run: () => { visit(route.name === "review" ? reviewReturnPlace() : "#/review"); } }),
+      registerShortcut({ id: "settings", run: () => { visit(settingsSection !== null ? returnPlace() : settingsHref(null)); } }),
       registerShortcut({ id: "sidebar", available: () => wideLayout.current, run: toggleStageSidebar }),
       registerShortcut({ id: "focus", run: cycleRailFocus }),
-      registerShortcut({ id: "box", available: () => pageBox() !== null, run: () => pageBox()?.focus() }),
+      registerShortcut({ id: "box", available: () => route.name !== "review" && pageBox() !== null, run: () => pageBox()?.focus({ preventScroll: true }) }),
+      registerShortcut({ id: "previous", available: () => wideLayout.current && route.name !== "review", run: () => { enterSidebar(); } }),
+      ...(["approve", "sendBack"] as const).map((id) => {
+        // Review has its own. On a task page the keys work on the proposal that waits there.
+        const target = (from: Element | null): HTMLButtonElement | null => {
+          if (route.name === "review" || document.querySelector('[data-accept][aria-expanded="true"]')) return null;
+          const button = document.querySelector<HTMLButtonElement>(`[data-page-frame] [data-decision-row] ${id === "approve" ? "[data-accept]" : "[data-send-back]"}:not(:disabled)`);
+          if (!button?.getClientRects().length || button.closest("[inert]")) return null;
+          return isTextBox(from) && !button.closest("[data-proposal-id]")?.contains(from) ? null : button;
+        };
+        return registerShortcut({ id, target, available: (from) => target(from) !== null, run: (from) => { const button = target(from); if (button) pressDecision(button); } });
+      }),
+      registerShortcut({ id: "down", run: () => { scrollPage("ArrowDown"); } }),
+      registerShortcut({ id: "up", run: () => { scrollPage("ArrowUp"); } }),
     ];
     return () => { for (const stop of stops) stop(); };
   });
@@ -414,8 +434,9 @@
   onMount(() => {
     const stopHandoff = startUpdateHandoff();
     const bridge = desktopBridge();
+    if (linuxDesktop) void bridge?.supportsDesktopUpdate?.().then(value => { canUpdateApp = value; }).catch(() => {});
     let macOfferTimer: number | undefined;
-    if (!linuxDesktop && location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
+    if (location.protocol === "panels:" && location.host === "app" && bridge?.macUpdateAvailable) {
       const readMacOffer = () => { void bridge.macUpdateAvailable().then(value => { macAvailable = value; }).catch(() => {}); };
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
@@ -431,16 +452,14 @@
       });
     };
     media.addEventListener("change", syncCompact);
-    const onHash = () => {
-      lookAtPhoneHistory();
+    const stopPages = followPages((next) => {
       setupMachine = joinedMachine(window.location.hash) ?? setupMachine;
-      route = parseRoute();
+      route = next;
       // "Open it" is for one visit. The next one opens where the owner left Review.
       if (route.name !== "review") reviewRequest = null;
-    };
-    const updateFailed = () => { if (!linuxDesktop) updateError = "Regular Staff could not open the Mac update. Try again."; };
+    });
+    const updateFailed = () => { updateError = `Regular Staff could not open the ${computer} update. Try again.`; };
     window.addEventListener("panels-update-open-failed", updateFailed);
-    window.addEventListener("hashchange", onHash);
     startChangeStream();
     startReleaseMonitor();
     return () => {
@@ -449,7 +468,7 @@
       for (const stop of stopOutbox) stop();
       media.removeEventListener("change", syncCompact);
       window.removeEventListener("panels-update-open-failed", updateFailed);
-      window.removeEventListener("hashchange", onHash);
+      stopPages();
       stopChangeStream();
       stopReleaseMonitor();
     };
@@ -485,6 +504,7 @@
 <CloudSetupSheet />
 <CommandMenu place={route.name === "review" ? "review" : settingsSection !== null ? "settings" : "other"} />
 <ShortcutSheet />
+<HeldKeys />
 <Tooltip />
 
 <!-- The card sits at the foot of the list, over the bottom card. -->
@@ -497,16 +517,18 @@
 
 {#snippet destinationPane()}
   {#key route.key}
-    <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name) && !memorySetupOpen} class:screen-enter={true}>
+    <div class="destination-pane" class:destination-pane--document={!["review", "preview", "what-has-changed"].includes(route.name) && !memorySetupOpen}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
-          {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
+          {#await reviewView() then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings" && !(route.params.section === "self-improving" && !$selfImprovingStaffIsShown)}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if !wideLayout.current && route.params.chosen !== "true"}<SettingsSectionList section={null} page />
-          {:else}{#await import("./routes/SettingsRoute.svelte") then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
+          {:else}{#await settingsView() then view}<view.default section={route.params.section as SettingsSection} detail={route.params.detail ?? null} />{:catch error}<ErrorLine {error} />{/await}{/if}
+        {:else if route.name === "what-has-changed"}
+          {#await changesView() then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "preview"}
-          {#await import("./routes/FilePreviewRoute.svelte") then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
+          {#await previewView() then view}<view.default />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name !== "settings" || $selfImprovingStaffIsShown === false}<div class="quiet-line">no such screen</div>{/if}
       {/snippet}
       {#if routeModule}<LazyRegion promise={routeModule} shape={routeShape} layout="fill">{@render selectedRoute()}</LazyRegion>{:else}{@render selectedRoute()}{/if}

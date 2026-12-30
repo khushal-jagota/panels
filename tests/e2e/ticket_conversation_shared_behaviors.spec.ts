@@ -146,6 +146,16 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   });
   await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
   await expect(input).toHaveValue(followUp);
+  // The line about files shows only after the person tries to add one, and nothing is added.
+  const refused = page.locator('[data-composer-attachment-unavailable]');
+  await expect(refused).toHaveCount(0);
+  await input.evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['late'], 'late.txt', { type: 'text/plain' }));
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(refused).toBeVisible();
+  await ready();
   const answered = page.waitForResponse(
     (response) => response.url().endsWith('/user-input-answers') && response.request().method() === 'POST',
   );
@@ -803,12 +813,12 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   await captureSuccess(page, 'credential-request-connected-saved.png');
 });
 
-test('test_web_link_in_agent_message_opens_in_a_new_tab_and_panels_keeps_its_place', async ({
+test('test_web_link_in_agent_message_opens_in_a_new_tab_and_regular_staff_keeps_its_place', async ({
   signalServer,
   newContext,
 }) => {
-  // A same-tab link leaves Panels, and Back then returns to the first screen. Only a real
-  // browser shows which tab a click opens and whether the Panels tab stays where it was.
+  // A same-tab link leaves Regular Staff, and Back then returns to the first screen. Only a real
+  // browser shows which tab a click opens and whether the Regular Staff tab stays where it was.
   const server = signalServer;
   const conversationId = 'e2e-ticket-web-link';
   const ticketId = await createTicketConversation(server, { conversationId, title: 'Ticket with a web link' });
@@ -823,11 +833,11 @@ test('test_web_link_in_agent_message_opens_in_a_new_tab_and_panels_keeps_its_pla
     route.fulfill({ contentType: 'text/html', body: '<title>Outside</title>' }),
   );
   const page = await openTicketConversation(server, ticketId, context, '.markdown-block a');
-  const panelsUrl = page.url();
+  const regularStaffUrl = page.url();
   const [outside] = await Promise.all([context.waitForEvent('page'), page.locator('.markdown-block a').click()]);
   await outside.waitForLoadState();
   expect(outside.url()).toBe('https://outside.example.org/copy');
-  expect(page.url()).toBe(panelsUrl);
+  expect(page.url()).toBe(regularStaffUrl);
 });
 
 // One owner for a sent message: a Queue send behind a running turn is saved in the tab and

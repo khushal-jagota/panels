@@ -76,6 +76,42 @@ export function repositories_of_ticket(sql: ReadSql, ticket_id: string): string[
     )
     .flatMap(({ repository_url }) => github_repository(repository_url) ?? []);
 }
+/** The work of a cloud computer: its Ticket, also a finished one, or else its Manager. */
+export function work_of_cloud_computer(
+  sql: ReadSql,
+  machine_id: string,
+): {
+  readonly ticket_id: string | null;
+  readonly repository: string | null;
+  readonly account_id: string | null;
+} {
+  const found = (
+    ticket_id: string | null,
+    project_id: string | null,
+    repository = null as string | null,
+  ) => ({
+    ...{ ticket_id, repository },
+    account_id: repository && account_of_repository(sql, repository, project_id),
+  });
+  const ticket = sql.get<{ id: string }>('SELECT id FROM tickets WHERE machine_id=?', [machine_id]);
+  if (ticket)
+    return found(
+      ticket.id,
+      project_of_ticket(sql, ticket.id),
+      repositories_of_ticket(sql, ticket.id)[0],
+    );
+  const manager = work_on_machine(sql, machine_id).find((owner) => owner.kind === 'manager');
+  const main =
+    manager &&
+    sql.get<{ project_id: string; repository_url: string }>(
+      `SELECT project_id,repository_url FROM managers JOIN project_repositories USING(project_id)
+       WHERE managers.id=? AND ticket_use='main'`,
+      [manager.id],
+    );
+  return main
+    ? found(null, main.project_id, github_repository(main.repository_url))
+    : found(null, null);
+}
 /** Why a step of this Ticket waits for GitHub, or null. The step starts by itself after that. */
 export function github_blocker(sql: ReadSql, ticket_id: string, machine_id: string): string | null {
   const repositories = repositories_of_ticket(sql, ticket_id);
@@ -135,3 +171,23 @@ export const facts_for_machine = (sql: ReadSql, machine_id: string): ProjectFact
       owner.kind === 'ticket' ? [owner.id] : [],
     ),
   );
+
+/** The startup audit and subsequent validated writes guarantee that only done is terminal. */
+export function facts_after_ticket_audit(sql: ReadSql, machine_id: string): ProjectFacts {
+  // The list index can skip finished Workers before SQLite opens their long rows for the machine ID.
+  const tickets = sql.all<{ id: string }>(
+    `SELECT id FROM tickets INDEXED BY idx_tickets_list
+     WHERE (stage!='done' OR integrity_error_reason IS NOT NULL) AND machine_id=? AND
+       CASE WHEN integrity_error_reason IS NULL THEN 1
+       ELSE NOT EXISTS (
+         SELECT 1 FROM json_each(workflow_json,'$.stages') s
+         WHERE json_extract(s.value,'$.id')=stage AND json_extract(s.value,'$.is_terminal')
+       ) END
+     ORDER BY id`,
+    [machine_id],
+  );
+  return read_project_facts(
+    sql,
+    tickets.map(({ id }) => id),
+  );
+}

@@ -43,6 +43,8 @@
     border-radius: inherit;
     transform-origin: bottom left;
   }
+  .chat-a .message-words:has(> .small-html) { max-width: 100%; }
+  .chat-a .message-words > .small-html { --button-secondary-fill: var(--cv-bubble-button); --sent-left: 14px; --sent-drop: 0px; }
   .chat-u .c2-bubble {
     background: var(--cv-bubble-own);
     color: var(--cv-bubble-own-ink);
@@ -61,6 +63,7 @@
     line-height: var(--msg-gap);
     color: var(--cv-system-ink);
   }
+  .chat-a:has(.small-html .sent) > .message-actions { inset-inline-start: 48px; }
   .chat-u > .message-actions { inset-inline: auto 4px; }
   .message-action { position: relative; width: 14px; height: 14px; color: inherit; }
   .message-actions.is-tapped .message-action::before { content: ""; position: absolute; inset: -9px; }

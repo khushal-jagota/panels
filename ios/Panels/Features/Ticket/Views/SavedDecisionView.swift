@@ -15,13 +15,13 @@ struct SavedDecisionView: View {
         VStack(spacing: 10) {
             if !words.isEmpty {
                 ScrollView {
-                    Text(words).textSelection(.enabled).panelsScaledFont(size: 15).foregroundStyle(PanelsTheme.Web.secondary)
+                    Text(words).textSelection(.enabled).regularStaffScaledFont(size: 15).foregroundStyle(RegularStaffTheme.Web.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(maxHeight: 132).fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, 12)
-                .overlay(alignment: .leading) { Rectangle().fill(PanelsTheme.Web.tertiary.opacity(0.4)).frame(width: 2) }
+                .overlay(alignment: .leading) { Rectangle().fill(RegularStaffTheme.Web.tertiary.opacity(0.4)).frame(width: 2) }
                 .accessibilityIdentifier("decision.saved.note")
             }
             if !attachments.isEmpty { ConversationAttachmentTray(pieces: attachments) }
@@ -35,18 +35,18 @@ struct SavedDecisionView: View {
                         Image(systemName: approval ? "checkmark" : "arrow.uturn.backward")
                         Text(status.title)
                     }
-                    .panelsScaledFont(size: 14.5, weight: .semibold)
+                    .regularStaffScaledFont(size: 14.5, weight: .semibold)
                     .frame(maxWidth: .infinity, minHeight: ReviewStyle.actionHeight)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel([status.title, status.detail].compactMap { $0 }.joined(separator: ". "))
                     .accessibilityIdentifier("decision.saved")
                 }
                 if let detail = status.detail {
-                    Text(detail).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).multilineTextAlignment(.center)
+                    Text(detail).regularStaffScaledFont(size: RegularStaffTheme.TypeScale.smallestSize).multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity).accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(PanelsTheme.Web.secondary)
+            .foregroundStyle(RegularStaffTheme.Web.secondary)
         }
     }
 }

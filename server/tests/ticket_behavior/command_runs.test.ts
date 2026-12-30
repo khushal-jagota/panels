@@ -169,7 +169,10 @@ test('a run reaches its machine once, cannot read a key there, and its result re
 
   const commands = await take(machine);
   expect(commands).toHaveLength(1);
-  expect(commands[0]!.command_run_request).toEqual(run_request(ticket.id, 'a_run'));
+  expect(commands[0]!.command_run_request).toEqual({
+    ...run_request(ticket.id, 'a_run'),
+    memory_enabled: false,
+  });
   // Its kill cannot be sent. Settings then names the Ticket of the run.
   const unkilled = { conversation_id: 'command-run-a_run', reason: 'The kill was refused' };
   await lease(machine, identity, true, [{ ticket_id: '', ...unkilled }]);

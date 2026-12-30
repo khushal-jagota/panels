@@ -1,3 +1,4 @@
+import { accountEmail } from "../agentAccounts";
 import { fetchJson } from "../api";
 import { ageText } from "../age";
 
@@ -34,9 +35,8 @@ export type UsageAccounts = {
   readonly accounts: readonly UsageAccount[];
 };
 
-/** Who an entry is for: the name of the account, or the login while its program has one account. */
-export function usageAccountName(account: Pick<UsageAccount, "account_label" | "account_names">): string | null {
-  return account.account_names?.length ? account.account_names.join(" and ") : account.account_label;
+export function usageAccountName({ account_names: names, account_label: login }: Pick<UsageAccount, "account_label" | "account_names">) {
+  return { name: names?.length ? names.join(" and ") : login, email: accountEmail(login, names ?? []) };
 }
 
 export function refreshUsageAccounts(): Promise<UsageAccounts> {

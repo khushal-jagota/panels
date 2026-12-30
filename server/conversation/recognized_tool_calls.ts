@@ -28,13 +28,13 @@ export function launches_subagent(
 const SHELL_WRAPPER = /^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/;
 const COMMAND_SEPARATOR = /&&|\|\||[;|\n]/;
 
-export function sends_panels_message(payload: ToolCallStartedEventPayload): boolean {
+export function sends_regular_staff_message(payload: ToolCallStartedEventPayload): boolean {
   if (payload.tool_kind !== 'execute') return false;
   const command = shell_command(payload).trim();
   const unwrapped = SHELL_WRAPPER.exec(command)?.[2] ?? command;
   return unwrapped
     .split(COMMAND_SEPARATOR)
-    .some((part) => /^panels\s+send-message(?:\s|$)/.test(part.trim()));
+    .some((part) => /^(?:panels|staff)\s+send-message(?:\s|$)/.test(part.trim()));
 }
 
 function shell_command(payload: ToolCallStartedEventPayload): string {

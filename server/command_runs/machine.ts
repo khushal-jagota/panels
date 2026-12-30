@@ -523,6 +523,7 @@ export class MachineCommandRuns {
         {
           git_execution: this.options.workspace_git,
           mirror_root: this.options.mirror_root,
+          memory_enabled: request.memory_enabled,
           after_move: request.bring_ticket_files === true,
           // The next Worker hears it.
           tell_worker: (words) => this.options.tell_worker(request.ticket_id, words),
@@ -563,14 +564,20 @@ export class MachineCommandRuns {
       halted_by = run.halted;
     let saved: PromiseSettledResult<void>[] = [];
     try {
+      const environment =
+        halted_by === null
+          ? {
+              ...this.environment(run, context_file),
+              ...(await this.options.github?.environment_for(run.run_id, run.capability)),
+            }
+          : {};
+      // A stop can come while the home answers.
+      halted_by = run.halted;
       if (halted_by === null) {
         [exit_status, signal, cleanup, halted_by] = await this.supervise(
           run,
           worktree,
-          {
-            ...this.environment(run, context_file),
-            ...(await this.options.github?.environment_for(run.run_id, run.capability)),
-          },
+          environment,
           stdout,
           stderr,
         );

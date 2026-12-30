@@ -1065,9 +1065,33 @@
       "delivery": null
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e51",
+    "row_kind": "manager_created",
+    "order": {
+     "sequence": 51,
+     "slot": 0
+    },
+    "source_sequence": 51,
+    "sender_message_id": null,
+    "changed_through_sequence": 51,
+    "created_at": 150,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "manager_created",
+      "manager_id": "m_abc",
+      "title": "Trips"
+     }
+    }
    }
   ],
-  "body_bytes": 6909,
+  "body_bytes": 6972,
   "older": null,
   "newer": null
  },
@@ -2137,9 +2161,33 @@
       "delivery": null
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e51",
+    "row_kind": "manager_created",
+    "order": {
+     "sequence": 51,
+     "slot": 0
+    },
+    "source_sequence": 51,
+    "sender_message_id": null,
+    "changed_through_sequence": 51,
+    "created_at": 150,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "manager_created",
+      "manager_id": "m_abc",
+      "title": "Trips"
+     }
+    }
    }
   ],
-  "body_bytes": 6909,
+  "body_bytes": 6972,
   "older": null,
   "newer": null
  },
@@ -3694,9 +3742,33 @@
       "delivery": null
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e51",
+    "row_kind": "manager_created",
+    "order": {
+     "sequence": 51,
+     "slot": 0
+    },
+    "source_sequence": 51,
+    "sender_message_id": null,
+    "changed_through_sequence": 51,
+    "created_at": 150,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "manager_created",
+      "manager_id": "m_abc",
+      "title": "Trips"
+     }
+    }
    }
   ],
-  "body_bytes": 7351,
+  "body_bytes": 7414,
   "older": null,
   "newer": null
  },
@@ -4860,9 +4932,33 @@
       "delivery": null
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e51",
+    "row_kind": "manager_created",
+    "order": {
+     "sequence": 51,
+     "slot": 0
+    },
+    "source_sequence": 51,
+    "sender_message_id": null,
+    "changed_through_sequence": 51,
+    "created_at": 150,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "manager_created",
+      "manager_id": "m_abc",
+      "title": "Trips"
+     }
+    }
    }
   ],
-  "body_bytes": 7351,
+  "body_bytes": 7414,
   "older": null,
   "newer": null
  },
@@ -6699,9 +6795,33 @@
       "delivery": null
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e51",
+    "row_kind": "manager_created",
+    "order": {
+     "sequence": 51,
+     "slot": 0
+    },
+    "source_sequence": 51,
+    "sender_message_id": null,
+    "changed_through_sequence": 51,
+    "created_at": 150,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "manager_created",
+      "manager_id": "m_abc",
+      "title": "Trips"
+     }
+    }
    }
   ],
-  "body_bytes": 8222,
+  "body_bytes": 8285,
   "older": null,
   "newer": null
  },
@@ -8147,9 +8267,33 @@
       "delivery": null
      }
     }
+   },
+   {
+    "kind": "row",
+    "key": "e51",
+    "row_kind": "manager_created",
+    "order": {
+     "sequence": 51,
+     "slot": 0
+    },
+    "source_sequence": 51,
+    "sender_message_id": null,
+    "changed_through_sequence": 51,
+    "created_at": 150,
+    "turn_key": "turn:e45",
+    "work_group_key": null,
+    "fold_rule": "never",
+    "body": {
+     "kind": "inline",
+     "value": {
+      "kind": "manager_created",
+      "manager_id": "m_abc",
+      "title": "Trips"
+     }
+    }
    }
   ],
-  "body_bytes": 8222,
+  "body_bytes": 8285,
   "older": null,
   "newer": null
  },

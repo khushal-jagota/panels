@@ -484,8 +484,8 @@ test('the screens reach the server through the app, and links leave it', async (
       await browserPage.close();
       const trace = JSON.stringify(await nativeRequests(), null, 2);
       await testInfo.attach('native-stream-requests', { body: trace, contentType: 'application/json' });
-      if (process.env.PANELS_UI_PROOF_DIR)
-        writeFileSync(join(process.env.PANELS_UI_PROOF_DIR, 'native-stream-requests.json'), trace);
+      if (process.env.REGULAR_STAFF_UI_PROOF_DIR)
+        writeFileSync(join(process.env.REGULAR_STAFF_UI_PROOF_DIR, 'native-stream-requests.json'), trace);
       console.log(`DESKTOP_NAVIGATION_AND_CONTROL_MS ${Math.round(performance.now() - started)}`);
     });
 
@@ -550,7 +550,7 @@ test('the screens reach the server through the app, and links leave it', async (
         return JSON.parse(request.identity!);
       });
       const nativeIdentity = identities[0];
-      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 8, device_id: expect.any(String) });
+      expect(nativeIdentity).toMatchObject({ kind: 'desktop', version: expect.any(String), bridge_version: 9, device_id: expect.any(String) });
       for (const identity of identities) expect(identity).toEqual(nativeIdentity);
       expect(await page.evaluate(() => (window as unknown as { panels: { liveConnection(): Promise<unknown> } }).panels.liveConnection()))
         .toEqual({ address: server.base, identity: nativeIdentity });

@@ -24,15 +24,16 @@ const electron = {
 };
 const load = Module._load;
 Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
-const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name));
+const built = (name) => require(join(process.env.REGULAR_STAFF_DESKTOP_TEST_BUILD, name));
 const { keepLastSessionFor, moveLastSession, storeNextServer } = built('last_session.js');
 const { eraseThisMac } = built('device_removal.js');
-const { selectFailureLog, startPowerLog, resumeNetLog, startNetLogForADay } = built('connection_log.js');
+const { selectFailureLog, startPowerLog, forgetConnectionLog, resumeNetLog, startNetLogForADay } = built('connection_log.js');
 const failures = built('failures/report.js');
 const { reporter, startWorkspace } = failures;
 const { forgetServerAddress, serverAddress, serverScope, storeServerAddress } = built('server_address.js');
 const { compareServer, serverLost, switchServer } = built('server_change.js');
 
+startPowerLog();
 const stored = (name) => (existsSync(join(userData, name)) ? JSON.parse(readFileSync(join(userData, name), 'utf8')) : null);
 
 const failureLogs = () => readdirSync(userData).filter((name) => name.startsWith('failures-'));
@@ -291,7 +292,6 @@ test('the connection log follows its server to a new address, and never reaches 
     return `http://127.0.0.1:${server.address().port}`;
   };
   const [first, second] = [await listen('first'), await listen('second')];
-  startPowerLog();
 
   await keepLastSessionFor('http://127.0.0.1:1', null);
   storeServerAddress('http://127.0.0.1:1');
@@ -322,4 +322,40 @@ test('the connection log follows its server to a new address, and never reaches 
   const [fresh] = await next;
   assert.deepEqual(fresh.events.map(({ power }) => power), ['resume']);
   fresh.answer();
+});
+
+test('overflow during a send keeps every unsent power event, including an identical neighbor', async (t) => {
+  t.after(() => rmSync(userData, { recursive: true, force: true }));
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() + 60_000 });
+  forgetConnectionLog();
+  storeServerAddress('https://test.invalid');
+  const held = Promise.withResolvers();
+  const batches = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    batches.push(JSON.parse(options.body).events);
+    return batches.length === 1 ? held.promise : { status: 503 };
+  });
+  const queued = () => stored('connection-events.json');
+  for (let i = 1; i <= 200; i++) {
+    // Events 50 and 51 have identical values, but only 50 belongs to the batch.
+    if (i !== 51) t.mock.timers.tick(1);
+    powerMonitor.emit('resume');
+  }
+  const original = queued();
+  t.mock.timers.tick(5_000);
+  assert.deepEqual(batches[0], original.slice(0, 50));
+  powerMonitor.emit('suspend');
+  const newest = { at: Date.now(), kind: 'power', power: 'suspend' };
+  assert.deepEqual(queued(), [...original.slice(1), newest]);
+  held.resolve({ status: 204 });
+  await new Promise(setImmediate);
+  const unsent = [...original.slice(50), newest];
+  assert.equal(queued().length, 151);
+  assert.deepEqual(queued(), unsent);
+
+  t.mock.timers.tick(5_000);
+  await new Promise(setImmediate);
+  assert.deepEqual(queued(), unsent);
+  t.mock.timers.tick(30_000);
+  assert.deepEqual(batches.slice(1), [unsent.slice(0, 50), unsent.slice(0, 50)]);
 });

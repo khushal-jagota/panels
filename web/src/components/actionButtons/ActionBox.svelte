@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-  /** The box of Panels at a button: it asks for what is missing, asks before a step, and says what was done. */
+  /** The box of Regular Staff at a button: it asks for what is missing, asks before a step, and says what was done. */
   import { untrack } from "svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
@@ -121,6 +121,6 @@
   .problem { flex:1 1 220px; min-width:0; }
   .box :global(.button) { position:relative; }
   .runs { -webkit-text-fill-color:transparent; }
-  .runs::after { content:""; position:absolute; inset:0; width:14px; height:14px; margin:auto; box-sizing:border-box; border:2px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .runs::after { content:""; position:absolute; inset:0; width:14px; height:14px; margin:auto; box-sizing:border-box; border:2px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   @media (pointer:coarse) { input { height:40px; font-size:var(--type-input); } .box :global(.button) { height:var(--button-main-height); padding-inline:16px; } }
 </style>

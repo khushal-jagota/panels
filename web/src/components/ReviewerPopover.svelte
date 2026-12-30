@@ -9,7 +9,7 @@
    *  Reviewer must check, so a choice goes with Change, not with the pick. */
   import { tick, untrack } from "svelte";
   import { holderFromValue, isAgentValue, reviewWaiting, type HolderOption } from "../lib/ceilingHolder";
-  import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
+  import { NOT_DONE_UNREACHABLE, reachRegularStaff } from "../lib/connectionSign";
   import { floatingPanel } from "../lib/floatingPanel";
   import { isMoving, move } from "../lib/motion/engine";
   import { registerEscapeCloser } from "../lib/keyboard/layer.svelte";
@@ -69,7 +69,7 @@
   const shown = $derived(open ? choice : movedTo ?? saved);
   const shownName = $derived(says(shown));
   const shownOption = $derived(options.find((option) => option.value === shown));
-  const moves = $derived(choice !== from);
+  const moves = $derived(choice !== from && (place !== options.length || !!picker?.canReview()));
   const takesNote = $derived(noteKey !== undefined && moves && choice !== "owner" && choice !== "none");
   /** The height of all that stands around the list of models: the choice, the model line, Change and the note. */
   const aroundModels = $derived(128 + (moves ? 46 : 0) + (takesNote ? 54 : 0));
@@ -94,7 +94,7 @@
   // A scroll can hide the panel, and the focus with it. Escape still closes it then.
   $effect(() => open ? registerEscapeCloser(() => { stepBack(); return true; }) : undefined);
   async function change(to = choice): Promise<void> {
-    if (saving || to === from) return;
+    if (saving || to === from || (isAgentValue(to) && !picker?.canReview())) return;
     const draft = noteKey;
     // The radios are disabled while it saves, and a disabled radio drops the focus to the page.
     // There Ctrl+Enter approves the proposal, so the panel holds the focus.
@@ -103,7 +103,7 @@
     saving = true;
     failed = false;
     try {
-      await reachPanels(NOT_DONE_UNREACHABLE);
+      await reachRegularStaff(NOT_DONE_UNREACHABLE);
       await save(to, takesNote ? note.trim() : "");
       if (draft !== undefined) unsavedNotes.delete(draft);
       saving = false;
@@ -256,7 +256,7 @@
   .foot :global(.button[aria-disabled="true"]) { cursor:default; }
   /* The spinner keeps the button's ink, also on hover. */
   .save.saving { -webkit-text-fill-color:transparent; }
-  .save.saving::after { content:""; position:absolute; inset:0; width:14px; height:14px; margin:auto; box-sizing:border-box; border:2px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:panels-spin var(--motion-loop-spin) linear infinite; }
+  .save.saving::after { content:""; position:absolute; inset:0; width:14px; height:14px; margin:auto; box-sizing:border-box; border:2px solid currentColor; border-right-color:transparent; border-radius:var(--radius-pill); animation:regular-staff-spin var(--motion-loop-spin) linear infinite; }
   .problem :global(.error-line) { padding:0; background:none; color:var(--accent-error); font-size:var(--type-small); line-height:18px; }
   .problem :global(.error-message) { color:inherit; }
   .problem :global(.error-line::before) { display:none; }

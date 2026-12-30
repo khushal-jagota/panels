@@ -25,7 +25,7 @@ cp ios/PanelsTests/ConnectionsTests.swift ios/PanelsTests/MemoryTests.swift ios/
 cp ios/PanelsTests/TicketTests.swift ios/PanelsTests/ModelDecodingTests.swift "$build/Tests/PanelsTests/"
 cp ios/PanelsTests/NotificationTests.swift ios/PanelsTests/FirstConnectionTests.swift ios/PanelsTests/ArtifactLogicTests.swift ios/PanelsTests/WorkerScreenTests.swift ios/PanelsTests/PageTests.swift ios/PanelsTests/NavigationViewTests.swift ios/PanelsTests/ResourceRefreshTests.swift ios/PanelsTests/LiveSocketTests.swift ios/PanelsTests/ReviewMessageTests.swift ios/PanelsTests/ReviewChiefMessageTests.swift ios/PanelsTests/ReviewDecisionTests.swift ios/PanelsTests/ReviewQueueTests.swift ios/PanelsTests/ReviewSkipsTests.swift ios/PanelsTests/OfflineTests.swift ios/PanelsTests/ReviewSavedWorkTests.swift ios/PanelsTests/ConversationTests.swift ios/PanelsShareTests/ShareRetryTests.swift ios/PanelsTests/ManagerRetirementTests.swift "$build/Tests/PanelsTests/"
 cp -R ios/PanelsTests/Fixtures "$build/Tests/PanelsTests/"
-mkdir -p "$build/assets" "$build/web/src/lib/proposalCard" && cp assets/htmlAnswers.js "$build/assets/" && cp web/src/lib/proposalCard/insideFrame.js "$build/web/src/lib/proposalCard/"
+mkdir -p "$build/assets" "$build/web/src/lib/proposalCard" && cp assets/{htmlAnswers.js,tokens.css} "$build/assets/" && cp web/src/lib/proposalCard/{insideFrame.js,frameNames.json,frameParts.css,fold.css} "$build/web/src/lib/proposalCard/"
 mkdir -p "$build/server/files/closed_page" && cp server/files/closed_page/says_left_out.js server/files/closed_page/without_scripts.js "$build/server/files/closed_page/"
 mkdir -p "$build/server/review_skips" "$build/server/shared" && cp server/shared/workedLine.cases.json "$build/server/shared/" && cp server/review_skips/skip_rule_cases.json "$build/server/review_skips/"
 cat > "$build/Package.swift" <<'SWIFT'
@@ -34,4 +34,4 @@ import PackageDescription
 let package = Package(name: "PanelsOfflineTests", platforms: [.macOS(.v15)], products: [.library(name: "Panels", targets: ["Panels"])], targets: [.target(name: "Panels"), .testTarget(name: "PanelsTests", dependencies: ["Panels"], resources: [.copy("Fixtures")])])
 SWIFT
 node ios/scripts/page-parity.cjs "$build/page-parity.json"
-PANELS_PAGE_PARITY_PATH="$build/page-parity.json" PANELS_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"
+REGULAR_STAFF_PAGE_PARITY_PATH="$build/page-parity.json" PANELS_STORE_DIRECTORY="$build/store" swift test --package-path "$build" --scratch-path "$build/.build" --jobs 4 "$@"

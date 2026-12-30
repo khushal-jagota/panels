@@ -188,7 +188,7 @@ export type Filing =
       readonly refusal: null;
       readonly text: string;
       readonly values: PartValues;
-      /** Null when Panels had no last text. */
+      /** Null when Regular Staff had no last text. */
       readonly parts: FiledParts | null;
     };
 
@@ -196,7 +196,7 @@ export function read_filing(
   structure: ProposalStructure,
   sent_text: string,
   o: {
-    /** The text that Panels has: after Send back, or before an edit. */
+    /** The text that Regular Staff has: after Send back, or before an edit. */
     last: string | null;
     /**
      * An edit replaces the whole text. Only the HTML parts, which the editor does not show, stay
@@ -328,21 +328,24 @@ export function filing_instructions(structure: ProposalStructure): string {
 }
 
 /** What the Worker reads on a stage where it designs the card itself. */
-export const CARD_INSTRUCTIONS = `**Design this proposal for its task. Do not file plain text out of habit.** First settle what the reader decides here and what they must see for that. Then read \`panels structure schema --for proposal\`. It says how to draw the card and how to file it with \`panels ticket propose --card\`. Draw the card that shows it fastest:
+export const CARD_INSTRUCTIONS = `**Write this proposal as text first. If the User can decide from the text alone, file only the text.** Add HTML or a picture only if it shows something that words cannot, such as a new look beside today's, a choice to try, or a reply below the post that it answers.
 
-- **Options:** side by side, your pick marked, a button for each.
-- **A plan or a change:** before and after, drawn.
-- **A cause:** the steps from the cause to what the person saw, as a small picture.
-- **A build:** the thing itself first, live or as a film or picture, large enough to judge.
-- **Findings:** the few that matter, with the picture or number that proves them. Fold the rest.
+**They must be able to decide after one read.** They did not see your work. Write full sentences, in this order:
 
-In plain text, pictures stand together below the words. If a picture must stand beside its words, draw a card.
+1. What they asked for, or what is wrong today, in one or two sentences.
+2. **What you recommend, or the answer that you found, in one bold sentence.** Then why it is better than today. Say what a thing is before you use its name.
+3. What gets worse, each open fault, and what you did not check.
+4. What starts if they approve.
 
-Look at it with \`panels structure preview\`, also on the phone, and correct it. Only a proposal of one to three sentences stays plain text.
+First read what the User said last. Ask only what they left open.
 
-The reader must see at once what this is and what they decide, and be done in about a minute. Use fewer words than plain text needs. No big blocks of text, no part that says nothing, nothing fixed while the page scrolls. Keep every open fault and doubt, and add no new claim or question.`;
+**Keep the whole card under three phone screens.** To make it shorter, say fewer things, not shorter sentences.
 
-/** What the agent reads when Panels still has its last text. */
+Write your sentences in Markdown. Only the thing to see or press is HTML: a complete block with no Markdown in it, directly after the sentence that introduces it. Regular Staff hides the end of a block that is higher than 700 pixels on a phone, so make two of a long one. It moves pictures and films below the last word. To keep one between your words, draw a card: \`panels structure schema --for proposal\` says how to draw and file it. \`panels structure preview\` shows each proposal, also on the phone, and counts the phone screens.
+
+Before you file, look only at the title, the first lines, the bold words, the pictures and the buttons. They must say what this is about, what you recommend and what changes. Keep every open fault and doubt, and add no new claim or question.`;
+
+/** What the agent reads when Regular Staff still has its last text. */
 export function change_instructions(structure: ProposalStructure, field: string): string {
   const items = structure.filter(is_items).map((part) => `"${part.id}"`);
   const html = structure.find((part) => part.kind === 'html');
@@ -359,7 +362,7 @@ export function change_instructions(structure: ProposalStructure, field: string)
   ].join('\n');
 }
 
-/** The filed text for an agent: links open the copies that Panels keeps, and HTML is one line. */
+/** The filed text for an agent: links open the copies that Regular Staff keeps, and HTML is one line. */
 export function agent_text(
   structure: ProposalStructure,
   filed_text: string,

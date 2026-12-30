@@ -63,17 +63,17 @@ struct UsageView: View {
                         ForEach(providers, id: \.self) { Text(store.backendLabel($0)).tag($0) }
                     }
                 }
-            }.listRowBackground(PanelsTheme.raised)
+            }.listRowBackground(RegularStaffTheme.raised)
             // A first read that fails says why in the spinner's place. A failed refresh of rows
             // already shown says so below them, so no row moves.
             if loading { ReadPlaceholder(label: "Reading usage…", error: error) { await retry() } }
             if metric == "Limits" { limits(now: now) } else { recorded }
             if let error, !loading { Section { LoadErrorView(message: error) { await retry() } } }
         }
-        .panelsNavigationTitle("Usage", role: .usage).panelsScreen()
+        .regularStaffNavigationTitle("Usage", role: .usage).regularStaffScreen()
         .resourceDemand(accountsResource, active: metric == "Limits")
         .resourceDemand(recordedResource, active: metric != "Limits")
-        .panelsRefreshable { await refresh() }
+        .regularStaffRefreshable { await refresh() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Haptics.play(.press); Task { await refresh(announcesResult: true) } } label: {
@@ -112,16 +112,16 @@ struct UsageView: View {
                 Section {
                     ForEach(accounts.accounts) { account in
                         UsageLedgerAccount(account: account, backend: store.backendLabel(account.backendKey), label: account.shownLabel(store.agentAccounts),
-                                           color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map(PanelsTheme.providerColor) ?? PanelsTheme.accent,
+                                           color: UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor).map(RegularStaffTheme.providerColor) ?? RegularStaffTheme.accent,
                                            updated: updatedAccounts.contains(account.accountKey), now: now)
                     }
                     if accounts.accounts.isEmpty {
-                        MoreSelectableText("No account reports limits yet. Refresh to read them.", color: PanelsTheme.muted)
+                        MoreSelectableText("No account reports limits yet. Refresh to read them.", color: RegularStaffTheme.muted)
                     }
                 } header: {
-                    MoreSelectableText(UsagePresentation.observedLine(accounts, now: now), style: .footnote, color: PanelsTheme.muted, monospacedDigits: true)
+                    MoreSelectableText(UsagePresentation.observedLine(accounts, now: now), style: .footnote, color: RegularStaffTheme.muted, monospacedDigits: true)
                 }
-                .listRowBackground(PanelsTheme.raised)
+                .listRowBackground(RegularStaffTheme.raised)
             }
         }
     }
@@ -131,10 +131,10 @@ struct UsageView: View {
         let fine = answered.filter { key in accounts?.accounts.first { $0.accountKey == key }?.failure == nil }
         checkingAccounts = now
         guard !fine.isEmpty else { return }
-        withAnimation(reduceMotion ? nil : PanelsTiming.state.animation) { updatedAccounts.formUnion(fine) }
+        withAnimation(reduceMotion ? nil : RegularStaffTiming.state.animation) { updatedAccounts.formUnion(fine) }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1800))
-            withAnimation(reduceMotion ? nil : PanelsTiming.state.animation) { updatedAccounts.subtract(fine) }
+            withAnimation(reduceMotion ? nil : RegularStaffTiming.state.animation) { updatedAccounts.subtract(fine) }
         }
     }
 
@@ -149,66 +149,66 @@ struct UsageView: View {
                 })) {
                     Text("24 hours").tag(1); Text("7 days").tag(7); Text("30 days").tag(30); Text("90 days").tag(90)
                 }.accessibleSegmentedPicker().disabled(refreshing)
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
                     let value = metric == "Cost" ? UsagePresentation.cost(selectedMetrics?.costUsd) : UsagePresentation.number(selectedMetrics?.totalTokens)
                     Text(value)
-                        .font(PanelsTheme.TypeScale.title).monospacedDigit().contentTransition(.numericText())
+                        .font(RegularStaffTheme.TypeScale.title).monospacedDigit().contentTransition(.numericText())
                         .accessibilityHidden(true)
                         .overlay(alignment: .leading) {
                             MoreSelectableText(value, style: .largeTitle, weight: .semibold, color: .clear, monospacedDigits: true)
                         }
-                    MoreSelectableText(metric == "Cost" ? "Recorded cost in USD" : "Recorded tokens", style: .footnote, color: PanelsTheme.muted)
-                }.padding(.vertical, PanelsTheme.Space.sm)
+                    MoreSelectableText(metric == "Cost" ? "Recorded cost in USD" : "Recorded tokens", style: .footnote, color: RegularStaffTheme.muted)
+                }.padding(.vertical, RegularStaffTheme.Space.sm)
                 if let summary, !summary.periods.isEmpty {
                     Chart(Array(summary.periods.enumerated()), id: \.offset) { index, period in
                         if let value = periodValue(period) {
                             BarMark(x: .value("Period", index), y: .value(metric, value))
-                                .foregroundStyle(PanelsTheme.accent).cornerRadius(PanelsTheme.Radius.sm)
+                                .foregroundStyle(RegularStaffTheme.accent).cornerRadius(RegularStaffTheme.Radius.sm)
                                 .accessibilityLabel(period.label)
                                 .accessibilityValue(metric == "Cost" ? UsagePresentation.cost(value) : UsagePresentation.number(value))
                         }
                     }.chartXAxis(.hidden).chartYAxis { AxisMarks(position: .leading) }
                         .frame(height: 140).accessibilityLabel("Recorded \(metric.lowercased()) by period")
-                    MoreSelectableText("\(summary.periods.first?.label ?? "") – \(summary.periods.last?.label ?? ""), \(summary.timezone)", style: .caption2, color: PanelsTheme.faint)
+                    MoreSelectableText("\(summary.periods.first?.label ?? "") – \(summary.periods.last?.label ?? ""), \(summary.timezone)", style: .caption2, color: RegularStaffTheme.faint)
                 }
             } footer: {
                 // Below the totals, so a machine that answers does not move them.
                 if !window.notices.isEmpty {
-                    VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+                    VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
                         ForEach(window.notices, id: \.id) { notice in
-                            MoreSelectableText(notice.text, style: .footnote, color: notice.isFailure ? PanelsTheme.error : PanelsTheme.muted)
+                            MoreSelectableText(notice.text, style: .footnote, color: notice.isFailure ? RegularStaffTheme.error : RegularStaffTheme.muted)
                         }
                     }.accessibilityIdentifier("usage.notices")
                 }
-            }.listRowBackground(PanelsTheme.raised)
+            }.listRowBackground(RegularStaffTheme.raised)
             if let totals = selectedMetrics {
                 Section {
                     if metric == "Cost" {
                         MoreSelectableValue("Estimated", value: UsagePresentation.cost(totals.estimatedCostUsd))
                         MoreSelectableValue("Provider reported", value: UsagePresentation.cost(totals.providerReportedCostUsd))
-                        if totals.unknownCostRecords > 0 { MoreSelectableText("\(totals.unknownCostRecords) records have unknown cost", color: PanelsTheme.muted) }
-                        if let note = summary?.pricingNote { MoreSelectableText(note, style: .footnote, color: PanelsTheme.faint) }
-                        MoreSelectableText("Recorded CLI use. Estimates are not a bill.", style: .footnote, color: PanelsTheme.faint)
+                        if totals.unknownCostRecords > 0 { MoreSelectableText("\(totals.unknownCostRecords) records have unknown cost", color: RegularStaffTheme.muted) }
+                        if let note = summary?.pricingNote { MoreSelectableText(note, style: .footnote, color: RegularStaffTheme.faint) }
+                        MoreSelectableText("Recorded CLI use. Estimates are not a bill.", style: .footnote, color: RegularStaffTheme.faint)
                     } else {
                         MoreSelectableValue("Input", value: UsagePresentation.number(totals.inputTokens))
                         MoreSelectableValue("Cache read", value: UsagePresentation.number(totals.cachedInputTokens))
                         MoreSelectableValue("Cache write", value: UsagePresentation.number(totals.cacheCreationTokens))
                         MoreSelectableValue("Output", value: UsagePresentation.number(totals.outputTokens))
                     }
-                } header: { MoreSelectableText(metric == "Cost" ? "Cost Detail" : "Token Detail", style: .footnote, weight: .medium, color: PanelsTheme.quietLabel) }.listRowBackground(PanelsTheme.raised)
+                } header: { MoreSelectableText(metric == "Cost" ? "Cost Detail" : "Token Detail", style: .footnote, weight: .medium, color: RegularStaffTheme.quietLabel) }.listRowBackground(RegularStaffTheme.raised)
             }
             if let summary {
                 Section {
                     ForEach(summary.sources.filter { provider == "All" || $0.provider == provider }, id: \.id) { source in
-                        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+                        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
                             MoreSelectableValue(summary.namesMachines ? "\(source.machine), \(store.backendLabel(source.provider))" : "\(store.backendLabel(source.provider)), \(source.host)", value: source.state.capitalized)
-                            ForEach(source.issues, id: \.self) { MoreSelectableText($0, style: .footnote, color: PanelsTheme.muted) }
+                            ForEach(source.issues, id: \.self) { MoreSelectableText($0, style: .footnote, color: RegularStaffTheme.muted) }
                         }
                     }
                     if let observed = summary.observedAt, let date = UsagePresentation.date(observed) {
-                        MoreSelectableText("Last read \(date.formatted(date: .abbreviated, time: .shortened))", style: .caption2, color: PanelsTheme.faint)
+                        MoreSelectableText("Last read \(date.formatted(date: .abbreviated, time: .shortened))", style: .caption2, color: RegularStaffTheme.faint)
                     }
-                } header: { MoreSelectableText("Sources", style: .footnote, weight: .medium, color: PanelsTheme.quietLabel) }.listRowBackground(PanelsTheme.raised)
+                } header: { MoreSelectableText("Sources", style: .footnote, weight: .medium, color: RegularStaffTheme.quietLabel) }.listRowBackground(RegularStaffTheme.raised)
             }
         }
     }
@@ -292,57 +292,63 @@ struct UsageLedgerAccount: View {
     private let noteFont: Font = .footnote
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
+        VStack(alignment: .leading, spacing: RegularStaffTheme.Space.sm) {
             if typeSize.isAccessibilitySize {
                 // At the largest sizes the name takes its own line, and the email and plan wrap under it.
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: PanelsTheme.Space.sm) {
+                    HStack(spacing: RegularStaffTheme.Space.sm) {
                         ConversationBackendMark(backend: account.backendKey)
                         Text(backend).font(titleFont)
-                        Spacer(minLength: PanelsTheme.Space.sm)
+                        Spacer(minLength: RegularStaffTheme.Space.sm)
                         accountStatus
                     }
-                    if let label { Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint) }
-                    if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint) }
+                    if let label { Text(label).font(rowFont).foregroundStyle(RegularStaffTheme.faint) }
+                    if let email = account.email(below: label) { Text(email).font(noteFont).foregroundStyle(RegularStaffTheme.faint) }
+                    if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(RegularStaffTheme.faint) }
                 }
             } else {
-                HStack(spacing: PanelsTheme.Space.sm) {
+                HStack(spacing: RegularStaffTheme.Space.sm) {
                     ConversationBackendMark(backend: account.backendKey)
                     Text(backend).font(titleFont).lineLimit(1)
                     if let label {
-                        Text(label).font(rowFont).foregroundStyle(PanelsTheme.faint).lineLimit(1).truncationMode(.middle)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(label).font(rowFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1).truncationMode(.middle)
+                            if let email = account.email(below: label) {
+                                Text(email).font(noteFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1).help(email)
+                            }
+                        }
                     }
-                    if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(PanelsTheme.faint).lineLimit(1) }
-                    Spacer(minLength: PanelsTheme.Space.sm)
+                    if let plan = account.plan { Text(plan).font(noteFont).foregroundStyle(RegularStaffTheme.faint).lineLimit(1) }
+                    Spacer(minLength: RegularStaffTheme.Space.sm)
                     accountStatus
                 }
             }
             if account.observedAt == nil && account.checking {
-                HStack(spacing: PanelsTheme.Space.md) {
-                    RoundedRectangle(cornerRadius: PanelsTheme.Radius.sm).fill(PanelsTheme.recessed).frame(width: 64, height: 10)
+                HStack(spacing: RegularStaffTheme.Space.md) {
+                    RoundedRectangle(cornerRadius: RegularStaffTheme.Radius.sm).fill(RegularStaffTheme.recessed).frame(width: 64, height: 10)
                     Spacer()
                     bar(nil)
-                    Text("—").font(rowFont).foregroundStyle(PanelsTheme.faint).frame(minWidth: 68, alignment: .trailing)
+                    Text("—").font(rowFont).foregroundStyle(RegularStaffTheme.faint).frame(minWidth: 68, alignment: .trailing)
                 }
             } else if account.observedAt == nil || account.windows.isEmpty {
-                Text("No figures for this account yet.").font(rowFont).foregroundStyle(PanelsTheme.faint)
+                Text("No figures for this account yet.").font(rowFont).foregroundStyle(RegularStaffTheme.faint)
             } else {
                 ForEach(account.windows, id: \.id) { window in row(window) }
             }
         }
-        .padding(.vertical, PanelsTheme.Space.xs)
-        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: account.checking)
+        .padding(.vertical, RegularStaffTheme.Space.xs)
+        .animation(reduceMotion ? nil : RegularStaffTiming.state.animation, value: account.checking)
         .accessibilityElement(children: .combine)
     }
 
     /// Checking, a failure note, or Updated, at the header's trailing edge.
     @ViewBuilder private var accountStatus: some View {
         if account.checking {
-            RingSpinner(size: .compact, color: PanelsTheme.muted).accessibilityLabel("Checking")
+            RingSpinner(size: .compact, color: RegularStaffTheme.muted).accessibilityLabel("Checking")
         } else if let note = UsagePresentation.failureNote(account, now: now) {
-            Text(note).font(noteFont).foregroundStyle(PanelsTheme.error).multilineTextAlignment(.trailing)
+            Text(note).font(noteFont).foregroundStyle(RegularStaffTheme.error).multilineTextAlignment(.trailing)
         } else if updated {
-            Text("Updated").font(noteFont).foregroundStyle(PanelsTheme.faint).transition(.opacity)
+            Text("Updated").font(noteFont).foregroundStyle(RegularStaffTheme.faint).transition(.opacity)
         }
     }
 
@@ -350,25 +356,25 @@ struct UsageLedgerAccount: View {
         let limit = UsagePresentation.limit(window, now: now)
         let spent = !account.checking && limit.nearlySpent
         let names = VStack(alignment: .leading, spacing: 2) {
-            Text(window.name).font(rowFont).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+            Text(window.name).font(rowFont).foregroundStyle(RegularStaffTheme.muted).lineLimit(1)
             if let reset = limit.fullTime {
-                Text(reset).font(noteFont).foregroundStyle(PanelsTheme.faint).monospacedDigit()
+                Text(reset).font(noteFont).foregroundStyle(RegularStaffTheme.faint).monospacedDigit()
             }
         }
         // The figure takes the width its text needs, so a large text size never clips it.
-        let figure = HStack(spacing: PanelsTheme.Space.md) {
+        let figure = HStack(spacing: RegularStaffTheme.Space.md) {
             bar(account.checking ? nil : limit.percentLeft.map { (fraction: Double($0) / 100, spent: spent) })
             Text(limit.figure)
                 .font(rowFont.weight(.medium)).monospacedDigit()
-                .foregroundStyle(spent ? PanelsTheme.error : account.checking ? PanelsTheme.faint : PanelsTheme.text)
+                .foregroundStyle(spent ? RegularStaffTheme.error : account.checking ? RegularStaffTheme.faint : RegularStaffTheme.text)
                 .fixedSize().frame(minWidth: 68, alignment: .trailing)
         }
         return Group {
             if typeSize.isAccessibilitySize {
                 // At the largest sizes the figure moves under the window's name.
-                VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) { names; figure }
+                VStack(alignment: .leading, spacing: RegularStaffTheme.Space.xs) { names; figure }
             } else {
-                HStack(spacing: PanelsTheme.Space.md) { names; Spacer(minLength: PanelsTheme.Space.sm); figure }
+                HStack(spacing: RegularStaffTheme.Space.md) { names; Spacer(minLength: RegularStaffTheme.Space.sm); figure }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -378,11 +384,11 @@ struct UsageLedgerAccount: View {
 
     /// The track, and the fill once the account has answered.
     private func bar(_ value: (fraction: Double, spent: Bool)?) -> some View {
-        Capsule().fill(PanelsTheme.track)
+        Capsule().fill(RegularStaffTheme.track)
             .frame(width: 56, height: 4)
             .overlay(alignment: .leading) {
                 if let value {
-                    Capsule().fill(value.spent ? PanelsTheme.error : color)
+                    Capsule().fill(value.spent ? RegularStaffTheme.error : color)
                         .frame(width: 56 * value.fraction, height: 4)
                         .transition(.opacity)
                 }

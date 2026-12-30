@@ -2251,6 +2251,44 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270304_skill_index(tx) {
+    const present = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='personal_skills'");
+    const text = '---\nname: pear\ndescription: Check fruit\n---\nWeigh it.';
+    const files = [{ path: 'note', content: 'QQ==', executable: false }];
+    if (present)
+      tx.run(
+        "INSERT INTO personal_skills(name,source_text,files,computer,source_machine) VALUES ('pear',?,?,'Desk','source')",
+        [text, JSON.stringify(files)],
+      );
+    const digest = createHash('sha256')
+      .update(JSON.stringify({ skill_name: 'pear', source_text: text, personal: true, files }))
+      .digest('hex');
+    return {
+      read: (sql) => sql.all("SELECT digest,paths FROM personal_skill_index WHERE name='pear'"),
+      expected: present ? [{ digest, paths: '["note"]' }] : [],
+    };
+  },
+  ts_20270303_tool_results() {
+    return {
+      read: (sql) =>
+        sql.get(
+          'SELECT count(*) AS results, (SELECT count(*) FROM tool_result_progress) AS progress FROM conversation_tool_results',
+        ),
+      expected: { results: 0, progress: 0 },
+    };
+  },
+  ts_20270302_personal_skills() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS skills FROM personal_skills'),
+      expected: { skills: 0 },
+    };
+  },
+  ts_20270301_memory_imports() {
+    return {
+      read: (sql) => sql.get('SELECT count(*) AS loads FROM memory_imports'),
+      expected: { loads: 0 },
+    };
+  },
   ts_20270227_working_text() {
     // Nobody learned a text before the update.
     return {

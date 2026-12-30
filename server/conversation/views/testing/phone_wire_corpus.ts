@@ -428,6 +428,7 @@ const EVENTS: [ConversationEventKind, object][] = [
       tools: [{ tool: 'delete_email', before: null, after: 'off' }],
     },
   ),
+  ['manager_created', { manager_id: 'm_abc', title: 'Trips' }],
 ];
 
 const no_live_output: LiveOutputFacts = {

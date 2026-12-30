@@ -91,6 +91,8 @@ When a backend's initialization times out on a machine, the executor keeps the w
 
 The outbox saves each durable event before delivery. Each conversation sends its numbered items in order. The home commits each item and its receipt together. It lets other work run between the items of one batch. When the server stops, it starts no further item, returns the receipts of the saved ones, and the machine sends the rest again. A duplicate receives the stored receipt. The home checks each sender against its own machine, including message delivery and duplicate receipts. If an answer is too large for a machine, the home settles the item one time and tells the agent that the work is done, so the chat goes on.
 
+Machine code deletes an answered command of an agent when the agent stops or the machine code starts again. A program that can stop before it reads an answer sets `PANELS_WRITE_ID` to a new UUID for each `panels` command with one write. The machine then keeps that answer. The same command with the same ID gives the kept answer again, also after a restart, and does nothing twice. `panels executor retry ID` gives it without the command. Only the same conversation can ask for an answer, and an ID cannot name another write. Commands of a connected service and of a simulator refuse the variable. An approval and a send-back make a new ID for each call, so a repeat of them is refused and not answered. The program saves the answer and sends `forget_answer`, and the machine deletes it. Before the answer is there, `forget_answer` is refused. If the home stopped in the middle, the answer stays "unconfirmed", and the program must look at the state. Answers that nobody took go with the private chat folder of the conversation when its Ticket or Manager is deleted.
+
 For a machine’s send to Chief, the home allows 15 seconds to take custody. If this wait expires, the sender receives a saved refusal and can send again. The expired attempt cannot enter Chief’s conversation. The sender’s next item can proceed, and a replay receives the saved result.
 
 A synthetic prompt failure names its outcome. When a definite refusal belongs to a reserved prompt, the home records its receipt without waiting for that prompt. The prompt owner records the outcome and still waits for exact-child stop proof before a replacement starts. Uncertain failures retain the ordinary ordering. The home retains the synthetic receipt by submission identity, so a regenerated event cannot apply twice. Failures already recorded by an older executor remain unmarked, including after replay, because their delivery cannot be inferred safely.
@@ -165,11 +167,21 @@ A driver manifest must say `accounts: 'several'` or `accounts: 'one'`. `several`
 
 ### Folders of conversations
 
-A driver can ask for a private folder for one conversation, with `make_chat_folder` (`login_folders/chat_folders.ts`). Only Hermes Agent uses it. For the first account, the folder is `<executor root>/agent-chats/<program>/<owner>/<conversation>`. For an added account, it is `regular-staff-chats/<owner>/<conversation>` in the login folder, so it goes with the account. The owner is the ID of the Ticket or the Manager, or `chief`. Only the machine account can open these folders, and a link in the path is refused.
+A driver can ask for a private folder for one conversation, with `make_chat_folder` (`login_folders/chat_folders.ts`). Hermes Agent and the clouds of the makers use it. For the first account, the folder is `<executor root>/agent-chats/<program>/<owner>/<conversation>`. For an added account, it is `regular-staff-chats/<owner>/<conversation>` in the login folder, so it goes with the account. The owner is the ID of the Ticket or the Manager, or `chief`. Only the machine account can open these folders, and a link in the path is refused.
 
 Once a minute, the machine asks home which owners are deleted (`runner/deleted_chat_folders.ts`). It asks again before each removal, waits until the conversation does not run, ends the process that the program left there, and deletes the folder. A link inside it goes without its target. A sign-out also ends these processes first. On the first account, it leaves the process of the person alone.
 
 The folder also holds the identity of the conversation in `.regular-staff-identity.json`. A program can start a helper without the variables of the conversation. Then `panels` finds the folder through the home variable of the program, and reads the identity there (`server/agent_identity/kept_identity.ts`). A file that it cannot read gives the helper no rights.
+
+### Sessions after an account change
+
+A machine advertises `account_switch` in its lease. The home sends the account IDs and the existing session ID. Login files, settings, skills and session contents stay on the machine. An earlier machine cannot take an account change.
+
+A chat uses its original session until the first switch. For a removed account, the machine can recover the session from the retained transcript folder. On a switch, `login_folders/saved_session.ts` copies the selected chat into a private folder under `agent-sessions` on that machine. The driver leaves out private thinking and account-specific replay data. It keeps the conversation and tool results. The machine checks the session ID, verifies the written copy and checks that the source did not change. It keeps the original. If only the private thinking explained a decision, the next agent must work out the reason again.
+
+The program resumes the working copy. Codex also checks its native session list during resume. The machine restores the original entry before the prompt. After an interruption it completes the restoration on the next launch of that chat. Neither program needs the other account’s settings.
+
+The first switch costs space for one copy and any large tool results that Claude saved in separate files. Each later switch needs temporary room for another copy of the current session. A successful start selects the new copy. Restarting machine code reuses that copy. Older versions only know the native session locations. Before reverting, stop work on affected chats and preserve both the native sessions and the machine’s saved sessions. Restore the current verified transcript to the matching account’s native session location before using an older release. An older version can otherwise show stale history or fail to resume.
 
 ### Removed accounts
 
@@ -271,7 +283,13 @@ Extra machines never hold the home update. The home asks them nothing before it 
 
 After the Manager ID cutover, a machine must advertise workspace handoff support before it opens a Manager workspace. For migrated Managers, the start carries the previous ID so the private workspace keeps its exact path and session cursor. Former homes use their saved path for those sessions and put new workspaces in `managers`. File sync publishes under the current ID and keeps its private inventory tied to the workspace. A start defers if it cannot identify the existing workspace for a saved session.
 
-Each machine updates itself once the home runs the new release and its machine payload changes. A content identity separates machine bytes from the release revision. A machine with the same payload reports the update as current without a restart. Older runtimes retain their existing revision check. It downloads the runtime while its Workers still run, and a newer target replaces a download in progress. The replacement is an ordinary executor restart: shutdown stops each Worker within a fixed limit by its launchd job or cgroup. It never waits for proof that a Worker ended, for outbox delivery, or for the home to answer. If shutdown fails or outlasts its hard limit, the runtime exits anyway and the next runtime stops what remains. The replacement is a new process incarnation with the same journal and outbox, so the home recovers interrupted turns as after any executor restart.
+After the home updates, each machine checks the build ID of its package. If the ID matches, the machine keeps its current code. Older machines use the release revision. A machine can download a new package while its agents work. A newer offer can replace a download.
+
+The machine can restart even if it always has active turns, background tasks or commands. The home names the affected work before the update and resumes interrupted turns after the restart.
+
+Before the machine asks for restart permission, it blocks new program writes. A program update that still waits for an agent does not delay the restart. If a write already started, the machine waits up to ten minutes, the time limit for an update command. If the write still runs, the machine reports failure and keeps its current code. The restart does not cancel the write. The User can retry that machine after the write ends.
+
+The replacement is an ordinary executor restart: shutdown stops each Worker within a fixed limit by its launchd job or cgroup. It never waits for proof that a Worker ended, for outbox delivery, or for the home to answer. If shutdown fails or outlasts its hard limit, the runtime exits anyway and the next runtime stops what remains. The replacement is a new process incarnation with the same journal and outbox, so the home recovers interrupted turns as after any executor restart.
 
 A runtime that fails to download or to confirm its connection stays failed for that request, and the previous runtime keeps working.
 
@@ -280,6 +298,8 @@ A machine update replaces the startup service, supervisor, and runtime together.
 Releases ship the TypeScript Mac executor with its own Node runtime. Its first installation on a Mac is a separate owner action, by the [installation runbook](../ops/mac-executor/typescript-installation.md).
 
 The executor and home share a driver list. Each driver defines how to launch, list models and find the provider home and skills folder. The executor starts its skill publisher before accepting work. Only the publisher installs the requested links or copies at launch. It can create the skills folder inside an existing provider home. A start or model list request for a backend the machine has no driver for is refused with that reason. It never falls back to another backend.
+
+The `personal_skills` lease flag lets the home request discovery, preview and copy through the mailbox. The file worker handles these requests. A machine without the flag receives the original skill snapshot at startup. [Skills](skills.md) describes publication.
 
 The home and executor use protocol 28. The home also accepts the protocol one version below and one above, which is what an adjacent release can speak. Each side ignores message fields it does not know. A turn ending may say whether its child can take another prompt; a Mac that leaves this out means the child is reusable. It may also say that the tool cannot use the model, or that the allowance of its login is used up. The backend key on the wire can be any driver slug. Each lease lists the driver kinds its machine runs. A machine that lists none runs no backend. The home refuses a remote start for a backend its machine does not run before anything reaches the mailbox, and asks a returning machine for model lists only for the backends it runs. An executor further away receives refusal with its update offer. Before the original credential handover, its existing authority still permits its recovery update. After handover, updates require its credential too. See the [Mac installation runbook](../ops/mac-executor/typescript-installation.md) or [Linux installation runbook](../ops/linux-executor/installation.md).
 
@@ -310,3 +330,7 @@ Leases carry one machine's bounded state and update offer. Command polls carry a
 - `server/environments/updates/machine/`: shared destination-specific executor offers and archive cache.
 
 _Last verified: 2026-12-22._
+
+### Messages on a joined Mac
+
+A Mac advertises the Messages helper separately from the reader for Memory. For [iMessage in Connections](connections.md#imessage), the mailbox carries only a request to open a channel. The machine answers over that channel once. A missing Mac gets no stored send. The Mac checks the deadline before the helper starts and again at dispatch.

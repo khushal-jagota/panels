@@ -1,5 +1,6 @@
 import type { CloudState } from "../../server/shared/cloud";
-import { cloudStatusLine } from "../src/lib/cloud/words";
+import { cloudLineReader, cloudStatusLine, healthIsBehind } from "../src/lib/cloud/words";
+import type { MachinePresence } from "../src/lib/ticketMachines";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { askWaitingFor, conversationState, copyText, dockStatusFrom, type ConversationStateFacts, type DockStatus, interruptedFrom, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../src/lib/conversation/dockPresentation";
@@ -25,7 +26,7 @@ describe("the opened pane's top bar", () => {
     expect(conversationState({ ...quiet, waitingOnPage: "approval" }).text).toBe("Needs your review");
     for (const facts of [{ workerSetup: true }, { activity: "starting" as const }])
       expect(paneHeadStatus({ ...quiet, ...facts })).toMatchObject({ state: "setting-up", text: "Setting up", mark: "spinner" });
-    // A machine Panels cannot read says the dock's words, with a still dot and no clock,
+    // A machine Regular Staff cannot read says the dock's words, with a still dot and no clock,
     // also while its setup is recorded (owner, A4 in the opened view).
     for (const facts of [{ activity: "working" as const }, { workerSetup: true }, { activity: "waiting_for_you" as const }]) {
       expect(paneHeadStatus({ ...quiet, ...facts, activityUncertain: true }))
@@ -113,6 +114,22 @@ describe("the dock's status line", () => {
     expect(cloud("waking", { workerSetup: true })).toMatch(/Waking the cloud computer for .*18s/);
     expect(cloud("waking")).toContain('data-conversation-system-mark="spinner"');
     expect(cloud("working")).toContain("Machine offline");
+    // The page reads the cloud view and the health apart, and the older health must not say offline.
+    const seen = { state: "working" as const, since_ms: 90, problem: null };
+    const behind = (presence: MachinePresence | "asleep" | undefined, last_contact_at_ms: number | null) =>
+      healthIsBehind(seen, { presence: presence as MachinePresence, last_contact_at_ms });
+    // After a short sleep, the contact is later than the start of the presence.
+    expect([behind("never", null), behind("asleep", 95), behind("not_heard_from", 40), behind("refused", 40), healthIsBehind(seen, undefined)]).toEqual([true, true, true, true, true]);
+    expect([behind("present", 90), behind("refused", 95), behind("not_heard_from", 95)]).toEqual([false, false, false]);
+    for (const [state, words] of [["starting", "Starting a cloud computer"], ["waking", "Waking the cloud computer"]] as const) {
+      const read = cloudLineReader();
+      const line = { words, since_ms: 50 };
+      expect(read("a", { state, since_ms: 50, problem: null }, false)).toEqual(line);
+      expect(read("a", seen, true)).toEqual(line);
+      expect(read("b", seen, true)).toBeNull();
+      expect(read("a", seen, false)).toBeNull();
+      expect(read("a", seen, true)).toBeNull();
+    }
   });
   const rest = (status: DockStatus, props: Record<string, unknown> = {}) =>
     render(ConversationDockRow, { props: { onToggle: () => {}, status, ...props } }).body.replace(/<!--[^]*?-->/g, "");

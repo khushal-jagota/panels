@@ -44,7 +44,7 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   const machines = readKnownMachines(() => source().visible && source().locale === EXTERNAL_LOCALE);
   const backends = createQuery(() => {
     const current = source();
-    // A Mac Panels cannot reach cannot list its models; asking only earns a 409 each time.
+    // A Mac Regular Staff cannot reach cannot list its models; asking only earns a 409 each time.
     const unreachableMachine = current.locale === EXTERNAL_LOCALE && (health.isError || !machineActivityKnown(health.data));
     if (current.target?.kind === "ticket") {
       return {

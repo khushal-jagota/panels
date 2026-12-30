@@ -1,8 +1,22 @@
+import { session_machine, lines, read } from '../../testing/saved_session.ts';
+import { claude_manifest } from '../manifest.ts';
+import { KEPT_FOLDERS } from '../../../executor/machine/login_folders/index.ts';
+import {
+  appendFileSync,
+  existsSync,
+  linkSync,
+  symlinkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { OWNERSHIP_FILE } from '../../../ticket_workspaces/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Settings } from '@anthropic-ai/claude-agent-sdk';
 import { setup } from '../../../tests/conversation_core_fixture.ts';
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
@@ -12,7 +26,6 @@ import {
   CommandReplyReported,
   PermissionAskRaised,
 } from '../../../conversation/backends/contracts.ts';
-import { readFileSync } from 'node:fs';
 import type { HomeSignInOnMachine } from '../../core/executor.ts';
 import { parse_backend_instance_id } from '../../core/identity.ts';
 /** A terminal reader failure must not prevent cleanup of its exact injected client. */
@@ -33,6 +46,7 @@ import {
   NeedsRebind,
   PromptWriteFailed,
   SessionLoadFailed,
+  SessionContinuityFailed,
   TokenUsageReported,
   TurnEnded,
   SystemNoticeReported,
@@ -41,7 +55,7 @@ import {
 } from '../../../conversation/backends/contracts.ts';
 import { MessageImage, text_message_content } from '../../../conversation/message_content.ts';
 import type { ClaudeAccess } from './access.ts';
-import { ClaudeAgentSdkBackendChild } from './adapter.ts';
+import { session_format, ClaudeAgentSdkBackendChild } from './adapter.ts';
 import type { ClaudeSdkClient, ClaudeSdkMessage, ClaudeSdkOptions } from './query_contracts.ts';
 import { Deferred } from '../../../core/deferred.ts';
 import { uncontained_worker_supervision } from '../../testing/uncontained_supervision.ts';
@@ -222,6 +236,7 @@ async function live_child(
   options: {
     model?: string;
     vendor_session_cursor?: string | null;
+    prepare_session?: import('../../../conversation/backends/contracts.ts').PrepareSession;
     client?: Partial<ClaudeSdkClient>;
     notice?: import('../../../conversation/backends/contracts.ts').SessionNotice;
     start_agent_turn?: import('../../../conversation/backends/contracts.ts').BackendEventSink['start_agent_turn'];
@@ -306,6 +321,7 @@ async function live_child(
         : { environment_overrides: [['PATH', options.asks_first_with_path]] }),
     },
     resolved_start: start,
+    prepare_session: options.prepare_session,
     client_factory: (value) => {
       sdk_options = value;
       return client;
@@ -460,10 +476,76 @@ it('applies a live effort change and refuses a change only a fresh child can car
   await child.stop();
 });
 
-it('ends the turn broken when Claude answers under a session other than the one resumed', async () => {
-  const { child, prompt, deliver, turn_endings } = await live_child('session-mismatch', {
-    vendor_session_cursor: 'retained-session',
+it('Claude resumes the verified chat after account removal and stops on a different session ID', async () => {
+  const { root, first, added, cursor, for_account } = session_machine('claude', claude_manifest);
+  const prepare = (account: string, previous?: string) =>
+    for_account(account, previous)(cursor, session_format(cursor));
+  const project = 'projects/-workspace';
+  const kept = join(root, KEPT_FOLDERS, 'claude/acc_work.2');
+  const source = join(kept, project, cursor + '.jsonl');
+  mkdirSync(dirname(source), { recursive: true });
+  const inline = { type: 'tool_result', content: 'blue' };
+  const record = {
+    type: 'assistant',
+    sessionId: cursor,
+    message: { content: [{ type: 'thinking', signature: 'invented' }, inline] },
+  };
+  const original = lines(record);
+  const other = join(root, 'unrelated');
+  writeFileSync(other, original);
+  for (const link of [symlinkSync, linkSync]) {
+    link(other, source);
+    await expect(prepare('claude', 'acc_work')).rejects.toBeInstanceOf(SessionContinuityFailed);
+    rmSync(source);
+  }
+  writeFileSync(source, lines({ ...record, sessionId: randomUUID() }));
+  await expect(prepare('claude', 'acc_work')).rejects.toBeInstanceOf(SessionContinuityFailed);
+  writeFileSync(source, original);
+  await expect(prepare('claude', 'acc_other')).rejects.toBeInstanceOf(SessionContinuityFailed);
+
+  // A removed account can also hold the only complete copy of a large result.
+  const file = join(project, cursor, 'tool-results', 'item.txt');
+  const path = join(added, file);
+  const output = join(kept, file);
+  mkdirSync(dirname(output), { recursive: true });
+  const preview = (reference: string) =>
+    `<persisted-output>\nOutput too large (160KB). Full output saved to: ${reference}\n\nPreview: ${path}\n</persisted-output>`;
+  const result = (reference: string) => ({
+    type: 'user',
+    sessionId: cursor,
+    toolUseResult: { persistedOutputPath: reference },
+    message: {
+      content: [
+        { type: 'tool_result', content: preview(reference) },
+        { type: 'text', text: path },
+      ],
+    },
   });
+  appendFileSync(source, lines(result(path)));
+  const unrelated = join(dirname(output), 'other.txt');
+  writeFileSync(unrelated, 'unrelated');
+  symlinkSync(unrelated, output);
+  await expect(prepare('claude', 'acc_work')).rejects.toBeInstanceOf(SessionContinuityFailed);
+  rmSync(output);
+  writeFileSync(output, 'saved result');
+
+  const { child, prompt, deliver, turn_endings, sdk_options } = await live_child(
+    'session-mismatch',
+    { vendor_session_cursor: cursor, prepare_session: for_account('claude', 'acc_work') },
+  );
+  const session = (await prepare('claude'))!;
+  expect(sdk_options.resume).toBe(session.path);
+  expect(sdk_options.extraArgs).toEqual({ 'allow-account-switch': null });
+  const relocated = JSON.parse(read(session.path).split('\n')[1]!).toolUseResult
+    .persistedOutputPath;
+  expect(relocated.startsWith(join(root, 'agent-sessions'))).toBe(true);
+  expect(read(relocated)).toBe('saved result');
+  expect(readdirSync(dirname(relocated))).toEqual(['item.txt']);
+  expect(read(session.path)).toBe(
+    lines({ ...record, message: { content: [inline] } }, result(relocated)),
+  );
+  expect(read(source)).toBe(original + lines(result(path)));
+  expect(existsSync(first)).toBe(false);
   await prompt(1, 'low');
   deliver({
     value: {
@@ -477,6 +559,8 @@ it('ends the turn broken when Claude answers under a session other than the one 
   await vi.waitFor(() => expect(turn_endings).toHaveLength(1));
   expect(turn_endings[0]).toMatchObject({ ending: 'failed', child_disposition: 'broken' });
   await child.stop();
+  rmSync(session.path);
+  await expect(prepare('claude')).rejects.toBeInstanceOf(SessionContinuityFailed);
 });
 
 it('ends the turn broken after a cancel that Claude never settles, ignoring its late result', async () => {
@@ -703,8 +787,8 @@ function check_account_limits(): void {
 }
 
 // Risk: after a restart killed background tasks, the resumed CLI answers its own task notice
-// with an empty result after the Panels prompt is queued. That result ended the Panels turn,
-// and the real answer then ran with no turn open, so Panels dropped it.
+// with an empty result after the Regular Staff prompt is queued. That result ended the Regular Staff turn,
+// and the real answer then ran with no turn open, so Regular Staff dropped it.
 it('ends a resumed turn on the result for its prompt, not on the CLI result before it', async () => {
   check_account_limits();
   const { child, prompt, deliver, turn_endings, reported, prompt_uuids, result } =
@@ -1720,10 +1804,10 @@ it('preserves system notices before and after a turn without a second ending', a
   }
 });
 
-// Risk: Claude runs a timer's prompt in its own process. Before this, the fire left no Panels turn,
+// Risk: Claude runs a timer's prompt in its own process. Before this, the fire left no Regular Staff turn,
 // and its tool use and reply went nowhere. The frames follow a CronCreate fire that CLI 2.1.341
 // recorded: the lifecycle frame names the scheduler before any other frame of the command.
-it('records a timer fire as one agent turn and stops a fire that Panels refuses', async () => {
+it('records a timer fire as one agent turn and stops a fire that Regular Staff refuses', async () => {
   const fire = (command_uuid: string, text: string): ClaudeSdkMessage[] => [
     { type: 'command_lifecycle', command_uuid, state: 'started', wakeup_source: 'schedule_wakeup' },
     { type: 'system', subtype: 'init', session_id: 'session' },

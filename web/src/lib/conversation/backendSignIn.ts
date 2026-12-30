@@ -10,7 +10,7 @@ import { MACHINE_KEY_LOGIN } from "../../../../server/shared/drivers";
 import type { BackendSignIn, BackendSnapshot } from "./wire";
 
 /**
- * Whether Panels can sign this backend in. The card need not name an account: an ACP agent's
+ * Whether Regular Staff can sign this backend in. The card need not name an account: an ACP agent's
  * card names none while its login works.
  */
 export function backendCanBeSignedIn(snapshot: BackendSnapshot): boolean {
@@ -34,7 +34,7 @@ export function signInIsPending(signIn: BackendSignIn | null): boolean {
 /**
  * The sentence a settled sign-in is reported with.
  *
- * `unconfirmed` is the one worth reading twice: the backend reported success and Panels
+ * `unconfirmed` is the one worth reading twice: the backend reported success and Regular Staff
  * could not see a usable new credential. It is neither signed in nor failed, and it says so.
  */
 export function signInOutcome(signIn: BackendSignIn | null, label: string): string | null {
@@ -96,7 +96,7 @@ function names(list: readonly string[]): string {
  * run the backend, and cards that cannot say, add nothing. A backend that no machine is known
  * to run says nothing about an away machine either. Null when nothing is known.
  */
-export function loginSummary(entries: readonly MachineLoginEntry[]): string | null {
+export function loginSummary(entries: readonly MachineLoginEntry[], shownLogin?: string): string | null {
   if (!entries.some(entry => entry.snapshot?.installed)) return null;
   const groups = new Map<string, string[]>();
   const add = (text: string, name: string) => groups.set(text, [...(groups.get(text) ?? []), name]);
@@ -104,7 +104,7 @@ export function loginSummary(entries: readonly MachineLoginEntry[]): string | nu
     if (!available) { add("away", name); continue; }
     if (snapshot === undefined || !snapshot.installed) continue;
     const login = machineLogin(snapshot);
-    if (login.state === "in") add(login.account ? `Signed in as ${login.account}` : "Signed in", name);
+    if (login.state === "in") add(login.account && login.account !== shownLogin ? `Signed in as ${login.account}` : "Signed in", name);
     else if (login.state === "out") add("Signed out", name);
     else if (login.state === "unconfirmed") add("Sign-in not confirmed", name);
   }

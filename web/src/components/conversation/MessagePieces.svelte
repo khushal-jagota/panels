@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getContext, type Snippet } from "svelte";
+  import { getContext, untrack, type Snippet } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { messageMedia, readLinkedMedia, type MessageMedia as LinkedMediaOfMessage } from "../../lib/chatMediaPreview";
   import { messageArrival, PART_LANDING_STEP_MS, type MessageArrival } from "../../lib/conversation/messageArrival";
@@ -10,6 +10,7 @@
   import AnswersTile from "../AnswersTile.svelte";
   import { sentAnswers } from "../../lib/htmlAnswers";
   import MarkdownBlock from "../MarkdownBlock.svelte";
+  import { smallPageWidth } from "../../lib/chatPages/smallPage";
   import { messagePages, type MessagePages, type MessagePagesOf } from "../../lib/chatPages/chatPage";
   import ChatPage from "./ChatPage.svelte";
   import ChatPageComing from "./ChatPageComing.svelte";
@@ -59,6 +60,39 @@
   const parts = $derived.by(() => drawn = keepUnchangedParts(drawn,
     messageParts(content, { conversationId, links: linkedFile, attachmentsFirst: bubble, growing, pages: kept && { kept } })));
 
+  type SmallPart = { part: "small"; page: PageOf; width: number };
+  type PageOf = Extract<MessagePart, { part: "page" }>["page"];
+  type BubblePart = WordsPart | SmallPart | Extract<MessagePart, { part: "coming" }>;
+  type Standing = { part: "bubble"; inside: BubblePart[] } | Exclude<MessagePart, BubblePart>;
+  /** The width in a bubble. 0 until the first HTML has its place. */
+  let room = $state(0);
+  /** HTML keeps the place that it got, so a new width of the window does not load it again. */
+  const widths = new SvelteMap<number, number | null>();
+  function measureRoom(probe: HTMLElement): void {
+    const { paddingLeft, paddingRight } = getComputedStyle(probe);
+    room = Math.floor(probe.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)) || 280;
+  }
+  const holdsHtml = $derived(parts.some(part => part.part === "page" && part.page.html !== undefined));
+  $effect.pre(() => {
+    if (!room) return;
+    for (const part of parts) if (part.part === "page" && part.page.html !== undefined && !untrack(() => widths.has(part.page.place)))
+      widths.set(part.page.place, smallPageWidth(part.page.html, room));
+  });
+  /** One message is one bubble: small HTML stands in it with the words around it. */
+  const standing = $derived.by(() => {
+    const result: Standing[] = [];
+    for (const part of parts) {
+      const width = part.part === "page" ? widths.get(part.page.place) ?? null : null;
+      const inside: BubblePart | null = part.part === "words" || part.part === "coming" ? part
+        : part.part === "page" && width !== null ? { part: "small", page: part.page, width } : null;
+      const before = result.at(-1);
+      if (!inside) result.push(part as Exclude<MessagePart, BubblePart>);
+      else if (before?.part === "bubble") before.inside.push(inside);
+      else result.push({ part: "bubble", inside: [inside] });
+    }
+    return result;
+  });
+
   const lastWords = $derived(parts.findLast(part => part.part === "words"));
   const pictures = $derived(parts.find(part => part.part === "media")?.items ?? []);
   let strip = $state<PictureStrip>();
@@ -97,20 +131,29 @@
 <div class="message-parts" onclickcapture={press} class:is-own={bubble} class:lands data-message-parts>
   {#if bubble}{@render media()}{/if}
   <!-- The strip stands outside the list, so words that arrive do not draw its pictures again. -->
-  {#each parts.filter(part => part.part !== "media") as part, index (index)}
+  {#each standing.filter(part => part.part !== "media") as part, index (index)}
     {#if part.part !== "unfinished"}
       <div class="message-part" style:--part-delay={lands ? `${index * PART_LANDING_STEP_MS}ms` : undefined}
-        class:message-words={part.part === "words"} class:c2-bubble={bubble && part.part === "words"} data-message-part={part.part}
-        data-conversation-bubble={bubble && part.part === "words" ? "" : undefined}>
-        {#if part.part === "words"}{@render words(part)}{#if footer && part === lastWords}{@render footer()}{/if}
+        class:message-words={part.part === "bubble"} class:c2-bubble={bubble && part.part === "bubble"} data-message-part={part.part === "bubble" ? "words" : part.part}
+        data-conversation-bubble={bubble && part.part === "bubble" ? "" : undefined}>
+        {#if part.part === "bubble"}
+          {#each part.inside as one, at (at)}
+            {#if one.part === "words"}{@render words(one)}{#if footer && one === lastWords}{@render footer()}{/if}
+            {:else if one.part === "small"}
+              <div class="small-html" style:contain-intrinsic-inline-size={`${one.width}px`}>
+                <ChatPage page={one.page} {conversationId} message={pages} small onlarge={() => widths.set(one.page.place, null)} />
+              </div>
+            {:else}<ChatPageComing />{/if}
+          {/each}
         {:else if part.part === "page" && growing && part.page.html === undefined}<ChatPageComing name={part.page.name} isTall />
+        {:else if part.part === "page" && part.page.html !== undefined && !widths.has(part.page.place)}<!-- Its place is not known yet. -->
         {:else if part.part === "page"}<ChatPage page={part.page} {conversationId} message={pages} />
-        {:else if part.part === "coming"}<ChatPageComing />
         {:else if part.part === "card"}<MessageCard card={part.card} />
         {:else}<span data-message-upload-reference>Attached file</span>{/if}
       </div>
     {/if}
   {/each}
+  {#if holdsHtml && !room}<div class="message-part message-words" {@attach measureRoom}><div class="widest"></div></div>{/if}
   {#if !bubble}{@render media()}{/if}
   {#if footer && !lastWords}
     <div class="message-part message-words c2-bubble" data-conversation-bubble>{@render footer()}</div>
@@ -132,6 +175,16 @@
   .is-own > .message-part:not(.message-words) { justify-content: flex-end; }
   .is-own :global(.picture-track > :first-child) { margin-left: auto; }
   .message-words:not(.c2-bubble) { width: 100%; }
+  .message-words:has(> .small-html) { position: relative; }
+  .widest { width: 100vw; }
+  /* The bubble is as wide as its words or as this HTML needs, and the HTML fills it. */
+  /* Give a fit-content bubble the measured width even before its percentage widths resolve. */
+  .small-html { contain: inline-size; margin-block: 10px; }
+  .small-html:first-child { margin-top: 2px; }
+  .small-html:last-child { margin-bottom: 2px; }
+  /* "Sent" stands in the row of the time, before it. */
+  :global(.chat-a) .small-html { --sent-drop: 9px; }
+  :global(.chat-a:has(.small-html .sent) > .message-actions) { inset-inline-start: 36px; }
   .sent-answers { display:flex; flex-wrap:wrap; gap:var(--space-2); }
   .sent-answers:not(:last-child) { margin-bottom:var(--space-2); }
   .c2-bubble {

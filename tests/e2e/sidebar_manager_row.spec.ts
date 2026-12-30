@@ -14,7 +14,7 @@
  *
  * A row's link behaviour (a modifier click opens a new tab), its contextmenu event, and the
  * avatar's opacity, room and hover card are the browser's own, so jsdom tests cannot
- * see them. Set PANELS_UI_PROOF_DIR to save screenshots of the right-click menus and the new tab.
+ * see them. Set REGULAR_STAFF_UI_PROOF_DIR to save screenshots of the right-click menus and the new tab.
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -127,7 +127,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
     const recap = page.getByRole('button', { name: 'Ask for an update' }).first();
     await page.mouse.move(-5, -5);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    const shots = process.env.PANELS_UI_PROOF_DIR;
+    const shots = process.env.REGULAR_STAFF_UI_PROOF_DIR;
     const shoot = async (state: string, shown: Page = page) => {
       if (!shots) return;
       mkdirSync(shots, { recursive: true });
@@ -338,7 +338,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await expect(other).toBeFocused();
       await row.click({ button: 'right' });
       await expect(rowMenu.locator('[data-page-action="backlog"]')).toBeVisible();
-      expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'starting-branch', 'cleanup', 'delete']);
+      expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', 'backlog', 'move', 'memory', 'starting-branch', 'cleanup', 'delete']);
       await shoot('row-menu-ticket');
       await rowMenu.locator('[data-page-action="backlog"]').click();
       await expect.poll(async () => (await api.get(server, `/api/tickets?detail=full&id=${ticket.id}`)).is_backlogged).toBe(true);

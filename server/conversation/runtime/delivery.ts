@@ -1,5 +1,9 @@
 import { default_model_refusal } from '../backend_state.ts';
-import { account_for_start, account_name_to_show } from '../../agent_accounts/index.ts';
+import {
+  account_for_start,
+  account_name_to_show,
+  account_switch_refusal,
+} from '../../agent_accounts/index.ts';
 import {
   ACCOUNT_NOT_SIGNED_IN,
   account_not_signed_in,
@@ -39,6 +43,7 @@ import {
 import { access_now, child_access, start_access, take_current_access } from './access.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import {
+  non_worker_refusal,
   PromptDeliveryRefusalReason as R,
   ResolvedConversationStart,
   PromptDeliveryMode,
@@ -136,6 +141,9 @@ async function ensure_child(
   message: Message,
   require_session_load: boolean,
 ): Promise<BackendChild> {
+  const refusal = non_worker_refusal(state.record.backend_key);
+  if (refusal && !worker_ticket_id(state.record.resolved_start()))
+    throw new BackendSpawnFailed(refusal);
   if (state.dispatch_blocked)
     throw new BackendSpawnFailed(
       'The backend stopped after an earlier failure and was not replaced yet.',
@@ -176,8 +184,11 @@ async function ensure_child(
   const machine_id = host.options.store.start_admission_database.read(
     (sql) => conversation_machine_id(sql, previous.conversation_id) ?? home_machine_id(sql),
   );
-  const account = host.options.store.start_admission_database.read((sql) =>
-    account_for_start(sql, { program, account_id: account_id ?? program, machine_id }),
+  const target = message.selection_change?.account_id ?? account_id ?? program;
+  const switching = target !== state.record.account_id;
+  const database = host.options.store.start_admission_database;
+  const account = database.read((sql) =>
+    account_for_start(sql, { program, account_id: target, machine_id }),
   );
   if ('refusal' in account) throw new BackendSpawnFailed(account.refusal);
   const instance = host.options.backend_registry.require_live(program);
@@ -186,7 +197,11 @@ async function ensure_child(
     ...previous,
     // An older machine does not know an account, so the first one is not named.
     ...(account.account_id === program ? {} : { account_id: account.account_id }),
-    ...message.selection_change,
+    ...(switching ? { previous_account_id: state.record.account_id } : {}),
+    model: message.selection_change?.model ?? previous.model,
+    reasoning_effort: message.selection_change
+      ? message.selection_change.reasoning_effort
+      : previous.reasoning_effort,
     ...start_access(access, instance.capabilities.sessions),
   });
   const sink = host.make_sink(state);
@@ -225,6 +240,31 @@ async function ensure_child(
       throw new SessionLoadFailed(
         'Regular Staff cannot confirm that the old turn stopped in this workspace and session.',
       );
+    if (switching) {
+      // A removal can race a slow resume. Never publish the new account until the child is ready.
+      await state.lock.run(async () => {
+        owned(host, state, reservation);
+        await host.persist(
+          state,
+          () =>
+            database.write((tx) => {
+              const refusal = account_switch_refusal(tx, program, target, machine_id);
+              if (refusal) throw new BackendSpawnFailed(refusal);
+              tx.run('UPDATE conversations SET account_id=? WHERE conversation_id=?', [
+                target,
+                previous.conversation_id,
+              ]);
+            }),
+          [
+            field_mutation(
+              state,
+              'record',
+              new ConversationRecord({ ...state.record, account_id: target }),
+            ),
+          ],
+        );
+      });
+    }
   } catch (error) {
     if (require_session_load) {
       state.child = child;
@@ -320,7 +360,24 @@ export async function deliver_prompt(
   queued: boolean,
 ): Promise<DeliveryAttempt> {
   batch = batch.filter((message) => !message.dispatch_note);
-  const requested = batch[0].selection_change?.model ?? state.record.model;
+  const first = batch[0];
+  const target_account = first.selection_change?.account_id;
+  const switching = target_account !== undefined && target_account !== state.record.account_id;
+  if (switching) {
+    const reason = host.options.store.start_admission_database.read((sql) => {
+      if (first.sender?.kind !== 'owner') return 'Only the User can change accounts in a chat.';
+      const machine =
+        conversation_machine_id(sql, state.record.conversation_id) ?? home_machine_id(sql);
+      return account_switch_refusal(sql, state.record.backend_key, target_account, machine);
+    });
+    if (reason)
+      return result({
+        refusal_reason: R.backend_rejected_prompt,
+        refusal_detail: reason,
+        record_refusal: true,
+      });
+  }
+  const requested = first.selection_change?.model ?? state.record.model;
   const refusal =
     requested === null
       ? null
@@ -328,6 +385,7 @@ export async function deliver_prompt(
           state.record.backend_key,
           requested,
           state.record.conversation_id,
+          target_account,
         );
   if (refusal !== null) {
     return result({
@@ -336,7 +394,6 @@ export async function deliver_prompt(
       record_refusal: true,
     });
   }
-  const first = batch[0];
   const recovery_turn_number = reservation.automatic_compaction
     ? undefined
     : reservation.token.turn_number;
@@ -408,6 +465,7 @@ export async function deliver_prompt(
   const planner = entry?.kind === 'live' ? entry.instance : (entry?.driver ?? null);
   // Wait for the same session checks on a new start and after a home restart.
   const require_session_load =
+    switching ||
     !requested ||
     state.interrupted_session !== null ||
     (state.record.vendor_session_cursor !== null &&
@@ -581,6 +639,7 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
+    if (had_child && switching) throw new NeedsRebind('Changing accounts requires a new process.');
     if (had_child && planner !== null) {
       const current = selection_of(child);
       const plan = planner.plan_selection_transition({

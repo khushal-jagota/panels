@@ -296,6 +296,7 @@ async function check_conversation_folders() {
       deleted_manager_ids: async (ids) => ids.filter((id) => deleted.includes(id)),
     },
     children: () => running.map((conversation_id) => ({ reference: { conversation_id } })) as never,
+    forget_answers: () => {},
     warn: (message) => void warnings.push(message),
   });
   const pass = async () => {

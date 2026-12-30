@@ -25,6 +25,7 @@ export function editUploads(key: string, destination: UploadDestination, pieces:
 export function resumeDraftUploads(key: string, uploads: PendingAttachment[]): void {
   const transfers = attachmentTransfersFor(key, attachmentUploadAdapter);
   for (const file of uploads) {
+    if (file.phase === "local") continue;
     if (attachmentIsTransferring(file)) returnTransferToDraft(file);
     else if (file.file) {
       void transfers.start(file);

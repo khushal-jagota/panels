@@ -147,7 +147,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var sender: Principal? = nil
     var recipient: Principal? = nil
     var workerStep: WorkerStep? = nil
-    /// Panels added this text from the memory, with so many pages.
+    /// Regular Staff added this text from the memory, with so many pages.
     var memoryPages: Int? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
@@ -162,6 +162,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var reasoningEffort: String? = nil
     var replyText: String? = nil
     var noticeText: String? = nil
+    var managerId: String? = nil
     var ticketId: String? = nil
     var ticketTitle: String? = nil
     var fieldLabel: String? = nil
@@ -236,6 +237,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
         let text: String?
         let fileName: String?
         var storedFileId: String? = nil
+        var caption: String? = nil
         var mediaType: String? = nil
         var byteCount: Int? = nil
         var width: Int? = nil
@@ -279,7 +281,7 @@ struct ConversationBody: Equatable, Codable, Sendable {
         if let sender { return sender.kind == "owner" }
         return otherSenderLabel(senderLabel) == nil
     }
-    var isFromPanels: Bool {
+    var isFromRegularStaff: Bool {
         guard isPrompt, !isOwnerPrompt else { return false }
         if memoryPages != nil { return true }
         if let sender { return sender.kind == "system" }
@@ -444,6 +446,7 @@ struct ConversationConfiguration: Decodable, Sendable {
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
     }
     struct SelectionChange: Equatable, Decodable, Sendable {
+        var accountId: String? = nil
         let model: String
         let reasoningEffort: String?
     }

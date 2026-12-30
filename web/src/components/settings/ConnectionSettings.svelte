@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { PERSONAL_WHATSAPP } from "../../../../server/shared/message_replies";
   import { createQuery } from "@tanstack/svelte-query";
   import { onDestroy, tick } from "svelte";
   import type { ConnectionAccount } from "../../../../server/shared/connections";
@@ -16,7 +17,9 @@
   import SavedKeys from "../connections/SavedKeys.svelte";
   import RowSkeletons from "../connections/RowSkeletons.svelte";
   import ServiceIcon from "../connections/ServiceIcon.svelte";
+  import GoogleApiNotice from "../connections/GoogleApiNotice.svelte";
   import ServiceRow from "../connections/ServiceRow.svelte";
+  import PersonalSkills from "../skills/PersonalSkills.svelte";
   import SettingsPage from "./SettingsPage.svelte";
 
   /* Every service that agents can use, and the full list of services to add. */
@@ -59,8 +62,9 @@
   });
 </script>
 
-<SettingsPage title="Connections">
+<SettingsPage title="Skills and connections">
   <div class="connections" bind:this={page}>
+    <PersonalSkills />
     <section>
       <h2>Connected</h2>
       <p class="about">Sign in once, and agents on every machine can use it. Disconnect signs them all out.</p>
@@ -78,8 +82,13 @@
           {#if "signIn" in row}<AgentSignInRow signIn={row.signIn} name={row.name} icon={row.icon} account={row.account} />
           {:else if "cloudAccount" in row}<CloudSellerRow account={row.cloudAccount} />
           {:else}
-            {@const stopped = row.accounts.some(account => account.state === "signed_out")}
-            <div data-stopped={stopped ? "" : undefined}><ServiceRow accounts={row.accounts} flash={flash && stopped} /></div>
+            {@const stopped = row.accounts.some(account => account.state === "signed_out" || account.google_api)}
+            <div data-stopped={stopped ? "" : undefined}>
+              <ServiceRow accounts={row.accounts} flash={flash && stopped} />
+              {#each row.accounts as account (account.account_id)}
+                {#if account.google_api}<GoogleApiNotice {account} />{/if}
+              {/each}
+            </div>
           {/if}
         {/each}
       {/if}
@@ -109,7 +118,7 @@
         {#key `${category}`}<div class="results">
           {#each found.slice(0, rows) as item (item.service)}
             <button type="button" class="service disclosure-row" data-service={item.service} onclick={() => connectService({ service: item.service, name: item.name })}>
-              <ServiceIcon service={item.service} name={item.name} /><span class="name">{item.name}</span><span class="act">{connected.has(item.service) ? "Add account" : "Connect"}</span>
+              <ServiceIcon service={item.service} name={item.name} /><span class="name">{item.name}</span><span class="act">{item.service === PERSONAL_WHATSAPP ? "Scan a code" : connected.has(item.service) ? "Add account" : "Connect"}</span>
             </button>
           {/each}
         </div>{/key}
