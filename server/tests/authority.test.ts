@@ -447,6 +447,8 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
     const plan = (await chats({ ...export_body, chats: mixed })).json();
     expect(plan).toEqual({ pages: 2, unchanged: 0, secrets: 4, unreadable: [1, 2] });
     expect(imports.every((one) => one.startsWith('preview '))).toBe(true);
+    const damaged = [chat_named('Damaged'), chat_named('Damaged')];
+    expect((await chats({ ...export_body, chats: damaged })).statusCode).toBe(400);
     missing = true;
     expect((await chats({ ...export_body, save: true })).statusCode).toBe(400);
     missing = false;

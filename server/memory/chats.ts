@@ -125,6 +125,7 @@ export async function selected_chats(
     await setImmediate();
   }
   const unreadable: number[] = [];
+  let ended = 0;
   let pages = 0;
   let unchanged = 0;
   const send = async (from: number, to: number): Promise<void> => {
@@ -134,7 +135,10 @@ export async function selected_chats(
       receipt = await ingest(part, !save);
     } catch (error) {
       if (!(error instanceof UnreadableChats)) throw error;
-      if (part.length === 1) return void unreadable.push(from);
+      if (part.length === 1) {
+        ended++;
+        return void unreadable.push(from);
+      }
       // One damaged chat can end the whole run of GBrain.
       const middle = from + Math.ceil(part.length / 2);
       await send(from, middle);
@@ -153,5 +157,8 @@ export async function selected_chats(
       throw new PlannerError('validation', 'The saved chats could not be read. Try again.');
   };
   await send(0, cleaned.length);
+  // Then GBrain itself does not work, and the page must stop and keep the rest.
+  if (ended > 1 && ended === chats.length)
+    throw new PlannerError('validation', 'The memory did not take these chats. Try again.');
   return { pages, unchanged, secrets: secrets.size, unreadable };
 }

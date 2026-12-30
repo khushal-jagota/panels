@@ -81,7 +81,12 @@
         done += part.length;
       }
       const saved = ready.length + unreadable.length - failed.length;
-      const message = `Saved ${chats(saved - unchanged)}.${unchanged ? ` ${chats(unchanged)} ${unchanged === 1 ? "was" : "were"} there already.` : ""}${named(failed)}`;
+      const added = saved - unchanged;
+      const message = [
+        added || !unchanged ? `Saved ${chats(added)}.` : "",
+        unchanged ? `${chats(unchanged)} ${unchanged === 1 ? "was" : "were"} there already.` : "",
+        named(failed)
+      ].map(part => part.trim()).filter(Boolean).join(" ");
       rows = [];
       select([]);
       work.message = message;
